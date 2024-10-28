@@ -2,19 +2,55 @@
   import { RouterLink, RouterView } from 'vue-router'
 </script>
 
+<script lang="ts">
+  export default {
+    name: 'App',
+    components: {
+      RouterLink,
+      RouterView
+    },
+    mounted() {
+      this.$vuetify.theme.dark = true
+    }
+  }
+
+</script>
+
 <template>
-  <header>
-    <a href="/" class="logo"><img alt="bikefix logo" class="logo" src="/bikefix.png" width="300" height="125" /></a>
-  </header>
-  <RouterView />
+
+  <v-app theme="dark">
+    <v-main>
+      <v-container>
+	<v-row>
+	  <v-col>
+	    <header>
+	      <router-link to="/" class="logo"><img alt="bikefix logo" class="logo" src="/bikefix.png" width="300" height="125" /></router-link>
+	    </header>
+	    <router-view />
+	  </v-col>
+	</v-row>
+      </v-container>
+    </v-main>
+  </v-app>
+
 </template>
 
+<style>
+
+body { 
+  margin: 0;
+  font-family: Arial, Helvetica, sans-serif;
+  background-color: rgb(18, 18, 18);
+}
+
+</style>
 <style scoped>
 * {box-sizing: border-box;}
 
 body { 
   margin: 0;
   font-family: Arial, Helvetica, sans-serif;
+  background-color: #000;
 }
 
 header {

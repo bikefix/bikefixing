@@ -1,35 +1,267 @@
 @import './base.css';
 
+:root {
+  color-scheme: dark;
+  --accent-color: #ed6803;
+  --bg-dark: rgb(18, 18, 18);
+  --surface-dark: #1e1e1e;
+  --border-dark: rgba(255, 255, 255, 0.16);
+  --text-primary: #ffffff;
+  --text-secondary: rgba(255, 255, 255, 0.78);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  font-family: Arial, Helvetica, sans-serif;
+  background-color: var(--bg-dark);
+  color: var(--text-primary);
+  min-height: 100vh;
+}
+
 #app {
   max-width: 1280px;
   margin: 0 auto;
   padding: 2rem;
   font-weight: normal;
+  width: 100%;
 }
 
-a,
-.green {
+.app-header {
+  overflow: hidden;
+  padding: 20px 10px;
+}
+
+.app-header a {
+  color: var(--text-primary);
+  text-align: center;
+  padding: 12px;
   text-decoration: none;
-  color: hsla(160, 100%, 37%, 1);
-  transition: 0.4s;
-  padding: 3px;
+  font-size: 18px;
+  line-height: 25px;
+  border-radius: 4px;
 }
 
-@media (hover: hover) {
-  a:hover {
-    background-color: hsla(160, 100%, 37%, 0.2);
+.app-header a.logo {
+  font-size: 25px;
+  font-weight: bold;
+}
+
+/* Responsive Page Grid (replaces v-row / v-col) */
+.page-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 24px;
+  padding: 0 24px;
+}
+
+@media (min-width: 960px) {
+  .page-grid {
+    grid-template-columns: repeat(2, 1fr);
   }
+}
+
+.page-col {
+  display: flex;
+  flex-direction: column;
+}
+
+/* Card Component (replaces v-card) */
+.card {
+  background-color: var(--surface-dark);
+  border-radius: 4px;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+}
+
+.card.card-text-variant {
+  background-color: transparent;
+}
+
+.card-img {
+  width: 100%;
+  max-height: 300px;
+  object-fit: cover;
+  border-radius: 4px;
+  margin-bottom: 12px;
+}
+
+.card-title {
+  font-size: 1.25rem;
+  font-weight: 500;
+  line-height: 2rem;
+  padding: 8px 0;
+}
+
+.card-text {
+  font-size: 0.875rem;
+  line-height: 1.5;
+  color: var(--text-secondary);
+  padding: 8px 0;
+}
+
+.card-text td:last-child,
+.card-text th:last-child {
+  text-align: right;
+}
+
+.card-text a {
+  border: var(--accent-color) solid 1px;
+  color: var(--accent-color);
+  font-weight: 700;
+  padding: 1px 3px;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.card-actions {
+  display: flex;
+  align-items: center;
+  padding: 8px 0 0;
+  gap: 8px;
+}
+
+.mx-auto {
+  margin-left: auto;
+  margin-right: auto;
+}
+
+/* Buttons (replaces v-btn) */
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 8px 16px;
+  font-size: 0.875rem;
+  font-weight: 500;
+  text-transform: uppercase;
+  letter-spacing: 0.0892857143em;
+  border-radius: 4px;
+  border: none;
+  cursor: pointer;
+  text-decoration: none;
+  transition: opacity 0.2s ease, background-color 0.2s ease;
+}
+
+.btn:hover {
+  opacity: 0.9;
+}
+
+.btn-primary {
+  background-color: var(--accent-color);
+  color: #ffffff;
+}
+
+.btn-secondary {
+  background-color: #333333;
+  color: #ffffff;
+}
+
+.btn-text {
+  background-color: transparent;
+  color: #42a5f5;
+}
+
+.book-in-btn {
+  position: fixed;
+  bottom: 110px;
+  right: 68px;
+  color: #ffffff;
+  z-index: 100;
+  box-shadow: 0 3px 5px -1px rgba(0, 0, 0, 0.2), 0 6px 10px 0 rgba(0, 0, 0, 0.14);
+}
+
+/* Form Elements (replaces v-text-field, v-textarea) */
+.edit-card {
+  width: 100%;
+}
+
+.form-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 16px;
+}
+
+.form-field > span {
+  font-size: 0.75rem;
+  color: var(--text-secondary);
+}
+
+.form-field input[type='text'],
+.form-field input[type='number'],
+.form-field textarea {
+  width: 100%;
+  padding: 10px 12px;
+  background-color: rgba(255, 255, 255, 0.06);
+  border: 1px solid var(--border-dark);
+  border-radius: 4px;
+  color: var(--text-primary);
+  font-family: inherit;
+  font-size: 1rem;
+}
+
+.form-field input:focus,
+.form-field textarea:focus {
+  outline: none;
+  border-color: var(--accent-color);
+}
+
+.input-with-icon {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.icon-btn {
+  background: rgba(255, 255, 255, 0.1);
+  border: 1px solid var(--border-dark);
+  color: var(--text-primary);
+  border-radius: 4px;
+  padding: 8px 12px;
+  cursor: pointer;
+  font-size: 1.1rem;
+}
+
+/* Native <dialog> */
+.upload-dialog {
+  border: 1px solid var(--border-dark);
+  border-radius: 6px;
+  background-color: var(--surface-dark);
+  color: var(--text-primary);
+  max-width: 320px;
+  width: 100%;
+  padding: 0;
+}
+
+.upload-dialog::backdrop {
+  background: rgba(0, 0, 0, 0.6);
+}
+
+.dialog-actions {
+  justify-content: flex-end;
+}
+
+.file-size-info {
+  margin-top: 8px;
+  font-size: 0.8rem;
+  color: var(--text-secondary);
+}
+
+.about {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
 }
 
 @media (min-width: 1024px) {
-  body {
-    display: flex;
-    place-items: center;
-  }
-
-  #app {
-    display: grid;
-/*  grid-template-columns: 1fr 1fr; */
-    padding: 0 2rem;
+  .about {
+    min-height: 60vh;
+    justify-content: center;
   }
 }

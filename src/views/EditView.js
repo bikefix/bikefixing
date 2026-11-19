@@ -150,9 +150,11 @@ export function renderEditView(container, app, params = {}) {
 
   wrapper.querySelector('#btn-save').addEventListener('click', () => {
     console.log('saving...')
-    const currentUser = firebase.auth().currentUser
-    if (currentUser) {
-      console.log(currentUser.uid)
+    const uid =
+      app?.user?.uid ||
+      (typeof firebase.auth === 'function' ? firebase.auth().currentUser?.uid : null)
+    if (uid) {
+      console.log(uid)
     }
 
     firebase

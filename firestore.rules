@@ -66,7 +66,31 @@ service cloud.firestore {
       }
     }
     match /anywhere/{id} {
-      allow read, write: if request.auth.token.permissions.bikeshop.bfx.jobs.get == true;
+      allow read: if true;
+      allow write: if request.auth.token.permissions.bikeshop.bfx.jobs.get == true;
+    }
+    // Zero-knowledge client-side encrypted job/habit payloads and shared jobs (from Habitual)
+    match /share/{docId} {
+      allow read: if true;
+      allow create, update: if request.resource.data.ciphertext != null;
+      allow delete: if resource.data.ownerPublicKey == null;
+
+      match /backups/{backupId} {
+        allow read: if true;
+        allow write: if false;
+      }
+    }
+    match /share_invites/{tokenId} {
+      allow read: if true;
+      allow create, update: if request.resource.data.docId != null;
+    }
+    match /habit_chats/{docId}/messages/{msgId} {
+      allow read: if true;
+      allow create, update: if request.resource.data.ciphertext != null && request.resource.data.writerPublicKey != null;
+    }
+    match /habit_data/{syncCode} {
+      allow read: if true;
+      allow create, update: if request.resource.data.ciphertext != null;
     }
   }
 }

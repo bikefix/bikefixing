@@ -265,3 +265,359 @@ body {
     justify-content: center;
   }
 }
+
+/* Header Navigation & Local-First Jobs UI */
+.app-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 16px;
+}
+
+.app-nav {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.btn-sm {
+  padding: 6px 12px;
+  font-size: 0.78rem;
+}
+
+.form-field input[type='tel'],
+.form-field input[type='email'],
+.form-field input[type='password'],
+.form-field input[type='date'],
+.form-select,
+.jobs-search-input,
+.add-log-row input,
+.chat-input-row input,
+.add-service-row input {
+  width: 100%;
+  padding: 10px 12px;
+  background-color: rgba(255, 255, 255, 0.06);
+  border: 1px solid var(--border-dark);
+  border-radius: 4px;
+  color: var(--text-primary);
+  font-family: inherit;
+  font-size: 0.95rem;
+}
+
+.form-select option {
+  background-color: var(--surface-dark);
+  color: var(--text-primary);
+}
+
+.form-row-2 {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 16px;
+}
+
+.form-row-3 {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 16px;
+}
+
+/* First-Time Role Onboarding */
+.role-onboarding-card {
+  max-width: 760px;
+  margin: 24px auto;
+  border: 1px solid var(--border-dark);
+}
+
+.onboarding-subtitle {
+  font-size: 1rem;
+  margin-bottom: 18px;
+}
+
+.role-choice-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 16px;
+  margin-top: 12px;
+}
+
+.role-choice-btn {
+  background: rgba(255, 255, 255, 0.04);
+  border: 2px solid var(--border-dark);
+  border-radius: 8px;
+  padding: 20px;
+  color: var(--text-primary);
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.2s ease, background-color 0.2s ease;
+}
+
+.role-choice-btn:hover {
+  border-color: var(--accent-color);
+  background: rgba(237, 104, 3, 0.1);
+}
+
+.role-icon {
+  font-size: 2rem;
+  margin-bottom: 8px;
+}
+
+.role-title {
+  font-size: 1.15rem;
+  font-weight: 700;
+  margin-bottom: 8px;
+}
+
+.role-desc {
+  font-size: 0.85rem;
+  color: var(--text-secondary);
+  line-height: 1.45;
+}
+
+/* Jobs View */
+.jobs-view,
+.job-detail-view {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.jobs-header-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  flex-wrap: wrap;
+  gap: 16px;
+}
+
+.jobs-title {
+  margin: 0 0 8px 0;
+  font-size: 1.5rem;
+}
+
+.role-badge-row,
+.role-toggle-row,
+.jobs-header-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.role-badge {
+  background: rgba(237, 104, 3, 0.2);
+  border: 1px solid var(--accent-color);
+  color: #fff;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+
+.local-first-pill,
+.local-badge {
+  background: rgba(255, 255, 255, 0.08);
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 0.75rem;
+  color: var(--text-secondary);
+}
+
+.shared-badge,
+.verified-sig-pill {
+  background: rgba(51, 182, 121, 0.2);
+  border: 1px solid #33b679;
+  color: #7ef0b8;
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 0.75rem;
+}
+
+.jobs-filters {
+  margin-top: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.status-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.status-tab,
+.status-step-btn {
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid var(--border-dark);
+  color: var(--text-secondary);
+  padding: 6px 12px;
+  border-radius: 4px;
+  cursor: pointer;
+  font-size: 0.8rem;
+}
+
+.status-tab.active,
+.status-step-btn.active {
+  background: var(--accent-color);
+  border-color: var(--accent-color);
+  color: #fff;
+  font-weight: 600;
+}
+
+.status-step-btn.completed:not(.active) {
+  border-color: #33b679;
+  color: #7ef0b8;
+}
+
+.jobs-list {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.job-card-header,
+.job-detail-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.bike-color-pill {
+  display: inline-block;
+  padding: 4px 12px;
+  border-radius: 4px;
+  font-weight: 700;
+  margin-right: 8px;
+}
+
+.job-customer-name {
+  margin-right: 8px;
+  font-weight: 600;
+}
+
+.job-meta-row,
+.job-detail-sub {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+  margin-top: 8px;
+}
+
+.job-latest-log {
+  margin-top: 8px;
+  padding: 8px 10px;
+  background: rgba(255, 255, 255, 0.04);
+  border-radius: 4px;
+  font-size: 0.82rem;
+}
+
+.status-pill {
+  background: rgba(237, 104, 3, 0.25);
+  border: 1px solid var(--accent-color);
+  padding: 4px 10px;
+  border-radius: 4px;
+  font-weight: 600;
+  font-size: 0.8rem;
+}
+
+.status-banner {
+  margin-top: 12px;
+  padding: 10px 14px;
+  border-radius: 4px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  background: rgba(66, 165, 245, 0.15);
+  border: 1px solid #42a5f5;
+}
+
+.status-banner-success {
+  background: rgba(51, 182, 121, 0.18);
+  border-color: #33b679;
+}
+
+.status-banner-error {
+  background: rgba(213, 0, 0, 0.2);
+  border-color: #ef5350;
+}
+
+/* Share Modal & Detail Sections */
+.share-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.72);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  z-index: 200;
+}
+
+.share-modal-card {
+  max-width: 640px;
+  width: 100%;
+  flex: 0 1 auto;
+}
+
+.status-pipeline {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 12px 0 20px;
+}
+
+.services-table {
+  width: 100%;
+  border-collapse: collapse;
+  margin-bottom: 12px;
+}
+
+.services-table th,
+.services-table td {
+  padding: 8px;
+  border-bottom: 1px solid var(--border-dark);
+  text-align: left;
+}
+
+.add-log-row,
+.chat-input-row {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.job-logs-list,
+.job-chat-messages {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 260px;
+  overflow-y: auto;
+}
+
+.job-log-item,
+.chat-msg-item {
+  padding: 8px 12px;
+  background: rgba(255, 255, 255, 0.04);
+  border-radius: 4px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.chat-msg-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.75rem;
+  color: var(--text-secondary);
+}
+
+.section-divider {
+  border: none;
+  border-top: 1px solid var(--border-dark);
+  margin: 16px 0;
+}

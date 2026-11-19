@@ -9,20 +9,20 @@ export function renderCreateView(container, app, params = {}) {
   wrapper.innerHTML = `
     <div class="card edit-card">
       <div class="card-title">
-        <h2>Edit Page: <span id="create-heading-title">loading...</span></h2>
+        <h2>Create Page: <span id="create-heading-title"></span></h2>
       </div>
       <div class="card-text">
         <label class="form-field">
           <span>Title</span>
-          <input type="text" id="create-title" value="loading..." />
+          <input type="text" id="create-title" value="" />
         </label>
 
         <label class="form-field">
           <span>Content</span>
-          <textarea id="create-content" rows="6">loading...</textarea>
+          <textarea id="create-content" rows="6"></textarea>
         </label>
 
-        <div id="create-content-preview" class="content-preview"><div>loading...</div></div>
+        <div id="create-content-preview" class="content-preview"><div></div></div>
         <br />
 
         <label class="form-field">

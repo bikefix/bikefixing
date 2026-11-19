@@ -3,12 +3,13 @@ import './assets/main.css'
 import SimpleIDB from './simpleIDB.js'
 import store, { deepEqual } from './store.js'
 import { createRouter } from './router/index.js'
-import { getSig } from './crypto.js'
+import { getSig, CryptoKeys, E2EE } from './crypto.js'
+import localFirst from './localFirst.js'
 import firebase from 'firebase/compat/app'
 import 'firebase/compat/firestore'
 import TypesenseInstantSearchAdapter from 'typesense-instantsearch-adapter'
 
-export { deepEqual }
+export { deepEqual, localFirst, CryptoKeys, E2EE }
 
 firebase.initializeApp({
   apiKey: 'AIzaSyCn21vUBcaJn5MxXYJb5NbyoMr8XV1gjP8',
@@ -72,70 +73,42 @@ export function noVowels(string) {
 }
 
 export function asyncUser(field = 'uid') {
-  return new Promise((resolve, reject) => {
-    if (!('indexedDB' in window)) {
-      return reject(new Error("This browser doesn't support IndexedDB"))
-    }
-    try {
-      const request = indexedDB.open('firebaseLocalStorageDb')
-      request.onerror = (e) => reject(e)
-      request.onsuccess = () => {
-        const db = request.result
-        try {
-          console.log('getting user')
-          SimpleIDB.get('user', (user) => {
-            if (user && typeof user === 'object' && user[field]) {
-              return resolve(user)
-            }
-            try {
-              if (!db.objectStoreNames.contains('firebaseLocalStorage')) {
-                return reject(new Error('No user found'))
-              }
-              const transaction = db.transaction(['firebaseLocalStorage'], 'readonly')
-              const objStore = transaction.objectStore('firebaseLocalStorage')
-              const r = objStore.getAll()
-              r.onsuccess = () => {
-                let userT = { uid: '', user_id: '' }
-                r.result.forEach((v) => {
-                  if (v.value?.uid) {
-                    userT = parseJwt(v.value?.stsTokenManager?.accessToken)
-                  }
-                })
-                if (userT.uid || userT.user_id) {
-                  const newUser = {
-                    uid: userT.user_id,
-                    ...userT,
-                    ...(typeof user === 'object' ? user : {})
-                  }
-                  if (!app.user) {
-                    app.user = newUser
-                  }
-                  if (newUser[field]) {
-                    return resolve(newUser)
-                  } else {
-                    return reject(new Error('user does not have ' + field))
-                  }
-                } else {
-                  return reject(new Error('No user token found'))
-                }
-              }
-              r.onerror = (e) => reject(e)
-            } catch (e) {
-              return reject(e)
-            }
-          })
-        } catch (e) {
-          return reject(e)
-        }
+  return localFirst.loadStateAsync().then(() =>
+    CryptoKeys.getOrCreateUserKeyPair().then((kp) => {
+      const uid = (kp && kp.publicKeyBase64) || localFirst.CLIENT_ID
+      const localUser = {
+        uid,
+        role: localFirst.state.role,
+        displayName:
+          localFirst.state.profile?.displayName ||
+          (localFirst.state.role === 'shop'
+            ? 'Bike Shop'
+            : localFirst.state.role === 'customer'
+              ? 'Customer'
+              : ''),
+        ...(localFirst.state.profile || {})
       }
-    } catch (e) {
-      return reject(e)
-    }
-  })
+      if (localFirst.hasRole()) {
+        app.user = localUser
+      }
+      if (!field || field === 'uid' || localUser[field]) {
+        return localUser
+      }
+      return SimpleIDB.get('user').then((cached) => {
+        if (cached && typeof cached === 'object' && cached[field]) {
+          return { ...localUser, ...cached }
+        }
+        return localUser
+      })
+    })
+  )
 }
 
 export const app = {
   user: false,
+  localFirst,
+  CryptoKeys,
+  E2EE,
   store,
   asyncUser,
   SimpleIDB,
@@ -368,6 +341,11 @@ export const app = {
               <a href="/" class="logo">
                 <img alt="bikefix logo" class="logo" src="/bikefix.png" width="300" height="125" />
               </a>
+              <nav class="app-nav">
+                <a href="/" class="btn btn-text btn-sm">Home</a>
+                <a href="/jobs" class="btn btn-secondary btn-sm">Jobs</a>
+                <a href="/login" class="btn btn-text btn-sm">Local Sync &amp; Identity</a>
+              </nav>
             </header>
             <div id="router-outlet"></div>
           </div>
@@ -381,25 +359,38 @@ export const app = {
   }
 }
 
-window.app = app
+if (typeof window !== 'undefined') {
+  window.app = app
+  window.HabitualCore = localFirst
+}
+
+localFirst.loadState()
+if (localFirst.hasRole()) {
+  app.user = {
+    uid: localFirst.CLIENT_ID,
+    role: localFirst.state.role,
+    displayName:
+      localFirst.state.profile?.displayName ||
+      (localFirst.state.role === 'shop' ? 'Bike Shop' : 'Customer')
+  }
+}
 
 const timer = setTimeout(() => {
-  app.user = false
   app.mount('#app')
-}, 1000)
+}, 500)
 
-asyncUser('ts_nodes')
+asyncUser()
   .then((user) => {
-    if (user && 'ts_key' in user) {
-      console.log('search client loading')
+    if (user && 'ts_key' in user && 'ts_nodes' in user) {
       app.jobSearch = getSearchAdapter(user.ts_key, user.ts_nodes)
-      console.log('search client loaded')
     }
-    console.log('user', user)
-    app.user = user
+    if (localFirst.hasRole()) {
+      app.user = user
+    }
+    localFirst.SyncTargets.Firestore.startAllPerHabitLiveSyncs()
   })
   .catch((e) => {
-    console.error(e)
+    console.warn('Local-first startup note:', e)
   })
   .finally(() => {
     clearTimeout(timer)

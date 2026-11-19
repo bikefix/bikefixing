@@ -1,8 +1,407 @@
+function getSubtleCrypto() {
+  if (typeof globalThis !== 'undefined' && globalThis.crypto && globalThis.crypto.subtle) {
+    return globalThis.crypto.subtle
+  }
+  if (typeof window !== 'undefined' && window.crypto && window.crypto.subtle) {
+    return window.crypto.subtle
+  }
+  if (typeof crypto !== 'undefined' && crypto.subtle) {
+    return crypto.subtle
+  }
+  return null
+}
+
+function getCryptoObj() {
+  if (typeof globalThis !== 'undefined' && globalThis.crypto) return globalThis.crypto
+  if (typeof window !== 'undefined' && window.crypto) return window.crypto
+  if (typeof crypto !== 'undefined') return crypto
+  return null
+}
+
+export function arrayBufferToBase64(buffer) {
+  let binary = ''
+  const bytes = new Uint8Array(buffer)
+  const len = bytes.byteLength
+  for (let i = 0; i < len; i++) {
+    binary += String.fromCharCode(bytes[i])
+  }
+  if (typeof btoa !== 'undefined') {
+    return btoa(binary)
+  }
+  if (typeof Buffer !== 'undefined') {
+    return Buffer.from(bytes).toString('base64')
+  }
+  throw new Error('No Base64 encoder available')
+}
+
+export function base64ToArrayBuffer(base64) {
+  if (typeof atob !== 'undefined') {
+    const binaryString = atob(base64)
+    const len = binaryString.length
+    const bytes = new Uint8Array(len)
+    for (let i = 0; i < len; i++) {
+      bytes[i] = binaryString.charCodeAt(i)
+    }
+    return bytes.buffer
+  }
+  if (typeof Buffer !== 'undefined') {
+    const buf = Buffer.from(base64, 'base64')
+    return buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength)
+  }
+  throw new Error('No Base64 decoder available')
+}
+
+// --- HABITUAL E2EE (AES-256-GCM + PBKDF2 SHA-256) ---
+export const E2EE = {
+  _keyCache: new Map(),
+
+  _getSaltHex(saltBytes) {
+    if (!saltBytes) return ''
+    let hex = ''
+    for (let i = 0; i < saltBytes.length; i++) {
+      hex += saltBytes[i].toString(16).padStart(2, '0')
+    }
+    return hex
+  },
+
+  getKey(passphrase, saltBytes) {
+    const subtle = getSubtleCrypto()
+    if (!subtle) return Promise.reject(new Error('Web Crypto API is required'))
+    const saltHex = this._getSaltHex(saltBytes)
+    const cacheKey = passphrase + '_' + saltHex
+
+    if (this._keyCache.has(cacheKey)) {
+      return Promise.resolve(this._keyCache.get(cacheKey))
+    }
+
+    const enc = new TextEncoder()
+    const isEmulLocal =
+      (typeof window !== 'undefined' &&
+        window.location &&
+        (window.location.hostname === '127.0.0.1' ||
+          window.location.hostname === 'localhost' ||
+          window.location.protocol === 'file:' ||
+          window.location.search.includes('emulator=true') ||
+          (typeof localStorage !== 'undefined' &&
+            localStorage.getItem('habitual_use_firestore_emulator') === 'true'))) ||
+      (typeof process !== 'undefined' &&
+        process.env &&
+        (process.env.VITEST ||
+          process.env.NODE_ENV === 'test' ||
+          process.env.FIRESTORE_EMULATOR_HOST ||
+          process.env.FIREBASE_FIRESTORE_EMULATOR_HOST ||
+          process.env.FUNCTIONS_EMULATOR))
+
+    const iterations = isEmulLocal ? 1 : 100000
+
+    return subtle
+      .importKey('raw', enc.encode(passphrase), 'PBKDF2', false, ['deriveKey'])
+      .then((baseKey) =>
+        subtle.deriveKey(
+          {
+            name: 'PBKDF2',
+            salt: saltBytes,
+            iterations,
+            hash: 'SHA-256'
+          },
+          baseKey,
+          { name: 'AES-GCM', length: 256 },
+          false,
+          ['encrypt', 'decrypt']
+        )
+      )
+      .then((derivedKey) => {
+        this._keyCache.set(cacheKey, derivedKey)
+        if (this._keyCache.size > 50) {
+          const firstKey = this._keyCache.keys().next().value
+          this._keyCache.delete(firstKey)
+        }
+        return derivedKey
+      })
+  },
+
+  getSaltForPassphrase(passphrase) {
+    const subtle = getSubtleCrypto()
+    if (!subtle) return Promise.reject(new Error('Web Crypto API is required'))
+    const enc = new TextEncoder()
+    return subtle
+      .digest('SHA-256', enc.encode('habitual_salt_v1_' + passphrase))
+      .then((hashBuffer) => new Uint8Array(hashBuffer, 0, 16))
+  },
+
+  encrypt(jsonPayload, passphrase) {
+    if (!passphrase || passphrase.trim() === '') {
+      return Promise.resolve(JSON.stringify(jsonPayload))
+    }
+    const subtle = getSubtleCrypto()
+    const cryptoObj = getCryptoObj()
+    if (!subtle || !cryptoObj) return Promise.reject(new Error('Web Crypto API is required'))
+
+    const enc = new TextEncoder()
+    const plaintext = enc.encode(JSON.stringify(jsonPayload))
+
+    return this.getSaltForPassphrase(passphrase).then((salt) => {
+      const iv = cryptoObj.getRandomValues(new Uint8Array(12))
+      return this.getKey(passphrase, salt)
+        .then((key) => subtle.encrypt({ name: 'AES-GCM', iv }, key, plaintext))
+        .then((encryptedBuffer) => {
+          const encryptedArr = new Uint8Array(encryptedBuffer)
+          const combined = new Uint8Array(salt.length + iv.length + encryptedArr.length)
+          combined.set(salt, 0)
+          combined.set(iv, salt.length)
+          combined.set(encryptedArr, salt.length + iv.length)
+          return 'ENC:' + arrayBufferToBase64(combined.buffer)
+        })
+    })
+  },
+
+  decrypt(cipherTextString, passphrase) {
+    if (!cipherTextString) return Promise.reject(new Error('Empty ciphertext'))
+    if (!cipherTextString.startsWith('ENC:')) {
+      try {
+        return Promise.resolve(JSON.parse(cipherTextString))
+      } catch (e) {
+        return Promise.reject(new Error('Invalid unencrypted JSON format'))
+      }
+    }
+
+    if (!passphrase || passphrase.trim() === '') {
+      return Promise.reject(new Error('Passphrase required for encrypted sync file.'))
+    }
+
+    const subtle = getSubtleCrypto()
+    if (!subtle) return Promise.reject(new Error('Web Crypto API is required'))
+
+    const bytes = new Uint8Array(base64ToArrayBuffer(cipherTextString.slice(4)))
+    const salt = bytes.slice(0, 16)
+    const iv = bytes.slice(16, 28)
+    const ciphertext = bytes.slice(28)
+
+    return this.getKey(passphrase, salt)
+      .then((key) => subtle.decrypt({ name: 'AES-GCM', iv }, key, ciphertext))
+      .then((decryptedBuffer) => {
+        const dec = new TextDecoder()
+        return JSON.parse(dec.decode(decryptedBuffer))
+      })
+  }
+}
+
+// --- HABITUAL CRYPTOKEYS (ECDSA P-256 ZERO-LOGIN DEVICE IDENTITY & SIGNATURES) ---
+export const CryptoKeys = {
+  arrayBufferToBase64,
+  base64ToArrayBuffer,
+  _cachedKeyPair: null,
+
+  generateKeyPair() {
+    const subtle = getSubtleCrypto()
+    if (!subtle) {
+      return Promise.reject(
+        new Error('Web Crypto API (crypto.subtle) is not supported in this environment.')
+      )
+    }
+    return subtle.generateKey(
+      {
+        name: 'ECDSA',
+        namedCurve: 'P-256'
+      },
+      true,
+      ['sign', 'verify']
+    )
+  },
+
+  exportPublicKey(publicKey) {
+    const subtle = getSubtleCrypto()
+    if (!subtle) return Promise.reject(new Error('Web Crypto API is required'))
+    return subtle.exportKey('spki', publicKey).then((spkiBuffer) => arrayBufferToBase64(spkiBuffer))
+  },
+
+  importPublicKey(spkiBase64) {
+    const subtle = getSubtleCrypto()
+    if (!subtle) return Promise.reject(new Error('Web Crypto API is required'))
+    try {
+      const buffer = base64ToArrayBuffer(spkiBase64)
+      return subtle.importKey(
+        'spki',
+        buffer,
+        {
+          name: 'ECDSA',
+          namedCurve: 'P-256'
+        },
+        true,
+        ['verify']
+      )
+    } catch (e) {
+      return Promise.reject(e)
+    }
+  },
+
+  exportPrivateKey(privateKey) {
+    const subtle = getSubtleCrypto()
+    if (!subtle) return Promise.reject(new Error('Web Crypto API is required'))
+    return subtle.exportKey('jwk', privateKey).then((jwk) => JSON.stringify(jwk))
+  },
+
+  importPrivateKey(jwkString) {
+    const subtle = getSubtleCrypto()
+    if (!subtle) return Promise.reject(new Error('Web Crypto API is required'))
+    try {
+      const jwk = typeof jwkString === 'string' ? JSON.parse(jwkString) : jwkString
+      return subtle.importKey(
+        'jwk',
+        jwk,
+        {
+          name: 'ECDSA',
+          namedCurve: 'P-256'
+        },
+        true,
+        ['sign']
+      )
+    } catch (e) {
+      return Promise.reject(e)
+    }
+  },
+
+  getOrCreateUserKeyPair() {
+    if (this._cachedKeyPair) {
+      return Promise.resolve(this._cachedKeyPair)
+    }
+
+    let stored = null
+    if (typeof localStorage !== 'undefined') {
+      try {
+        const item =
+          localStorage.getItem('habitual_ec_keypair') || localStorage.getItem('bikefix_ec_keypair')
+        if (item) stored = JSON.parse(item)
+      } catch (e) {
+        console.warn('Error reading stored keypair:', e)
+      }
+    }
+
+    if (stored && stored.privateKeyJwk && stored.publicKeySpki) {
+      return Promise.all([
+        this.importPrivateKey(stored.privateKeyJwk),
+        this.importPublicKey(stored.publicKeySpki)
+      ])
+        .then((keys) => {
+          const result = {
+            privateKey: keys[0],
+            publicKey: keys[1],
+            publicKeyBase64: stored.publicKeySpki
+          }
+          this._cachedKeyPair = result
+          return result
+        })
+        .catch(() => this._createNewUserKeyPair())
+    }
+
+    return this._createNewUserKeyPair()
+  },
+
+  _createNewUserKeyPair() {
+    let generatedKeys = null
+    let pubSpki = ''
+    let privJwk = ''
+
+    return this.generateKeyPair()
+      .then((keyPair) => {
+        generatedKeys = keyPair
+        return this.exportPublicKey(keyPair.publicKey)
+      })
+      .then((spkiBase64) => {
+        pubSpki = spkiBase64
+        return this.exportPrivateKey(generatedKeys.privateKey)
+      })
+      .then((jwkString) => {
+        privJwk = jwkString
+        if (typeof localStorage !== 'undefined') {
+          try {
+            const serialized = JSON.stringify({
+              privateKeyJwk: privJwk,
+              publicKeySpki: pubSpki
+            })
+            localStorage.setItem('habitual_ec_keypair', serialized)
+            localStorage.setItem('bikefix_ec_keypair', serialized)
+          } catch (e) {
+            console.warn('Unable to store keypair in localStorage:', e)
+          }
+        }
+        const result = {
+          privateKey: generatedKeys.privateKey,
+          publicKey: generatedKeys.publicKey,
+          publicKeyBase64: pubSpki
+        }
+        this._cachedKeyPair = result
+        return result
+      })
+  },
+
+  signPayload(privateKey, payload) {
+    const subtle = getSubtleCrypto()
+    if (!subtle) return Promise.reject(new Error('Web Crypto API is required'))
+    const dataStr = typeof payload === 'string' ? payload : JSON.stringify(payload)
+    const enc = new TextEncoder()
+    const buffer = enc.encode(dataStr)
+
+    return subtle
+      .sign(
+        {
+          name: 'ECDSA',
+          hash: { name: 'SHA-256' }
+        },
+        privateKey,
+        buffer
+      )
+      .then((signatureBuffer) => arrayBufferToBase64(signatureBuffer))
+  },
+
+  verifySignature(publicKeyBase64, signatureBase64, payload) {
+    if (!publicKeyBase64 || !signatureBase64) {
+      return Promise.resolve(false)
+    }
+    const subtle = getSubtleCrypto()
+    if (!subtle) return Promise.resolve(false)
+    const dataStr = typeof payload === 'string' ? payload : JSON.stringify(payload)
+    const enc = new TextEncoder()
+    const payloadBuffer = enc.encode(dataStr)
+
+    return this.importPublicKey(publicKeyBase64)
+      .then((pubKey) => {
+        const sigBuffer = base64ToArrayBuffer(signatureBase64)
+        return subtle.verify(
+          {
+            name: 'ECDSA',
+            hash: { name: 'SHA-256' }
+          },
+          pubKey,
+          sigBuffer,
+          payloadBuffer
+        )
+      })
+      .catch((err) => {
+        console.warn('Signature verification failed with error:', err)
+        return false
+      })
+  },
+
+  encryptChatMessage(payloadObj, secretKey) {
+    return E2EE.encrypt(payloadObj, secretKey || 'habitual_chat_default_key')
+  },
+
+  decryptChatMessage(ciphertext, secretKey) {
+    if (!ciphertext || !ciphertext.startsWith('ENC:')) {
+      return Promise.reject(new Error('Invalid ciphertext format'))
+    }
+    return E2EE.decrypt(ciphertext, secretKey || 'habitual_chat_default_key')
+  }
+}
+
+// --- LEGACY COMPATIBILITY EXPORTS ---
 function importKey(keyAsJson, cb) {
+  const subtle = getSubtleCrypto()
   const key = JSON.parse(keyAsJson)
   const hard = key.hard ? new RegExp(key.hard, 'g') : ''
 
-  return window.crypto.subtle
+  return subtle
     .importKey('jwk', key, { name: 'ECDSA', namedCurve: 'P-256' }, false, key.key_ops)
     .then((importedKey) => cb(importedKey, hard))
     .catch((e) => {
@@ -19,36 +418,23 @@ function str2ab(str) {
   return buf
 }
 
-function arrayToBase64String(ab) {
-  const bytes = new Uint8Array(ab)
-  let binary = ''
-  for (let i = 0; i < bytes.byteLength; i++) {
-    binary += String.fromCharCode(bytes[i])
-  }
-  return window.btoa(binary)
-}
-
-function base64ToArrayBuffer(s) {
-  const asciiString = window.atob(s)
-  return Uint8Array.from(asciiString, (char) => char.charCodeAt(0))
-}
-
 export function sign(string, privateKey, cb = console.log) {
+  const subtle = getSubtleCrypto()
   const data = str2ab(string)
 
   return importKey(privateKey, (key, regx) => {
     const algo = { name: 'ECDSA', hash: { name: 'SHA-256' } }
     if (!regx) {
-      return window.crypto.subtle
+      return subtle
         .sign(algo, key, data)
-        .then((signature) => cb(arrayToBase64String(signature)))
+        .then((signature) => cb(arrayBufferToBase64(signature)))
         .catch((e) => {
           console.error(e)
         })
     } else {
       const doWork = () =>
-        window.crypto.subtle.sign(algo, key, data).then((signature) => {
-          const sig = arrayToBase64String(signature)
+        subtle.sign(algo, key, data).then((signature) => {
+          const sig = arrayBufferToBase64(signature)
           return regx.test(sig) ? cb(sig) : doWork()
         })
       return doWork()
@@ -57,7 +443,8 @@ export function sign(string, privateKey, cb = console.log) {
 }
 
 function exportKey(key, cb = console.log) {
-  return window.crypto.subtle
+  const subtle = getSubtleCrypto()
+  return subtle
     .exportKey('jwk', key)
     .then((keydata) => {
       const serialized = JSON.stringify(keydata)
@@ -70,8 +457,9 @@ function exportKey(key, cb = console.log) {
 }
 
 export function generate(privateKeyCB, publicKeyCB) {
+  const subtle = getSubtleCrypto()
   const keys = {}
-  return window.crypto.subtle
+  return subtle
     .generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify'])
     .then((key) =>
       exportKey(key.privateKey, privateKeyCB)
@@ -89,10 +477,16 @@ export function generate(privateKeyCB, publicKeyCB) {
 }
 
 export function verify(string, signature, publicKey, cb = console.log) {
+  const subtle = getSubtleCrypto()
   const data = str2ab(string)
   return importKey(publicKey, (key) => {
-    return window.crypto.subtle
-      .verify({ name: 'ECDSA', hash: { name: 'SHA-256' } }, key, base64ToArrayBuffer(signature), data)
+    return subtle
+      .verify(
+        { name: 'ECDSA', hash: { name: 'SHA-256' } },
+        key,
+        new Uint8Array(base64ToArrayBuffer(signature)),
+        data
+      )
       .then((isValid) => cb(isValid))
       .catch((e) => {
         console.error(e)
@@ -101,8 +495,9 @@ export function verify(string, signature, publicKey, cb = console.log) {
 }
 
 export async function sha256(str) {
+  const subtle = getSubtleCrypto()
   const buffer = new TextEncoder().encode(str)
-  const hash = await window.crypto.subtle.digest('SHA-256', buffer)
+  const hash = await subtle.digest('SHA-256', buffer)
   return Array.from(new Uint8Array(hash))
     .map((b) => b.toString(16).padStart(2, '0'))
     .join('')

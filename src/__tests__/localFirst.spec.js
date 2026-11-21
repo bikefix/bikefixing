@@ -1,6 +1,11 @@
 // @vitest-environment jsdom
-import { describe, it, expect, beforeEach } from 'vitest'
-import localFirst, { getStatus } from '../localFirst.js'
+import { describe, it, expect, beforeEach, vi } from 'vitest'
+import localFirst, {
+  getStatus,
+  getJobPricingBreakdown,
+  formatDateKey,
+  generateQRCodeSVG
+} from '../localFirst.js'
 import { CryptoKeys, E2EE } from '../crypto.js'
 import { renderJobsView } from '../views/JobsView.js'
 import { renderJobView } from '../views/JobView.js'
@@ -36,7 +41,7 @@ describe('Local-First Bikefix (Adapted from Habitual)', () => {
     // Onboarding is replaced by the local-first jobs dashboard
     expect(container.querySelector('[data-testid="role-onboarding"]')).toBeNull()
     expect(container.querySelector('[data-testid="active-role-badge"]').textContent).toContain(
-      'Bike Shop Mode'
+      'Bike Shop Owner Mode'
     )
   })
 
@@ -238,5 +243,1195 @@ describe('Local-First Bikefix (Adapted from Habitual)', () => {
 
     expect(localFirst.state.role).toBe('shop')
     expect(app.user.role).toBe('shop')
+  })
+
+  it('separates reusable bikes from jobs and tracks both past jobs and customer bike history', async () => {
+    localFirst.setRole('customer', { displayName: 'Alex' })
+
+    // 1. Add a reusable bike
+    const savedBike = await localFirst.saveBike({
+      make: 'Brompton',
+      model: 'C Line Explore',
+      color: '#009688',
+      customer: { name: 'Alex' }
+    })
+    expect(localFirst.state.bikes.length).toBe(1)
+    expect(savedBike.id).toBeTruthy()
+
+    // 2. Customer adds past bike history (e.g. previous maintenance done)
+    await localFirst.addBikeHistoryEntry(savedBike.id, {
+      date: '2026-04-12',
+      title: 'Fitted Schwalbe Marathon Racer tyres',
+      notes: 'Front and rear tyres + tubes'
+    })
+
+    // 3. Create two separate jobs reusing the exact same bike
+    await localFirst.saveJob({
+      id: 'job_spring_tuneup',
+      name: 'Spring Tune-Up',
+      bike: savedBike.id,
+      services: [{ title: 'Gear Adjustment', price: 25, num: 1 }],
+      status: 'Collected',
+      createdAt: '2026-06-01'
+    })
+
+    await localFirst.saveJob({
+      id: 'job_autumn_service',
+      name: 'Autumn Service',
+      bike: savedBike.id,
+      services: [{ title: 'Brake Pads & Chain', price: 65, num: 1 }],
+      status: 'ToDo',
+      createdAt: '2026-11-19'
+    })
+
+    // Still only 1 reusable bike in state.bikes, linked to 2 jobs
+    expect(localFirst.state.bikes.length).toBe(1)
+    const bikeJobs = localFirst.getJobsForBike(savedBike.id)
+    expect(bikeJobs.length).toBe(2)
+
+    // Full bike history includes both the 2 workshop jobs and the customer's manual entry
+    const fullHistory = localFirst.getBikeFullHistory(savedBike.id)
+    expect(fullHistory.length).toBe(3)
+    expect(fullHistory.some((h) => h.title.includes('Schwalbe Marathon Racer'))).toBe(true)
+    expect(fullHistory.some((h) => h.title.includes('Gear Adjustment'))).toBe(true)
+    expect(fullHistory.some((h) => h.title.includes('Brake Pads & Chain'))).toBe(true)
+
+    // 4. Customer can also add bike history directly from the JobView UI
+    const detailContainer = document.createElement('div')
+    renderJobView(detailContainer, {}, { id: 'job_autumn_service' })
+    expect(detailContainer.querySelector('[data-testid="job-bike-history-card"]')).not.toBeNull()
+
+    detailContainer.querySelector('#job-bh-title').value = 'Oiled chain and checked hinge clamps'
+    detailContainer.querySelector('#job-bh-notes').value = 'Done at home'
+    detailContainer.querySelector('[data-testid="btn-job-add-bike-history"]').click()
+
+    await new Promise((r) => setTimeout(r, 20))
+    const updatedHistory = localFirst.getBikeFullHistory(savedBike.id)
+    expect(updatedHistory.length).toBe(4)
+    expect(
+      detailContainer.querySelector('[data-testid="job-bike-history-list"]').textContent
+    ).toContain('Oiled chain and checked hinge clamps')
+  })
+
+  it('enforces role-specific job visibility: Shop Owner sees all jobs, Mechanic only sees ToDo list, Customer only sees their jobs without shop filter lists', async () => {
+    // Seed 3 jobs: 1 Booked (shop), 1 ToDo (shop), 1 Customer job (Ready)
+    localFirst.setRole('shop', { displayName: 'Bikefix Owner' })
+    await localFirst.saveJob({
+      id: 'job_booked_1',
+      name: 'Trek FX (Booked)',
+      customer: { name: 'Other Customer' },
+      createdByRole: 'shop',
+      status: 'Booked'
+    })
+    await localFirst.saveJob({
+      id: 'job_todo_1',
+      name: 'Specialized Sirrus (ToDo)',
+      customer: { name: 'Other Customer' },
+      createdByRole: 'shop',
+      status: 'ToDo'
+    })
+    await localFirst.saveJob({
+      id: 'job_customer_own',
+      name: 'Alex Brompton',
+      customer: { name: 'Alex' },
+      createdByRole: 'customer',
+      status: 'Ready'
+    })
+
+    // 1. Bike Shop Owner sees all 3 jobs and the shop filter bar
+    const shopContainer = document.createElement('div')
+    renderJobsView(shopContainer, {})
+    expect(shopContainer.querySelector('[data-testid="shop-jobs-filter-bar"]')).not.toBeNull()
+    expect(shopContainer.querySelectorAll('.job-card').length).toBe(3)
+
+    // 2. Mechanic ONLY sees the To-Do list (job_todo_1) and no full shop filter tabs
+    localFirst.setRole('mechanic', { displayName: 'Dave Mechanic' })
+    const mechContainer = document.createElement('div')
+    renderJobsView(mechContainer, {})
+    expect(mechContainer.querySelector('[data-testid="shop-jobs-filter-bar"]')).toBeNull()
+    expect(mechContainer.querySelector('[data-testid="mechanic-todo-banner"]')).not.toBeNull()
+    const mechCards = mechContainer.querySelectorAll('.job-card')
+    expect(mechCards.length).toBe(1)
+    expect(mechCards[0].textContent).toContain('Specialized Sirrus (ToDo)')
+
+    // 3. Customer does NOT see shop filter lists or other shop jobs — only their own job
+    localFirst.setRole('customer', { displayName: 'Alex' })
+    // Clear bikes created while in shop mode so customer only owns their job
+    localFirst.state.bikes = []
+    const custContainer = document.createElement('div')
+    renderJobsView(custContainer, {})
+    expect(custContainer.querySelector('[data-testid="shop-jobs-filter-bar"]')).toBeNull()
+    expect(custContainer.querySelector('[data-testid="mechanic-todo-banner"]')).toBeNull()
+    const custCards = custContainer.querySelectorAll('.job-card')
+    expect(custCards.length).toBe(1)
+    expect(custCards[0].textContent).toContain('Alex Brompton')
+  })
+
+  it('manages the Parts Catalogue and adds Parts and Labour to a job with accurate pricing breakdown', async () => {
+    localFirst.setRole('mechanic', { displayName: 'Dave Mechanic' })
+
+    // 1. Add a new part to the Parts Catalogue
+    const newPart = await localFirst.savePart({
+      id: 'part_shimano_cassette',
+      title: 'Shimano 11-Speed Cassette',
+      category: 'Drivetrain',
+      make: 'Shimano',
+      itemPrice: 45,
+      labourPrice: 20,
+      cost: 24
+    })
+    expect(newPart.price).toBe(65)
+    expect(
+      localFirst.getPartsCatalogue().some((p) => p.id === 'part_shimano_cassette')
+    ).toBe(true)
+
+    // 2. Create a ToDo job and add both the catalogue part and extra workshop labour
+    await localFirst.saveJob({
+      id: 'job_drivetrain_overhaul',
+      name: 'Canyon Endurace',
+      status: 'ToDo',
+      services: []
+    })
+
+    await localFirst.addJobPart('job_drivetrain_overhaul', {
+      partId: 'part_shimano_cassette',
+      num: 1
+    })
+    await localFirst.addJobLabour('job_drivetrain_overhaul', {
+      title: 'Bottom Bracket Servicing & Ultrasonic Clean',
+      hours: 1.5,
+      rate: 40
+    })
+
+    const job = localFirst.state.habits.find((j) => j.id === 'job_drivetrain_overhaul')
+    expect(job.services.length).toBe(2)
+
+    const breakdown = getJobPricingBreakdown(job.services)
+    // Part itemPrice = 45; Fitting labour (20) + 1.5h * 40 (60) = 80; Total = 125
+    expect(breakdown.partsTotal).toBe(45)
+    expect(breakdown.labourTotal).toBe(80)
+    expect(breakdown.total).toBe(125)
+
+    // Verify JobView renders the Parts Total, Labour Total, and Overall Total
+    const detailContainer = document.createElement('div')
+    renderJobView(detailContainer, {}, { id: 'job_drivetrain_overhaul' })
+    expect(detailContainer.querySelector('[data-testid="job-parts-total"]').textContent).toBe(
+      '£45.00'
+    )
+    expect(detailContainer.querySelector('[data-testid="job-labour-total"]').textContent).toBe(
+      '£80.00'
+    )
+    expect(detailContainer.querySelector('[data-testid="job-overall-total"]').textContent).toBe(
+      '£125.00'
+    )
+  })
+
+  it('keeps the Parts Catalogue unique to each Bike Shop Owner', async () => {
+    // 1. First Bike Shop Owner: Camden Bikefix
+    localFirst.setRole('shop', { displayName: 'Camden Bikefix', shopName: 'Camden Bikefix' })
+    expect(localFirst.getActiveShopId()).toBe('shop_camden_bikefix')
+    expect(localFirst.getPartsCatalogue().length).toBe(0)
+
+    await localFirst.savePart({
+      id: 'part_camden_tyre',
+      title: 'Camden Custom Brompton Tanwall Tyre',
+      itemPrice: 42,
+      labourPrice: 15
+    })
+    expect(localFirst.getPartsCatalogue().length).toBe(1)
+    expect(localFirst.getPartsCatalogue()[0].title).toBe('Camden Custom Brompton Tanwall Tyre')
+
+    // 2. Second Bike Shop Owner: Soho Cycles
+    localFirst.setRole('shop', { displayName: 'Soho Cycles', shopName: 'Soho Cycles' })
+    expect(localFirst.getActiveShopId()).toBe('shop_soho_cycles')
+    // Soho Cycles must NOT see Camden Bikefix's parts catalogue!
+    expect(localFirst.getPartsCatalogue().length).toBe(0)
+
+    await localFirst.savePart({
+      id: 'part_soho_chain',
+      title: 'Soho Gold Track Chain',
+      itemPrice: 30,
+      labourPrice: 12
+    })
+    expect(localFirst.getPartsCatalogue().length).toBe(1)
+    expect(localFirst.getPartsCatalogue()[0].title).toBe('Soho Gold Track Chain')
+
+    // 3. Switching back to Camden Bikefix shows only Camden Bikefix's catalogue
+    localFirst.setRole('shop', { displayName: 'Camden Bikefix', shopName: 'Camden Bikefix' })
+    expect(localFirst.getPartsCatalogue().length).toBe(1)
+    expect(localFirst.getPartsCatalogue()[0].title).toBe('Camden Custom Brompton Tanwall Tyre')
+  })
+
+  it('automatically migrates from localStorage to IndexedDB when running out of space or hitting QuotaExceededError', async () => {
+    expect(localFirst.activeStorageEngine).toBe('localStorage')
+
+    const idbSetSpy = vi
+      .spyOn(localFirst.IndexedDBDriver, 'setItem')
+      .mockResolvedValue(undefined)
+
+    const migrationEvents = []
+    const unsub = localFirst.subscribe((detail) => {
+      if (detail && detail.type === 'storage_migrated') {
+        migrationEvents.push(detail)
+      }
+    })
+
+    // Case 1: Running out of space threshold exceeded
+    localFirst.localStorageQuotaThresholdBytes = 200 // Force low threshold (200 bytes)
+    localFirst.setRole('shop', { displayName: 'Camden Bikefix' })
+    await localFirst.saveJob({
+      id: 'job_large_1',
+      name: 'Cargo Bike Overhaul',
+      description: 'Large job payload triggering automatic migration to IndexedDB'
+    })
+
+    await new Promise((r) => setTimeout(r, 20))
+    expect(localFirst.activeStorageEngine).toBe('indexedDB')
+    expect(localStorage.getItem('habitual_storage_engine')).toBe('indexedDB')
+    expect(idbSetSpy).toHaveBeenCalled()
+    expect(migrationEvents.length).toBeGreaterThanOrEqual(1)
+    expect(migrationEvents[0].from).toBe('localStorage')
+    expect(migrationEvents[0].to).toBe('indexedDB')
+
+    // Case 2: Reactive QuotaExceededError thrown by localStorage.setItem
+    localFirst.setStorageEngine('localStorage')
+    localFirst.localStorageQuotaThresholdBytes = 4 * 1024 * 1024
+    expect(localFirst.activeStorageEngine).toBe('localStorage')
+
+    const origSetItem = Storage.prototype.setItem
+    let threwOnce = false
+    Storage.prototype.setItem = function (k, v) {
+      if (k === localFirst.STORAGE_KEY && !threwOnce) {
+        threwOnce = true
+        const err = new Error('QuotaExceededError: The quota has been exceeded.')
+        err.name = 'QuotaExceededError'
+        throw err
+      }
+      return origSetItem.call(this, k, v)
+    }
+
+    try {
+      localFirst.saveState()
+      await new Promise((r) => setTimeout(r, 20))
+      expect(localFirst.activeStorageEngine).toBe('indexedDB')
+      expect(localStorage.getItem('habitual_storage_engine')).toBe('indexedDB')
+    } finally {
+      Storage.prototype.setItem = origSetItem
+      unsub()
+      idbSetSpy.mockRestore()
+    }
+  })
+
+  it('supports Habitual multi-device data sharing via Master Passphrase, Sync Channel Code, QR code pairing, and encrypted /habit_data/{syncCode} sync', async () => {
+    // 1. Device A: Bike Shop Owner sets up bikes, parts catalogue, and jobs locally
+    localFirst.setRole('shop', { displayName: 'Camden Bikefix', shopName: 'Camden Bikefix' })
+    const savedBike = await localFirst.saveBike({
+      id: 'bike_sync_brompton',
+      make: 'Brompton',
+      model: 'C Line Explore',
+      color: '#009688',
+      history: [{ id: 'hist_1', date: '2026-02-01', title: 'Hinge clamp replaced' }]
+    })
+    expect(savedBike.id).toBe('bike_sync_brompton')
+
+    await localFirst.savePart({
+      id: 'part_sync_chain',
+      title: 'Brompton 6-Speed Chain',
+      itemPrice: 24,
+      labourPrice: 15
+    })
+
+    await localFirst.saveJob({
+      id: 'job_sync_1',
+      name: 'Brompton C Line Service',
+      bike: 'bike_sync_brompton',
+      status: 'ToDo',
+      services: [{ title: 'Full Annual Service', price: 75, num: 1 }]
+    })
+
+    // Mock Firestore /habit_data/{syncCode} cloud store
+    const cloudHabitDataDocs = {}
+    const startLiveSpy = vi
+      .spyOn(localFirst.SyncTargets.Firestore, 'startLiveSync')
+      .mockResolvedValue(undefined)
+    const stopLiveSpy = vi
+      .spyOn(localFirst.SyncTargets.Firestore, 'stopLiveSync')
+      .mockImplementation(() => {})
+    const initSpy = vi.spyOn(localFirst.SyncTargets.Firestore, 'init').mockImplementation(() => {
+      localFirst.SyncTargets.Firestore.db = {
+        collection: (colName) => {
+          if (colName !== 'habit_data') throw new Error('Unexpected collection ' + colName)
+          return {
+            doc: (docId) => ({
+              get: () =>
+                Promise.resolve({
+                  exists: Boolean(cloudHabitDataDocs[docId]),
+                  data: () => cloudHabitDataDocs[docId] || null
+                }),
+              set: (data, opts) => {
+                cloudHabitDataDocs[docId] =
+                  opts && opts.merge
+                    ? { ...(cloudHabitDataDocs[docId] || {}), ...data }
+                    : { ...data }
+                return Promise.resolve()
+              }
+            })
+          }
+        }
+      }
+      return Promise.resolve(localFirst.SyncTargets.Firestore.db)
+    })
+
+    try {
+      // 2. Device A configures Master Passphrase & Sync Channel Code and uploads encrypted store
+      localFirst.SyncTargets.Firestore.setSyncCode('HAB-BIKE99')
+      expect(localFirst.SyncTargets.Firestore.getSyncCode()).toBe('HAB-BIKE99')
+
+      const passRes = await localFirst.SyncManager.updatePassphrase('MasterWorkshopKey2026!')
+      expect(passRes.success).toBe(true)
+      expect(passRes.ciphertext.startsWith('ENC:')).toBe(true)
+
+      localFirst.SyncManager.toggleTarget('firestore', true)
+      await localFirst.SyncManager.broadcastWrite()
+
+      // Verify /habit_data/HAB-BIKE99 holds zero-knowledge AES-256-GCM ciphertext
+      expect(cloudHabitDataDocs['HAB-BIKE99']).toBeDefined()
+      expect(cloudHabitDataDocs['HAB-BIKE99'].ciphertext.startsWith('ENC:')).toBe(true)
+      expect(cloudHabitDataDocs['HAB-BIKE99'].ciphertext).not.toContain('Brompton C Line Service')
+
+      // Verify a different device with the WRONG Master Passphrase cannot overwrite the channel
+      await expect(
+        localFirst.SyncTargets.Firestore.validateChannelAccess('HAB-BIKE99', 'WrongPassphrase')
+      ).rejects.toThrow(/different Master Passphrase/)
+
+      // 3. Render LoginView in "Pair Another Device" mode and verify QR code SVG & pairing link
+      localStorage.setItem('habitual_firestore_share_mode', 'true')
+      const loginContainer = document.createElement('div')
+      renderLoginView(loginContainer, {})
+
+      const syncCodeInput = loginContainer.querySelector('[data-testid="input-firestore-sync-code"]')
+      expect(syncCodeInput).not.toBeNull()
+      expect(syncCodeInput.value).toBe('HAB-BIKE99')
+
+      const qrDisplay = loginContainer.querySelector('[data-testid="firestore-sync-qr-display"]')
+      expect(qrDisplay).not.toBeNull()
+      expect(qrDisplay.innerHTML).toContain('<svg')
+
+      const pairingLink = localFirst.SyncManager.getDevicePairingLink()
+      expect(pairingLink).toContain('#sync?code=HAB-BIKE99')
+      expect(pairingLink).toContain('pass=MasterWorkshopKey2026!')
+
+      // 4. Device B starts completely blank and pairs using the Sync Code + Master Passphrase
+      localStorage.clear()
+      localFirst.resetState()
+      expect(localFirst.state.habits.length).toBe(0)
+      expect(localFirst.state.bikes.length).toBe(0)
+      expect(localFirst.state.parts.length).toBe(0)
+
+      await localFirst.SyncManager.pairDevice('hab-bike99', 'MasterWorkshopKey2026!')
+
+      expect(localFirst.SyncTargets.Firestore.getSyncCode()).toBe('HAB-BIKE99')
+      expect(localFirst.SyncManager.isTargetEnabled('firestore')).toBe(true)
+      expect(localFirst.state.habits.length).toBe(1)
+      expect(localFirst.state.habits[0].name).toBe('Brompton C Line Service')
+      expect(localFirst.state.bikes.length).toBe(1)
+      expect(localFirst.state.bikes[0].model).toBe('C Line Explore')
+      expect(localFirst.getPartsCatalogue('shop_camden_bikefix').length).toBe(1)
+      expect(localFirst.getPartsCatalogue('shop_camden_bikefix')[0].title).toBe(
+        'Brompton 6-Speed Chain'
+      )
+    } finally {
+      startLiveSpy.mockRestore()
+      stopLiveSpy.mockRestore()
+      initSpy.mockRestore()
+    }
+  })
+
+  it('syncs shared jobs through Firestore using the local copy until real content changes (ignoring signature/timestamp-only updates)', async () => {
+    localFirst.setRole('shop', { displayName: 'Camden Bikefix', shopName: 'Camden Bikefix' })
+    const userKp = await CryptoKeys.getOrCreateUserKeyPair()
+    localFirst.CLIENT_ID = userKp.publicKeyBase64
+
+    const docId = 'share_doc_brompton_1'
+    const passphrase = 'SharedJobSecretKey123'
+
+    await localFirst.saveJob({
+      id: 'job_shared_1',
+      name: 'Brompton Rear Hinge Repair',
+      status: 'ToDo',
+      customer: { name: 'Alex', phone: '+447700900123', email: 'alex@example.com' },
+      phone: '+447700900123',
+      services: [{ title: 'Rear Hinge Pin & Bushings', price: 65, num: 1 }],
+      sharing: {
+        enabled: true,
+        docId,
+        collection: docId,
+        password: passphrase,
+        readOnly: false,
+        enableChat: true
+      }
+    })
+
+    const shareStore = {}
+    const shareSnapshotListeners = []
+    let shareSetCount = 0
+
+    const initSpy = vi.spyOn(localFirst.SyncTargets.Firestore, 'init').mockImplementation(() => {
+      localFirst.SyncTargets.Firestore.db = {
+        collection: (colName) => {
+          if (colName === 'share') {
+            return {
+              doc: (id) => ({
+                get: () =>
+                  Promise.resolve({
+                    exists: Boolean(shareStore[id]),
+                    data: () => shareStore[id] || null
+                  }),
+                set: (data, opts) => {
+                  shareSetCount++
+                  shareStore[id] =
+                    opts && opts.merge ? { ...(shareStore[id] || {}), ...data } : { ...data }
+                  return Promise.resolve()
+                },
+                onSnapshot: (cb) => {
+                  shareSnapshotListeners.push(cb)
+                  return () => {}
+                }
+              })
+            }
+          }
+          if (colName === 'habit_chats') {
+            return {
+              doc: () => ({
+                collection: () => ({
+                  onSnapshot: () => () => {}
+                })
+              })
+            }
+          }
+          throw new Error('Unexpected collection ' + colName)
+        }
+      }
+      return Promise.resolve(localFirst.SyncTargets.Firestore.db)
+    })
+
+    try {
+      const job = localFirst.state.habits.find((h) => h.id === 'job_shared_1')
+
+      // 1. Initial upload writes to Firestore /share/{docId}
+      await localFirst.SyncTargets.Firestore.uploadPerHabitBackup(job)
+      expect(shareSetCount).toBe(1)
+      expect(shareStore[docId]).toBeDefined()
+      expect(shareStore[docId].ciphertext.startsWith('ENC:')).toBe(true)
+
+      // 2. Calling uploadPerHabitBackup again when only updatedAt timestamp changed does NOT write to Firestore
+      job.updatedAt = Date.now() + 60000
+      await localFirst.SyncTargets.Firestore.uploadPerHabitBackup(job)
+      expect(shareSetCount).toBe(1)
+
+      // 3. Start live sync on /share/{docId}
+      await localFirst.SyncTargets.Firestore.startPerHabitLiveSync(job)
+      expect(shareSnapshotListeners.length).toBe(1)
+
+      const saveStateSpy = vi.spyOn(localFirst, 'saveState')
+
+      // 4. Simulate an incoming Firestore snapshot where ONLY the timestamp, ciphertext IV, and ECDSA signature changed
+      //    (content is identical). Local copy must be kept without triggering saveState.
+      const sameContentPayload = {
+        ...localFirst.getPerHabitPayload(job),
+        updatedAt: Date.now() + 999999
+      }
+      const reEncryptedSameContent = await E2EE.encrypt(sameContentPayload, passphrase)
+      const sameHash = localFirst.computeDataHash(sameContentPayload)
+      const newSig = await CryptoKeys.signPayload(
+        userKp.privateKey,
+        `${docId}:${reEncryptedSameContent}:${sameHash}`
+      )
+
+      shareSnapshotListeners[0]({
+        exists: true,
+        metadata: { hasPendingWrites: false },
+        data: () => ({
+          ...shareStore[docId],
+          ciphertext: reEncryptedSameContent,
+          updatedAt: Date.now() + 999999,
+          hashOfdata: sameHash,
+          signature: newSig
+        })
+      })
+
+      await new Promise((r) => setTimeout(r, 40))
+      expect(saveStateSpy).not.toHaveBeenCalled()
+
+      // 5. Now simulate an incoming Firestore snapshot where actual job content changed (status -> 'Ready')
+      const changedPayload = {
+        ...localFirst.getPerHabitPayload(job),
+        status: 'Ready',
+        Ready: 'zzzzzz',
+        updatedAt: Date.now() + 1200000
+      }
+      const changedCipher = await E2EE.encrypt(changedPayload, passphrase)
+      const changedHash = localFirst.computeDataHash(changedPayload)
+      const changedSig = await CryptoKeys.signPayload(
+        userKp.privateKey,
+        `${docId}:${changedCipher}:${changedHash}`
+      )
+
+      shareSnapshotListeners[0]({
+        exists: true,
+        metadata: { hasPendingWrites: false },
+        data: () => ({
+          ...shareStore[docId],
+          ciphertext: changedCipher,
+          updatedAt: Date.now() + 1200000,
+          hashOfdata: changedHash,
+          signature: changedSig
+        })
+      })
+
+      await new Promise((r) => setTimeout(r, 80))
+      expect(saveStateSpy).toHaveBeenCalled()
+      expect(getStatus(localFirst.state.habits[0])).toBe('Ready')
+      saveStateSpy.mockRestore()
+    } finally {
+      initSpy.mockRestore()
+    }
+  })
+
+  it('notifies job participants (and dispatches to pluggable MMS/SMS transport adapters) only when a message from a DIFFERENT public key is posted', async () => {
+    localFirst.setRole('shop', { displayName: 'Camden Bikefix', shopName: 'Camden Bikefix' })
+
+    // Generate two distinct ECDSA P-256 keypairs: Shop Keypair (local device) & Customer Keypair (remote sender)
+    const shopKp = await CryptoKeys.getOrCreateUserKeyPair()
+    localFirst.CLIENT_ID = shopKp.publicKeyBase64
+
+    const rawCustomerKeyPair = await crypto.subtle.generateKey(
+      { name: 'ECDSA', namedCurve: 'P-256' },
+      true,
+      ['sign', 'verify']
+    )
+    const customerSpki = await crypto.subtle.exportKey('spki', rawCustomerKeyPair.publicKey)
+    const customerPubKeyBase64 = CryptoKeys.arrayBufferToBase64(customerSpki)
+
+    const docId = 'share_doc_chat_notify_1'
+    const passphrase = 'ChatSharedPassword99'
+
+    await localFirst.saveJob({
+      id: 'job_notify_1',
+      name: 'Surly Long Haul Trucker',
+      status: 'ToDo',
+      customer: { name: 'Sarah Connor', phone: '+447700900555', email: 'sarah@example.com' },
+      phone: '+447700900555',
+      email: 'sarah@example.com',
+      sharing: {
+        enabled: true,
+        docId,
+        collection: docId,
+        password: passphrase,
+        ownerPublicKey: shopKp.publicKeyBase64,
+        allowedPublicKeys: [shopKp.publicKeyBase64, customerPubKeyBase64],
+        enableChat: true
+      }
+    })
+
+    // Register a pluggable future MMS / SMS gateway adapter
+    const mmsDeliveries = []
+    localFirst.registerNotificationAdapter('mms_gateway', (notification) => {
+      mmsDeliveries.push({
+        to: notification.mmsPayload.to,
+        body: notification.mmsPayload.body,
+        writerPublicKey: notification.writerPublicKey,
+        jobId: notification.jobId
+      })
+      return Promise.resolve({ adapter: 'mms_gateway', delivered: true })
+    })
+
+    const inAppEvents = []
+    const unsubEvents = localFirst.subscribe((detail) => {
+      if (detail && detail.type === 'job_message_notification') {
+        inAppEvents.push(detail.notification)
+      }
+    })
+
+    let chatSnapshotCallback = null
+    const initSpy = vi.spyOn(localFirst.SyncTargets.Firestore, 'init').mockImplementation(() => {
+      localFirst.SyncTargets.Firestore.db = {
+        collection: (colName) => {
+          if (colName === 'habit_chats') {
+            return {
+              doc: () => ({
+                collection: () => ({
+                  onSnapshot: (cb) => {
+                    chatSnapshotCallback = cb
+                    return () => {}
+                  }
+                })
+              })
+            }
+          }
+          return {
+            doc: () => ({
+              onSnapshot: () => () => {}
+            })
+          }
+        }
+      }
+      return Promise.resolve(localFirst.SyncTargets.Firestore.db)
+    })
+
+    try {
+      const unsubChat = localFirst.SyncTargets.Firestore.subscribeToSharedHabitMessages(
+        docId,
+        passphrase
+      )
+      await new Promise((r) => setTimeout(r, 20))
+      expect(chatSnapshotCallback).not.toBeNull()
+
+      // 1. Message posted by the SAME public key (shopKp.publicKeyBase64) -> MUST NOT trigger a notification
+      const selfMsgId = 'msg_self_1'
+      const selfCipher = await CryptoKeys.encryptChatMessage(
+        {
+          text: 'We have ordered your new touring tyres.',
+          senderName: 'Camden Bikefix',
+          senderRole: 'shop',
+          senderPublicKey: shopKp.publicKeyBase64,
+          timestamp: Date.now()
+        },
+        passphrase
+      )
+      const selfSig = await CryptoKeys.signPayload(
+        shopKp.privateKey,
+        `${docId}:${selfMsgId}:${selfCipher}`
+      )
+
+      // 2. Message posted by a DIFFERENT public key (customerPubKeyBase64) -> MUST trigger notification & MMS adapter
+      const remoteMsgId = 'msg_customer_2'
+      const remoteCipher = await CryptoKeys.encryptChatMessage(
+        {
+          text: 'Great, please also fit new mudguards while it is in the stand!',
+          senderName: 'Sarah Connor',
+          senderRole: 'customer',
+          senderPublicKey: customerPubKeyBase64,
+          timestamp: Date.now() + 1000
+        },
+        passphrase
+      )
+      const remoteSig = await CryptoKeys.signPayload(
+        rawCustomerKeyPair.privateKey,
+        `${docId}:${remoteMsgId}:${remoteCipher}`
+      )
+
+      chatSnapshotCallback({
+        docs: [
+          {
+            id: selfMsgId,
+            data: () => ({
+              docId,
+              msgId: selfMsgId,
+              ciphertext: selfCipher,
+              writerPublicKey: shopKp.publicKeyBase64,
+              signature: selfSig,
+              timestamp: Date.now()
+            })
+          },
+          {
+            id: remoteMsgId,
+            data: () => ({
+              docId,
+              msgId: remoteMsgId,
+              ciphertext: remoteCipher,
+              writerPublicKey: customerPubKeyBase64,
+              signature: remoteSig,
+              timestamp: Date.now() + 1000
+            })
+          }
+        ]
+      })
+
+      await new Promise((r) => setTimeout(r, 120))
+
+      // Only the message from the DIFFERENT public key triggered a notification
+      expect(inAppEvents.length).toBe(1)
+      expect(inAppEvents[0].msgId).toBe(remoteMsgId)
+      expect(inAppEvents[0].writerPublicKey).toBe(customerPubKeyBase64)
+      expect(inAppEvents[0].senderName).toBe('Sarah Connor')
+      expect(inAppEvents[0].text).toContain('fit new mudguards')
+
+      // Verify pluggable MMS gateway adapter received the pre-formatted phone payload
+      expect(mmsDeliveries.length).toBe(1)
+      expect(mmsDeliveries[0].to).toBe('+447700900555')
+      expect(mmsDeliveries[0].body).toContain('[Surly Long Haul Trucker] Sarah Connor:')
+      expect(mmsDeliveries[0].writerPublicKey).toBe(customerPubKeyBase64)
+
+      // 3. Re-receiving the exact same snapshot does NOT duplicate notifications
+      chatSnapshotCallback({
+        docs: [
+          {
+            id: remoteMsgId,
+            data: () => ({
+              docId,
+              msgId: remoteMsgId,
+              ciphertext: remoteCipher,
+              writerPublicKey: customerPubKeyBase64,
+              signature: remoteSig,
+              timestamp: Date.now() + 1000
+            })
+          }
+        ]
+      })
+      await new Promise((r) => setTimeout(r, 80))
+      expect(inAppEvents.length).toBe(1)
+      expect(mmsDeliveries.length).toBe(1)
+
+      unsubChat()
+    } finally {
+      unsubEvents()
+      localFirst.unregisterNotificationAdapter('mms_gateway')
+      initSpy.mockRestore()
+    }
+  })
+
+  // --- PORTED HABITUAL CORE & CRYPTO/SYNC TESTS + BIKEFIX EXTENSION TESTS ---
+
+  it('[Habitual Feature 10 & 45] saveState minimizes stored JSON by omitting empty notes and loadStateAsync restores derived defaults', async () => {
+    const defaultColor = localFirst.getDefaultColorForId('dailyBikeCheck')
+    localFirst.setRole('shop', { displayName: 'Camden Bikefix' })
+
+    localFirst.state.habits = [
+      {
+        id: 'dailyBikeCheck',
+        category: 'Repair',
+        logs: { '2026-10-02': { count: 1, note: '' } }
+      }
+    ]
+
+    localFirst.saveState(true)
+    const rawSaved = localStorage.getItem(localFirst.STORAGE_KEY)
+    expect(rawSaved).not.toBeNull()
+
+    const parsed = JSON.parse(rawSaved)
+    const savedJob = parsed.habits[0]
+    expect(savedJob.id).toBe('dailyBikeCheck')
+    expect(savedJob.logs['2026-10-02'].note).toBeUndefined()
+
+    // Reset in-memory state and restore asynchronously via loadStateAsync()
+    localFirst.resetState()
+    expect(localFirst.state.habits.length).toBe(0)
+
+    await localFirst.loadStateAsync()
+    expect(localFirst.state.habits.length).toBe(1)
+    const restoredJob = localFirst.state.habits[0]
+    expect(restoredJob.name).toBe('Daily Bike Check')
+    expect(restoredJob.colorTheme).toBe(defaultColor)
+    expect(restoredJob.logs['2026-10-02'].count).toBe(1)
+    expect(restoredJob.logs['2026-10-02'].note).toBe('')
+  })
+
+  it('[Habitual Feature 37] tombstones deleted jobs, bikes, and parts and propagates deletions across devices via mergeStatePayloads', async () => {
+    localFirst.setRole('shop', { displayName: 'Camden Bikefix', shopName: 'Camden Bikefix' })
+
+    await localFirst.saveBike({ id: 'bike_del_1', make: 'Trek', model: 'FX3' })
+    await localFirst.saveBike({ id: 'bike_keep_2', make: 'Brompton', model: 'P Line' })
+
+    await localFirst.savePart({ id: 'part_del_1', title: 'Old Rim Tape', itemPrice: 4 })
+    await localFirst.savePart({ id: 'part_keep_2', title: 'SwissStop Pads', itemPrice: 22 })
+
+    await localFirst.saveJob({ id: 'job_del_1', name: 'Trek FX3 Tune', status: 'ToDo' })
+    await localFirst.saveJob({ id: 'job_keep_2', name: 'Brompton P Line Tune', status: 'ToDo' })
+
+    // Delete 1 bike, 1 part, and 1 job on Device A
+    localFirst.deleteBike('bike_del_1')
+    localFirst.deletePart('part_del_1')
+    localFirst.deleteJob('job_del_1')
+
+    expect(localFirst.state.deletedBikeIds).toContain('bike_del_1')
+    expect(localFirst.state.deletedPartIds).toContain('part_del_1')
+    expect(localFirst.state.deletedHabitIds).toContain('job_del_1')
+
+    // Device B still has all 2 bikes, 2 parts, and 2 jobs in its local state
+    const deviceBPayload = {
+      bikes: [
+        { id: 'bike_del_1', make: 'Trek', model: 'FX3' },
+        { id: 'bike_keep_2', make: 'Brompton', model: 'P Line' }
+      ],
+      parts: [
+        { id: 'part_del_1', title: 'Old Rim Tape', shopId: 'shop_camden_bikefix', itemPrice: 4 },
+        { id: 'part_keep_2', title: 'SwissStop Pads', shopId: 'shop_camden_bikefix', itemPrice: 22 }
+      ],
+      habits: [
+        { id: 'job_del_1', name: 'Trek FX3 Tune', status: 'ToDo' },
+        { id: 'job_keep_2', name: 'Brompton P Line Tune', status: 'ToDo' }
+      ],
+      deletedBikeIds: [],
+      deletedPartIds: [],
+      deletedHabitIds: []
+    }
+
+    const deviceAPayload = localFirst.getPayloadFromState()
+    const merged = localFirst.mergeStatePayloads(deviceBPayload, deviceAPayload)
+
+    expect(merged.bikes.map((b) => b.id)).toEqual(['bike_keep_2'])
+    expect(merged.parts.map((p) => p.id)).toEqual(['part_keep_2'])
+    expect(merged.habits.map((h) => h.id)).toEqual(['job_keep_2'])
+    expect(merged.deletedBikeIds).toContain('bike_del_1')
+    expect(merged.deletedPartIds).toContain('part_del_1')
+    expect(merged.deletedHabitIds).toContain('job_del_1')
+  })
+
+  it('[Habitual Issue #26] CryptoKeys caches ECDSA P-256 keypair in localStorage and encryptChatMessage/decryptChatMessage roundtrips and rejects wrong secret keys', async () => {
+    const kp1 = await CryptoKeys.getOrCreateUserKeyPair()
+    expect(kp1.publicKey).toBeDefined()
+    expect(kp1.privateKey).toBeDefined()
+    expect(typeof kp1.publicKeyBase64).toBe('string')
+    expect(kp1.publicKeyBase64.length).toBeGreaterThan(50)
+
+    // Subsequent call retrieves the exact same cached keypair from localStorage
+    CryptoKeys._cachedKeyPair = null
+    const kp2 = await CryptoKeys.getOrCreateUserKeyPair()
+    expect(kp2.publicKeyBase64).toBe(kp1.publicKeyBase64)
+
+    // Chat message encryption & decryption roundtrip
+    const chatSecret = 'workshop_chat_passphrase_2026!'
+    const msgPayload = {
+      text: 'Your bottom bracket bearings have arrived!',
+      senderName: 'Camden Bikefix',
+      senderRole: 'shop',
+      senderPublicKey: kp1.publicKeyBase64,
+      timestamp: 1700000000000
+    }
+
+    const encryptedMsg = await CryptoKeys.encryptChatMessage(msgPayload, chatSecret)
+    expect(typeof encryptedMsg).toBe('string')
+    expect(encryptedMsg).not.toContain('bottom bracket')
+
+    const decryptedMsg = await CryptoKeys.decryptChatMessage(encryptedMsg, chatSecret)
+    expect(decryptedMsg.text).toBe('Your bottom bracket bearings have arrived!')
+    expect(decryptedMsg.senderName).toBe('Camden Bikefix')
+    expect(decryptedMsg.senderPublicKey).toBe(kp1.publicKeyBase64)
+
+    // Rejects wrong chat secret key
+    await expect(CryptoKeys.decryptChatMessage(encryptedMsg, 'wrong_secret_key')).rejects.toThrow()
+  })
+
+  it('[Habitual Issue #26] createShareInviteToken and redeemShareInviteToken enforce a single-use cryptographic invite lifecycle', async () => {
+    const ownerKp = await CryptoKeys.getOrCreateUserKeyPair()
+    const docId = 'share_doc_invite_lifecycle'
+    let inviteDoc = null
+    let shareDoc = {
+      ownerPublicKey: ownerKp.publicKeyBase64,
+      allowedPublicKeys: [ownerKp.publicKeyBase64]
+    }
+
+    const initSpy = vi.spyOn(localFirst.SyncTargets.Firestore, 'init').mockImplementation(() => {
+      localFirst.SyncTargets.Firestore.db = {
+        collection: (colName) => ({
+          doc: () => ({
+            get: () => {
+              if (colName === 'share_invites') {
+                return Promise.resolve({
+                  exists: Boolean(inviteDoc),
+                  data: () => inviteDoc
+                })
+              }
+              return Promise.resolve({
+                exists: true,
+                data: () => shareDoc
+              })
+            },
+            set: (data, opts) => {
+              if (colName === 'share_invites') {
+                inviteDoc = opts && opts.merge ? { ...(inviteDoc || {}), ...data } : { ...data }
+              } else if (colName === 'share') {
+                shareDoc = opts && opts.merge ? { ...(shareDoc || {}), ...data } : { ...data }
+              }
+              return Promise.resolve()
+            }
+          })
+        })
+      }
+      return Promise.resolve(localFirst.SyncTargets.Firestore.db)
+    })
+
+    try {
+      // 1. Owner creates a signed single-use invite token
+      const inviteRes = await localFirst.SyncTargets.Firestore.createShareInviteToken(
+        docId,
+        'InvitePass123'
+      )
+      expect(inviteRes.token.startsWith('inv_')).toBe(true)
+      expect(inviteRes.url).toContain('#share-invite?')
+      expect(inviteRes.url).toContain(`col=${docId}`)
+      expect(inviteDoc.used).toBe(false)
+
+      // 2. Second device (Mechanic) generates its own keypair and redeems the invite token
+      localStorage.removeItem('habitual_ec_keypair')
+      localStorage.removeItem('bikefix_ec_keypair')
+      CryptoKeys._cachedKeyPair = null
+      const mechanicKp = await CryptoKeys.getOrCreateUserKeyPair()
+      expect(mechanicKp.publicKeyBase64).not.toBe(ownerKp.publicKeyBase64)
+
+      const redeemRes = await localFirst.SyncTargets.Firestore.redeemShareInviteToken(
+        docId,
+        inviteRes.token
+      )
+      expect(redeemRes.success).toBe(true)
+      expect(shareDoc.allowedPublicKeys).toContain(mechanicKp.publicKeyBase64)
+      expect(inviteDoc.used).toBe(true)
+      expect(inviteDoc.usedBy).toBe(mechanicKp.publicKeyBase64)
+
+      // 3. Attempting to redeem the same single-use token a second time is rejected
+      await expect(
+        localFirst.SyncTargets.Firestore.redeemShareInviteToken(docId, inviteRes.token)
+      ).rejects.toThrow(/already been used/)
+    } finally {
+      initSpy.mockRestore()
+    }
+  })
+
+  it('[Habitual Issue #26] blocks read-only shared jobs from uploading to Firestore and rejects unauthorized co-editor uploads', async () => {
+    const ownerKp = await CryptoKeys.getOrCreateUserKeyPair()
+    const docId = 'share_doc_readonly_guard'
+    const pass = 'ReadOnlyGuardPass123'
+
+    let firestoreWriteCount = 0
+    const initSpy = vi.spyOn(localFirst.SyncTargets.Firestore, 'init').mockImplementation(() => {
+      localFirst.SyncTargets.Firestore.db = {
+        collection: () => ({
+          doc: () => ({
+            get: () =>
+              Promise.resolve({
+                exists: true,
+                data: () => ({
+                  ownerPublicKey: 'original_shop_owner_pubkey_999',
+                  allowedPublicKeys: ['original_shop_owner_pubkey_999']
+                })
+              }),
+            set: () => {
+              firestoreWriteCount++
+              return Promise.resolve()
+            }
+          })
+        })
+      }
+      return Promise.resolve(localFirst.SyncTargets.Firestore.db)
+    })
+
+    try {
+      // 1. Read-Only shared job (customer view link ro=1) returns null immediately without touching Firestore
+      const readOnlyJob = {
+        id: 'job_ro_1',
+        name: 'Read Only Customer Job',
+        sharing: {
+          enabled: true,
+          docId,
+          password: pass,
+          readOnly: true
+        }
+      }
+      const roResult = await localFirst.SyncTargets.Firestore.uploadPerHabitBackup(readOnlyJob, true)
+      expect(roResult).toBeNull()
+      expect(firestoreWriteCount).toBe(0)
+
+      // 2. Editable shared job where this device's public key is NOT in allowedPublicKeys on Firestore is rejected
+      const uninvitedEditorJob = {
+        id: 'job_unauth_editor_1',
+        name: 'Uninvited Editor Job',
+        sharing: {
+          enabled: true,
+          docId,
+          password: pass,
+          readOnly: false,
+          ownerPublicKey: 'original_shop_owner_pubkey_999',
+          allowedPublicKeys: ['original_shop_owner_pubkey_999']
+        }
+      }
+      expect(ownerKp.publicKeyBase64).not.toBe('original_shop_owner_pubkey_999')
+      await expect(
+        localFirst.SyncTargets.Firestore.uploadPerHabitBackup(uninvitedEditorJob, true)
+      ).rejects.toThrow(/not an authorized editor/)
+      expect(firestoreWriteCount).toBe(0)
+    } finally {
+      initSpy.mockRestore()
+    }
+  })
+
+  it('[Habitual Feature 38 & QR] generates valid offline SVG QR codes with custom colors and auto-pairs via URL hash #sync?code=...&pass=...', async () => {
+    // 1. Offline QR code SVG generation
+    const svgDefault = generateQRCodeSVG('https://bikefix.co.uk/login#sync?code=HAB-123456&pass=Secret', 240, {
+      fgColor: '#009688',
+      bgColor: '#ffffff'
+    })
+    expect(svgDefault).toContain('<svg')
+    expect(svgDefault).toContain('width="240"')
+    expect(svgDefault).toContain('fill="#009688"')
+
+    const svgEmpty = generateQRCodeSVG('', 180)
+    expect(svgEmpty).toContain('No Link Data')
+
+    // 2. URL hash auto-pairing (#sync?code=HAB-PAIR77&pass=AutoPairKey2026)
+    const pullSpy = vi
+      .spyOn(localFirst.SyncManager, 'pullAndMergeAll')
+      .mockResolvedValue({ merged: true, hasChanges: false })
+    const startLiveSpy = vi
+      .spyOn(localFirst.SyncTargets.Firestore, 'startLiveSync')
+      .mockResolvedValue(undefined)
+
+    try {
+      window.location.hash = '#sync?code=HAB-PAIR77&pass=AutoPairKey2026'
+      const container = document.createElement('div')
+      renderLoginView(container, {})
+
+      await new Promise((r) => setTimeout(r, 40))
+      expect(localFirst.SyncTargets.Firestore.getSyncCode()).toBe('HAB-PAIR77')
+      expect(localFirst.SyncManager.settings.passphrase).toBe('AutoPairKey2026')
+      expect(localFirst.SyncManager.isTargetEnabled('firestore')).toBe(true)
+      expect(pullSpy).toHaveBeenCalled()
+    } finally {
+      window.location.hash = ''
+      pullSpy.mockRestore()
+      startLiveSpy.mockRestore()
+    }
+  })
+
+  it('[Bikefix + Habitual] includes Shop Parts Catalogue and Bike Record inside shared job payloads so recipients can view bike history and parts', async () => {
+    localFirst.setRole('shop', { displayName: 'Camden Bikefix', shopName: 'Camden Bikefix' })
+
+    const bike = await localFirst.saveBike({
+      id: 'bike_shared_payload_1',
+      make: 'Omnium',
+      model: 'Cargo V3',
+      color: '#EF6C00',
+      history: [{ id: 'bh_1', date: '2026-01-10', title: 'Steering rod bearing greased' }]
+    })
+
+    await localFirst.savePart({
+      id: 'part_omnium_kickstand',
+      title: 'Omnium Heavy Duty Kickstand',
+      itemPrice: 55,
+      labourPrice: 15
+    })
+
+    await localFirst.saveJob({
+      id: 'job_omnium_1',
+      name: 'Omnium Cargo V3 Service',
+      bike: bike.id,
+      status: 'ToDo',
+      services: []
+    })
+
+    const savedJobObj = localFirst.state.habits.find((h) => h.id === 'job_omnium_1')
+    const perJobPayload = localFirst.getPerJobPayload(savedJobObj)
+    expect(perJobPayload.shopId).toBe('shop_camden_bikefix')
+    expect(perJobPayload.bikeRecord).not.toBeNull()
+    expect(perJobPayload.bikeRecord.make).toBe('Omnium')
+    expect(perJobPayload.bikeRecord.history.length).toBe(1)
+    expect(Array.isArray(perJobPayload.shopPartsCatalogue)).toBe(true)
+    expect(
+      perJobPayload.shopPartsCatalogue.some((p) => p.title === 'Omnium Heavy Duty Kickstand')
+    ).toBe(true)
+
+    // Formatting helper check from Habitual Feature 1
+    expect(formatDateKey(new Date(2026, 0, 5))).toBe('2026-01-05')
+  })
+
+  it('supports Receptionist mode focusing on bikes currently in the shop, prioritizing finished (Ready) bikes and providing front-desk handover', async () => {
+    localFirst.setRole('shop', { displayName: 'Camden Bikefix', shopName: 'Camden Bikefix' })
+
+    // Create 5 jobs across various states (including Collected and filed which have left the shop)
+    await localFirst.saveJob({
+      id: 'job_rec_todo',
+      name: 'Trek Domane (In Workshop)',
+      status: 'ToDo',
+      customer: { name: 'Ben', phone: '07700111222' },
+      phone: '07700111222',
+      services: [{ title: 'Gear Tune', price: 35, num: 1 }]
+    })
+    await localFirst.saveJob({
+      id: 'job_rec_awaiting_parts',
+      name: 'Specialized Allez (Waiting Parts)',
+      status: 'AwaitingParts',
+      customer: { name: 'Chloe', phone: '07700333444' },
+      phone: '07700333444',
+      services: [{ title: 'Derailleur Hanger', price: 28, num: 1 }]
+    })
+    await localFirst.saveJob({
+      id: 'job_rec_ready',
+      name: 'Brompton C Line (Finished)',
+      status: 'Ready',
+      customer: { name: 'Alice Smith', phone: '07700999888' },
+      phone: '07700999888',
+      services: [{ title: 'Full Annual Service', price: 85, num: 1 }]
+    })
+    await localFirst.saveJob({
+      id: 'job_rec_collected',
+      name: 'Giant Escape (Already Collected)',
+      status: 'Collected',
+      customer: { name: 'Dan', phone: '07700555666' }
+    })
+    await localFirst.saveJob({
+      id: 'job_rec_filed',
+      name: 'Raleigh Classic (Archived)',
+      status: 'filed',
+      customer: { name: 'Eve', phone: '07700777888' }
+    })
+
+    // Switch to Receptionist mode
+    localFirst.setRole('receptionist', { displayName: 'Sam Reception' })
+    expect(localFirst.state.role).toBe('receptionist')
+
+    // 1. Verify getVisibleJobsForRole('receptionist') only returns bikes STILL IN THE SHOP
+    //    (excludes 'Collected' and 'filed') and orders finished 'Ready' bikes first
+    const visibleToReceptionist = localFirst.getVisibleJobsForRole()
+    expect(visibleToReceptionist.length).toBe(3)
+    expect(visibleToReceptionist.map((j) => j.id)).toEqual([
+      'job_rec_ready',
+      'job_rec_awaiting_parts',
+      'job_rec_todo'
+    ])
+
+    const summary = localFirst.getReceptionistInShopSummary()
+    expect(summary.totalInShop).toBe(3)
+    expect(summary.Ready).toBe(1)
+    expect(summary.AwaitingParts).toBe(1)
+    expect(summary.ToDo).toBe(1)
+
+    // 2. Render /jobs in Receptionist mode and verify front-desk summary counts & cards
+    const container = document.createElement('div')
+    renderJobsView(container, {})
+
+    expect(container.querySelector('[data-testid="active-role-badge"]').textContent).toContain(
+      'Receptionist Mode (Sam Reception)'
+    )
+    expect(container.querySelector('[data-testid="receptionist-inshop-panel"]')).not.toBeNull()
+    expect(
+      container.querySelector('[data-testid="receptionist-total-inshop"]').textContent
+    ).toBe('3')
+    expect(
+      container.querySelector('[data-testid="receptionist-ready-count"]').textContent
+    ).toBe('1')
+
+    const renderedCards = container.querySelectorAll('.job-card')
+    expect(renderedCards.length).toBe(3)
+    // First card is the finished Ready Brompton with customer name, phone, and handover button
+    expect(renderedCards[0].textContent).toContain('Brompton C Line (Finished)')
+    expect(renderedCards[0].textContent).toContain('Finished — Ready for Collection')
+    expect(renderedCards[0].textContent).toContain('Alice Smith')
+    expect(renderedCards[0].textContent).toContain('07700999888')
+
+    // 3. Receptionist clicks "Hand Over & Mark Collected" when Alice picks up her finished bike
+    const handoverBtn = container.querySelector('[data-testid="btn-mark-collected-job_rec_ready"]')
+    expect(handoverBtn).not.toBeNull()
+    handoverBtn.click()
+
+    // Bike is now marked Collected and no longer appears in the "Bikes Currently in Shop" list
+    const updatedJob = localFirst.state.habits.find((j) => j.id === 'job_rec_ready')
+    expect(getStatus(updatedJob)).toBe('Collected')
+    expect(localFirst.getVisibleJobsForRole().length).toBe(2)
+    expect(
+      container.querySelector('[data-testid="receptionist-total-inshop"]').textContent
+    ).toBe('2')
+    expect(
+      container.querySelector('[data-testid="receptionist-ready-count"]').textContent
+    ).toBe('0')
   })
 })

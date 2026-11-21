@@ -22,6 +22,21 @@ firebase.initializeApp({
 })
 
 const fs = firebase.firestore()
+if (
+  typeof window !== 'undefined' &&
+  window.location &&
+  (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1') &&
+  (window.__USE_FIRESTORE_EMULATOR__ ||
+    (typeof localStorage !== 'undefined' &&
+      localStorage.getItem('bikefix_use_firestore_emulator') === 'true') ||
+    new URLSearchParams(window.location.search).get('emulator') === '1')
+) {
+  try {
+    fs.useEmulator('127.0.0.1', 8080)
+  } catch (e) {
+    // Emulator already attached or not available
+  }
+}
 
 const statuses = [
   'Booked',
@@ -342,9 +357,7 @@ export const app = {
                 <img alt="bikefix logo" class="logo" src="/bikefix.png" width="300" height="125" />
               </a>
               <nav class="app-nav">
-                <a href="/" class="btn btn-text btn-sm">Home</a>
-                <a href="/jobs" class="btn btn-secondary btn-sm">Jobs</a>
-                <a href="/login" class="btn btn-text btn-sm">Local Sync &amp; Identity</a>
+                <a href="/jobs" class="btn btn-secondary btn-sm">#</a>
               </nav>
             </header>
             <div id="router-outlet"></div>
@@ -371,13 +384,18 @@ if (localFirst.hasRole()) {
     role: localFirst.state.role,
     displayName:
       localFirst.state.profile?.displayName ||
-      (localFirst.state.role === 'shop' ? 'Bike Shop' : 'Customer')
+      (localFirst.state.role === 'shop'
+        ? 'Bike Shop Owner'
+        : localFirst.state.role === 'mechanic'
+          ? 'Mechanic'
+          : localFirst.state.role === 'receptionist'
+            ? 'Receptionist'
+            : 'Customer')
   }
 }
 
-const timer = setTimeout(() => {
-  app.mount('#app')
-}, 500)
+// Mount immediately using local-first state (zero network dependency)
+app.mount('#app')
 
 asyncUser()
   .then((user) => {
@@ -387,12 +405,17 @@ asyncUser()
     if (localFirst.hasRole()) {
       app.user = user
     }
+    if (
+      localFirst.SyncManager &&
+      typeof localFirst.SyncManager.isTargetEnabled === 'function' &&
+      localFirst.SyncManager.isTargetEnabled('firestore') &&
+      localFirst.SyncManager.settings.passphrase
+    ) {
+      localFirst.SyncTargets.Firestore.startLiveSync()
+      localFirst.SyncManager.pullAndMergeAll().catch(() => {})
+    }
     localFirst.SyncTargets.Firestore.startAllPerHabitLiveSyncs()
   })
   .catch((e) => {
     console.warn('Local-first startup note:', e)
-  })
-  .finally(() => {
-    clearTimeout(timer)
-    app.mount('#app')
   })

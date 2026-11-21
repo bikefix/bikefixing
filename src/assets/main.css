@@ -621,3 +621,39 @@ body {
   border-top: 1px solid var(--border-dark);
   margin: 16px 0;
 }
+
+/* Reusable Bikes & Bike History Drawer */
+.bikes-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.bike-item-card {
+  padding: 12px 14px;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid var(--border-dark);
+  border-radius: 6px;
+}
+
+.bike-history-drawer {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border-dark);
+}
+
+.bike-history-drawer h4 {
+  margin: 0 0 10px 0;
+  color: var(--text-primary);
+}
+
+.add-bike-history-form input {
+  width: 100%;
+  padding: 8px 10px;
+  background-color: rgba(255, 255, 255, 0.06);
+  border: 1px solid var(--border-dark);
+  border-radius: 4px;
+  color: var(--text-primary);
+  font-family: inherit;
+  font-size: 0.9rem;
+}

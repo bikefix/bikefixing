@@ -1,7 +1,10 @@
 import firebase from 'firebase/compat/app'
 import 'firebase/compat/firestore'
 import { CryptoKeys, E2EE } from './crypto.js'
+import { generateQRCodeSVG } from './qr.js'
 import store from './store.js'
+
+export { generateQRCodeSVG }
 
 export const STATUSES = [
   'Booked',
@@ -11,6 +14,77 @@ export const STATUSES = [
   'AwaitingParts',
   'Collected',
   'filed'
+]
+
+export const ROLES = ['shop', 'mechanic', 'receptionist', 'customer']
+export const IN_SHOP_STATUSES = ['Ready', 'AwaitingCustomer', 'AwaitingParts', 'ToDo', 'Booked']
+
+export const DEFAULT_PARTS_CATALOGUE = [
+  {
+    id: 'part_inner_tube',
+    title: 'Inner Tube (700c / 26" / 16" Brompton)',
+    displayName: 'Inner Tube',
+    category: 'Tyres & Tubes',
+    make: 'Schwalbe',
+    model: 'Standard Butyl',
+    cost: 3.5,
+    itemPrice: 7.5,
+    labourPrice: 12.5,
+    price: 20,
+    jobDescription: 'Supply and fit replacement inner tube'
+  },
+  {
+    id: 'part_marathon_tyre',
+    title: 'Schwalbe Marathon Plus Tyre',
+    displayName: 'Marathon Plus Tyre',
+    category: 'Tyres & Tubes',
+    make: 'Schwalbe',
+    model: 'Marathon Plus',
+    cost: 22,
+    itemPrice: 38,
+    labourPrice: 15,
+    price: 53,
+    jobDescription: 'Supply and fit puncture-resistant tyre'
+  },
+  {
+    id: 'part_brake_pads',
+    title: 'Brake Pads (Pair)',
+    displayName: 'Brake Pads',
+    category: 'Brakes',
+    make: 'Kool-Stop / Shimano',
+    model: 'Rim / Disc Pads',
+    cost: 6,
+    itemPrice: 14,
+    labourPrice: 15,
+    price: 29,
+    jobDescription: 'Fit new brake pads and align calliper'
+  },
+  {
+    id: 'part_chain_9_11',
+    title: 'Chain (8/9/10/11-Speed)',
+    displayName: 'Replacement Chain',
+    category: 'Drivetrain',
+    make: 'KMC / Shimano',
+    model: 'X-Series',
+    cost: 12,
+    itemPrice: 25,
+    labourPrice: 15,
+    price: 40,
+    jobDescription: 'Size and fit new chain with quick-link'
+  },
+  {
+    id: 'part_gear_cable',
+    title: 'Stainless Gear Cable & Outer Set',
+    displayName: 'Gear Cable Set',
+    category: 'Gears',
+    make: 'Jagwire',
+    model: 'Pro Stainless',
+    cost: 5,
+    itemPrice: 12,
+    labourPrice: 20,
+    price: 32,
+    jobDescription: 'Replace inner and outer gear cable and index gears'
+  }
 ]
 
 export const COLOR_PALETTE = [
@@ -56,20 +130,63 @@ export function getStatus(job) {
   }, 'Booked')
 }
 
+export function getJobPricingBreakdown(services = []) {
+  let partsTotal = 0
+  let labourTotal = 0
+  ;(services || []).forEach((s) => {
+    const qty = +(s.num || 1)
+    if (s.type === 'labour') {
+      labourTotal += +(s.price ?? s.labourPrice ?? 0) * qty
+    } else if (s.itemPrice !== undefined || s.labourPrice !== undefined) {
+      const iPrice = +(s.itemPrice || 0)
+      const lPrice = +(s.labourPrice || 0)
+      if (iPrice > 0 || lPrice > 0) {
+        partsTotal += iPrice * qty
+        labourTotal += lPrice * qty
+      } else {
+        partsTotal += +(s.price || 0) * qty
+      }
+    } else {
+      partsTotal += +(s.price || 0) * qty
+    }
+  })
+  return {
+    partsTotal,
+    labourTotal,
+    total: partsTotal + labourTotal
+  }
+}
+
 const STORAGE_KEY = 'habitual_tracker_v1'
 const CURRENT_YEAR = new Date().getFullYear()
 
+function slugifyShopId(value) {
+  const cleaned = String(value || '')
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '_')
+    .replace(/^_+|_+$/g, '')
+  return cleaned ? `shop_${cleaned}` : ''
+}
+
 function createInitialState() {
   const habits = []
+  const bikes = []
+  const parts = []
   return {
     version: 2,
-    role: null, // 'shop' | 'customer' | null (null triggers first-time prompt)
+    role: null, // 'shop' | 'mechanic' | 'customer' | null (null triggers first-time prompt)
     profile: {
       displayName: '',
       shopName: '',
+      shopId: '',
       phone: '',
       email: ''
     },
+    bikes,
+    deletedBikeIds: [],
+    parts,
+    deletedPartIds: [],
     habits,
     get jobs() {
       return this.habits
@@ -139,6 +256,12 @@ export const LocalStorageDriver = {
   saveHabit() {
     return Promise.resolve(true)
   },
+  saveBike() {
+    return Promise.resolve(true)
+  },
+  savePart() {
+    return Promise.resolve(true)
+  },
   saveSettings() {
     return Promise.resolve(true)
   }
@@ -158,7 +281,7 @@ export const IndexedDBDriver = {
         reject(new Error('IndexedDB not supported in this browser.'))
         return
       }
-      const req = indexedDB.open(self.dbName, 2)
+      const req = indexedDB.open(self.dbName, 4)
       req.onupgradeneeded = (e) => {
         const db = e.target.result
         if (!db.objectStoreNames.contains('settings')) {
@@ -166,6 +289,12 @@ export const IndexedDBDriver = {
         }
         if (!db.objectStoreNames.contains('habits')) {
           db.createObjectStore('habits', { keyPath: 'id' })
+        }
+        if (!db.objectStoreNames.contains('bikes')) {
+          db.createObjectStore('bikes', { keyPath: 'id' })
+        }
+        if (!db.objectStoreNames.contains('parts')) {
+          db.createObjectStore('parts', { keyPath: 'id' })
         }
         if (!db.objectStoreNames.contains('logs')) {
           db.createObjectStore('logs', { keyPath: 'id' })
@@ -208,6 +337,8 @@ export const IndexedDBDriver = {
     return this.getDB().then(
       (db) =>
         new Promise((resolve, reject) => {
+          const hasBikesStore = db.objectStoreNames.contains('bikes')
+          const hasPartsStore = db.objectStoreNames.contains('parts')
           if (
             !db.objectStoreNames.contains('settings') ||
             !db.objectStoreNames.contains('habits') ||
@@ -220,19 +351,33 @@ export const IndexedDBDriver = {
             return
           }
 
-          const tx = db.transaction(['settings', 'habits', 'logs', self.storeName], 'readonly')
+          const storeNames = ['settings', 'habits', 'logs', self.storeName]
+          if (hasBikesStore) storeNames.push('bikes')
+          if (hasPartsStore) storeNames.push('parts')
+
+          const tx = db.transaction(storeNames, 'readonly')
           const settingsReq = tx.objectStore('settings').getAll()
           const habitsReq = tx.objectStore('habits').getAll()
+          const bikesReq = hasBikesStore ? tx.objectStore('bikes').getAll() : { result: [] }
+          const partsReq = hasPartsStore ? tx.objectStore('parts').getAll() : { result: [] }
           const logsReq = tx.objectStore('logs').getAll()
           const legacyReq = tx.objectStore(self.storeName).get(key)
 
           tx.oncomplete = () => {
             const settingsArr = settingsReq.result || []
             const habitsArr = habitsReq.result || []
+            const bikesArr = bikesReq.result || []
+            const partsArr = partsReq.result || []
             const logsArr = logsReq.result || []
             const legacyData = legacyReq.result
 
-            if (settingsArr.length === 0 && habitsArr.length === 0 && logsArr.length === 0) {
+            if (
+              settingsArr.length === 0 &&
+              habitsArr.length === 0 &&
+              bikesArr.length === 0 &&
+              partsArr.length === 0 &&
+              logsArr.length === 0
+            ) {
               resolve(legacyData !== undefined ? legacyData : null)
               return
             }
@@ -240,7 +385,6 @@ export const IndexedDBDriver = {
             if (legacyData && typeof legacyData === 'string') {
               try {
                 const parsedLegacy = JSON.parse(legacyData)
-                // Reconstruct granular logs onto habits
                 const habitsMap = new Map()
                 habitsArr.forEach((h) => {
                   h.logs = h.logs || {}
@@ -260,20 +404,20 @@ export const IndexedDBDriver = {
                     if (logEntry.unverified) habit.logs[date].unverified = true
                   }
                 })
-                if (habitsArr.length > 0) {
-                  parsedLegacy.habits = habitsArr
-                }
+                if (habitsArr.length > 0) parsedLegacy.habits = habitsArr
+                if (bikesArr.length > 0) parsedLegacy.bikes = bikesArr
+                if (partsArr.length > 0) parsedLegacy.parts = partsArr
                 settingsArr.forEach((s) => {
                   parsedLegacy[s.key] = s.value
                 })
                 resolve(parsedLegacy)
                 return
               } catch (e) {
-                // Continue with granular reconstruction
+                // fallback
               }
             }
 
-            const payload = { habits: [] }
+            const payload = { habits: [], bikes: bikesArr, parts: partsArr }
             settingsArr.forEach((s) => {
               payload[s.key] = s.value
             })
@@ -331,6 +475,8 @@ export const IndexedDBDriver = {
           }
 
           const rawStr = typeof value === 'string' ? value : JSON.stringify(value)
+          const hasBikesStore = db.objectStoreNames.contains('bikes')
+          const hasPartsStore = db.objectStoreNames.contains('parts')
 
           if (
             !db.objectStoreNames.contains('settings') ||
@@ -344,7 +490,11 @@ export const IndexedDBDriver = {
             return
           }
 
-          const tx = db.transaction(['settings', 'habits', 'logs', self.storeName], 'readwrite')
+          const storeNames = ['settings', 'habits', 'logs', self.storeName]
+          if (hasBikesStore) storeNames.push('bikes')
+          if (hasPartsStore) storeNames.push('parts')
+
+          const tx = db.transaction(storeNames, 'readwrite')
           tx.objectStore(self.storeName).put(rawStr, key)
 
           const settingsStore = tx.objectStore('settings')
@@ -369,6 +519,22 @@ export const IndexedDBDriver = {
 
           habitsStore.clear()
           logsStore.clear()
+
+          if (hasBikesStore) {
+            const bikesStore = tx.objectStore('bikes')
+            bikesStore.clear()
+            ;(payload.bikes || []).forEach((bike) => {
+              if (bike && bike.id) bikesStore.put({ ...bike })
+            })
+          }
+
+          if (hasPartsStore) {
+            const partsStore = tx.objectStore('parts')
+            partsStore.clear()
+            ;(payload.parts || []).forEach((part) => {
+              if (part && part.id) partsStore.put({ ...part })
+            })
+          }
 
           const items = payload.habits || payload.jobs || []
           items.forEach((habit) => {
@@ -460,6 +626,34 @@ export const IndexedDBDriver = {
     )
   },
 
+  saveBike(bike) {
+    return this.getDB().then(
+      (db) =>
+        new Promise((resolve, reject) => {
+          if (!db.objectStoreNames.contains('bikes')) return resolve(false)
+          const tx = db.transaction('bikes', 'readwrite')
+          const st = tx.objectStore('bikes')
+          st.put({ ...bike })
+          tx.oncomplete = () => resolve(true)
+          tx.onerror = (e) => reject(e.target.error)
+        })
+    )
+  },
+
+  savePart(part) {
+    return this.getDB().then(
+      (db) =>
+        new Promise((resolve, reject) => {
+          if (!db.objectStoreNames.contains('parts')) return resolve(false)
+          const tx = db.transaction('parts', 'readwrite')
+          const st = tx.objectStore('parts')
+          st.put({ ...part })
+          tx.oncomplete = () => resolve(true)
+          tx.onerror = (e) => reject(e.target.error)
+        })
+    )
+  },
+
   saveSettings(settings) {
     return this.getDB().then(
       (db) =>
@@ -485,15 +679,95 @@ class LocalFirstCore extends EventTarget {
     this.COLOR_PALETTE = COLOR_PALETTE
     this.CryptoKeys = CryptoKeys
     this.E2EE = E2EE
+    this.generateQRCodeSVG = generateQRCodeSVG
     this.LocalStorageDriver = LocalStorageDriver
     this.IndexedDBDriver = IndexedDBDriver
+    // Default threshold: 4 MB (~80% of standard 5 MB localStorage quota)
+    this.localStorageQuotaThresholdBytes = 4 * 1024 * 1024
     this.activeStorageEngine =
       (typeof localStorage !== 'undefined' && localStorage.getItem('habitual_storage_engine')) ||
       'localStorage'
     this.CLIENT_ID = this._initClientId()
     this.state = createInitialState()
     this._saveStateDebounceTimer = null
+    this._setupNotificationService()
     this._setupSyncTargets()
+    this._setupSyncManager()
+  }
+
+  getLocalStorageUsageBytes(replacementPayloadStr) {
+    if (typeof localStorage === 'undefined') return 0
+    let totalChars = 0
+    let seenStorageKey = false
+    try {
+      for (let i = 0; i < localStorage.length; i++) {
+        const k = localStorage.key(i)
+        if (!k) continue
+        if (k === this.STORAGE_KEY && replacementPayloadStr !== undefined) {
+          totalChars += k.length + String(replacementPayloadStr).length
+          seenStorageKey = true
+        } else {
+          const val = localStorage.getItem(k) || ''
+          totalChars += k.length + val.length
+        }
+      }
+      if (!seenStorageKey && replacementPayloadStr !== undefined) {
+        totalChars += this.STORAGE_KEY.length + String(replacementPayloadStr).length
+      }
+    } catch (e) {
+      if (replacementPayloadStr !== undefined) {
+        totalChars += String(replacementPayloadStr).length
+      }
+    }
+    // JavaScript strings in localStorage are UTF-16 (2 bytes per code unit)
+    return totalChars * 2
+  }
+
+  isQuotaExceededError(err) {
+    if (!err) return false
+    if (
+      err.name === 'QuotaExceededError' ||
+      err.name === 'NS_ERROR_DOM_QUOTA_REACHED' ||
+      err.code === 22 ||
+      err.code === 1014
+    ) {
+      return true
+    }
+    const msg = String(err.message || err).toLowerCase()
+    return msg.includes('quota') || msg.includes('exceeded') || msg.includes('storage')
+  }
+
+  autoMigrateToIndexedDB(payloadStr, reason = 'quota') {
+    const dataStr = payloadStr || JSON.stringify(this.getPayloadFromState())
+    const previousEngine = this.activeStorageEngine
+    if (typeof localStorage !== 'undefined') {
+      try {
+        // Free the large monolithic state entry in localStorage so metadata keys can still be written
+        localStorage.removeItem(this.STORAGE_KEY)
+      } catch (e) {
+        // ignore
+      }
+    }
+    this.setStorageEngine('indexedDB')
+    if (typeof localStorage !== 'undefined') {
+      try {
+        localStorage.setItem('habitual_v2_active_engine', 'indexedDB')
+      } catch (e) {
+        // ignore
+      }
+    }
+    return this.IndexedDBDriver.setItem(this.STORAGE_KEY, dataStr)
+      .catch((err) => {
+        console.warn('IndexedDB driver write during auto-migration note:', err)
+      })
+      .then(() => {
+        this.emitChange('storage_migrated', {
+          from: previousEngine,
+          to: 'indexedDB',
+          reason
+        })
+        return { migrated: true, engine: 'indexedDB', reason }
+      })
   }
 
   _initClientId() {
@@ -514,14 +788,30 @@ class LocalFirstCore extends EventTarget {
 
   emitChange(type = 'state', detail = {}) {
     this.dispatchEvent(new CustomEvent('change', { detail: { type, state: this.state, ...detail } }))
-    // Also mirror jobs into Bikefix's global store
-    if (store && this.state && Array.isArray(this.state.habits)) {
-      const jobsMap = {}
-      this.state.habits.forEach((j) => {
-        if (j && j.id) jobsMap[j.id] = j
-      })
-      store.state.jobs = jobsMap
-      store.commit('setJobsList', [...this.state.habits])
+    // Mirror jobs, bikes, and parts into Bikefix's global store
+    if (store && this.state) {
+      if (Array.isArray(this.state.habits)) {
+        const jobsMap = {}
+        this.state.habits.forEach((j) => {
+          if (j && j.id) jobsMap[j.id] = j
+        })
+        store.state.jobs = jobsMap
+        store.commit('setJobsList', [...this.state.habits])
+      }
+      if (Array.isArray(this.state.bikes)) {
+        const bikesMap = {}
+        this.state.bikes.forEach((b) => {
+          if (b && b.id) bikesMap[b.id] = b
+        })
+        store.state.bikes = bikesMap
+      }
+      if (Array.isArray(this.state.parts)) {
+        const partsMap = {}
+        this.state.parts.forEach((p) => {
+          if (p && p.id) partsMap[p.id] = p
+        })
+        store.state.parts = partsMap
+      }
     }
   }
 
@@ -593,23 +883,364 @@ class LocalFirstCore extends EventTarget {
   }
 
   resetState() {
+    this.localStorageQuotaThresholdBytes = 4 * 1024 * 1024
+    this.activeStorageEngine =
+      (typeof localStorage !== 'undefined' && localStorage.getItem('habitual_storage_engine')) ||
+      'localStorage'
+    if (
+      this.SyncTargets &&
+      this.SyncTargets.Firestore &&
+      typeof this.SyncTargets.Firestore.stopLiveSync === 'function'
+    ) {
+      this.SyncTargets.Firestore.stopLiveSync()
+      if (typeof this.SyncTargets.Firestore.stopAllPerHabitLiveSyncs === 'function') {
+        this.SyncTargets.Firestore.stopAllPerHabitLiveSyncs()
+      }
+      this.SyncTargets.Firestore.lastSentCiphertext = null
+    }
+    this._setupNotificationService()
+    this._setupSyncManager()
     this.state = createInitialState()
     this.emitChange('reset')
   }
 
+  _setupNotificationService() {
+    const core = this
+    const customAdapters = new Map()
+    const history = []
+
+    const defaultInAppAdapter = {
+      name: 'in_app',
+      enabled: true,
+      send(notification) {
+        core.emitChange('job_message_notification', { notification })
+        return Promise.resolve({ adapter: 'in_app', delivered: true, id: notification.id })
+      }
+    }
+
+    const defaultBrowserAdapter = {
+      name: 'browser_notification',
+      enabled: true,
+      send(notification) {
+        if (
+          typeof window !== 'undefined' &&
+          typeof window.Notification === 'function' &&
+          window.Notification.permission === 'granted'
+        ) {
+          try {
+            new window.Notification(notification.title || 'New Job Message', {
+              body: `${notification.senderName || 'Participant'}: ${notification.text || ''}`,
+              tag: `bikefix_msg_${notification.docId}_${notification.msgId}`
+            })
+            return Promise.resolve({
+              adapter: 'browser_notification',
+              delivered: true,
+              id: notification.id
+            })
+          } catch (e) {
+            return Promise.resolve({
+              adapter: 'browser_notification',
+              delivered: false,
+              reason: e.message
+            })
+          }
+        }
+        return Promise.resolve({
+          adapter: 'browser_notification',
+          delivered: false,
+          reason: 'permission_not_granted'
+        })
+      }
+    }
+
+    this.NotificationService = {
+      history,
+
+      registerAdapter(name, handlerOrAdapter) {
+        if (!name || !handlerOrAdapter) return
+        const adapterObj =
+          typeof handlerOrAdapter === 'function'
+            ? { name, enabled: true, send: handlerOrAdapter }
+            : {
+                name,
+                enabled: handlerOrAdapter.enabled !== false,
+                send:
+                  typeof handlerOrAdapter.send === 'function'
+                    ? handlerOrAdapter.send.bind(handlerOrAdapter)
+                    : () => Promise.resolve({ adapter: name, delivered: false })
+              }
+        customAdapters.set(name, adapterObj)
+        return adapterObj
+      },
+
+      unregisterAdapter(name) {
+        customAdapters.delete(name)
+      },
+
+      getAdapters() {
+        return [defaultInAppAdapter, defaultBrowserAdapter, ...Array.from(customAdapters.values())]
+      },
+
+      getNotifications(filter = {}) {
+        return history.filter((item) => {
+          if (filter.unreadOnly && item.read) return false
+          if (filter.jobId && item.jobId !== filter.jobId && item.docId !== filter.jobId) {
+            return false
+          }
+          if (filter.docId && item.docId !== filter.docId) return false
+          return true
+        })
+      },
+
+      markAsRead(notificationIdOrJobId) {
+        let updated = 0
+        history.forEach((n) => {
+          if (
+            !notificationIdOrJobId ||
+            n.id === notificationIdOrJobId ||
+            n.msgId === notificationIdOrJobId ||
+            n.jobId === notificationIdOrJobId ||
+            n.docId === notificationIdOrJobId
+          ) {
+            if (!n.read) {
+              n.read = true
+              updated++
+            }
+          }
+        })
+        if (updated > 0) {
+          core.emitChange('notifications_updated', { history: [...history] })
+        }
+        return updated
+      },
+
+      clearNotifications() {
+        history.length = 0
+        core.emitChange('notifications_updated', { history: [] })
+      },
+
+      buildJobRecipients(job, excludePublicKey = '') {
+        if (!job) return []
+        const recipients = []
+        const seenKeys = new Set()
+
+        const custPhone =
+          job.phone || (job.customer && job.customer.phone) || (job.forCustomer && job.forCustomer.phone) || ''
+        const custEmail =
+          job.email || (job.customer && job.customer.email) || (job.forCustomer && job.forCustomer.email) || ''
+        const custName =
+          (job.customer && job.customer.name) ||
+          (job.forCustomer && job.forCustomer.name) ||
+          'Customer'
+
+        if (custPhone || custEmail || custName) {
+          recipients.push({
+            role: 'customer',
+            name: custName,
+            phone: custPhone,
+            email: custEmail,
+            channels: [
+              ...(custPhone ? ['mms', 'sms'] : []),
+              ...(custEmail ? ['email'] : []),
+              'in_app'
+            ]
+          })
+        }
+
+        const allowedKeys = Array.isArray(job.sharing?.allowedPublicKeys)
+          ? job.sharing.allowedPublicKeys
+          : []
+        const ownerKey = job.sharing?.ownerPublicKey || ''
+        const allKeys = Array.from(new Set([...allowedKeys, ...(ownerKey ? [ownerKey] : [])]))
+
+        allKeys.forEach((pk) => {
+          if (!pk || pk === excludePublicKey || seenKeys.has(pk)) return
+          seenKeys.add(pk)
+          const isLocalDevice = pk === core.CLIENT_ID
+          recipients.push({
+            publicKey: pk,
+            role: pk === ownerKey ? 'shop' : 'participant',
+            name:
+              isLocalDevice && core.state?.profile?.displayName
+                ? core.state.profile.displayName
+                : pk === ownerKey
+                  ? job.shopName || 'Bike Shop'
+                  : `Participant (${pk.slice(0, 8)})`,
+            phone: isLocalDevice ? core.state?.profile?.phone || '' : '',
+            email: isLocalDevice ? core.state?.profile?.email || '' : '',
+            channels: ['in_app', 'mms', 'sms', 'push']
+          })
+        })
+
+        return recipients
+      },
+
+      notifyJobParticipants(eventPayload = {}) {
+        const {
+          type = 'job_chat_message',
+          job = null,
+          jobId = job?.id || '',
+          docId = job?.sharing?.docId || job?.sharing?.collection || '',
+          msgId = '',
+          writerPublicKey = '',
+          senderName = 'Participant',
+          senderRole = '',
+          text = '',
+          mediaUrl = null,
+          timestamp = Date.now()
+        } = eventPayload
+
+        // Only notify when the message was posted by a DIFFERENT public key
+        if (writerPublicKey && core.CLIENT_ID && writerPublicKey === core.CLIENT_ID) {
+          return Promise.resolve({ skipped: true, reason: 'same_public_key' })
+        }
+
+        const targetJob =
+          job ||
+          (core.state?.habits || []).find(
+            (h) =>
+              h.id === jobId ||
+              (docId &&
+                h.sharing &&
+                (h.sharing.docId === docId || h.sharing.collection === docId))
+          ) ||
+          null
+
+        if (targetJob && msgId) {
+          if (!Array.isArray(targetJob._notifiedChatMessageIds)) {
+            targetJob._notifiedChatMessageIds = []
+          }
+          if (targetJob._notifiedChatMessageIds.includes(msgId)) {
+            return Promise.resolve({ skipped: true, reason: 'already_notified' })
+          }
+          targetJob._notifiedChatMessageIds.push(msgId)
+          if (targetJob._notifiedChatMessageIds.length > 100) {
+            targetJob._notifiedChatMessageIds.shift()
+          }
+        } else if (msgId && history.some((h) => h.msgId === msgId && h.docId === docId)) {
+          return Promise.resolve({ skipped: true, reason: 'already_notified' })
+        }
+
+        const jobName = targetJob?.name || eventPayload.jobName || 'Shared Bike Job'
+        const recipients = this.buildJobRecipients(targetJob, writerPublicKey)
+        const customerPhone =
+          targetJob?.phone ||
+          targetJob?.customer?.phone ||
+          eventPayload.customerPhone ||
+          ''
+        const customerEmail =
+          targetJob?.email ||
+          targetJob?.customer?.email ||
+          eventPayload.customerEmail ||
+          ''
+
+        const notification = {
+          id: 'notif_' + (msgId || Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 7)),
+          type,
+          title: `New message on ${jobName}`,
+          jobId: targetJob?.id || jobId || docId,
+          docId: docId || targetJob?.sharing?.docId || '',
+          jobName,
+          msgId,
+          writerPublicKey,
+          senderName,
+          senderRole,
+          text,
+          mediaUrl,
+          customerPhone,
+          customerEmail,
+          recipients,
+          // Pre-built MMS / SMS payload for any future messaging transport adapter (Twilio, Vonage, WebPush, etc.)
+          mmsPayload: {
+            to: customerPhone,
+            subject: `Bikefix Update: ${jobName}`,
+            body: `[${jobName}] ${senderName}: ${text}`,
+            mediaUrl: mediaUrl || null,
+            jobId: targetJob?.id || jobId || docId,
+            docId: docId || targetJob?.sharing?.docId || '',
+            writerPublicKey
+          },
+          timestamp,
+          read: false
+        }
+
+        history.unshift(notification)
+        if (history.length > 100) history.pop()
+
+        const activeAdapters = this.getAdapters().filter((a) => a && a.enabled !== false)
+        return Promise.all(
+          activeAdapters.map((adapter) =>
+            Promise.resolve()
+              .then(() => adapter.send(notification))
+              .catch((err) => ({
+                adapter: adapter.name,
+                delivered: false,
+                error: err?.message || String(err)
+              }))
+          )
+        ).then((results) => ({
+          skipped: false,
+          notification,
+          deliveries: results
+        }))
+      }
+    }
+  }
+
+  registerNotificationAdapter(name, handlerOrAdapter) {
+    return this.NotificationService.registerAdapter(name, handlerOrAdapter)
+  }
+
+  unregisterNotificationAdapter(name) {
+    return this.NotificationService.unregisterAdapter(name)
+  }
+
   hasRole() {
-    return this.state && (this.state.role === 'shop' || this.state.role === 'customer')
+    return Boolean(this.state && ROLES.includes(this.state.role))
+  }
+
+  getActiveShopId() {
+    if (this.state && this.state.profile && this.state.profile.shopId) {
+      return this.state.profile.shopId
+    }
+    const shopName =
+      (this.state &&
+        this.state.profile &&
+        (this.state.profile.shopName || this.state.profile.displayName)) ||
+      ''
+    if (shopName && this.state?.role === 'shop') {
+      return slugifyShopId(shopName)
+    }
+    if (this.state && Array.isArray(this.state.habits)) {
+      const jobWithShop = this.state.habits.find((j) => j && j.shopId)
+      if (jobWithShop) return jobWithShop.shopId
+    }
+    return slugifyShopId(this.CLIENT_ID || 'default_shop')
   }
 
   setRole(role, profileUpdates = {}) {
-    if (role !== 'shop' && role !== 'customer' && role !== null) {
-      throw new Error('Role must be "shop", "customer", or null')
+    if (role !== null && !ROLES.includes(role)) {
+      throw new Error('Role must be "shop", "mechanic", "receptionist", "customer", or null')
     }
     this.state.role = role
-    this.state.profile = {
+    const mergedProfile = {
       ...(this.state.profile || {}),
       ...profileUpdates
     }
+    if (role === 'shop') {
+      const shopLabel =
+        profileUpdates.shopName ||
+        profileUpdates.displayName ||
+        mergedProfile.shopName ||
+        mergedProfile.displayName ||
+        this.CLIENT_ID ||
+        'shop'
+      mergedProfile.shopName = shopLabel
+      mergedProfile.shopId = profileUpdates.shopId || slugifyShopId(shopLabel)
+    } else if (profileUpdates.shopId !== undefined) {
+      mergedProfile.shopId = profileUpdates.shopId
+    }
+    this.state.profile = mergedProfile
     this.recordUpdateEvent({
       type: 'role_update',
       role,
@@ -618,6 +1249,95 @@ class LocalFirstCore extends EventTarget {
     this.saveState()
     this.emitChange('role', { role, profile: this.state.profile })
     return this.state
+  }
+
+  // Role-based job filtering for /jobs:
+  // - 'shop' (Bike Shop Owner): full list of all workshop jobs
+  // - 'mechanic' (Mechanic): ONLY the To-Do list (status === 'ToDo')
+  // - 'receptionist' (Receptionist): bikes still in the shop (finished 'Ready' first, plus 'AwaitingCustomer', 'AwaitingParts', 'ToDo', 'Booked'; excludes 'Collected' and 'filed')
+  // - 'customer' (Customer): ONLY their own jobs (no shop queues/lists)
+  getVisibleJobsForRole(roleOverride) {
+    const role = roleOverride || (this.state && this.state.role) || null
+    const allJobs = (this.state && this.state.habits) || []
+    if (role === 'shop') {
+      return [...allJobs]
+    }
+    if (role === 'mechanic') {
+      return allJobs.filter((job) => getStatus(job) === 'ToDo')
+    }
+    if (role === 'receptionist') {
+      const priorityOrder = {
+        Ready: 0,
+        AwaitingCustomer: 1,
+        AwaitingParts: 2,
+        ToDo: 3,
+        Booked: 4
+      }
+      return allJobs
+        .filter((job) => {
+          const st = getStatus(job)
+          return st !== 'Collected' && st !== 'filed'
+        })
+        .sort((a, b) => {
+          const stA = getStatus(a)
+          const stB = getStatus(b)
+          const pA = priorityOrder[stA] !== undefined ? priorityOrder[stA] : 5
+          const pB = priorityOrder[stB] !== undefined ? priorityOrder[stB] : 5
+          if (pA !== pB) return pA - pB
+          return (b.updatedAt || 0) - (a.updatedAt || 0)
+        })
+    }
+    if (role === 'customer') {
+      const custName = (this.state?.profile?.displayName || '').trim().toLowerCase()
+      const myBikeIds = new Set((this.state?.bikes || []).map((b) => b.id))
+      return allJobs.filter((job) => {
+        if (!job) return false
+        if (job.createdByRole === 'customer') return true
+        if (job.sharing && job.sharing.enabled) return true
+        if (job.bike && myBikeIds.has(job.bike)) return true
+        if (
+          custName &&
+          custName !== 'customer' &&
+          job.customer?.name &&
+          job.customer.name.trim().toLowerCase() === custName
+        ) {
+          return true
+        }
+        // Fallback: if created locally on this customer device without a shop tag
+        if (
+          job.createdByRole !== 'shop' &&
+          job.createdByRole !== 'mechanic' &&
+          job.createdByRole !== 'receptionist'
+        ) {
+          return true
+        }
+        return false
+      })
+    }
+    return []
+  }
+
+  getReceptionistInShopSummary() {
+    const inShopJobs = this.getVisibleJobsForRole('receptionist')
+    const counts = {
+      totalInShop: inShopJobs.length,
+      Ready: 0,
+      AwaitingCustomer: 0,
+      AwaitingParts: 0,
+      ToDo: 0,
+      Booked: 0
+    }
+    inShopJobs.forEach((job) => {
+      const st = getStatus(job)
+      if (counts[st] !== undefined) {
+        counts[st]++
+      }
+    })
+    return {
+      ...counts,
+      finishedReadyCount: counts.Ready,
+      jobs: inShopJobs
+    }
   }
 
   pruneUpdateLog(maxAgeMs = 24 * 60 * 60 * 1000) {
@@ -646,6 +1366,8 @@ class LocalFirstCore extends EventTarget {
       (existing) =>
         existing.type === evt.type &&
         existing.habitId === evt.habitId &&
+        existing.bikeId === evt.bikeId &&
+        existing.partId === evt.partId &&
         existing.dateKey === evt.dateKey &&
         existing.count === evt.count &&
         Math.abs(existing.timestamp - evt.timestamp) < 500
@@ -655,6 +1377,496 @@ class LocalFirstCore extends EventTarget {
       this.state.updateLog.push(evt)
     }
     return evt
+  }
+
+  // --- PARTS CATALOGUE (UNIQUE PER BIKE SHOP OWNER) & LABOUR / PARTS ON JOBS ---
+  _serializePart(part) {
+    if (!part) return null
+    const shopId = part.shopId || this.getActiveShopId()
+    const id =
+      part.id ||
+      'part_' + Date.now().toString(36) + '_' + Math.random().toString(36).substring(2, 6)
+    const itemPrice = Number(part.itemPrice ?? part.price ?? 0)
+    const labourPrice = Number(part.labourPrice ?? 0)
+    const total = Number(part.price !== undefined ? part.price : itemPrice + labourPrice)
+    return {
+      id,
+      shopId,
+      ownerPublicKey: part.ownerPublicKey || this.CLIENT_ID || '',
+      title: (part.title || part.displayName || 'Part').trim(),
+      displayName: (part.displayName || part.title || 'Part').trim(),
+      category: (part.category || 'General').trim(),
+      make: (part.make || '').trim(),
+      model: (part.model || '').trim(),
+      cost: Number(part.cost ?? 0),
+      itemPrice,
+      labourPrice,
+      price: total,
+      jobDescription: (part.jobDescription || part.content || '').trim(),
+      content: (part.content || part.jobDescription || '').trim(),
+      updatedAt: part.updatedAt || Date.now()
+    }
+  }
+
+  getPartsCatalogue(shopIdOverride) {
+    const targetShopId = shopIdOverride || this.getActiveShopId()
+    if (!this.state || !Array.isArray(this.state.parts)) {
+      return []
+    }
+    return this.state.parts.filter((p) => p && p.shopId === targetShopId)
+  }
+
+  seedDefaultPartsForShop(shopIdOverride) {
+    const targetShopId = shopIdOverride || this.getActiveShopId()
+    if (!this.state) this.state = createInitialState()
+    if (!Array.isArray(this.state.parts)) this.state.parts = []
+    const existingForShop = this.getPartsCatalogue(targetShopId)
+    if (existingForShop.length > 0) return existingForShop
+
+    const seeded = DEFAULT_PARTS_CATALOGUE.map((p) =>
+      this._serializePart({
+        ...p,
+        id: `${targetShopId}_${p.id}`,
+        shopId: targetShopId,
+        ownerPublicKey: this.CLIENT_ID || ''
+      })
+    )
+    this.state.parts.push(...seeded)
+    this.saveState()
+    return seeded
+  }
+
+  getPart(partId, shopIdOverride) {
+    const inShop = this.getPartsCatalogue(shopIdOverride).find((p) => p.id === partId)
+    if (inShop) return inShop
+    return (this.state?.parts || []).find((p) => p && p.id === partId) || null
+  }
+
+  savePart(partData) {
+    if (!partData) return Promise.resolve(null)
+    if (!this.state) this.state = createInitialState()
+    if (!Array.isArray(this.state.parts)) {
+      this.state.parts = []
+    }
+
+    const shopId = partData.shopId || this.getActiveShopId()
+    const id =
+      partData.id ||
+      'part_' + Date.now().toString(36) + '_' + Math.random().toString(36).substring(2, 6)
+    const itemPrice = Number(partData.itemPrice ?? 0)
+    const labourPrice = Number(partData.labourPrice ?? 0)
+    const serialized = this._serializePart({
+      ...partData,
+      id,
+      shopId,
+      ownerPublicKey: partData.ownerPublicKey || this.CLIENT_ID || '',
+      itemPrice,
+      labourPrice,
+      price:
+        partData.price !== undefined && partData.itemPrice === undefined
+          ? Number(partData.price)
+          : itemPrice + labourPrice,
+      updatedAt: Date.now()
+    })
+
+    const existingIdx = this.state.parts.findIndex((p) => p.id === id && p.shopId === shopId)
+    if (existingIdx >= 0) {
+      this.state.parts[existingIdx] = serialized
+    } else {
+      const byIdIdx = this.state.parts.findIndex((p) => p.id === id)
+      if (byIdIdx >= 0 && this.state.parts[byIdIdx].shopId === shopId) {
+        this.state.parts[byIdIdx] = serialized
+      } else {
+        this.state.parts.push(serialized)
+      }
+    }
+
+    this.recordUpdateEvent({
+      type: 'part_upsert',
+      partId: id,
+      shopId,
+      partData: serialized
+    })
+
+    this.saveState()
+    const driver = this.getDriver()
+    if (driver && typeof driver.savePart === 'function') {
+      return driver
+        .savePart(serialized)
+        .catch(() => {})
+        .then(() => serialized)
+    }
+    return Promise.resolve(serialized)
+  }
+
+  deletePart(partId) {
+    if (!partId || !this.state) return
+    this.state.parts = (this.state.parts || []).filter((p) => p.id !== partId)
+    if (!Array.isArray(this.state.deletedPartIds)) this.state.deletedPartIds = []
+    if (!this.state.deletedPartIds.includes(partId)) {
+      this.state.deletedPartIds.push(partId)
+    }
+    this.recordUpdateEvent({
+      type: 'part_delete',
+      partId
+    })
+    this.saveState()
+  }
+
+  addJobLabour(jobId, { title = 'Workshop Labour', hours = 1, rate = 40, price } = {}) {
+    const job = (this.state.habits || []).find((h) => h.id === jobId)
+    if (!job) return Promise.resolve(null)
+    if (!Array.isArray(job.services)) job.services = []
+
+    const qty = Number(hours) > 0 ? Number(hours) : 1
+    const unitRate = price !== undefined ? Number(price) : Number(rate) || 0
+
+    const labourEntry = {
+      id: 'lab_' + Date.now().toString(36) + '_' + Math.random().toString(36).substring(2, 6),
+      type: 'labour',
+      title: title.trim() || 'Workshop Labour',
+      itemPrice: 0,
+      labourPrice: unitRate,
+      price: unitRate,
+      num: qty
+    }
+
+    job.services.push(labourEntry)
+    return this.saveHabit(job).then(() => labourEntry)
+  }
+
+  addJobPart(
+    jobId,
+    {
+      partId = '',
+      title = '',
+      itemPrice,
+      labourPrice,
+      num = 1,
+      includeFittingLabour = true
+    } = {}
+  ) {
+    const job = (this.state.habits || []).find((h) => h.id === jobId)
+    if (!job) return Promise.resolve(null)
+    if (!Array.isArray(job.services)) job.services = []
+
+    const cataloguePart = partId ? this.getPart(partId) : null
+    const resolvedTitle =
+      (title || '').trim() ||
+      (cataloguePart ? cataloguePart.title : '') ||
+      'Replacement Part'
+    const resolvedItemPrice =
+      itemPrice !== undefined && itemPrice !== ''
+        ? Number(itemPrice)
+        : cataloguePart
+          ? Number(cataloguePart.itemPrice ?? cataloguePart.price ?? 0)
+          : 0
+    const resolvedLabourPrice = includeFittingLabour
+      ? labourPrice !== undefined && labourPrice !== ''
+        ? Number(labourPrice)
+        : cataloguePart
+          ? Number(cataloguePart.labourPrice ?? 0)
+          : 0
+      : 0
+    const qty = Number(num) > 0 ? Number(num) : 1
+
+    const partEntry = {
+      id: 'prt_' + Date.now().toString(36) + '_' + Math.random().toString(36).substring(2, 6),
+      type: 'part',
+      partId: cataloguePart ? cataloguePart.id : partId,
+      title: resolvedTitle,
+      itemPrice: resolvedItemPrice,
+      labourPrice: resolvedLabourPrice,
+      price: resolvedItemPrice + resolvedLabourPrice,
+      num: qty
+    }
+
+    job.services.push(partEntry)
+    return this.saveHabit(job).then(() => partEntry)
+  }
+
+  // --- REUSABLE BIKES & BIKE HISTORY API ---
+  _serializeBike(bike) {
+    if (!bike) return null
+    const id = bike.id || 'bike_' + Date.now().toString(36)
+    const make = (bike.make || '').trim()
+    const model = (bike.model || '').trim()
+    const color = bike.color || this.getDefaultColorForId(id)
+    return {
+      id,
+      make,
+      model,
+      displayName: bike.displayName || `${make} ${model}`.trim() || 'Bike',
+      color,
+      color2: bike.color2 || '',
+      frameNumber: bike.frameNumber || '',
+      notes: bike.notes || '',
+      customer: bike.customer || { name: '', phone: '', email: '' },
+      files: Array.isArray(bike.files) ? bike.files : [],
+      history: Array.isArray(bike.history)
+        ? bike.history.map((entry) => ({
+            id: entry.id || 'bh_' + Date.now().toString(36),
+            date: entry.date || this.getTodayKey(),
+            title: entry.title || '',
+            notes: entry.notes || '',
+            cost: entry.cost !== undefined && entry.cost !== '' ? Number(entry.cost) : '',
+            shop: entry.shop || '',
+            jobId: entry.jobId || '',
+            addedBy: entry.addedBy || '',
+            timestamp: entry.timestamp || Date.now()
+          }))
+        : [],
+      createdAt: bike.createdAt || this.getTodayKey(),
+      updatedAt: bike.updatedAt || Date.now()
+    }
+  }
+
+  getBike(bikeId) {
+    if (!bikeId || !this.state || !Array.isArray(this.state.bikes)) return null
+    return this.state.bikes.find((b) => b && b.id === bikeId) || null
+  }
+
+  getJobsForBike(bikeId) {
+    if (!bikeId || !this.state || !Array.isArray(this.state.habits)) return []
+    return this.state.habits
+      .filter((j) => j && (j.bike === bikeId || (j.theBike && j.theBike.id === bikeId)))
+      .sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0))
+  }
+
+  getBikeFullHistory(bikeId) {
+    const bike = this.getBike(bikeId)
+    const manualEntries = (bike && Array.isArray(bike.history) ? bike.history : []).map((h) => ({
+      ...h,
+      type: h.jobId ? 'job_record' : 'manual'
+    }))
+
+    const linkedJobs = this.getJobsForBike(bikeId)
+    const existingJobIds = new Set(manualEntries.map((m) => m.jobId).filter(Boolean))
+
+    const jobEntries = linkedJobs
+      .filter((j) => !existingJobIds.has(j.id))
+      .map((job) => {
+        const servicesSummary =
+          Array.isArray(job.services) && job.services.length > 0
+            ? job.services.map((s) => s.title).join(', ')
+            : job.name || 'Workshop Service'
+        const totalCost = (job.services || []).reduce(
+          (sum, s) => sum + +(s.price || 0) * +(s.num || 1),
+          0
+        )
+        const latestLogDate = Object.keys(job.logs || {}).sort().reverse()[0]
+        const latestLogNote = latestLogDate ? job.logs[latestLogDate]?.note || '' : ''
+        return {
+          id: `job_hist_${job.id}`,
+          jobId: job.id,
+          date: latestLogDate || job.createdAt || job.due || this.getTodayKey(),
+          title: servicesSummary,
+          notes: job.description || latestLogNote || '',
+          status: getStatus(job),
+          cost: totalCost,
+          type: 'job',
+          timestamp: job.updatedAt || 0
+        }
+      })
+
+    return [...manualEntries, ...jobEntries].sort((a, b) => {
+      if (a.date && b.date && a.date !== b.date) {
+        return b.date.localeCompare(a.date)
+      }
+      return (b.timestamp || 0) - (a.timestamp || 0)
+    })
+  }
+
+  saveBike(bikeData) {
+    if (!bikeData) return Promise.resolve(null)
+    if (!this.state) this.state = createInitialState()
+    if (!Array.isArray(this.state.bikes)) this.state.bikes = []
+
+    const id =
+      bikeData.id ||
+      'bike_' + Date.now().toString(36) + '_' + Math.random().toString(36).substring(2, 7)
+    const existingIdx = this.state.bikes.findIndex((b) => b.id === id)
+    const mergedRaw =
+      existingIdx >= 0
+        ? {
+            ...this.state.bikes[existingIdx],
+            ...bikeData,
+            id,
+            history: Array.isArray(bikeData.history)
+              ? bikeData.history
+              : this.state.bikes[existingIdx].history || [],
+            updatedAt: Date.now()
+          }
+        : {
+            ...bikeData,
+            id,
+            createdAt: bikeData.createdAt || this.getTodayKey(),
+            updatedAt: Date.now()
+          }
+
+    const serialized = this._serializeBike(mergedRaw)
+    if (existingIdx >= 0) {
+      this.state.bikes[existingIdx] = serialized
+    } else {
+      this.state.bikes.push(serialized)
+    }
+
+    ;(this.state.habits || []).forEach((job) => {
+      if (job.bike === id || (job.theBike && job.theBike.id === id)) {
+        job.bike = id
+        job.theBike = {
+          id,
+          make: serialized.make,
+          model: serialized.model,
+          color: serialized.color
+        }
+        job.colorTheme = serialized.color
+      }
+    })
+
+    this.recordUpdateEvent({
+      type: 'bike_upsert',
+      bikeId: id,
+      bikeData: serialized
+    })
+
+    this.saveState()
+    const driver = this.getDriver()
+    if (driver && typeof driver.saveBike === 'function') {
+      return driver
+        .saveBike(serialized)
+        .catch(() => {})
+        .then(() => serialized)
+    }
+    return Promise.resolve(serialized)
+  }
+
+  addBikeHistoryEntry(bikeId, entry = {}) {
+    const bike = this.getBike(bikeId)
+    if (!bike) return Promise.resolve(null)
+    if (!Array.isArray(bike.history)) bike.history = []
+
+    const newEntry = {
+      id:
+        entry.id ||
+        'bh_' + Date.now().toString(36) + '_' + Math.random().toString(36).substring(2, 6),
+      date: entry.date || this.getTodayKey(),
+      title: (entry.title || '').trim() || 'Service / Maintenance',
+      notes: (entry.notes || '').trim(),
+      cost: entry.cost !== undefined && entry.cost !== '' ? Number(entry.cost) : '',
+      shop: (entry.shop || '').trim(),
+      jobId: entry.jobId || '',
+      addedBy:
+        entry.addedBy ||
+        this.state.profile?.displayName ||
+        (this.state.role === 'shop'
+          ? 'Bike Shop'
+          : this.state.role === 'mechanic'
+            ? 'Mechanic'
+            : 'Customer'),
+      timestamp: Date.now()
+    }
+
+    bike.history.unshift(newEntry)
+    bike.updatedAt = Date.now()
+
+    return this.saveBike(bike).then((savedBike) => {
+      const linkedSharedJobs = this.getJobsForBike(bikeId).filter(
+        (j) => j.sharing && j.sharing.enabled && !j.sharing.readOnly
+      )
+      linkedSharedJobs.forEach((j) => {
+        j.updatedAt = Date.now()
+        this.SyncTargets.Firestore.uploadPerHabitBackupDebounced(j)
+      })
+      return savedBike
+    })
+  }
+
+  deleteBike(bikeId) {
+    if (!bikeId || !this.state) return
+    this.state.bikes = (this.state.bikes || []).filter((b) => b.id !== bikeId)
+    if (!Array.isArray(this.state.deletedBikeIds)) this.state.deletedBikeIds = []
+    if (!this.state.deletedBikeIds.includes(bikeId)) {
+      this.state.deletedBikeIds.push(bikeId)
+    }
+    this.recordUpdateEvent({
+      type: 'bike_delete',
+      bikeId
+    })
+    this.saveState()
+  }
+
+  _ensureBikeForJob(habit) {
+    if (!habit) return
+    if (!Array.isArray(this.state.bikes)) this.state.bikes = []
+
+    const bikeId = habit.bike || (habit.theBike && habit.theBike.id) || ''
+    let existingBike = bikeId ? this.getBike(bikeId) : null
+
+    if (habit.bikeRecord && typeof habit.bikeRecord === 'object') {
+      const recId = habit.bikeRecord.id || bikeId || 'bike_' + habit.id
+      const current = this.getBike(recId)
+      if (!current) {
+        existingBike = this._serializeBike({ ...habit.bikeRecord, id: recId })
+        this.state.bikes.push(existingBike)
+      } else {
+        const mergedHistMap = new Map()
+        ;[...(current.history || []), ...(habit.bikeRecord.history || [])].forEach((h) => {
+          if (h && h.id) mergedHistMap.set(h.id, h)
+        })
+        current.make = habit.bikeRecord.make || current.make
+        current.model = habit.bikeRecord.model || current.model
+        current.color = habit.bikeRecord.color || current.color
+        current.notes = habit.bikeRecord.notes || current.notes
+        current.history = Array.from(mergedHistMap.values()).sort(
+          (a, b) => (b.timestamp || 0) - (a.timestamp || 0)
+        )
+        existingBike = current
+      }
+    }
+
+    if (!existingBike && habit.theBike && (habit.theBike.make || habit.theBike.model)) {
+      const makeLower = (habit.theBike.make || '').trim().toLowerCase()
+      const modelLower = (habit.theBike.model || '').trim().toLowerCase()
+      const custLower = (habit.customer?.name || '').trim().toLowerCase()
+      existingBike = this.state.bikes.find(
+        (b) =>
+          (b.make || '').toLowerCase() === makeLower &&
+          (b.model || '').toLowerCase() === modelLower &&
+          (!custLower || !b.customer?.name || b.customer.name.toLowerCase() === custLower)
+      )
+      if (!existingBike) {
+        const newBikeId =
+          bikeId ||
+          'bike_' + Date.now().toString(36) + '_' + Math.random().toString(36).substring(2, 7)
+        existingBike = this._serializeBike({
+          id: newBikeId,
+          make: habit.theBike.make || '',
+          model: habit.theBike.model || '',
+          color: habit.theBike.color || habit.colorTheme || '#33B679',
+          customer: habit.customer || {
+            name: '',
+            phone: habit.phone || '',
+            email: habit.email || ''
+          },
+          history: []
+        })
+        this.state.bikes.push(existingBike)
+      }
+    }
+
+    if (existingBike) {
+      habit.bike = existingBike.id
+      habit.theBike = {
+        id: existingBike.id,
+        make: existingBike.make,
+        model: existingBike.model,
+        color: existingBike.color
+      }
+      if (!habit.colorTheme) {
+        habit.colorTheme = existingBike.color
+      }
+    }
   }
 
   _serializeHabit(habit, cutoffKey) {
@@ -672,7 +1884,9 @@ class LocalFirstCore extends EventTarget {
       createdAt: habit.createdAt || this.getTodayKey()
     }
 
-    // Bikefix Workshop Job fields preserved in Habitual item schema
+    if (habit.createdByRole) h.createdByRole = habit.createdByRole
+    if (habit.shopId) h.shopId = habit.shopId
+    if (habit.shopName) h.shopName = habit.shopName
     if (habit.theBike) h.theBike = habit.theBike
     if (habit.bike) h.bike = habit.bike
     if (habit.customer) h.customer = habit.customer
@@ -692,6 +1906,10 @@ class LocalFirstCore extends EventTarget {
       h.parentDependency = habit.parentDependency
     }
     if (habit.sharing) h.sharing = habit.sharing
+    if (habit._lastUploadedDataHash) h._lastUploadedDataHash = habit._lastUploadedDataHash
+    if (Array.isArray(habit._notifiedChatMessageIds)) {
+      h._notifiedChatMessageIds = habit._notifiedChatMessageIds
+    }
 
     if (habit.logs) {
       const cleanLogs = {}
@@ -724,9 +1942,17 @@ class LocalFirstCore extends EventTarget {
   getPayloadFromState() {
     const deleted =
       this.state && this.state.deletedHabitIds ? this.state.deletedHabitIds : []
+    const deletedBikes =
+      this.state && this.state.deletedBikeIds ? this.state.deletedBikeIds : []
+    const deletedParts =
+      this.state && this.state.deletedPartIds ? this.state.deletedPartIds : []
     const habits = this.state && this.state.habits ? this.state.habits : []
+    const bikes = this.state && this.state.bikes ? this.state.bikes : []
+    const parts = this.state && Array.isArray(this.state.parts) ? this.state.parts : []
     const updateLog = this.pruneUpdateLog()
     const serializedHabits = habits.map((h) => this._serializeHabit(h))
+    const serializedBikes = bikes.map((b) => this._serializeBike(b)).filter(Boolean)
+    const serializedParts = parts.map((p) => this._serializePart(p)).filter(Boolean)
     return {
       version: 2,
       updatedAt:
@@ -737,7 +1963,11 @@ class LocalFirstCore extends EventTarget {
       profile:
         this.state && this.state.profile
           ? { ...this.state.profile }
-          : { displayName: '', shopName: '', phone: '', email: '' },
+          : { displayName: '', shopName: '', shopId: '', phone: '', email: '' },
+      bikes: serializedBikes,
+      deletedBikeIds: deletedBikes.length > 0 ? Array.from(new Set(deletedBikes)) : [],
+      parts: serializedParts,
+      deletedPartIds: deletedParts.length > 0 ? Array.from(new Set(deletedParts)) : [],
       habits: serializedHabits,
       jobs: serializedHabits,
       deletedHabitIds: deleted.length > 0 ? Array.from(new Set(deleted)) : [],
@@ -776,9 +2006,13 @@ class LocalFirstCore extends EventTarget {
       this.state.role = parsed.role
     }
     if (parsed.profile && typeof parsed.profile === 'object') {
+      const shopLabel = parsed.profile.shopName || parsed.profile.displayName || ''
       this.state.profile = {
         displayName: parsed.profile.displayName || '',
         shopName: parsed.profile.shopName || '',
+        shopId:
+          parsed.profile.shopId ||
+          (this.state.role === 'shop' && shopLabel ? slugifyShopId(shopLabel) : ''),
         phone: parsed.profile.phone || '',
         email: parsed.profile.email || ''
       }
@@ -800,6 +2034,40 @@ class LocalFirstCore extends EventTarget {
         .sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0))
         .slice(0, 30)
     }
+
+    const incomingDeletedBikes = parsed.deletedBikeIds || []
+    if (incomingDeletedBikes.length > 0) {
+      this.state.deletedBikeIds = Array.from(
+        new Set([...(this.state.deletedBikeIds || []), ...incomingDeletedBikes])
+      )
+    }
+    const deletedBikesSet =
+      this.state.deletedBikeIds && this.state.deletedBikeIds.length > 0
+        ? new Set(this.state.deletedBikeIds)
+        : null
+
+    let rawBikes = Array.isArray(parsed.bikes) ? parsed.bikes : []
+    if (deletedBikesSet) {
+      rawBikes = rawBikes.filter((b) => b && b.id && !deletedBikesSet.has(b.id))
+    }
+    this.state.bikes = rawBikes.map((b) => this._serializeBike(b)).filter(Boolean)
+
+    const incomingDeletedParts = parsed.deletedPartIds || []
+    if (incomingDeletedParts.length > 0) {
+      this.state.deletedPartIds = Array.from(
+        new Set([...(this.state.deletedPartIds || []), ...incomingDeletedParts])
+      )
+    }
+    const deletedPartsSet =
+      this.state.deletedPartIds && this.state.deletedPartIds.length > 0
+        ? new Set(this.state.deletedPartIds)
+        : null
+
+    let rawParts = Array.isArray(parsed.parts) ? parsed.parts : []
+    if (deletedPartsSet) {
+      rawParts = rawParts.filter((p) => p && p.id && !deletedPartsSet.has(p.id))
+    }
+    this.state.parts = rawParts.map((p) => this._serializePart(p)).filter(Boolean)
 
     const incomingDeleted = parsed.deletedHabitIds || parsed.deletedJobIds || []
     if (incomingDeleted.length > 0) {
@@ -840,10 +2108,12 @@ class LocalFirstCore extends EventTarget {
         })
       }
 
+      const linkedBike = h.bike ? this.getBike(h.bike) : null
       const theBike = h.theBike || {
-        make: '',
-        model: '',
-        color: h.colorTheme || derivedColor
+        id: linkedBike ? linkedBike.id : h.bike || '',
+        make: linkedBike ? linkedBike.make : '',
+        model: linkedBike ? linkedBike.model : '',
+        color: linkedBike ? linkedBike.color : h.colorTheme || derivedColor
       }
 
       const customer = h.customer || {
@@ -866,11 +2136,14 @@ class LocalFirstCore extends EventTarget {
         dailyTarget: h.dailyTarget || 1,
         parentId: h.parentId || null,
         parentDependency: h.parentDependency || 'none',
+        createdByRole: h.createdByRole || '',
+        shopId: h.shopId || '',
+        shopName: h.shopName || '',
         createdAt: h.createdAt || this.getTodayKey(),
         updatedAt: typeof h.updatedAt === 'number' ? h.updatedAt : Date.now(),
         logs: restoredLogs,
         theBike,
-        bike: h.bike || '',
+        bike: h.bike || theBike.id || '',
         customer,
         phone: h.phone || customer.phone || '',
         email: h.email || customer.email || '',
@@ -880,16 +2153,26 @@ class LocalFirstCore extends EventTarget {
         chat: h.chat && typeof h.chat === 'object' ? h.chat : {}
       }
 
+      if (h.bikeRecord) {
+        habitObj.bikeRecord = h.bikeRecord
+      }
+
       STATUSES.forEach((st) => {
         if (h[st]) habitObj[st] = h[st]
       })
       if (!STATUSES.some((st) => habitObj[st])) {
-        const initStatus = typeof h.status === 'string' && STATUSES.includes(h.status) ? h.status : 'Booked'
+        const initStatus =
+          typeof h.status === 'string' && STATUSES.includes(h.status) ? h.status : 'Booked'
         habitObj[initStatus] = hashNow()
       }
       habitObj.status = getStatus(habitObj)
 
       if (h.sharing) habitObj.sharing = h.sharing
+      if (h._lastUploadedDataHash) habitObj._lastUploadedDataHash = h._lastUploadedDataHash
+      if (Array.isArray(h._notifiedChatMessageIds)) {
+        habitObj._notifiedChatMessageIds = h._notifiedChatMessageIds
+      }
+      this._ensureBikeForJob(habitObj)
       return habitObj
     })
 
@@ -906,9 +2189,22 @@ class LocalFirstCore extends EventTarget {
   loadState() {
     try {
       if (typeof localStorage === 'undefined') return this.state
+      const savedEngine = localStorage.getItem('habitual_storage_engine')
+      if (savedEngine === 'indexedDB' || savedEngine === 'localStorage') {
+        this.activeStorageEngine = savedEngine
+      }
       const raw = localStorage.getItem(this.STORAGE_KEY)
       if (raw) {
         this.applyPayloadToState(JSON.parse(raw))
+      } else if (this.activeStorageEngine === 'indexedDB' && typeof indexedDB !== 'undefined') {
+        this.IndexedDBDriver.getItem(this.STORAGE_KEY)
+          .then((idbRaw) => {
+            if (idbRaw) {
+              const parsed = typeof idbRaw === 'string' ? JSON.parse(idbRaw) : idbRaw
+              this.applyPayloadToState(parsed)
+            }
+          })
+          .catch(() => {})
       }
     } catch (e) {
       console.error('Failed synchronous loadState:', e)
@@ -940,16 +2236,59 @@ class LocalFirstCore extends EventTarget {
     const payload = this.getPayloadFromState()
     const payloadStr = JSON.stringify(payload)
 
+    const estimatedBytes = this.getLocalStorageUsageBytes(payloadStr)
+    const isRunningOutOfSpace = estimatedBytes >= this.localStorageQuotaThresholdBytes
+
+    if (this.activeStorageEngine === 'localStorage' && isRunningOutOfSpace) {
+      this.autoMigrateToIndexedDB(payloadStr, 'low_space_threshold')
+      if (!skipRemoteSync) {
+        if (this.SyncManager && typeof this.SyncManager.isTargetEnabled === 'function') {
+          if (this.SyncManager.isTargetEnabled('firestore')) {
+            this.SyncManager.broadcastWriteDebounced(payload, 300)
+          }
+        }
+        if (
+          this.SyncTargets &&
+          this.SyncTargets.Firestore &&
+          typeof this.SyncTargets.Firestore.syncAllSharedHabits === 'function'
+        ) {
+          this.SyncTargets.Firestore.syncAllSharedHabits()
+        }
+      }
+      this.emitChange('save')
+      return
+    }
+
+    let quotaTriggeredMigration = false
     if (typeof localStorage !== 'undefined') {
-      try {
-        localStorage.setItem(this.STORAGE_KEY, payloadStr)
-        localStorage.setItem('habitual_v2_active_engine', this.activeStorageEngine)
-      } catch (e) {
-        console.warn('LocalStorage save fallback warning:', e)
+      if (!isRunningOutOfSpace) {
+        try {
+          localStorage.setItem(this.STORAGE_KEY, payloadStr)
+          localStorage.setItem('habitual_v2_active_engine', this.activeStorageEngine)
+        } catch (e) {
+          if (this.activeStorageEngine === 'localStorage' || this.isQuotaExceededError(e)) {
+            quotaTriggeredMigration = true
+            this.autoMigrateToIndexedDB(payloadStr, 'quota_exceeded')
+          } else {
+            console.warn('LocalStorage save fallback warning:', e)
+          }
+        }
+      } else {
+        try {
+          localStorage.removeItem(this.STORAGE_KEY)
+          localStorage.setItem('habitual_v2_active_engine', 'indexedDB')
+        } catch (e) {
+          // ignore
+        }
       }
     }
 
     if (!skipRemoteSync) {
+      if (this.SyncManager && typeof this.SyncManager.isTargetEnabled === 'function') {
+        if (this.SyncManager.isTargetEnabled('firestore')) {
+          this.SyncManager.broadcastWriteDebounced(payload, 300)
+        }
+      }
       if (
         this.SyncTargets &&
         this.SyncTargets.Firestore &&
@@ -959,10 +2298,16 @@ class LocalFirstCore extends EventTarget {
       }
     }
 
-    const driver = this.getDriver()
-    driver.setItem(this.STORAGE_KEY, payloadStr).catch((err) => {
-      console.error('Failed to save state to driver:', err)
-    })
+    if (!quotaTriggeredMigration) {
+      const driver = this.getDriver()
+      driver.setItem(this.STORAGE_KEY, payloadStr).catch((err) => {
+        if (this.activeStorageEngine === 'localStorage' && this.isQuotaExceededError(err)) {
+          this.autoMigrateToIndexedDB(payloadStr, 'quota_exceeded')
+        } else {
+          console.error('Failed to save state to driver:', err)
+        }
+      })
+    }
     this.emitChange('save')
   }
 
@@ -980,7 +2325,30 @@ class LocalFirstCore extends EventTarget {
     }
     habit.updatedAt = Date.now()
     if (!habit.createdAt) habit.createdAt = this.getTodayKey()
+    if (!habit.createdByRole && this.state.role) {
+      habit.createdByRole = this.state.role
+    }
+    if (!habit.shopId) {
+      habit.shopId = this.getActiveShopId()
+    }
+    if (!habit.shopName && this.state.profile?.shopName) {
+      habit.shopName = this.state.profile.shopName
+    }
+    if (Array.isArray(habit.shopPartsCatalogue)) {
+      habit.shopPartsCatalogue.forEach((p) => {
+        if (!p || !p.id) return
+        const pShopId = p.shopId || habit.shopId || this.getActiveShopId()
+        const exists = (this.state.parts || []).some(
+          (ep) => ep.id === p.id && ep.shopId === pShopId
+        )
+        if (!exists) {
+          this.state.parts.push(this._serializePart({ ...p, shopId: pShopId }))
+        }
+      })
+    }
     if (!habit.logs) habit.logs = {}
+
+    this._ensureBikeForJob(habit)
 
     if (!STATUSES.some((st) => habit[st])) {
       const initialSt =
@@ -1023,7 +2391,11 @@ class LocalFirstCore extends EventTarget {
 
     const driver = this.getDriver()
     if (driver && typeof driver.saveHabit === 'function') {
-      return firestorePromise.then(() => driver.saveHabit(habit))
+      return firestorePromise.then(() =>
+        driver
+          .saveHabit(habit)
+          .catch(() => true)
+      )
     }
     return firestorePromise
   }
@@ -1033,7 +2405,6 @@ class LocalFirstCore extends EventTarget {
     const job = (this.state.habits || []).find((h) => h.id === jobId)
     if (!job) return Promise.resolve(false)
 
-    // Generate monotonically greater status hash so getStatus picks newStatus
     const currentMaxHash = STATUSES.reduce((maxH, st) => {
       if (job[st] && job[st] >= maxH) return job[st]
       return maxH
@@ -1110,12 +2481,14 @@ class LocalFirstCore extends EventTarget {
     this.saveState()
     const driver = this.getDriver()
     if (driver && typeof driver.saveLog === 'function') {
-      return Promise.resolve(driver.saveLog(habitId, dateKey, count, note, unverified, status))
+      return Promise.resolve(driver.saveLog(habitId, dateKey, count, note, unverified, status)).catch(
+        () => true
+      )
     }
     return Promise.resolve(true)
   }
 
-  // --- SMART PAYLOAD MERGER (Ported from Habitual) ---
+  // --- SMART PAYLOAD MERGER (Ported from Habitual, extended with Reusable Bikes & Parts) ---
   mergeStatePayloads(localPayload, remotePayload) {
     if (!localPayload) return remotePayload
     if (!remotePayload) return localPayload
@@ -1124,6 +2497,16 @@ class LocalFirstCore extends EventTarget {
     const remoteDel = remotePayload.deletedHabitIds || remotePayload.deletedJobIds || []
     const mergedDeletedHabitIds = Array.from(new Set([...localDel, ...remoteDel]))
     const deletedSet = mergedDeletedHabitIds.length > 0 ? new Set(mergedDeletedHabitIds) : null
+
+    const localDelBikes = localPayload.deletedBikeIds || []
+    const remoteDelBikes = remotePayload.deletedBikeIds || []
+    const mergedDeletedBikeIds = Array.from(new Set([...localDelBikes, ...remoteDelBikes]))
+    const deletedBikeSet = mergedDeletedBikeIds.length > 0 ? new Set(mergedDeletedBikeIds) : null
+
+    const localDelParts = localPayload.deletedPartIds || []
+    const remoteDelParts = remotePayload.deletedPartIds || []
+    const mergedDeletedPartIds = Array.from(new Set([...localDelParts, ...remoteDelParts]))
+    const deletedPartSet = mergedDeletedPartIds.length > 0 ? new Set(mergedDeletedPartIds) : null
 
     const remoteIsNewer = (remotePayload.updatedAt || 0) >= (localPayload.updatedAt || 0)
 
@@ -1142,9 +2525,54 @@ class LocalFirstCore extends EventTarget {
       selectedYear: remoteIsNewer
         ? remotePayload.selectedYear || localPayload.selectedYear || this.CURRENT_YEAR
         : localPayload.selectedYear || remotePayload.selectedYear || this.CURRENT_YEAR,
+      deletedBikeIds: mergedDeletedBikeIds,
+      deletedPartIds: mergedDeletedPartIds,
       deletedHabitIds: mergedDeletedHabitIds,
+      bikes: [],
+      parts: [],
       habits: []
     }
+
+    const bikeMap = new Map()
+    const processBikeList = (bikes) => {
+      ;(bikes || []).forEach((b) => {
+        if (!b || !b.id) return
+        if (deletedBikeSet && deletedBikeSet.has(b.id)) return
+        if (!bikeMap.has(b.id)) {
+          bikeMap.set(b.id, JSON.parse(JSON.stringify(b)))
+        } else {
+          const existing = bikeMap.get(b.id)
+          const histMap = new Map()
+          ;[...(existing.history || []), ...(b.history || [])].forEach((entry) => {
+            if (entry && entry.id) histMap.set(entry.id, entry)
+          })
+          const mergedHistory = Array.from(histMap.values()).sort(
+            (x, y) => (y.timestamp || 0) - (x.timestamp || 0)
+          )
+          if ((b.updatedAt || 0) >= (existing.updatedAt || 0)) {
+            bikeMap.set(b.id, { ...existing, ...b, history: mergedHistory })
+          } else {
+            bikeMap.set(b.id, { ...b, ...existing, history: mergedHistory })
+          }
+        }
+      })
+    }
+    processBikeList(localPayload.bikes)
+    processBikeList(remotePayload.bikes)
+
+    const partMap = new Map()
+    const processPartList = (parts) => {
+      ;(parts || []).forEach((p) => {
+        if (!p || !p.id) return
+        if (deletedPartSet && deletedPartSet.has(p.id)) return
+        const existing = partMap.get(p.id)
+        if (!existing || (p.updatedAt || 0) >= (existing.updatedAt || 0)) {
+          partMap.set(p.id, { ...(existing || {}), ...p })
+        }
+      })
+    }
+    processPartList(localPayload.parts)
+    processPartList(remotePayload.parts)
 
     const habitMap = new Map()
     const processHabitList = (habits) => {
@@ -1211,7 +2639,8 @@ class LocalFirstCore extends EventTarget {
     ;[...localLog, ...remoteLog].forEach((evt) => {
       if (!evt || typeof evt.timestamp !== 'number' || evt.timestamp < cutoff24h) return
       const key =
-        evt.id || `${evt.timestamp}_${evt.type}_${evt.habitId || ''}_${evt.dateKey || ''}`
+        evt.id ||
+        `${evt.timestamp}_${evt.type}_${evt.habitId || evt.bikeId || evt.partId || ''}_${evt.dateKey || ''}`
       if (!mergedLogMap.has(key)) mergedLogMap.set(key, evt)
     })
 
@@ -1224,6 +2653,20 @@ class LocalFirstCore extends EventTarget {
       if (!evt || !evt.type) return
       if (evt.type === 'habit_delete' && evt.habitId) {
         habitMap.delete(evt.habitId)
+      } else if (evt.type === 'bike_delete' && evt.bikeId) {
+        bikeMap.delete(evt.bikeId)
+      } else if (evt.type === 'bike_upsert' && evt.bikeId && evt.bikeData) {
+        const existingBike = bikeMap.get(evt.bikeId)
+        if (!existingBike || evt.timestamp >= (existingBike.updatedAt || 0)) {
+          bikeMap.set(evt.bikeId, { ...(existingBike || {}), ...evt.bikeData })
+        }
+      } else if (evt.type === 'part_delete' && evt.partId) {
+        partMap.delete(evt.partId)
+      } else if (evt.type === 'part_upsert' && evt.partId && evt.partData) {
+        const existingPart = partMap.get(evt.partId)
+        if (!existingPart || evt.timestamp >= (existingPart.updatedAt || 0)) {
+          partMap.set(evt.partId, { ...(existingPart || {}), ...evt.partData })
+        }
       } else if (evt.type === 'log_update' && evt.habitId && evt.dateKey) {
         const habit = habitMap.get(evt.habitId)
         if (habit) {
@@ -1250,12 +2693,26 @@ class LocalFirstCore extends EventTarget {
       }
     })
 
+    merged.bikes = Array.from(bikeMap.values())
+    merged.parts = Array.from(partMap.values())
     merged.habits = Array.from(habitMap.values())
     merged.jobs = merged.habits
     return merged
   }
 
-  canonicalJson(obj, ignoredKeys = ['updatedAt', 'writerId', 'ciphertext', 'lastSentCiphertext']) {
+  canonicalJson(
+    obj,
+    ignoredKeys = [
+      'updatedAt',
+      'writerId',
+      'writerPublicKey',
+      'signature',
+      'ciphertext',
+      'lastSentCiphertext',
+      '_lastUploadedDataHash',
+      '_notifiedChatMessageIds'
+    ]
+  ) {
     if (obj === null || typeof obj !== 'object') {
       return JSON.stringify(obj)
     }
@@ -1329,6 +2786,7 @@ class LocalFirstCore extends EventTarget {
   getPerHabitPayload(habit) {
     if (!habit) return null
     const todayStr = this.getTodayKey()
+    const linkedBike = habit.bike ? this.getBike(habit.bike) : null
     const payload = {
       habitId: habit.id,
       id: habit.id,
@@ -1342,9 +2800,12 @@ class LocalFirstCore extends EventTarget {
       enableChat: Boolean(habit.enableChat || (habit.sharing && habit.sharing.enableChat)),
       createdAt: habit.createdAt || todayStr,
       logs: habit.logs || {},
-      // Bikefix job fields
+      shopId: habit.shopId || this.getActiveShopId(),
+      shopName: habit.shopName || (this.state.profile && this.state.profile.shopName) || '',
+      shopPartsCatalogue: this.getPartsCatalogue(habit.shopId || this.getActiveShopId()),
       theBike: habit.theBike || { make: '', model: '', color: '#33B679' },
-      bike: habit.bike || '',
+      bike: habit.bike || (linkedBike && linkedBike.id) || '',
+      bikeRecord: linkedBike ? this._serializeBike(linkedBike) : null,
       customer: habit.customer || { name: '', phone: '', email: '' },
       phone: habit.phone || (habit.customer && habit.customer.phone) || '',
       email: habit.email || (habit.customer && habit.customer.email) || '',
@@ -1374,7 +2835,8 @@ class LocalFirstCore extends EventTarget {
     job.sharing.enabled = true
     job.sharing.docId = job.sharing.docId || options.docId || this.generateShareDocId()
     job.sharing.collection = job.sharing.docId
-    job.sharing.password = job.sharing.password || options.password || this.generateRandomPassword(16)
+    job.sharing.password =
+      job.sharing.password || options.password || this.generateRandomPassword(16)
     job.sharing.readOnly = Boolean(options.readOnly)
     job.sharing.enableChat = options.enableChat !== false
 
@@ -1408,7 +2870,10 @@ class LocalFirstCore extends EventTarget {
     this.SyncTargets = {
       Firestore: {
         db: null,
+        unsubscribe: null,
+        lastSentCiphertext: null,
         perHabitListeners: {},
+        perHabitChatListeners: {},
         perHabitDebounceTimers: {},
         _inFlightUploadPromises: {},
 
@@ -1423,6 +2888,301 @@ class LocalFirstCore extends EventTarget {
             return Promise.reject(e)
           }
           return Promise.reject(new Error('Firestore not available'))
+        },
+
+        // --- MULTI-DEVICE PERSONAL STORE SYNC (/habit_data/{syncCode}) ---
+        getSyncCode() {
+          if (typeof localStorage === 'undefined') return 'HAB-DEFAULT'
+          let code = localStorage.getItem('habitual_firestore_sync_code')
+          if (!code) {
+            const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
+            let rand = 'HAB-'
+            for (let i = 0; i < 6; i++) {
+              rand += chars.charAt(Math.floor(Math.random() * chars.length))
+            }
+            code = rand
+            try {
+              localStorage.setItem('habitual_firestore_sync_code', code)
+            } catch (e) {
+              // ignore
+            }
+          }
+          return code
+        },
+
+        getExistingSyncCode() {
+          if (typeof localStorage === 'undefined') return ''
+          return localStorage.getItem('habitual_firestore_sync_code') || ''
+        },
+
+        setSyncCode(newCode) {
+          if (!newCode) return ''
+          const formatted = String(newCode).trim().toUpperCase().replace(/[^A-Z0-9-]/g, '')
+          if (formatted) {
+            if (typeof localStorage !== 'undefined') {
+              try {
+                localStorage.setItem('habitual_firestore_sync_code', formatted)
+              } catch (e) {
+                // ignore
+              }
+            }
+            if (
+              core.SyncManager &&
+              typeof core.SyncManager.isTargetEnabled === 'function' &&
+              core.SyncManager.isTargetEnabled('firestore')
+            ) {
+              this.startLiveSync()
+            }
+          }
+          return formatted
+        },
+
+        generateNewSyncCode() {
+          const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
+          let rand = 'HAB-'
+          for (let i = 0; i < 6; i++) {
+            rand += chars.charAt(Math.floor(Math.random() * chars.length))
+          }
+          return this.setSyncCode(rand)
+        },
+
+        validateChannelAccess(syncCode, passphrase) {
+          const self = this
+          if (!syncCode) {
+            return Promise.reject(new Error('No Sync Code provided.'))
+          }
+          if (!passphrase || !String(passphrase).trim()) {
+            return Promise.reject(new Error('Master Passphrase is required to validate channel.'))
+          }
+
+          return self
+            .init()
+            .then(() => self.db.collection('habit_data').doc(syncCode).get())
+            .then((doc) => {
+              if (!doc || !doc.exists || !doc.data() || !doc.data().ciphertext) {
+                return true
+              }
+              const data = doc.data()
+              if (!data.ciphertext.startsWith('ENC:')) {
+                return Promise.reject(
+                  new Error(
+                    'Unencrypted cloud payload rejected. Zero-knowledge encryption required.'
+                  )
+                )
+              }
+              return core.E2EE.decrypt(data.ciphertext, passphrase)
+                .then(() => true)
+                .catch(() =>
+                  Promise.reject(
+                    new Error(
+                      `Sync Code "${syncCode}" already exists in Firestore with a different Master Passphrase!`
+                    )
+                  )
+                )
+            })
+        },
+
+        uploadBackup(encryptedText) {
+          const self = this
+          const syncCode = self.getSyncCode()
+          if (!encryptedText || !encryptedText.startsWith('ENC:')) {
+            return Promise.reject(
+              new Error(
+                'Zero-bypass encryption error: Outbound cloud payload must be AES-256-GCM encrypted with your Master Passphrase.'
+              )
+            )
+          }
+
+          const currentPayload = core.getPayloadFromState()
+          const currentDataHash = core.computeDataHash(currentPayload)
+
+          return self.init().then(() => {
+            const docRef = self.db.collection('habit_data').doc(syncCode)
+            const performUpload = () => {
+              self.lastSentCiphertext = encryptedText
+              if (!core.state.remoteHashHistory) core.state.remoteHashHistory = []
+              if (currentDataHash && !core.state.remoteHashHistory.includes(currentDataHash)) {
+                core.state.remoteHashHistory.push(currentDataHash)
+                if (core.state.remoteHashHistory.length > 50) {
+                  core.state.remoteHashHistory.shift()
+                }
+              }
+              const serverTs =
+                typeof firebase !== 'undefined' &&
+                firebase.firestore &&
+                firebase.firestore.FieldValue
+                  ? firebase.firestore.FieldValue.serverTimestamp()
+                  : Date.now()
+              return docRef.set(
+                {
+                  ciphertext: encryptedText,
+                  updatedAt: serverTs,
+                  hashOfdata: currentDataHash
+                },
+                { merge: true }
+              )
+            }
+
+            const passphrase =
+              core.SyncManager && core.SyncManager.settings
+                ? core.SyncManager.settings.passphrase
+                : ''
+            if (!passphrase) {
+              return Promise.reject(new Error('Master Passphrase is required for cloud upload.'))
+            }
+
+            return docRef.get().then((doc) => {
+              if (doc && doc.exists && doc.data() && doc.data().ciphertext) {
+                const remoteData = doc.data()
+                if (!remoteData.ciphertext.startsWith('ENC:')) {
+                  return Promise.reject(new Error('Unencrypted cloud payload rejected.'))
+                }
+                return core.E2EE.decrypt(remoteData.ciphertext, passphrase)
+                  .catch(() =>
+                    Promise.reject(
+                      new Error(
+                        `Cannot overwrite channel ${syncCode}: Existing cloud data is encrypted with a different Master Passphrase.`
+                      )
+                    )
+                  )
+                  .then((remoteDecoded) => {
+                    const remoteHash =
+                      remoteData.hashOfdata || core.computeDataHash(remoteDecoded)
+                    if (remoteHash && remoteHash === currentDataHash) {
+                      return Promise.resolve()
+                    }
+                    return performUpload()
+                  })
+              }
+              return performUpload()
+            })
+          })
+        },
+
+        downloadBackup() {
+          const self = this
+          const syncCode = self.getSyncCode()
+          return self
+            .init()
+            .then(() => self.db.collection('habit_data').doc(syncCode).get())
+            .then((doc) => {
+              if (doc && doc.exists && doc.data() && doc.data().ciphertext) {
+                const data = doc.data()
+                if (!data.ciphertext.startsWith('ENC:')) {
+                  return Promise.reject(
+                    new Error(
+                      'Unencrypted cloud payload rejected. Zero-knowledge encryption required.'
+                    )
+                  )
+                }
+                if (data.hashOfdata) {
+                  if (!core.state.remoteHashHistory) core.state.remoteHashHistory = []
+                  if (!core.state.remoteHashHistory.includes(data.hashOfdata)) {
+                    core.state.remoteHashHistory.push(data.hashOfdata)
+                    if (core.state.remoteHashHistory.length > 50) {
+                      core.state.remoteHashHistory.shift()
+                    }
+                  }
+                }
+                return data.ciphertext
+              }
+              return null
+            })
+        },
+
+        startLiveSync() {
+          const self = this
+          const syncCode = self.getSyncCode()
+          if (self.unsubscribe) {
+            self.unsubscribe()
+            self.unsubscribe = null
+          }
+
+          return self
+            .init()
+            .then(() => {
+              self.unsubscribe = self.db
+                .collection('habit_data')
+                .doc(syncCode)
+                .onSnapshot(
+                  (doc) => {
+                    if (!doc || !doc.exists) return
+                    if (doc.metadata && doc.metadata.hasPendingWrites) return
+                    const data = doc.data()
+                    if (!data || !data.ciphertext) return
+                    if (self.lastSentCiphertext && data.ciphertext === self.lastSentCiphertext) {
+                      return
+                    }
+                    if (!data.ciphertext.startsWith('ENC:')) {
+                      console.warn(
+                        'Unencrypted live Firestore payload rejected by zero-knowledge policy.'
+                      )
+                      return
+                    }
+
+                    const localPayload = core.getPayloadFromState()
+                    const localHash = core.computeDataHash(localPayload)
+                    if (data.hashOfdata && data.hashOfdata === localHash) {
+                      if (!core.state.remoteHashHistory) core.state.remoteHashHistory = []
+                      if (!core.state.remoteHashHistory.includes(data.hashOfdata)) {
+                        core.state.remoteHashHistory.push(data.hashOfdata)
+                      }
+                      return
+                    }
+
+                    const passphrase =
+                      core.SyncManager && core.SyncManager.settings
+                        ? core.SyncManager.settings.passphrase
+                        : ''
+                    if (!passphrase) return
+
+                    core.E2EE.decrypt(data.ciphertext, passphrase)
+                      .then((remotePayload) => {
+                        if (!remotePayload) return
+                        const currentLocal = core.getPayloadFromState()
+                        const currentHash = core.computeDataHash(currentLocal)
+                        const remoteHash =
+                          data.hashOfdata || core.computeDataHash(remotePayload)
+
+                        if (remoteHash) {
+                          if (!core.state.remoteHashHistory) core.state.remoteHashHistory = []
+                          if (!core.state.remoteHashHistory.includes(remoteHash)) {
+                            core.state.remoteHashHistory.push(remoteHash)
+                            if (core.state.remoteHashHistory.length > 50) {
+                              core.state.remoteHashHistory.shift()
+                            }
+                          }
+                        }
+
+                        if (currentHash !== remoteHash) {
+                          const merged = core.mergeStatePayloads(currentLocal, remotePayload)
+                          const mergedHash = core.computeDataHash(merged)
+                          if (mergedHash !== currentHash) {
+                            core.applyPayloadToState(merged)
+                            core.saveState(true)
+                            core.emitChange('multi_device_sync', { syncCode, remoteHash })
+                          }
+                        }
+                      })
+                      .catch((err) => {
+                        console.warn('Firestore live sync decrypt error:', err)
+                      })
+                  },
+                  (err) => {
+                    console.warn('Firestore multi-device onSnapshot error:', err)
+                  }
+                )
+            })
+            .catch((e) => {
+              console.warn('Firestore live sync init warning:', e)
+            })
+        },
+
+        stopLiveSync() {
+          if (this.unsubscribe) {
+            this.unsubscribe()
+            this.unsubscribe = null
+          }
         },
 
         uploadPerHabitBackupDebounced(habit, delayMs = 600) {
@@ -1501,21 +3261,25 @@ class LocalFirstCore extends EventTarget {
                     .get()
                     .then((snap) => {
                       const existingData = snap && snap.exists ? snap.data() : null
+                      if (
+                        !forceUpload &&
+                        existingData &&
+                        existingData.hashOfdata &&
+                        existingData.hashOfdata === dataHash
+                      ) {
+                        habit._lastUploadedDataHash = dataHash
+                        return null
+                      }
                       const ownerKey =
                         existingData && existingData.ownerPublicKey
                           ? existingData.ownerPublicKey
                           : habit.sharing.ownerPublicKey || userKey.publicKeyBase64
                       const allowed =
                         existingData && Array.isArray(existingData.allowedPublicKeys)
-                          ? existingData.allowedPublicKeys
+                          ? [...existingData.allowedPublicKeys]
                           : Array.isArray(habit.sharing.allowedPublicKeys)
-                            ? habit.sharing.allowedPublicKeys
+                            ? [...habit.sharing.allowedPublicKeys]
                             : []
-
-                      if (ownerKey && !allowed.includes(ownerKey)) allowed.push(ownerKey)
-                      if (userKey.publicKeyBase64 && !allowed.includes(userKey.publicKeyBase64)) {
-                        allowed.push(userKey.publicKeyBase64)
-                      }
 
                       if (
                         allowed.length > 0 &&
@@ -1527,6 +3291,11 @@ class LocalFirstCore extends EventTarget {
                             'Cannot update shared job: Your device key is not an authorized editor.'
                           )
                         )
+                      }
+
+                      if (ownerKey && !allowed.includes(ownerKey)) allowed.push(ownerKey)
+                      if (userKey.publicKeyBase64 && !allowed.includes(userKey.publicKeyBase64)) {
+                        allowed.push(userKey.publicKeyBase64)
                       }
 
                       const updatedAllowed = Array.from(
@@ -1570,7 +3339,6 @@ class LocalFirstCore extends EventTarget {
           return uploadPromise
         },
 
-        // 3-Step Verification Pipeline: Key Auth -> ECDSA Signature Verify -> Zero-Knowledge Decrypt
         verifyAndDecryptSharedDocument(docId, data, passphrase) {
           if (!data || !data.ciphertext || !data.ciphertext.startsWith('ENC:')) {
             return Promise.reject(
@@ -1657,6 +3425,17 @@ class LocalFirstCore extends EventTarget {
             self.perHabitListeners[habitId]()
             delete self.perHabitListeners[habitId]
           }
+          if (self.perHabitChatListeners && self.perHabitChatListeners[habitId]) {
+            self.perHabitChatListeners[habitId]()
+            delete self.perHabitChatListeners[habitId]
+          }
+
+          if (habit.sharing.enableChat !== false && habit.enableChat !== false) {
+            self.perHabitChatListeners[habitId] = self.subscribeToSharedHabitMessages(
+              docId,
+              passphrase
+            )
+          }
 
           return self
             .init()
@@ -1671,30 +3450,59 @@ class LocalFirstCore extends EventTarget {
                     const data = doc.data()
                     if (!data || !data.ciphertext) return
 
+                    const targetJob = core.state.habits.find(
+                      (h) =>
+                        (h.sharing &&
+                          (h.sharing.docId === docId || h.sharing.collection === docId)) ||
+                        h.id === habitId
+                    )
+                    if (!targetJob) return
+
+                    // Fast pre-decrypt check: if Firestore hashOfdata matches local content hash,
+                    // keep using the local copy without decrypting or mutating state
+                    const localPayloadBefore = core.getPerHabitPayload(targetJob)
+                    const localHashBefore = core.computeDataHash(localPayloadBefore)
+                    if (data.hashOfdata && data.hashOfdata === localHashBefore) {
+                      targetJob._lastUploadedDataHash = localHashBefore
+                      return
+                    }
+
                     self
                       .verifyAndDecryptSharedDocument(docId, data, passphrase)
                       .then((remoteJob) => {
                         if (!remoteJob) return
-                        const targetJob = core.state.habits.find(
+                        const currentTargetJob = core.state.habits.find(
                           (h) =>
                             (h.sharing &&
                               (h.sharing.docId === docId || h.sharing.collection === docId)) ||
                             h.id === habitId
                         )
-                        if (!targetJob) return
+                        if (!currentTargetJob) return
 
-                        const localHashBefore = core.computeDataHash(
-                          core.getPerHabitPayload(targetJob)
-                        )
+                        const currentLocalPayload = core.getPerHabitPayload(currentTargetJob)
+                        const currentLocalHash = core.computeDataHash(currentLocalPayload)
+                        const remotePayload = core.getPerHabitPayload({
+                          ...currentTargetJob,
+                          ...remoteJob,
+                          id: currentTargetJob.id
+                        })
                         const remoteHash =
-                          data.hashOfdata ||
-                          core.computeDataHash(core.getPerHabitPayload(remoteJob))
-                        if (localHashBefore === remoteHash) {
-                          targetJob._lastUploadedDataHash = remoteHash
+                          data.hashOfdata || core.computeDataHash(remotePayload)
+
+                        // Ignore updates where only signature or timestamp changed (no content change)
+                        if (
+                          currentLocalHash === remoteHash ||
+                          core.computeDataHash(remotePayload) === currentLocalHash
+                        ) {
+                          currentTargetJob._lastUploadedDataHash = currentLocalHash
                           return
                         }
 
-                        // Merge fields onto targetJob
+                        // Detect newly added chat messages in job.chat from a different public key
+                        const previousChatKeys = new Set(
+                          Object.keys(currentTargetJob.chat || {})
+                        )
+
                         const syncFields = [
                           'name',
                           'description',
@@ -1702,6 +3510,7 @@ class LocalFirstCore extends EventTarget {
                           'colorTheme',
                           'theBike',
                           'bike',
+                          'bikeRecord',
                           'customer',
                           'phone',
                           'email',
@@ -1713,22 +3522,56 @@ class LocalFirstCore extends EventTarget {
                         ]
                         syncFields.forEach((f) => {
                           if (remoteJob[f] !== undefined) {
-                            targetJob[f] = remoteJob[f]
+                            currentTargetJob[f] = remoteJob[f]
                           }
                         })
-                        targetJob.status = getStatus(targetJob)
-                        targetJob.chat = { ...(targetJob.chat || {}), ...(remoteJob.chat || {}) }
+                        core._ensureBikeForJob(currentTargetJob)
+                        currentTargetJob.status = getStatus(currentTargetJob)
+                        currentTargetJob.chat = {
+                          ...(currentTargetJob.chat || {}),
+                          ...(remoteJob.chat || {})
+                        }
+
+                        if (remoteJob.chat && typeof remoteJob.chat === 'object') {
+                          Object.keys(remoteJob.chat).forEach((chatKey) => {
+                            if (!previousChatKeys.has(chatKey)) {
+                              const chatEntry = remoteJob.chat[chatKey] || {}
+                              const msgWriterKey =
+                                chatEntry.senderPublicKey ||
+                                chatEntry.writerPublicKey ||
+                                data.writerPublicKey ||
+                                ''
+                              if (
+                                msgWriterKey &&
+                                msgWriterKey !== core.CLIENT_ID &&
+                                (chatEntry.txt || chatEntry.text)
+                              ) {
+                                core.NotificationService.notifyJobParticipants({
+                                  job: currentTargetJob,
+                                  jobId: currentTargetJob.id,
+                                  docId,
+                                  msgId: chatKey,
+                                  writerPublicKey: msgWriterKey,
+                                  senderName: chatEntry.senderName || 'Participant',
+                                  senderRole: chatEntry.senderRole || '',
+                                  text: chatEntry.txt || chatEntry.text || '',
+                                  timestamp: chatEntry.timestamp || Date.now()
+                                })
+                              }
+                            }
+                          })
+                        }
 
                         if (remoteJob.logs) {
-                          if (!targetJob.logs) targetJob.logs = {}
+                          if (!currentTargetJob.logs) currentTargetJob.logs = {}
                           Object.keys(remoteJob.logs).forEach((dateKey) => {
                             const rLog = remoteJob.logs[dateKey]
-                            const lLog = targetJob.logs[dateKey]
+                            const lLog = currentTargetJob.logs[dateKey]
                             if (!rLog) return
                             if (!lLog) {
-                              targetJob.logs[dateKey] = { ...rLog }
+                              currentTargetJob.logs[dateKey] = { ...rLog }
                             } else {
-                              targetJob.logs[dateKey] = {
+                              currentTargetJob.logs[dateKey] = {
                                 count: Math.max(lLog.count || 0, rLog.count || 0),
                                 note: rLog.note && rLog.note.trim() ? rLog.note : lLog.note || '',
                                 ...(rLog.status || lLog.status
@@ -1740,18 +3583,25 @@ class LocalFirstCore extends EventTarget {
                         }
 
                         if (data.ownerPublicKey) {
-                          targetJob.sharing.ownerPublicKey = data.ownerPublicKey
+                          currentTargetJob.sharing.ownerPublicKey = data.ownerPublicKey
                         }
                         if (Array.isArray(data.allowedPublicKeys)) {
-                          targetJob.sharing.allowedPublicKeys = data.allowedPublicKeys
+                          currentTargetJob.sharing.allowedPublicKeys = data.allowedPublicKeys
                         }
-                        targetJob.sharing.verified = Boolean(
+                        currentTargetJob.sharing.verified = Boolean(
                           data.signature && data.writerPublicKey
                         )
-                        targetJob.updatedAt = remoteJob.updatedAt || Date.now()
-                        targetJob._lastUploadedDataHash = core.computeDataHash(
-                          core.getPerHabitPayload(targetJob)
+
+                        const newHashAfterMerge = core.computeDataHash(
+                          core.getPerHabitPayload(currentTargetJob)
                         )
+                        if (newHashAfterMerge === currentLocalHash) {
+                          currentTargetJob._lastUploadedDataHash = newHashAfterMerge
+                          return
+                        }
+
+                        currentTargetJob.updatedAt = remoteJob.updatedAt || Date.now()
+                        currentTargetJob._lastUploadedDataHash = newHashAfterMerge
                         core.saveState(true)
                       })
                       .catch((err) => {
@@ -1774,6 +3624,19 @@ class LocalFirstCore extends EventTarget {
             this.perHabitListeners[habitId]()
             delete this.perHabitListeners[habitId]
           }
+          if (this.perHabitChatListeners && this.perHabitChatListeners[habitId]) {
+            this.perHabitChatListeners[habitId]()
+            delete this.perHabitChatListeners[habitId]
+          }
+        },
+
+        stopAllPerHabitLiveSyncs() {
+          Object.keys(this.perHabitListeners || {}).forEach((id) => {
+            this.stopPerHabitLiveSync(id)
+          })
+          Object.keys(this.perHabitChatListeners || {}).forEach((id) => {
+            this.stopPerHabitLiveSync(id)
+          })
         },
 
         startAllPerHabitLiveSyncs() {
@@ -2000,6 +3863,57 @@ class LocalFirstCore extends EventTarget {
                     const validMsgs = decryptedList
                       .filter(Boolean)
                       .sort((a, b) => (a.timestamp || 0) - (b.timestamp || 0))
+
+                    const targetJob = (core.state?.habits || []).find(
+                      (h) =>
+                        h.id === docId ||
+                        (h.sharing &&
+                          (h.sharing.docId === docId || h.sharing.collection === docId))
+                    )
+
+                    let localChatModified = false
+                    validMsgs.forEach((m) => {
+                      const msgWriterKey = m.writerPublicKey || m.senderPublicKey || ''
+                      if (targetJob && m.msgId && m.text) {
+                        if (!targetJob.chat) targetJob.chat = {}
+                        if (!targetJob.chat[m.msgId]) {
+                          targetJob.chat[m.msgId] = {
+                            txt: m.text,
+                            senderName: m.senderName || 'Participant',
+                            senderRole: m.senderRole || '',
+                            senderPublicKey: msgWriterKey,
+                            writerPublicKey: msgWriterKey,
+                            timestamp: m.timestamp || Date.now(),
+                            verified: Boolean(m.verified)
+                          }
+                          localChatModified = true
+                        }
+                      }
+
+                      // Trigger notification when a message is posted by a DIFFERENT public key
+                      if (msgWriterKey && msgWriterKey !== core.CLIENT_ID) {
+                        core.NotificationService.notifyJobParticipants({
+                          job: targetJob,
+                          jobId: targetJob?.id || docId,
+                          docId,
+                          msgId: m.msgId,
+                          writerPublicKey: msgWriterKey,
+                          senderName: m.senderName || 'Participant',
+                          senderRole: m.senderRole || '',
+                          text: m.text || '',
+                          mediaUrl: m.mediaUrl || null,
+                          timestamp: m.timestamp || Date.now()
+                        })
+                      }
+                    })
+
+                    if (localChatModified && targetJob) {
+                      targetJob._lastUploadedDataHash = core.computeDataHash(
+                        core.getPerHabitPayload(targetJob)
+                      )
+                      core.saveState(true)
+                    }
+
                     if (onMessagesUpdatedCallback) onMessagesUpdatedCallback(validMsgs)
                   })
                 },
@@ -2033,7 +3947,13 @@ class LocalFirstCore extends EventTarget {
               senderName:
                 senderName ||
                 (core.state.profile && core.state.profile.displayName) ||
-                (core.state.role === 'shop' ? 'Bike Shop' : 'Customer'),
+                (core.state.role === 'shop'
+                  ? 'Bike Shop'
+                  : core.state.role === 'mechanic'
+                    ? 'Mechanic'
+                    : core.state.role === 'receptionist'
+                      ? 'Receptionist'
+                      : 'Customer'),
               senderRole: core.state.role || 'customer',
               senderPublicKey: userKey.publicKeyBase64,
               timestamp: Date.now()
@@ -2062,6 +3982,333 @@ class LocalFirstCore extends EventTarget {
             })
           })
         }
+      }
+    }
+  }
+
+  _setupSyncManager() {
+    const core = this
+    let initialEnabledTargets = []
+    let initialPassphrase = ''
+    try {
+      if (typeof localStorage !== 'undefined') {
+        initialEnabledTargets = JSON.parse(localStorage.getItem('habitual_sync_targets') || '[]')
+        initialPassphrase = localStorage.getItem('habitual_sync_passphrase') || ''
+      }
+    } catch (e) {
+      initialEnabledTargets = []
+      initialPassphrase = ''
+    }
+
+    this.SyncManager = {
+      settings: {
+        enabledTargets: Array.isArray(initialEnabledTargets) ? initialEnabledTargets : [],
+        passphrase: initialPassphrase
+      },
+      writeDebounceTimer: null,
+
+      saveSyncSettings() {
+        if (typeof localStorage !== 'undefined') {
+          try {
+            localStorage.setItem(
+              'habitual_sync_targets',
+              JSON.stringify(this.settings.enabledTargets)
+            )
+            localStorage.setItem('habitual_sync_passphrase', this.settings.passphrase || '')
+          } catch (e) {
+            // ignore
+          }
+        }
+      },
+
+      isTargetEnabled(targetName) {
+        return Array.isArray(this.settings.enabledTargets)
+          ? this.settings.enabledTargets.includes(targetName)
+          : false
+      },
+
+      postToFirestoreIfReady() {
+        const self = this
+        const passphrase = self.settings.passphrase
+        const existingCode = core.SyncTargets.Firestore.getExistingSyncCode()
+        if (!passphrase || !existingCode) {
+          return Promise.resolve()
+        }
+        const currentPayload = core.getPayloadFromState()
+        const currentHash = core.computeDataHash(currentPayload)
+        if (
+          Array.isArray(core.state.remoteHashHistory) &&
+          core.state.remoteHashHistory.includes(currentHash)
+        ) {
+          return Promise.resolve()
+        }
+        return core.E2EE.encrypt(currentPayload, passphrase)
+          .then((encryptedData) => {
+            if (!encryptedData || !encryptedData.startsWith('ENC:')) {
+              return Promise.reject(
+                new Error(
+                  'Zero-bypass encryption error: Outbound payload must be AES-256-GCM encrypted.'
+                )
+              )
+            }
+            return core.SyncTargets.Firestore.uploadBackup(encryptedData)
+          })
+          .catch((err) => {
+            console.warn('Firestore direct post error:', err)
+          })
+      },
+
+      toggleTarget(targetName, enable) {
+        const idx = this.settings.enabledTargets.indexOf(targetName)
+        if (enable && idx === -1) {
+          this.settings.enabledTargets.push(targetName)
+        } else if (!enable && idx !== -1) {
+          this.settings.enabledTargets.splice(idx, 1)
+        }
+        this.saveSyncSettings()
+
+        if (targetName === 'firestore') {
+          if (enable) {
+            core.SyncTargets.Firestore.startLiveSync()
+            this.postToFirestoreIfReady()
+            this.pullAndMergeAll()
+          } else {
+            core.SyncTargets.Firestore.stopLiveSync()
+          }
+        }
+      },
+
+      updatePassphrase(newPassphrase) {
+        const self = this
+        const trimmed = (newPassphrase || '').trim()
+        if (!trimmed) {
+          return Promise.reject(
+            new Error('Master Passphrase cannot be empty for zero-knowledge encryption.')
+          )
+        }
+
+        const currentPayload = core.getPayloadFromState()
+        const beforeHash = core.computeDataHash(currentPayload)
+        let generatedCiphertext = null
+
+        return core.E2EE.encrypt(currentPayload, trimmed)
+          .then((ciphertext) => {
+            if (!ciphertext || !ciphertext.startsWith('ENC:')) {
+              throw new Error('Re-encryption failed: Output is not valid ENC: ciphertext.')
+            }
+            generatedCiphertext = ciphertext
+            return core.E2EE.decrypt(ciphertext, trimmed)
+          })
+          .then((decryptedPayload) => {
+            const afterHash = core.computeDataHash(decryptedPayload)
+            if (beforeHash !== afterHash) {
+              throw new Error(
+                `Hash mismatch after re-encryption (${beforeHash} !== ${afterHash})`
+              )
+            }
+            self.settings.passphrase = trimmed
+            self.saveSyncSettings()
+            if (core.E2EE && core.E2EE._keyCache) {
+              core.E2EE._keyCache.clear()
+            }
+            if (self.isTargetEnabled('firestore')) {
+              return core.SyncTargets.Firestore.uploadBackup(generatedCiphertext)
+            }
+            return Promise.resolve()
+          })
+          .then(() => ({ success: true, hash: beforeHash, ciphertext: generatedCiphertext }))
+      },
+
+      setPassphrase(passphrase) {
+        if (!passphrase || !String(passphrase).trim()) {
+          this.settings.passphrase = ''
+          this.saveSyncSettings()
+          return Promise.resolve()
+        }
+        return this.updatePassphrase(passphrase)
+      },
+
+      setFirestoreSyncCode(code) {
+        if (core.SyncTargets && core.SyncTargets.Firestore) {
+          return core.SyncTargets.Firestore.setSyncCode(code)
+        }
+        return ''
+      },
+
+      setFirestoreEnabled(enable) {
+        this.toggleTarget('firestore', Boolean(enable))
+      },
+
+      getDevicePairingLink(customCode, customPassphrase) {
+        const code =
+          (customCode || '').trim() ||
+          (core.SyncTargets && core.SyncTargets.Firestore
+            ? core.SyncTargets.Firestore.getSyncCode()
+            : '')
+        const pass =
+          (customPassphrase || '').trim() || (this.settings && this.settings.passphrase) || ''
+        if (!code || !pass) return ''
+        const origin =
+          typeof window !== 'undefined' && window.location && window.location.origin
+            ? window.location.origin
+            : ''
+        return `${origin}/login#sync?code=${encodeURIComponent(code)}&pass=${encodeURIComponent(pass)}`
+      },
+
+      pairDevice(syncCode, passphrase) {
+        const cleanCode = String(syncCode || '').trim().toUpperCase()
+        const cleanPass = String(passphrase || '').trim()
+        if (!cleanCode || !cleanPass) {
+          return Promise.reject(new Error('Both Sync Code and Master Passphrase are required'))
+        }
+        this.settings.passphrase = cleanPass
+        if (core.E2EE && core.E2EE._keyCache) {
+          core.E2EE._keyCache.clear()
+        }
+        const formattedCode = this.setFirestoreSyncCode(cleanCode)
+        if (typeof localStorage !== 'undefined') {
+          try {
+            localStorage.setItem('habitual_firestore_share_mode', 'true')
+          } catch (e) {
+            // ignore
+          }
+        }
+        this.setFirestoreEnabled(true)
+        this.saveSyncSettings()
+        return this.pullAndMergeAll().then((res) => ({
+          ...res,
+          syncCode: formattedCode
+        }))
+      },
+
+      broadcastWriteDebounced(payload, delayMs = 300) {
+        const self = this
+        if (self.writeDebounceTimer) {
+          clearTimeout(self.writeDebounceTimer)
+        }
+        return new Promise((resolve) => {
+          self.writeDebounceTimer = setTimeout(() => {
+            self.writeDebounceTimer = null
+            self.broadcastWrite(payload).then(resolve).catch(resolve)
+          }, delayMs)
+        })
+      },
+
+      broadcastWrite(payload) {
+        const self = this
+        const targets = self.settings.enabledTargets || []
+        const passphrase = self.settings.passphrase
+        const targetPayload = payload || core.getPayloadFromState()
+        const currentHash = core.computeDataHash(targetPayload)
+
+        if (targets.includes('firestore') && (!passphrase || !String(passphrase).trim())) {
+          return Promise.resolve()
+        }
+
+        const isDuplicateInHistory =
+          Array.isArray(core.state.remoteHashHistory) &&
+          core.state.remoteHashHistory.includes(currentHash)
+
+        const prepareDataPromise = passphrase
+          ? core.E2EE.encrypt(targetPayload, passphrase)
+          : Promise.resolve(JSON.stringify(targetPayload))
+
+        return prepareDataPromise.then((encryptedOrPlainText) => {
+          const promises = []
+          if (targets.includes('firestore') && !isDuplicateInHistory) {
+            if (!passphrase || !encryptedOrPlainText.startsWith('ENC:')) {
+              return Promise.reject(
+                new Error(
+                  'Zero-bypass encryption error: Outbound cloud payload must be encrypted with Master Passphrase.'
+                )
+              )
+            }
+            promises.push(
+              core.SyncTargets.Firestore.uploadBackup(encryptedOrPlainText).catch((e) => {
+                console.warn('Firestore Sync Write Warning:', e)
+              })
+            )
+          }
+          return Promise.all(promises)
+        })
+      },
+
+      pullAndMergeAll() {
+        const self = this
+        const targets = self.settings.enabledTargets || []
+        const passphrase = self.settings.passphrase
+        if (targets.length === 0) return Promise.resolve({ merged: false })
+
+        const pullPromises = []
+        if (targets.includes('firestore')) {
+          pullPromises.push(core.SyncTargets.Firestore.downloadBackup().catch(() => null))
+        }
+
+        return Promise.all(pullPromises).then((results) => {
+          const validSnapshots = results.filter((r) => r !== null && r !== undefined)
+          if (validSnapshots.length === 0) {
+            return self.broadcastWrite(core.getPayloadFromState()).then(() => ({
+              merged: false,
+              uploadedLocal: true
+            }))
+          }
+
+          const decodePromises = validSnapshots.map((raw) => {
+            if (typeof raw === 'string' && raw.startsWith('ENC:')) {
+              if (!passphrase) {
+                return Promise.reject(
+                  new Error(
+                    'Cloud backup is encrypted (ENC:), but no Master Passphrase is set.'
+                  )
+                )
+              }
+              return core.E2EE.decrypt(raw, passphrase)
+            }
+            return Promise.reject(
+              new Error(
+                'Unencrypted cloud payload rejected. Zero-knowledge encryption required.'
+              )
+            )
+          })
+
+          return Promise.all(decodePromises).then((decodedPayloads) => {
+            let currentMerged = core.getPayloadFromState()
+            const initialHash = core.computeDataHash(currentMerged)
+
+            decodedPayloads.forEach((remotePayload) => {
+              if (remotePayload) {
+                const rHash = core.computeDataHash(remotePayload)
+                if (rHash) {
+                  if (!core.state.remoteHashHistory) core.state.remoteHashHistory = []
+                  if (!core.state.remoteHashHistory.includes(rHash)) {
+                    core.state.remoteHashHistory.push(rHash)
+                    if (core.state.remoteHashHistory.length > 50) {
+                      core.state.remoteHashHistory.shift()
+                    }
+                  }
+                }
+                currentMerged = core.mergeStatePayloads(currentMerged, remotePayload)
+              }
+            })
+
+            const finalHash = core.computeDataHash(currentMerged)
+            const hasChanges = finalHash !== initialHash
+            core.applyPayloadToState(currentMerged)
+            core.saveState(true)
+
+            const allRemotesHaveFinalHash =
+              decodedPayloads.length > 0 &&
+              decodedPayloads.every((p) => core.computeDataHash(p) === finalHash)
+
+            if (!allRemotesHaveFinalHash) {
+              return self.broadcastWrite(currentMerged).then(() => ({
+                merged: true,
+                hasChanges
+              }))
+            }
+            return { merged: true, hasChanges }
+          })
+        })
       }
     }
   }

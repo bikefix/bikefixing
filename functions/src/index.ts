@@ -266,6 +266,25 @@ exports.onShareDocumentWrite = functions.region("europe-west2").
       return null;
     });
 
+export interface JobMessageNotificationEvent {
+  docId: string;
+  msgId: string;
+  writerPublicKey: string;
+  recipientPublicKeys: string[];
+  timestamp: number;
+}
+
+export interface ExternalMessageTransportAdapter {
+  name: string;
+  send(event: JobMessageNotificationEvent): Promise<void>;
+}
+
+const externalMessageTransports: ExternalMessageTransportAdapter[] = [];
+
+export function registerExternalMessageTransport(adapter: ExternalMessageTransportAdapter) {
+  externalMessageTransports.push(adapter);
+}
+
 exports.onHabitChatMessageWrite = functions.region("europe-west2").
     firestore.document("habit_chats/{docId}/messages/{msgId}").
     onWrite(async (change, context) => {
@@ -291,6 +310,24 @@ exports.onHabitChatMessageWrite = functions.region("europe-west2").
       const owner = shareData.ownerPublicKey || shareData.writerPublicKey;
       if (!allowed.includes(writerPublicKey) && owner !== writerPublicKey) {
         return change.after.ref.delete();
+      }
+
+      // Notify participants in the shared job whose public key differs from writerPublicKey
+      const allParticipants = Array.from(new Set([...allowed, ...(owner ? [owner] : [])]));
+      const recipientPublicKeys = allParticipants.filter((pk) => pk && pk !== writerPublicKey);
+      if (recipientPublicKeys.length > 0 && externalMessageTransports.length > 0) {
+        const evt: JobMessageNotificationEvent = {
+          docId,
+          msgId,
+          writerPublicKey,
+          recipientPublicKeys,
+          timestamp: Date.now(),
+        };
+        await Promise.all(
+          externalMessageTransports.map((t) =>
+            t.send(evt).catch((err) => console.error(`Transport ${t.name} error:`, err))
+          )
+        );
       }
       return null;
     });

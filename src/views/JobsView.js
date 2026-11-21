@@ -1,4 +1,10 @@
-import localFirst, { STATUSES, getStatus } from '../localFirst.js'
+import localFirst, {
+  STATUSES,
+  IN_SHOP_STATUSES,
+  getStatus,
+  getJobPricingBreakdown
+} from '../localFirst.js'
+import { checkURLHashForDeviceSync } from './LoginView.js'
 
 function formatMoney(amount, app) {
   if (app && typeof app.money === 'function') return app.money(amount)
@@ -60,7 +66,7 @@ export function renderRoleOnboarding(wrapper, onSelected) {
       </div>
       <div class="card-text">
         <p class="onboarding-subtitle">
-          Are you a <strong>Bike Shop</strong> or a <strong>Customer</strong> of one?
+          Are you a <strong>Bike Shop Owner</strong>, a <strong>Mechanic</strong>, a <strong>Receptionist</strong>, or a <strong>Customer</strong>?
           Everything works <strong>100% locally on your device</strong> to begin with—no account or login required.
         </p>
 
@@ -74,9 +80,25 @@ export function renderRoleOnboarding(wrapper, onSelected) {
         <div class="role-choice-grid">
           <button type="button" id="btn-choose-shop" class="role-choice-btn" data-role="shop">
             <div class="role-icon">&#128295;</div>
-            <div class="role-title">I'm a Bike Shop</div>
+            <div class="role-title">I'm a Bike Shop Owner</div>
             <div class="role-desc">
-              Create and manage repair jobs locally, track workshop statuses &amp; parts, and share encrypted live job links with customers.
+              View the full list of all workshop jobs across every status, manage the parts catalogue, and share encrypted job links with customers.
+            </div>
+          </button>
+
+          <button type="button" id="btn-choose-mechanic" class="role-choice-btn" data-role="mechanic">
+            <div class="role-icon">&#128736;</div>
+            <div class="role-title">I'm a Mechanic</div>
+            <div class="role-desc">
+              View only the workshop <strong>To-Do list</strong> of jobs ready to work on, add parts from the catalogue, log labour, and mark jobs Ready.
+            </div>
+          </button>
+
+          <button type="button" id="btn-choose-receptionist" class="role-choice-btn" data-role="receptionist">
+            <div class="role-icon">&#128203;</div>
+            <div class="role-title">I'm a Receptionist</div>
+            <div class="role-desc">
+              Front-desk view of all <strong>bikes currently in the shop</strong> and their live job state (highlighting finished <strong>Ready</strong> bikes, customer details, pricing, and collection handover).
             </div>
           </button>
 
@@ -84,7 +106,7 @@ export function renderRoleOnboarding(wrapper, onSelected) {
             <div class="role-icon">&#128690;</div>
             <div class="role-title">I'm a Customer</div>
             <div class="role-desc">
-              Track your bike repair jobs locally, open a shared job link from your bike shop, and chat with the mechanic.
+              See only your own bikes, bike history, and repair jobs, or track a shared job link from your bike shop.
             </div>
           </button>
         </div>
@@ -94,9 +116,21 @@ export function renderRoleOnboarding(wrapper, onSelected) {
 
   const nameInput = wrapper.querySelector('#onboarding-display-name')
   wrapper.querySelector('#btn-choose-shop').addEventListener('click', () => {
-    const displayName = nameInput.value.trim() || 'Bike Shop'
+    const displayName = nameInput.value.trim() || 'Bike Shop Owner'
     localFirst.setRole('shop', { displayName, shopName: displayName })
     if (onSelected) onSelected('shop')
+  })
+
+  wrapper.querySelector('#btn-choose-mechanic').addEventListener('click', () => {
+    const displayName = nameInput.value.trim() || 'Mechanic'
+    localFirst.setRole('mechanic', { displayName })
+    if (onSelected) onSelected('mechanic')
+  })
+
+  wrapper.querySelector('#btn-choose-receptionist').addEventListener('click', () => {
+    const displayName = nameInput.value.trim() || 'Receptionist'
+    localFirst.setRole('receptionist', { displayName })
+    if (onSelected) onSelected('receptionist')
   })
 
   wrapper.querySelector('#btn-choose-customer').addEventListener('click', () => {
@@ -114,8 +148,14 @@ export function renderJobsView(container, app) {
   localFirst.loadState()
 
   let statusFilter = 'All'
+  let bikeFilterId = ''
   let searchQuery = ''
   let showCreateForm = false
+  let preselectedBikeId = ''
+  let showAddBikeForm = false
+  let showPartsCatalogue = false
+  let expandedBikeHistoryId = null
+  let expandedJobPartsLabourId = null
   let showImportForm = false
   let activeShareModalJobId = null
   let statusBannerMsg = ''
@@ -128,6 +168,23 @@ export function renderJobsView(container, app) {
   }
 
   function handleUrlShareImport() {
+    const syncPairPromise = checkURLHashForDeviceSync()
+    if (syncPairPromise && typeof syncPairPromise.then === 'function') {
+      syncPairPromise
+        .then((res) => {
+          if (res) {
+            setBanner(
+              `Personal Device Connected! Master Passphrase & Multi-Device Sync configured (Channel ${res.code}).`,
+              'success'
+            )
+          }
+        })
+        .catch((err) => {
+          setBanner(`Device pairing error: ${err.message || err}`, 'error')
+        })
+      return
+    }
+
     const shareInfo = parseShareHashOrQuery()
     if (!shareInfo || !shareInfo.docId) return
 
@@ -202,7 +259,10 @@ export function renderJobsView(container, app) {
     }
 
     if (!docId || !pwd) {
-      setBanner('Please provide both the Share ID and Share Key (or paste a full share link).', 'error')
+      setBanner(
+        'Please provide both the Share ID and Share Key (or paste a full share link).',
+        'error'
+      )
       return
     }
 
@@ -231,7 +291,7 @@ export function renderJobsView(container, app) {
   }
 
   function render() {
-    // 1. First-time role check: Ask if Bike Shop or Customer
+    // 1. First-time role check: Ask if Bike Shop Owner, Mechanic, or Customer
     if (!localFirst.hasRole()) {
       renderRoleOnboarding(wrapper, () => {
         if (app) {
@@ -247,16 +307,46 @@ export function renderJobsView(container, app) {
       return
     }
 
-    const isShop = localFirst.state.role === 'shop'
-    const roleLabel = isShop ? 'Bike Shop' : 'Customer'
-    const displayName =
-      localFirst.state.profile?.displayName || (isShop ? 'Bike Shop' : 'Customer')
-    const allJobs = localFirst.state.habits || []
+    const role = localFirst.state.role
+    const isShop = role === 'shop'
+    const isMechanic = role === 'mechanic'
+    const isReceptionist = role === 'receptionist'
+    const isCustomer = role === 'customer'
 
-    const filteredJobs = allJobs.filter((job) => {
+    const roleLabel = isShop
+      ? 'Bike Shop Owner'
+      : isMechanic
+        ? 'Mechanic'
+        : isReceptionist
+          ? 'Receptionist'
+          : 'Customer'
+    const roleIcon = isShop
+      ? '&#128295;'
+      : isMechanic
+        ? '&#128736;'
+        : isReceptionist
+          ? '&#128203;'
+          : '&#128690;'
+    const displayName = localFirst.state.profile?.displayName || roleLabel
+
+    // Role-based jobs list:
+    // - Bike Shop Owner ('shop'): full list of jobs with status tabs & search
+    // - Mechanic ('mechanic'): ONLY the To-Do list (status === 'ToDo')
+    // - Receptionist ('receptionist'): ONLY bikes currently in the shop (finished 'Ready' first, plus 'AwaitingCustomer', 'AwaitingParts', 'ToDo', 'Booked'; excludes 'Collected' & 'filed')
+    // - Customer ('customer'): ONLY their own jobs (no shop filter lists)
+    const roleVisibleJobs = localFirst.getVisibleJobsForRole(role)
+    const receptionistSummary = isReceptionist ? localFirst.getReceptionistInShopSummary() : null
+    const allBikes = localFirst.state.bikes || []
+    const partsCatalogue = localFirst.getPartsCatalogue()
+    const selectedBikeForCreate = preselectedBikeId ? localFirst.getBike(preselectedBikeId) : null
+
+    const filteredJobs = roleVisibleJobs.filter((job) => {
       const st = getStatus(job)
-      if (statusFilter !== 'All' && st !== statusFilter) return false
-      if (searchQuery.trim()) {
+      if ((isShop || isReceptionist) && statusFilter !== 'All' && st !== statusFilter) return false
+      if (bikeFilterId && job.bike !== bikeFilterId && job.theBike?.id !== bikeFilterId) {
+        return false
+      }
+      if ((isShop || isReceptionist) && searchQuery.trim()) {
         const q = searchQuery.toLowerCase()
         const haystack = [
           job.name,
@@ -266,6 +356,8 @@ export function renderJobsView(container, app) {
           job.customer?.name,
           job.customer?.phone,
           job.customer?.email,
+          job.phone,
+          job.email,
           ...(job.services || []).map((s) => s.title)
         ]
           .filter(Boolean)
@@ -276,16 +368,26 @@ export function renderJobsView(container, app) {
       return true
     })
 
+    const headingTitle = isShop
+      ? 'Workshop Jobs &amp; Bikes'
+      : isMechanic
+        ? 'Mechanic To-Do List'
+        : isReceptionist
+          ? 'Reception Desk — Bikes in Shop &amp; Job Status'
+          : 'My Bikes &amp; My Jobs'
+
     wrapper.innerHTML = `
       <div class="jobs-header card">
         <div class="jobs-header-top">
           <div>
-            <h1 class="jobs-title">${isShop ? 'Workshop Jobs' : 'My Bike Jobs'}</h1>
+            <h1 class="jobs-title">${headingTitle}</h1>
             <div class="role-badge-row">
               <span class="role-badge" data-testid="active-role-badge">
-                ${isShop ? '&#128295; Bike Shop Mode' : '&#128690; Customer Mode'} (${displayName})
+                ${roleIcon} ${roleLabel} Mode (${displayName})
               </span>
-              <span class="local-first-pill">Local-First Storage</span>
+              <span class="local-first-pill" data-testid="active-storage-pill">
+                Local-First (${localFirst.activeStorageEngine})
+              </span>
               <button type="button" id="btn-switch-role" class="btn btn-text btn-sm">
                 Switch Role
               </button>
@@ -293,12 +395,30 @@ export function renderJobsView(container, app) {
             </div>
           </div>
           <div class="jobs-header-actions">
+            ${
+              isShop
+                ? `
+              <button type="button" id="btn-toggle-parts-catalogue" class="btn btn-secondary" data-testid="btn-parts-catalogue">
+                My Shop Parts Catalogue (${partsCatalogue.length})
+              </button>
+            `
+                : ''
+            }
+            <button type="button" id="btn-toggle-add-bike" class="btn btn-secondary" data-testid="btn-add-bike">
+              + Add Bike
+            </button>
             <button type="button" id="btn-toggle-import" class="btn btn-secondary">
-              ${isShop ? 'Import Shared Job' : 'Track Shared Job'}
+              ${isCustomer ? 'Track Shared Job' : 'Import Shared Job'}
             </button>
-            <button type="button" id="btn-toggle-create" class="btn btn-primary" data-testid="btn-new-job">
-              ${isShop ? '+ New Repair Job' : '+ Add Bike / Job'}
-            </button>
+            ${
+              isShop || isReceptionist || isCustomer
+                ? `
+              <button type="button" id="btn-toggle-create" class="btn btn-primary" data-testid="btn-new-job">
+                ${isShop || isReceptionist ? '+ New Repair Job' : '+ Book Job for My Bike'}
+              </button>
+            `
+                : ''
+            }
           </div>
         </div>
 
@@ -311,38 +431,262 @@ export function renderJobsView(container, app) {
             : ''
         }
 
-        <div class="jobs-filters">
-          <input
-            type="search"
-            id="jobs-search-input"
-            class="jobs-search-input"
-            placeholder="Search bike make, model, customer, service..."
-            value="${searchQuery.replace(/"/g, '&quot;')}"
-          />
-          <div class="status-tabs">
-            ${['All', ...STATUSES]
-              .map(
-                (st) => `
-                  <button
-                    type="button"
-                    class="status-tab ${statusFilter === st ? 'active' : ''}"
-                    data-status-filter="${st}"
-                  >
-                    ${st}
-                  </button>
-                `
-              )
-              .join('')}
+        ${
+          isShop
+            ? `
+          <div class="jobs-filters" data-testid="shop-jobs-filter-bar">
+            <input
+              type="search"
+              id="jobs-search-input"
+              class="jobs-search-input"
+              placeholder="Search bike make, model, customer, service..."
+              value="${searchQuery.replace(/"/g, '&quot;')}"
+            />
+            <div class="status-tabs">
+              ${['All', ...STATUSES]
+                .map(
+                  (st) => `
+                    <button
+                      type="button"
+                      class="status-tab ${statusFilter === st ? 'active' : ''}"
+                      data-status-filter="${st}"
+                    >
+                      ${st}
+                    </button>
+                  `
+                )
+                .join('')}
+              ${
+                bikeFilterId
+                  ? `<button type="button" id="btn-clear-bike-filter" class="status-tab active">
+                      Filtered by Bike &times;
+                    </button>`
+                  : ''
+              }
+            </div>
+          </div>
+        `
+            : isReceptionist
+              ? `
+          <div class="jobs-filters" data-testid="receptionist-inshop-panel">
+            <div class="job-meta-row" style="margin-bottom: 10px;">
+              <span><strong>Bikes Currently in Shop:</strong> <span data-testid="receptionist-total-inshop">${receptionistSummary.totalInShop}</span></span>
+              <span><strong>Finished &amp; Ready for Collection:</strong> <span data-testid="receptionist-ready-count">${receptionistSummary.Ready}</span></span>
+              <span><strong>Awaiting Customer:</strong> <span data-testid="receptionist-awaiting-customer-count">${receptionistSummary.AwaitingCustomer}</span></span>
+              <span><strong>Awaiting Parts:</strong> <span data-testid="receptionist-awaiting-parts-count">${receptionistSummary.AwaitingParts}</span></span>
+              <span><strong>In Workshop (ToDo / Booked):</strong> <span data-testid="receptionist-workshop-count">${receptionistSummary.ToDo + receptionistSummary.Booked}</span></span>
+            </div>
+            <input
+              type="search"
+              id="jobs-search-input"
+              class="jobs-search-input"
+              placeholder="Look up customer name, phone, email, or bike make/model..."
+              value="${searchQuery.replace(/"/g, '&quot;')}"
+            />
+            <div class="status-tabs">
+              ${['All', ...IN_SHOP_STATUSES]
+                .map(
+                  (st) => `
+                    <button
+                      type="button"
+                      class="status-tab ${statusFilter === st ? 'active' : ''}"
+                      data-status-filter="${st}"
+                    >
+                      ${st === 'All' ? `All Bikes in Shop (${receptionistSummary.totalInShop})` : st === 'Ready' ? `Finished / Ready (${receptionistSummary.Ready})` : `${st} (${receptionistSummary[st] || 0})`}
+                    </button>
+                  `
+                )
+                .join('')}
+              ${
+                bikeFilterId
+                  ? `<button type="button" id="btn-clear-bike-filter" class="status-tab active">
+                      Filtered by Bike &times;
+                    </button>`
+                  : ''
+              }
+            </div>
+          </div>
+        `
+              : isMechanic
+                ? `
+          <div class="jobs-filters" data-testid="mechanic-todo-banner">
+            <span class="panel-hint">
+              Showing only jobs currently marked <strong>ToDo</strong> (${filteredJobs.length} job${filteredJobs.length === 1 ? '' : 's'} in queue).
+            </span>
+          </div>
+        `
+                : ''
+        }
+      </div>
+
+      ${
+        showPartsCatalogue && isShop
+          ? renderPartsCatalogueHtml(partsCatalogue, displayName, app)
+          : ''
+      }
+
+      ${
+        showAddBikeForm
+          ? `
+        <div class="card edit-card jobs-panel" data-testid="add-bike-panel">
+          <div class="card-title">
+            <h2>Add a Reusable Bike</h2>
+          </div>
+          <div class="card-text">
+            <div class="form-row-3">
+              <label class="form-field">
+                <span>Bike Make</span>
+                <input type="text" id="bike-form-make" placeholder="e.g. Brompton, Specialized" />
+              </label>
+              <label class="form-field">
+                <span>Bike Model</span>
+                <input type="text" id="bike-form-model" placeholder="e.g. C Line, Allez" />
+              </label>
+              <label class="form-field">
+                <span>Colour</span>
+                <input type="color" id="bike-form-color" value="#33B679" />
+              </label>
+            </div>
+            <div class="form-row-2">
+              <label class="form-field">
+                <span>Owner / Customer Name</span>
+                <input type="text" id="bike-form-owner" value="${isCustomer ? displayName : ''}" placeholder="Owner name" />
+              </label>
+              <label class="form-field">
+                <span>Frame / Serial Number or Notes (optional)</span>
+                <input type="text" id="bike-form-notes" placeholder="e.g. 6-speed, Marathon Plus tyres" />
+              </label>
+            </div>
+          </div>
+          <div class="card-actions">
+            <button type="button" id="btn-cancel-add-bike" class="btn btn-secondary">Cancel</button>
+            <button type="button" id="btn-save-bike" class="btn btn-primary" data-testid="btn-save-bike">Save Bike Locally</button>
           </div>
         </div>
-      </div>
+      `
+          : ''
+      }
+
+      ${
+        !isMechanic
+          ? `
+        <div class="card edit-card bikes-garage-card" data-testid="bikes-list-section">
+          <div class="card-title job-card-header">
+            <h3>${isShop ? 'Saved Bikes' : 'My Bikes &amp; Bike History'} (${allBikes.length})</h3>
+            <span class="panel-hint">Bikes are separated from jobs so you can reuse them and track past work &amp; history.</span>
+          </div>
+          <div class="card-text">
+            ${
+              allBikes.length === 0
+                ? `<p class="panel-hint">No bikes saved yet. Add a bike or create a job below and your bike will be saved automatically for future reuse.</p>`
+                : `<div class="bikes-grid">
+                    ${allBikes
+                      .map((bike) => {
+                        const bikeJobs = localFirst.getJobsForBike(bike.id)
+                        const fullHistory = localFirst.getBikeFullHistory(bike.id)
+                        const isExpanded = expandedBikeHistoryId === bike.id
+                        const textFg = app && app.fg ? app.fg(bike.color || '#33B679') : '#fff'
+                        return `
+                          <div class="bike-item-card" data-bike-id="${bike.id}" style="border-left: 4px solid ${bike.color || '#33B679'};">
+                            <div class="job-card-header">
+                              <div>
+                                <span class="bike-color-pill" style="background:${bike.color || '#33B679'};color:${textFg}">
+                                  ${bike.make || ''} ${bike.model || ''}
+                                </span>
+                                ${bike.customer?.name ? `<span class="job-customer-name">${bike.customer.name}</span>` : ''}
+                                ${bike.notes ? `<span class="local-badge">${bike.notes}</span>` : ''}
+                              </div>
+                              <div class="role-toggle-row">
+                                <button
+                                  type="button"
+                                  class="btn btn-primary btn-sm"
+                                  data-action="new-job-for-bike"
+                                  data-bike-id="${bike.id}"
+                                >
+                                  + New Job for Bike
+                                </button>
+                                <button
+                                  type="button"
+                                  class="btn btn-secondary btn-sm"
+                                  data-action="toggle-bike-history"
+                                  data-bike-id="${bike.id}"
+                                >
+                                  Bike History (${fullHistory.length}) ${isExpanded ? '&#9650;' : '&#9660;'}
+                                </button>
+                                ${
+                                  isShop && bikeJobs.length > 0
+                                    ? `<button type="button" class="btn btn-text btn-sm" data-action="filter-by-bike" data-bike-id="${bike.id}">
+                                        Show ${bikeJobs.length} Job${bikeJobs.length === 1 ? '' : 's'}
+                                      </button>`
+                                    : ''
+                                }
+                              </div>
+                            </div>
+
+                            ${
+                              isExpanded
+                                ? `
+                              <div class="bike-history-drawer" data-testid="bike-history-drawer-${bike.id}">
+                                <h4>Bike History &amp; Past Jobs Done</h4>
+                                <div class="form-row-3 add-bike-history-form">
+                                  <input type="date" id="bh-date-${bike.id}" value="${localFirst.getTodayKey()}" />
+                                  <input type="text" id="bh-title-${bike.id}" placeholder="What was done? (e.g. New chain &amp; tyres)" />
+                                  <input type="text" id="bh-notes-${bike.id}" placeholder="Notes / Shop / Mileage (optional)" />
+                                </div>
+                                <div class="card-actions" style="padding-top: 6px;">
+                                  <button
+                                    type="button"
+                                    class="btn btn-secondary btn-sm"
+                                    data-action="add-bike-history"
+                                    data-bike-id="${bike.id}"
+                                  >
+                                    + Add to Bike History
+                                  </button>
+                                </div>
+
+                                <div class="job-logs-list" style="margin-top: 10px;">
+                                  ${
+                                    fullHistory.length === 0
+                                      ? '<p class="panel-hint">No history entries for this bike yet.</p>'
+                                      : fullHistory
+                                          .map(
+                                            (h) => `
+                                            <div class="job-log-item">
+                                              <div class="chat-msg-meta">
+                                                <strong>${h.date || ''}</strong>
+                                                <span class="local-badge">${h.type === 'job' ? `Workshop Job (${h.status})` : h.addedBy || 'Bike History'}</span>
+                                                ${h.cost ? `<span>${formatMoney(h.cost, app)}</span>` : ''}
+                                                ${h.jobId ? `<a href="/job/${h.jobId}">View Job</a>` : ''}
+                                              </div>
+                                              <div><strong>${h.title}</strong>${h.notes ? ` — ${h.notes}` : ''}</div>
+                                            </div>
+                                          `
+                                          )
+                                          .join('')
+                                  }
+                                </div>
+                              </div>
+                            `
+                                : ''
+                            }
+                          </div>
+                        `
+                      })
+                      .join('')}
+                  </div>`
+            }
+          </div>
+        </div>
+      `
+          : ''
+      }
 
       ${
         showImportForm
           ? `
         <div class="card edit-card jobs-panel" data-testid="import-shared-job-panel">
           <div class="card-title">
-            <h2>${isShop ? 'Import Shared Job' : 'Track a Shared Job from Your Bike Shop'}</h2>
+            <h2>${isCustomer ? 'Track a Shared Job from Your Bike Shop' : 'Import Shared Job'}</h2>
           </div>
           <div class="card-text">
             <p class="panel-hint">
@@ -372,17 +716,43 @@ export function renderJobsView(container, app) {
           ? `
         <div class="card edit-card jobs-panel" data-testid="create-job-panel">
           <div class="card-title">
-            <h2>${isShop ? 'Create New Workshop Job' : 'Add Bike Repair Job'}</h2>
+            <h2>${isShop ? 'Create New Workshop Job' : 'Book a Repair Job for My Bike'}</h2>
           </div>
           <div class="card-text">
+            ${
+              allBikes.length > 0
+                ? `
+              <label class="form-field">
+                <span>Reuse a Saved Bike or Create a New Bike</span>
+                <select id="new-job-bike-select" class="form-select" data-testid="new-job-bike-select">
+                  <option value="">+ Create a New Bike</option>
+                  ${allBikes
+                    .map(
+                      (b) => `
+                      <option value="${b.id}" ${preselectedBikeId === b.id ? 'selected' : ''}>
+                        ${b.make} ${b.model} ${b.customer?.name ? `(${b.customer.name})` : ''}
+                      </option>
+                    `
+                    )
+                    .join('')}
+                </select>
+              </label>
+            `
+                : ''
+            }
+
             <div class="form-row-2">
               <label class="form-field">
                 <span>Bike Make</span>
-                <input type="text" id="new-bike-make" placeholder="e.g. Brompton, Trek" />
+                <input type="text" id="new-bike-make" placeholder="e.g. Brompton, Trek" value="${
+                  selectedBikeForCreate ? selectedBikeForCreate.make : ''
+                }" />
               </label>
               <label class="form-field">
                 <span>Bike Model</span>
-                <input type="text" id="new-bike-model" placeholder="e.g. C Line, Domane" />
+                <input type="text" id="new-bike-model" placeholder="e.g. C Line, Domane" value="${
+                  selectedBikeForCreate ? selectedBikeForCreate.model : ''
+                }" />
               </label>
             </div>
 
@@ -390,23 +760,29 @@ export function renderJobsView(container, app) {
               <label class="form-field">
                 <span>Customer Name</span>
                 <input type="text" id="new-customer-name" placeholder="Name" value="${
-                  !isShop ? displayName : ''
+                  selectedBikeForCreate?.customer?.name || (isCustomer ? displayName : '')
                 }" />
               </label>
               <label class="form-field">
                 <span>Phone</span>
-                <input type="tel" id="new-customer-phone" placeholder="Phone number" />
+                <input type="tel" id="new-customer-phone" placeholder="Phone number" value="${
+                  selectedBikeForCreate?.customer?.phone || ''
+                }" />
               </label>
               <label class="form-field">
                 <span>Email</span>
-                <input type="email" id="new-customer-email" placeholder="Email" />
+                <input type="email" id="new-customer-email" placeholder="Email" value="${
+                  selectedBikeForCreate?.customer?.email || ''
+                }" />
               </label>
             </div>
 
             <div class="form-row-3">
               <label class="form-field">
                 <span>Bike Colour</span>
-                <input type="color" id="new-bike-color" value="#33B679" />
+                <input type="color" id="new-bike-color" value="${
+                  selectedBikeForCreate?.color || '#33B679'
+                }" />
               </label>
               <label class="form-field">
                 <span>Due Date</span>
@@ -420,7 +796,19 @@ export function renderJobsView(container, app) {
               </label>
             </div>
 
-            <div class="form-row-2">
+            <div class="form-row-3">
+              <label class="form-field">
+                <span>Pick Part from Catalogue (optional)</span>
+                <select id="new-job-part-select" class="form-select">
+                  <option value="">-- Custom Service / Labour --</option>
+                  ${partsCatalogue
+                    .map(
+                      (p) =>
+                        `<option value="${p.id}">${p.title} (Part: ${formatMoney(p.itemPrice, app)} + Labour: ${formatMoney(p.labourPrice, app)})</option>`
+                    )
+                    .join('')}
+                </select>
+              </label>
               <label class="form-field">
                 <span>Service / Part Description</span>
                 <input type="text" id="new-service-title" placeholder="e.g. Full Service, Brake Pads" />
@@ -428,6 +816,17 @@ export function renderJobsView(container, app) {
               <label class="form-field">
                 <span>Price (£)</span>
                 <input type="number" id="new-service-price" value="45" step="0.01" min="0" />
+              </label>
+            </div>
+
+            <div class="form-row-2">
+              <label class="form-field">
+                <span>Additional Labour Description (optional)</span>
+                <input type="text" id="new-labour-title" placeholder="e.g. Workshop Labour / Wheel Truing" />
+              </label>
+              <label class="form-field">
+                <span>Additional Labour (£)</span>
+                <input type="number" id="new-labour-price" value="0" step="0.01" min="0" />
               </label>
             </div>
 
@@ -451,12 +850,22 @@ export function renderJobsView(container, app) {
             ? `
           <div class="card edit-card empty-jobs-card">
             <div class="card-text">
-              <p>No jobs stored locally yet (${roleLabel} mode).</p>
+              <p>${
+                isMechanic
+                  ? 'No jobs are currently in the To-Do queue.'
+                  : isReceptionist
+                    ? 'No bikes are currently in the shop matching this view.'
+                    : isCustomer
+                      ? 'You have no active repair jobs yet.'
+                      : 'No workshop jobs match the current filter.'
+              }</p>
               <p class="panel-hint">
                 ${
-                  isShop
-                    ? 'Click "+ New Repair Job" above to book in a bike locally, or share an active job with a customer.'
-                    : 'Click "Track Shared Job" to open a job link from your bike shop, or "+ Add Bike / Job" to start one locally.'
+                  isShop || isReceptionist
+                    ? 'Click "+ New Repair Job" above to book in a bike locally, or move a job to ToDo for the mechanic.'
+                    : isMechanic
+                      ? 'When a job is marked "ToDo", it will appear here ready for you to add parts, labour, and workshop notes.'
+                      : 'Click "Track Shared Job" to open a job link from your bike shop, or "+ Book Job for My Bike" to start one for your bike.'
                 }
               </p>
             </div>
@@ -465,15 +874,23 @@ export function renderJobsView(container, app) {
             : filteredJobs
                 .map((job) => {
                   const st = getStatus(job)
-                  const bikeColor = job.colorTheme || job.theBike?.color || '#33B679'
-                  const bikeTitle =
-                    job.theBike?.make || job.theBike?.model
+                  const linkedBike = job.bike ? localFirst.getBike(job.bike) : null
+                  const bikeColor =
+                    linkedBike?.color || job.colorTheme || job.theBike?.color || '#33B679'
+                  const bikeTitle = linkedBike
+                    ? `${linkedBike.make || ''} ${linkedBike.model || ''}`.trim()
+                    : job.theBike?.make || job.theBike?.model
                       ? `${job.theBike.make || ''} ${job.theBike.model || ''}`.trim()
                       : job.name
+                  const bikeHistoryCount = linkedBike
+                    ? localFirst.getBikeFullHistory(linkedBike.id).length
+                    : 0
                   const isShared = Boolean(job.sharing && job.sharing.enabled)
                   const isReadOnly = Boolean(job.sharing && job.sharing.readOnly)
                   const logKeys = Object.keys(job.logs || {}).sort().reverse()
                   const latestLog = logKeys.length > 0 ? job.logs[logKeys[0]] : null
+                  const pricing = getJobPricingBreakdown(job.services)
+                  const isPartsLabourExpanded = expandedJobPartsLabourId === job.id
 
                   return `
                     <article class="card edit-card job-card" data-job-id="${job.id}" style="border-left: 5px solid ${bikeColor};">
@@ -485,8 +902,25 @@ export function renderJobsView(container, app) {
                             ${bikeTitle}
                           </span>
                           ${
+                            st === 'Ready'
+                              ? `<span class="shared-badge" data-testid="finished-ready-badge" style="background: rgba(46, 160, 67, 0.16); color: #1b7f37; font-weight: 700;">
+                                  &#9989; Finished — Ready for Collection
+                                </span>`
+                              : `<span class="local-badge" data-testid="inshop-state-badge">In Shop: ${st}</span>`
+                          }
+                          ${
                             job.customer?.name
                               ? `<span class="job-customer-name">Customer: ${job.customer.name}</span>`
+                              : ''
+                          }
+                          ${
+                            job.phone || job.customer?.phone
+                              ? `<span class="local-badge">&#128222; ${job.phone || job.customer.phone}</span>`
+                              : ''
+                          }
+                          ${
+                            linkedBike
+                              ? `<span class="local-badge" title="Linked reusable bike">Bike History: ${bikeHistoryCount}</span>`
                               : ''
                           }
                           ${
@@ -499,7 +933,7 @@ export function renderJobsView(container, app) {
                         </div>
                         <div class="job-status-Wrap">
                           ${
-                            !isReadOnly
+                            !isReadOnly && (isShop || isMechanic || isReceptionist)
                               ? `
                             <select class="form-select status-select" data-action="change-status" data-job-id="${job.id}">
                               ${STATUSES.map(
@@ -517,31 +951,97 @@ export function renderJobsView(container, app) {
                         ${job.description ? `<p class="job-desc">${job.description}</p>` : ''}
                         <div class="job-meta-row">
                           <span><strong>Total:</strong> ${calcPrice(job.services, app)}</span>
+                          <span><strong>Parts:</strong> ${formatMoney(pricing.partsTotal, app)}</span>
+                          <span><strong>Labour:</strong> ${formatMoney(pricing.labourTotal, app)}</span>
                           ${job.due ? `<span><strong>Due:</strong> ${job.due}</span>` : ''}
-                          ${
-                            job.services && job.services.length
-                              ? `<span><strong>Services:</strong> ${job.services
-                                  .map((s) => `${s.title} (${formatMoney(s.price, app)})`)
-                                  .join(', ')}</span>`
-                              : ''
-                          }
                         </div>
+                        ${
+                          job.services && job.services.length
+                            ? `<div class="job-services-summary">
+                                <strong>Items:</strong> ${job.services
+                                  .map(
+                                    (s) =>
+                                      `${s.title}${s.type === 'labour' ? ' [Labour]' : s.type === 'part' ? ' [Part]' : ''} (${formatMoney((s.price || 0) * (s.num || 1), app)})`
+                                  )
+                                  .join(', ')}
+                              </div>`
+                            : ''
+                        }
                         ${
                           latestLog && latestLog.note
                             ? `<div class="job-latest-log"><strong>Latest Log (${logKeys[0]}):</strong> ${latestLog.note}</div>`
+                            : ''
+                        }
+
+                        ${
+                          isPartsLabourExpanded && !isReadOnly
+                            ? `
+                          <div class="bike-history-drawer" data-testid="job-parts-labour-drawer-${job.id}">
+                            <h4>Add Part from Catalogue or Add Labour</h4>
+                            <div class="form-row-3 add-bike-history-form">
+                              <select id="quick-part-select-${job.id}" class="form-select">
+                                <option value="">-- Select Part from Shop Catalogue --</option>
+                                ${localFirst
+                                  .getPartsCatalogue(job.shopId)
+                                  .map(
+                                    (p) =>
+                                      `<option value="${p.id}">${p.title} (Part ${formatMoney(p.itemPrice, app)} + Labour ${formatMoney(p.labourPrice, app)})</option>`
+                                  )
+                                  .join('')}
+                              </select>
+                              <input type="number" id="quick-part-qty-${job.id}" value="1" min="1" step="1" placeholder="Qty" />
+                              <button type="button" class="btn btn-secondary btn-sm" data-action="quick-add-catalogue-part" data-job-id="${job.id}">
+                                + Add Catalogue Part
+                              </button>
+                            </div>
+
+                            <div class="form-row-3 add-bike-history-form" style="margin-top: 8px;">
+                              <input type="text" id="quick-labour-title-${job.id}" placeholder="Labour description (e.g. Wheel Truing)" value="Workshop Labour" />
+                              <input type="number" id="quick-labour-price-${job.id}" placeholder="Labour Price (£)" value="25" min="0" step="0.5" />
+                              <button type="button" class="btn btn-secondary btn-sm" data-action="quick-add-labour" data-job-id="${job.id}">
+                                + Add Labour
+                              </button>
+                            </div>
+                          </div>
+                        `
                             : ''
                         }
                       </div>
 
                       <div class="card-actions job-card-actions">
                         <a href="/job/${job.id}" class="btn btn-primary btn-sm">
-                          Open Job &amp; Chat
+                          Open Job, Bike History &amp; Chat
                         </a>
-                        <button type="button" class="btn btn-secondary btn-sm" data-action="share-job" data-job-id="${job.id}">
-                          ${isShared ? 'Share Links / Invite' : 'Share Job'}
-                        </button>
+                        ${
+                          !isReadOnly && isReceptionist && st === 'Ready'
+                            ? `<button type="button" class="btn btn-secondary btn-sm" data-action="mark-collected" data-job-id="${job.id}" data-testid="btn-mark-collected-${job.id}">
+                                &#9989; Hand Over &amp; Mark Collected
+                              </button>`
+                            : ''
+                        }
+                        ${
+                          !isReadOnly
+                            ? `<button type="button" class="btn btn-secondary btn-sm" data-action="toggle-job-parts-labour" data-job-id="${job.id}">
+                                + Add Part / Labour ${isPartsLabourExpanded ? '&#9650;' : '&#9660;'}
+                              </button>`
+                            : ''
+                        }
+                        ${
+                          linkedBike && !isMechanic
+                            ? `<button type="button" class="btn btn-secondary btn-sm" data-action="new-job-for-bike" data-bike-id="${linkedBike.id}">
+                                Reuse Bike for New Job
+                              </button>`
+                            : ''
+                        }
+                        ${
+                          isShop || isReceptionist || (isCustomer && !isReadOnly)
+                            ? `<button type="button" class="btn btn-secondary btn-sm" data-action="share-job" data-job-id="${job.id}" data-testid="btn-share-job-${job.id}">
+                                ${isShared ? 'Share Links / Invite' : isCustomer ? 'Share with Bike Shop' : 'Share Job'}
+                              </button>`
+                            : ''
+                        }
                         <button type="button" class="btn btn-text btn-sm" data-action="delete-job" data-job-id="${job.id}">
-                          Remove Locally
+                          Remove Job
                         </button>
                       </div>
                     </article>
@@ -557,6 +1057,97 @@ export function renderJobsView(container, app) {
     bindEvents()
   }
 
+  function renderPartsCatalogueHtml(partsCatalogue, shopOwnerName, app) {
+    const activeShopId = localFirst.getActiveShopId()
+    return `
+      <div class="card edit-card jobs-panel" data-testid="parts-catalogue-panel">
+        <div class="card-title job-card-header">
+          <div>
+            <h2>Parts Catalogue — ${shopOwnerName} (${partsCatalogue.length})</h2>
+            <span class="local-badge">Shop ID: ${activeShopId}</span>
+          </div>
+          <button type="button" id="btn-close-parts-catalogue" class="btn btn-text btn-sm">Close</button>
+        </div>
+        <div class="card-text">
+          <p class="panel-hint">
+            This parts catalogue is <strong>unique to ${shopOwnerName}</strong> (<code>${activeShopId}</code>). Parts added here belong only to your bike shop and are included with your shop's jobs.
+          </p>
+          <div class="form-row-3">
+            <label class="form-field">
+              <span>Part Title / Name</span>
+              <input type="text" id="cat-part-title" placeholder="e.g. Shimano HG50 Cassette" />
+            </label>
+            <label class="form-field">
+              <span>Category</span>
+              <input type="text" id="cat-part-category" placeholder="e.g. Drivetrain, Brakes, Tyres" value="Parts" />
+            </label>
+            <label class="form-field">
+              <span>Make / Model</span>
+              <input type="text" id="cat-part-make" placeholder="e.g. Shimano / Schwalbe" />
+            </label>
+          </div>
+          <div class="form-row-3">
+            <label class="form-field">
+              <span>Part Price (£)</span>
+              <input type="number" id="cat-part-item-price" value="20" min="0" step="0.01" />
+            </label>
+            <label class="form-field">
+              <span>Fitting Labour Price (£)</span>
+              <input type="number" id="cat-part-labour-price" value="15" min="0" step="0.01" />
+            </label>
+            <label class="form-field">
+              <span>Trade Cost (£, optional)</span>
+              <input type="number" id="cat-part-cost" value="10" min="0" step="0.01" />
+            </label>
+          </div>
+          <div class="card-actions" style="padding-top: 0; margin-bottom: 14px;">
+            <button type="button" id="btn-save-catalogue-part" class="btn btn-primary btn-sm" data-testid="btn-save-catalogue-part">
+              + Save Part to My Shop Catalogue
+            </button>
+            ${
+              partsCatalogue.length === 0
+                ? `<button type="button" id="btn-seed-shop-parts" class="btn btn-secondary btn-sm">
+                    Load Starter Parts for ${shopOwnerName}
+                  </button>`
+                : ''
+            }
+          </div>
+
+          <table class="services-table" data-testid="parts-catalogue-table">
+            <thead>
+              <tr>
+                <th>Part</th>
+                <th>Category</th>
+                <th>Part Price</th>
+                <th>Fitting Labour</th>
+                <th>Total</th>
+                <th></th>
+              </tr>
+            </thead>
+            <tbody>
+              ${partsCatalogue
+                .map(
+                  (p) => `
+                  <tr data-catalogue-part-id="${p.id}">
+                    <td><strong>${p.title}</strong>${p.make ? ` (${p.make})` : ''}</td>
+                    <td>${p.category || 'General'}</td>
+                    <td>${formatMoney(p.itemPrice, app)}</td>
+                    <td>${formatMoney(p.labourPrice, app)}</td>
+                    <td>${formatMoney((p.itemPrice || 0) + (p.labourPrice || 0), app)}</td>
+                    <td>
+                      <button type="button" class="btn btn-text btn-sm" data-delete-catalogue-part="${p.id}">&times;</button>
+                    </td>
+                  </tr>
+                `
+                )
+                .join('')}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    `
+  }
+
   function renderShareModalHtml() {
     if (!activeShareModalJobId) return ''
     const job = (localFirst.state.habits || []).find((h) => h.id === activeShareModalJobId)
@@ -570,7 +1161,7 @@ export function renderJobsView(container, app) {
           </div>
           <div class="card-text">
             <p class="panel-hint">
-              This job is encrypted client-side with <strong>AES-256-GCM</strong> (<code>ENC:...</code>) and signed with your device's <strong>ECDSA P-256</strong> private key before syncing to Firestore (<code>/share/${
+              This job (and its linked bike history) is encrypted client-side with <strong>AES-256-GCM</strong> (<code>ENC:...</code>) and signed with your device's <strong>ECDSA P-256</strong> private key before syncing to Firestore (<code>/share/${
                 links ? links.docId : ''
               }</code>).
             </p>
@@ -639,11 +1230,217 @@ export function renderJobsView(container, app) {
       })
     }
 
+    const togglePartsBtn = wrapper.querySelector('#btn-toggle-parts-catalogue')
+    if (togglePartsBtn) {
+      togglePartsBtn.addEventListener('click', () => {
+        showPartsCatalogue = !showPartsCatalogue
+        showAddBikeForm = false
+        showCreateForm = false
+        showImportForm = false
+        render()
+      })
+    }
+
+    const closePartsBtn = wrapper.querySelector('#btn-close-parts-catalogue')
+    if (closePartsBtn) {
+      closePartsBtn.addEventListener('click', () => {
+        showPartsCatalogue = false
+        render()
+      })
+    }
+
+    const saveCatPartBtn = wrapper.querySelector('#btn-save-catalogue-part')
+    if (saveCatPartBtn) {
+      saveCatPartBtn.addEventListener('click', () => {
+        const title = wrapper.querySelector('#cat-part-title')?.value.trim() || ''
+        const category = wrapper.querySelector('#cat-part-category')?.value.trim() || 'Parts'
+        const make = wrapper.querySelector('#cat-part-make')?.value.trim() || ''
+        const itemPrice = parseFloat(
+          wrapper.querySelector('#cat-part-item-price')?.value || '0'
+        )
+        const labourPrice = parseFloat(
+          wrapper.querySelector('#cat-part-labour-price')?.value || '0'
+        )
+        const cost = parseFloat(wrapper.querySelector('#cat-part-cost')?.value || '0')
+        if (!title) return
+        localFirst.savePart({ title, category, make, itemPrice, labourPrice, cost }).then(() => {
+          setBanner(`Added "${title}" to your shop's Parts Catalogue!`, 'success')
+        })
+      })
+    }
+
+    const seedShopPartsBtn = wrapper.querySelector('#btn-seed-shop-parts')
+    if (seedShopPartsBtn) {
+      seedShopPartsBtn.addEventListener('click', () => {
+        localFirst.seedDefaultPartsForShop()
+        render()
+      })
+    }
+
+    wrapper.querySelectorAll('[data-delete-catalogue-part]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const partId = btn.getAttribute('data-delete-catalogue-part')
+        localFirst.deletePart(partId)
+        render()
+      })
+    })
+
+    const toggleAddBikeBtn = wrapper.querySelector('#btn-toggle-add-bike')
+    if (toggleAddBikeBtn) {
+      toggleAddBikeBtn.addEventListener('click', () => {
+        showAddBikeForm = !showAddBikeForm
+        showCreateForm = false
+        showImportForm = false
+        showPartsCatalogue = false
+        render()
+      })
+    }
+
+    const cancelAddBikeBtn = wrapper.querySelector('#btn-cancel-add-bike')
+    if (cancelAddBikeBtn) {
+      cancelAddBikeBtn.addEventListener('click', () => {
+        showAddBikeForm = false
+        render()
+      })
+    }
+
+    const saveBikeBtn = wrapper.querySelector('#btn-save-bike')
+    if (saveBikeBtn) {
+      saveBikeBtn.addEventListener('click', () => {
+        const make = wrapper.querySelector('#bike-form-make')?.value.trim() || ''
+        const model = wrapper.querySelector('#bike-form-model')?.value.trim() || ''
+        const color = wrapper.querySelector('#bike-form-color')?.value || '#33B679'
+        const owner = wrapper.querySelector('#bike-form-owner')?.value.trim() || ''
+        const notes = wrapper.querySelector('#bike-form-notes')?.value.trim() || ''
+        if (!make && !model) return
+
+        localFirst.saveBike({
+          make,
+          model,
+          color,
+          notes,
+          customer: { name: owner, phone: '', email: '' }
+        })
+        showAddBikeForm = false
+        setBanner(`Saved bike "${make} ${model}" locally!`, 'success')
+      })
+    }
+
+    wrapper.querySelectorAll('[data-action="toggle-bike-history"]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const bId = btn.getAttribute('data-bike-id')
+        expandedBikeHistoryId = expandedBikeHistoryId === bId ? null : bId
+        render()
+      })
+    })
+
+    wrapper.querySelectorAll('[data-action="add-bike-history"]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const bId = btn.getAttribute('data-bike-id')
+        const date = wrapper.querySelector(`#bh-date-${bId}`)?.value || localFirst.getTodayKey()
+        const title = wrapper.querySelector(`#bh-title-${bId}`)?.value.trim() || ''
+        const notes = wrapper.querySelector(`#bh-notes-${bId}`)?.value.trim() || ''
+        if (!title) return
+        localFirst.addBikeHistoryEntry(bId, { date, title, notes }).then(() => {
+          render()
+        })
+      })
+    })
+
+    wrapper.querySelectorAll('[data-action="toggle-job-parts-labour"]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const jId = btn.getAttribute('data-job-id')
+        expandedJobPartsLabourId = expandedJobPartsLabourId === jId ? null : jId
+        render()
+      })
+    })
+
+    wrapper.querySelectorAll('[data-action="quick-add-catalogue-part"]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const jId = btn.getAttribute('data-job-id')
+        const partId = wrapper.querySelector(`#quick-part-select-${jId}`)?.value || ''
+        const qty = parseInt(wrapper.querySelector(`#quick-part-qty-${jId}`)?.value || '1', 10)
+        if (!partId) return
+        localFirst.addJobPart(jId, { partId, num: qty }).then(() => {
+          render()
+        })
+      })
+    })
+
+    wrapper.querySelectorAll('[data-action="quick-add-labour"]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const jId = btn.getAttribute('data-job-id')
+        const title =
+          wrapper.querySelector(`#quick-labour-title-${jId}`)?.value.trim() || 'Workshop Labour'
+        const price = parseFloat(
+          wrapper.querySelector(`#quick-labour-price-${jId}`)?.value || '0'
+        )
+        if (!title) return
+        localFirst.addJobLabour(jId, { title, price, hours: 1 }).then(() => {
+          render()
+        })
+      })
+    })
+
+    wrapper.querySelectorAll('[data-action="new-job-for-bike"]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        preselectedBikeId = btn.getAttribute('data-bike-id') || ''
+        showCreateForm = true
+        showAddBikeForm = false
+        showImportForm = false
+        showPartsCatalogue = false
+        render()
+      })
+    })
+
+    wrapper.querySelectorAll('[data-action="filter-by-bike"]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const bId = btn.getAttribute('data-bike-id')
+        bikeFilterId = bikeFilterId === bId ? '' : bId
+        render()
+      })
+    })
+
+    const clearBikeFilterBtn = wrapper.querySelector('#btn-clear-bike-filter')
+    if (clearBikeFilterBtn) {
+      clearBikeFilterBtn.addEventListener('click', () => {
+        bikeFilterId = ''
+        render()
+      })
+    }
+
+    const bikeSelect = wrapper.querySelector('#new-job-bike-select')
+    if (bikeSelect) {
+      bikeSelect.addEventListener('change', () => {
+        preselectedBikeId = bikeSelect.value
+        render()
+      })
+    }
+
+    const partSelect = wrapper.querySelector('#new-job-part-select')
+    if (partSelect) {
+      partSelect.addEventListener('change', () => {
+        const chosenPart = localFirst.getPart(partSelect.value)
+        if (chosenPart) {
+          const titleInp = wrapper.querySelector('#new-service-title')
+          const priceInp = wrapper.querySelector('#new-service-price')
+          if (titleInp) titleInp.value = chosenPart.title
+          if (priceInp) {
+            priceInp.value = String(
+              (chosenPart.itemPrice || 0) + (chosenPart.labourPrice || 0)
+            )
+          }
+        }
+      })
+    }
+
     const toggleCreateBtn = wrapper.querySelector('#btn-toggle-create')
     if (toggleCreateBtn) {
       toggleCreateBtn.addEventListener('click', () => {
         showCreateForm = !showCreateForm
         showImportForm = false
+        showAddBikeForm = false
+        showPartsCatalogue = false
         render()
       })
     }
@@ -653,6 +1450,8 @@ export function renderJobsView(container, app) {
       toggleImportBtn.addEventListener('click', () => {
         showImportForm = !showImportForm
         showCreateForm = false
+        showAddBikeForm = false
+        showPartsCatalogue = false
         render()
       })
     }
@@ -661,6 +1460,7 @@ export function renderJobsView(container, app) {
     if (cancelCreateBtn) {
       cancelCreateBtn.addEventListener('click', () => {
         showCreateForm = false
+        preselectedBikeId = ''
         render()
       })
     }
@@ -685,6 +1485,8 @@ export function renderJobsView(container, app) {
     const saveJobBtn = wrapper.querySelector('#btn-save-job')
     if (saveJobBtn) {
       saveJobBtn.addEventListener('click', () => {
+        const chosenBikeId =
+          wrapper.querySelector('#new-job-bike-select')?.value || preselectedBikeId || ''
         const make = wrapper.querySelector('#new-bike-make')?.value.trim() || ''
         const model = wrapper.querySelector('#new-bike-model')?.value.trim() || ''
         const custName = wrapper.querySelector('#new-customer-name')?.value.trim() || ''
@@ -693,16 +1495,75 @@ export function renderJobsView(container, app) {
         const color = wrapper.querySelector('#new-bike-color')?.value || '#33B679'
         const due = wrapper.querySelector('#new-job-due')?.value || localFirst.getTodayKey()
         const initialStatus = wrapper.querySelector('#new-job-status')?.value || 'Booked'
+        const selectedCatPartId = wrapper.querySelector('#new-job-part-select')?.value || ''
         const serviceTitle = wrapper.querySelector('#new-service-title')?.value.trim() || ''
         const servicePrice = parseFloat(wrapper.querySelector('#new-service-price')?.value || '0')
+        const labourTitle = wrapper.querySelector('#new-labour-title')?.value.trim() || ''
+        const labourPrice = parseFloat(wrapper.querySelector('#new-labour-price')?.value || '0')
         const notes = wrapper.querySelector('#new-job-notes')?.value.trim() || ''
+
+        let bikeIdToUse = chosenBikeId
+        if (bikeIdToUse) {
+          localFirst.saveBike({
+            id: bikeIdToUse,
+            make,
+            model,
+            color,
+            customer: { name: custName, phone: custPhone, email: custEmail }
+          })
+        } else if (make || model) {
+          const newBikeId =
+            'bike_' + Date.now().toString(36) + '_' + Math.random().toString(36).substring(2, 7)
+          localFirst.saveBike({
+            id: newBikeId,
+            make,
+            model,
+            color,
+            customer: { name: custName, phone: custPhone, email: custEmail }
+          })
+          bikeIdToUse = newBikeId
+        }
 
         const jobName =
           `${make} ${model}`.trim() || (custName ? `${custName}'s Bike` : 'Bike Repair Job')
         const todayKey = localFirst.getTodayKey()
-        const services = serviceTitle
-          ? [{ id: 'srv_' + Date.now(), title: serviceTitle, price: servicePrice || 0, num: 1 }]
-          : []
+        const services = []
+
+        if (selectedCatPartId) {
+          const catPart = localFirst.getPart(selectedCatPartId)
+          if (catPart) {
+            services.push({
+              id: 'prt_' + Date.now(),
+              type: 'part',
+              partId: catPart.id,
+              title: serviceTitle || catPart.title,
+              itemPrice: catPart.itemPrice || 0,
+              labourPrice: catPart.labourPrice || 0,
+              price: servicePrice || (catPart.itemPrice || 0) + (catPart.labourPrice || 0),
+              num: 1
+            })
+          }
+        } else if (serviceTitle) {
+          services.push({
+            id: 'srv_' + Date.now(),
+            type: 'service',
+            title: serviceTitle,
+            price: servicePrice || 0,
+            num: 1
+          })
+        }
+
+        if (labourTitle || labourPrice > 0) {
+          services.push({
+            id: 'lab_' + Date.now(),
+            type: 'labour',
+            title: labourTitle || 'Workshop Labour',
+            itemPrice: 0,
+            labourPrice: labourPrice || 0,
+            price: labourPrice || 0,
+            num: 1
+          })
+        }
 
         const newJob = {
           id: 'job_' + Date.now().toString(36) + '_' + Math.random().toString(36).substring(2, 7),
@@ -710,7 +1571,9 @@ export function renderJobsView(container, app) {
           description: notes,
           category: 'Repair',
           colorTheme: color,
-          theBike: { make, model, color },
+          createdByRole: localFirst.state.role || 'customer',
+          bike: bikeIdToUse,
+          theBike: { id: bikeIdToUse, make, model, color },
           customer: { name: custName, phone: custPhone, email: custEmail },
           phone: custPhone,
           email: custEmail,
@@ -730,6 +1593,7 @@ export function renderJobsView(container, app) {
 
         localFirst.saveHabit(newJob)
         showCreateForm = false
+        preselectedBikeId = ''
         setBanner(`Saved job "${jobName}" locally!`, 'success')
       })
     }
@@ -759,6 +1623,14 @@ export function renderJobsView(container, app) {
         const jobId = sel.getAttribute('data-job-id')
         localFirst.updateJobStatus(jobId, sel.value)
         render()
+      })
+    })
+
+    wrapper.querySelectorAll('[data-action="mark-collected"]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const jobId = btn.getAttribute('data-job-id')
+        localFirst.updateJobStatus(jobId, 'Collected', 'Handed over to customer at reception')
+        setBanner('Bike marked as Collected and handed over to customer!', 'success')
       })
     })
 
@@ -848,8 +1720,23 @@ export function renderJobsView(container, app) {
   handleUrlShareImport()
   render()
 
-  const unsub = localFirst.subscribe(() => {
-    if (!showCreateForm && !showImportForm && !activeShareModalJobId) {
+  const unsub = localFirst.subscribe((detail) => {
+    if (detail && detail.type === 'storage_migrated') {
+      statusBannerMsg =
+        'LocalStorage space running low — automatically migrated your data to Granular IndexedDB!'
+      statusBannerType = 'info'
+    } else if (detail && detail.type === 'job_message_notification' && detail.notification) {
+      const n = detail.notification
+      statusBannerMsg = `New message on "${n.jobName}" from ${n.senderName}: ${n.text}`
+      statusBannerType = 'info'
+    }
+    if (
+      !showCreateForm &&
+      !showImportForm &&
+      !showAddBikeForm &&
+      !showPartsCatalogue &&
+      !activeShareModalJobId
+    ) {
       render()
     }
   })

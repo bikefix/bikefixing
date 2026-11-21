@@ -1,4 +1,4 @@
-import localFirst, { STATUSES, getStatus } from '../localFirst.js'
+import localFirst, { STATUSES, getStatus, getJobPricingBreakdown } from '../localFirst.js'
 import { renderRoleOnboarding } from './JobsView.js'
 
 function formatMoney(amount, app) {
@@ -82,7 +82,7 @@ export function renderJobView(container, app, params = {}) {
     listEl.innerHTML = msgs
       .map(
         (m) => `
-        <div class="chat-msg-item ${m.senderRole === 'shop' ? 'chat-msg-shop' : 'chat-msg-customer'}">
+        <div class="chat-msg-item ${m.senderRole === 'shop' || m.senderRole === 'mechanic' ? 'chat-msg-shop' : 'chat-msg-customer'}">
           <div class="chat-msg-meta">
             <strong>${m.senderName || 'User'}</strong>
             ${m.verified ? '<span class="verified-sig-pill" title="ECDSA P-256 Verified">&#10003; Signed</span>' : ''}
@@ -150,19 +150,30 @@ export function renderJobView(container, app, params = {}) {
       return
     }
 
+    const role = localFirst.state.role
+    const roleLabel =
+      role === 'shop'
+        ? '&#128295; Bike Shop Owner'
+        : role === 'mechanic'
+          ? '&#128736; Mechanic'
+          : role === 'receptionist'
+            ? '&#128203; Receptionist'
+            : '&#128690; Customer'
     const st = getStatus(job)
     const isReadOnly = Boolean(job.sharing && job.sharing.readOnly)
     const isShared = Boolean(job.sharing && job.sharing.enabled)
     const links = localFirst.getShareLinks(job)
-    const bikeColor = job.colorTheme || job.theBike?.color || '#33B679'
+    const linkedBike = job.bike ? localFirst.getBike(job.bike) : null
+    const bikeColor = linkedBike?.color || job.colorTheme || job.theBike?.color || '#33B679'
+    const bikeFullHistory = linkedBike ? localFirst.getBikeFullHistory(linkedBike.id) : []
+    const partsCatalogue = localFirst.getPartsCatalogue(job.shopId)
+    const pricing = getJobPricingBreakdown(job.services)
     const logDates = Object.keys(job.logs || {}).sort().reverse()
 
     wrapper.innerHTML = `
       <div class="job-detail-nav">
         <a href="/jobs" class="btn btn-secondary btn-sm">&larr; Back to Jobs</a>
-        <span class="role-badge">
-          ${localFirst.state.role === 'shop' ? '&#128295; Bike Shop' : '&#128690; Customer'}
-        </span>
+        <span class="role-badge">${roleLabel}</span>
       </div>
 
       ${statusBanner ? `<div class="status-banner status-banner-info">${statusBanner}</div>` : ''}
@@ -200,36 +211,59 @@ export function renderJobView(container, app, params = {}) {
             ).join('')}
           </div>
 
-          <h3>Services &amp; Parts (${calcPrice(job.services, app)})</h3>
+          <h3>Parts &amp; Labour (${calcPrice(job.services, app)})</h3>
+          <div class="job-meta-row" style="margin-bottom: 10px;">
+            <span><strong>Parts Total:</strong> <span data-testid="job-parts-total">${formatMoney(pricing.partsTotal, app)}</span></span>
+            <span><strong>Labour Total:</strong> <span data-testid="job-labour-total">${formatMoney(pricing.labourTotal, app)}</span></span>
+            <span><strong>Overall Total:</strong> <span data-testid="job-overall-total">${calcPrice(job.services, app)}</span></span>
+          </div>
+
           <div class="services-list">
             ${
               (job.services || []).length === 0
-                ? '<p class="panel-hint">No services listed yet.</p>'
+                ? '<p class="panel-hint">No parts or labour added to this job yet.</p>'
                 : `<table class="services-table">
                     <thead>
                       <tr>
-                        <th>Service / Part</th>
-                        <th>Qty</th>
-                        <th>Price</th>
+                        <th>Item / Description</th>
+                        <th>Type</th>
+                        <th>Qty / Hrs</th>
+                        <th>Part</th>
+                        <th>Labour</th>
+                        <th>Line Total</th>
                         ${!isReadOnly ? '<th></th>' : ''}
                       </tr>
                     </thead>
                     <tbody>
                       ${(job.services || [])
-                        .map(
-                          (srv, idx) => `
-                          <tr>
-                            <td>${srv.title}</td>
-                            <td>${srv.num || 1}</td>
-                            <td>${formatMoney(srv.price, app)}</td>
-                            ${
-                              !isReadOnly
-                                ? `<td><button type="button" class="btn btn-text btn-sm" data-remove-service="${idx}">&times;</button></td>`
-                                : ''
-                            }
-                          </tr>
-                        `
-                        )
+                        .map((srv, idx) => {
+                          const qty = +(srv.num || 1)
+                          const isLab = srv.type === 'labour'
+                          const partUnit = isLab
+                            ? 0
+                            : srv.itemPrice !== undefined
+                              ? +srv.itemPrice
+                              : +(srv.price || 0)
+                          const labUnit = isLab
+                            ? +(srv.price ?? srv.labourPrice ?? 0)
+                            : +(srv.labourPrice || 0)
+                          const lineTotal = +(srv.price || partUnit + labUnit) * qty
+                          return `
+                            <tr>
+                              <td>${srv.title}</td>
+                              <td><span class="local-badge">${srv.type || 'service'}</span></td>
+                              <td>${qty}</td>
+                              <td>${formatMoney(partUnit * qty, app)}</td>
+                              <td>${formatMoney(labUnit * qty, app)}</td>
+                              <td>${formatMoney(lineTotal, app)}</td>
+                              ${
+                                !isReadOnly
+                                  ? `<td><button type="button" class="btn btn-text btn-sm" data-remove-service="${idx}">&times;</button></td>`
+                                  : ''
+                              }
+                            </tr>
+                          `
+                        })
                         .join('')}
                     </tbody>
                   </table>`
@@ -239,16 +273,104 @@ export function renderJobView(container, app, params = {}) {
           ${
             !isReadOnly
               ? `
-            <div class="add-service-row form-row-3">
-              <input type="text" id="add-srv-title" placeholder="Add service or part..." />
-              <input type="number" id="add-srv-price" placeholder="Price (£)" step="0.01" min="0" />
-              <button type="button" id="btn-add-service" class="btn btn-secondary btn-sm">+ Add Item</button>
+            <div class="bike-history-drawer">
+              <h4>Add Part from Parts Catalogue</h4>
+              <div class="form-row-3 add-bike-history-form">
+                <select id="detail-catalogue-part-select" class="form-select" data-testid="detail-catalogue-part-select">
+                  <option value="">-- Select Part from Catalogue --</option>
+                  ${partsCatalogue
+                    .map(
+                      (p) =>
+                        `<option value="${p.id}">${p.title} (Part ${formatMoney(p.itemPrice, app)} + Labour ${formatMoney(p.labourPrice, app)})</option>`
+                    )
+                    .join('')}
+                </select>
+                <input type="number" id="detail-catalogue-part-qty" value="1" min="1" step="1" placeholder="Qty" />
+                <button type="button" id="btn-detail-add-catalogue-part" class="btn btn-secondary btn-sm" data-testid="btn-detail-add-catalogue-part">
+                  + Add Catalogue Part
+                </button>
+              </div>
+
+              <h4 style="margin-top: 14px;">Add Custom Part</h4>
+              <div class="form-row-3 add-bike-history-form">
+                <input type="text" id="add-part-title" placeholder="Part name..." />
+                <input type="number" id="add-part-item-price" placeholder="Part Price (£)" step="0.01" min="0" />
+                <input type="number" id="add-part-labour-price" placeholder="Fitting Labour (£)" step="0.01" min="0" value="0" />
+              </div>
+              <div class="card-actions" style="padding-top: 6px;">
+                <button type="button" id="btn-add-custom-part" class="btn btn-secondary btn-sm" data-testid="btn-add-custom-part">
+                  + Add Custom Part
+                </button>
+              </div>
+
+              <h4 style="margin-top: 14px;">Add Workshop Labour</h4>
+              <div class="form-row-3 add-bike-history-form">
+                <input type="text" id="add-labour-title" placeholder="Labour description (e.g. Wheel Truing)" value="Workshop Labour" />
+                <input type="number" id="add-labour-hours" placeholder="Hours / Qty" step="0.25" min="0.25" value="1" />
+                <input type="number" id="add-labour-rate" placeholder="Rate / Price (£)" step="0.5" min="0" value="40" />
+              </div>
+              <div class="card-actions" style="padding-top: 6px;">
+                <button type="button" id="btn-add-labour" class="btn btn-secondary btn-sm" data-testid="btn-add-labour">
+                  + Add Labour
+                </button>
+              </div>
             </div>
           `
               : ''
           }
         </div>
       </div>
+
+      ${
+        linkedBike
+          ? `
+        <div class="card edit-card" data-testid="job-bike-history-card">
+          <div class="card-title job-card-header">
+            <div>
+              <h3>&#128690; Bike History: ${linkedBike.make || ''} ${linkedBike.model || ''}</h3>
+              <span class="panel-hint">
+                This bike is saved separately from the job so it can be reused and track all past maintenance &amp; jobs done.
+              </span>
+            </div>
+            <span class="local-badge">${bikeFullHistory.length} History Record${bikeFullHistory.length === 1 ? '' : 's'}</span>
+          </div>
+          <div class="card-text">
+            <div class="form-row-3 add-bike-history-form">
+              <input type="date" id="job-bh-date" value="${localFirst.getTodayKey()}" />
+              <input type="text" id="job-bh-title" placeholder="Add past job or maintenance done (e.g. Replaced chain)..." />
+              <input type="text" id="job-bh-notes" placeholder="Notes / Shop / Cost (optional)" />
+            </div>
+            <div class="card-actions" style="padding-top: 6px; margin-bottom: 12px;">
+              <button type="button" id="btn-job-add-bike-history" class="btn btn-secondary btn-sm" data-testid="btn-job-add-bike-history">
+                + Add to Bike History
+              </button>
+            </div>
+
+            <div class="job-logs-list" data-testid="job-bike-history-list">
+              ${
+                bikeFullHistory.length === 0
+                  ? '<p class="panel-hint">No bike history entries yet.</p>'
+                  : bikeFullHistory
+                      .map(
+                        (h) => `
+                        <div class="job-log-item">
+                          <div class="chat-msg-meta">
+                            <strong>${h.date || ''}</strong>
+                            <span class="local-badge">${h.type === 'job' ? `Workshop Job (${h.status})` : h.addedBy || 'Bike History'}</span>
+                            ${h.cost ? `<span>${formatMoney(h.cost, app)}</span>` : ''}
+                          </div>
+                          <div><strong>${h.title}</strong>${h.notes ? ` — ${h.notes}` : ''}</div>
+                        </div>
+                      `
+                      )
+                      .join('')
+              }
+            </div>
+          </div>
+        </div>
+      `
+          : ''
+      }
 
       <div class="card edit-card">
         <div class="card-title">
@@ -340,16 +462,49 @@ export function renderJobView(container, app, params = {}) {
       })
     })
 
-    const addSrvBtn = wrapper.querySelector('#btn-add-service')
-    if (addSrvBtn) {
-      addSrvBtn.addEventListener('click', () => {
-        const title = wrapper.querySelector('#add-srv-title')?.value.trim() || ''
-        const price = parseFloat(wrapper.querySelector('#add-srv-price')?.value || '0')
+    const addCatPartBtn = wrapper.querySelector('#btn-detail-add-catalogue-part')
+    if (addCatPartBtn) {
+      addCatPartBtn.addEventListener('click', () => {
+        const partId = wrapper.querySelector('#detail-catalogue-part-select')?.value || ''
+        const qty = parseInt(
+          wrapper.querySelector('#detail-catalogue-part-qty')?.value || '1',
+          10
+        )
+        if (!partId) return
+        localFirst.addJobPart(job.id, { partId, num: qty }).then(() => {
+          render()
+        })
+      })
+    }
+
+    const addCustomPartBtn = wrapper.querySelector('#btn-add-custom-part')
+    if (addCustomPartBtn) {
+      addCustomPartBtn.addEventListener('click', () => {
+        const title = wrapper.querySelector('#add-part-title')?.value.trim() || ''
+        const itemPrice = parseFloat(
+          wrapper.querySelector('#add-part-item-price')?.value || '0'
+        )
+        const labourPrice = parseFloat(
+          wrapper.querySelector('#add-part-labour-price')?.value || '0'
+        )
         if (!title) return
-        if (!Array.isArray(job.services)) job.services = []
-        job.services.push({ id: 'srv_' + Date.now(), title, price: price || 0, num: 1 })
-        localFirst.saveHabit(job)
-        render()
+        localFirst.addJobPart(job.id, { title, itemPrice, labourPrice, num: 1 }).then(() => {
+          render()
+        })
+      })
+    }
+
+    const addLabourBtn = wrapper.querySelector('#btn-add-labour')
+    if (addLabourBtn) {
+      addLabourBtn.addEventListener('click', () => {
+        const title =
+          wrapper.querySelector('#add-labour-title')?.value.trim() || 'Workshop Labour'
+        const hours = parseFloat(wrapper.querySelector('#add-labour-hours')?.value || '1')
+        const rate = parseFloat(wrapper.querySelector('#add-labour-rate')?.value || '0')
+        if (!title) return
+        localFirst.addJobLabour(job.id, { title, hours, rate }).then(() => {
+          render()
+        })
       })
     }
 
@@ -363,6 +518,19 @@ export function renderJobView(container, app, params = {}) {
         }
       })
     })
+
+    const addBikeHistBtn = wrapper.querySelector('#btn-job-add-bike-history')
+    if (addBikeHistBtn && job.bike) {
+      addBikeHistBtn.addEventListener('click', () => {
+        const date = wrapper.querySelector('#job-bh-date')?.value || localFirst.getTodayKey()
+        const title = wrapper.querySelector('#job-bh-title')?.value.trim() || ''
+        const notes = wrapper.querySelector('#job-bh-notes')?.value.trim() || ''
+        if (!title) return
+        localFirst.addBikeHistoryEntry(job.bike, { date, title, notes }).then(() => {
+          render()
+        })
+      })
+    }
 
     const addLogBtn = wrapper.querySelector('#btn-add-log')
     if (addLogBtn) {
@@ -387,7 +555,13 @@ export function renderJobView(container, app, params = {}) {
 
         const senderName =
           localFirst.state.profile?.displayName ||
-          (localFirst.state.role === 'shop' ? 'Bike Shop' : 'Customer')
+          (localFirst.state.role === 'shop'
+            ? 'Bike Shop'
+            : localFirst.state.role === 'mechanic'
+              ? 'Mechanic'
+              : localFirst.state.role === 'receptionist'
+                ? 'Receptionist'
+                : 'Customer')
         const now = Date.now()
         const key = `${now}-${senderName}`
         if (!job.chat) job.chat = {}
@@ -436,7 +610,18 @@ export function renderJobView(container, app, params = {}) {
   }
   render()
 
-  const unsubState = localFirst.subscribe(() => {
+  const unsubState = localFirst.subscribe((detail) => {
+    if (detail && detail.type === 'job_message_notification' && detail.notification) {
+      const n = detail.notification
+      const currJob = findJob()
+      if (
+        currJob &&
+        (n.jobId === currJob.id ||
+          (currJob.sharing && n.docId && currJob.sharing.docId === n.docId))
+      ) {
+        statusBanner = `New message from ${n.senderName}: ${n.text}`
+      }
+    }
     render()
   })
 

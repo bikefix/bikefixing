@@ -1434,4 +1434,157 @@ describe('Local-First Bikefix (Adapted from Habitual)', () => {
       container.querySelector('[data-testid="receptionist-ready-count"]').textContent
     ).toBe('0')
   })
+
+  it('shows the simplified Parts panel to all bike shop staff (shop, mechanic, receptionist) and hides it from customers', () => {
+    const staffRoles = ['shop', 'mechanic', 'receptionist']
+
+    for (const role of staffRoles) {
+      localFirst.setRole(role, { displayName: `Staff (${role})` })
+      const c = document.createElement('div')
+      renderJobsView(c, {})
+      const btn = c.querySelector('[data-testid="btn-parts-catalogue"]')
+      expect(btn).not.toBeNull()
+      expect(btn.textContent.trim()).toContain('Parts (')
+
+      btn.click()
+      const panel = c.querySelector('[data-testid="parts-catalogue-panel"]')
+      expect(panel).not.toBeNull()
+      expect(panel.textContent).toContain('Bike Shop Staff Only')
+    }
+
+    localFirst.setRole('customer', { displayName: 'Alice Customer' })
+    const custContainer = document.createElement('div')
+    renderJobsView(custContainer, {})
+    expect(custContainer.querySelector('[data-testid="btn-parts-catalogue"]')).toBeNull()
+    expect(custContainer.querySelector('[data-testid="parts-catalogue-panel"]')).toBeNull()
+  })
+
+  it('stores phone number on a bicycle, links it to the job when completed, and puts customer name & phone at top for receptionist Add Job', () => {
+    localFirst.setRole('receptionist', { displayName: 'Sam Reception' })
+    const container = document.createElement('div')
+    renderJobsView(container, {})
+
+    // 1. Open Add Bike form and save a bike with a phone number
+    container.querySelector('#btn-toggle-add-bike').click()
+    container.querySelector('#bike-form-make').value = 'Brompton'
+    container.querySelector('#bike-form-model').value = 'P Line'
+    container.querySelector('#bike-form-owner').value = 'Taylor Swift'
+    container.querySelector('#bike-form-phone').value = '+44 7700 900456'
+    container.querySelector('#btn-save-bike').click()
+
+    const savedBike = localFirst.state.bikes.find((b) => b.make === 'Brompton' && b.model === 'P Line')
+    expect(savedBike).toBeDefined()
+    expect(savedBike.phone).toBe('+44 7700 900456')
+    expect(savedBike.customer.phone).toBe('+44 7700 900456')
+
+    // Saved bike card shows the phone number
+    const bikesPanel = container.querySelector('[data-testid="bikes-list-section"]')
+    expect(bikesPanel.textContent).toContain('+44 7700 900456')
+
+    // 2. Open Add Job form in receptionist mode and verify Customer Name & Phone are the top fields
+    container.querySelector('#btn-toggle-create').click()
+    const createPanel = container.querySelector('[data-testid="create-job-panel"]')
+    const topFields = createPanel.querySelector('[data-testid="receptionist-top-customer-fields"]')
+    expect(topFields).not.toBeNull()
+    const inputs = Array.from(createPanel.querySelectorAll('input, select'))
+    const nameIdx = inputs.findIndex((el) => el.id === 'new-customer-name')
+    const phoneIdx = inputs.findIndex((el) => el.id === 'new-customer-phone')
+    const makeIdx = inputs.findIndex((el) => el.id === 'new-bike-make')
+    expect(nameIdx).toBeGreaterThanOrEqual(0)
+    expect(phoneIdx).toBeGreaterThan(nameIdx)
+    expect(phoneIdx).toBeLessThan(makeIdx)
+
+    // 3. Create a job linked to that bike WITHOUT a phone number on the job itself
+    localFirst.saveHabit({
+      id: 'job_link_phone_1',
+      bike: savedBike.id,
+      theBike: { id: savedBike.id, make: 'Brompton', model: 'P Line', color: savedBike.color },
+      customer: { name: 'Taylor Swift', phone: '', email: '' },
+      phone: '',
+      status: 'Booked',
+      Booked: 'hash_booked',
+      services: [{ id: 's1', title: 'Gear Tune', price: 30 }]
+    })
+    // Also clear phone directly on job to test completion-time linking explicitly
+    const job = localFirst.state.habits.find((j) => j.id === 'job_link_phone_1')
+    expect(job).toBeDefined()
+    job.phone = ''
+    if (job.customer) job.customer.phone = ''
+
+    // 4. Complete the job (mark Ready) -> bicycle's phone number is linked to the job
+    localFirst.updateJobStatus('job_link_phone_1', 'Ready', 'All tuned up')
+    const completedJob = localFirst.state.habits.find((j) => j.id === 'job_link_phone_1')
+    expect(completedJob.phone).toBe('+44 7700 900456')
+    expect(completedJob.customer.phone).toBe('+44 7700 900456')
+
+    // Re-render receptionist view and verify the phone badge appears on the finished job card
+    renderJobsView(container, {})
+    const phoneBadge = container.querySelector('[data-job-id="job_link_phone_1"] [data-testid="job-phone-badge"]')
+    expect(phoneBadge).not.toBeNull()
+    expect(phoneBadge.textContent).toContain('+44 7700 900456')
+  })
+
+  it('imports parts and services from CSV with quoted fields, escaped quotes, NaN prices, and empty placeholder rows', async () => {
+    localFirst.setRole('shop', { displayName: 'Workshop Owner', shopName: 'Cycle Hub' })
+
+    const sampleCsv = [
+      'Id,Category,Make,Model,Cost,Item Price,Labour Price,Job Description,Weight,Supplier_ID,Supplier Part No,Last Order,Ordered by,Barcode',
+      '2D82A8F3,Transmission  - Rear Mech,Shimano,XTR Rear Mech M970SGS,15.75,74.95,0,,0,MAD72D8X,,,,',
+      '45D90873,Transmission - Front Mech,Shimano,"XT, 28.6",9.9,20,0,,0,MAD72D8X,,,,',
+      'FG1AGR2SD,Recumbent - HP - Suspension,HP Velotechnik,"Susp.fork Grind 1""AH bl disc  ",133.61,127,0,,0,HPVELO141,FG1AGR2SD,,,',
+      'HABKND,Recumbent - HP -E Bike,HP Velotechnik,Retrofit-kit Neodrives        ,2344.54,NaN,0,,0,HPVELO146,HABKND,,,',
+      '2C8057BN,Brake Service,Bleed Hydraulic Brake (one),,0,0,30,"<p>Hydraulic brakes, ""fresh"" fluid.</p>",5.5,,,,,',
+      '1NJrRa7gMWA2YRlCYJfy,,,,0,0,0,,0,,,,,',
+      'E3LCKsysj0wZ9rqVqdkk,Brakes - Disc Rotor - 160 center lock,,,0,0,0,,0,,,,,'
+    ].join('\r\n')
+
+    const res = localFirst.importPartsFromCsv(sampleCsv)
+    expect(res.importedCount).toBe(5)
+    expect(res.updatedCount).toBe(0)
+    expect(res.skippedCount).toBe(2)
+
+    const frontMech = localFirst.getPart('45D90873')
+    expect(frontMech).not.toBeNull()
+    expect(frontMech.title).toBe('XT, 28.6')
+    expect(frontMech.make).toBe('Shimano')
+    expect(frontMech.cost).toBe(9.9)
+    expect(frontMech.itemPrice).toBe(20)
+    expect(frontMech.supplierId).toBe('MAD72D8X')
+
+    const fork = localFirst.getPart('FG1AGR2SD')
+    expect(fork.title).toBe('Susp.fork Grind 1"AH bl disc')
+    expect(fork.supplierPartNo).toBe('FG1AGR2SD')
+
+    const ebikeKit = localFirst.getPart('HABKND')
+    expect(ebikeKit.itemPrice).toBe(0) // NaN sanitized to 0
+
+    const bleedService = localFirst.getPart('2C8057BN')
+    expect(bleedService.title).toBe('Bleed Hydraulic Brake (one)')
+    expect(bleedService.make).toBe('')
+    expect(bleedService.labourPrice).toBe(30)
+    expect(bleedService.price).toBe(30)
+    expect(bleedService.weight).toBe(5.5)
+    expect(bleedService.jobDescription).toBe('<p>Hydraulic brakes, "fresh" fluid.</p>')
+
+    // Re-importing the same CSV updates existing records instead of duplicating
+    const reimport = localFirst.importPartsFromCsv(sampleCsv)
+    expect(reimport.importedCount).toBe(0)
+    expect(reimport.updatedCount).toBe(5)
+    expect(localFirst.getPartsCatalogue().length).toBe(5)
+
+    // Verify UI Import CSV button + file input in Parts panel
+    const container = document.createElement('div')
+    renderJobsView(container, {})
+    container.querySelector('[data-testid="btn-parts-catalogue"]').click()
+    const fileInput = container.querySelector('[data-testid="parts-csv-file"]')
+    const importBtn = container.querySelector('[data-testid="btn-import-parts-csv"]')
+    expect(importBtn).not.toBeNull()
+    expect(fileInput).not.toBeNull()
+
+    const mockFile = { text: async () => sampleCsv }
+    Object.defineProperty(fileInput, 'files', { value: [mockFile], configurable: true })
+    fileInput.dispatchEvent(new Event('change'))
+    await new Promise((r) => setTimeout(r, 10))
+    expect(container.querySelector('[data-testid="parts-catalogue-table"]').textContent).toContain('XTR Rear Mech M970SGS')
+  })
 })

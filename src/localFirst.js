@@ -1398,12 +1398,18 @@ class LocalFirstCore extends EventTarget {
       category: (part.category || 'General').trim(),
       make: (part.make || '').trim(),
       model: (part.model || '').trim(),
-      cost: Number(part.cost ?? 0),
-      itemPrice,
-      labourPrice,
-      price: total,
+      cost: Number.isFinite(Number(part.cost)) ? Number(part.cost) : 0,
+      itemPrice: Number.isFinite(itemPrice) ? itemPrice : 0,
+      labourPrice: Number.isFinite(labourPrice) ? labourPrice : 0,
+      price: Number.isFinite(total) ? total : 0,
       jobDescription: (part.jobDescription || part.content || '').trim(),
       content: (part.content || part.jobDescription || '').trim(),
+      ...(part.weight !== undefined && part.weight !== '' ? { weight: Number(part.weight) || 0 } : {}),
+      ...(part.supplierId ? { supplierId: String(part.supplierId).trim() } : {}),
+      ...(part.supplierPartNo ? { supplierPartNo: String(part.supplierPartNo).trim() } : {}),
+      ...(part.lastOrder ? { lastOrder: String(part.lastOrder).trim() } : {}),
+      ...(part.orderedBy ? { orderedBy: String(part.orderedBy).trim() } : {}),
+      ...(part.barcode ? { barcode: String(part.barcode).trim() } : {}),
       updatedAt: part.updatedAt || Date.now()
     }
   }
@@ -1499,6 +1505,172 @@ class LocalFirstCore extends EventTarget {
     return Promise.resolve(serialized)
   }
 
+  /**
+   * Parse RFC-4180 CSV text into an array of row arrays, supporting quoted fields,
+   * embedded commas, newlines inside quotes, and escaped double quotes ("").
+   */
+  parseCsvRows(csvText) {
+    if (!csvText || typeof csvText !== 'string') return []
+    const text = csvText.replace(/^\uFEFF/, '')
+    const rows = []
+    let row = []
+    let field = ''
+    let inQuotes = false
+
+    for (let i = 0; i < text.length; i++) {
+      const ch = text[i]
+      if (inQuotes) {
+        if (ch === '"') {
+          if (text[i + 1] === '"') {
+            field += '"'
+            i++
+          } else {
+            inQuotes = false
+          }
+        } else {
+          field += ch
+        }
+      } else if (ch === '"') {
+        inQuotes = true
+      } else if (ch === ',') {
+        row.push(field)
+        field = ''
+      } else if (ch === '\r' || ch === '\n') {
+        if (ch === '\r' && text[i + 1] === '\n') i++
+        row.push(field)
+        rows.push(row)
+        row = []
+        field = ''
+      } else {
+        field += ch
+      }
+    }
+
+    if (field.length > 0 || row.length > 0) {
+      row.push(field)
+      rows.push(row)
+    }
+
+    return rows.filter((r) => r.some((cell) => String(cell).trim() !== ''))
+  }
+
+  /**
+   * Import parts/services from a CSV string matching columns like:
+   * Id,Category,Make,Model,Cost,Item Price,Labour Price,Job Description,Weight,Supplier_ID,Supplier Part No,Last Order,Ordered by,Barcode
+   */
+  importPartsFromCsv(csvText, shopIdOverride) {
+    const rows = this.parseCsvRows(csvText)
+    if (rows.length < 2) {
+      return { importedCount: 0, updatedCount: 0, skippedCount: 0, parts: [] }
+    }
+
+    if (!this.state) this.state = createInitialState()
+    if (!Array.isArray(this.state.parts)) this.state.parts = []
+
+    const shopId = shopIdOverride || this.getActiveShopId()
+    const normalizeHeader = (h) => String(h || '').trim().toLowerCase().replace(/[\s_]+/g, '')
+    const headers = rows[0].map(normalizeHeader)
+    const idxOf = (...names) => {
+      for (const n of names) {
+        const idx = headers.indexOf(n)
+        if (idx >= 0) return idx
+      }
+      return -1
+    }
+
+    const col = {
+      id: idxOf('id'),
+      category: idxOf('category'),
+      make: idxOf('make'),
+      model: idxOf('model', 'title', 'name'),
+      cost: idxOf('cost'),
+      itemPrice: idxOf('itemprice', 'price'),
+      labourPrice: idxOf('labourprice', 'laborprice', 'labour'),
+      jobDescription: idxOf('jobdescription', 'description', 'content'),
+      weight: idxOf('weight'),
+      supplierId: idxOf('supplierid', 'supplier'),
+      supplierPartNo: idxOf('supplierpartno', 'partno'),
+      lastOrder: idxOf('lastorder'),
+      orderedBy: idxOf('orderedby'),
+      barcode: idxOf('barcode')
+    }
+
+    const safeNum = (val) => {
+      if (val === undefined || val === null || String(val).trim() === '') return 0
+      const n = Number(String(val).trim())
+      return Number.isFinite(n) ? n : 0
+    }
+    const cell = (r, index) => (index >= 0 && index < r.length ? String(r[index] || '').trim() : '')
+
+    let importedCount = 0
+    let updatedCount = 0
+    let skippedCount = 0
+    const importedParts = []
+
+    for (let i = 1; i < rows.length; i++) {
+      const r = rows[i]
+      const rawId = cell(r, col.id)
+      const category = cell(r, col.category)
+      const rawMake = cell(r, col.make)
+      const rawModel = cell(r, col.model)
+      const cost = safeNum(cell(r, col.cost))
+      const itemPrice = safeNum(cell(r, col.itemPrice))
+      const labourPrice = safeNum(cell(r, col.labourPrice))
+      const jobDescription = cell(r, col.jobDescription)
+
+      // Skip empty/metadata placeholder rows (no make/model and no category/price)
+      if (!rawMake && !rawModel && (!category || (cost === 0 && itemPrice === 0 && labourPrice === 0))) {
+        skippedCount++
+        continue
+      }
+
+      const title = rawModel || rawMake || category
+      const make = rawModel ? rawMake : ''
+      const id =
+        rawId ||
+        'part_' + Date.now().toString(36) + '_' + i + '_' + Math.random().toString(36).substring(2, 5)
+
+      const serialized = this._serializePart({
+        id,
+        shopId,
+        ownerPublicKey: this.CLIENT_ID || '',
+        title,
+        displayName: title,
+        category: category || 'General',
+        make,
+        model: rawModel,
+        cost,
+        itemPrice,
+        labourPrice,
+        price: itemPrice + labourPrice,
+        jobDescription,
+        weight: cell(r, col.weight),
+        supplierId: cell(r, col.supplierId),
+        supplierPartNo: cell(r, col.supplierPartNo),
+        lastOrder: cell(r, col.lastOrder),
+        orderedBy: cell(r, col.orderedBy),
+        barcode: cell(r, col.barcode),
+        updatedAt: Date.now()
+      })
+
+      const existingIdx = this.state.parts.findIndex((p) => p.id === id && p.shopId === shopId)
+      if (existingIdx >= 0) {
+        this.state.parts[existingIdx] = serialized
+        updatedCount++
+      } else {
+        this.state.parts.push(serialized)
+        importedCount++
+      }
+      importedParts.push(serialized)
+    }
+
+    if (importedCount > 0 || updatedCount > 0) {
+      this.saveState()
+    }
+
+    return { importedCount, updatedCount, skippedCount, parts: importedParts }
+  }
+
   deletePart(partId) {
     if (!partId || !this.state) return
     this.state.parts = (this.state.parts || []).filter((p) => p.id !== partId)
@@ -1592,6 +1764,12 @@ class LocalFirstCore extends EventTarget {
     const make = (bike.make || '').trim()
     const model = (bike.model || '').trim()
     const color = bike.color || this.getDefaultColorForId(id)
+    const phone = (bike.phone || bike.customer?.phone || '').trim()
+    const customer = {
+      name: bike.customer?.name || '',
+      phone,
+      email: bike.customer?.email || ''
+    }
     return {
       id,
       make,
@@ -1600,8 +1778,9 @@ class LocalFirstCore extends EventTarget {
       color,
       color2: bike.color2 || '',
       frameNumber: bike.frameNumber || '',
+      phone,
       notes: bike.notes || '',
-      customer: bike.customer || { name: '', phone: '', email: '' },
+      customer,
       files: Array.isArray(bike.files) ? bike.files : [],
       history: Array.isArray(bike.history)
         ? bike.history.map((entry) => ({
@@ -1718,9 +1897,15 @@ class LocalFirstCore extends EventTarget {
           id,
           make: serialized.make,
           model: serialized.model,
-          color: serialized.color
+          color: serialized.color,
+          phone: serialized.phone || ''
         }
         job.colorTheme = serialized.color
+        if (serialized.phone) {
+          if (!job.phone) job.phone = serialized.phone
+          if (!job.customer) job.customer = { name: serialized.customer?.name || '', phone: '', email: '' }
+          if (!job.customer.phone) job.customer.phone = serialized.phone
+        }
       }
     })
 
@@ -1818,6 +2003,12 @@ class LocalFirstCore extends EventTarget {
         current.model = habit.bikeRecord.model || current.model
         current.color = habit.bikeRecord.color || current.color
         current.notes = habit.bikeRecord.notes || current.notes
+        const recPhone = (habit.bikeRecord.phone || habit.bikeRecord.customer?.phone || '').trim()
+        if (recPhone && !current.phone) {
+          current.phone = recPhone
+          if (!current.customer) current.customer = { name: '', phone: '', email: '' }
+          if (!current.customer.phone) current.customer.phone = recPhone
+        }
         current.history = Array.from(mergedHistMap.values()).sort(
           (a, b) => (b.timestamp || 0) - (a.timestamp || 0)
         )
@@ -1856,12 +2047,29 @@ class LocalFirstCore extends EventTarget {
     }
 
     if (existingBike) {
+      const bikePhone = (existingBike.phone || existingBike.customer?.phone || '').trim()
+      const jobPhone = (habit.phone || habit.customer?.phone || '').trim()
+      if (jobPhone && !bikePhone) {
+        existingBike.phone = jobPhone
+        if (!existingBike.customer) existingBike.customer = { name: '', phone: '', email: '' }
+        if (!existingBike.customer.phone) existingBike.customer.phone = jobPhone
+      }
+      const resolvedPhone = jobPhone || bikePhone
+      if (resolvedPhone) {
+        if (!habit.phone) habit.phone = resolvedPhone
+        if (!habit.customer) {
+          habit.customer = { name: existingBike.customer?.name || '', phone: resolvedPhone, email: '' }
+        } else if (!habit.customer.phone) {
+          habit.customer.phone = resolvedPhone
+        }
+      }
       habit.bike = existingBike.id
       habit.theBike = {
         id: existingBike.id,
         make: existingBike.make,
         model: existingBike.model,
-        color: existingBike.color
+        color: existingBike.color,
+        phone: existingBike.phone || existingBike.customer?.phone || ''
       }
       if (!habit.colorTheme) {
         habit.colorTheme = existingBike.color
@@ -2417,6 +2625,33 @@ class LocalFirstCore extends EventTarget {
     job[newStatus] = nextHash
     job.status = newStatus
     job.updatedAt = Date.now()
+
+    if (newStatus === 'Ready' || newStatus === 'Collected') {
+      const linkedBike =
+        (job.bike && this.getBike(job.bike)) ||
+        (job.theBike && job.theBike.id && this.getBike(job.theBike.id))
+      const bikePhone = (
+        linkedBike?.phone ||
+        linkedBike?.customer?.phone ||
+        job.theBike?.phone ||
+        ''
+      ).trim()
+      if (bikePhone) {
+        if (!job.phone) job.phone = bikePhone
+        if (!job.customer) {
+          job.customer = {
+            name: linkedBike?.customer?.name || '',
+            phone: bikePhone,
+            email: linkedBike?.customer?.email || ''
+          }
+        } else if (!job.customer.phone) {
+          job.customer.phone = bikePhone
+        }
+        if (job.theBike && !job.theBike.phone) {
+          job.theBike.phone = bikePhone
+        }
+      }
+    }
 
     const todayKey = this.getTodayKey()
     if (!job.logs) job.logs = {}

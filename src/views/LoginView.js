@@ -195,7 +195,7 @@ export function renderLoginView(container, app) {
           <div class="multi-device-sync-section" data-testid="multi-device-sync-section">
             <h3>&#128272; Master Encryption Passphrase (E2EE)</h3>
             <p class="panel-hint">
-              Your Master Passphrase encrypts all your jobs, bikes, bike history, and parts catalogue with <strong>AES-256-GCM</strong> before syncing across your devices.
+              Your Master Passphrase encrypts all your jobs, bikes, bike history, and shop parts with <strong>AES-256-GCM</strong> before syncing across your devices.
             </p>
             <div class="role-toggle-row" style="align-items: center;">
               <input

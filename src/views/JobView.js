@@ -274,10 +274,10 @@ export function renderJobView(container, app, params = {}) {
             !isReadOnly
               ? `
             <div class="bike-history-drawer">
-              <h4>Add Part from Parts Catalogue</h4>
+              <h4>Add Shop Part</h4>
               <div class="form-row-3 add-bike-history-form">
                 <select id="detail-catalogue-part-select" class="form-select" data-testid="detail-catalogue-part-select">
-                  <option value="">-- Select Part from Catalogue --</option>
+                  <option value="">-- Select Shop Part --</option>
                   ${partsCatalogue
                     .map(
                       (p) =>
@@ -287,7 +287,7 @@ export function renderJobView(container, app, params = {}) {
                 </select>
                 <input type="number" id="detail-catalogue-part-qty" value="1" min="1" step="1" placeholder="Qty" />
                 <button type="button" id="btn-detail-add-catalogue-part" class="btn btn-secondary btn-sm" data-testid="btn-detail-add-catalogue-part">
-                  + Add Catalogue Part
+                  + Add Part
                 </button>
               </div>
 

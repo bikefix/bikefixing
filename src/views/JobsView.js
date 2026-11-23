@@ -82,7 +82,7 @@ export function renderRoleOnboarding(wrapper, onSelected) {
             <div class="role-icon">&#128295;</div>
             <div class="role-title">I'm a Bike Shop Owner</div>
             <div class="role-desc">
-              View the full list of all workshop jobs across every status, manage the parts catalogue, and share encrypted job links with customers.
+              View the full list of all workshop jobs across every status, manage shop parts, and share encrypted job links with customers.
             </div>
           </button>
 
@@ -90,7 +90,7 @@ export function renderRoleOnboarding(wrapper, onSelected) {
             <div class="role-icon">&#128736;</div>
             <div class="role-title">I'm a Mechanic</div>
             <div class="role-desc">
-              View only the workshop <strong>To-Do list</strong> of jobs ready to work on, add parts from the catalogue, log labour, and mark jobs Ready.
+              View only the workshop <strong>To-Do list</strong> of jobs ready to work on, add shop parts, log labour, and mark jobs Ready.
             </div>
           </button>
 
@@ -396,10 +396,10 @@ export function renderJobsView(container, app) {
           </div>
           <div class="jobs-header-actions">
             ${
-              isShop
+              !isCustomer
                 ? `
               <button type="button" id="btn-toggle-parts-catalogue" class="btn btn-secondary" data-testid="btn-parts-catalogue">
-                My Shop Parts Catalogue (${partsCatalogue.length})
+                Parts (${partsCatalogue.length})
               </button>
             `
                 : ''
@@ -520,7 +520,7 @@ export function renderJobsView(container, app) {
       </div>
 
       ${
-        showPartsCatalogue && isShop
+        showPartsCatalogue && !isCustomer
           ? renderPartsCatalogueHtml(partsCatalogue, displayName, app)
           : ''
       }
@@ -547,10 +547,14 @@ export function renderJobsView(container, app) {
                 <input type="color" id="bike-form-color" value="#33B679" />
               </label>
             </div>
-            <div class="form-row-2">
+            <div class="form-row-3">
               <label class="form-field">
                 <span>Owner / Customer Name</span>
                 <input type="text" id="bike-form-owner" value="${isCustomer ? displayName : ''}" placeholder="Owner name" />
+              </label>
+              <label class="form-field">
+                <span>Phone Number (for reception)</span>
+                <input type="tel" id="bike-form-phone" placeholder="e.g. +44 7700 900123" />
               </label>
               <label class="form-field">
                 <span>Frame / Serial Number or Notes (optional)</span>
@@ -560,7 +564,7 @@ export function renderJobsView(container, app) {
           </div>
           <div class="card-actions">
             <button type="button" id="btn-cancel-add-bike" class="btn btn-secondary">Cancel</button>
-            <button type="button" id="btn-save-bike" class="btn btn-primary" data-testid="btn-save-bike">Save Bike Locally</button>
+            <button type="button" id="btn-save-bike" class="btn btn-primary" data-testid="btn-save-bike">Save Bike</button>
           </div>
         </div>
       `
@@ -594,6 +598,7 @@ export function renderJobsView(container, app) {
                                   ${bike.make || ''} ${bike.model || ''}
                                 </span>
                                 ${bike.customer?.name ? `<span class="job-customer-name">${bike.customer.name}</span>` : ''}
+                                ${bike.phone || bike.customer?.phone ? `<span class="local-badge">📞 ${bike.phone || bike.customer.phone}</span>` : ''}
                                 ${bike.notes ? `<span class="local-badge">${bike.notes}</span>` : ''}
                               </div>
                               <div class="role-toggle-row">
@@ -704,7 +709,7 @@ export function renderJobsView(container, app) {
           </div>
           <div class="card-actions">
             <button type="button" id="btn-cancel-import" class="btn btn-secondary">Cancel</button>
-            <button type="button" id="btn-confirm-import" class="btn btn-primary">Verify &amp; Import Locally</button>
+            <button type="button" id="btn-confirm-import" class="btn btn-primary">Verify &amp; Import</button>
           </div>
         </div>
       `
@@ -716,9 +721,35 @@ export function renderJobsView(container, app) {
           ? `
         <div class="card edit-card jobs-panel" data-testid="create-job-panel">
           <div class="card-title">
-            <h2>${isShop ? 'Create New Workshop Job' : 'Book a Repair Job for My Bike'}</h2>
+            <h2>${isShop || isReceptionist ? 'Create New Workshop Job' : 'Book a Repair Job for My Bike'}</h2>
           </div>
           <div class="card-text">
+            ${
+              isReceptionist
+                ? `
+              <div class="form-row-3" data-testid="receptionist-top-customer-fields">
+                <label class="form-field">
+                  <span>Customer Name</span>
+                  <input type="text" id="new-customer-name" placeholder="Name" value="${
+                    selectedBikeForCreate?.customer?.name || ''
+                  }" />
+                </label>
+                <label class="form-field">
+                  <span>Phone Number</span>
+                  <input type="tel" id="new-customer-phone" placeholder="Phone number" value="${
+                    selectedBikeForCreate?.phone || selectedBikeForCreate?.customer?.phone || ''
+                  }" />
+                </label>
+                <label class="form-field">
+                  <span>Email (optional)</span>
+                  <input type="email" id="new-customer-email" placeholder="Email (optional)" value="${
+                    selectedBikeForCreate?.customer?.email || ''
+                  }" />
+                </label>
+              </div>
+            `
+                : ''
+            }
             ${
               allBikes.length > 0
                 ? `
@@ -756,26 +787,32 @@ export function renderJobsView(container, app) {
               </label>
             </div>
 
-            <div class="form-row-3">
-              <label class="form-field">
-                <span>Customer Name</span>
-                <input type="text" id="new-customer-name" placeholder="Name" value="${
-                  selectedBikeForCreate?.customer?.name || (isCustomer ? displayName : '')
-                }" />
-              </label>
-              <label class="form-field">
-                <span>Phone</span>
-                <input type="tel" id="new-customer-phone" placeholder="Phone number" value="${
-                  selectedBikeForCreate?.customer?.phone || ''
-                }" />
-              </label>
-              <label class="form-field">
-                <span>Email</span>
-                <input type="email" id="new-customer-email" placeholder="Email" value="${
-                  selectedBikeForCreate?.customer?.email || ''
-                }" />
-              </label>
-            </div>
+            ${
+              !isReceptionist
+                ? `
+              <div class="form-row-3">
+                <label class="form-field">
+                  <span>Customer Name</span>
+                  <input type="text" id="new-customer-name" placeholder="Name" value="${
+                    selectedBikeForCreate?.customer?.name || (isCustomer ? displayName : '')
+                  }" />
+                </label>
+                <label class="form-field">
+                  <span>Phone</span>
+                  <input type="tel" id="new-customer-phone" placeholder="Phone number" value="${
+                    selectedBikeForCreate?.phone || selectedBikeForCreate?.customer?.phone || ''
+                  }" />
+                </label>
+                <label class="form-field">
+                  <span>Email (optional)</span>
+                  <input type="email" id="new-customer-email" placeholder="Email (optional)" value="${
+                    selectedBikeForCreate?.customer?.email || ''
+                  }" />
+                </label>
+              </div>
+            `
+                : ''
+            }
 
             <div class="form-row-3">
               <label class="form-field">
@@ -798,7 +835,7 @@ export function renderJobsView(container, app) {
 
             <div class="form-row-3">
               <label class="form-field">
-                <span>Pick Part from Catalogue (optional)</span>
+                <span>Pick Part (optional)</span>
                 <select id="new-job-part-select" class="form-select">
                   <option value="">-- Custom Service / Labour --</option>
                   ${partsCatalogue
@@ -837,7 +874,7 @@ export function renderJobsView(container, app) {
           </div>
           <div class="card-actions">
             <button type="button" id="btn-cancel-create" class="btn btn-secondary">Cancel</button>
-            <button type="button" id="btn-save-job" class="btn btn-primary" data-testid="btn-save-new-job">Save Job Locally</button>
+            <button type="button" id="btn-save-job" class="btn btn-primary" data-testid="btn-save-new-job">Save Job</button>
           </div>
         </div>
       `
@@ -914,9 +951,17 @@ export function renderJobsView(container, app) {
                               : ''
                           }
                           ${
-                            job.phone || job.customer?.phone
-                              ? `<span class="local-badge">&#128222; ${job.phone || job.customer.phone}</span>`
-                              : ''
+                            (() => {
+                              const displayPhone =
+                                job.phone ||
+                                job.customer?.phone ||
+                                linkedBike?.phone ||
+                                linkedBike?.customer?.phone ||
+                                ''
+                              return displayPhone
+                                ? `<span class="local-badge" data-testid="job-phone-badge">&#128222; ${displayPhone}</span>`
+                                : ''
+                            })()
                           }
                           ${
                             linkedBike
@@ -977,10 +1022,10 @@ export function renderJobsView(container, app) {
                           isPartsLabourExpanded && !isReadOnly
                             ? `
                           <div class="bike-history-drawer" data-testid="job-parts-labour-drawer-${job.id}">
-                            <h4>Add Part from Catalogue or Add Labour</h4>
+                            <h4>Add Part or Labour</h4>
                             <div class="form-row-3 add-bike-history-form">
                               <select id="quick-part-select-${job.id}" class="form-select">
-                                <option value="">-- Select Part from Shop Catalogue --</option>
+                                <option value="">-- Select Shop Part --</option>
                                 ${localFirst
                                   .getPartsCatalogue(job.shopId)
                                   .map(
@@ -991,7 +1036,7 @@ export function renderJobsView(container, app) {
                               </select>
                               <input type="number" id="quick-part-qty-${job.id}" value="1" min="1" step="1" placeholder="Qty" />
                               <button type="button" class="btn btn-secondary btn-sm" data-action="quick-add-catalogue-part" data-job-id="${job.id}">
-                                + Add Catalogue Part
+                                + Add Part
                               </button>
                             </div>
 
@@ -1058,68 +1103,70 @@ export function renderJobsView(container, app) {
   }
 
   function renderPartsCatalogueHtml(partsCatalogue, shopOwnerName, app) {
-    const activeShopId = localFirst.getActiveShopId()
+    const shopLabel = localFirst.state?.profile?.shopName || shopOwnerName || 'Bike Shop'
     return `
       <div class="card edit-card jobs-panel" data-testid="parts-catalogue-panel">
         <div class="card-title job-card-header">
           <div>
-            <h2>Parts Catalogue — ${shopOwnerName} (${partsCatalogue.length})</h2>
-            <span class="local-badge">Shop ID: ${activeShopId}</span>
+            <h2>Parts (${partsCatalogue.length})</h2>
+            <span class="local-badge">Bike Shop Staff Only &bull; ${shopLabel}</span>
           </div>
           <button type="button" id="btn-close-parts-catalogue" class="btn btn-text btn-sm">Close</button>
         </div>
         <div class="card-text">
-          <p class="panel-hint">
-            This parts catalogue is <strong>unique to ${shopOwnerName}</strong> (<code>${activeShopId}</code>). Parts added here belong only to your bike shop and are included with your shop's jobs.
-          </p>
           <div class="form-row-3">
             <label class="form-field">
-              <span>Part Title / Name</span>
-              <input type="text" id="cat-part-title" placeholder="e.g. Shimano HG50 Cassette" />
+              <span>Part</span>
+              <input type="text" id="cat-part-title" placeholder="Name" />
             </label>
             <label class="form-field">
               <span>Category</span>
-              <input type="text" id="cat-part-category" placeholder="e.g. Drivetrain, Brakes, Tyres" value="Parts" />
+              <input type="text" id="cat-part-category" placeholder="Category" value="Parts" />
             </label>
             <label class="form-field">
-              <span>Make / Model</span>
-              <input type="text" id="cat-part-make" placeholder="e.g. Shimano / Schwalbe" />
+              <span>Make</span>
+              <input type="text" id="cat-part-make" placeholder="Make" />
             </label>
           </div>
           <div class="form-row-3">
             <label class="form-field">
-              <span>Part Price (£)</span>
+              <span>Part (£)</span>
               <input type="number" id="cat-part-item-price" value="20" min="0" step="0.01" />
             </label>
             <label class="form-field">
-              <span>Fitting Labour Price (£)</span>
+              <span>Labour (£)</span>
               <input type="number" id="cat-part-labour-price" value="15" min="0" step="0.01" />
             </label>
             <label class="form-field">
-              <span>Trade Cost (£, optional)</span>
+              <span>Cost (£)</span>
               <input type="number" id="cat-part-cost" value="10" min="0" step="0.01" />
             </label>
           </div>
           <div class="card-actions" style="padding-top: 0; margin-bottom: 14px;">
             <button type="button" id="btn-save-catalogue-part" class="btn btn-primary btn-sm" data-testid="btn-save-catalogue-part">
-              + Save Part to My Shop Catalogue
+              + Add Part
+            </button>
+            <input type="file" id="parts-csv-file" accept=".csv,text/csv" style="display:none" data-testid="parts-csv-file" />
+            <button type="button" id="btn-import-parts-csv" class="btn btn-secondary btn-sm" data-testid="btn-import-parts-csv">
+              Import CSV
             </button>
             ${
               partsCatalogue.length === 0
                 ? `<button type="button" id="btn-seed-shop-parts" class="btn btn-secondary btn-sm">
-                    Load Starter Parts for ${shopOwnerName}
+                    Load Starter Parts
                   </button>`
                 : ''
             }
           </div>
 
+          <div style="max-height: 360px; overflow-y: auto;">
           <table class="services-table" data-testid="parts-catalogue-table">
             <thead>
               <tr>
                 <th>Part</th>
                 <th>Category</th>
-                <th>Part Price</th>
-                <th>Fitting Labour</th>
+                <th>Part</th>
+                <th>Labour</th>
                 <th>Total</th>
                 <th></th>
               </tr>
@@ -1143,6 +1190,7 @@ export function renderJobsView(container, app) {
                 .join('')}
             </tbody>
           </table>
+          </div>
         </div>
       </div>
     `
@@ -1264,7 +1312,7 @@ export function renderJobsView(container, app) {
         const cost = parseFloat(wrapper.querySelector('#cat-part-cost')?.value || '0')
         if (!title) return
         localFirst.savePart({ title, category, make, itemPrice, labourPrice, cost }).then(() => {
-          setBanner(`Added "${title}" to your shop's Parts Catalogue!`, 'success')
+          setBanner(`Added "${title}" to Shop Parts!`, 'success')
         })
       })
     }
@@ -1274,6 +1322,37 @@ export function renderJobsView(container, app) {
       seedShopPartsBtn.addEventListener('click', () => {
         localFirst.seedDefaultPartsForShop()
         render()
+      })
+    }
+
+    const importCsvBtn = wrapper.querySelector('#btn-import-parts-csv')
+    const importCsvInput = wrapper.querySelector('#parts-csv-file')
+    if (importCsvBtn && importCsvInput) {
+      importCsvBtn.addEventListener('click', () => {
+        importCsvInput.click()
+      })
+      importCsvInput.addEventListener('change', async (e) => {
+        const file = e.target.files && e.target.files[0]
+        if (!file) return
+        const csvText =
+          typeof file.text === 'function'
+            ? await file.text()
+            : await new Promise((resolve, reject) => {
+                const reader = new FileReader()
+                reader.onload = () => resolve(String(reader.result || ''))
+                reader.onerror = () => reject(reader.error)
+                reader.readAsText(file)
+              })
+        const res = localFirst.importPartsFromCsv(csvText)
+        const total = res.importedCount + res.updatedCount
+        if (total > 0) {
+          setBanner(
+            `Imported ${res.importedCount} new and updated ${res.updatedCount} parts (${res.skippedCount} skipped).`,
+            'success'
+          )
+        } else {
+          setBanner('No valid parts found in CSV.', 'error')
+        }
       })
     }
 
@@ -1311,6 +1390,7 @@ export function renderJobsView(container, app) {
         const model = wrapper.querySelector('#bike-form-model')?.value.trim() || ''
         const color = wrapper.querySelector('#bike-form-color')?.value || '#33B679'
         const owner = wrapper.querySelector('#bike-form-owner')?.value.trim() || ''
+        const phone = wrapper.querySelector('#bike-form-phone')?.value.trim() || ''
         const notes = wrapper.querySelector('#bike-form-notes')?.value.trim() || ''
         if (!make && !model) return
 
@@ -1318,8 +1398,9 @@ export function renderJobsView(container, app) {
           make,
           model,
           color,
+          phone,
           notes,
-          customer: { name: owner, phone: '', email: '' }
+          customer: { name: owner, phone, email: '' }
         })
         showAddBikeForm = false
         setBanner(`Saved bike "${make} ${model}" locally!`, 'success')
@@ -1509,6 +1590,7 @@ export function renderJobsView(container, app) {
             make,
             model,
             color,
+            phone: custPhone,
             customer: { name: custName, phone: custPhone, email: custEmail }
           })
         } else if (make || model) {
@@ -1519,6 +1601,7 @@ export function renderJobsView(container, app) {
             make,
             model,
             color,
+            phone: custPhone,
             customer: { name: custName, phone: custPhone, email: custEmail }
           })
           bikeIdToUse = newBikeId

@@ -13,6 +13,14 @@ function formatMoney(amount, app) {
   )
 }
 
+function escapeAttr(val) {
+  return String(val ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/"/g, '&quot;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+}
+
 function calcPrice(services = [], app) {
   if (app && typeof app.price === 'function') return app.price(services)
   const sum = (services || []).reduce((acc, s) => acc + +(s.price || 0) * +(s.num || 1), 0)
@@ -154,6 +162,9 @@ export function renderJobsView(container, app) {
   let preselectedBikeId = ''
   let showAddBikeForm = false
   let showPartsCatalogue = false
+  let editingBikeId = null
+  let editingPartId = null
+  let editingJobId = null
   let expandedBikeHistoryId = null
   let expandedJobPartsLabourId = null
   let showImportForm = false
@@ -589,6 +600,7 @@ export function renderJobsView(container, app) {
                         const bikeJobs = localFirst.getJobsForBike(bike.id)
                         const fullHistory = localFirst.getBikeFullHistory(bike.id)
                         const isExpanded = expandedBikeHistoryId === bike.id
+                        const isEditingBike = editingBikeId === bike.id
                         const textFg = app && app.fg ? app.fg(bike.color || '#33B679') : '#fff'
                         return `
                           <div class="bike-item-card" data-bike-id="${bike.id}" style="border-left: 4px solid ${bike.color || '#33B679'};">
@@ -602,6 +614,15 @@ export function renderJobsView(container, app) {
                                 ${bike.notes ? `<span class="local-badge">${bike.notes}</span>` : ''}
                               </div>
                               <div class="role-toggle-row">
+                                <button
+                                  type="button"
+                                  class="btn btn-secondary btn-sm"
+                                  data-action="edit-bike"
+                                  data-bike-id="${bike.id}"
+                                  data-testid="btn-edit-bike-${bike.id}"
+                                >
+                                  ${isEditingBike ? 'Close Edit' : 'Edit'}
+                                </button>
                                 <button
                                   type="button"
                                   class="btn btn-primary btn-sm"
@@ -627,6 +648,48 @@ export function renderJobsView(container, app) {
                                 }
                               </div>
                             </div>
+
+                            ${
+                              isEditingBike
+                                ? `
+                              <div class="bike-history-drawer" data-testid="edit-bike-form-${bike.id}">
+                                <h4>Edit Bike</h4>
+                                <div class="form-row-3">
+                                  <label class="form-field">
+                                    <span>Bike Make</span>
+                                    <input type="text" id="edit-bike-make-${bike.id}" value="${escapeAttr(bike.make)}" />
+                                  </label>
+                                  <label class="form-field">
+                                    <span>Bike Model</span>
+                                    <input type="text" id="edit-bike-model-${bike.id}" value="${escapeAttr(bike.model)}" />
+                                  </label>
+                                  <label class="form-field">
+                                    <span>Colour</span>
+                                    <input type="color" id="edit-bike-color-${bike.id}" value="${escapeAttr(bike.color || '#33B679')}" />
+                                  </label>
+                                </div>
+                                <div class="form-row-3">
+                                  <label class="form-field">
+                                    <span>Owner / Customer Name</span>
+                                    <input type="text" id="edit-bike-owner-${bike.id}" value="${escapeAttr(bike.customer?.name || '')}" />
+                                  </label>
+                                  <label class="form-field">
+                                    <span>Phone Number</span>
+                                    <input type="tel" id="edit-bike-phone-${bike.id}" value="${escapeAttr(bike.phone || bike.customer?.phone || '')}" />
+                                  </label>
+                                  <label class="form-field">
+                                    <span>Notes</span>
+                                    <input type="text" id="edit-bike-notes-${bike.id}" value="${escapeAttr(bike.notes || '')}" />
+                                  </label>
+                                </div>
+                                <div class="card-actions" style="padding-top: 4px;">
+                                  <button type="button" class="btn btn-secondary btn-sm" data-action="cancel-edit-bike">Cancel</button>
+                                  <button type="button" class="btn btn-primary btn-sm" data-action="save-edit-bike" data-bike-id="${bike.id}" data-testid="btn-save-edit-bike-${bike.id}">Save Bike</button>
+                                </div>
+                              </div>
+                            `
+                                : ''
+                            }
 
                             ${
                               isExpanded
@@ -1019,6 +1082,64 @@ export function renderJobsView(container, app) {
                         }
 
                         ${
+                          editingJobId === job.id && !isReadOnly
+                            ? `
+                          <div class="bike-history-drawer" data-testid="edit-job-form-${job.id}">
+                            <h4>Edit Job</h4>
+                            <div class="form-row-3">
+                              <label class="form-field">
+                                <span>Customer Name</span>
+                                <input type="text" id="edit-job-customer-name-${job.id}" value="${escapeAttr(job.customer?.name || '')}" />
+                              </label>
+                              <label class="form-field">
+                                <span>Phone Number</span>
+                                <input type="tel" id="edit-job-customer-phone-${job.id}" value="${escapeAttr(job.phone || job.customer?.phone || linkedBike?.phone || linkedBike?.customer?.phone || '')}" />
+                              </label>
+                              <label class="form-field">
+                                <span>Email (optional)</span>
+                                <input type="email" id="edit-job-customer-email-${job.id}" value="${escapeAttr(job.email || job.customer?.email || '')}" />
+                              </label>
+                            </div>
+                            <div class="form-row-3">
+                              <label class="form-field">
+                                <span>Bike Make</span>
+                                <input type="text" id="edit-job-bike-make-${job.id}" value="${escapeAttr(job.theBike?.make || '')}" />
+                              </label>
+                              <label class="form-field">
+                                <span>Bike Model</span>
+                                <input type="text" id="edit-job-bike-model-${job.id}" value="${escapeAttr(job.theBike?.model || '')}" />
+                              </label>
+                              <label class="form-field">
+                                <span>Bike Colour</span>
+                                <input type="color" id="edit-job-bike-color-${job.id}" value="${escapeAttr(bikeColor)}" />
+                              </label>
+                            </div>
+                            <div class="form-row-2">
+                              <label class="form-field">
+                                <span>Due Date</span>
+                                <input type="date" id="edit-job-due-${job.id}" value="${escapeAttr(job.due || '')}" />
+                              </label>
+                              <label class="form-field">
+                                <span>Status</span>
+                                <select id="edit-job-status-${job.id}" class="form-select">
+                                  ${STATUSES.map((s) => `<option value="${s}" ${s === st ? 'selected' : ''}>${s}</option>`).join('')}
+                                </select>
+                              </label>
+                            </div>
+                            <label class="form-field">
+                              <span>Notes / Problem Description</span>
+                              <textarea id="edit-job-notes-${job.id}" rows="2">${escapeAttr(job.description || '')}</textarea>
+                            </label>
+                            <div class="card-actions" style="padding-top: 4px;">
+                              <button type="button" class="btn btn-secondary btn-sm" data-action="cancel-edit-job">Cancel</button>
+                              <button type="button" class="btn btn-primary btn-sm" data-action="save-edit-job" data-job-id="${job.id}" data-testid="btn-save-edit-job-${job.id}">Save Job</button>
+                            </div>
+                          </div>
+                        `
+                            : ''
+                        }
+
+                        ${
                           isPartsLabourExpanded && !isReadOnly
                             ? `
                           <div class="bike-history-drawer" data-testid="job-parts-labour-drawer-${job.id}">
@@ -1057,6 +1178,13 @@ export function renderJobsView(container, app) {
                         <a href="/job/${job.id}" class="btn btn-primary btn-sm">
                           Open Job, Bike History &amp; Chat
                         </a>
+                        ${
+                          !isReadOnly
+                            ? `<button type="button" class="btn btn-secondary btn-sm" data-action="edit-job" data-job-id="${job.id}" data-testid="btn-edit-job-${job.id}">
+                                ${editingJobId === job.id ? 'Close Edit' : 'Edit Job'}
+                              </button>`
+                            : ''
+                        }
                         ${
                           !isReadOnly && isReceptionist && st === 'Ready'
                             ? `<button type="button" class="btn btn-secondary btn-sm" data-action="mark-collected" data-job-id="${job.id}" data-testid="btn-mark-collected-${job.id}">
@@ -1104,6 +1232,9 @@ export function renderJobsView(container, app) {
 
   function renderPartsCatalogueHtml(partsCatalogue, shopOwnerName, app) {
     const shopLabel = localFirst.state?.profile?.shopName || shopOwnerName || 'Bike Shop'
+    const editingPart = editingPartId
+      ? partsCatalogue.find((p) => p.id === editingPartId) || null
+      : null
     return `
       <div class="card edit-card jobs-panel" data-testid="parts-catalogue-panel">
         <div class="card-title job-card-header">
@@ -1117,35 +1248,40 @@ export function renderJobsView(container, app) {
           <div class="form-row-3">
             <label class="form-field">
               <span>Part</span>
-              <input type="text" id="cat-part-title" placeholder="Name" />
+              <input type="text" id="cat-part-title" placeholder="Name" value="${escapeAttr(editingPart ? editingPart.title : '')}" />
             </label>
             <label class="form-field">
               <span>Category</span>
-              <input type="text" id="cat-part-category" placeholder="Category" value="Parts" />
+              <input type="text" id="cat-part-category" placeholder="Category" value="${escapeAttr(editingPart ? editingPart.category || 'Parts' : 'Parts')}" />
             </label>
             <label class="form-field">
               <span>Make</span>
-              <input type="text" id="cat-part-make" placeholder="Make" />
+              <input type="text" id="cat-part-make" placeholder="Make" value="${escapeAttr(editingPart ? editingPart.make || '' : '')}" />
             </label>
           </div>
           <div class="form-row-3">
             <label class="form-field">
               <span>Part (£)</span>
-              <input type="number" id="cat-part-item-price" value="20" min="0" step="0.01" />
+              <input type="number" id="cat-part-item-price" value="${editingPart ? editingPart.itemPrice ?? 0 : 20}" min="0" step="0.01" />
             </label>
             <label class="form-field">
               <span>Labour (£)</span>
-              <input type="number" id="cat-part-labour-price" value="15" min="0" step="0.01" />
+              <input type="number" id="cat-part-labour-price" value="${editingPart ? editingPart.labourPrice ?? 0 : 15}" min="0" step="0.01" />
             </label>
             <label class="form-field">
               <span>Cost (£)</span>
-              <input type="number" id="cat-part-cost" value="10" min="0" step="0.01" />
+              <input type="number" id="cat-part-cost" value="${editingPart ? editingPart.cost ?? 0 : 10}" min="0" step="0.01" />
             </label>
           </div>
           <div class="card-actions" style="padding-top: 0; margin-bottom: 14px;">
             <button type="button" id="btn-save-catalogue-part" class="btn btn-primary btn-sm" data-testid="btn-save-catalogue-part">
-              + Add Part
+              ${editingPart ? 'Save Part' : '+ Add Part'}
             </button>
+            ${
+              editingPart
+                ? `<button type="button" id="btn-cancel-edit-part" class="btn btn-secondary btn-sm" data-testid="btn-cancel-edit-part">Cancel Edit</button>`
+                : ''
+            }
             <input type="file" id="parts-csv-file" accept=".csv,text/csv" style="display:none" data-testid="parts-csv-file" />
             <button type="button" id="btn-import-parts-csv" class="btn btn-secondary btn-sm" data-testid="btn-import-parts-csv">
               Import CSV
@@ -1182,6 +1318,7 @@ export function renderJobsView(container, app) {
                     <td>${formatMoney(p.labourPrice, app)}</td>
                     <td>${formatMoney((p.itemPrice || 0) + (p.labourPrice || 0), app)}</td>
                     <td>
+                      <button type="button" class="btn btn-text btn-sm" data-edit-catalogue-part="${p.id}" data-testid="btn-edit-part-${p.id}">Edit</button>
                       <button type="button" class="btn btn-text btn-sm" data-delete-catalogue-part="${p.id}">&times;</button>
                     </td>
                   </tr>
@@ -1311,11 +1448,46 @@ export function renderJobsView(container, app) {
         )
         const cost = parseFloat(wrapper.querySelector('#cat-part-cost')?.value || '0')
         if (!title) return
-        localFirst.savePart({ title, category, make, itemPrice, labourPrice, cost }).then(() => {
-          setBanner(`Added "${title}" to Shop Parts!`, 'success')
+        const existingPart = editingPartId ? localFirst.getPart(editingPartId) : null
+        const payload = existingPart
+          ? {
+              ...existingPart,
+              id: editingPartId,
+              title,
+              displayName: title,
+              category,
+              make,
+              itemPrice,
+              labourPrice,
+              cost
+            }
+          : { title, category, make, itemPrice, labourPrice, cost }
+        const wasEditing = Boolean(editingPartId)
+        editingPartId = null
+        localFirst.savePart(payload).then(() => {
+          setBanner(
+            wasEditing ? `Updated part "${title}"!` : `Added "${title}" to Shop Parts!`,
+            'success'
+          )
         })
       })
     }
+
+    const cancelEditPartBtn = wrapper.querySelector('#btn-cancel-edit-part')
+    if (cancelEditPartBtn) {
+      cancelEditPartBtn.addEventListener('click', () => {
+        editingPartId = null
+        render()
+      })
+    }
+
+    wrapper.querySelectorAll('[data-edit-catalogue-part]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const partId = btn.getAttribute('data-edit-catalogue-part')
+        editingPartId = editingPartId === partId ? null : partId
+        render()
+      })
+    })
 
     const seedShopPartsBtn = wrapper.querySelector('#btn-seed-shop-parts')
     if (seedShopPartsBtn) {
@@ -1359,8 +1531,152 @@ export function renderJobsView(container, app) {
     wrapper.querySelectorAll('[data-delete-catalogue-part]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const partId = btn.getAttribute('data-delete-catalogue-part')
+        if (editingPartId === partId) editingPartId = null
         localFirst.deletePart(partId)
         render()
+      })
+    })
+
+    wrapper.querySelectorAll('[data-action="edit-bike"]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const bId = btn.getAttribute('data-bike-id')
+        editingBikeId = editingBikeId === bId ? null : bId
+        render()
+      })
+    })
+
+    wrapper.querySelectorAll('[data-action="cancel-edit-bike"]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        editingBikeId = null
+        render()
+      })
+    })
+
+    wrapper.querySelectorAll('[data-action="save-edit-bike"]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const bId = btn.getAttribute('data-bike-id')
+        const existing = localFirst.getBike(bId)
+        if (!existing) return
+        const make = wrapper.querySelector(`#edit-bike-make-${bId}`)?.value.trim() || ''
+        const model = wrapper.querySelector(`#edit-bike-model-${bId}`)?.value.trim() || ''
+        const color =
+          wrapper.querySelector(`#edit-bike-color-${bId}`)?.value || existing.color || '#33B679'
+        const owner = wrapper.querySelector(`#edit-bike-owner-${bId}`)?.value.trim() || ''
+        const phone = wrapper.querySelector(`#edit-bike-phone-${bId}`)?.value.trim() || ''
+        const notes = wrapper.querySelector(`#edit-bike-notes-${bId}`)?.value.trim() || ''
+        if (!make && !model) return
+
+        localFirst.saveBike({
+          ...existing,
+          id: bId,
+          make,
+          model,
+          color,
+          phone,
+          notes,
+          customer: {
+            ...(existing.customer || {}),
+            name: owner,
+            phone
+          }
+        })
+        editingBikeId = null
+        setBanner(`Updated bike "${make} ${model}"!`, 'success')
+      })
+    })
+
+    wrapper.querySelectorAll('[data-action="edit-job"]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const jId = btn.getAttribute('data-job-id')
+        editingJobId = editingJobId === jId ? null : jId
+        render()
+      })
+    })
+
+    wrapper.querySelectorAll('[data-action="cancel-edit-job"]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        editingJobId = null
+        render()
+      })
+    })
+
+    wrapper.querySelectorAll('[data-action="save-edit-job"]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const jId = btn.getAttribute('data-job-id')
+        const existing = (localFirst.state.habits || []).find((h) => h.id === jId)
+        if (!existing) return
+
+        const custName =
+          wrapper.querySelector(`#edit-job-customer-name-${jId}`)?.value.trim() || ''
+        const custPhone =
+          wrapper.querySelector(`#edit-job-customer-phone-${jId}`)?.value.trim() || ''
+        const custEmail =
+          wrapper.querySelector(`#edit-job-customer-email-${jId}`)?.value.trim() || ''
+        const make = wrapper.querySelector(`#edit-job-bike-make-${jId}`)?.value.trim() || ''
+        const model = wrapper.querySelector(`#edit-job-bike-model-${jId}`)?.value.trim() || ''
+        const color =
+          wrapper.querySelector(`#edit-job-bike-color-${jId}`)?.value ||
+          existing.colorTheme ||
+          '#33B679'
+        const due = wrapper.querySelector(`#edit-job-due-${jId}`)?.value || ''
+        const newStatus =
+          wrapper.querySelector(`#edit-job-status-${jId}`)?.value || getStatus(existing)
+        const notes = wrapper.querySelector(`#edit-job-notes-${jId}`)?.value.trim() || ''
+
+        const jobName =
+          `${make} ${model}`.trim() || existing.name || custName || 'Repair Job'
+
+        if (existing.bike) {
+          const linkedBike = localFirst.getBike(existing.bike)
+          if (linkedBike) {
+            localFirst.saveBike({
+              ...linkedBike,
+              id: linkedBike.id,
+              make: make || linkedBike.make,
+              model: model || linkedBike.model,
+              color,
+              phone: custPhone || linkedBike.phone,
+              customer: {
+                ...(linkedBike.customer || {}),
+                name: custName || linkedBike.customer?.name || '',
+                phone: custPhone || linkedBike.customer?.phone || '',
+                email: custEmail || linkedBike.customer?.email || ''
+              }
+            })
+          }
+        }
+
+        const updatedJob = {
+          ...existing,
+          name: jobName,
+          description: notes,
+          colorTheme: color,
+          due,
+          phone: custPhone,
+          email: custEmail,
+          customer: {
+            ...(existing.customer || {}),
+            name: custName,
+            phone: custPhone,
+            email: custEmail
+          },
+          theBike: {
+            ...(existing.theBike || {}),
+            id: existing.bike || existing.theBike?.id || '',
+            make,
+            model,
+            color,
+            phone: custPhone
+          }
+        }
+
+        const prevStatus = getStatus(existing)
+        localFirst.saveHabit(updatedJob)
+        if (newStatus && newStatus !== prevStatus) {
+          localFirst.updateJobStatus(jId, newStatus)
+        }
+        editingJobId = null
+        setBanner(`Updated job "${jobName}"!`, 'success')
       })
     })
 

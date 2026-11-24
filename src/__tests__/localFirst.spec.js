@@ -1587,4 +1587,89 @@ describe('Local-First Bikefix (Adapted from Habitual)', () => {
     await new Promise((r) => setTimeout(r, 10))
     expect(container.querySelector('[data-testid="parts-catalogue-table"]').textContent).toContain('XTR Rear Mech M970SGS')
   })
+
+  it('allows editing bikes, parts, and jobs inline from JobsView', async () => {
+    localFirst.setRole('shop', { displayName: 'Workshop Owner', shopName: 'Cycle Hub' })
+
+    // Seed a bike, a part, and a job
+    const bike = await localFirst.saveBike({
+      id: 'bike_edit_1',
+      make: 'Trek',
+      model: 'FX 2',
+      color: '#33B679',
+      phone: '07700900111',
+      notes: 'Original notes',
+      customer: { name: 'Chris', phone: '07700900111', email: '' }
+    })
+
+    const part = await localFirst.savePart({
+      id: 'part_edit_1',
+      title: 'Brake Cable',
+      category: 'Brakes',
+      make: 'Shimano',
+      itemPrice: 5,
+      labourPrice: 10,
+      cost: 2
+    })
+
+    localFirst.saveHabit({
+      id: 'job_edit_1',
+      bike: bike.id,
+      theBike: { id: bike.id, make: 'Trek', model: 'FX 2', color: '#33B679' },
+      customer: { name: 'Chris', phone: '07700900111', email: '' },
+      phone: '07700900111',
+      description: 'Front brake loose',
+      status: 'Booked',
+      Booked: 'h1',
+      services: [{ id: 's1', title: 'Brake Tune', price: 20 }]
+    })
+
+    const container = document.createElement('div')
+    renderJobsView(container, {})
+
+    // 1. Edit Bike
+    container.querySelector(`[data-testid="btn-edit-bike-${bike.id}"]`).click()
+    expect(container.querySelector(`[data-testid="edit-bike-form-${bike.id}"]`)).not.toBeNull()
+    container.querySelector(`#edit-bike-model-${bike.id}`).value = 'FX 3 Disc'
+    container.querySelector(`#edit-bike-phone-${bike.id}`).value = '07700900222'
+    container.querySelector(`#edit-bike-notes-${bike.id}`).value = 'Updated notes'
+    container.querySelector(`[data-testid="btn-save-edit-bike-${bike.id}"]`).click()
+
+    const updatedBike = localFirst.getBike(bike.id)
+    expect(updatedBike.model).toBe('FX 3 Disc')
+    expect(updatedBike.phone).toBe('07700900222')
+    expect(updatedBike.notes).toBe('Updated notes')
+
+    // 2. Edit Part
+    container.querySelector('[data-testid="btn-parts-catalogue"]').click()
+    container.querySelector(`[data-testid="btn-edit-part-${part.id}"]`).click()
+    expect(container.querySelector('#cat-part-title').value).toBe('Brake Cable')
+    container.querySelector('#cat-part-title').value = 'Stainless Brake Cable'
+    container.querySelector('#cat-part-item-price').value = '8'
+    container.querySelector('#cat-part-labour-price').value = '15'
+    container.querySelector('[data-testid="btn-save-catalogue-part"]').click()
+    await new Promise((r) => setTimeout(r, 10))
+
+    const updatedPart = localFirst.getPart(part.id)
+    expect(updatedPart.title).toBe('Stainless Brake Cable')
+    expect(updatedPart.itemPrice).toBe(8)
+    expect(updatedPart.labourPrice).toBe(15)
+    expect(updatedPart.price).toBe(23)
+
+    // 3. Edit Job
+    container.querySelector('[data-testid="btn-parts-catalogue"]').click() // close parts panel
+    container.querySelector('[data-testid="btn-edit-job-job_edit_1"]').click()
+    expect(container.querySelector('[data-testid="edit-job-form-job_edit_1"]')).not.toBeNull()
+    container.querySelector('#edit-job-customer-name-job_edit_1').value = 'Chris Evans'
+    container.querySelector('#edit-job-customer-phone-job_edit_1').value = '07700900333'
+    container.querySelector('#edit-job-notes-job_edit_1').value = 'Replace front & rear brake cables'
+    container.querySelector('#edit-job-status-job_edit_1').value = 'Ready'
+    container.querySelector('[data-testid="btn-save-edit-job-job_edit_1"]').click()
+
+    const updatedJob = localFirst.state.habits.find((h) => h.id === 'job_edit_1')
+    expect(updatedJob.customer.name).toBe('Chris Evans')
+    expect(updatedJob.phone).toBe('07700900333')
+    expect(updatedJob.description).toBe('Replace front & rear brake cables')
+    expect(getStatus(updatedJob)).toBe('Ready')
+  })
 })

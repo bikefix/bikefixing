@@ -264,6 +264,81 @@ export const app = {
     })
   },
 
+  getShopPages(cb = () => {}) {
+    let unsub = null
+    try {
+      unsub = fs
+        .collection('shop_pages')
+        .where('published', '!=', false)
+        .onSnapshot(
+          (snapshot) => {
+            const pages = []
+            snapshot.forEach((doc) => {
+              const d = doc.data() || {}
+              if (d.published !== false) {
+                pages.push({ id: doc.id, ...d })
+              }
+            })
+            SimpleIDB.set('shop_pages', pages).catch(() => {})
+            if (cb) cb(pages)
+          },
+          () => {
+            // Offline or permission fallback — local & cached shop pages still work
+          }
+        )
+    } catch {
+      // ignore if Firestore not initialized
+    }
+
+    SimpleIDB.get('shop_pages')
+      .then((cached) => {
+        if (Array.isArray(cached) && cached.length > 0 && cb) {
+          cb(cached)
+        }
+      })
+      .catch(() => {})
+
+    return () => {
+      if (typeof unsub === 'function') unsub()
+    }
+  },
+
+  getPublicShops(cb = () => {}) {
+    let unsub = null
+    try {
+      unsub = fs.collection('shop_public').onSnapshot(
+        (snapshot) => {
+          const shops = []
+          snapshot.forEach((doc) => {
+            const d = doc.data() || {}
+            if (d.shopId || doc.id) {
+              shops.push({ shopId: doc.id, ...d })
+            }
+          })
+          SimpleIDB.set('shop_public', shops).catch(() => {})
+          if (cb) cb(shops)
+        },
+        () => {
+          // Offline or permission fallback
+        }
+      )
+    } catch {
+      // ignore if Firestore not initialized
+    }
+
+    SimpleIDB.get('shop_public')
+      .then((cached) => {
+        if (Array.isArray(cached) && cached.length > 0 && cb) {
+          cb(cached)
+        }
+      })
+      .catch(() => {})
+
+    return () => {
+      if (typeof unsub === 'function') unsub()
+    }
+  },
+
   debounce(func, wait = 500, immediate = false) {
     let timeout
     return function (...args) {
@@ -439,11 +514,19 @@ asyncUser()
     if (
       localFirst.SyncManager &&
       typeof localFirst.SyncManager.isTargetEnabled === 'function' &&
-      localFirst.SyncManager.isTargetEnabled('firestore') &&
       localFirst.SyncManager.settings.passphrase
     ) {
-      localFirst.SyncTargets.Firestore.startLiveSync()
-      localFirst.SyncManager.pullAndMergeAll().catch(() => {})
+      const hasFs = localFirst.SyncManager.isTargetEnabled('firestore')
+      const hasLan = localFirst.SyncManager.isTargetEnabled('localLan')
+      if (hasFs) {
+        localFirst.SyncTargets.Firestore.startLiveSync()
+      }
+      if (hasLan && localFirst.SyncTargets.LocalLAN) {
+        localFirst.SyncTargets.LocalLAN.startLiveSync()
+      }
+      if (hasFs || hasLan) {
+        localFirst.SyncManager.pullAndMergeAll().catch(() => {})
+      }
     }
     localFirst.SyncTargets.Firestore.startAllPerHabitLiveSyncs()
   })

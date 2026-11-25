@@ -1,5 +1,10 @@
 import localFirst, { STATUSES, getStatus, getJobPricingBreakdown } from '../localFirst.js'
 import { renderRoleOnboarding } from './JobsView.js'
+import {
+  partMatchesBikeMake,
+  filterPartsList,
+  renderGroupedPartResultsHtml
+} from '../partPicker.js'
 
 function formatMoney(amount, app) {
   if (app && typeof app.money === 'function') return app.money(amount)
@@ -278,7 +283,7 @@ export function renderJobView(container, app, params = {}) {
     const linkedBike = job.bike ? localFirst.getBike(job.bike) : null
     const bikeColor = linkedBike?.color || job.colorTheme || job.theBike?.color || '#33B679'
     const bikeFullHistory = linkedBike ? localFirst.getBikeFullHistory(linkedBike.id) : []
-    const partsCatalogue = localFirst.getPartsCatalogue(job.shopId)
+    const partsCatalogue = localFirst.getSelectablePartsForRole(job.shopId)
     const pricing = getJobPricingBreakdown(job.services)
     const logDates = Object.keys(job.logs || {}).sort().reverse()
 
@@ -641,77 +646,22 @@ export function renderJobView(container, app, params = {}) {
       })
     })
 
-    const partMatchesBikeMake = (part, bikeMake) => {
-      const makeNorm = String(bikeMake || '')
-        .trim()
-        .toLowerCase()
-      if (!makeNorm || makeNorm.length < 2) return 0
-      const pMake = String(part?.make || '')
-        .trim()
-        .toLowerCase()
-      if (pMake && (pMake === makeNorm || pMake.includes(makeNorm) || makeNorm.includes(pMake))) {
-        return 2
-      }
-      const text = [part?.title, part?.displayName, part?.model, part?.category]
-        .filter(Boolean)
-        .join(' ')
-        .toLowerCase()
-      if (text.includes(makeNorm)) {
-        return 1
-      }
-      return 0
-    }
-
     const renderDetailPartResults = (query = '') => {
       const resultsEl = wrapper.querySelector('#detail-part-results')
       if (!resultsEl) return
-      const allParts = localFirst.getPartsCatalogue(job.shopId)
+      const allParts = localFirst.getSelectablePartsForRole(job.shopId)
       if (allParts.length === 0) {
         resultsEl.innerHTML = `<div class="panel-hint" style="margin:0;">No shop parts in catalogue yet.</div>`
         return
       }
       const linkedBike = job.bike ? localFirst.getBike(job.bike) : null
       const bikeMake = (linkedBike?.make || job.theBike?.make || '').trim()
-      const q = String(query || '')
-        .trim()
-        .toLowerCase()
-      const tokens = q ? q.split(/\s+/).filter(Boolean) : []
-      const matches = !tokens.length
-        ? [...allParts]
-        : allParts.filter((p) => {
-            const haystack = [
-              p.title,
-              p.displayName,
-              p.make,
-              p.model,
-              p.category,
-              p.supplierPartNo,
-              p.supplierId,
-              p.barcode,
-              p.id
-            ]
-              .filter(Boolean)
-              .join(' ')
-              .toLowerCase()
-            return tokens.every((tok) => haystack.includes(tok))
-          })
-      if (bikeMake.length >= 2) {
-        matches.sort((a, b) => partMatchesBikeMake(b, bikeMake) - partMatchesBikeMake(a, bikeMake))
-      }
+      const matches = filterPartsList(allParts, query, bikeMake)
       if (matches.length === 0) {
         resultsEl.innerHTML = `<div class="panel-hint" style="margin:0;">No parts match "${escapeHtml(query)}".</div>`
         return
       }
-      const makeMatches = []
-      const rest = []
-      matches.forEach((p) => {
-        if (partMatchesBikeMake(p, bikeMake) > 0) {
-          makeMatches.push(p)
-        } else {
-          rest.push(p)
-        }
-      })
-      const renderDetailRow = (p, showCat) => {
+      resultsEl.innerHTML = renderGroupedPartResultsHtml(matches, bikeMake, (p, showCat) => {
         const meta = [p.make, showCat ? p.category : '', p.supplierPartNo].filter(Boolean).join(' · ')
         const isMakeMatch = partMatchesBikeMake(p, bikeMake) > 0
         return `
@@ -731,39 +681,7 @@ export function renderJobView(container, app, params = {}) {
             >+ Add</button>
           </div>
         `
-      }
-      const buildSection = (list, isMakeSection) => {
-        const groups = new Map()
-        list.forEach((p) => {
-          const rawCat = String(p?.category || '').trim()
-          const cat = isMakeSection
-            ? rawCat && rawCat.toLowerCase() !== bikeMake.toLowerCase()
-              ? `${bikeMake} — ${rawCat}`
-              : bikeMake
-            : rawCat || 'Other'
-          if (!groups.has(cat)) groups.set(cat, [])
-          groups.get(cat).push(p)
-        })
-        return Array.from(groups.entries())
-          .map(([cat, items]) => {
-            if (items.length <= 1) {
-              return items.map((p) => renderDetailRow(p, true)).join('')
-            }
-            return `
-              <details class="part-picker-group${isMakeSection ? ' part-picker-group-make' : ''}" data-part-category="${escapeHtml(cat)}">
-                <summary class="part-picker-category-header">
-                  <span class="part-picker-category-name">${escapeHtml(cat)}</span>
-                  <span class="part-picker-category-count">(${items.length})</span>
-                </summary>
-                <div class="part-picker-group-items">
-                  ${items.map((p) => renderDetailRow(p, false)).join('')}
-                </div>
-              </details>
-            `
-          })
-          .join('')
-      }
-      resultsEl.innerHTML = buildSection(makeMatches, true) + buildSection(rest, false)
+      })
 
       resultsEl.querySelectorAll('[data-detail-quick-add-part]').forEach((btn) => {
         btn.addEventListener('click', () => {

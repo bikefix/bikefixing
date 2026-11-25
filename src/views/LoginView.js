@@ -32,13 +32,14 @@ export function checkURLHashForDeviceSync() {
     const params = new URLSearchParams(rawQuery)
     const code = params.get('code') || params.get('syncCode') || params.get('col')
     const pass = params.get('pass') || params.get('pwd') || params.get('password')
+    const lan = (params.get('lan') || '').trim()
     if (!code || !pass) return null
 
     if (window.history && window.history.replaceState) {
       window.history.replaceState(null, '', window.location.pathname)
     }
 
-    return localFirst.SyncManager.pairDevice(code, pass).then((res) => ({
+    return localFirst.SyncManager.pairDevice(code, pass, lan).then((res) => ({
       code: res.syncCode || code,
       merged: Boolean(res.merged)
     }))
@@ -401,6 +402,36 @@ export function renderLoginView(container, app) {
               <div class="role-toggle-row" style="margin-top: 12px;">
                 <button type="button" id="btn-trigger-sync" data-testid="btn-trigger-sync" class="btn btn-primary btn-sm">
                   &#128260; Sync Now (Pull &amp; Merge All Devices)
+                </button>
+              </div>
+            </div>
+
+            <div class="form-field" style="margin-top: 14px; padding: 12px; border-radius: 8px; background: rgba(15, 23, 42, 0.03); border: 1px solid rgba(15, 23, 42, 0.1);" data-testid="lan-sync-section">
+              <div class="job-card-header" style="margin-bottom: 6px;">
+                <strong>&#128225; Local Wi-Fi Sync (No Cloud / No Firebase)</strong>
+                <label style="display:inline-flex; align-items:center; gap:6px; font-size:0.84rem; cursor:pointer;">
+                  <input
+                    type="checkbox"
+                    id="toggle-lan-sync"
+                    data-testid="toggle-lan-sync"
+                    ${localFirst.SyncManager.isTargetEnabled('localLan') ? 'checked' : ''}
+                  />
+                  <span>Enable LAN Sync</span>
+                </label>
+              </div>
+              <p class="panel-hint" style="margin-top: 0;">
+                Sync all workshop tablets over local Wi-Fi using a tiny self-hosted relay (<code>npm run lan-sync</code> on the reception PC or a Raspberry Pi). Still 100% AES-256-GCM encrypted.
+              </p>
+              <div class="role-toggle-row">
+                <input
+                  type="url"
+                  id="input-lan-sync-url"
+                  data-testid="input-lan-sync-url"
+                  placeholder="http://192.168.1.50:8787"
+                  value="${(localFirst.SyncTargets.LocalLAN?.getServerUrl() || '').replace(/"/g, '&quot;')}"
+                />
+                <button type="button" id="btn-save-lan-sync" data-testid="btn-save-lan-sync" class="btn btn-secondary btn-sm">
+                  Save &amp; Test LAN
                 </button>
               </div>
             </div>
@@ -777,6 +808,44 @@ export function renderLoginView(container, app) {
       }
       feedbackMsg = 'Multi-Device Pairing Link copied to clipboard!'
       render()
+    })
+
+    wrapper.querySelector('#toggle-lan-sync')?.addEventListener('change', (e) => {
+      const enabled = Boolean(e.target.checked)
+      const urlVal = wrapper.querySelector('#input-lan-sync-url')?.value.trim() || ''
+      if (urlVal && localFirst.SyncTargets.LocalLAN) {
+        localFirst.SyncTargets.LocalLAN.setServerUrl(urlVal)
+      }
+      localFirst.SyncManager.toggleTarget('localLan', enabled)
+      feedbackMsg = enabled
+        ? 'Local Wi-Fi LAN Sync enabled.'
+        : 'Local Wi-Fi LAN Sync disabled.'
+      render()
+    })
+
+    wrapper.querySelector('#btn-save-lan-sync')?.addEventListener('click', () => {
+      const urlVal = wrapper.querySelector('#input-lan-sync-url')?.value.trim() || ''
+      if (!urlVal) {
+        feedbackMsg = 'Please enter your Local LAN Sync Server URL (e.g. http://192.168.1.50:8787).'
+        render()
+        return
+      }
+      localFirst.SyncTargets.LocalLAN.setServerUrl(urlVal)
+      localFirst.SyncTargets.LocalLAN.testConnection(urlVal)
+        .then(() => {
+          if (!localFirst.SyncManager.isTargetEnabled('localLan')) {
+            localFirst.SyncManager.toggleTarget('localLan', true)
+          }
+          return localFirst.SyncManager.pullAndMergeAll().catch(() => {})
+        })
+        .then(() => {
+          feedbackMsg = `Connected to Local LAN Sync Server (${urlVal})!`
+          render()
+        })
+        .catch((err) => {
+          feedbackMsg = `Saved LAN URL, but could not reach server: ${err.message || err}`
+          render()
+        })
     })
 
     wrapper.querySelector('#btn-trigger-sync')?.addEventListener('click', () => {

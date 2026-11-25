@@ -5,6 +5,16 @@ import localFirst, {
   getJobPricingBreakdown
 } from '../localFirst.js'
 import { checkURLHashForDeviceSync } from './LoginView.js'
+import {
+  partMatchesBikeMake,
+  filterPartsList,
+  renderGroupedPartResultsHtml
+} from '../partPicker.js'
+import {
+  ASPECT_RATIO_PRESETS,
+  loadImageFromFile,
+  processImageSource
+} from '../imageProcessor.js'
 
 function formatMoney(amount, app) {
   if (app && typeof app.money === 'function') return app.money(amount)
@@ -19,105 +29,6 @@ function escapeAttr(val) {
     .replace(/"/g, '&quot;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
-}
-
-function partMatchesBikeMake(part, bikeMake) {
-  const makeNorm = String(bikeMake || '')
-    .trim()
-    .toLowerCase()
-  if (!makeNorm || makeNorm.length < 2) return 0
-  const pMake = String(part?.make || '')
-    .trim()
-    .toLowerCase()
-  if (pMake && (pMake === makeNorm || pMake.includes(makeNorm) || makeNorm.includes(pMake))) {
-    return 2
-  }
-  const text = [part?.title, part?.displayName, part?.model, part?.category]
-    .filter(Boolean)
-    .join(' ')
-    .toLowerCase()
-  if (text.includes(makeNorm)) {
-    return 1
-  }
-  return 0
-}
-
-function filterPartsList(parts, query, bikeMake = '') {
-  const q = String(query || '')
-    .trim()
-    .toLowerCase()
-  const tokens = q ? q.split(/\s+/).filter(Boolean) : []
-  const filtered = !tokens.length
-    ? [...(parts || [])]
-    : (parts || []).filter((p) => {
-        const haystack = [
-          p.title,
-          p.displayName,
-          p.make,
-          p.model,
-          p.category,
-          p.supplierPartNo,
-          p.supplierId,
-          p.barcode,
-          p.id
-        ]
-          .filter(Boolean)
-          .join(' ')
-          .toLowerCase()
-        return tokens.every((tok) => haystack.includes(tok))
-      })
-  if (String(bikeMake || '').trim().length >= 2) {
-    filtered.sort((a, b) => partMatchesBikeMake(b, bikeMake) - partMatchesBikeMake(a, bikeMake))
-  }
-  return filtered
-}
-
-function renderGroupedPartResultsHtml(matches, bikeMake, renderRow) {
-  const all = matches || []
-  const makeLabel = String(bikeMake || '').trim()
-  const makeMatches = []
-  const rest = []
-  all.forEach((p) => {
-    if (partMatchesBikeMake(p, makeLabel) > 0) {
-      makeMatches.push(p)
-    } else {
-      rest.push(p)
-    }
-  })
-
-  const buildSection = (list, isMakeSection) => {
-    const groups = new Map()
-    list.forEach((p) => {
-      const rawCat = String(p?.category || '').trim()
-      const cat = isMakeSection
-        ? rawCat && rawCat.toLowerCase() !== makeLabel.toLowerCase()
-          ? `${makeLabel} — ${rawCat}`
-          : makeLabel
-        : rawCat || 'Other'
-      if (!groups.has(cat)) groups.set(cat, [])
-      groups.get(cat).push(p)
-    })
-    return Array.from(groups.entries())
-      .map(([cat, items]) => {
-        if (items.length <= 1) {
-          return items.map((p) => renderRow(p, true)).join('')
-        }
-        return `
-          <details class="part-picker-group${isMakeSection ? ' part-picker-group-make' : ''}" data-part-category="${escapeAttr(cat)}">
-            <summary class="part-picker-category-header">
-              <span class="part-picker-category-name">${escapeAttr(cat)}</span>
-              <span class="part-picker-category-count">(${items.length})</span>
-            </summary>
-            <div class="part-picker-group-items">
-              ${items.map((p) => renderRow(p, false)).join('')}
-            </div>
-          </details>
-        `
-      })
-      .join('')
-  }
-
-  return buildSection(makeMatches, true) + buildSection(rest, false)
 }
 
 function calcPrice(services = [], app) {
@@ -264,6 +175,8 @@ export function renderJobsView(container, app) {
   const quickPartSearchByJobId = {}
   let showAddBikeForm = false
   let showPartsCatalogue = false
+  let showShopPages = false
+  let editingShopPageId = null
   let partsSearchQuery = ''
   let editingBikeId = null
   let editingPartId = null
@@ -518,6 +431,15 @@ export function renderJobsView(container, app) {
           </div>
           <div class="jobs-header-actions">
             ${
+              isShop
+                ? `
+              <button type="button" id="btn-toggle-shop-pages" class="btn btn-secondary" data-testid="btn-shop-pages">
+                Pages (${localFirst.getShopPages().length})
+              </button>
+            `
+                : ''
+            }
+            ${
               !isCustomer
                 ? `
               <button type="button" id="btn-toggle-parts-catalogue" class="btn btn-secondary" data-testid="btn-parts-catalogue">
@@ -667,6 +589,202 @@ export function renderJobsView(container, app) {
                 : ''
         }
       </div>
+
+      ${
+        showShopPages && isShop
+          ? (() => {
+              const myShopId = localFirst.getActiveShopId()
+              const myShopPages = localFirst.getShopPages(myShopId)
+              const editingPage = editingShopPageId
+                ? myShopPages.find((p) => p.id === editingShopPageId)
+                : null
+              const knownUrls = Array.from(
+                new Set([
+                  '/',
+                  '/repairs',
+                  '/servicing',
+                  '/contact',
+                  ...Object.values(app?.store?.state?.pages || {})
+                    .map((p) => p?.url)
+                    .filter(Boolean),
+                  ...myShopPages.map((p) => p.url).filter(Boolean)
+                ])
+              )
+              return `
+                <div class="card edit-card jobs-panel" data-testid="shop-pages-panel">
+                  <div class="card-title job-card-header">
+                    <div>
+                      <h2>Shop Page Content</h2>
+                      <span class="panel-hint">
+                        Add content blocks to pages. Customers who select <strong>${escapeAttr(localFirst.state.profile?.shopName || displayName || 'your shop')}</strong> will see your content on matching pages.
+                        ${myShopId ? ` <a href="/?shop=${encodeURIComponent(myShopId)}">Preview</a>` : ''}
+                      </span>
+                    </div>
+                    <button type="button" id="btn-close-shop-pages" class="btn btn-text btn-sm">Close</button>
+                  </div>
+                  <div class="card-text">
+                    <div class="job-meta-row" style="margin-bottom: 12px; padding: 8px 10px; background: rgba(15,23,42,0.03); border-radius: 8px;">
+                      <span>
+                        <strong>Public Share (Signed Only):</strong>
+                        ${myShopPages.length} page(s),
+                        ${localFirst.getPartsCatalogue(myShopId).filter((p) => p.customerSelectable).length} customer part(s)
+                        ${localFirst.state.profile?.geohash ? ` &bull; Map Pin: <code>${escapeAttr(localFirst.state.profile.geohash)}</code>` : ' &bull; <a href="/login">Set Map Pin</a>'}
+                      </span>
+                      <span>
+                        <button type="button" id="btn-publish-public-shop" class="btn btn-secondary btn-sm" data-testid="btn-publish-public-shop">
+                          Publish Public Share
+                        </button>
+                      </span>
+                      <span class="panel-hint" style="margin:0;">
+                        <strong>Internal Shop Data (Encrypted):</strong> Jobs, bikes, customer info &amp; part costs stay AES-256-GCM encrypted in <a href="/login">Sync &amp; Keys</a>.
+                      </span>
+                    </div>
+                    <div class="form-row-3">
+                      <label class="form-field">
+                        <span>Page URL</span>
+                        <input
+                          type="text"
+                          id="shop-page-url"
+                          list="shop-page-url-options"
+                          placeholder="/"
+                          value="${escapeAttr(editingPage?.url || '/')}"
+                        />
+                        <datalist id="shop-page-url-options">
+                          ${knownUrls.map((u) => `<option value="${escapeAttr(u)}"></option>`).join('')}
+                        </datalist>
+                      </label>
+                      <label class="form-field">
+                        <span>Title</span>
+                        <input
+                          type="text"
+                          id="shop-page-title"
+                          placeholder="e.g. Opening Hours, Workshop Specials"
+                          value="${escapeAttr(editingPage?.title || '')}"
+                        />
+                      </label>
+                      <label class="form-field">
+                        <span>Order / Weight</span>
+                        <input
+                          type="number"
+                          id="shop-page-weight"
+                          value="${editingPage?.Weight ?? 10}"
+                        />
+                      </label>
+                    </div>
+                    <label class="form-field">
+                      <span>Content</span>
+                      <textarea
+                        id="shop-page-content"
+                        rows="4"
+                        placeholder="Add your bike shop's info, pricing, opening times, or announcements..."
+                      >${escapeAttr(editingPage?.content || '')}</textarea>
+                    </label>
+                    <label class="form-field">
+                      <span>Image URL (optional)</span>
+                      <input
+                        type="text"
+                        id="shop-page-image"
+                        placeholder="https://... or upload below"
+                        value="${escapeAttr(editingPage?.image || '')}"
+                      />
+                    </label>
+                    <input
+                      type="hidden"
+                      id="shop-page-image-512"
+                      value="${escapeAttr(editingPage?.image512 || '')}"
+                    />
+                    <input
+                      type="hidden"
+                      id="shop-page-image-thumb"
+                      value="${escapeAttr(editingPage?.imageThumb || '')}"
+                    />
+                    <div class="part-picker-box" data-testid="shop-page-image-uploader">
+                      <div class="form-row-3">
+                        <label class="form-field">
+                          <span>Upload Image (Max 1024px)</span>
+                          <input type="file" id="shop-page-image-file" accept="image/*" />
+                        </label>
+                        <label class="form-field">
+                          <span>Aspect Ratio</span>
+                          <select id="shop-page-aspect-ratio" class="form-select">
+                            ${ASPECT_RATIO_PRESETS.map(
+                              (p) => `<option value="${p.id}">${p.label}</option>`
+                            ).join('')}
+                          </select>
+                        </label>
+                        <label class="form-field" style="justify-content: flex-end;">
+                          <span style="display:inline-flex; align-items:center; gap:6px; cursor:pointer;">
+                            <input type="checkbox" id="shop-page-grayscale" />
+                            <span>Black &amp; White</span>
+                          </span>
+                        </label>
+                      </div>
+                      <div id="shop-page-custom-ratio-row" class="form-row-2" style="display:none; margin-top:4px;">
+                        <label class="form-field">
+                          <span>Custom W</span>
+                          <input type="number" id="shop-page-custom-w" value="16" min="1" step="0.1" />
+                        </label>
+                        <label class="form-field">
+                          <span>Custom H</span>
+                          <input type="number" id="shop-page-custom-h" value="9" min="1" step="0.1" />
+                        </label>
+                      </div>
+                      <div class="form-row-2" style="margin-top:4px;">
+                        <label class="form-field">
+                          <span>Crop Horizontal</span>
+                          <input type="range" id="shop-page-focus-x" min="0" max="100" value="50" />
+                        </label>
+                        <label class="form-field">
+                          <span>Crop Vertical</span>
+                          <input type="range" id="shop-page-focus-y" min="0" max="100" value="50" />
+                        </label>
+                      </div>
+                      <img id="shop-page-image-preview" alt="" style="max-width:100%; max-height:180px; display:${editingPage?.image ? 'block' : 'none'}; margin-top:6px; border-radius:6px;" src="${escapeAttr(editingPage?.image || '')}" />
+                      <div id="shop-page-image-info" class="panel-hint" style="margin:4px 0 0;"></div>
+                    </div>
+                    <div class="card-actions" style="padding-top: 6px; margin-bottom: 14px;">
+                      ${
+                        editingPage
+                          ? `<button type="button" id="btn-cancel-edit-shop-page" class="btn btn-secondary btn-sm">Cancel Edit</button>`
+                          : ''
+                      }
+                      <button type="button" id="btn-save-shop-page" class="btn btn-primary btn-sm" data-testid="btn-save-shop-page">
+                        ${editingPage ? 'Update Page Content' : '+ Add Page Content'}
+                      </button>
+                    </div>
+
+                    <div data-testid="shop-pages-list">
+                      ${
+                        myShopPages.length === 0
+                          ? '<p class="panel-hint">No shop page content added yet.</p>'
+                          : myShopPages
+                              .map(
+                                (sp) => `
+                              <div class="job-log-item" data-shop-page-row="${escapeAttr(sp.id)}" style="display:flex; justify-content:space-between; align-items:flex-start; gap:10px; margin-bottom:8px;">
+                                <div>
+                                  <div>
+                                    <span class="local-badge">${escapeAttr(sp.url)}</span>
+                                    <strong>${escapeAttr(sp.title || 'Untitled')}</strong>
+                                    <span class="panel-hint">(Weight: ${sp.Weight ?? 10})</span>
+                                  </div>
+                                  <div class="panel-hint" style="margin-top:4px;">${escapeAttr((sp.content || '').replace(/<[^>]*>/g, '').slice(0, 140))}</div>
+                                </div>
+                                <div style="display:flex; gap:6px; flex-shrink:0;">
+                                  <button type="button" class="btn btn-secondary btn-sm" data-action="edit-shop-page" data-page-id="${escapeAttr(sp.id)}">Edit</button>
+                                  <button type="button" class="btn btn-text btn-sm" data-action="delete-shop-page" data-page-id="${escapeAttr(sp.id)}">&times;</button>
+                                </div>
+                              </div>
+                            `
+                              )
+                              .join('')
+                      }
+                    </div>
+                  </div>
+                </div>
+              `
+            })()
+          : ''
+      }
 
       ${
         showPartsCatalogue && !isCustomer
@@ -1053,7 +1171,8 @@ export function renderJobsView(container, app) {
                 <span>Pick Part (optional)</span>
                 <select id="new-job-part-select" class="form-select">
                   <option value="">-- Custom Service / Labour --</option>
-                  ${partsCatalogue
+                  ${localFirst
+                    .getSelectablePartsForRole()
                     .map(
                       (p) =>
                         `<option value="${p.id}">${escapeAttr(p.title)} (Part: ${formatMoney(p.itemPrice, app)} + Labour: ${formatMoney(p.labourPrice, app)})</option>`
@@ -1318,7 +1437,7 @@ export function renderJobsView(container, app) {
                               <select id="quick-part-select-${job.id}" class="form-select">
                                 <option value="">-- Select Shop Part --</option>
                                 ${localFirst
-                                  .getPartsCatalogue(job.shopId)
+                                  .getSelectablePartsForRole(job.shopId)
                                   .map(
                                     (p) =>
                                       `<option value="${p.id}">${escapeAttr(p.title)} (Part ${formatMoney(p.itemPrice, app)} + Labour ${formatMoney(p.labourPrice, app)})</option>`
@@ -1462,6 +1581,15 @@ export function renderJobsView(container, app) {
               <input type="number" id="cat-part-cost" value="${editingPart ? editingPart.cost ?? 0 : 10}" min="0" step="0.01" />
             </label>
           </div>
+          <label style="display: inline-flex; align-items: center; gap: 6px; font-size: 0.88rem; margin-bottom: 10px; cursor: pointer;">
+            <input
+              type="checkbox"
+              id="cat-part-customer-selectable"
+              data-testid="cat-part-customer-selectable"
+              ${editingPart?.customerSelectable ? 'checked' : ''}
+            />
+            <span>Customer can add to job</span>
+          </label>
           <div class="card-actions" style="padding-top: 0; margin-bottom: 14px;">
             <button type="button" id="btn-save-catalogue-part" class="btn btn-primary btn-sm" data-testid="btn-save-catalogue-part">
               ${editingPart ? 'Save Part' : '+ Add Part'}
@@ -1504,13 +1632,14 @@ export function renderJobsView(container, app) {
                 <th>Part</th>
                 <th>Labour</th>
                 <th>Total</th>
+                <th>Customer</th>
                 <th></th>
               </tr>
             </thead>
             <tbody>
               ${
                 filteredParts.length === 0
-                  ? `<tr><td colspan="6" class="panel-hint">${
+                  ? `<tr><td colspan="7" class="panel-hint">${
                       q ? `No parts match "${escapeAttr(partsSearchQuery)}".` : 'No parts yet.'
                     }</td></tr>`
                   : filteredParts
@@ -1522,6 +1651,17 @@ export function renderJobsView(container, app) {
                     <td>${formatMoney(p.itemPrice, app)}</td>
                     <td>${formatMoney(p.labourPrice, app)}</td>
                     <td>${formatMoney((p.itemPrice || 0) + (p.labourPrice || 0), app)}</td>
+                    <td>
+                      <label style="display:inline-flex; align-items:center; gap:4px; font-size:0.8rem; cursor:pointer;">
+                        <input
+                          type="checkbox"
+                          data-toggle-customer-part="${p.id}"
+                          data-testid="toggle-customer-part-${p.id}"
+                          ${p.customerSelectable ? 'checked' : ''}
+                        />
+                        <span>${p.customerSelectable ? 'Yes' : 'Shop'}</span>
+                      </label>
+                    </td>
                     <td>
                       <button type="button" class="btn btn-text btn-sm" data-edit-catalogue-part="${p.id}" data-testid="btn-edit-part-${p.id}">Edit</button>
                       <button type="button" class="btn btn-text btn-sm" data-delete-catalogue-part="${p.id}">&times;</button>
@@ -1660,6 +1800,167 @@ export function renderJobsView(container, app) {
       })
     }
 
+    const toggleShopPagesBtn = wrapper.querySelector('#btn-toggle-shop-pages')
+    if (toggleShopPagesBtn) {
+      toggleShopPagesBtn.addEventListener('click', () => {
+        showShopPages = !showShopPages
+        if (!showShopPages) editingShopPageId = null
+        showPartsCatalogue = false
+        showCreateForm = false
+        showImportForm = false
+        showAddBikeForm = false
+        render()
+      })
+    }
+
+    const closeShopPagesBtn = wrapper.querySelector('#btn-close-shop-pages')
+    if (closeShopPagesBtn) {
+      closeShopPagesBtn.addEventListener('click', () => {
+        showShopPages = false
+        editingShopPageId = null
+        render()
+      })
+    }
+
+    const cancelEditShopPageBtn = wrapper.querySelector('#btn-cancel-edit-shop-page')
+    if (cancelEditShopPageBtn) {
+      cancelEditShopPageBtn.addEventListener('click', () => {
+        editingShopPageId = null
+        render()
+      })
+    }
+
+    const publishPublicShopBtn = wrapper.querySelector('#btn-publish-public-shop')
+    if (publishPublicShopBtn) {
+      publishPublicShopBtn.addEventListener('click', () => {
+        localFirst.publishPublicShopShare().then((bundle) => {
+          setBanner(
+            `Published signed public share for "${bundle.shopName}" (${bundle.pages.length} page(s), ${bundle.publicParts.length} customer part(s))!`,
+            'success'
+          )
+        })
+      })
+    }
+
+    const shopPageImageFile = wrapper.querySelector('#shop-page-image-file')
+    if (shopPageImageFile) {
+      let loadedShopImg = null
+      const aspectEl = wrapper.querySelector('#shop-page-aspect-ratio')
+      const grayEl = wrapper.querySelector('#shop-page-grayscale')
+      const customRowEl = wrapper.querySelector('#shop-page-custom-ratio-row')
+      const customWEl = wrapper.querySelector('#shop-page-custom-w')
+      const customHEl = wrapper.querySelector('#shop-page-custom-h')
+      const focusXEl = wrapper.querySelector('#shop-page-focus-x')
+      const focusYEl = wrapper.querySelector('#shop-page-focus-y')
+      const previewEl = wrapper.querySelector('#shop-page-image-preview')
+      const infoEl = wrapper.querySelector('#shop-page-image-info')
+      const imgUrlEl = wrapper.querySelector('#shop-page-image')
+      const img512UrlEl = wrapper.querySelector('#shop-page-image-512')
+      const thumbUrlEl = wrapper.querySelector('#shop-page-image-thumb')
+
+      const reprocessShopImg = async () => {
+        if (!loadedShopImg) return
+        if (customRowEl) customRowEl.style.display = aspectEl?.value === 'custom' ? '' : 'none'
+        try {
+          const res = await processImageSource(loadedShopImg, {
+            maxWidth: 1024,
+            mediumWidth: 512,
+            thumbWidth: 20,
+            aspectRatio: aspectEl?.value || 'original',
+            customRatioW: customWEl?.value || 16,
+            customRatioH: customHEl?.value || 9,
+            focusX: Number(focusXEl?.value ?? 50) / 100,
+            focusY: Number(focusYEl?.value ?? 50) / 100,
+            grayscale: Boolean(grayEl?.checked)
+          })
+          if (imgUrlEl) imgUrlEl.value = res.dataUrl
+          if (img512UrlEl) img512UrlEl.value = res.dataUrl512
+          if (thumbUrlEl) thumbUrlEl.value = res.thumbnailDataUrl
+          if (previewEl) {
+            previewEl.src = res.dataUrl
+            previewEl.style.display = 'block'
+          }
+          if (infoEl) {
+            infoEl.textContent = `Resized client-side: ${res.width}×${res.height}px + ${res.mediumWidth}×${res.mediumHeight}px${
+              res.grayscale ? ' (B&W)' : ''
+            } • Thumb: ${res.thumbWidth}×${res.thumbHeight}px`
+          }
+        } catch (err) {
+          if (infoEl) infoEl.textContent = err.message || 'Could not process image'
+        }
+      }
+
+      shopPageImageFile.addEventListener('change', () => {
+        const f = shopPageImageFile.files?.[0]
+        if (!f) return
+        loadImageFromFile(f)
+          .then((img) => {
+            loadedShopImg = img
+            return reprocessShopImg()
+          })
+          .catch(() => {
+            if (infoEl) infoEl.textContent = 'Could not decode image'
+          })
+      })
+
+      ;[aspectEl, grayEl, customWEl, customHEl, focusXEl, focusYEl].forEach((ctrl) => {
+        if (ctrl) {
+          ctrl.addEventListener('input', reprocessShopImg)
+          ctrl.addEventListener('change', reprocessShopImg)
+        }
+      })
+    }
+
+    const saveShopPageBtn = wrapper.querySelector('#btn-save-shop-page')
+    if (saveShopPageBtn) {
+      saveShopPageBtn.addEventListener('click', () => {
+        const url = wrapper.querySelector('#shop-page-url')?.value.trim() || '/'
+        const title = wrapper.querySelector('#shop-page-title')?.value.trim() || ''
+        const content = wrapper.querySelector('#shop-page-content')?.value.trim() || ''
+        const image = wrapper.querySelector('#shop-page-image')?.value.trim() || ''
+        const image512 = wrapper.querySelector('#shop-page-image-512')?.value.trim() || ''
+        const imageThumb = wrapper.querySelector('#shop-page-image-thumb')?.value.trim() || ''
+        const weight = parseFloat(wrapper.querySelector('#shop-page-weight')?.value || '10')
+        if (!title && !content) return
+        localFirst
+          .saveShopPage({
+            ...(editingShopPageId ? { id: editingShopPageId } : {}),
+            url,
+            title,
+            content,
+            image,
+            image512,
+            imageThumb,
+            Weight: Number.isFinite(weight) ? weight : 10
+          })
+          .then(() => {
+            const wasEdit = Boolean(editingShopPageId)
+            editingShopPageId = null
+            setBanner(
+              wasEdit ? `Updated page content "${title}"!` : `Added page content "${title}" for ${url}!`,
+              'success'
+            )
+          })
+      })
+    }
+
+    wrapper.querySelectorAll('[data-action="edit-shop-page"]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        editingShopPageId = btn.getAttribute('data-page-id') || null
+        render()
+      })
+    })
+
+    wrapper.querySelectorAll('[data-action="delete-shop-page"]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const pId = btn.getAttribute('data-page-id') || ''
+        if (!pId) return
+        localFirst.deleteShopPage(pId)
+        if (editingShopPageId === pId) editingShopPageId = null
+        render()
+      })
+    })
+
     const togglePartsBtn = wrapper.querySelector('#btn-toggle-parts-catalogue')
     if (togglePartsBtn) {
       togglePartsBtn.addEventListener('click', () => {
@@ -1692,6 +1993,9 @@ export function renderJobsView(container, app) {
           wrapper.querySelector('#cat-part-labour-price')?.value || '0'
         )
         const cost = parseFloat(wrapper.querySelector('#cat-part-cost')?.value || '0')
+        const customerSelectable = Boolean(
+          wrapper.querySelector('#cat-part-customer-selectable')?.checked
+        )
         if (!title) return
         const existingPart = editingPartId ? localFirst.getPart(editingPartId) : null
         const payload = existingPart
@@ -1704,9 +2008,10 @@ export function renderJobsView(container, app) {
               make,
               itemPrice,
               labourPrice,
-              cost
+              cost,
+              customerSelectable
             }
-          : { title, category, make, itemPrice, labourPrice, cost }
+          : { title, category, make, itemPrice, labourPrice, cost, customerSelectable }
         const wasEditing = Boolean(editingPartId)
         editingPartId = null
         localFirst.savePart(payload).then(() => {
@@ -1730,6 +2035,16 @@ export function renderJobsView(container, app) {
         }
       })
     }
+
+    wrapper.querySelectorAll('[data-toggle-customer-part]').forEach((cb) => {
+      cb.addEventListener('change', () => {
+        const partId = cb.getAttribute('data-toggle-customer-part') || ''
+        if (!partId) return
+        localFirst.togglePartCustomerSelectable(partId).then(() => {
+          render()
+        })
+      })
+    })
 
     const cancelEditPartBtn = wrapper.querySelector('#btn-cancel-edit-part')
     if (cancelEditPartBtn) {
@@ -2016,7 +2331,7 @@ export function renderJobsView(container, app) {
       const job = (localFirst.state.habits || []).find((h) => h.id === jId)
       const linkedBike = job?.bike ? localFirst.getBike(job.bike) : null
       const bikeMake = (linkedBike?.make || job?.theBike?.make || '').trim()
-      const allParts = localFirst.getPartsCatalogue(job?.shopId)
+      const allParts = localFirst.getSelectablePartsForRole(job?.shopId)
       const q = quickPartSearchByJobId[jId] || ''
       const matches = filterPartsList(allParts, q, bikeMake)
       if (allParts.length === 0) {
@@ -2189,7 +2504,7 @@ export function renderJobsView(container, app) {
     const renderNewJobPartResults = () => {
       const resultsEl = wrapper.querySelector('#new-job-part-results')
       if (!resultsEl) return
-      const allParts = localFirst.getPartsCatalogue()
+      const allParts = localFirst.getSelectablePartsForRole()
       if (allParts.length === 0) {
         resultsEl.innerHTML = `<div class="panel-hint" style="margin:0;">No shop parts yet — add parts in Parts or enter a custom item below.</div>`
         return
@@ -2599,6 +2914,11 @@ export function renderJobsView(container, app) {
       statusBannerMsg = `New message on "${n.jobName}" from ${n.senderName}: ${n.text}`
       statusBannerType = 'info'
     }
+    if (detail && detail.type === 'shop_verification' && showCreateForm) {
+      const searchEl = wrapper.querySelector('#new-job-part-search')
+      if (searchEl) searchEl.dispatchEvent(new Event('input', { bubbles: true }))
+      return
+    }
     const isSyncEvent = detail && (detail.type === 'multi_device_sync' || detail.type === 'apply')
     const isTypingInPartsForm =
       showPartsCatalogue &&
@@ -2608,6 +2928,7 @@ export function renderJobsView(container, app) {
       !showCreateForm &&
       !showImportForm &&
       !showAddBikeForm &&
+      !showShopPages &&
       !activeShareModalJobId &&
       (!showPartsCatalogue || (isSyncEvent && !isTypingInPartsForm))
     ) {

@@ -36,6 +36,8 @@ bikefixing/
 ├── bump-version.js             # Semantic version bumper (npm run bump)
 ├── deploy.js                   # Build, Vitest, Playwright E2E, Git & Firebase release pipeline
 ├── firebase.json               # Firebase Hosting, Firestore, Storage & Functions config
+├── scripts/
+│   └── lan-sync-server.js      # Zero-dependency local Wi-Fi sync relay (no Firebase needed)
 ├── src/
 │   ├── localFirst.js           # Local-first engine, E2EE/ECDSA crypto, CSV importer & sync
 │   ├── crypto.js               # Web Crypto helpers (ECDSA P-256 & SHA-256)
@@ -74,6 +76,9 @@ npm run dev
 # Production build (dist/)
 npm run build
 
+# Local Wi-Fi sync server (no Firebase/cloud required)
+npm run lan-sync
+
 # Unit & DOM integration tests (Vitest)
 npx vitest run
 
@@ -84,3 +89,75 @@ npm run test:e2e:emulator
 npm run bump -- bugfix
 npm run deploy -- bugfix
 ```
+
+---
+
+## Local Wi-Fi Sync Server (Bike Shop LAN — No Firebase Required)
+
+Bike shops can sync reception PCs, owner laptops, and mechanic tablets over their **local shop Wi-Fi** without using Firebase/Firestore. The local server is **zero-knowledge** (it only stores and relays AES-256-GCM `ENC:...` encrypted payloads) and has **zero external npm dependencies**.
+
+### 1. Prerequisites
+- Any always-on computer on the bike shop's Wi-Fi (reception PC/Mac or a Raspberry Pi).
+- **Node.js 18+** installed (`node -v` to check; download from [nodejs.org](https://nodejs.org)).
+
+### 2. Install & Run
+
+**Option A — From this repository:**
+```sh
+git clone <your-repo-url>
+cd bikefixing
+npm run lan-sync
+```
+
+**Option B — Standalone single file (no `npm install` needed):**
+Copy `scripts/lan-sync-server.js` onto the shop PC or Raspberry Pi and run:
+```sh
+node lan-sync-server.js
+```
+
+When started, the server prints its local Wi-Fi address:
+```text
+Bikefix Local LAN Sync Server running (Zero-Knowledge ENC: only)
+  Local:   http://localhost:8787
+  Wi-Fi:   http://192.168.1.50:8787
+  Storage: /path/to/.lan-sync-data.json
+```
+
+**Optional Environment Variables:**
+- `PORT` — Port to listen on (default: `8787`).
+- `LAN_SYNC_DATA_FILE` — Path where encrypted channel blobs are persisted across reboots (default: `.lan-sync-data.json` in the current directory).
+
+```sh
+PORT=9000 LAN_SYNC_DATA_FILE=/var/lib/bikefix/sync.json node scripts/lan-sync-server.js
+```
+
+### 3. Connect Your Workshop Devices
+1. Open Bikefix on your first device and go to **Sync & Keys** (`/login`).
+2. Enter and save a **Master Encryption Passphrase** and note your **Sync Channel Code**.
+3. Under **Local Wi-Fi Sync (No Cloud / No Firebase)**, enter the Wi-Fi URL printed by the server (e.g. `http://192.168.1.50:8787`) and click **Save & Test LAN**.
+4. To add more tablets/phones, enable **Pair Another Device** and scan the generated **QR code** (it automatically configures the Passphrase, Sync Code, and LAN Server URL in one scan).
+
+### 4. Auto-Start on Boot (Linux / Raspberry Pi)
+Create `/etc/systemd/system/bikefix-lan-sync.service`:
+```ini
+[Unit]
+Description=Bikefix Local LAN Sync Server
+After=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=/home/pi/bikefixing
+ExecStart=/usr/bin/node /home/pi/bikefixing/scripts/lan-sync-server.js
+Restart=always
+Environment=PORT=8787
+
+[Install]
+WantedBy=multi-user.target
+```
+Then enable and start it:
+```sh
+sudo systemctl daemon-reload
+sudo systemctl enable --now bikefix-lan-sync
+```
+
+> **Tip (HTTPS / Mixed Content):** If you load Bikefix from an `https://` domain rather than `http://localhost`, browsers may block `http://192.168.x.x` requests. Put a local HTTPS reverse proxy (such as [Caddy](https://caddyserver.com) or Tailscale HTTPS) in front of port `8787`, or serve the built app locally on the same LAN host.

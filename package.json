@@ -7,6 +7,7 @@
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
+    "lan-sync": "node scripts/lan-sync-server.js",
     "test:unit": "vitest",
     "test:e2e": "start-server-and-test preview http://localhost:4173 'cypress run --e2e'",
     "test:e2e:emulator": "JAVA_HOME=/home/marcus/Documents/android-studio/jbr PATH=/home/marcus/Documents/android-studio/jbr/bin:$PATH firebase emulators:exec --only firestore \"node tests/e2e-customer-share-emulator.mjs && node tests/e2e-share-roundtrip-emulator.mjs && node tests/e2e-multi-device-sync-emulator.mjs && node tests/e2e-encrypted-chat-emulator.mjs && node tests/e2e-security-privacy-emulator.mjs\"",

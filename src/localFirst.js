@@ -301,6 +301,10 @@ function createInitialState() {
     deletedBikeIds: [],
     parts,
     deletedPartIds: [],
+    shopPages: [],
+    deletedShopPageIds: [],
+    selectedShopId: '',
+    selectedShopPublicKey: '',
     habits,
     get jobs() {
       return this.habits
@@ -930,9 +934,21 @@ class LocalFirstCore extends EventTarget {
   }
 
   subscribe(fn) {
+    if (!this._activeUnsubscribers) this._activeUnsubscribers = new Set()
     const handler = (e) => fn(e.detail, this.state)
     this.addEventListener('change', handler)
-    return () => this.removeEventListener('change', handler)
+    const unsub = () => {
+      this.removeEventListener('change', handler)
+      this._activeUnsubscribers.delete(unsub)
+    }
+    this._activeUnsubscribers.add(unsub)
+    return unsub
+  }
+
+  clearSubscribers() {
+    if (!this._activeUnsubscribers) return
+    Array.from(this._activeUnsubscribers).forEach((unsub) => unsub())
+    this._activeUnsubscribers.clear()
   }
 
   getDriver(engineName) {
@@ -1011,6 +1027,14 @@ class LocalFirstCore extends EventTarget {
         this.SyncTargets.Firestore.stopAllPerHabitLiveSyncs()
       }
       this.SyncTargets.Firestore.lastSentCiphertext = null
+    }
+    if (
+      this.SyncTargets &&
+      this.SyncTargets.LocalLAN &&
+      typeof this.SyncTargets.LocalLAN.stopLiveSync === 'function'
+    ) {
+      this.SyncTargets.LocalLAN.stopLiveSync()
+      this.SyncTargets.LocalLAN.lastSentCiphertext = null
     }
     this._setupNotificationService()
     this._setupSyncManager()
@@ -1513,7 +1537,8 @@ class LocalFirstCore extends EventTarget {
     return {
       id,
       shopId,
-      ownerPublicKey: part.ownerPublicKey || this.CLIENT_ID || '',
+      ownerPublicKey: part.ownerPublicKey || '',
+      signature: part.signature || '',
       title: (part.title || part.displayName || 'Part').trim(),
       displayName: (part.displayName || part.title || 'Part').trim(),
       category: (part.category || 'General').trim(),
@@ -1525,6 +1550,7 @@ class LocalFirstCore extends EventTarget {
       price: Number.isFinite(total) ? total : 0,
       jobDescription: (part.jobDescription || part.content || '').trim(),
       content: (part.content || part.jobDescription || '').trim(),
+      customerSelectable: Boolean(part.customerSelectable),
       ...(part.weight !== undefined && part.weight !== '' ? { weight: Number(part.weight) || 0 } : {}),
       ...(part.supplierId ? { supplierId: String(part.supplierId).trim() } : {}),
       ...(part.supplierPartNo ? { supplierPartNo: String(part.supplierPartNo).trim() } : {}),
@@ -1541,6 +1567,341 @@ class LocalFirstCore extends EventTarget {
       return []
     }
     return this.state.parts.filter((p) => p && p.shopId === targetShopId)
+  }
+
+  getPartSignaturePayload(part) {
+    return JSON.stringify({
+      id: part.id,
+      shopId: part.shopId,
+      title: part.title,
+      category: part.category || 'General',
+      make: part.make || '',
+      itemPrice: Number(part.itemPrice || 0),
+      labourPrice: Number(part.labourPrice || 0),
+      price: Number(part.price || 0),
+      customerSelectable: Boolean(part.customerSelectable),
+      updatedAt: part.updatedAt
+    })
+  }
+
+  getShopPageSignaturePayload(page) {
+    return JSON.stringify({
+      id: page.id,
+      shopId: page.shopId,
+      url: page.url,
+      title: page.title,
+      content: page.content,
+      image: page.image || '',
+      Weight: Number.isFinite(Number(page.Weight)) ? Number(page.Weight) : 10,
+      published: page.published !== false,
+      updatedAt: page.updatedAt
+    })
+  }
+
+  getShopPublicBundleSignaturePayload(bundle) {
+    return JSON.stringify({
+      shopId: bundle.shopId,
+      shopName: bundle.shopName,
+      geohash: normalizeGeohash(bundle.geohash || '', 8),
+      pages: (bundle.pages || []).map((p) => ({
+        id: p.id,
+        url: p.url,
+        title: p.title,
+        content: p.content,
+        Weight: Number.isFinite(Number(p.Weight)) ? Number(p.Weight) : 10,
+        updatedAt: p.updatedAt,
+        signature: p.signature || ''
+      })),
+      publicParts: (bundle.publicParts || []).map((p) => ({
+        id: p.id,
+        title: p.title,
+        itemPrice: Number(p.itemPrice || 0),
+        labourPrice: Number(p.labourPrice || 0),
+        price: Number(p.price || 0),
+        customerSelectable: true,
+        updatedAt: p.updatedAt,
+        signature: p.signature || ''
+      })),
+      updatedAt: bundle.updatedAt
+    })
+  }
+
+  /**
+   * Build the PUBLIC Bike Shop Share bundle (signed ONLY by the shop's ECDSA public key — NOT encrypted).
+   * Strictly excludes internal/private data: no jobs, no bikes, no customer PII, no shop-only parts, no wholesale costs.
+   */
+  async buildPublicShopShareBundle() {
+    const shopId = this.getActiveShopId()
+    const shopName =
+      this.state?.profile?.shopName || this.state?.profile?.displayName || 'Bike Shop'
+    const geohash = normalizeGeohash(this.state?.profile?.geohash || '', 8)
+    const kp = await CryptoKeys.getOrCreateUserKeyPair()
+
+    const pages = this.getShopPages(shopId).map((p) => ({ ...p }))
+    const publicParts = this.getPartsCatalogue(shopId)
+      .filter((p) => p && Boolean(p.customerSelectable))
+      .map((p) => {
+        // Strip internal wholesale cost and supplier purchasing metadata from public share
+        const { cost: _c, lastOrder: _lo, orderedBy: _ob, ...publicFields } = p
+        return publicFields
+      })
+
+    const baseBundle = {
+      type: 'bikefix_shop_public',
+      encrypted: false,
+      shopId,
+      shopName,
+      geohash,
+      pages,
+      publicParts,
+      ownerPublicKey: kp.publicKeyBase64,
+      updatedAt: Date.now()
+    }
+    const signature = await CryptoKeys.signPayload(
+      kp.privateKey,
+      this.getShopPublicBundleSignaturePayload(baseBundle)
+    )
+    return { ...baseBundle, signature }
+  }
+
+  /**
+   * Verify a PUBLIC Bike Shop Share bundle using ONLY the shop's ECDSA public key.
+   */
+  async verifyPublicShopShareBundle(bundle, expectedPublicKey = '') {
+    if (!bundle || typeof bundle !== 'object') {
+      return { valid: false, pages: [], publicParts: [] }
+    }
+    const pk = String(expectedPublicKey || bundle.ownerPublicKey || '').trim()
+    if (!pk || !bundle.signature || bundle.ownerPublicKey !== pk) {
+      return { valid: false, pages: [], publicParts: [] }
+    }
+    const bundleOk = await CryptoKeys.verifySignature(
+      pk,
+      bundle.signature,
+      this.getShopPublicBundleSignaturePayload(bundle)
+    )
+    if (!bundleOk) {
+      return { valid: false, pages: [], publicParts: [] }
+    }
+    const validPages = []
+    for (const sp of bundle.pages || []) {
+      if (await this.verifyShopPage(sp, pk)) validPages.push(sp)
+    }
+    const validParts = []
+    for (const p of bundle.publicParts || []) {
+      if (Boolean(p.customerSelectable) && (await this.verifyShopPart(p, pk))) {
+        validParts.push(p)
+      }
+    }
+    return { valid: true, pages: validPages, publicParts: validParts }
+  }
+
+  /**
+   * Build the PRIVATE / INTERNAL Bike Shop Share bundle (AES-256-GCM encrypted + ECDSA signed).
+   * Contains internal jobs, bikes, customer details, wholesale part costs, and shop-only parts.
+   */
+  async buildPrivateShopShareBundle(passphrase) {
+    const pass = String(passphrase || '').trim()
+    if (!pass) {
+      throw new Error('Passphrase is required to encrypt internal bike shop data')
+    }
+    const kp = await CryptoKeys.getOrCreateUserKeyPair()
+    const payload = this.getPayloadFromState()
+    const ciphertext = await E2EE.encrypt(payload, pass)
+    const updatedAt = Date.now()
+    const sigPayload = JSON.stringify({
+      type: 'bikefix_shop_private',
+      shopId: this.getActiveShopId(),
+      ciphertext,
+      updatedAt
+    })
+    const signature = await CryptoKeys.signPayload(kp.privateKey, sigPayload)
+    return {
+      type: 'bikefix_shop_private',
+      encrypted: true,
+      shopId: this.getActiveShopId(),
+      ciphertext,
+      ownerPublicKey: kp.publicKeyBase64,
+      signature,
+      updatedAt
+    }
+  }
+
+  /**
+   * Verify and decrypt a PRIVATE / INTERNAL Bike Shop Share bundle.
+   */
+  async decryptPrivateShopShareBundle(envelope, passphrase, expectedPublicKey = '') {
+    if (!envelope || typeof envelope.ciphertext !== 'string') {
+      throw new Error('Invalid encrypted bike shop bundle')
+    }
+    const pk = String(expectedPublicKey || envelope.ownerPublicKey || '').trim()
+    if (pk) {
+      const sigPayload = JSON.stringify({
+        type: 'bikefix_shop_private',
+        shopId: envelope.shopId,
+        ciphertext: envelope.ciphertext,
+        updatedAt: envelope.updatedAt
+      })
+      const sigOk = await CryptoKeys.verifySignature(pk, envelope.signature, sigPayload)
+      if (!sigOk) {
+        throw new Error('ECDSA signature verification failed for private bike shop bundle')
+      }
+    }
+    return E2EE.decrypt(envelope.ciphertext, String(passphrase || '').trim())
+  }
+
+  async publishPublicShopShare() {
+    const bundle = await this.buildPublicShopShareBundle()
+    try {
+      const db = await this.SyncTargets.Firestore.init()
+      if (db && bundle.shopId) {
+        await db.collection('shop_public').doc(bundle.shopId).set(bundle, { merge: true })
+      }
+    } catch {
+      // Offline or Firestore unavailable — local bundle still returned
+    }
+    return bundle
+  }
+
+  /**
+   * Import verified public parts from a selected shop's public bundle into the customer's local view.
+   */
+  async applyPublicShopBundleForCustomer(bundle) {
+    if (!bundle || !bundle.shopId || !bundle.ownerPublicKey) return false
+    const res = await this.verifyPublicShopShareBundle(bundle, bundle.ownerPublicKey)
+    if (!res.valid) return false
+    if (!this.state) this.state = createInitialState()
+    if (!Array.isArray(this.state.parts)) this.state.parts = []
+    if (!this._verifiedShopItemCache) this._verifiedShopItemCache = new Map()
+
+    res.publicParts.forEach((p) => {
+      const cacheKey = `part|${p.id}|${p.updatedAt || 0}|${p.signature || ''}|${bundle.ownerPublicKey}`
+      this._verifiedShopItemCache.set(cacheKey, 'valid')
+      const idx = this.state.parts.findIndex((existing) => existing && existing.id === p.id)
+      if (idx >= 0) this.state.parts[idx] = p
+      else this.state.parts.push(p)
+    })
+    res.pages.forEach((sp) => {
+      const cacheKey = `page|${sp.id}|${sp.updatedAt || 0}|${sp.signature || ''}|${bundle.ownerPublicKey}`
+      this._verifiedShopItemCache.set(cacheKey, 'valid')
+    })
+
+    this.setSelectedShop(bundle.shopId, bundle.ownerPublicKey, res.pages)
+    return true
+  }
+
+  async verifyShopPart(part, expectedPublicKey) {
+    const pk = String(expectedPublicKey || '').trim()
+    if (!pk || !part || !part.signature || !part.ownerPublicKey) return false
+    if (part.ownerPublicKey !== pk) return false
+    try {
+      return await CryptoKeys.verifySignature(pk, part.signature, this.getPartSignaturePayload(part))
+    } catch {
+      return false
+    }
+  }
+
+  async verifyShopPage(page, expectedPublicKey) {
+    const pk = String(expectedPublicKey || '').trim()
+    if (!pk || !page || !page.signature || !page.ownerPublicKey) return false
+    if (page.ownerPublicKey !== pk) return false
+    try {
+      return await CryptoKeys.verifySignature(pk, page.signature, this.getShopPageSignaturePayload(page))
+    } catch {
+      return false
+    }
+  }
+
+  _checkOrQueueShopItemVerification(kind, item, expectedPublicKey) {
+    const pk = String(expectedPublicKey || '').trim()
+    if (!pk) return true
+    if (!item || !item.id || !item.signature || item.ownerPublicKey !== pk) return false
+    if (!this._verifiedShopItemCache) this._verifiedShopItemCache = new Map()
+    const cacheKey = `${kind}|${item.id}|${item.updatedAt || 0}|${item.signature}|${pk}`
+    const cached = this._verifiedShopItemCache.get(cacheKey)
+    if (cached === 'valid') return true
+    if (cached === 'invalid' || cached === 'pending') return false
+
+    this._verifiedShopItemCache.set(cacheKey, 'pending')
+    const verifyPromise =
+      kind === 'part' ? this.verifyShopPart(item, pk) : this.verifyShopPage(item, pk)
+    verifyPromise
+      .then((isValid) => {
+        this._verifiedShopItemCache.set(cacheKey, isValid ? 'valid' : 'invalid')
+        if (isValid) {
+          this.emitChange('shop_verification', { kind, id: item.id })
+        }
+      })
+      .catch(() => {
+        this._verifiedShopItemCache.set(cacheKey, 'invalid')
+      })
+    return false
+  }
+
+  async verifyAllForSelectedShop(extraPages = []) {
+    const shopId = this.getSelectedShopId()
+    const pk = this.getSelectedShopPublicKey()
+    const validPages = []
+    const invalidPages = []
+    const validParts = []
+    const invalidParts = []
+
+    const pages = shopId ? this.getShopPages(shopId, extraPages) : []
+    for (const sp of pages) {
+      const ok = pk ? await this.verifyShopPage(sp, pk) : true
+      if (pk) {
+        if (!this._verifiedShopItemCache) this._verifiedShopItemCache = new Map()
+        const key = `page|${sp.id}|${sp.updatedAt || 0}|${sp.signature || ''}|${pk}`
+        this._verifiedShopItemCache.set(key, ok ? 'valid' : 'invalid')
+      }
+      if (ok) validPages.push(sp)
+      else invalidPages.push(sp)
+    }
+
+    const parts = (this.state?.parts || []).filter(
+      (p) => p && Boolean(p.customerSelectable) && (!shopId || p.shopId === shopId)
+    )
+    for (const p of parts) {
+      const ok = pk ? await this.verifyShopPart(p, pk) : true
+      if (pk) {
+        if (!this._verifiedShopItemCache) this._verifiedShopItemCache = new Map()
+        const key = `part|${p.id}|${p.updatedAt || 0}|${p.signature || ''}|${pk}`
+        this._verifiedShopItemCache.set(key, ok ? 'valid' : 'invalid')
+      }
+      if (ok) validParts.push(p)
+      else invalidParts.push(p)
+    }
+
+    this.emitChange('shop_verification', { shopId })
+    return { validPages, invalidPages, validParts, invalidParts }
+  }
+
+  getSelectablePartsForRole(shopIdOverride = '') {
+    if (!this.state || !Array.isArray(this.state.parts)) return []
+    if (this.state.role === 'customer') {
+      const targetShopId = String(shopIdOverride || this.getSelectedShopId() || '').trim()
+      const selectedPk = this.getSelectedShopPublicKey()
+      return this.state.parts.filter((p) => {
+        if (!p || !Boolean(p.customerSelectable)) return false
+        if (targetShopId && p.shopId !== targetShopId) return false
+        if (selectedPk) {
+          return this._checkOrQueueShopItemVerification('part', p, selectedPk)
+        }
+        return true
+      })
+    }
+    return this.getPartsCatalogue(shopIdOverride)
+  }
+
+  togglePartCustomerSelectable(partId) {
+    if (!partId || !this.state || !Array.isArray(this.state.parts)) return Promise.resolve(null)
+    const part = this.state.parts.find((p) => p && p.id === partId)
+    if (!part) return Promise.resolve(null)
+    return this.savePart({
+      ...part,
+      signature: '',
+      customerSelectable: !part.customerSelectable
+    })
   }
 
   seedDefaultPartsForShop(shopIdOverride) {
@@ -1586,7 +1947,8 @@ class LocalFirstCore extends EventTarget {
       ...partData,
       id,
       shopId,
-      ownerPublicKey: partData.ownerPublicKey || this.CLIENT_ID || '',
+      ownerPublicKey: partData.ownerPublicKey || '',
+      signature: partData.signature || '',
       itemPrice,
       labourPrice,
       price:
@@ -1596,34 +1958,72 @@ class LocalFirstCore extends EventTarget {
       updatedAt: Date.now()
     })
 
-    const existingIdx = this.state.parts.findIndex((p) => p.id === id && p.shopId === shopId)
-    if (existingIdx >= 0) {
-      this.state.parts[existingIdx] = serialized
-    } else {
-      const byIdIdx = this.state.parts.findIndex((p) => p.id === id)
-      if (byIdIdx >= 0 && this.state.parts[byIdIdx].shopId === shopId) {
-        this.state.parts[byIdIdx] = serialized
+    const upsertInState = (partToStore) => {
+      const existingIdx = this.state.parts.findIndex(
+        (p) => p.id === partToStore.id && p.shopId === partToStore.shopId
+      )
+      if (existingIdx >= 0) {
+        this.state.parts[existingIdx] = partToStore
       } else {
-        this.state.parts.push(serialized)
+        const byIdIdx = this.state.parts.findIndex((p) => p.id === partToStore.id)
+        if (byIdIdx >= 0 && this.state.parts[byIdIdx].shopId === partToStore.shopId) {
+          this.state.parts[byIdIdx] = partToStore
+        } else {
+          this.state.parts.push(partToStore)
+        }
       }
     }
 
+    // Persist immediately for instant local-first UI responsiveness
+    upsertInState(serialized)
     this.recordUpdateEvent({
       type: 'part_upsert',
-      partId: id,
-      shopId,
+      partId: serialized.id,
+      shopId: serialized.shopId,
       partData: serialized
     })
-
     this.saveState()
-    const driver = this.getDriver()
-    if (driver && typeof driver.savePart === 'function') {
-      return driver
-        .savePart(serialized)
-        .catch(() => {})
-        .then(() => serialized)
+
+    const writeToDriver = (partToStore) => {
+      const driver = this.getDriver()
+      if (driver && typeof driver.savePart === 'function') {
+        return driver
+          .savePart(partToStore)
+          .catch(() => {})
+          .then(() => partToStore)
+      }
+      return Promise.resolve(partToStore)
     }
-    return Promise.resolve(serialized)
+
+    if (!partData._preserveSignature) {
+      const stateRef = this.state
+      return CryptoKeys.getOrCreateUserKeyPair()
+        .then((kp) => {
+          const withKey = { ...serialized, ownerPublicKey: kp.publicKeyBase64 }
+          return CryptoKeys.signPayload(kp.privateKey, this.getPartSignaturePayload(withKey)).then(
+            (sig) => {
+              const signed = { ...withKey, signature: sig }
+              if (!this._verifiedShopItemCache) this._verifiedShopItemCache = new Map()
+              const cacheKey = `part|${signed.id}|${signed.updatedAt}|${signed.signature}|${kp.publicKeyBase64}`
+              this._verifiedShopItemCache.set(cacheKey, 'valid')
+              // Only update if state wasn't reset and this exact version is still present
+              if (this.state === stateRef && Array.isArray(this.state.parts)) {
+                const idx = this.state.parts.findIndex(
+                  (p) => p && p.id === signed.id && p.updatedAt === signed.updatedAt
+                )
+                if (idx >= 0) {
+                  this.state.parts[idx] = signed
+                  this.saveState()
+                }
+              }
+              return writeToDriver(signed)
+            }
+          )
+        })
+        .catch(() => writeToDriver(serialized))
+    }
+
+    return writeToDriver(serialized)
   }
 
   /**
@@ -1804,6 +2204,241 @@ class LocalFirstCore extends EventTarget {
       partId
     })
     this.saveState()
+  }
+
+  _serializeShopPage(page = {}) {
+    if (!page || typeof page !== 'object') return null
+    const id =
+      page.id ||
+      'sp_' + Date.now().toString(36) + '_' + Math.random().toString(36).substring(2, 7)
+    const rawUrl = String(page.url || '/').trim() || '/'
+    const normalizedUrl = rawUrl.startsWith('/') ? rawUrl : `/${rawUrl}`
+    return {
+      id,
+      shopId: String(page.shopId || this.getActiveShopId() || '').trim(),
+      shopName: String(
+        page.shopName ||
+          this.state?.profile?.shopName ||
+          this.state?.profile?.displayName ||
+          'Bike Shop'
+      ).trim(),
+      geohash: normalizeGeohash(page.geohash || this.state?.profile?.geohash || '', 8),
+      url: normalizedUrl,
+      title: String(page.title || '').trim(),
+      content: String(page.content || ''),
+      image: String(page.image || '').trim(),
+      image512: String(page.image512 || '').trim(),
+      imageThumb: String(page.imageThumb || '').trim(),
+      tag: String(page.tag || '').trim(),
+      Weight: Number.isFinite(Number(page.Weight)) ? Number(page.Weight) : 10,
+      published: page.published !== false,
+      ownerPublicKey: String(page.ownerPublicKey || '').trim(),
+      signature: String(page.signature || '').trim(),
+      updatedAt: typeof page.updatedAt === 'number' ? page.updatedAt : Date.now()
+    }
+  }
+
+  getShopPages(shopId = null, extraPages = []) {
+    const localPages = Array.isArray(this.state?.shopPages) ? this.state.shopPages : []
+    const deletedSet = new Set(this.state?.deletedShopPageIds || [])
+    const byId = new Map()
+    ;[...(extraPages || []), ...localPages].forEach((p) => {
+      if (!p || !p.id || p.published === false || deletedSet.has(p.id)) return
+      const existing = byId.get(p.id)
+      if (!existing || (p.updatedAt || 0) >= (existing.updatedAt || 0)) {
+        byId.set(p.id, p)
+      }
+    })
+    const all = Array.from(byId.values())
+    if (shopId === '*') return all
+    const targetShopId = shopId !== null ? String(shopId || '').trim() : this.getActiveShopId()
+    if (!targetShopId) return []
+    return all
+      .filter((p) => p.shopId === targetShopId)
+      .sort((a, b) => (Number(a.Weight) || 0) - (Number(b.Weight) || 0))
+  }
+
+  getVerifiedShopPages(shopId = null, extraPages = []) {
+    const pages = this.getShopPages(shopId, extraPages)
+    const selectedPk = this.getSelectedShopPublicKey()
+    if (!selectedPk) return pages
+    return pages.filter((sp) => this._checkOrQueueShopItemVerification('page', sp, selectedPk))
+  }
+
+  getAvailableShops(extraPages = []) {
+    const shopMap = new Map()
+    const addShop = (shopId, shopName, geohash = '', pageDelta = 0, publicKey = '') => {
+      const id = String(shopId || '').trim()
+      if (!id) return
+      const existing = shopMap.get(id)
+      const label = String(shopName || '').trim() || existing?.shopName || id
+      const geo = normalizeGeohash(geohash || '', 8) || existing?.geohash || ''
+      const pk = String(publicKey || '').trim() || existing?.publicKey || ''
+      shopMap.set(id, {
+        shopId: id,
+        shopName: label,
+        geohash: geo,
+        publicKey: pk,
+        pageCount: (existing?.pageCount || 0) + pageDelta
+      })
+    }
+
+    const allPages = this.getShopPages('*', extraPages)
+    allPages.forEach((p) => {
+      addShop(p.shopId, p.shopName, p.geohash, 1, p.ownerPublicKey || '')
+    })
+
+    ;(this.state?.parts || []).forEach((p) => {
+      if (p && p.shopId && p.ownerPublicKey) {
+        addShop(p.shopId, p.shopName || '', '', 0, p.ownerPublicKey)
+      }
+    })
+
+    if (this.state?.role === 'shop' && this.state?.profile?.shopId) {
+      addShop(
+        this.state.profile.shopId,
+        this.state.profile.shopName || this.state.profile.displayName || 'My Bike Shop',
+        this.state.profile.geohash || '',
+        0,
+        CryptoKeys._cachedKeyPair?.publicKeyBase64 || ''
+      )
+    }
+
+    ;(this.state?.habits || []).forEach((h) => {
+      if (h && h.shopId) {
+        addShop(h.shopId, h.shopName || h.shopId, '', 0, h.ownerPublicKey || '')
+      }
+    })
+
+    return Array.from(shopMap.values()).sort((a, b) => a.shopName.localeCompare(b.shopName))
+  }
+
+  setSelectedShop(shopId, publicKey = '', extraPages = []) {
+    if (!this.state) this.state = createInitialState()
+    const cleanId = String(shopId || '').trim()
+    this.state.selectedShopId = cleanId
+    let resolvedPk = String(publicKey || '').trim()
+    if (!resolvedPk && cleanId) {
+      const found = this.getAvailableShops(extraPages).find((s) => s.shopId === cleanId)
+      if (found && found.publicKey) {
+        resolvedPk = found.publicKey
+      }
+    }
+    this.state.selectedShopPublicKey = cleanId ? resolvedPk : ''
+    this.saveState(true)
+    this.emitChange('selected_shop', {
+      shopId: this.state.selectedShopId,
+      publicKey: this.state.selectedShopPublicKey
+    })
+    return this.state.selectedShopId
+  }
+
+  getSelectedShopId() {
+    return String(this.state?.selectedShopId || '').trim()
+  }
+
+  getSelectedShopPublicKey() {
+    return String(this.state?.selectedShopPublicKey || '').trim()
+  }
+
+  async _publishShopPageToFirestore(page) {
+    if (!page || !page.id) return
+    try {
+      const db = await this.SyncTargets.Firestore.init()
+      if (!db) return
+      let docToWrite = page
+      if (!page.signature || !page.ownerPublicKey) {
+        const kp = await CryptoKeys.getOrCreateUserKeyPair()
+        const withKey = { ...page, ownerPublicKey: kp.publicKeyBase64 }
+        const signature = await CryptoKeys.signPayload(
+          kp.privateKey,
+          this.getShopPageSignaturePayload(withKey)
+        )
+        docToWrite = { ...withKey, signature }
+      }
+      await db.collection('shop_pages').doc(page.id).set(docToWrite, { merge: true })
+    } catch {
+      // Offline or Firestore unavailable — local copy is already persisted
+    }
+  }
+
+  saveShopPage(pageData = {}) {
+    if (!this.state) this.state = createInitialState()
+    if (!Array.isArray(this.state.shopPages)) this.state.shopPages = []
+
+    const shopId = pageData.shopId || this.getActiveShopId()
+    const shopName =
+      pageData.shopName ||
+      this.state.profile?.shopName ||
+      this.state.profile?.displayName ||
+      'Bike Shop'
+    const serialized = this._serializeShopPage({
+      ...pageData,
+      shopId,
+      shopName,
+      geohash: pageData.geohash || this.state.profile?.geohash || '',
+      updatedAt: Date.now()
+    })
+    if (!serialized) return Promise.resolve(null)
+
+    const persistShopPage = (pageToStore) => {
+      if (Array.isArray(this.state.deletedShopPageIds)) {
+        this.state.deletedShopPageIds = this.state.deletedShopPageIds.filter(
+          (id) => id !== pageToStore.id
+        )
+      }
+
+      const idx = this.state.shopPages.findIndex((p) => p.id === pageToStore.id)
+      if (idx !== -1) {
+        this.state.shopPages[idx] = pageToStore
+      } else {
+        this.state.shopPages.push(pageToStore)
+      }
+
+      this.saveState(true)
+      this.emitChange('shop_pages', { pageId: pageToStore.id })
+      this._publishShopPageToFirestore(pageToStore)
+      return pageToStore
+    }
+
+    if (!pageData._preserveSignature) {
+      return CryptoKeys.getOrCreateUserKeyPair()
+        .then((kp) => {
+          const withKey = { ...serialized, ownerPublicKey: kp.publicKeyBase64 }
+          return CryptoKeys.signPayload(
+            kp.privateKey,
+            this.getShopPageSignaturePayload(withKey)
+          ).then((sig) => {
+            const signed = { ...withKey, signature: sig }
+            if (!this._verifiedShopItemCache) this._verifiedShopItemCache = new Map()
+            const cacheKey = `page|${signed.id}|${signed.updatedAt}|${signed.signature}|${kp.publicKeyBase64}`
+            this._verifiedShopItemCache.set(cacheKey, 'valid')
+            return persistShopPage(signed)
+          })
+        })
+        .catch(() => persistShopPage(serialized))
+    }
+
+    return Promise.resolve(persistShopPage(serialized))
+  }
+
+  deleteShopPage(pageId) {
+    if (!pageId || !this.state) return
+    const existing = (this.state.shopPages || []).find((p) => p.id === pageId)
+    this.state.shopPages = (this.state.shopPages || []).filter((p) => p.id !== pageId)
+    if (!Array.isArray(this.state.deletedShopPageIds)) this.state.deletedShopPageIds = []
+    if (!this.state.deletedShopPageIds.includes(pageId)) {
+      this.state.deletedShopPageIds.push(pageId)
+    }
+    this.saveState(true)
+    this.emitChange('shop_pages', { pageId, deleted: true })
+    if (existing) {
+      this._publishShopPageToFirestore({
+        ...existing,
+        published: false,
+        updatedAt: Date.now()
+      })
+    }
   }
 
   addJobLabour(jobId, { title = 'Workshop Labour', hours = 1, rate = 40, price } = {}) {
@@ -2275,13 +2910,18 @@ class LocalFirstCore extends EventTarget {
       this.state && this.state.deletedBikeIds ? this.state.deletedBikeIds : []
     const deletedParts =
       this.state && this.state.deletedPartIds ? this.state.deletedPartIds : []
+    const deletedShopPages =
+      this.state && this.state.deletedShopPageIds ? this.state.deletedShopPageIds : []
     const habits = this.state && this.state.habits ? this.state.habits : []
     const bikes = this.state && this.state.bikes ? this.state.bikes : []
     const parts = this.state && Array.isArray(this.state.parts) ? this.state.parts : []
+    const shopPages =
+      this.state && Array.isArray(this.state.shopPages) ? this.state.shopPages : []
     const updateLog = this.pruneUpdateLog()
     const serializedHabits = habits.map((h) => this._serializeHabit(h))
     const serializedBikes = bikes.map((b) => this._serializeBike(b)).filter(Boolean)
     const serializedParts = parts.map((p) => this._serializePart(p)).filter(Boolean)
+    const serializedShopPages = shopPages.map((sp) => this._serializeShopPage(sp)).filter(Boolean)
     return {
       version: 2,
       updatedAt:
@@ -2293,10 +2933,16 @@ class LocalFirstCore extends EventTarget {
         this.state && this.state.profile
           ? { ...this.state.profile }
           : { displayName: '', shopName: '', shopId: '', phone: '', email: '' },
+      selectedShopId: this.state && this.state.selectedShopId ? this.state.selectedShopId : '',
+      selectedShopPublicKey:
+        this.state && this.state.selectedShopPublicKey ? this.state.selectedShopPublicKey : '',
       bikes: serializedBikes,
       deletedBikeIds: deletedBikes.length > 0 ? Array.from(new Set(deletedBikes)) : [],
       parts: serializedParts,
       deletedPartIds: deletedParts.length > 0 ? Array.from(new Set(deletedParts)) : [],
+      shopPages: serializedShopPages,
+      deletedShopPageIds:
+        deletedShopPages.length > 0 ? Array.from(new Set(deletedShopPages)) : [],
       habits: serializedHabits,
       jobs: serializedHabits,
       deletedHabitIds: deleted.length > 0 ? Array.from(new Set(deleted)) : [],
@@ -2398,6 +3044,30 @@ class LocalFirstCore extends EventTarget {
       rawParts = rawParts.filter((p) => p && p.id && !deletedPartsSet.has(p.id))
     }
     this.state.parts = rawParts.map((p) => this._serializePart(p)).filter(Boolean)
+
+    if (parsed.selectedShopId !== undefined) {
+      this.state.selectedShopId = String(parsed.selectedShopId || '').trim()
+    }
+    if (parsed.selectedShopPublicKey !== undefined) {
+      this.state.selectedShopPublicKey = String(parsed.selectedShopPublicKey || '').trim()
+    }
+
+    const incomingDeletedShopPages = parsed.deletedShopPageIds || []
+    if (incomingDeletedShopPages.length > 0) {
+      this.state.deletedShopPageIds = Array.from(
+        new Set([...(this.state.deletedShopPageIds || []), ...incomingDeletedShopPages])
+      )
+    }
+    const deletedShopPagesSet =
+      this.state.deletedShopPageIds && this.state.deletedShopPageIds.length > 0
+        ? new Set(this.state.deletedShopPageIds)
+        : null
+
+    let rawShopPages = Array.isArray(parsed.shopPages) ? parsed.shopPages : []
+    if (deletedShopPagesSet) {
+      rawShopPages = rawShopPages.filter((sp) => sp && sp.id && !deletedShopPagesSet.has(sp.id))
+    }
+    this.state.shopPages = rawShopPages.map((sp) => this._serializeShopPage(sp)).filter(Boolean)
 
     const incomingDeleted = parsed.deletedHabitIds || parsed.deletedJobIds || []
     if (incomingDeleted.length > 0) {
@@ -2573,7 +3243,10 @@ class LocalFirstCore extends EventTarget {
       this.autoMigrateToIndexedDB(payloadStr, 'low_space_threshold')
       if (!skipRemoteSync) {
         if (this.SyncManager && typeof this.SyncManager.isTargetEnabled === 'function') {
-          if (this.SyncManager.isTargetEnabled('firestore')) {
+          if (
+            this.SyncManager.isTargetEnabled('firestore') ||
+            this.SyncManager.isTargetEnabled('localLan')
+          ) {
             this.SyncManager.broadcastWriteDebounced(payload, 300)
           }
         }
@@ -2865,6 +3538,14 @@ class LocalFirstCore extends EventTarget {
     const mergedDeletedPartIds = Array.from(new Set([...localDelParts, ...remoteDelParts]))
     const deletedPartSet = mergedDeletedPartIds.length > 0 ? new Set(mergedDeletedPartIds) : null
 
+    const localDelShopPages = localPayload.deletedShopPageIds || []
+    const remoteDelShopPages = remotePayload.deletedShopPageIds || []
+    const mergedDeletedShopPageIds = Array.from(
+      new Set([...localDelShopPages, ...remoteDelShopPages])
+    )
+    const deletedShopPageSet =
+      mergedDeletedShopPageIds.length > 0 ? new Set(mergedDeletedShopPageIds) : null
+
     const remoteIsNewer = (remotePayload.updatedAt || 0) >= (localPayload.updatedAt || 0)
 
     const primaryProfile = remoteIsNewer ? remotePayload.profile || {} : localPayload.profile || {}
@@ -2901,9 +3582,14 @@ class LocalFirstCore extends EventTarget {
         : localPayload.selectedYear || remotePayload.selectedYear || this.CURRENT_YEAR,
       deletedBikeIds: mergedDeletedBikeIds,
       deletedPartIds: mergedDeletedPartIds,
+      deletedShopPageIds: mergedDeletedShopPageIds,
       deletedHabitIds: mergedDeletedHabitIds,
+      selectedShopId: localPayload.selectedShopId || remotePayload.selectedShopId || '',
+      selectedShopPublicKey:
+        localPayload.selectedShopPublicKey || remotePayload.selectedShopPublicKey || '',
       bikes: [],
       parts: [],
+      shopPages: [],
       habits: []
     }
 
@@ -3137,6 +3823,20 @@ class LocalFirstCore extends EventTarget {
 
     merged.bikes = Array.from(bikeMap.values())
     merged.parts = Array.from(partMap.values())
+    const shopPageMap = new Map()
+    const processShopPageList = (pages) => {
+      ;(pages || []).forEach((sp) => {
+        if (!sp || !sp.id) return
+        if (deletedShopPageSet && deletedShopPageSet.has(sp.id)) return
+        const existing = shopPageMap.get(sp.id)
+        if (!existing || (sp.updatedAt || 0) >= (existing.updatedAt || 0)) {
+          shopPageMap.set(sp.id, { ...(existing || {}), ...sp })
+        }
+      })
+    }
+    processShopPageList(localPayload.shopPages)
+    processShopPageList(remotePayload.shopPages)
+    merged.shopPages = Array.from(shopPageMap.values())
     merged.habits = Array.from(habitMap.values())
     merged.jobs = merged.habits
     return merged
@@ -4431,6 +5131,158 @@ class LocalFirstCore extends EventTarget {
             })
           })
         }
+      },
+
+      LocalLAN: {
+        eventSource: null,
+        pollTimer: null,
+        lastSentCiphertext: null,
+
+        getServerUrl() {
+          if (typeof localStorage === 'undefined') return ''
+          return (localStorage.getItem('bikefix_lan_sync_url') || '').trim().replace(/\/+$/, '')
+        },
+
+        setServerUrl(url) {
+          const clean = String(url || '').trim().replace(/\/+$/, '')
+          if (typeof localStorage !== 'undefined') {
+            try {
+              if (clean) localStorage.setItem('bikefix_lan_sync_url', clean)
+              else localStorage.removeItem('bikefix_lan_sync_url')
+            } catch {
+              // ignore
+            }
+          }
+          if (core.SyncManager && core.SyncManager.isTargetEnabled('localLan')) {
+            this.stopLiveSync()
+            if (clean) this.startLiveSync()
+          }
+          return clean
+        },
+
+        getSyncCode() {
+          return core.SyncTargets.Firestore.getSyncCode()
+        },
+
+        testConnection(urlOverride = '') {
+          const base = String(urlOverride || this.getServerUrl() || '')
+            .trim()
+            .replace(/\/+$/, '')
+          if (!base) return Promise.reject(new Error('LAN sync server URL is required'))
+          return fetch(`${base}/health`).then((res) => {
+            if (!res.ok) throw new Error(`LAN server responded with HTTP ${res.status}`)
+            return res.json()
+          })
+        },
+
+        uploadBackup(encryptedData) {
+          const base = this.getServerUrl()
+          if (!base) return Promise.resolve(null)
+          if (typeof encryptedData !== 'string' || !encryptedData.startsWith('ENC:')) {
+            return Promise.reject(
+              new Error('Zero-knowledge LAN sync requires AES-256-GCM ENC: ciphertext.')
+            )
+          }
+          const code = this.getSyncCode()
+          this.lastSentCiphertext = encryptedData
+          return fetch(`${base}/sync/${encodeURIComponent(code)}`, {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              ciphertext: encryptedData,
+              writerId: core.CLIENT_ID || '',
+              updatedAt: Date.now()
+            })
+          }).then((res) => {
+            if (!res.ok) throw new Error(`LAN sync upload failed (HTTP ${res.status})`)
+            return res.json()
+          })
+        },
+
+        downloadBackup() {
+          const base = this.getServerUrl()
+          if (!base) return Promise.resolve(null)
+          const code = this.getSyncCode()
+          return fetch(`${base}/sync/${encodeURIComponent(code)}`).then((res) => {
+            if (res.status === 404) return null
+            if (!res.ok) throw new Error(`LAN sync download failed (HTTP ${res.status})`)
+            return res.json().then((data) => (data && data.ciphertext ? data.ciphertext : null))
+          })
+        },
+
+        _applyIncomingCiphertext(ciphertext, writerId) {
+          if (!ciphertext || typeof ciphertext !== 'string' || !ciphertext.startsWith('ENC:')) {
+            return Promise.resolve(false)
+          }
+          if (writerId && writerId === core.CLIENT_ID) return Promise.resolve(false)
+          if (ciphertext === this.lastSentCiphertext) return Promise.resolve(false)
+          const passphrase = core.SyncManager?.settings?.passphrase || ''
+          if (!passphrase) return Promise.resolve(false)
+
+          return core.E2EE.decrypt(ciphertext, passphrase)
+            .then((remotePayload) => {
+              if (!remotePayload) return false
+              const currentLocal = core.getPayloadFromState()
+              const merged = core.mergeStatePayloads(currentLocal, remotePayload)
+              const beforeHash = core.computeDataHash(currentLocal)
+              const afterHash = core.computeDataHash(merged)
+              if (afterHash !== beforeHash) {
+                core.applyPayloadToState(merged)
+                core.saveState(true)
+                core.emitChange('multi_device_sync', {
+                  target: 'localLan',
+                  syncCode: this.getSyncCode()
+                })
+                return true
+              }
+              return false
+            })
+            .catch(() => false)
+        },
+
+        startLiveSync() {
+          this.stopLiveSync()
+          const base = this.getServerUrl()
+          if (!base) return
+          const code = this.getSyncCode()
+          if (typeof EventSource !== 'undefined') {
+            try {
+              const es = new EventSource(`${base}/sync/${encodeURIComponent(code)}/events`)
+              es.onmessage = (evt) => {
+                try {
+                  const data = JSON.parse(evt.data || '{}')
+                  this._applyIncomingCiphertext(data.ciphertext, data.writerId)
+                } catch {
+                  // ignore malformed SSE event
+                }
+              }
+              this.eventSource = es
+              return
+            } catch {
+              // Fall back to lightweight LAN polling
+            }
+          }
+          this.pollTimer = setInterval(() => {
+            this.downloadBackup()
+              .then((ct) => this._applyIncomingCiphertext(ct, ''))
+              .catch(() => {})
+          }, 5000)
+        },
+
+        stopLiveSync() {
+          if (this.eventSource) {
+            try {
+              this.eventSource.close()
+            } catch {
+              // ignore
+            }
+            this.eventSource = null
+          }
+          if (this.pollTimer) {
+            clearInterval(this.pollTimer)
+            this.pollTimer = null
+          }
+        }
       }
     }
   }
@@ -4524,6 +5376,13 @@ class LocalFirstCore extends EventTarget {
           } else {
             core.SyncTargets.Firestore.stopLiveSync()
           }
+        } else if (targetName === 'localLan' && core.SyncTargets.LocalLAN) {
+          if (enable) {
+            core.SyncTargets.LocalLAN.startLiveSync()
+            this.pullAndMergeAll()
+          } else {
+            core.SyncTargets.LocalLAN.stopLiveSync()
+          }
         }
       },
 
@@ -4560,10 +5419,16 @@ class LocalFirstCore extends EventTarget {
             if (core.E2EE && core.E2EE._keyCache) {
               core.E2EE._keyCache.clear()
             }
+            const uploadPromises = []
             if (self.isTargetEnabled('firestore')) {
-              return core.SyncTargets.Firestore.uploadBackup(generatedCiphertext)
+              uploadPromises.push(core.SyncTargets.Firestore.uploadBackup(generatedCiphertext))
             }
-            return Promise.resolve()
+            if (self.isTargetEnabled('localLan') && core.SyncTargets.LocalLAN) {
+              uploadPromises.push(
+                core.SyncTargets.LocalLAN.uploadBackup(generatedCiphertext).catch(() => {})
+              )
+            }
+            return Promise.all(uploadPromises)
           })
           .then(() => ({ success: true, hash: beforeHash, ciphertext: generatedCiphertext }))
       },
@@ -4601,12 +5466,18 @@ class LocalFirstCore extends EventTarget {
           typeof window !== 'undefined' && window.location && window.location.origin
             ? window.location.origin
             : ''
-        return `${origin}/login#sync?code=${encodeURIComponent(code)}&pass=${encodeURIComponent(pass)}`
+        const lanUrl =
+          this.isTargetEnabled('localLan') && core.SyncTargets?.LocalLAN
+            ? core.SyncTargets.LocalLAN.getServerUrl()
+            : ''
+        const lanPart = lanUrl ? `&lan=${encodeURIComponent(lanUrl)}` : ''
+        return `${origin}/login#sync?code=${encodeURIComponent(code)}&pass=${encodeURIComponent(pass)}${lanPart}`
       },
 
-      pairDevice(syncCode, passphrase) {
+      pairDevice(syncCode, passphrase, lanServerUrl = '') {
         const cleanCode = String(syncCode || '').trim().toUpperCase()
         const cleanPass = String(passphrase || '').trim()
+        const cleanLan = String(lanServerUrl || '').trim()
         if (!cleanCode || !cleanPass) {
           return Promise.reject(new Error('Both Sync Code and Master Passphrase are required'))
         }
@@ -4615,14 +5486,19 @@ class LocalFirstCore extends EventTarget {
           core.E2EE._keyCache.clear()
         }
         const formattedCode = this.setFirestoreSyncCode(cleanCode)
-        if (typeof localStorage !== 'undefined') {
-          try {
-            localStorage.setItem('habitual_firestore_share_mode', 'true')
-          } catch (e) {
-            // ignore
+        if (cleanLan && core.SyncTargets?.LocalLAN) {
+          core.SyncTargets.LocalLAN.setServerUrl(cleanLan)
+          this.toggleTarget('localLan', true)
+        } else {
+          if (typeof localStorage !== 'undefined') {
+            try {
+              localStorage.setItem('habitual_firestore_share_mode', 'true')
+            } catch (e) {
+              // ignore
+            }
           }
+          this.setFirestoreEnabled(true)
         }
-        this.setFirestoreEnabled(true)
         this.saveSyncSettings()
         return this.pullAndMergeAll().then((res) => ({
           ...res,
@@ -4650,7 +5526,10 @@ class LocalFirstCore extends EventTarget {
         const targetPayload = payload || core.getPayloadFromState()
         const currentHash = core.computeDataHash(targetPayload)
 
-        if (targets.includes('firestore') && (!passphrase || !String(passphrase).trim())) {
+        if (
+          (targets.includes('firestore') || targets.includes('localLan')) &&
+          (!passphrase || !String(passphrase).trim())
+        ) {
           return Promise.resolve()
         }
 
@@ -4678,6 +5557,20 @@ class LocalFirstCore extends EventTarget {
               })
             )
           }
+          if (targets.includes('localLan') && core.SyncTargets?.LocalLAN && !isDuplicateInHistory) {
+            if (!passphrase || !encryptedOrPlainText.startsWith('ENC:')) {
+              return Promise.reject(
+                new Error(
+                  'Zero-bypass encryption error: Outbound LAN payload must be encrypted with Master Passphrase.'
+                )
+              )
+            }
+            promises.push(
+              core.SyncTargets.LocalLAN.uploadBackup(encryptedOrPlainText).catch((e) => {
+                console.warn('Local LAN Sync Write Warning:', e)
+              })
+            )
+          }
           return Promise.all(promises)
         })
       },
@@ -4691,6 +5584,9 @@ class LocalFirstCore extends EventTarget {
         const pullPromises = []
         if (targets.includes('firestore')) {
           pullPromises.push(core.SyncTargets.Firestore.downloadBackup().catch(() => null))
+        }
+        if (targets.includes('localLan') && core.SyncTargets?.LocalLAN) {
+          pullPromises.push(core.SyncTargets.LocalLAN.downloadBackup().catch(() => null))
         }
 
         return Promise.all(pullPromises).then((results) => {

@@ -1,4 +1,10 @@
-import localFirst from '../localFirst.js'
+import L from 'leaflet'
+import 'leaflet/dist/leaflet.css'
+import localFirst, {
+  normalizeGeohash,
+  encodeGeohash,
+  decodeGeohashBounds
+} from '../localFirst.js'
 
 function roleLabelFor(role) {
   if (role === 'shop') return 'Bike Shop Owner'
@@ -51,6 +57,8 @@ export function renderLoginView(container, app) {
   let publicKeyStr = localFirst.CLIENT_ID || ''
   let feedbackMsg = ''
   let showMasterPassphrase = false
+  let showGeohashMap = false
+  let activeLeafletMap = null
 
   const pairPromise = checkURLHashForDeviceSync()
   if (pairPromise && typeof pairPromise.then === 'function') {
@@ -88,7 +96,6 @@ export function renderLoginView(container, app) {
   function render() {
     const role = localFirst.state.role
     const profile = localFirst.state.profile || {}
-    const engine = localFirst.activeStorageEngine || 'localStorage'
     const savedPassphrase =
       (localFirst.SyncManager &&
         localFirst.SyncManager.settings &&
@@ -124,8 +131,7 @@ export function renderLoginView(container, app) {
         </div>
         <div class="card-text">
           <p class="panel-hint">
-            Bikefix uses a <strong>local-first, zero-login architecture</strong> (adapted from Habitual).
-            Your data lives on your device in <code>${engine}</code>, and can be synchronized across all your devices using end-to-end <strong>AES-256-GCM</strong> encryption.
+            Your data stays on this device and can be synced across devices with end-to-end <strong>AES-256-GCM</strong> encryption.
           </p>
 
           ${feedbackMsg ? `<div class="status-banner status-banner-info" data-testid="sync-feedback-banner">${feedbackMsg}</div>` : ''}
@@ -183,6 +189,61 @@ export function renderLoginView(container, app) {
             </label>
           </div>
 
+          ${
+            role !== 'customer'
+              ? `
+            <label class="form-field" style="margin-top: 8px;">
+              <span>Shop Location (8-char Geohash)</span>
+              <div class="input-with-icon" style="display: flex; gap: 6px; align-items: center;">
+                <input
+                  type="text"
+                  id="identity-geohash"
+                  data-testid="input-shop-geohash"
+                  maxlength="8"
+                  value="${(profile.geohash || '').replace(/"/g, '&quot;')}"
+                  placeholder="e.g. gcpvj0du"
+                  style="font-family: monospace; max-width: 180px;"
+                />
+                <button
+                  type="button"
+                  id="btn-open-geohash-map"
+                  data-testid="btn-open-geohash-map"
+                  class="btn btn-secondary btn-sm"
+                  title="Pick location on geohash.softeng.co map"
+                  aria-label="Open Geohash Map"
+                >
+                  &#128506;
+                </button>
+              </div>
+            </label>
+
+            ${
+              showGeohashMap
+                ? `
+              <div class="bike-history-drawer" data-testid="geohash-map-modal" style="margin: 10px 0;">
+                <div class="job-card-header" style="margin-bottom: 8px;">
+                  <strong>Click Map to Set Shop Location</strong>
+                  <div class="role-toggle-row">
+                    <button type="button" id="btn-geohash-gps" class="btn btn-secondary btn-sm">Use GPS</button>
+                    <button type="button" id="btn-close-geohash-map" class="btn btn-text btn-sm">Close</button>
+                  </div>
+                </div>
+                <div
+                  id="geohash-leaflet-map"
+                  data-testid="geohash-leaflet-map"
+                  style="width: 100%; height: 320px; border: 1px solid rgba(255,255,255,0.15); border-radius: 8px; overflow: hidden;"
+                ></div>
+                <div id="geohash-map-readout" class="panel-hint" style="margin-top: 6px;">
+                  ${profile.geohash ? `Selected geohash: <code>${profile.geohash}</code>` : 'Click anywhere on the map to generate an 8-character geohash.'}
+                </div>
+              </div>
+            `
+                : ''
+            }
+          `
+              : ''
+          }
+
           <div class="card-actions" style="justify-content: flex-start; padding-left: 0;">
             <button type="button" id="btn-save-profile" class="btn btn-primary btn-sm">
               Save Local Profile
@@ -229,12 +290,12 @@ export function renderLoginView(container, app) {
             <div
               id="passphrase-status-badge"
               data-testid="passphrase-status-badge"
-              style="display: ${hasPassphrase ? 'inline-flex' : 'none'}; margin-top: 8px; padding: 4px 10px; border-radius: 6px; background: rgba(46, 160, 67, 0.14); color: #1b7f37; font-size: 0.85rem; font-weight: 600;"
+              style="display: ${hasPassphrase ? 'inline-flex' : 'none'}; margin-top: 8px; padding: 4px 10px; border-radius: 6px; background: rgba(46, 160, 67, 0.14); color: #7ee2a8; font-size: 0.85rem; font-weight: 600;"
             >
               &#9989; Master Encryption Key Saved Locally (AES-256-GCM Active)
             </div>
 
-            <div class="cloud-sync-card" style="margin-top: 16px; padding: 14px; border: 1px solid #d0d7de; border-radius: 8px;">
+            <div class="cloud-sync-card" style="margin-top: 16px; padding: 14px; border: 1px solid var(--border-dark); border-radius: 8px;">
               <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px;">
                 <div>
                   <strong>&#128293; Encrypted Multi-Device Cloud Sync (Firestore)</strong>
@@ -253,7 +314,7 @@ export function renderLoginView(container, app) {
                 </label>
               </div>
 
-              <div style="margin-top: 12px; padding-top: 10px; border-top: 1px solid #e5e7eb; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px;">
+              <div style="margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--border-dark); display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px;">
                 <div>
                   <strong style="font-size: 0.9rem;">&#128241; Pair / Add Another Device</strong>
                   <div class="panel-hint" style="margin: 2px 0 0 0;">
@@ -280,7 +341,7 @@ export function renderLoginView(container, app) {
                 </div>
               `
                   : `
-                <div id="firestore-sharing-panel" data-testid="firestore-sharing-panel" style="margin-top: 12px; padding: 12px; border-radius: 8px; background: #f8fafc; border: 1px solid #cbd5e1;">
+                <div id="firestore-sharing-panel" data-testid="firestore-sharing-panel" style="margin-top: 12px; padding: 12px; border-radius: 8px; background: var(--surface-raised); border: 1px solid var(--border-dark);">
                   <label class="form-field" style="margin-bottom: 8px;">
                     <span>Sync Channel Identifier Code (enter same code on all your devices)</span>
                     <div class="role-toggle-row">
@@ -352,26 +413,6 @@ export function renderLoginView(container, app) {
             <input type="text" id="device-public-key" readonly value="${publicKeyStr}" />
           </label>
 
-          <div class="form-field">
-            <span>Local Storage Engine</span>
-            <div class="role-toggle-row">
-              <button
-                type="button"
-                id="btn-engine-ls"
-                class="btn btn-sm ${engine === 'localStorage' ? 'btn-primary' : 'btn-secondary'}"
-              >
-                LocalStorage
-              </button>
-              <button
-                type="button"
-                id="btn-engine-idb"
-                class="btn btn-sm ${engine === 'indexedDB' ? 'btn-primary' : 'btn-secondary'}"
-              >
-                Granular IndexedDB
-              </button>
-            </div>
-          </div>
-
           <hr class="section-divider" />
 
           <div class="backup-section">
@@ -417,15 +458,21 @@ export function renderLoginView(container, app) {
       roleLabelFor(targetRole)
     const phone = wrapper.querySelector('#identity-phone')?.value.trim() || ''
     const email = wrapper.querySelector('#identity-email')?.value.trim() || ''
+    const geohashRaw = wrapper.querySelector('#identity-geohash')?.value.trim()
+    const geohash =
+      geohashRaw !== undefined
+        ? normalizeGeohash(geohashRaw, 8)
+        : localFirst.state.profile?.geohash || ''
 
     localFirst.setRole(targetRole, {
       displayName,
       shopName: targetRole === 'shop' ? displayName : '',
       phone,
-      email
+      email,
+      geohash
     })
     updateAppUser()
-    feedbackMsg = `Saved local profile as ${roleLabelFor(targetRole)} (${displayName}).`
+    feedbackMsg = `Saved profile as ${roleLabelFor(targetRole)} (${displayName}).`
     render()
   }
 
@@ -448,6 +495,140 @@ export function renderLoginView(container, app) {
 
     wrapper.querySelector('#btn-save-profile')?.addEventListener('click', () => {
       saveProfileWithRole(localFirst.state.role || 'customer')
+    })
+
+    const applyGeohashValue = (rawVal) => {
+      const hash = normalizeGeohash(rawVal, 8)
+      if (!hash) return ''
+      const input = wrapper.querySelector('#identity-geohash')
+      if (input) input.value = hash
+      const readout = wrapper.querySelector('#geohash-map-readout')
+      if (readout) readout.innerHTML = `Selected geohash: <code>${hash}</code>`
+      if (localFirst.state.profile) {
+        localFirst.state.profile.geohash = hash
+      }
+      return hash
+    }
+
+    const destroyLeafletMap = () => {
+      if (activeLeafletMap) {
+        try {
+          activeLeafletMap.remove()
+        } catch {
+          // ignore
+        }
+        activeLeafletMap = null
+      }
+    }
+
+    const geohashInput = wrapper.querySelector('#identity-geohash')
+    if (geohashInput) {
+      geohashInput.addEventListener('change', (e) => {
+        const hash = normalizeGeohash(e.target.value, 8)
+        e.target.value = hash
+      })
+    }
+
+    wrapper.querySelector('#btn-open-geohash-map')?.addEventListener('click', () => {
+      showGeohashMap = !showGeohashMap
+      if (!showGeohashMap) destroyLeafletMap()
+      render()
+    })
+
+    wrapper.querySelector('#btn-close-geohash-map')?.addEventListener('click', () => {
+      showGeohashMap = false
+      destroyLeafletMap()
+      render()
+    })
+
+    const mapEl = wrapper.querySelector('#geohash-leaflet-map')
+    let updateMapVisuals = null
+    if (mapEl) {
+      destroyLeafletMap()
+      const currentHash = wrapper.querySelector('#identity-geohash')?.value.trim() || ''
+      const initialBounds = decodeGeohashBounds(currentHash)
+
+      const selectLatLng = (lat, lng) => {
+        const hash = encodeGeohash(lat, lng, 8)
+        applyGeohashValue(hash)
+        if (updateMapVisuals) updateMapVisuals(hash)
+        return hash
+      }
+      mapEl._pickLatLng = selectLatLng
+
+      try {
+        const map = L.map(mapEl, { zoomControl: true }).setView(
+          [initialBounds.lat, initialBounds.lng],
+          currentHash ? 16 : 12
+        )
+        L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+          attribution: '&copy; OpenStreetMap contributors',
+          maxZoom: 19
+        }).addTo(map)
+
+        let cellRect = null
+        let pinMarker = null
+
+        updateMapVisuals = (hash) => {
+          try {
+            const b = decodeGeohashBounds(hash)
+            if (cellRect) cellRect.remove()
+            if (pinMarker) pinMarker.remove()
+            cellRect = L.rectangle([b.sw, b.ne], {
+              color: '#ed6803',
+              weight: 2,
+              fillOpacity: 0.2
+            }).addTo(map)
+            pinMarker = L.circleMarker([b.lat, b.lng], {
+              radius: 6,
+              color: '#ed6803',
+              fillColor: '#fff',
+              fillOpacity: 1
+            }).addTo(map)
+            map.setView([b.lat, b.lng], Math.max(map.getZoom(), 16))
+          } catch {
+            // Headless/jsdom environment without SVG/Canvas renderer
+          }
+        }
+
+        if (currentHash) {
+          updateMapVisuals(currentHash)
+        }
+
+        map.on('click', (e) => {
+          if (e && e.latlng) {
+            selectLatLng(e.latlng.lat, e.latlng.lng)
+          }
+        })
+
+        activeLeafletMap = map
+        mapEl._leafletMap = map
+        setTimeout(() => {
+          try {
+            map.invalidateSize()
+          } catch {
+            // ignore
+          }
+        }, 50)
+      } catch {
+        // Headless/jsdom fallback: _pickLatLng still works
+      }
+    }
+
+    wrapper.querySelector('#btn-geohash-gps')?.addEventListener('click', () => {
+      if (typeof navigator !== 'undefined' && navigator.geolocation) {
+        navigator.geolocation.getCurrentPosition(
+          (pos) => {
+            const hash = encodeGeohash(pos.coords.latitude, pos.coords.longitude, 8)
+            applyGeohashValue(hash)
+            if (updateMapVisuals) updateMapVisuals(hash)
+          },
+          () => {
+            feedbackMsg = 'Could not read GPS location.'
+            render()
+          }
+        )
+      }
     })
 
     wrapper.querySelector('#btn-toggle-show-passphrase')?.addEventListener('click', () => {
@@ -618,20 +799,6 @@ export function renderLoginView(container, app) {
           feedbackMsg = `Sync warning: ${err.message || err}`
           render()
         })
-    })
-
-    wrapper.querySelector('#btn-engine-ls')?.addEventListener('click', () => {
-      localFirst.migrateStorageEngine('localStorage').then(() => {
-        feedbackMsg = 'Switched active storage engine to LocalStorage.'
-        render()
-      })
-    })
-
-    wrapper.querySelector('#btn-engine-idb')?.addEventListener('click', () => {
-      localFirst.migrateStorageEngine('indexedDB').then(() => {
-        feedbackMsg = 'Switched active storage engine to Granular IndexedDB.'
-        render()
-      })
     })
 
     wrapper.querySelector('#btn-export-backup')?.addEventListener('click', () => {

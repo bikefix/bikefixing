@@ -30,9 +30,9 @@ async function waitForServer(url, timeoutMs = 15000) {
 
 async function run() {
   const previewProc = spawn(
-    'npx',
-    ['vite', 'preview', '--port', String(PREVIEW_PORT), '--host', '127.0.0.1'],
-    { stdio: 'pipe' }
+    './node_modules/.bin/vite',
+    ['preview', '--port', String(PREVIEW_PORT), '--host', '127.0.0.1', '--strictPort'],
+    { stdio: 'ignore' }
   )
 
   let browser
@@ -58,7 +58,7 @@ async function run() {
     await customerPage.click('#btn-choose-customer')
     await customerPage.waitForSelector('[data-testid="active-role-badge"]')
     const custBadge = await customerPage.textContent('[data-testid="active-role-badge"]')
-    assert.ok(custBadge.includes('Customer Mode (Alice Customer)'))
+    assert.ok(custBadge.includes('Customer (Alice Customer)'))
 
     // Add a reusable bike
     await customerPage.click('[data-testid="btn-add-bike"]')
@@ -157,7 +157,7 @@ async function run() {
     await shopPage.click('#btn-choose-shop')
     await shopPage.waitForSelector('[data-testid="active-role-badge"]')
     const shopBadge = await shopPage.textContent('[data-testid="active-role-badge"]')
-    assert.ok(shopBadge.includes('Bike Shop Owner Mode (Camden Bikefix)'))
+    assert.ok(shopBadge.includes('Bike Shop Owner (Camden Bikefix)'))
 
     // Import the Customer's shared link from the local Firestore Emulator
     await shopPage.click('#btn-toggle-import')
@@ -192,7 +192,11 @@ async function run() {
     await shopContext.close()
   } finally {
     if (browser) await browser.close()
-    previewProc.kill('SIGTERM')
+    try {
+      previewProc.kill('SIGKILL')
+    } catch {
+      // ignore
+    }
   }
 }
 

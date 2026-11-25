@@ -4,7 +4,9 @@ import localFirst, {
   getStatus,
   getJobPricingBreakdown,
   formatDateKey,
-  generateQRCodeSVG
+  generateQRCodeSVG,
+  normalizeGeohash,
+  encodeGeohash
 } from '../localFirst.js'
 import { CryptoKeys, E2EE } from '../crypto.js'
 import { renderJobsView } from '../views/JobsView.js'
@@ -40,9 +42,10 @@ describe('Local-First Bikefix (Adapted from Habitual)', () => {
 
     // Onboarding is replaced by the local-first jobs dashboard
     expect(container.querySelector('[data-testid="role-onboarding"]')).toBeNull()
-    expect(container.querySelector('[data-testid="active-role-badge"]').textContent).toContain(
-      'Bike Shop Owner Mode'
-    )
+    const roleBadgeBtn = container.querySelector('[data-testid="active-role-badge"]')
+    expect(roleBadgeBtn.tagName).toBe('BUTTON')
+    expect(roleBadgeBtn.id).toBe('btn-switch-role')
+    expect(roleBadgeBtn.textContent).toContain('Bike Shop Owner')
   })
 
   it('allows selecting Customer role on first visit and persists locally', () => {
@@ -515,6 +518,20 @@ describe('Local-First Bikefix (Adapted from Habitual)', () => {
       await new Promise((r) => setTimeout(r, 20))
       expect(localFirst.activeStorageEngine).toBe('indexedDB')
       expect(localStorage.getItem('habitual_storage_engine')).toBe('indexedDB')
+
+      // Verify Local Storage Engine controls/labels are hidden from the user in both LoginView & JobsView
+      const loginContainer = document.createElement('div')
+      renderLoginView(loginContainer, {})
+      expect(loginContainer.querySelector('#btn-engine-ls')).toBeNull()
+      expect(loginContainer.querySelector('#btn-engine-idb')).toBeNull()
+      expect(loginContainer.textContent).not.toContain('Local Storage Engine')
+
+      const jobsContainer = document.createElement('div')
+      renderJobsView(jobsContainer, {})
+      const pill = jobsContainer.querySelector('[data-testid="active-storage-pill"]')
+      expect(pill).not.toBeNull()
+      expect(pill.textContent).not.toContain('indexedDB')
+      expect(pill.textContent).not.toContain('localStorage')
     } finally {
       Storage.prototype.setItem = origSetItem
       unsub()
@@ -1400,7 +1417,7 @@ describe('Local-First Bikefix (Adapted from Habitual)', () => {
     renderJobsView(container, {})
 
     expect(container.querySelector('[data-testid="active-role-badge"]').textContent).toContain(
-      'Receptionist Mode (Sam Reception)'
+      'Receptionist (Sam Reception)'
     )
     expect(container.querySelector('[data-testid="receptionist-inshop-panel"]')).not.toBeNull()
     expect(
@@ -1414,7 +1431,7 @@ describe('Local-First Bikefix (Adapted from Habitual)', () => {
     expect(renderedCards.length).toBe(3)
     // First card is the finished Ready Brompton with customer name, phone, and handover button
     expect(renderedCards[0].textContent).toContain('Brompton C Line (Finished)')
-    expect(renderedCards[0].textContent).toContain('Finished — Ready for Collection')
+    expect(renderedCards[0].textContent).toContain('Ready')
     expect(renderedCards[0].textContent).toContain('Alice Smith')
     expect(renderedCards[0].textContent).toContain('07700999888')
 
@@ -1671,5 +1688,507 @@ describe('Local-First Bikefix (Adapted from Habitual)', () => {
     expect(updatedJob.phone).toBe('07700900333')
     expect(updatedJob.description).toBe('Replace front & rear brake cables')
     expect(getStatus(updatedJob)).toBe('Ready')
+  })
+
+  it('filters parts in the Parts panel using the parts search input', async () => {
+    localFirst.setRole('shop', { displayName: 'Workshop Owner', shopName: 'Cycle Hub' })
+    await localFirst.savePart({
+      id: 'part_s1',
+      title: 'XTR Rear Mech M970SGS',
+      category: 'Transmission - Rear Mech',
+      make: 'Shimano',
+      supplierPartNo: 'RDM970SGS',
+      itemPrice: 74.95,
+      labourPrice: 15
+    })
+    await localFirst.savePart({
+      id: 'part_s2',
+      title: 'Marathon Plus 700 x 35',
+      category: 'Tyres - 622',
+      make: 'Schwalbe',
+      supplierPartNo: 'BOH311',
+      itemPrice: 42,
+      labourPrice: 10
+    })
+
+    const container = document.createElement('div')
+    renderJobsView(container, {})
+    container.querySelector('[data-testid="btn-parts-catalogue"]').click()
+
+    const searchInput = container.querySelector('[data-testid="parts-search-input"]')
+    expect(searchInput).not.toBeNull()
+    expect(container.querySelectorAll('[data-catalogue-part-id]').length).toBe(2)
+
+    // Filter by make
+    searchInput.value = 'Schwalbe'
+    searchInput.dispatchEvent(new Event('input'))
+    let rows = container.querySelectorAll('[data-catalogue-part-id]')
+    expect(rows.length).toBe(1)
+    expect(rows[0].getAttribute('data-catalogue-part-id')).toBe('part_s2')
+
+    // Filter by supplier part no
+    const searchInput2 = container.querySelector('[data-testid="parts-search-input"]')
+    searchInput2.value = 'RDM970SGS'
+    searchInput2.dispatchEvent(new Event('input'))
+    rows = container.querySelectorAll('[data-catalogue-part-id]')
+    expect(rows.length).toBe(1)
+    expect(rows[0].getAttribute('data-catalogue-part-id')).toBe('part_s1')
+  })
+
+  it('supports shop 8-character geohash location picker via inline Leaflet OpenStreetMap', () => {
+    expect(normalizeGeohash('https://geohash.softeng.co/gcpvj0du6q')).toBe('gcpvj0du')
+    expect(normalizeGeohash('GCPVJ0DU9999')).toBe('gcpvj0du')
+    expect(encodeGeohash(51.5074, -0.1278, 8)).toBe('gcpvj0du')
+
+    localFirst.setRole('shop', { displayName: 'Camden Bikefix' })
+    const container = document.createElement('div')
+    renderLoginView(container, {})
+
+    const geohashInput = container.querySelector('[data-testid="input-shop-geohash"]')
+    const mapBtn = container.querySelector('[data-testid="btn-open-geohash-map"]')
+    expect(geohashInput).not.toBeNull()
+    expect(mapBtn).not.toBeNull()
+
+    // Click map icon to open inline Leaflet map
+    mapBtn.click()
+    const mapEl = container.querySelector('[data-testid="geohash-leaflet-map"]')
+    expect(mapEl).not.toBeNull()
+    expect(typeof mapEl._pickLatLng).toBe('function')
+
+    // Click / pick Camden, London coordinates on the map -> fills 8-char geohash
+    const picked = mapEl._pickLatLng(51.539, -0.1426)
+    expect(picked).toHaveLength(8)
+    expect(container.querySelector('[data-testid="input-shop-geohash"]').value).toBe(picked)
+
+    // Save profile and verify 8-character geohash is persisted
+    container.querySelector('#btn-save-profile').click()
+    expect(localFirst.state.profile.geohash).toBe(picked)
+  })
+
+  it('shows a Data Safety warning until sync or backup export, and renders printable Frame Tags & Customer Receipts', () => {
+    localFirst.setRole('shop', { displayName: 'Camden Bikefix', geohash: 'gcpvj0du' })
+    localFirst.saveHabit({
+      id: 'job_print_1',
+      name: 'Brompton C Line',
+      theBike: { make: 'Brompton', model: 'C Line', color: '#33B679' },
+      customer: { name: 'Alex Rider', phone: '+44 7700 900123', email: '' },
+      phone: '+44 7700 900123',
+      description: 'New chain & gear tune',
+      status: 'Ready',
+      Ready: 'h1',
+      services: [
+        { id: 's1', type: 'part', title: 'KMC X9 Chain', price: 25, num: 1 },
+        { id: 's2', type: 'labour', title: 'Gear Tune', price: 30, num: 1 }
+      ]
+    })
+
+    // 1. Data safety warning appears on JobsView when no sync or backup exists
+    const jobsContainer = document.createElement('div')
+    renderJobsView(jobsContainer, {})
+    expect(jobsContainer.querySelector('[data-testid="data-safety-banner"]')).not.toBeNull()
+
+    // Clicking Export Backup records backup timestamp and clears the warning
+    jobsContainer.querySelector('[data-testid="btn-quick-export-backup"]').click()
+    expect(localStorage.getItem('bikefix_last_backup_at')).toBeTruthy()
+    expect(jobsContainer.querySelector('[data-testid="data-safety-banner"]')).toBeNull()
+
+    // 2. Printable Frame Tag & Customer Receipt on JobView
+    const printSpy = vi.spyOn(window, 'print').mockImplementation(() => {})
+    const detailContainer = document.createElement('div')
+    renderJobView(detailContainer, {}, { id: 'job_print_1' })
+
+    // Print Frame Tag
+    detailContainer.querySelector('[data-testid="btn-print-tag"]').click()
+    let sheet = detailContainer.querySelector('[data-testid="print-ticket-sheet"]')
+    expect(sheet).not.toBeNull()
+    expect(sheet.getAttribute('data-print-mode')).toBe('tag')
+    expect(sheet.textContent).toContain('Frame Tag')
+    expect(sheet.textContent).toContain('Brompton C Line')
+    expect(sheet.textContent).toContain('+44 7700 900123')
+    expect(printSpy).toHaveBeenCalledTimes(1)
+
+    // Print Customer Receipt
+    detailContainer.querySelector('[data-testid="btn-print-receipt"]').click()
+    sheet = detailContainer.querySelector('[data-testid="print-ticket-sheet"]')
+    expect(sheet.getAttribute('data-print-mode')).toBe('receipt')
+    expect(sheet.textContent).toContain('Customer Receipt')
+    expect(sheet.textContent).toContain('KMC X9 Chain')
+    expect(sheet.textContent).toContain('55.00')
+    expect(printSpy).toHaveBeenCalledTimes(2)
+    printSpy.mockRestore()
+  })
+
+  it('includes valid PWA manifest, offline service worker, and index.html manifest link', async () => {
+    const fs = await import('node:fs')
+    const path = await import('node:path')
+    const root = process.cwd()
+
+    const manifestRaw = fs.readFileSync(path.join(root, 'public', 'manifest.webmanifest'), 'utf8')
+    const manifest = JSON.parse(manifestRaw)
+    expect(manifest.short_name).toBe('Bikefix')
+    expect(manifest.start_url).toBe('/jobs')
+    expect(manifest.display).toBe('standalone')
+    expect(Array.isArray(manifest.icons) && manifest.icons.length > 0).toBe(true)
+
+    const swRaw = fs.readFileSync(path.join(root, 'public', 'sw.js'), 'utf8')
+    expect(swRaw).toContain('CACHE_NAME')
+    expect(swRaw).toContain('/index.html')
+
+    const htmlRaw = fs.readFileSync(path.join(root, 'index.html'), 'utf8')
+    expect(htmlRaw).toContain('rel="manifest"')
+    expect(htmlRaw).toContain('theme-color')
+  })
+
+  it('syncs parts across devices even when devices have different display names or roles (shopId unification + live Parts panel refresh)', async () => {
+    // Device A (Bike Shop Owner "Camden Bikefix") adds a part
+    localFirst.setRole('shop', { displayName: 'Camden Bikefix', shopName: 'Camden Bikefix' })
+    await localFirst.savePart({
+      id: 'part_sync_1',
+      title: 'Schwalbe Marathon Plus 700x35',
+      category: 'Tyres',
+      make: 'Schwalbe',
+      itemPrice: 42,
+      labourPrice: 10
+    })
+    const payloadA = localFirst.getPayloadFromState()
+    expect(payloadA.parts.length).toBe(1)
+    expect(payloadA.profile.shopId).toBe('shop_camden_bikefix')
+
+    // Device B (onboarded separately as Receptionist "Front Desk Tablet" with empty shopId)
+    localFirst.resetState()
+    localFirst.setRole('receptionist', { displayName: 'Front Desk Tablet' })
+    expect(localFirst.getPartsCatalogue().length).toBe(0)
+    const payloadB = localFirst.getPayloadFromState()
+
+    // Merge Device A's payload into Device B (even if Device B's timestamp is newer)
+    payloadB.updatedAt = payloadA.updatedAt + 5000
+    const merged = localFirst.mergeStatePayloads(payloadB, payloadA)
+    localFirst.applyPayloadToState(merged)
+    localFirst.saveState(true)
+
+    // Device B must immediately see Device A's parts in getPartsCatalogue()
+    const partsOnB = localFirst.getPartsCatalogue()
+    expect(partsOnB.length).toBe(1)
+    expect(partsOnB[0].title).toBe('Schwalbe Marathon Plus 700x35')
+
+    // Also verify when Parts panel is already open on Device B, a live multi_device_sync refreshes it
+    const container = document.createElement('div')
+    renderJobsView(container, {})
+    container.querySelector('[data-testid="btn-parts-catalogue"]').click()
+    expect(container.querySelector('[data-testid="parts-catalogue-table"]').textContent).toContain(
+      'Schwalbe Marathon Plus 700x35'
+    )
+
+    // Simulate another part arriving via live multi_device_sync while Parts panel is open
+    const nextPayloadA = {
+      ...payloadA,
+      updatedAt: Date.now() + 10000,
+      parts: [
+        ...payloadA.parts,
+        {
+          id: 'part_sync_2',
+          shopId: 'shop_camden_bikefix',
+          title: 'KMC X10 Chain',
+          category: 'Chains',
+          make: 'KMC',
+          itemPrice: 28,
+          labourPrice: 12,
+          price: 40,
+          updatedAt: Date.now() + 10000
+        }
+      ]
+    }
+    const merged2 = localFirst.mergeStatePayloads(localFirst.getPayloadFromState(), nextPayloadA)
+    localFirst.applyPayloadToState(merged2)
+    localFirst.saveState(true)
+    localFirst.emitChange('multi_device_sync', { syncCode: 'TEST' })
+
+    expect(container.querySelector('[data-testid="parts-catalogue-table"]').textContent).toContain(
+      'KMC X10 Chain'
+    )
+  })
+
+  it('preserves each device role, merges concurrent offline edits (bikes, jobs, parts), enforces part/bike tombstones, and syncs shop geohash', async () => {
+    // 1. Device A (Bike Shop Owner with 8-char geohash) creates a bike, two parts, and a job
+    localFirst.setRole('shop', {
+      displayName: 'Camden Bikefix',
+      shopName: 'Camden Bikefix',
+      geohash: 'gcpvj0du'
+    })
+    const bike = await localFirst.saveBike({
+      id: 'bike_conc_1',
+      make: 'Brompton',
+      model: 'C Line',
+      phone: '+44 7700 900111',
+      history: [{ id: 'bh_a1', date: '2026-11-01', title: 'New Tyres', timestamp: 1000 }]
+    })
+    await localFirst.savePart({ id: 'part_keep', title: 'Inner Tube', itemPrice: 6, labourPrice: 10 })
+    await localFirst.savePart({ id: 'part_del', title: 'Old Discontinued Grip', itemPrice: 8, labourPrice: 0 })
+    await localFirst.saveJob({
+      id: 'job_conc_1',
+      bike: bike.id,
+      name: 'Brompton C Line',
+      status: 'ToDo',
+      services: [{ id: 'svc_base', type: 'labour', title: 'Safety Check', price: 25, num: 1 }]
+    })
+    const snapshotBase = JSON.parse(JSON.stringify(localFirst.getPayloadFromState()))
+
+    // 2. Device A goes offline and: adds Part A, adds bike history bh_a2, adds a job part, and deletes part_del
+    await localFirst.savePart({ id: 'part_from_a', title: 'Shimano Chain', itemPrice: 22, labourPrice: 10 })
+    await localFirst.addBikeHistoryEntry('bike_conc_1', {
+      id: 'bh_a2',
+      date: '2026-11-20',
+      title: 'Rear Wheel True',
+      timestamp: 2000
+    })
+    await localFirst.addJobPart('job_conc_1', { title: 'Brake Pads', itemPrice: 12, labourPrice: 8 })
+    localFirst.deletePart('part_del')
+    const payloadA = JSON.parse(JSON.stringify(localFirst.getPayloadFromState()))
+
+    // 3. Device B (Mechanic tablet) starts from snapshotBase while offline, adds Part B, adds bike history bh_b1,
+    //    adds workshop labour to the SAME job, and still has part_del locally
+    localFirst.resetState()
+    localFirst.applyPayloadToState(snapshotBase)
+    localFirst.setRole('mechanic', { displayName: 'Alex Mechanic' })
+    await localFirst.savePart({ id: 'part_from_b', title: 'Gear Cable', itemPrice: 5, labourPrice: 10 })
+    await localFirst.addBikeHistoryEntry('bike_conc_1', {
+      id: 'bh_b1',
+      date: '2026-11-21',
+      title: 'Bottom Bracket Greased',
+      timestamp: 2500
+    })
+    await localFirst.addJobLabour('job_conc_1', { title: 'Hub Adjustment', hours: 1, rate: 30 })
+    const payloadB = JSON.parse(JSON.stringify(localFirst.getPayloadFromState()))
+
+    // 4. Merge Device A into Device B
+    const mergedOnB = localFirst.mergeStatePayloads(payloadB, payloadA)
+    localFirst.applyPayloadToState(mergedOnB)
+    localFirst.saveState(true)
+
+    // Role preservation: Device B stays Mechanic (not flipped to Shop Owner!)
+    expect(localFirst.state.role).toBe('mechanic')
+
+    // Shop geohash & profile synced cleanly
+    expect(localFirst.state.profile.geohash).toBe('gcpvj0du')
+
+    // Concurrent bike history entries from BOTH devices survived
+    const mergedBike = localFirst.getBike('bike_conc_1')
+    const histIds = mergedBike.history.map((h) => h.id)
+    expect(histIds).toContain('bh_a1')
+    expect(histIds).toContain('bh_a2')
+    expect(histIds).toContain('bh_b1')
+
+    // Concurrent job services from BOTH devices (Mechanic's labour + Shop's part + base) survived
+    const mergedJob = localFirst.state.habits.find((j) => j.id === 'job_conc_1')
+    const svcTitles = mergedJob.services.map((s) => s.title)
+    expect(svcTitles).toContain('Safety Check')
+    expect(svcTitles).toContain('Brake Pads')
+    expect(svcTitles).toContain('Hub Adjustment')
+
+    // Concurrent parts from BOTH devices survived, AND deleted part_del was NOT resurrected
+    const partIds = localFirst.getPartsCatalogue().map((p) => p.id)
+    expect(partIds).toContain('part_keep')
+    expect(partIds).toContain('part_from_a')
+    expect(partIds).toContain('part_from_b')
+    expect(partIds).not.toContain('part_del')
+
+    // 5. Wrong Master Passphrase safety: decrypting with wrong passphrase rejects without corrupting local state
+    const encrypted = await E2EE.encrypt(payloadA, 'right-passphrase-123')
+    await expect(E2EE.decrypt(encrypted, 'wrong-passphrase-999')).rejects.toThrow()
+    expect(localFirst.getPartsCatalogue().length).toBe(3)
+  })
+
+  it('allows searching and adding multiple parts when creating a job and on JobView', async () => {
+    localFirst.setRole('shop', { displayName: 'Camden Bikefix', shopName: 'Camden Bikefix' })
+    await localFirst.savePart({
+      id: 'p_tyre_1',
+      title: 'Schwalbe Marathon Plus 700x35',
+      make: 'Schwalbe',
+      category: 'Tyres',
+      supplierPartNo: 'SCH-700-35',
+      itemPrice: 38,
+      labourPrice: 12
+    })
+    await localFirst.savePart({
+      id: 'p_tube_1',
+      title: 'Continental Race 28 Inner Tube',
+      make: 'Continental',
+      category: 'Tubes',
+      supplierPartNo: 'CON-TUBE-28',
+      itemPrice: 7,
+      labourPrice: 8
+    })
+    await localFirst.savePart({
+      id: 'p_chain_1',
+      title: 'KMC X10 10-Speed Chain',
+      make: 'KMC',
+      category: 'Chains',
+      supplierPartNo: 'KMC-X10',
+      itemPrice: 25,
+      labourPrice: 15
+    })
+
+    // 1. Create New Job: search for "schwalbe", add it twice (qty becomes 2), then search "tube", add it too
+    const jobsContainer = document.createElement('div')
+    renderJobsView(jobsContainer, {})
+    jobsContainer.querySelector('#btn-toggle-create').click()
+
+    jobsContainer.querySelector('#new-bike-make').value = 'Surly'
+    jobsContainer.querySelector('#new-bike-model').value = 'Long Haul Trucker'
+
+    const searchInp = jobsContainer.querySelector('[data-testid="new-job-part-search"]')
+    searchInp.value = 'schwalbe 700'
+    searchInp.dispatchEvent(new Event('input', { bubbles: true }))
+    const resultsText1 = jobsContainer.querySelector('[data-testid="new-job-part-results"]').textContent
+    expect(resultsText1).toContain('Schwalbe Marathon Plus 700x35')
+    expect(resultsText1).not.toContain('KMC X10 10-Speed Chain')
+
+    // Click + Add twice on the tyre (stages qty=2)
+    jobsContainer.querySelector('[data-action="stage-new-job-part"][data-part-id="p_tyre_1"]').click()
+    jobsContainer.querySelector('[data-action="stage-new-job-part"][data-part-id="p_tyre_1"]').click()
+
+    // Now search for tube and add it
+    searchInp.value = 'CON-TUBE'
+    searchInp.dispatchEvent(new Event('input', { bubbles: true }))
+    jobsContainer.querySelector('[data-action="stage-new-job-part"][data-part-id="p_tube_1"]').click()
+
+    const stagedText = jobsContainer.querySelector('[data-testid="new-job-staged-parts"]').textContent
+    expect(stagedText).toContain('Schwalbe Marathon Plus 700x35')
+    expect(stagedText).toContain('Continental Race 28 Inner Tube')
+    expect(stagedText).toContain('Selected Parts (3)')
+
+    // Save job and verify both staged parts and quantities are saved
+    jobsContainer.querySelector('#btn-save-job').click()
+    const createdJob = localFirst.state.habits.find((j) => j.name === 'Surly Long Haul Trucker')
+    expect(createdJob).toBeDefined()
+    const tyreSvc = createdJob.services.find((s) => s.partId === 'p_tyre_1')
+    const tubeSvc = createdJob.services.find((s) => s.partId === 'p_tube_1')
+    expect(tyreSvc).toBeDefined()
+    expect(tyreSvc.num).toBe(2)
+    expect(tubeSvc).toBeDefined()
+    expect(tubeSvc.num).toBe(1)
+
+    // 2. Job Detail page: search for "kmc" and add chain via quick-add button
+    const detailContainer = document.createElement('div')
+    renderJobView(detailContainer, {}, { id: createdJob.id })
+    const detailSearch = detailContainer.querySelector('[data-testid="detail-part-search"]')
+    detailSearch.value = 'kmc'
+    detailSearch.dispatchEvent(new Event('input', { bubbles: true }))
+    const detailResultsText = detailContainer.querySelector('[data-testid="detail-part-results"]').textContent
+    expect(detailResultsText).toContain('KMC X10 10-Speed Chain')
+    expect(detailResultsText).not.toContain('Schwalbe Marathon Plus 700x35')
+
+    detailContainer.querySelector('[data-detail-quick-add-part="p_chain_1"]').click()
+    await new Promise((r) => setTimeout(r, 10))
+
+    const updatedJob = localFirst.state.habits.find((j) => j.id === createdJob.id)
+    expect(updatedJob.services.some((s) => s.partId === 'p_chain_1')).toBe(true)
+    expect(updatedJob.services.length).toBe(3)
+  })
+
+  it('prioritizes parts matching the bike make at the top of the part picker in Create Job and JobView', async () => {
+    localFirst.setRole('shop', { displayName: 'Camden Bikefix', shopName: 'Camden Bikefix' })
+    await localFirst.savePart({
+      id: 'p_gen_1',
+      title: 'Generic Inner Tube',
+      make: 'Continental',
+      itemPrice: 7,
+      labourPrice: 8
+    })
+    await localFirst.savePart({
+      id: 'p_brompton_1',
+      title: 'Hinge Clamp Plate',
+      make: 'Brompton',
+      itemPrice: 14,
+      labourPrice: 5
+    })
+    await localFirst.savePart({
+      id: 'p_brompton_2',
+      title: 'Brompton Rear Mudguard',
+      make: '',
+      itemPrice: 24,
+      labourPrice: 12
+    })
+
+    // 1. In Create Job form, typing "Brompton" into Bike Make immediately puts Brompton parts first
+    const jobsContainer = document.createElement('div')
+    renderJobsView(jobsContainer, {})
+    jobsContainer.querySelector('#btn-toggle-create').click()
+
+    const makeInp = jobsContainer.querySelector('#new-bike-make')
+    makeInp.value = 'Brompton'
+    makeInp.dispatchEvent(new Event('input', { bubbles: true }))
+
+    const newJobRows = Array.from(
+      jobsContainer.querySelectorAll('[data-testid="new-job-part-results"] .part-picker-row')
+    ).map((r) => r.textContent)
+    expect(newJobRows[0]).toContain('Hinge Clamp Plate')
+    expect(newJobRows[0]).toContain('Brompton match')
+    expect(newJobRows[1]).toContain('Brompton Rear Mudguard')
+    expect(newJobRows[2]).toContain('Generic Inner Tube')
+
+    // 2. On JobView for a Brompton job, Brompton parts appear at the top by default
+    await localFirst.saveJob({
+      id: 'job_brompton_rank',
+      name: 'Brompton C Line',
+      theBike: { make: 'Brompton', model: 'C Line' },
+      status: 'ToDo'
+    })
+    const detailContainer = document.createElement('div')
+    renderJobView(detailContainer, {}, { id: 'job_brompton_rank' })
+    const detailRows = Array.from(
+      detailContainer.querySelectorAll('[data-testid="detail-part-results"] .part-picker-row')
+    ).map((r) => r.textContent)
+    expect(detailRows[0]).toContain('Hinge Clamp Plate')
+    expect(detailRows[1]).toContain('Brompton Rear Mudguard')
+    expect(detailRows[2]).toContain('Generic Inner Tube')
+
+    // 3. Verify categories include ALL matching items (>6), start collapsed as <details>, and concertina open
+    for (let i = 1; i <= 8; i++) {
+      await localFirst.savePart({
+        id: `p_cat_tyre_${i}`,
+        title: `Road Tyre Model ${i}`,
+        category: 'Tyres',
+        itemPrice: 30 + i,
+        labourPrice: 10
+      })
+    }
+    await localFirst.savePart({
+      id: 'p_cat_brake_1',
+      title: 'KoolStop Brake Pads',
+      category: 'Brakes',
+      itemPrice: 15,
+      labourPrice: 10
+    })
+    const detailSearch = detailContainer.querySelector('[data-testid="detail-part-search"]')
+    detailSearch.value = ''
+    detailSearch.dispatchEvent(new Event('input', { bubbles: true }))
+
+    // Bike-make matches are categorized at the very top (collapsed when >1 item)
+    const allGroups = Array.from(
+      detailContainer.querySelectorAll('[data-testid="detail-part-results"] details.part-picker-group')
+    )
+    expect(allGroups[0].getAttribute('data-part-category')).toBe('Brompton — General')
+    expect(allGroups[0].open).toBe(false)
+    expect(allGroups[0].querySelectorAll('.part-picker-row').length).toBe(2)
+
+    // Multi-item category (Tyres) has all 8 items and starts collapsed
+    const tyresGroup = detailContainer.querySelector(
+      '[data-testid="detail-part-results"] details.part-picker-group[data-part-category="Tyres"]'
+    )
+    expect(tyresGroup).not.toBeNull()
+    expect(tyresGroup.open).toBe(false)
+    expect(tyresGroup.querySelectorAll('.part-picker-row').length).toBe(8)
+    expect(tyresGroup.querySelector('summary').textContent).toContain('(8)')
+
+    // Single-item category (Brakes) is rendered flat without a <details> group
+    expect(
+      detailContainer.querySelector(
+        '[data-testid="detail-part-results"] details.part-picker-group[data-part-category="Brakes"]'
+      )
+    ).toBeNull()
+    expect(detailContainer.querySelector('[data-testid="detail-part-results"]').textContent).toContain(
+      'KoolStop Brake Pads'
+    )
   })
 })

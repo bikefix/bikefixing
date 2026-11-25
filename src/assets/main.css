@@ -5,6 +5,7 @@
   --accent-color: #ed6803;
   --bg-dark: rgb(18, 18, 18);
   --surface-dark: #1e1e1e;
+  --surface-raised: #252525;
   --border-dark: rgba(255, 255, 255, 0.16);
   --text-primary: #ffffff;
   --text-secondary: rgba(255, 255, 255, 0.78);
@@ -412,6 +413,7 @@ body {
   border-radius: 999px;
   font-size: 0.8rem;
   font-weight: 600;
+  cursor: pointer;
 }
 
 .local-first-pill,
@@ -421,6 +423,52 @@ body {
   border-radius: 999px;
   font-size: 0.75rem;
   color: var(--text-secondary);
+  text-decoration: none;
+}
+
+.print-ticket-sheet {
+  background: #fff;
+  color: #111;
+  padding: 20px;
+  border-radius: 8px;
+  margin-bottom: 16px;
+  border: 2px solid #222;
+}
+
+.print-ticket-sheet table {
+  width: 100%;
+  border-collapse: collapse;
+  margin-top: 10px;
+}
+
+.print-ticket-sheet th,
+.print-ticket-sheet td {
+  border-bottom: 1px solid #ccc;
+  padding: 6px 4px;
+  text-align: left;
+  color: #111;
+}
+
+@media print {
+  body * {
+    visibility: hidden;
+  }
+  .print-ticket-sheet,
+  .print-ticket-sheet * {
+    visibility: visible;
+  }
+  .print-ticket-sheet {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 100%;
+    border: none;
+    margin: 0;
+    padding: 0;
+  }
+  .no-print {
+    display: none !important;
+  }
 }
 
 .shared-badge,
@@ -656,4 +704,165 @@ body {
   color: var(--text-primary);
   font-family: inherit;
   font-size: 0.9rem;
+}
+
+
+/* Searchable Multi-Part Picker */
+.part-picker-box {
+  background: rgba(255, 255, 255, 0.025);
+  border: 1px solid var(--border-dark);
+  border-radius: 8px;
+  padding: 10px;
+  margin-bottom: 10px;
+}
+
+.part-picker-results {
+  max-height: 260px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.part-picker-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 6px 8px;
+  background: var(--surface-raised);
+  border: 1px solid var(--border-dark);
+  border-radius: 6px;
+}
+
+.part-picker-info {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  font-size: 0.88rem;
+}
+
+.part-picker-meta {
+  font-size: 0.78rem;
+  color: var(--text-secondary);
+}
+
+.part-picker-price {
+  font-size: 0.8rem;
+  color: var(--text-primary);
+}
+
+.part-picker-more {
+  font-size: 0.78rem;
+  color: var(--text-secondary);
+  text-align: center;
+  padding: 4px 0 2px;
+}
+
+.staged-parts-list {
+  margin-top: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.staged-parts-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 0.85rem;
+  padding-top: 6px;
+  border-top: 1px dashed rgba(15, 23, 42, 0.15);
+}
+
+.staged-part-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 8px;
+  background: rgba(51, 182, 121, 0.08);
+  border: 1px solid rgba(51, 182, 121, 0.25);
+  border-radius: 6px;
+  font-size: 0.86rem;
+}
+
+.staged-part-title {
+  flex: 1;
+  font-weight: 600;
+}
+
+.staged-part-qty-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 0.78rem;
+}
+
+.staged-part-qty {
+  width: 54px;
+  padding: 2px 6px;
+}
+
+.staged-part-price {
+  font-weight: 600;
+  min-width: 58px;
+  text-align: right;
+}
+
+.part-picker-group {
+  border: 1px solid rgba(15, 23, 42, 0.08);
+  border-radius: 6px;
+  background: rgba(248, 250, 252, 0.7);
+}
+
+.part-picker-group-make {
+  border-color: rgba(51, 182, 121, 0.35);
+  background: rgba(51, 182, 121, 0.07);
+}
+
+.part-picker-category-header {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.78rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: #334155;
+  padding: 7px 9px;
+  cursor: pointer;
+  user-select: none;
+  list-style: none;
+}
+
+.part-picker-category-header::-webkit-details-marker {
+  display: none;
+}
+
+.part-picker-category-header::before {
+  content: '▸';
+  font-size: 0.85rem;
+  color: #64748b;
+  transition: transform 0.15s ease;
+}
+
+.part-picker-group[open] > .part-picker-category-header::before {
+  content: '▾';
+}
+
+.part-picker-group[open] > .part-picker-category-header {
+  border-bottom: 1px solid rgba(15, 23, 42, 0.08);
+}
+
+.part-picker-group-items {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 6px;
+}
+
+.part-picker-category-count {
+  font-weight: 500;
+  color: #64748b;
 }

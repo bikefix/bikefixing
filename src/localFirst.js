@@ -19,6 +19,119 @@ export const STATUSES = [
 export const ROLES = ['shop', 'mechanic', 'receptionist', 'customer']
 export const IN_SHOP_STATUSES = ['Ready', 'AwaitingCustomer', 'AwaitingParts', 'ToDo', 'Booked']
 
+const GEOHASH_BASE32 = '0123456789bcdefghjkmnpqrstuvwxyz'
+
+/**
+ * Extract and normalize an 8-character base32 geohash from either a raw geohash
+ * or a URL such as https://geohash.softeng.co/gcpvj0du6q.
+ */
+export function normalizeGeohash(input, length = 8) {
+  if (!input) return ''
+  let str = String(input).trim()
+  if (!str) return ''
+
+  if (/^https?:\/\//i.test(str) || str.includes('geohash.softeng.co')) {
+    try {
+      const normalizedUrl = /^https?:\/\//i.test(str) ? str : `https://${str}`
+      const u = new URL(normalizedUrl)
+      const qHash = u.searchParams.get('geohash') || u.searchParams.get('hash') || ''
+      const frag = (u.hash || '').replace(/^#\/?/, '')
+      const pathSegs = (u.pathname || '').split('/').filter(Boolean)
+      const lastSeg = pathSegs.length > 0 ? pathSegs[pathSegs.length - 1] : ''
+      str = qHash || frag || lastSeg || ''
+    } catch {
+      const m = str.match(/geohash\.softeng\.co\/([0-9b-hjkmnp-z]+)/i)
+      str = m ? m[1] : ''
+    }
+  }
+
+  return str
+    .toLowerCase()
+    .replace(/[^0-9b-hjkmnp-z]/g, '')
+    .slice(0, length)
+}
+
+/**
+ * Encode latitude/longitude into a base32 geohash of the requested precision (default 8).
+ */
+export function encodeGeohash(lat, lng, precision = 8) {
+  let latMin = -90
+  let latMax = 90
+  let lngMin = -180
+  let lngMax = 180
+  let isEven = true
+  let bit = 0
+  let ch = 0
+  let hash = ''
+
+  while (hash.length < precision) {
+    if (isEven) {
+      const mid = (lngMin + lngMax) / 2
+      if (lng >= mid) {
+        ch |= 1 << (4 - bit)
+        lngMin = mid
+      } else {
+        lngMax = mid
+      }
+    } else {
+      const mid = (latMin + latMax) / 2
+      if (lat >= mid) {
+        ch |= 1 << (4 - bit)
+        latMin = mid
+      } else {
+        latMax = mid
+      }
+    }
+    isEven = !isEven
+    if (bit < 4) {
+      bit++
+    } else {
+      hash += GEOHASH_BASE32[ch]
+      bit = 0
+      ch = 0
+    }
+  }
+  return hash
+}
+
+/**
+ * Decode a base32 geohash into its bounding box and center coordinates.
+ */
+export function decodeGeohashBounds(geohash) {
+  const hash = normalizeGeohash(geohash, 12)
+  if (!hash) {
+    return { lat: 51.5074, lng: -0.1278, sw: [51.49, -0.15], ne: [51.52, -0.10] }
+  }
+  let latMin = -90
+  let latMax = 90
+  let lngMin = -180
+  let lngMax = 180
+  let isEven = true
+
+  for (let i = 0; i < hash.length; i++) {
+    const idx = GEOHASH_BASE32.indexOf(hash[i])
+    if (idx === -1) break
+    for (let mask = 16; mask >= 1; mask >>= 1) {
+      if (isEven) {
+        const mid = (lngMin + lngMax) / 2
+        if (idx & mask) lngMin = mid
+        else lngMax = mid
+      } else {
+        const mid = (latMin + latMax) / 2
+        if (idx & mask) latMin = mid
+        else latMax = mid
+      }
+      isEven = !isEven
+    }
+  }
+  return {
+    lat: (latMin + latMax) / 2,
+    lng: (lngMin + lngMax) / 2,
+    sw: [latMin, lngMin],
+    ne: [latMax, lngMax]
+  }
+}
+
 export const DEFAULT_PARTS_CATALOGUE = [
   {
     id: 'part_inner_tube',
@@ -181,7 +294,8 @@ function createInitialState() {
       shopName: '',
       shopId: '',
       phone: '',
-      email: ''
+      email: '',
+      geohash: ''
     },
     bikes,
     deletedBikeIds: [],
@@ -1215,6 +1329,10 @@ class LocalFirstCore extends EventTarget {
       const jobWithShop = this.state.habits.find((j) => j && j.shopId)
       if (jobWithShop) return jobWithShop.shopId
     }
+    if (this.state && Array.isArray(this.state.parts)) {
+      const partWithShop = this.state.parts.find((p) => p && p.shopId)
+      if (partWithShop) return partWithShop.shopId
+    }
     return slugifyShopId(this.CLIENT_ID || 'default_shop')
   }
 
@@ -1226,6 +1344,9 @@ class LocalFirstCore extends EventTarget {
     const mergedProfile = {
       ...(this.state.profile || {}),
       ...profileUpdates
+    }
+    if (mergedProfile.geohash !== undefined) {
+      mergedProfile.geohash = normalizeGeohash(mergedProfile.geohash, 8)
     }
     if (role === 'shop') {
       const shopLabel =
@@ -2222,7 +2343,8 @@ class LocalFirstCore extends EventTarget {
           parsed.profile.shopId ||
           (this.state.role === 'shop' && shopLabel ? slugifyShopId(shopLabel) : ''),
         phone: parsed.profile.phone || '',
-        email: parsed.profile.email || ''
+        email: parsed.profile.email || '',
+        geohash: normalizeGeohash(parsed.profile.geohash || '', 8)
       }
     }
 
@@ -2745,15 +2867,32 @@ class LocalFirstCore extends EventTarget {
 
     const remoteIsNewer = (remotePayload.updatedAt || 0) >= (localPayload.updatedAt || 0)
 
+    const primaryProfile = remoteIsNewer ? remotePayload.profile || {} : localPayload.profile || {}
+    const secondaryProfile = remoteIsNewer ? localPayload.profile || {} : remotePayload.profile || {}
+    const pickNonEmpty = (key) => {
+      const a = primaryProfile[key]
+      if (a !== undefined && a !== null && String(a).trim() !== '') return a
+      const b = secondaryProfile[key]
+      if (b !== undefined && b !== null && String(b).trim() !== '') return b
+      return ''
+    }
+    const mergedProfile = {
+      ...secondaryProfile,
+      ...primaryProfile,
+      displayName: pickNonEmpty('displayName'),
+      shopName: pickNonEmpty('shopName'),
+      shopId: pickNonEmpty('shopId'),
+      phone: pickNonEmpty('phone'),
+      email: pickNonEmpty('email'),
+      geohash: pickNonEmpty('geohash')
+    }
+
     const merged = {
       version: 2,
       updatedAt: Math.max(localPayload.updatedAt || 0, remotePayload.updatedAt || 0),
-      role: remoteIsNewer
-        ? remotePayload.role || localPayload.role || null
-        : localPayload.role || remotePayload.role || null,
-      profile: remoteIsNewer
-        ? { ...(localPayload.profile || {}), ...(remotePayload.profile || {}) }
-        : { ...(remotePayload.profile || {}), ...(localPayload.profile || {}) },
+      // Preserve each device's own local role (e.g. Mechanic tablet vs Receptionist desktop)
+      role: localPayload.role || remotePayload.role || null,
+      profile: mergedProfile,
       selectedHabitId: remoteIsNewer
         ? remotePayload.selectedHabitId || localPayload.selectedHabitId || 'all'
         : localPayload.selectedHabitId || remotePayload.selectedHabitId || 'all',
@@ -2835,10 +2974,26 @@ class LocalFirstCore extends EventTarget {
             }
           })
 
+          const mergeServices = (primarySvcs, secondarySvcs) => {
+            const svcMap = new Map()
+            ;(secondarySvcs || []).forEach((s, idx) => {
+              if (!s) return
+              const key = s.id || `${s.title || ''}_${s.type || ''}_${idx}`
+              svcMap.set(key, s)
+            })
+            ;(primarySvcs || []).forEach((s, idx) => {
+              if (!s) return
+              const key = s.id || `${s.title || ''}_${s.type || ''}_${idx}`
+              svcMap.set(key, s)
+            })
+            return Array.from(svcMap.values())
+          }
+
           if (incomingUpdated >= existingUpdated) {
             const updatedHabit = {
               ...existing,
               ...JSON.parse(JSON.stringify(h)),
+              services: mergeServices(h.services, existing.services),
               chat: { ...(existing.chat || {}), ...(h.chat || {}) },
               logs: mergedLogs
             }
@@ -2851,6 +3006,7 @@ class LocalFirstCore extends EventTarget {
             habitMap.set(h.id, updatedHabit)
           } else {
             existing.logs = mergedLogs
+            existing.services = mergeServices(existing.services, h.services)
             existing.chat = { ...(h.chat || {}), ...(existing.chat || {}) }
             STATUSES.forEach((st) => {
               if (h[st] && (!existing[st] || h[st] > existing[st])) {
@@ -2892,8 +3048,24 @@ class LocalFirstCore extends EventTarget {
         bikeMap.delete(evt.bikeId)
       } else if (evt.type === 'bike_upsert' && evt.bikeId && evt.bikeData) {
         const existingBike = bikeMap.get(evt.bikeId)
+        const histMap = new Map()
+        ;[...(existingBike?.history || []), ...(evt.bikeData.history || [])].forEach((entry) => {
+          if (entry && entry.id) histMap.set(entry.id, entry)
+        })
+        const mergedHistory = Array.from(histMap.values()).sort(
+          (x, y) => (y.timestamp || 0) - (x.timestamp || 0)
+        )
         if (!existingBike || evt.timestamp >= (existingBike.updatedAt || 0)) {
-          bikeMap.set(evt.bikeId, { ...(existingBike || {}), ...evt.bikeData })
+          bikeMap.set(evt.bikeId, {
+            ...(existingBike || {}),
+            ...evt.bikeData,
+            history: mergedHistory
+          })
+        } else {
+          bikeMap.set(evt.bikeId, {
+            ...existingBike,
+            history: mergedHistory
+          })
         }
       } else if (evt.type === 'part_delete' && evt.partId) {
         partMap.delete(evt.partId)
@@ -2921,12 +3093,47 @@ class LocalFirstCore extends EventTarget {
         }
       } else if (evt.type === 'habit_upsert' && evt.habitId && evt.habitData) {
         const existing = habitMap.get(evt.habitId)
+        const mergeSvcs = (a, b) => {
+          const m = new Map()
+          ;(b || []).forEach((s, i) => {
+            if (s) m.set(s.id || `${s.title || ''}_${s.type || ''}_${i}`, s)
+          })
+          ;(a || []).forEach((s, i) => {
+            if (s) m.set(s.id || `${s.title || ''}_${s.type || ''}_${i}`, s)
+          })
+          return Array.from(m.values())
+        }
         if (!existing || evt.timestamp >= (existing.updatedAt || 0)) {
-          const updated = { ...(existing || {}), ...evt.habitData, updatedAt: evt.timestamp }
+          const updated = {
+            ...(existing || {}),
+            ...evt.habitData,
+            services: mergeSvcs(evt.habitData.services, existing?.services),
+            chat: { ...(existing?.chat || {}), ...(evt.habitData.chat || {}) },
+            logs: { ...(existing?.logs || {}), ...(evt.habitData.logs || {}) },
+            updatedAt: evt.timestamp
+          }
           habitMap.set(evt.habitId, updated)
+        } else {
+          existing.services = mergeSvcs(existing.services, evt.habitData.services)
+          existing.chat = { ...(evt.habitData.chat || {}), ...(existing.chat || {}) }
         }
       }
     })
+
+    // Ensure all synced devices on the same personal sync channel share a consistent shopId for parts
+    // (must run AFTER replaying mergedUpdateLog so part_upsert events don't revert shopId)
+    const canonicalShopId =
+      merged.profile.shopId ||
+      Array.from(partMap.values()).find((p) => p && p.shopId)?.shopId ||
+      ''
+    if (canonicalShopId) {
+      merged.profile.shopId = canonicalShopId
+      partMap.forEach((p, id) => {
+        if (p && p.shopId !== canonicalShopId) {
+          partMap.set(id, { ...p, shopId: canonicalShopId })
+        }
+      })
+    }
 
     merged.bikes = Array.from(bikeMap.values())
     merged.parts = Array.from(partMap.values())
@@ -3432,7 +3639,17 @@ class LocalFirstCore extends EventTarget {
           return new Promise((resolve) => {
             self.perHabitDebounceTimers[habitId] = setTimeout(() => {
               delete self.perHabitDebounceTimers[habitId]
-              self.uploadPerHabitBackup(habit).then(resolve).catch(resolve)
+              const freshHabit =
+                (core.state && Array.isArray(core.state.habits)
+                  ? core.state.habits.find((h) => h.id === habitId)
+                  : null) || habit
+              self
+                .uploadPerHabitBackup(freshHabit)
+                .then(resolve)
+                .catch((err) => {
+                  console.warn('[uploadPerHabitBackupDebounced] error:', err)
+                  resolve(null)
+                })
             }, delayMs)
           })
         },
@@ -4143,9 +4360,6 @@ class LocalFirstCore extends EventTarget {
                     })
 
                     if (localChatModified && targetJob) {
-                      targetJob._lastUploadedDataHash = core.computeDataHash(
-                        core.getPerHabitPayload(targetJob)
-                      )
                       core.saveState(true)
                     }
 

@@ -70,10 +70,31 @@ service cloud.firestore {
       allow write: if request.auth.token.permissions.bikeshop.bfx.jobs.get == true;
     }
     // Zero-knowledge client-side encrypted job/habit payloads and shared jobs (from Habitual)
+    // Enforces ENC: ciphertext prefix, ECDSA signature metadata, owner/allowedPublicKeys write guard,
+    // and immutable single-use invite / chat records (backed by Cloud Function ECDSA verification).
     match /share/{docId} {
       allow read: if true;
-      allow create, update: if request.resource.data.ciphertext != null;
-      allow delete: if resource.data.ownerPublicKey == null;
+      allow create: if request.resource.data.ciphertext is string
+        && request.resource.data.ciphertext.matches('^ENC:.*')
+        && request.resource.data.writerPublicKey is string
+        && request.resource.data.signature is string
+        && request.resource.data.ownerPublicKey == request.resource.data.writerPublicKey;
+      allow update: if request.resource.data.ciphertext is string
+        && request.resource.data.ciphertext.matches('^ENC:.*')
+        && request.resource.data.writerPublicKey is string
+        && request.resource.data.signature is string
+        && (
+          resource.data.ownerPublicKey == null
+          || (
+            request.resource.data.ownerPublicKey == resource.data.ownerPublicKey
+            && (
+              request.resource.data.writerPublicKey == resource.data.ownerPublicKey
+              || (resource.data.allowedPublicKeys is list
+                && request.resource.data.writerPublicKey in resource.data.allowedPublicKeys)
+            )
+          )
+        );
+      allow delete: if false;
 
       match /backups/{backupId} {
         allow read: if true;
@@ -82,15 +103,27 @@ service cloud.firestore {
     }
     match /share_invites/{tokenId} {
       allow read: if true;
-      allow create, update: if request.resource.data.docId != null;
+      allow create: if request.resource.data.docId is string
+        && request.resource.data.ownerPublicKey is string
+        && request.resource.data.used == false;
+      allow update: if resource.data.used == false
+        && request.resource.data.used == true
+        && request.resource.data.docId == resource.data.docId
+        && request.resource.data.ownerPublicKey == resource.data.ownerPublicKey;
+      allow delete: if false;
     }
     match /habit_chats/{docId}/messages/{msgId} {
       allow read: if true;
-      allow create, update: if request.resource.data.ciphertext != null && request.resource.data.writerPublicKey != null;
+      allow create: if request.resource.data.ciphertext is string
+        && request.resource.data.writerPublicKey is string
+        && request.resource.data.signature is string;
+      allow update, delete: if false;
     }
     match /habit_data/{syncCode} {
       allow read: if true;
-      allow create, update: if request.resource.data.ciphertext != null;
+      allow create, update: if request.resource.data.ciphertext is string
+        && request.resource.data.ciphertext.matches('^ENC:.*');
+      allow delete: if false;
     }
   }
 }

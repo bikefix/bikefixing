@@ -14,6 +14,97 @@ function calcPrice(services = [], app) {
   return formatMoney(sum, app)
 }
 
+function escapeHtml(val) {
+  return String(val ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/"/g, '&quot;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+}
+
+export function buildPrintableTicketHtml(job, mode = 'receipt', app = null) {
+  if (!job) return ''
+  const linkedBike = job.bike ? localFirst.getBike(job.bike) : null
+  const bikeName =
+    `${linkedBike?.make || job.theBike?.make || ''} ${linkedBike?.model || job.theBike?.model || ''}`.trim() ||
+    job.name ||
+    'Bike'
+  const phone =
+    job.phone || job.customer?.phone || linkedBike?.phone || linkedBike?.customer?.phone || ''
+  const customerName = job.customer?.name || linkedBike?.customer?.name || ''
+  const shopName = job.shopName || localFirst.state?.profile?.shopName || localFirst.state?.profile?.displayName || 'Bikefix'
+  const geohash = localFirst.state?.profile?.geohash || ''
+  const st = getStatus(job)
+  const pricing = getJobPricingBreakdown(job.services)
+  const isTag = mode === 'tag'
+
+  return `
+    <div class="print-ticket-sheet" data-testid="print-ticket-sheet" data-print-mode="${mode}">
+      <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:12px;">
+        <div>
+          <h2 style="margin:0; color:#111;">${escapeHtml(shopName)} — ${isTag ? 'Frame Tag' : 'Customer Receipt'}</h2>
+          <div style="font-size:0.85rem; color:#444;">
+            Job #${escapeHtml(job.id)} &bull; Date: ${escapeHtml(localFirst.getTodayKey())}${geohash ? ` &bull; Loc: ${escapeHtml(geohash)}` : ''}
+          </div>
+        </div>
+        <div class="no-print" style="display:flex; gap:6px;">
+          <button type="button" id="btn-trigger-window-print" class="btn btn-primary btn-sm">Print</button>
+          <button type="button" id="btn-close-print-sheet" class="btn btn-secondary btn-sm">Close</button>
+        </div>
+      </div>
+      <hr style="margin:10px 0; border:none; border-top:1px solid #ccc;" />
+      <div style="display:flex; flex-wrap:wrap; gap:14px; font-size:0.95rem;">
+        <div><strong>Bike:</strong> ${escapeHtml(bikeName)}</div>
+        ${customerName ? `<div><strong>Customer:</strong> ${escapeHtml(customerName)}</div>` : ''}
+        ${phone ? `<div><strong>Phone:</strong> ${escapeHtml(phone)}</div>` : ''}
+        <div><strong>Status:</strong> ${escapeHtml(st)}</div>
+        ${job.due ? `<div><strong>Due:</strong> ${escapeHtml(job.due)}</div>` : ''}
+      </div>
+      ${job.description ? `<p style="margin:8px 0 0; font-size:0.9rem;"><strong>Notes:</strong> ${escapeHtml(job.description)}</p>` : ''}
+      ${
+        Array.isArray(job.services) && job.services.length > 0
+          ? `
+        <table>
+          <thead>
+            <tr>
+              <th>Item</th>
+              <th>Type</th>
+              <th>Qty</th>
+              <th>Price</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${job.services
+              .map(
+                (s) => `
+              <tr>
+                <td>${escapeHtml(s.title)}</td>
+                <td>${escapeHtml(s.type === 'labour' ? 'Labour' : 'Part')}</td>
+                <td>${Number(s.num || 1)}</td>
+                <td>${formatMoney((s.price || 0) * (s.num || 1), app)}</td>
+              </tr>
+            `
+              )
+              .join('')}
+          </tbody>
+        </table>
+      `
+          : ''
+      }
+      ${
+        !isTag
+          ? `
+        <div style="margin-top:12px; text-align:right; font-size:0.95rem;">
+          <div>Parts: ${formatMoney(pricing.partsTotal, app)} &bull; Labour: ${formatMoney(pricing.labourTotal, app)}</div>
+          <div style="font-size:1.1rem; font-weight:700; margin-top:4px;">Total: ${calcPrice(job.services, app)}</div>
+        </div>
+      `
+          : ''
+      }
+    </div>
+  `
+}
+
 export function renderJobView(container, app, params = {}) {
   const jobId = params.id || ''
   const wrapper = document.createElement('div')
@@ -25,6 +116,7 @@ export function renderJobView(container, app, params = {}) {
   let remoteChatMessages = []
   let unsubChat = null
   let statusBanner = ''
+  let activePrintMode = null
 
   function findJob() {
     return (localFirst.state.habits || []).find(
@@ -103,6 +195,26 @@ export function renderJobView(container, app, params = {}) {
       return
     }
 
+    // Preserve active draft inputs across background sync re-renders
+    const draftIds = [
+      'chat-msg-input',
+      'detail-part-search',
+      'detail-catalogue-part-qty',
+      'add-part-title',
+      'add-part-item-price',
+      'add-part-labour-price',
+      'add-labour-title',
+      'add-labour-hours',
+      'add-labour-rate',
+      'new-log-note'
+    ]
+    const savedDrafts = {}
+    const activeElId = document.activeElement && wrapper.contains(document.activeElement) ? document.activeElement.id : ''
+    draftIds.forEach((id) => {
+      const el = wrapper.querySelector(`#${id}`)
+      if (el && el.value !== '') savedDrafts[id] = el.value
+    })
+
     const job = findJob()
     if (!job) {
       wrapper.innerHTML = `
@@ -172,9 +284,15 @@ export function renderJobView(container, app, params = {}) {
 
     wrapper.innerHTML = `
       <div class="job-detail-nav">
-        <a href="/jobs" class="btn btn-secondary btn-sm">&larr; Back to Jobs</a>
-        <span class="role-badge">${roleLabel}</span>
+        <a href="/jobs" class="btn btn-secondary btn-sm">&larr; Back</a>
+        <div class="role-toggle-row">
+          <button type="button" id="btn-print-tag" data-testid="btn-print-tag" class="btn btn-secondary btn-sm">Print Tag</button>
+          <button type="button" id="btn-print-receipt" data-testid="btn-print-receipt" class="btn btn-secondary btn-sm">Receipt</button>
+          <span class="role-badge">${roleLabel}</span>
+        </div>
       </div>
+
+      ${activePrintMode ? buildPrintableTicketHtml(job, activePrintMode, app) : ''}
 
       ${statusBanner ? `<div class="status-banner status-banner-info">${statusBanner}</div>` : ''}
 
@@ -274,18 +392,29 @@ export function renderJobView(container, app, params = {}) {
             !isReadOnly
               ? `
             <div class="bike-history-drawer">
-              <h4>Add Shop Part</h4>
-              <div class="form-row-3 add-bike-history-form">
+              <h4>Add Shop Parts</h4>
+              <div class="part-picker-box" style="margin-bottom: 10px;">
+                <div class="form-row-2" style="margin-bottom: 6px;">
+                  <input
+                    type="search"
+                    id="detail-part-search"
+                    data-testid="detail-part-search"
+                    placeholder="Search parts by name, make, category, part #..."
+                  />
+                  <input type="number" id="detail-catalogue-part-qty" value="1" min="1" step="1" placeholder="Qty" />
+                </div>
+                <div id="detail-part-results" class="part-picker-results" data-testid="detail-part-results"></div>
+              </div>
+              <div class="form-row-2 add-bike-history-form">
                 <select id="detail-catalogue-part-select" class="form-select" data-testid="detail-catalogue-part-select">
                   <option value="">-- Select Shop Part --</option>
                   ${partsCatalogue
                     .map(
                       (p) =>
-                        `<option value="${p.id}">${p.title} (Part ${formatMoney(p.itemPrice, app)} + Labour ${formatMoney(p.labourPrice, app)})</option>`
+                        `<option value="${p.id}">${escapeHtml(p.title)} (Part ${formatMoney(p.itemPrice, app)} + Labour ${formatMoney(p.labourPrice, app)})</option>`
                     )
                     .join('')}
                 </select>
-                <input type="number" id="detail-catalogue-part-qty" value="1" min="1" step="1" placeholder="Qty" />
                 <button type="button" id="btn-detail-add-catalogue-part" class="btn btn-secondary btn-sm" data-testid="btn-detail-add-catalogue-part">
                   + Add Part
                 </button>
@@ -448,11 +577,61 @@ export function renderJobView(container, app, params = {}) {
       </div>
     `
 
+    // Restore any in-progress draft input values before binding events so filtered lists reflect them
+    Object.keys(savedDrafts).forEach((id) => {
+      const el = wrapper.querySelector(`#${id}`)
+      if (el) el.value = savedDrafts[id]
+    })
+
     renderChatList(job)
     bindDetailEvents(job)
+
+    if (activeElId) {
+      const refocused = wrapper.querySelector(`#${activeElId}`)
+      if (refocused) refocused.focus()
+    }
   }
 
   function bindDetailEvents(job) {
+    wrapper.querySelector('#btn-print-tag')?.addEventListener('click', () => {
+      activePrintMode = 'tag'
+      render()
+      if (typeof window !== 'undefined' && typeof window.print === 'function') {
+        try {
+          window.print()
+        } catch {
+          // ignore in headless/jsdom
+        }
+      }
+    })
+
+    wrapper.querySelector('#btn-print-receipt')?.addEventListener('click', () => {
+      activePrintMode = 'receipt'
+      render()
+      if (typeof window !== 'undefined' && typeof window.print === 'function') {
+        try {
+          window.print()
+        } catch {
+          // ignore in headless/jsdom
+        }
+      }
+    })
+
+    wrapper.querySelector('#btn-trigger-window-print')?.addEventListener('click', () => {
+      if (typeof window !== 'undefined' && typeof window.print === 'function') {
+        try {
+          window.print()
+        } catch {
+          // ignore
+        }
+      }
+    })
+
+    wrapper.querySelector('#btn-close-print-sheet')?.addEventListener('click', () => {
+      activePrintMode = null
+      render()
+    })
+
     wrapper.querySelectorAll('[data-status-step]').forEach((btn) => {
       btn.addEventListener('click', () => {
         if (job.sharing && job.sharing.readOnly) return
@@ -461,6 +640,153 @@ export function renderJobView(container, app, params = {}) {
         render()
       })
     })
+
+    const partMatchesBikeMake = (part, bikeMake) => {
+      const makeNorm = String(bikeMake || '')
+        .trim()
+        .toLowerCase()
+      if (!makeNorm || makeNorm.length < 2) return 0
+      const pMake = String(part?.make || '')
+        .trim()
+        .toLowerCase()
+      if (pMake && (pMake === makeNorm || pMake.includes(makeNorm) || makeNorm.includes(pMake))) {
+        return 2
+      }
+      const text = [part?.title, part?.displayName, part?.model, part?.category]
+        .filter(Boolean)
+        .join(' ')
+        .toLowerCase()
+      if (text.includes(makeNorm)) {
+        return 1
+      }
+      return 0
+    }
+
+    const renderDetailPartResults = (query = '') => {
+      const resultsEl = wrapper.querySelector('#detail-part-results')
+      if (!resultsEl) return
+      const allParts = localFirst.getPartsCatalogue(job.shopId)
+      if (allParts.length === 0) {
+        resultsEl.innerHTML = `<div class="panel-hint" style="margin:0;">No shop parts in catalogue yet.</div>`
+        return
+      }
+      const linkedBike = job.bike ? localFirst.getBike(job.bike) : null
+      const bikeMake = (linkedBike?.make || job.theBike?.make || '').trim()
+      const q = String(query || '')
+        .trim()
+        .toLowerCase()
+      const tokens = q ? q.split(/\s+/).filter(Boolean) : []
+      const matches = !tokens.length
+        ? [...allParts]
+        : allParts.filter((p) => {
+            const haystack = [
+              p.title,
+              p.displayName,
+              p.make,
+              p.model,
+              p.category,
+              p.supplierPartNo,
+              p.supplierId,
+              p.barcode,
+              p.id
+            ]
+              .filter(Boolean)
+              .join(' ')
+              .toLowerCase()
+            return tokens.every((tok) => haystack.includes(tok))
+          })
+      if (bikeMake.length >= 2) {
+        matches.sort((a, b) => partMatchesBikeMake(b, bikeMake) - partMatchesBikeMake(a, bikeMake))
+      }
+      if (matches.length === 0) {
+        resultsEl.innerHTML = `<div class="panel-hint" style="margin:0;">No parts match "${escapeHtml(query)}".</div>`
+        return
+      }
+      const makeMatches = []
+      const rest = []
+      matches.forEach((p) => {
+        if (partMatchesBikeMake(p, bikeMake) > 0) {
+          makeMatches.push(p)
+        } else {
+          rest.push(p)
+        }
+      })
+      const renderDetailRow = (p, showCat) => {
+        const meta = [p.make, showCat ? p.category : '', p.supplierPartNo].filter(Boolean).join(' · ')
+        const isMakeMatch = partMatchesBikeMake(p, bikeMake) > 0
+        return `
+          <div class="part-picker-row">
+            <div class="part-picker-info">
+              <div>
+                <strong>${escapeHtml(p.title)}</strong>
+                ${isMakeMatch ? `<span class="local-badge" style="margin-left:4px; font-size:0.72rem;">${escapeHtml(bikeMake)} match</span>` : ''}
+              </div>
+              ${meta ? `<span class="part-picker-meta">${escapeHtml(meta)}</span>` : ''}
+              <span class="part-picker-price">Part ${formatMoney(p.itemPrice, app)} + Labour ${formatMoney(p.labourPrice, app)}</span>
+            </div>
+            <button
+              type="button"
+              class="btn btn-secondary btn-sm"
+              data-detail-quick-add-part="${escapeHtml(p.id)}"
+            >+ Add</button>
+          </div>
+        `
+      }
+      const buildSection = (list, isMakeSection) => {
+        const groups = new Map()
+        list.forEach((p) => {
+          const rawCat = String(p?.category || '').trim()
+          const cat = isMakeSection
+            ? rawCat && rawCat.toLowerCase() !== bikeMake.toLowerCase()
+              ? `${bikeMake} — ${rawCat}`
+              : bikeMake
+            : rawCat || 'Other'
+          if (!groups.has(cat)) groups.set(cat, [])
+          groups.get(cat).push(p)
+        })
+        return Array.from(groups.entries())
+          .map(([cat, items]) => {
+            if (items.length <= 1) {
+              return items.map((p) => renderDetailRow(p, true)).join('')
+            }
+            return `
+              <details class="part-picker-group${isMakeSection ? ' part-picker-group-make' : ''}" data-part-category="${escapeHtml(cat)}">
+                <summary class="part-picker-category-header">
+                  <span class="part-picker-category-name">${escapeHtml(cat)}</span>
+                  <span class="part-picker-category-count">(${items.length})</span>
+                </summary>
+                <div class="part-picker-group-items">
+                  ${items.map((p) => renderDetailRow(p, false)).join('')}
+                </div>
+              </details>
+            `
+          })
+          .join('')
+      }
+      resultsEl.innerHTML = buildSection(makeMatches, true) + buildSection(rest, false)
+
+      resultsEl.querySelectorAll('[data-detail-quick-add-part]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const partId = btn.getAttribute('data-detail-quick-add-part') || ''
+          const qty = parseInt(
+            wrapper.querySelector('#detail-catalogue-part-qty')?.value || '1',
+            10
+          )
+          if (!partId) return
+          localFirst.addJobPart(job.id, { partId, num: Math.max(1, qty || 1) }).then(() => {
+            render()
+          })
+        })
+      })
+    }
+
+    const detailPartSearchInput = wrapper.querySelector('#detail-part-search')
+    if (detailPartSearchInput) {
+      renderDetailPartResults(detailPartSearchInput.value || '')
+      detailPartSearchInput.addEventListener('input', (e) => {
+        renderDetailPartResults(e.target.value)
+      })
+    }
 
     const addCatPartBtn = wrapper.querySelector('#btn-detail-add-catalogue-part')
     if (addCatPartBtn) {
@@ -488,6 +814,8 @@ export function renderJobView(container, app, params = {}) {
           wrapper.querySelector('#add-part-labour-price')?.value || '0'
         )
         if (!title) return
+        const titleEl = wrapper.querySelector('#add-part-title')
+        if (titleEl) titleEl.value = ''
         localFirst.addJobPart(job.id, { title, itemPrice, labourPrice, num: 1 }).then(() => {
           render()
         })
@@ -537,6 +865,8 @@ export function renderJobView(container, app, params = {}) {
       addLogBtn.addEventListener('click', () => {
         const note = wrapper.querySelector('#new-log-note')?.value.trim() || ''
         if (!note) return
+        const noteEl = wrapper.querySelector('#new-log-note')
+        if (noteEl) noteEl.value = ''
         const today = localFirst.getTodayKey()
         const curr = (job.logs && job.logs[today]) || { count: 0, note: '' }
         const combinedNote = curr.note ? `${curr.note} | ${note}` : note
@@ -562,28 +892,29 @@ export function renderJobView(container, app, params = {}) {
               : localFirst.state.role === 'receptionist'
                 ? 'Receptionist'
                 : 'Customer')
+        const currentJob = findJob() || job
         const now = Date.now()
         const key = `${now}-${senderName}`
-        if (!job.chat) job.chat = {}
-        job.chat[key] = {
+        if (!currentJob.chat) currentJob.chat = {}
+        currentJob.chat[key] = {
           txt,
           senderName,
           senderRole: localFirst.state.role || 'customer',
           timestamp: now
         }
-        localFirst.saveHabit(job)
+        localFirst.saveHabit(currentJob)
 
-        if (job.sharing && job.sharing.enabled && job.sharing.docId) {
+        if (currentJob.sharing && currentJob.sharing.enabled && currentJob.sharing.docId) {
           localFirst.SyncTargets.Firestore.sendSharedHabitMessage(
-            job.sharing.docId,
+            currentJob.sharing.docId,
             txt,
             senderName,
-            job.sharing.password
+            currentJob.sharing.password
           ).catch((err) => {
             console.warn('Encrypted chat cloud send fallback (saved locally):', err)
           })
         }
-        renderChatList(job)
+        renderChatList(currentJob)
       })
     }
 

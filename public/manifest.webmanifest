@@ -1,0 +1,25 @@
+{
+  "name": "Bikefix Workshop",
+  "short_name": "Bikefix",
+  "description": "Local-first bike workshop jobs, bikes, parts, and encrypted sharing.",
+  "start_url": "/jobs",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "any",
+  "theme_color": "#ed6803",
+  "background_color": "#181818",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/bikefix.png",
+      "sizes": "300x125",
+      "type": "image/png",
+      "purpose": "any"
+    }
+  ]
+}

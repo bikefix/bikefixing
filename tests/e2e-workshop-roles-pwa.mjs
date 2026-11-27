@@ -1,0 +1,157 @@
+/**
+ * E2E Test (Real Chromium against Production `vite preview` Build):
+ * Verifies core production workshop & PWA functionality:
+ * 1. Production assets served cleanly: `/manifest.webmanifest`, `/sw.js`, `/parts-template.csv`.
+ * 2. Mechanic To-Do Queue shows ONLY `ToDo` jobs (excludes `Booked`), allows logging
+ *    parts + workshop labour on JobView, renders printable Frame Tag & Customer Receipt,
+ *    and removes the job from the To-Do queue once marked `Ready`.
+ * 3. Full browser reload (`page.reload()`) confirms 100% offline local persistence.
+ */
+import assert from 'node:assert/strict'
+import { loadPlaywright, startPreviewServer, onboardRole } from './e2e-helpers.mjs'
+
+const { chromium } = loadPlaywright()
+
+async function run() {
+  const server = await startPreviewServer(4182)
+  let browser
+  try {
+    // ------------------------------------------------------------------
+    // 1. Verify production PWA & static template assets on HTTP
+    // ------------------------------------------------------------------
+    const manifestRes = await fetch(`${server.baseUrl}/manifest.webmanifest`)
+    assert.equal(manifestRes.status, 200, 'Expected /manifest.webmanifest HTTP 200')
+    const manifest = await manifestRes.json()
+    assert.ok(manifest.name, 'Manifest must have a name')
+    assert.equal(manifest.display, 'standalone', 'Manifest display should be standalone')
+
+    const swRes = await fetch(`${server.baseUrl}/sw.js`)
+    assert.equal(swRes.status, 200, 'Expected /sw.js HTTP 200')
+    const swText = await swRes.text()
+    assert.ok(swText.includes('self.addEventListener'), 'Service worker must register listeners')
+
+    const csvRes = await fetch(`${server.baseUrl}/parts-template.csv`)
+    assert.equal(csvRes.status, 200, 'Expected /parts-template.csv HTTP 200')
+    const csvLines = (await csvRes.text()).trim().split(/\r?\n/)
+    assert.equal(csvLines.length, 1, 'Template CSV must be header-only (no data rows)')
+    assert.equal(
+      csvLines[0],
+      'Id,Category,Make,Model,Cost,Item Price,Labour Price,Job Description,Weight,Supplier_ID,Supplier Part No,Last Order,Ordered by,Barcode,Visible to Customer'
+    )
+
+    // ------------------------------------------------------------------
+    // 2. Mechanic To-Do Queue, Parts/Labour Logging, Printable Tag/Receipt
+    // ------------------------------------------------------------------
+    browser = await chromium.launch({ headless: true })
+    const context = await browser.newContext()
+    const page = await context.newPage()
+    page.setDefaultTimeout(15000)
+
+    await onboardRole(page, server.baseUrl, 'shop', 'Workshop Alpha')
+
+    // Add a shop part
+    await page.click('[data-testid="btn-parts-catalogue"]')
+    await page.fill('#cat-part-title', 'KMC X11 Chain')
+    await page.fill('#cat-part-category', 'Transmission - Chains')
+    await page.fill('#cat-part-make', 'KMC')
+    await page.fill('#cat-part-item-price', '30')
+    await page.fill('#cat-part-labour-price', '10')
+    await page.click('[data-testid="btn-save-catalogue-part"]')
+    await page.waitForFunction(() =>
+      document.querySelector('[data-testid="parts-catalogue-table"]')?.textContent.includes('KMC X11 Chain')
+    )
+    await page.click('#btn-close-parts-catalogue')
+
+    // Create 1 Booked job and 1 ToDo job
+    await page.click('#btn-toggle-create')
+    await page.fill('#new-bike-make', 'Giant')
+    await page.fill('#new-bike-model', 'Defy')
+    await page.selectOption('#new-job-status', 'Booked')
+    await page.fill('#new-service-title', 'Booked Only Job')
+    await page.click('[data-testid="btn-save-new-job"]')
+
+    await page.click('#btn-toggle-create')
+    await page.fill('#new-bike-make', 'Canyon')
+    await page.fill('#new-bike-model', 'Grail')
+    await page.selectOption('#new-job-status', 'ToDo')
+    await page.fill('#new-service-title', 'Drivetrain Overhaul')
+    await page.fill('#new-service-price', '50')
+    await page.click('[data-testid="btn-save-new-job"]')
+
+    // Switch role to Mechanic via Profile (/login)
+    await page.goto(`${server.baseUrl}/login`, { waitUntil: 'domcontentloaded' })
+    await page.click('[data-testid="select-role-mechanic"]')
+    await page.goto(`${server.baseUrl}/jobs`, { waitUntil: 'domcontentloaded' })
+
+    // Mechanic sees ONLY the ToDo job (Canyon Grail), NOT the Booked job (Giant Defy)
+    await page.waitForSelector('[data-testid="mechanic-todo-banner"]')
+    const mechJobsText = await page.textContent('[data-testid="jobs-list"]')
+    assert.ok(mechJobsText.includes('Canyon Grail'), 'Mechanic should see ToDo job')
+    assert.ok(!mechJobsText.includes('Giant Defy'), 'Mechanic must NOT see Booked job in To-Do queue')
+
+    // Open JobView, add KMC X11 Chain part + extra labour, print Frame Tag & Receipt
+    await page.click('.job-card a[href^="/job/"]')
+    await page.waitForSelector('[data-testid="detail-part-search"]')
+    await page.fill('[data-testid="detail-part-search"]', 'KMC')
+    await page.click('[data-detail-quick-add-part]')
+
+    await page.fill('#add-labour-title', 'Hanger Alignment')
+    await page.fill('#add-labour-hours', '0.5')
+    await page.fill('#add-labour-rate', '40')
+    await page.click('[data-testid="btn-add-labour"]')
+
+    // Expected total: 50 + (30 + 10) + (0.5 * 40) = 110.00
+    await page.waitForFunction(() =>
+      document.querySelector('[data-testid="job-overall-total"]')?.textContent.includes('110.00')
+    )
+
+    // Render printable Frame Tag & Customer Receipt
+    await page.evaluate(() => {
+      window.print = () => {}
+    })
+    await page.click('[data-testid="btn-print-tag"]')
+    await page.waitForSelector('[data-testid="print-ticket-sheet"]')
+    const tagText = await page.textContent('[data-testid="print-ticket-sheet"]')
+    assert.ok(tagText.includes('Frame Tag'), 'Frame Tag heading must be shown')
+    assert.ok(tagText.includes('Canyon Grail'), 'Frame Tag must include bike name')
+
+    await page.click('[data-testid="btn-print-receipt"]')
+    await page.waitForFunction(() => {
+      const sheet = document.querySelector('[data-testid="print-ticket-sheet"]')
+      return sheet && sheet.textContent.includes('Customer Receipt') && sheet.textContent.includes('110.00')
+    })
+
+    // Mark Ready -> returns to /jobs -> To-Do queue is now empty!
+    await page.click('[data-status-step="Ready"]')
+    await page.waitForFunction(() =>
+      document.querySelector('[data-testid="job-current-status"]')?.textContent.trim() === 'Ready'
+    )
+
+    // ------------------------------------------------------------------
+    // 3. Offline Persistence across full browser reload
+    // ------------------------------------------------------------------
+    await page.reload({ waitUntil: 'domcontentloaded' })
+    await page.waitForFunction(() =>
+      document.querySelector('[data-testid="job-current-status"]')?.textContent.trim() === 'Ready' &&
+      document.querySelector('[data-testid="job-overall-total"]')?.textContent.includes('110.00')
+    )
+
+    await page.goto(`${server.baseUrl}/jobs`, { waitUntil: 'domcontentloaded' })
+    await page.waitForFunction(() =>
+      document.querySelector('[data-testid="jobs-list"]')?.textContent.includes('No jobs are currently in the To-Do queue')
+    )
+
+    console.log(
+      'PASS: e2e-workshop-roles-pwa (PWA assets + CSV template + Mechanic To-Do + Parts/Labour + Print Tag/Receipt + Reload persistence!)'
+    )
+    await context.close()
+  } finally {
+    if (browser) await browser.close()
+    server.stop()
+  }
+}
+
+run().catch((err) => {
+  console.error('FAILED e2e-workshop-roles-pwa:', err)
+  process.exit(1)
+})

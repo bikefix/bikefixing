@@ -1,0 +1,235 @@
+/**
+ * E2E Test (Real Chromium + Live Zero-Dependency Local LAN Sync Server — No Firebase):
+ * Verifies:
+ * 1. Boots real `scripts/lan-sync-server.js` with a temp JSON storage file.
+ * 2. Device A (Bike Shop Owner) configures Passphrase, Sync Code, and LAN URL on /sync,
+ *    creates a bike, part (with private cost/lastOrder), job, and shop page, and syncs.
+ * 3. Audits the on-disk `.workshop-sync-data.json` file: verifies all 4 sharded encrypted
+ *    buckets (`jobs`, `bikes`, `parts`, `pages`) contain ONLY `ENC:` ciphertext with zero
+ *    plaintext leakage of customer/bike/part/cost data.
+ * 4. Audits cryptographic auth: unsigned/forged PUT to LAN server is rejected (401/403).
+ * 5. Device B (Mechanic) pairs via QR hash `#sync?code=...&pass=...&lan=...&lp=...`,
+ *    pulls all 4 sharded buckets, preserves its Mechanic role, and receives live SSE updates
+ *    when Device A adds another part without clicking Sync Now.
+ */
+import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { createLanSyncServer } from '../scripts/lan-sync-server.js'
+import {
+  loadPlaywright,
+  startPreviewServer,
+  onboardRole
+} from './e2e-helpers.mjs'
+
+const { chromium } = loadPlaywright()
+
+async function createPlainPage(browser) {
+  const context = await browser.newContext()
+  const page = await context.newPage()
+  page.setDefaultTimeout(15000)
+  return { context, page }
+}
+
+async function run() {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'bikefix-lan-e2e-'))
+  const dataFile = path.join(tmpDir, 'workshop-sync-e2e.json')
+  const lanServer = createLanSyncServer({ port: 0, dataFile })
+  const lanPort = await new Promise((resolve) => {
+    lanServer.server.listen(0, '127.0.0.1', () => {
+      resolve(lanServer.server.address().port)
+    })
+  })
+  const lanUrl = `http://127.0.0.1:${lanPort}`
+
+  const preview = await startPreviewServer(4181)
+  let browser
+  try {
+    // Health check on live LAN server
+    const healthRes = await fetch(`${lanUrl}/health`)
+    assert.equal(healthRes.status, 200)
+    const healthJson = await healthRes.json()
+    assert.equal(healthJson.ok, true)
+
+    browser = await chromium.launch({ headless: true })
+
+    const syncCode = 'LAN' + Math.random().toString(36).slice(2, 6).toUpperCase()
+    const passphrase = 'lan-zero-knowledge-bikefix-passphrase'
+
+    // ------------------------------------------------------------------
+    // 1. DEVICE A (Bike Shop Owner): Add data & sync via Local LAN Server
+    // ------------------------------------------------------------------
+    const { context: ctxA, page: pageA } = await createPlainPage(browser)
+    await onboardRole(pageA, preview.baseUrl, 'shop', 'Pi Workshop')
+
+    await pageA.click('[data-testid="btn-add-bike"]')
+    await pageA.fill('#bike-form-make', 'Kona')
+    await pageA.fill('#bike-form-model', 'Sutra LTD')
+    await pageA.fill('#bike-form-owner', 'Private Client Alpha')
+    await pageA.fill('#bike-form-phone', '+44 7700 900123')
+    await pageA.click('[data-testid="btn-save-bike"]')
+
+    await pageA.click('[data-action="new-job-for-bike"]')
+    await pageA.fill('#new-service-title', 'Bottom Bracket Overhaul')
+    await pageA.selectOption('#new-job-status', 'ToDo')
+    await pageA.click('[data-testid="btn-save-new-job"]')
+
+    await pageA.click('[data-testid="btn-parts-catalogue"]')
+    await pageA.fill('#cat-part-title', 'Chris King T47 BB')
+    await pageA.fill('#cat-part-make', 'Chris King')
+    await pageA.fill('#cat-part-item-price', '180')
+    await pageA.fill('#cat-part-labour-price', '35')
+    await pageA.fill('#cat-part-cost', '112.50')
+    await pageA.fill('#cat-part-last-order', '2026-11-15')
+    await pageA.click('[data-testid="btn-save-catalogue-part"]')
+    await pageA.waitForFunction(() =>
+      document.querySelector('[data-testid="parts-catalogue-table"]')?.textContent.includes('Chris King T47 BB')
+    )
+    await pageA.click('#btn-close-parts-catalogue')
+
+    // Configure Master Passphrase, Sync Code, and Local LAN Server on /sync
+    await pageA.goto(`${preview.baseUrl}/sync`, { waitUntil: 'domcontentloaded' })
+    await pageA.waitForSelector('[data-testid="input-sync-passphrase"]')
+    await pageA.fill('[data-testid="input-sync-passphrase"]', passphrase)
+    await pageA.click('[data-testid="btn-save-passphrase"]')
+    await pageA.waitForSelector('[data-testid="passphrase-status-badge"]')
+
+    // Enable Pair Another Device so we can set syncCode and copy the QR pairing link
+    const chkShare = pageA.locator('[data-testid="chk-firestore-share-mode"]')
+    if (!(await chkShare.isChecked())) await chkShare.check()
+    await pageA.fill('[data-testid="input-firestore-sync-code"]', syncCode)
+    await pageA.click('[data-testid="btn-save-firestore-code"]')
+
+    // Enable Local LAN Sync (disable Firestore so this is 100% LAN-only!)
+    const chkFs = pageA.locator('[data-testid="chk-sync-firestore"]')
+    if (await chkFs.isChecked()) await chkFs.uncheck()
+    await pageA.fill('[data-testid="input-lan-sync-url"]', lanUrl)
+    await pageA.click('[data-testid="btn-save-lan-sync"]')
+
+    await pageA.waitForFunction(() =>
+      document.querySelector('[data-testid="sync-feedback-banner"]')?.textContent.includes('LAN')
+    )
+
+    // Push all 4 sharded encrypted buckets to the LAN server
+    await pageA.click('[data-testid="btn-trigger-sync"]')
+
+    // Wait for the encrypted JSON file on disk to contain all 4 sharded buckets
+    let diskRaw = ''
+    for (let i = 0; i < 40; i++) {
+      if (fs.existsSync(dataFile)) {
+        diskRaw = fs.readFileSync(dataFile, 'utf8')
+        if (
+          diskRaw.includes('"jobs"') &&
+          diskRaw.includes('"bikes"') &&
+          diskRaw.includes('"parts"') &&
+          diskRaw.includes('"pages"') &&
+          diskRaw.includes('ENC:')
+        ) {
+          break
+        }
+      }
+      await new Promise((r) => setTimeout(r, 150))
+    }
+
+    const diskParsed = JSON.parse(diskRaw)
+    const chan = diskParsed[syncCode]
+    assert.ok(chan, `Expected channel ${syncCode} in LAN storage file`)
+    for (const b of ['jobs', 'bikes', 'parts', 'pages']) {
+      assert.ok(
+        chan.buckets?.[b]?.ciphertext?.startsWith('ENC:'),
+        `Bucket "${b}" must store AES-256-GCM ENC: ciphertext`
+      )
+    }
+    for (const secret of ['Private Client Alpha', 'Sutra LTD', 'Chris King T47 BB', '112.50', '+44 7700 900123']) {
+      assert.ok(!diskRaw.includes(secret), `LAN disk file must never leak plaintext "${secret}"`)
+    }
+
+    // ------------------------------------------------------------------
+    // 2. SECURITY AUDIT: Unsigned / unauthorized PUT must be rejected
+    // ------------------------------------------------------------------
+    const forgeRes = await fetch(`${lanUrl}/workshop_sync/${syncCode}/jobs`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        ciphertext: 'ENC:forgedciphertext',
+        writerPublicKey: 'invalid-key',
+        signature: 'invalid-sig',
+        updatedAt: Date.now()
+      })
+    })
+    assert.ok(
+      forgeRes.status === 401 || forgeRes.status === 403,
+      `Expected 401/403 on forged LAN PUT, got ${forgeRes.status}`
+    )
+
+    // Extract the pairing link (which contains code, pass, lan, and owner-signed lp pairingProof)
+    const pairingLink = await pageA.evaluate(async () => {
+      const core = window.HabitualCore
+      if (core?.SyncTargets?.LocalLAN?.createPairingProof) {
+        await core.SyncTargets.LocalLAN.createPairingProof(core.SyncTargets.Firestore.getSyncCode()).catch(() => {})
+      }
+      return core?.SyncManager?.getDevicePairingLink?.() || ''
+    })
+    assert.ok(pairingLink.includes('#sync?'), 'Expected #sync? pairing link')
+    assert.ok(pairingLink.includes('lan='), 'Expected lan= URL in pairing link')
+
+    // ------------------------------------------------------------------
+    // 3. DEVICE B (Mechanic): Pair via QR link, pull all 4 buckets over LAN,
+    //    preserve Mechanic role, and receive live SSE update from Device A
+    // ------------------------------------------------------------------
+    const { context: ctxB, page: pageB } = await createPlainPage(browser)
+    await onboardRole(pageB, preview.baseUrl, 'mechanic', 'Workshop Tablet')
+
+    await pageB.goto(pairingLink, { waitUntil: 'domcontentloaded' })
+    await pageB.waitForSelector('[data-testid="sync-feedback-banner"]')
+    await pageB.goto(`${preview.baseUrl}/jobs`, { waitUntil: 'domcontentloaded' })
+    await pageB.waitForSelector('[data-testid="active-role-badge"]')
+
+    // Device B preserves its Mechanic role and sees the ToDo job + synced part
+    const badgeB = await pageB.textContent('[data-testid="active-role-badge"]')
+    assert.ok(badgeB.includes('Mechanic'), 'Device B must preserve Mechanic role after LAN pairing')
+
+    await pageB.waitForFunction(() => {
+      const jobs = document.querySelector('[data-testid="jobs-list"]')?.textContent || ''
+      return jobs.includes('Sutra LTD') && jobs.includes('Bottom Bracket Overhaul')
+    })
+
+    await pageB.click('[data-testid="btn-parts-catalogue"]')
+    await pageB.waitForFunction(() =>
+      document.querySelector('[data-testid="parts-catalogue-table"]')?.textContent.includes('Chris King T47 BB')
+    )
+
+    // Live SSE sync: Device A adds a new part -> appears live on Device B without clicking Sync Now!
+    await pageA.goto(`${preview.baseUrl}/jobs`, { waitUntil: 'domcontentloaded' })
+    await pageA.click('[data-testid="btn-parts-catalogue"]')
+    await pageA.fill('#cat-part-title', 'Phil Wood Grease')
+    await pageA.fill('#cat-part-item-price', '14')
+    await pageA.fill('#cat-part-labour-price', '0')
+    await pageA.click('[data-testid="btn-save-catalogue-part"]')
+
+    await pageB.waitForFunction(
+      () =>
+        document
+          .querySelector('[data-testid="parts-catalogue-table"]')
+          ?.textContent.includes('Phil Wood Grease'),
+      { timeout: 15000 }
+    )
+
+    console.log(
+      'PASS: e2e-lan-sync-browser (Real Local LAN Server + 4 sharded ENC: buckets + ECDSA 401/403 + QR pairing + live SSE sync!)'
+    )
+    await ctxA.close()
+    await ctxB.close()
+  } finally {
+    if (browser) await browser.close()
+    preview.stop()
+    await new Promise((r) => lanServer.server.close(r))
+    fs.rmSync(tmpDir, { recursive: true, force: true })
+  }
+}
+
+run().catch((err) => {
+  console.error('FAILED e2e-lan-sync-browser:', err)
+  process.exit(1)
+})

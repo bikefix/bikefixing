@@ -1,0 +1,438 @@
+# Bikefix Data Architecture, Firestore & Raspberry Pi Sync Guide
+
+Bikefix is **local-first** and **zero-knowledge by default**. All workshop records, bikes, parts, and customer jobs live locally on your device first, and only leave the device when you explicitly enable **Data Sync**, **share a job**, or **publish your public storefront / Customer Menu**.
+
+---
+
+## Table of Contents
+1. [Where Each Piece of Data Goes](#1-where-each-piece-of-data-goes)
+2. [Local Storage & State Schema](#2-local-storage--state-schema)
+3. [Public vs. Private Data Split & Map Listing Rules](#3-public-vs-private-data-split--map-listing-rules)
+4. [Firestore Database Collections & Document Structures](#4-firestore-database-collections--document-structures)
+5. [Setting Up a Raspberry Pi or Mini Server (Local Wi-Fi Sync)](#5-setting-up-a-raspberry-pi-or-mini-server-local-wi-fi-sync)
+6. [Offline Conflict Resolution, Merges & Tombstones](#6-offline-conflict-resolution-merges--tombstones)
+7. [Markdown Security & Progressive Images](#7-markdown-security--progressive-images)
+8. [Parts CSV Format & Customer Menu](#8-parts-csv-format--customer-menu)
+9. [Backups, Recovery & Troubleshooting](#9-backups-recovery--troubleshooting)
+
+---
+
+## 1. Where Each Piece of Data Goes
+
+| Data | Local Device (`localStorage` / IndexedDB) | Local Raspberry Pi / Mini Server | Firebase Firestore (Cloud) | Encrypted? | Signed (ECDSA P-256)? |
+| :--- | :---: | :---: | :---: | :---: | :---: |
+| **Workshop Jobs (`jobs`)** | Always | `workshop_sync/:code/jobs` | `workshop_sync/{code}/buckets/jobs` | **Yes** (`ENC:...`) | **Yes** |
+| **Reusable Bikes (`bikes`)** | Always | `workshop_sync/:code/bikes` | `workshop_sync/{code}/buckets/bikes` | **Yes** (`ENC:...`) | **Yes** |
+| **Internal Parts & Costs (`parts`)** | Always *(staff)* | `workshop_sync/:code/parts` | `workshop_sync/{code}/buckets/parts` | **Yes** (`ENC:...`) | **Yes** |
+| **Shop Pages Drafts (`shopPages`)** | Always *(owner)* | `workshop_sync/:code/pages` | `workshop_sync/{code}/buckets/pages` | **Yes** (`ENC:...`) | **Yes** |
+| **Shared Customer Job** | Always | — | `shared_jobs/{docId}` | **Yes** (`ENC:...`) | **Yes** |
+| **Shared Job Chat Messages** | Always | — | `job_chats/{docId}/messages/{msgId}` | **Yes** (`ENC:...`) | **Yes** |
+| **Co-Editor Invite Tokens** | — | — | `job_invites/{tokenId}` | Metadata only | Owner key pinned |
+| **Public Storefront, Opening Hours & Customer Menu** | Always | — | `shop_public/{shopId}` | **No** (public) | **Yes** (shop key) |
+| **Public Shop Pages (Markdown)** | Always | — | `shop_pages/{pageId}` & `shop_public/{shopId}` | **No** (public) | **Yes** (shop key) |
+| **Customer Location (`customerLocation`)** | Always *(local only)* | Never | Never | Local only | — |
+| **Device Role (`shop` / `mechanic` / `receptionist` / `customer`)** | Always *(per-device)* | Never overwritten | Never overwritten | Local only | — |
+
+---
+
+## 2. Local Storage & State Schema
+
+| Storage Layer | Key / Store | Purpose |
+| :--- | :--- | :--- |
+| **`localStorage`** | `bikefix_local_first_v1` | Primary local state store for fast synchronous reads/writes. |
+| **IndexedDB** | Automatic spillover (`SimpleIDB`) | Automatically migrated when `localStorage` approaches browser quota limits or throws `QuotaExceededError`. Also caches public CMS pages (`anywhere`) and public bike shop listings (`shop_public`) for offline use. |
+| **Web Crypto Keys** | Local key store (`CryptoKeys`) | Per-device **ECDSA P-256** signing keypair used to sign shared jobs, chat messages, workshop sync writes, and public storefront bundles. |
+
+### Local State Structure
+
+```json
+{
+  "role": "shop | mechanic | receptionist | customer | null",
+  "profile": {
+    "displayName": "Alex",
+    "shopName": "Camden Bikefix",
+    "shopId": "shop_camden_bikefix",
+    "phone": "+44 20 7946 0001",
+    "email": "workshop@example.com",
+    "openingHours": "Mon–Fri 9:00–18:00, Sat 10:00–16:00",
+    "geohash": "gcpvj0du",
+    "lastPublicPublishAt": 1732600000000
+  },
+  "customerLocation": {
+    "geohash": "gcpvj0du",
+    "autoUpdateOnVisit": false,
+    "autoDownloadNearby": false,
+    "radiusKm": 15,
+    "updatedAt": 1732600000000
+  },
+  "selectedShopId": "shop_camden_bikefix",
+  "selectedShopPublicKey": "<base64 ECDSA P-256 public key>",
+  "jobs": [],
+  "bikes": [],
+  "parts": [],
+  "privateParts": {},
+  "shopPages": [],
+  "deletedJobIds": [],
+  "deletedBikeIds": [],
+  "deletedPartIds": [],
+  "deletedShopPageIds": []
+}
+```
+
+### Core Entities
+
+1. **Jobs (`jobs`)**
+   - Fields: `id`, `name`, `description`, `status` (`Booked`, `ToDo`, `Ready`, `AwaitingCustomer`, `AwaitingParts`, `Collected`, `filed`), `due`, `bike` (linked bike ID), `theBike`, `customer` (`name`, `phone`, `email`), `services` (parts + labour line items), `logs`, `shopId`, `shopName`, `createdByRole`, `createdAt`, `updatedAt`.
+   - Marking a job `Ready` or `Collected` automatically links the bicycle's phone number onto the job for front-desk handover.
+2. **Bikes (`bikes`)**
+   - Stored separately from jobs so returning bikes keep a reusable service history.
+   - Fields: `id`, `make`, `model`, `color`, `phone`, `customer`, `notes`, `updatedAt`.
+3. **Parts & Services (`parts`) & Associated Private Parts (`privateParts`)** *(Bike Shop Staff only)*
+   - Customers **do not** maintain their own parts list. Instead, when booking a job, a customer selects a bike shop and loads that shop's verified **Customer Menu**.
+   - Every part can have an associated **private part record** stored in `privateParts[partId]` containing workshop-only fields (`cost`, `supplierId`, `supplierPartNo`, `lastOrder`, `orderedBy`, `barcode`, `internalNotes`). These sync **only** inside the encrypted `parts` bucket and are strictly stripped from `shop_public` and customer-shared jobs.
+   - Public fields: `id`, `shopId`, `title`, `category` (supports hyphen-separated hierarchy like `Transmission - Chains`), `make`, `model`, `itemPrice`, `labourPrice`, `price`, `jobDescription`, `customerSelectable` (**Show on Customer Menu**), `ownerPublicKey`, `signature`, `updatedAt`.
+4. **Shop Pages (`shopPages`)** *(Bike Shop Owner only)*
+   - Per-shop page content stored in **Markdown** (converted from HTML on import and rendered with an XSS-safe Markdown renderer).
+   - Fields: `id`, `shopId`, `shopName`, `url` (e.g. `/`, `/repairs`), `title`, `content` (Markdown), `Weight`, `image`, `image512`, `imageThumb`, `ownerPublicKey`, `signature`, `updatedAt`.
+5. **Tombstones (`deletedIds`)**
+   - Deletions of jobs, bikes, parts, and pages are recorded as timestamped tombstones (`{ [id]: deletedAtMs }`) so deleted items stay deleted across offline multi-device merges.
+
+---
+
+## 3. Public vs. Private Data Split & Map Listing Rules
+
+Bikefix strictly separates **public storefront data** from **private workshop data**:
+
+- **Private Workshop Data**: AES-256-GCM encrypted (`ENC:...`) with your Master Passphrase before leaving the browser. Includes all jobs, bikes, customer phone/email, wholesale `cost`, supplier order history (`lastOrder`, `orderedBy`), and workshop-only parts.
+- **Public Storefront (`shop_public/{shopId}`)**: Plain JSON **signed with your ECDSA P-256 private key** (not encrypted, because customers need to read it without a password). Strictly strips `cost`, `lastOrder`, `orderedBy`, jobs, bikes, customer PII, and any part not marked **Show on Customer Menu**.
+
+### Public Map Listing Requirements
+A bike shop will **not** appear on the public customer map until **all four** conditions are met:
+1. **Shop Location** — a valid 8-character geohash (at least 4 characters).
+2. **Opening Hours** — non-empty opening hours text.
+3. **Customer Menu** — at least 1 part/service marked **Show on Customer Menu** (`customerSelectable: true`).
+4. **Synced to Cloud** — published to `shop_public/{shopId}` (via the **Sync Customer Menu to Cloud** button on `/jobs` or `/sync`).
+
+### Customer Verification & Location Privacy
+- Every Customer Menu item and Shop Page is signed by the bike shop owner's **ECDSA P-256** private key and verified client-side against the shop's public key before display. Tampered or forged items are automatically rejected.
+- Customers have a **separate `customerLocation`** (8-char geohash) stored only on their device. They can opt in to updating it on each visit and downloading verified public content from nearby bike shops within a chosen radius (default `15 km`).
+
+---
+
+## 4. Firestore Database Collections & Document Structures
+
+All Firestore security rules are defined in [`firestore.rules`](./firestore.rules) and reinforced by server-side ECDSA verification in [`functions/src/index.ts`](./functions/src/index.ts).
+
+### 4.1 `workshop_sync/{syncCode}/buckets/{bucket}` *(Private Workshop Sync)*
+Multi-device workshop sync is sharded into **4 separate encrypted documents** so blobs stay well below Firestore's 1 MB document limit even with 800+ parts and progressive images:
+
+- `workshop_sync/{syncCode}/buckets/jobs` — `jobs`, `deletedJobIds`, shop profile/geohash
+- `workshop_sync/{syncCode}/buckets/bikes` — reusable `bikes` and bike tombstones
+- `workshop_sync/{syncCode}/buckets/parts` — shop `parts` catalogue and part tombstones
+- `workshop_sync/{syncCode}/buckets/pages` — shop Markdown `shopPages` and page tombstones
+
+**Document structure:**
+```json
+{
+  "bucket": "parts",
+  "ciphertext": "ENC:<base64 salt + iv + AES-256-GCM ciphertext>",
+  "writerPublicKey": "<base64 SPKI ECDSA P-256 public key>",
+  "ownerPublicKey": "<base64 SPKI ECDSA P-256 public key>",
+  "signature": "<base64 ECDSA SHA-256 signature>",
+  "updatedAt": 1732600000000
+}
+```
+> **Rule:** Only accepts `bucket in ['jobs', 'bikes', 'parts', 'pages']` with `ciphertext` matching `^ENC:.*`. Deletes are blocked (`allow delete: if false`).
+
+---
+
+### 4.2 `shared_jobs/{docId}` & `shared_jobs/{docId}/backups/{backupId}` *(Customer/Shop Job Sharing)*
+Stores a single AES-256-GCM encrypted repair job (plus its linked bike record and relevant shop parts) shared via link or QR code.
+
+**Document structure (`shared_jobs/{docId}`):**
+```json
+{
+  "ciphertext": "ENC:<base64 AES-256-GCM payload>",
+  "ownerPublicKey": "<creator's ECDSA P-256 public key>",
+  "allowedPublicKeys": ["<co-editor public key>"],
+  "writerPublicKey": "<signer's ECDSA P-256 public key>",
+  "signature": "<base64 ECDSA SHA-256 signature>",
+  "contentHash": "<SHA-256 of decrypted job content>",
+  "updatedAt": 1732600000000
+}
+```
+> **Rules:**
+> - `create`: `ciphertext` must start with `ENC:`, and `ownerPublicKey == writerPublicKey`.
+> - `update`: `writerPublicKey` must be either `ownerPublicKey` or in `allowedPublicKeys` (read-only recipients with `ro=1` cannot overwrite the document).
+> - `backups/{backupId}`: read-only snapshots written by Cloud Functions.
+
+---
+
+### 4.3 `job_invites/{tokenId}` *(Single-Use Co-Editor Invites)*
+Allows the owner of a shared job to grant write access to a specific collaborator once.
+
+**Document structure:**
+```json
+{
+  "docId": "<shared_jobs docId>",
+  "ownerPublicKey": "<owner's ECDSA P-256 public key>",
+  "used": false,
+  "redeemedByPublicKey": "",
+  "createdAt": 1732600000000
+}
+```
+> **Rule:** Can only transition once from `used == false` to `used == true`, preventing token replay.
+
+---
+
+### 4.4 `job_chats/{docId}/messages/{msgId}` *(Encrypted Job Chat)*
+Append-only end-to-end encrypted chat messages attached to a shared job.
+
+**Document structure:**
+```json
+{
+  "ciphertext": "ENC:<base64 AES-256-GCM message JSON>",
+  "writerPublicKey": "<sender's ECDSA P-256 public key>",
+  "signature": "<base64 ECDSA SHA-256 signature>",
+  "createdAt": 1732600000000
+}
+```
+> **Rule:** Append-only (`allow update, delete: if false`). Notifications fire only when `writerPublicKey` differs from the current device's key.
+
+---
+
+### 4.5 `shop_public/{shopId}` *(Public Storefront, Map Pin & Customer Menu)*
+Read by customers to discover local bike shops on the map, view opening hours and Markdown pages, and load the shop's verified **Customer Menu** when booking a job.
+
+**Document structure:**
+```json
+{
+  "type": "bikefix_shop_public",
+  "encrypted": false,
+  "shopId": "shop_camden_bikefix",
+  "shopName": "Camden Bikefix",
+  "geohash": "gcpvj0du",
+  "openingHours": "Mon–Fri 9:00–18:00, Sat 10:00–16:00",
+  "phone": "+44 20 7946 0001",
+  "mapListed": true,
+  "pages": [
+    {
+      "id": "sp_home_1",
+      "url": "/",
+      "title": "Welcome",
+      "content": "## Camden Bikefix\nWalk-in puncture repairs.",
+      "Weight": 10,
+      "updatedAt": 1732600000000,
+      "ownerPublicKey": "<shop ECDSA key>",
+      "signature": "<page ECDSA signature>"
+    }
+  ],
+  "publicParts": [
+    {
+      "id": "p_puncture",
+      "shopId": "shop_camden_bikefix",
+      "title": "Puncture Repair",
+      "category": "Tyres",
+      "itemPrice": 6,
+      "labourPrice": 14,
+      "price": 20,
+      "customerSelectable": true,
+      "updatedAt": 1732600000000,
+      "ownerPublicKey": "<shop ECDSA key>",
+      "signature": "<part ECDSA signature>"
+    }
+  ],
+  "ownerPublicKey": "<shop ECDSA key>",
+  "signature": "<bundle ECDSA signature>",
+  "updatedAt": 1732600000000
+}
+```
+> **Rule:** Publicly readable; updates must keep the same `shopId` and `ownerPublicKey` and include a valid `signature`.
+
+---
+
+### 4.6 `shop_pages/{pageId}` & `anywhere/{id}` *(CMS Pages)*
+- **`shop_pages/{pageId}`**: Individually signed public Markdown pages published by a bike shop owner.
+- **`anywhere/{id}`**: Default global Bikefix CMS pages displayed when no specific bike shop is selected.
+
+---
+
+## 5. Setting Up a Raspberry Pi or Mini Server (Local Wi-Fi Sync)
+
+If your bike shop wants to sync reception PCs, mechanic tablets, and owner phones **100% on your local shop Wi-Fi without Firebase/Firestore**, you can run the included zero-dependency LAN sync server ([`scripts/lan-sync-server.js`](./scripts/lan-sync-server.js)) on a **Raspberry Pi** (Pi 3, 4, 5, or Zero 2 W), an old laptop, or any mini PC.
+
+### 5.1 Hardware & Prerequisites
+- Any always-on computer on the shop's Wi-Fi or Ethernet (a Raspberry Pi with Ethernet to the shop router is ideal).
+- **Node.js 18+** (`node -v` to check). On Raspberry Pi OS (Debian/Ubuntu):
+  ```sh
+  sudo apt update
+  sudo apt install -y nodejs
+  node -v
+  ```
+- **Recommended: Give the Pi a Static Local IP** in your shop router's DHCP reservations (e.g. `192.168.1.50`), or enable mDNS (`avahi-daemon`, enabled by default on Raspberry Pi OS) so devices can reach it at `http://raspberrypi.local:8787`.
+
+### 5.2 Install & Start the Server
+
+**Option A — Single standalone file (no `npm install` or git needed):**
+Copy [`scripts/lan-sync-server.js`](./scripts/lan-sync-server.js) to `/home/pi/bikefix/lan-sync-server.js` and run:
+```sh
+node /home/pi/bikefix/lan-sync-server.js
+```
+
+**Option B — From the repository:**
+```sh
+git clone <your-repo-url> ~/bikefixing
+cd ~/bikefixing
+npm run lan-sync
+```
+
+When started, it prints the exact local Wi-Fi URLs and storage file path:
+```text
+Bikefix Local LAN Sync Server running (Zero-Knowledge ENC: only)
+  Local:   http://localhost:8787
+  Wi-Fi:   http://192.168.1.50:8787
+  Storage: /home/pi/bikefixing/.workshop-sync-data.json
+```
+
+**Environment Variables:**
+- `PORT` — TCP port to listen on (default: `8787`).
+- `LAN_SYNC_DATA_FILE` — Path to the persistent encrypted JSON file (default: `.workshop-sync-data.json` in the current working directory).
+
+```sh
+PORT=8787 LAN_SYNC_DATA_FILE=/var/lib/bikefix/workshop-sync.json node /home/pi/bikefixing/scripts/lan-sync-server.js
+```
+
+### 5.3 Auto-Start on Boot (`systemd` on Raspberry Pi / Linux)
+
+1. Create a persistent data directory:
+   ```sh
+   sudo mkdir -p /var/lib/bikefix
+   sudo chown pi:pi /var/lib/bikefix
+   ```
+2. Create `/etc/systemd/system/bikefix-lan-sync.service`:
+   ```ini
+   [Unit]
+   Description=Bikefix Local LAN Sync Server (Zero-Knowledge)
+   After=network-online.target
+   Wants=network-online.target
+
+   [Service]
+   Type=simple
+   User=pi
+   WorkingDirectory=/home/pi/bikefixing
+   ExecStart=/usr/bin/node /home/pi/bikefixing/scripts/lan-sync-server.js
+   Restart=always
+   RestartSec=3
+   Environment=PORT=8787
+   Environment=LAN_SYNC_DATA_FILE=/var/lib/bikefix/workshop-sync.json
+
+   [Install]
+   WantedBy=multi-user.target
+   ```
+3. Enable and start the service:
+   ```sh
+   sudo systemctl daemon-reload
+   sudo systemctl enable --now bikefix-lan-sync
+   sudo systemctl status bikefix-lan-sync
+   ```
+4. View live logs anytime:
+   ```sh
+   journalctl -u bikefix-lan-sync -f
+   ```
+
+### 5.4 LAN Sync HTTP Endpoints & Disk Storage Structure
+
+The server exposes a tiny, zero-knowledge HTTP + Server-Sent Events (SSE) API:
+
+| Method & Path | Description |
+| :--- | :--- |
+| `GET /health` | Health check (`{ ok: true, mode: "zero-knowledge-lan-sync", buckets: ["jobs","bikes","parts","pages"] }`). |
+| `GET /workshop_sync/:code/buckets` | Fetch all 4 encrypted buckets (`jobs`, `bikes`, `parts`, `pages`) in one request. |
+| `GET /workshop_sync/:code/:bucket` | Fetch a single encrypted bucket (`jobs`, `bikes`, `parts`, or `pages`). |
+| `PUT /workshop_sync/:code/:bucket` | Upload a new `ENC:...` blob for that bucket. Verified with ECDSA P-256 signature + channel `ownerPublicKey` / `allowedPublicKeys` / `pairingProof`. |
+| `GET /workshop_sync/:code/events` | Live **SSE** stream notifying connected workshop tablets/PCs the moment any bucket updates. |
+
+**On-disk file structure (`/var/lib/bikefix/workshop-sync.json`):**
+```json
+{
+  "channels": {
+    "SHOP-7K2M-9P4Q": {
+      "ownerPublicKey": "<owner's ECDSA P-256 public key>",
+      "allowedPublicKeys": ["<reception PC key>", "<mechanic tablet key>"],
+      "buckets": {
+        "jobs":  { "ciphertext": "ENC:...", "writerPublicKey": "...", "signature": "...", "updatedAt": 1732600000000 },
+        "bikes": { "ciphertext": "ENC:...", "writerPublicKey": "...", "signature": "...", "updatedAt": 1732600000000 },
+        "parts": { "ciphertext": "ENC:...", "writerPublicKey": "...", "signature": "...", "updatedAt": 1732600000000 },
+        "pages": { "ciphertext": "ENC:...", "writerPublicKey": "...", "signature": "...", "updatedAt": 1732600000000 }
+      }
+    }
+  }
+}
+```
+> Because the file on the Raspberry Pi contains **only** `ENC:...` AES-256-GCM ciphertext, even if the Pi's SD card is stolen or copied, nobody can read your customer details, jobs, or wholesale costs without your Master Passphrase.
+
+### 5.5 Pairing Workshop Devices to the Pi
+1. Open Bikefix on your primary workshop device and go to **Data Sync** (`/sync`).
+2. Enter and save a strong **Master Encryption Passphrase** and note your **Sync Channel Code**.
+3. Under **Local Wi-Fi Sync (No Cloud / No Firebase)**, enter your Pi's URL (e.g. `http://192.168.1.50:8787`) and click **Save & Test LAN**.
+4. To add a reception PC or mechanic tablet, toggle **Pair Another Device** and scan the offline **QR code** (`#sync?code=...&pass=...&lan=...&lp=...`). It configures the passphrase, sync code, LAN URL, and owner-signed `pairingProof` in one scan.
+
+### 5.6 HTTPS / Mixed-Content Note
+If you load Bikefix from an `https://` public URL (instead of `http://localhost` or serving the app on your LAN), browsers block `http://192.168.x.x` requests as mixed content. Two easy fixes:
+1. **Tailscale HTTPS** (recommended): Run `tailscale serve https / http://127.0.0.1:8787` on the Raspberry Pi to get a valid `https://<pi-name>.<tailnet>.ts.net` certificate automatically.
+2. **Local Reverse Proxy (Caddy)** or **Serve `dist/` on the same Pi**: Serve the built Bikefix static files (`npm run build` -> `dist/`) directly from the Pi over LAN so both the web app and sync API share the same origin.
+
+### 5.7 Automated Nightly Backups on the Raspberry Pi
+Because `/var/lib/bikefix/workshop-sync.json` is already end-to-end encrypted, you can safely back it up every night to a USB stick or cloud drive via `cron` (`crontab -e`):
+```cron
+# Copy encrypted workshop sync file every night at 23:30 (keeps 14 days)
+30 23 * * * cp /var/lib/bikefix/workshop-sync.json /mnt/usb-backup/workshop-sync-$(date +\%F).json && find /mnt/usb-backup -name 'workshop-sync-*.json' -mtime +14 -delete
+```
+
+---
+
+## 6. Offline Conflict Resolution, Merges & Tombstones
+
+- **Per-Device Roles Preserved**: Syncing never overwrites a device's local role (`shop`, `mechanic`, `receptionist`, `customer`). A receptionist PC stays in Receptionist mode and a mechanic tablet stays in Mechanic mode while sharing the same live workshop data.
+- **Unified `shopId`**: All staff devices paired to the same workshop sync channel share the same `shopId`, so parts added on reception immediately appear on mechanic tablets.
+- **Last-Write-Wins per Record (`updatedAt`)**: Concurrent offline edits to different jobs, bikes, parts, or pages merge cleanly without clobbering each other; edits to the same record resolve by newest `updatedAt`.
+- **Deletion Tombstones (`deletedIds`)**: Deleting a bike, part, job, or page records its ID + timestamp in `deletedIds`. When an offline device reconnects, tombstones win over older copies so deleted records do not resurrect.
+
+---
+
+## 7. Markdown Security & Progressive Images
+
+### Safe Markdown for Shop Pages
+- Bike shop pages (`shopPages`) are stored as **Markdown** (existing HTML pages imported from site JSON are converted automatically via [`src/markdown.js`](./src/markdown.js)).
+- When displayed to customers on `HomeView`, Markdown is rendered through an **XSS-safe renderer** that escapes raw HTML and strips dangerous URLs (`javascript:`, `data:text/html`, etc.).
+
+### Client-Side 3-Tier Progressive Images
+Images uploaded for shop pages are processed **100% client-side** in [`src/imageProcessor.js`](./src/imageProcessor.js) before saving or syncing:
+- **Crop & Focal Point**: Aspect-ratio presets (`original`, `16:9`, `4:3`, `1:1`, `3:4`, or custom) with X/Y focal sliders and optional **Black & White** filter.
+- **3 Progressive Tiers**:
+  1. `imageThumb` — tiny `20px` wide blurry placeholder shown immediately.
+  2. `image512` — `512px` wide medium image loaded first.
+  3. `image` — capped at **`1024px`** max width, loaded automatically only when displayed wider than `512px`.
+
+---
+
+## 8. Parts CSV Format & Customer Menu
+
+A header-only CSV template is available at [`public/parts-template.csv`](./public/parts-template.csv) (and via the **CSV Template** button in the Parts panel):
+
+```csv
+Id,Category,Make,Model,Cost,Item Price,Labour Price,Job Description,Weight,Supplier_ID,Supplier Part No,Last Order,Ordered by,Barcode,Visible to Customer
+```
+
+- **Collapsible Category Tree**: Hyphen-separated categories (e.g. `Transmission - Cassettes/Freewheels - 9 Speed`) automatically group into collapsible nested folders in both the **Parts** panel and the **Add Job** part picker (only grouping categories with more than 1 item).
+- **`Visible to Customer`** *(also accepts `Customer Menu`, `Customer Selectable`, or `Public`)*: Set to `Yes`, `true`, `1`, or `Y` to include the row on the shop's public **Customer Menu**; leave blank or `No` for internal workshop-only items.
+- **Internal Fields**: `Cost`, `Last Order`, and `Ordered by` stay strictly in encrypted workshop sync and are never included in `shop_public`.
+
+---
+
+## 9. Backups, Recovery & Troubleshooting
+
+- **Export / Import JSON Backups (`/sync`)**: Export your full local state as plain JSON or encrypted with an AES-256-GCM (`ENC:...`) passphrase, and restore it on any browser.
+- **Replacing a Lost Device**: Install Bikefix on the new device, go to `/sync`, enter your **Sync Channel Code** + **Master Encryption Passphrase** (or scan the QR code from another paired workshop device), and pull all 4 buckets.
+- **Moving to a New Raspberry Pi**: Copy `/var/lib/bikefix/workshop-sync.json` to the new Pi, start `lan-sync-server.js`, and update the LAN URL in `/sync` (or keep the same static IP).
+- **Important — Never Lose Your Master Passphrase**: Because Bikefix is zero-knowledge, neither Firebase nor your Raspberry Pi can decrypt your workshop buckets without your Master Passphrase. Store a written copy in a safe place at the shop.

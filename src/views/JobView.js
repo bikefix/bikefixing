@@ -124,7 +124,7 @@ export function renderJobView(container, app, params = {}) {
   let activePrintMode = null
 
   function findJob() {
-    return (localFirst.state.habits || []).find(
+    return (localFirst.state.jobs || []).find(
       (h) => h.id === jobId || (h.sharing && h.sharing.docId === jobId)
     )
   }
@@ -253,7 +253,7 @@ export function renderJobView(container, app, params = {}) {
           })
             .then((decryptedJob) => {
               if (!decryptedJob) throw new Error('Job not found')
-              return localFirst.saveHabit(decryptedJob).then(() => {
+              return localFirst.saveJob(decryptedJob).then(() => {
                 localFirst.SyncTargets.Firestore.startPerHabitLiveSync(decryptedJob)
                 render()
               })
@@ -268,6 +268,7 @@ export function renderJobView(container, app, params = {}) {
     }
 
     const role = localFirst.state.role
+    const isCustomer = role === 'customer'
     const roleLabel =
       role === 'shop'
         ? '&#128295; Bike Shop Owner'
@@ -299,7 +300,30 @@ export function renderJobView(container, app, params = {}) {
 
       ${activePrintMode ? buildPrintableTicketHtml(job, activePrintMode, app) : ''}
 
-      ${statusBanner ? `<div class="status-banner status-banner-info">${statusBanner}</div>` : ''}
+      ${statusBanner ? `<div class="status-banner status-banner-info" data-testid="job-status-banner">${statusBanner}</div>` : ''}
+
+      ${
+        job.booking && (job.booking.status === 'accepted' || job.booking.status === 'rejected')
+          ? job.booking.status === 'accepted'
+            ? `
+              <div class="status-banner status-banner-success" data-testid="booking-decision-alert" data-booking-status="accepted">
+                <span>
+                  &#9989; <strong>Accepted</strong> by ${escapeHtml(job.booking.shopName || job.shopName || 'Bike Shop')}!
+                  ${job.booking.shopConfirmedTime ? `Confirmed drop-off time: <strong>${escapeHtml(job.booking.shopConfirmedTime)}</strong>.` : ''}
+                  ${job.booking.customerDropOffTime ? ` (Customer requested: ${escapeHtml(job.booking.customerDropOffTime)})` : ''}
+                </span>
+              </div>
+            `
+            : `
+              <div class="status-banner status-banner-error" data-testid="booking-decision-alert" data-booking-status="rejected">
+                <span>
+                  &#10060; <strong>Rejected</strong> by ${escapeHtml(job.booking.shopName || job.shopName || 'Bike Shop')}.
+                  Reason: <strong>${escapeHtml(job.booking.rejectionReason || 'No reason provided')}</strong>
+                </span>
+              </div>
+            `
+          : ''
+      }
 
       <div class="card edit-card" style="border-top: 5px solid ${bikeColor};">
         <div class="card-title job-detail-header">
@@ -318,6 +342,113 @@ export function renderJobView(container, app, params = {}) {
 
         <div class="card-text">
           ${job.description ? `<p class="job-desc">${job.description}</p>` : ''}
+
+          <div class="bike-history-drawer" data-testid="booking-section" style="margin-bottom: 14px;">
+            <h4 style="margin-top: 0;">Drop-off Times &amp; Booking Status</h4>
+            <div class="job-meta-row" style="flex-wrap: wrap; gap: 10px; margin-bottom: 8px;">
+              <span>
+                <strong>Booking Status:</strong>
+                <span data-testid="booking-status-label">
+                  ${
+                    job.booking?.status === 'accepted'
+                      ? '&#9989; Accepted'
+                      : job.booking?.status === 'rejected'
+                        ? '&#10060; Rejected'
+                        : '&#9203; Pending'
+                  }
+                </span>
+              </span>
+              <span>
+                <strong>Customer Drop-off Time:</strong>
+                <span data-testid="customer-dropoff-display">${escapeHtml(job.booking?.customerDropOffTime || 'Not set yet')}</span>
+              </span>
+              <span>
+                <strong>Shop Confirmed Time:</strong>
+                <span data-testid="shop-confirmed-dropoff-display">${escapeHtml(job.booking?.shopConfirmedTime || 'Awaiting shop')}</span>
+              </span>
+              ${
+                job.booking?.status === 'rejected' && job.booking?.rejectionReason
+                  ? `<span><strong>Rejection Reason:</strong> <span data-testid="booking-rejection-reason-display">${escapeHtml(job.booking.rejectionReason)}</span></span>`
+                  : ''
+              }
+            </div>
+
+            ${
+              isCustomer && !isReadOnly
+                ? `
+                  <div class="form-row-2" style="align-items: flex-end; gap: 8px;">
+                    <label class="form-field" style="margin: 0;">
+                      <span>When can you bring the bike in?</span>
+                      <input
+                        type="text"
+                        id="customer-dropoff-time-input"
+                        data-testid="customer-dropoff-time-input"
+                        placeholder="e.g. 2026-11-28 09:30"
+                        value="${escapeHtml(job.booking?.customerDropOffTime || '')}"
+                      />
+                    </label>
+                    <button
+                      type="button"
+                      id="btn-save-customer-dropoff-time"
+                      data-testid="btn-save-customer-dropoff-time"
+                      class="btn btn-secondary btn-sm"
+                    >
+                      Save Drop-off Time
+                    </button>
+                  </div>
+                `
+                : ''
+            }
+
+            ${
+              !isCustomer && !isReadOnly
+                ? `
+                  <div data-testid="shop-booking-decision-panel" style="margin-top: 10px; padding-top: 10px; border-top: 1px solid rgba(15,23,42,0.08);">
+                    <div class="form-row-2" style="align-items: flex-end; gap: 8px; margin-bottom: 8px;">
+                      <label class="form-field" style="margin: 0;">
+                        <span>Shop Confirmed Drop-off Time (when shop is OK with bike coming in)</span>
+                        <input
+                          type="text"
+                          id="shop-confirmed-dropoff-time"
+                          data-testid="shop-confirmed-dropoff-time"
+                          placeholder="e.g. 2026-11-28 10:00"
+                          value="${escapeHtml(job.booking?.shopConfirmedTime || job.booking?.customerDropOffTime || '')}"
+                        />
+                      </label>
+                      <button
+                        type="button"
+                        id="btn-accept-job"
+                        data-testid="btn-accept-job"
+                        class="btn btn-primary btn-sm"
+                      >
+                        Accept Job
+                      </button>
+                    </div>
+                    <div class="form-row-2" style="align-items: flex-end; gap: 8px;">
+                      <label class="form-field" style="margin: 0;">
+                        <span>Rejection Reason</span>
+                        <input
+                          type="text"
+                          id="shop-rejection-reason"
+                          data-testid="shop-rejection-reason"
+                          placeholder="e.g. Fully booked until next week"
+                          value="${escapeHtml(job.booking?.rejectionReason || '')}"
+                        />
+                      </label>
+                      <button
+                        type="button"
+                        id="btn-reject-job"
+                        data-testid="btn-reject-job"
+                        class="btn btn-secondary btn-sm"
+                      >
+                        Reject Job
+                      </button>
+                    </div>
+                  </div>
+                `
+                : ''
+            }
+          </div>
 
           <div class="status-pipeline">
             ${STATUSES.map(
@@ -371,9 +502,28 @@ export function renderJobView(container, app, params = {}) {
                             ? +(srv.price ?? srv.labourPrice ?? 0)
                             : +(srv.labourPrice || 0)
                           const lineTotal = +(srv.price || partUnit + labUnit) * qty
+                          const privPart =
+                            !isCustomer && srv.partId ? localFirst.getPrivatePart(srv.partId) : null
+                          const privSummary = privPart
+                            ? [
+                                privPart.cost ? `Cost ${formatMoney(privPart.cost, app)}` : '',
+                                privPart.lastOrder ? `Last ordered: ${privPart.lastOrder}` : '',
+                                privPart.orderedBy ? `By: ${privPart.orderedBy}` : '',
+                                privPart.internalNotes ? privPart.internalNotes : ''
+                              ]
+                                .filter(Boolean)
+                                .join(' · ')
+                            : ''
                           return `
                             <tr>
-                              <td>${srv.title}</td>
+                              <td>
+                                <div>${escapeHtml(srv.title)}</div>
+                                ${
+                                  privSummary
+                                    ? `<div class="panel-hint" data-testid="private-part-info-${escapeHtml(srv.partId)}" style="margin: 2px 0 0; font-size: 0.78rem;">Private: ${escapeHtml(privSummary)}</div>`
+                                    : ''
+                                }
+                              </td>
                               <td><span class="local-badge">${srv.type || 'service'}</span></td>
                               <td>${qty}</td>
                               <td>${formatMoney(partUnit * qty, app)}</td>
@@ -706,6 +856,43 @@ export function renderJobView(container, app, params = {}) {
       })
     }
 
+    const saveCustDropOffBtn = wrapper.querySelector('#btn-save-customer-dropoff-time')
+    if (saveCustDropOffBtn) {
+      saveCustDropOffBtn.addEventListener('click', () => {
+        const val = wrapper.querySelector('#customer-dropoff-time-input')?.value.trim() || ''
+        localFirst.updateJobDropOffTime(job.id, val).then(() => {
+          statusBanner = val
+            ? `Saved preferred drop-off time: ${val}`
+            : 'Cleared preferred drop-off time.'
+          render()
+        })
+      })
+    }
+
+    const acceptJobBtn = wrapper.querySelector('#btn-accept-job')
+    if (acceptJobBtn) {
+      acceptJobBtn.addEventListener('click', () => {
+        const shopConfirmedTime =
+          wrapper.querySelector('#shop-confirmed-dropoff-time')?.value.trim() || ''
+        localFirst.acceptJobBooking(job.id, { shopConfirmedTime }).then(() => {
+          statusBanner = `Accepted job! Confirmed drop-off time: ${shopConfirmedTime || 'Confirmed'}.`
+          render()
+        })
+      })
+    }
+
+    const rejectJobBtn = wrapper.querySelector('#btn-reject-job')
+    if (rejectJobBtn) {
+      rejectJobBtn.addEventListener('click', () => {
+        const rejectionReason =
+          wrapper.querySelector('#shop-rejection-reason')?.value.trim() || ''
+        localFirst.rejectJobBooking(job.id, { rejectionReason }).then(() => {
+          statusBanner = `Rejected job. Reason: ${rejectionReason || 'Unable to accept booking at this time'}`
+          render()
+        })
+      })
+    }
+
     const addCatPartBtn = wrapper.querySelector('#btn-detail-add-catalogue-part')
     if (addCatPartBtn) {
       addCatPartBtn.addEventListener('click', () => {
@@ -759,7 +946,7 @@ export function renderJobView(container, app, params = {}) {
         const idx = parseInt(btn.getAttribute('data-remove-service'), 10)
         if (Array.isArray(job.services)) {
           job.services.splice(idx, 1)
-          localFirst.saveHabit(job)
+          localFirst.saveJob(job)
           render()
         }
       })
@@ -820,7 +1007,7 @@ export function renderJobView(container, app, params = {}) {
           senderRole: localFirst.state.role || 'customer',
           timestamp: now
         }
-        localFirst.saveHabit(currentJob)
+        localFirst.saveJob(currentJob)
 
         if (currentJob.sharing && currentJob.sharing.enabled && currentJob.sharing.docId) {
           localFirst.SyncTargets.Firestore.sendSharedHabitMessage(
@@ -869,6 +1056,16 @@ export function renderJobView(container, app, params = {}) {
           (currJob.sharing && n.docId && currJob.sharing.docId === n.docId))
       ) {
         statusBanner = `New message from ${n.senderName}: ${n.text}`
+      }
+    }
+    if (detail && detail.type === 'booking_decision_notification' && detail.booking) {
+      const currJob = findJob()
+      if (currJob && (!detail.jobId || detail.jobId === currJob.id)) {
+        const b = detail.booking
+        statusBanner =
+          b.status === 'accepted'
+            ? `Accepted by ${b.shopName || 'Bike Shop'}! Confirmed drop-off time: ${b.shopConfirmedTime || b.customerDropOffTime || 'Confirmed'}.`
+            : `Rejected by ${b.shopName || 'Bike Shop'}. Reason: ${b.rejectionReason || 'No reason provided'}`
       }
     }
     render()

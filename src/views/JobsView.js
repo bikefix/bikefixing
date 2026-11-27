@@ -590,7 +590,7 @@ export function renderJobsView(container, app) {
         )
         .then((decryptedJob) => {
           if (!decryptedJob) throw new Error('Could not load shared job')
-          return localFirst.saveHabit(decryptedJob).then(() => {
+          return localFirst.saveJob(decryptedJob).then(() => {
             localFirst.SyncTargets.Firestore.startPerHabitLiveSync(decryptedJob)
             setBanner(
               `Shared job "${decryptedJob.name}" verified & saved locally!`,
@@ -654,7 +654,7 @@ export function renderJobsView(container, app) {
       )
       .then((decryptedJob) => {
         if (!decryptedJob) throw new Error('Shared job not found')
-        return localFirst.saveHabit(decryptedJob).then(() => {
+        return localFirst.saveJob(decryptedJob).then(() => {
           localFirst.SyncTargets.Firestore.startPerHabitLiveSync(decryptedJob)
           showImportForm = false
           setBanner(`Verified and imported shared job "${decryptedJob.name}"!`, 'success')
@@ -823,6 +823,46 @@ export function renderJobsView(container, app) {
         }
 
         ${
+          isCustomer
+            ? (() => {
+                const decidedJobs = (localFirst.state.jobs || []).filter(
+                  (j) =>
+                    j &&
+                    j.booking &&
+                    (j.booking.status === 'accepted' || j.booking.status === 'rejected')
+                )
+                if (decidedJobs.length === 0) return ''
+                return decidedJobs
+                  .map((j) => {
+                    const b = j.booking
+                    const shopLbl = escapeAttr(b.shopName || j.shopName || 'Bike Shop')
+                    if (b.status === 'accepted') {
+                      const confirmed = b.shopConfirmedTime
+                        ? ` Confirmed drop-off time: <strong>${escapeAttr(b.shopConfirmedTime)}</strong>.`
+                        : ''
+                      const requested = b.customerDropOffTime
+                        ? ` (Requested: ${escapeAttr(b.customerDropOffTime)})`
+                        : ''
+                      return `
+                        <div class="status-banner status-banner-success" data-testid="booking-decision-alert" data-booking-status="accepted" data-job-id="${escapeAttr(j.id)}">
+                          <span>&#9989; <strong>Accepted</strong> by ${shopLbl} for <strong>${escapeAttr(j.name)}</strong>!${confirmed}${requested}</span>
+                          <a href="/job/${escapeAttr(j.id)}" class="btn btn-secondary btn-sm">View Job</a>
+                        </div>
+                      `
+                    }
+                    return `
+                      <div class="status-banner status-banner-error" data-testid="booking-decision-alert" data-booking-status="rejected" data-job-id="${escapeAttr(j.id)}">
+                        <span>&#10060; <strong>Rejected</strong> by ${shopLbl} for <strong>${escapeAttr(j.name)}</strong>. Reason: ${escapeAttr(b.rejectionReason || 'No reason provided')}</span>
+                        <a href="/job/${escapeAttr(j.id)}" class="btn btn-secondary btn-sm">View Job</a>
+                      </div>
+                    `
+                  })
+                  .join('')
+              })()
+            : ''
+        }
+
+        ${
           isShop
             ? (() => {
                 const readiness = localFirst.getMapListingReadiness()
@@ -855,7 +895,7 @@ export function renderJobsView(container, app) {
         ${
           (() => {
             const hasLocalData =
-              (localFirst.state.habits?.length || 0) + (localFirst.state.bikes?.length || 0) > 0
+              (localFirst.state.jobs?.length || 0) + (localFirst.state.bikes?.length || 0) > 0
             const hasCloudSync = Boolean(
               localFirst.SyncManager?.isTargetEnabled?.('firestore') &&
                 localFirst.SyncManager?.settings?.passphrase
@@ -1570,6 +1610,16 @@ export function renderJobsView(container, app) {
               </label>
             </div>
 
+            <label class="form-field" style="margin-bottom: 10px;">
+              <span>${isCustomer ? 'When can you bring the bike in? (Preferred Drop-off Time)' : 'Customer Drop-off Time (optional)'}</span>
+              <input
+                type="text"
+                id="new-job-dropoff-time"
+                data-testid="new-job-dropoff-time"
+                placeholder="e.g. Tomorrow 09:30 or 2026-11-28 10:00"
+              />
+            </label>
+
             <div class="part-picker-box" data-testid="new-job-part-picker">
               <label class="form-field" style="margin-bottom: 6px;">
                 <span>Search &amp; Add Shop Parts (pick one or more)</span>
@@ -1753,6 +1803,34 @@ export function renderJobsView(container, app) {
                           <span><strong>Labour:</strong> ${formatMoney(pricing.labourTotal, app)}</span>
                           ${job.due ? `<span><strong>Due:</strong> ${job.due}</span>` : ''}
                         </div>
+                        ${
+                          job.booking
+                            ? `<div class="job-meta-row" data-testid="job-card-booking-${escapeAttr(job.id)}" style="margin-top: 6px; padding: 6px 8px; background: rgba(15,23,42,0.04); border-radius: 6px; flex-wrap: wrap; gap: 8px;">
+                                ${
+                                  job.booking.status === 'accepted'
+                                    ? `<span class="shared-badge" style="background: rgba(46, 160, 67, 0.16); color: #1b7f37;">&#9989; Accepted</span>`
+                                    : job.booking.status === 'rejected'
+                                      ? `<span class="shared-badge" style="background: rgba(220, 38, 38, 0.14); color: #b91c1c;">&#10060; Rejected</span>`
+                                      : `<span class="local-badge">&#9203; Pending Shop Confirmation</span>`
+                                }
+                                ${
+                                  job.booking.customerDropOffTime
+                                    ? `<span><strong>Customer drop-off:</strong> ${escapeAttr(job.booking.customerDropOffTime)}</span>`
+                                    : ''
+                                }
+                                ${
+                                  job.booking.shopConfirmedTime
+                                    ? `<span><strong>Shop confirmed time:</strong> ${escapeAttr(job.booking.shopConfirmedTime)}</span>`
+                                    : ''
+                                }
+                                ${
+                                  job.booking.status === 'rejected' && job.booking.rejectionReason
+                                    ? `<span><strong>Reason:</strong> ${escapeAttr(job.booking.rejectionReason)}</span>`
+                                    : ''
+                                }
+                              </div>`
+                            : ''
+                        }
                         ${
                           job.services && job.services.length
                             ? `<div class="job-services-summary">
@@ -1978,8 +2056,40 @@ export function renderJobsView(container, app) {
               <input type="number" id="cat-part-labour-price" value="${editingPart ? editingPart.labourPrice ?? 0 : 15}" min="0" step="0.01" />
             </label>
             <label class="form-field">
-              <span>Cost (£)</span>
+              <span>Cost (£, private)</span>
               <input type="number" id="cat-part-cost" value="${editingPart ? editingPart.cost ?? 0 : 10}" min="0" step="0.01" />
+            </label>
+          </div>
+          <div class="form-row-3" data-testid="private-part-fields" style="margin-top: 6px;">
+            <label class="form-field">
+              <span>Last Ordered (private)</span>
+              <input
+                type="text"
+                id="cat-part-last-order"
+                data-testid="cat-part-last-order"
+                placeholder="e.g. 2026-11-20"
+                value="${escapeAttr(editingPart ? localFirst.getPrivatePart(editingPart.id)?.lastOrder || editingPart.lastOrder || '' : '')}"
+              />
+            </label>
+            <label class="form-field">
+              <span>Ordered By (private)</span>
+              <input
+                type="text"
+                id="cat-part-ordered-by"
+                data-testid="cat-part-ordered-by"
+                placeholder="e.g. Alex"
+                value="${escapeAttr(editingPart ? localFirst.getPrivatePart(editingPart.id)?.orderedBy || editingPart.orderedBy || '' : '')}"
+              />
+            </label>
+            <label class="form-field">
+              <span>Internal Notes (private)</span>
+              <input
+                type="text"
+                id="cat-part-internal-notes"
+                data-testid="cat-part-internal-notes"
+                placeholder="Supplier shelf / margin notes"
+                value="${escapeAttr(editingPart ? localFirst.getPrivatePart(editingPart.id)?.internalNotes || editingPart.internalNotes || '' : '')}"
+              />
             </label>
           </div>
           <label style="display: inline-flex; align-items: center; gap: 6px; font-size: 0.88rem; margin-bottom: 10px; cursor: pointer;">
@@ -2038,6 +2148,17 @@ export function renderJobsView(container, app) {
                       .filter(Boolean)
                       .join(' · ')
                     const total = (+p.itemPrice || 0) + (+p.labourPrice || 0)
+                    const priv = localFirst.getPrivatePart(p.id)
+                    const privBits = priv
+                      ? [
+                          priv.cost ? `Cost ${formatMoney(priv.cost, app)}` : '',
+                          priv.lastOrder ? `Last ordered: ${priv.lastOrder}` : '',
+                          priv.orderedBy ? `By: ${priv.orderedBy}` : '',
+                          priv.internalNotes ? priv.internalNotes : ''
+                        ]
+                          .filter(Boolean)
+                          .join(' · ')
+                      : ''
                     return `
                       <div class="part-picker-row" data-catalogue-part-id="${escapeAttr(p.id)}">
                         <div class="part-picker-info">
@@ -2046,6 +2167,11 @@ export function renderJobsView(container, app) {
                           <span class="part-picker-price">
                             Part ${formatMoney(p.itemPrice, app)} + Labour ${formatMoney(p.labourPrice, app)} = <strong>${formatMoney(total, app)}</strong>
                           </span>
+                          ${
+                            privBits
+                              ? `<span class="part-picker-meta" data-testid="catalogue-private-part-${escapeAttr(p.id)}">Private: ${escapeAttr(privBits)}</span>`
+                              : ''
+                          }
                         </div>
                         <div style="display:inline-flex; align-items:center; gap:6px; flex-wrap:wrap;">
                           <label style="display:inline-flex; align-items:center; gap:4px; font-size:0.8rem; cursor:pointer;" title="Show on Customer Menu">
@@ -2072,7 +2198,7 @@ export function renderJobsView(container, app) {
 
   function renderShareModalHtml() {
     if (!activeShareModalJobId) return ''
-    const job = (localFirst.state.habits || []).find((h) => h.id === activeShareModalJobId)
+    const job = (localFirst.state.jobs || []).find((h) => h.id === activeShareModalJobId)
     if (!job) return ''
     const links = localFirst.getShareLinks(job)
     return `
@@ -2466,7 +2592,10 @@ export function renderJobsView(container, app) {
         const labourPrice = parseFloat(
           wrapper.querySelector('#cat-part-labour-price')?.value || '0'
         )
-        const cost = parseFloat(wrapper.querySelector('#cat-part-cost')?.value || '0')
+        const cost = parseFloat(wrapper.querySelector('#cat-part-cost')?.value || '0') || 0
+        const lastOrder = wrapper.querySelector('#cat-part-last-order')?.value.trim() || ''
+        const orderedBy = wrapper.querySelector('#cat-part-ordered-by')?.value.trim() || ''
+        const internalNotes = wrapper.querySelector('#cat-part-internal-notes')?.value.trim() || ''
         const customerSelectable = Boolean(
           wrapper.querySelector('#cat-part-customer-selectable')?.checked
         )
@@ -2483,9 +2612,23 @@ export function renderJobsView(container, app) {
               itemPrice,
               labourPrice,
               cost,
+              lastOrder,
+              orderedBy,
+              internalNotes,
               customerSelectable
             }
-          : { title, category, make, itemPrice, labourPrice, cost, customerSelectable }
+          : {
+              title,
+              category,
+              make,
+              itemPrice,
+              labourPrice,
+              cost,
+              lastOrder,
+              orderedBy,
+              internalNotes,
+              customerSelectable
+            }
         const wasEditing = Boolean(editingPartId)
         editingPartId = null
         localFirst.savePart(payload).then(() => {
@@ -2666,7 +2809,7 @@ export function renderJobsView(container, app) {
     wrapper.querySelectorAll('[data-action="save-edit-job"]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const jId = btn.getAttribute('data-job-id')
-        const existing = (localFirst.state.habits || []).find((h) => h.id === jId)
+        const existing = (localFirst.state.jobs || []).find((h) => h.id === jId)
         if (!existing) return
 
         const custName =
@@ -2734,7 +2877,7 @@ export function renderJobsView(container, app) {
         }
 
         const prevStatus = getStatus(existing)
-        localFirst.saveHabit(updatedJob)
+        localFirst.saveJob(updatedJob)
         if (newStatus && newStatus !== prevStatus) {
           localFirst.updateJobStatus(jId, newStatus)
         }
@@ -2818,7 +2961,7 @@ export function renderJobsView(container, app) {
     const renderQuickPartResults = (jId) => {
       const resultsEl = wrapper.querySelector(`#quick-part-results-${jId}`)
       if (!resultsEl) return
-      const job = (localFirst.state.habits || []).find((h) => h.id === jId)
+      const job = (localFirst.state.jobs || []).find((h) => h.id === jId)
       const linkedBike = job?.bike ? localFirst.getBike(job.bike) : null
       const bikeMake = (linkedBike?.make || job?.theBike?.make || '').trim()
       const allParts = localFirst.getSelectablePartsForRole(job?.shopId)
@@ -3313,6 +3456,11 @@ export function renderJobsView(container, app) {
         const chosenShopMeta = chosenShopIdForJob
           ? getMergedAvailableShopsForCustomer().find((s) => s.shopId === chosenShopIdForJob)
           : null
+        const customerDropOffTime =
+          wrapper.querySelector('#new-job-dropoff-time')?.value.trim() || ''
+        const targetShopPk =
+          chosenShopMeta?.publicKey ||
+          (localFirst.state.role === 'customer' ? localFirst.getSelectedShopPublicKey() : '')
 
         const newJob = {
           id: 'job_' + Date.now().toString(36) + '_' + Math.random().toString(36).substring(2, 7),
@@ -3323,7 +3471,18 @@ export function renderJobsView(container, app) {
           createdByRole: localFirst.state.role || 'customer',
           ...(chosenShopIdForJob ? { shopId: chosenShopIdForJob } : {}),
           ...(chosenShopMeta?.shopName ? { shopName: chosenShopMeta.shopName } : {}),
-          ...(chosenShopMeta?.publicKey ? { ownerPublicKey: chosenShopMeta.publicKey } : {}),
+          ...(targetShopPk ? { shopPublicKey: targetShopPk, ownerPublicKey: targetShopPk } : {}),
+          ...(localFirst.state.role === 'customer' || customerDropOffTime
+            ? {
+                booking: {
+                  status: 'pending',
+                  customerDropOffTime,
+                  shopConfirmedTime: '',
+                  rejectionReason: '',
+                  shopName: chosenShopMeta?.shopName || ''
+                }
+              }
+            : {}),
           bike: bikeIdToUse,
           theBike: { id: bikeIdToUse, make, model, color },
           customer: { name: custName, phone: custPhone, email: custEmail },
@@ -3343,7 +3502,7 @@ export function renderJobsView(container, app) {
           }
         }
 
-        localFirst.saveHabit(newJob)
+        localFirst.saveJob(newJob)
         showCreateForm = false
         preselectedBikeId = ''
         pendingNewJobParts = []
@@ -3391,7 +3550,7 @@ export function renderJobsView(container, app) {
     wrapper.querySelectorAll('[data-action="share-job"]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const jobId = btn.getAttribute('data-job-id')
-        const job = (localFirst.state.habits || []).find((h) => h.id === jobId)
+        const job = (localFirst.state.jobs || []).find((h) => h.id === jobId)
         if (!job) return
         if (!job.sharing || !job.sharing.enabled) {
           if (!job.sharing) job.sharing = {}
@@ -3451,7 +3610,7 @@ export function renderJobsView(container, app) {
     const genInviteBtn = wrapper.querySelector('#btn-generate-single-invite')
     if (genInviteBtn) {
       genInviteBtn.addEventListener('click', () => {
-        const job = (localFirst.state.habits || []).find((h) => h.id === activeShareModalJobId)
+        const job = (localFirst.state.jobs || []).find((h) => h.id === activeShareModalJobId)
         if (!job || !job.sharing) return
         const outEl = wrapper.querySelector('#single-invite-output')
         if (outEl) outEl.textContent = 'Generating signed single-use invite token...'
@@ -3479,6 +3638,18 @@ export function renderJobsView(container, app) {
       const n = detail.notification
       statusBannerMsg = `New message on "${n.jobName}" from ${n.senderName}: ${n.text}`
       statusBannerType = 'info'
+    }
+    if (detail && detail.type === 'booking_decision_notification' && detail.booking) {
+      const b = detail.booking
+      if (b.status === 'accepted') {
+        statusBannerMsg = `Accepted by ${b.shopName || 'Bike Shop'}! Confirmed drop-off time: ${b.shopConfirmedTime || b.customerDropOffTime || 'Confirmed'}.`
+        statusBannerType = 'success'
+      } else if (b.status === 'rejected') {
+        statusBannerMsg = `Rejected by ${b.shopName || 'Bike Shop'}. Reason: ${b.rejectionReason || 'No reason given'}`
+        statusBannerType = 'error'
+      }
+      render()
+      return
     }
     if (detail && detail.type === 'shop_verification' && showCreateForm) {
       const searchEl = wrapper.querySelector('#new-job-part-search')

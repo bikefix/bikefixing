@@ -306,23 +306,25 @@ function slugifyShopId(value) {
 }
 
 function createInitialState() {
-  const habits = []
+  const jobs = []
   const bikes = []
   const parts = []
-  return {
-    version: 2,
-    role: null, // 'shop' | 'mechanic' | 'customer' | null (null triggers first-time prompt)
+  const state = {
+    version: 3,
+    role: null, // 'shop' | 'mechanic' | 'receptionist' | 'customer' | null (null triggers first-time prompt)
     profile: {
       displayName: '',
       shopName: '',
       shopId: '',
       phone: '',
       email: '',
+      openingHours: '',
       geohash: ''
     },
     bikes,
     deletedBikeIds: [],
     parts,
+    privateParts: {},
     deletedPartIds: [],
     shopPages: [],
     deletedShopPageIds: [],
@@ -335,23 +337,11 @@ function createInitialState() {
       radiusKm: 15,
       updatedAt: 0
     },
-    habits,
-    get jobs() {
-      return this.habits
-    },
-    set jobs(val) {
-      this.habits = Array.isArray(val) ? val : []
-    },
-    deletedHabitIds: [],
-    get deletedJobIds() {
-      return this.deletedHabitIds
-    },
-    set deletedJobIds(val) {
-      this.deletedHabitIds = Array.isArray(val) ? val : []
-    },
+    jobs,
+    deletedJobIds: [],
     remoteHashHistory: [],
     updateLog: [],
-    selectedHabitId: 'all',
+    selectedJobId: 'all',
     selectedYear: CURRENT_YEAR,
     showQuickLogOnStartup: false,
     backgroundSync: false,
@@ -366,6 +356,31 @@ function createInitialState() {
     },
     updatedAt: Date.now()
   }
+  // Non-enumerable legacy aliases so JSON.stringify emits only `jobs` / `deletedJobIds`
+  // while older callers reading `state.habits` still work transparently.
+  Object.defineProperties(state, {
+    habits: {
+      enumerable: false,
+      configurable: true,
+      get() {
+        return this.jobs
+      },
+      set(val) {
+        this.jobs = Array.isArray(val) ? val : []
+      }
+    },
+    deletedHabitIds: {
+      enumerable: false,
+      configurable: true,
+      get() {
+        return this.deletedJobIds
+      },
+      set(val) {
+        this.deletedJobIds = Array.isArray(val) ? val : []
+      }
+    }
+  })
+  return state
 }
 
 export const LocalStorageDriver = {
@@ -1266,7 +1281,7 @@ class LocalFirstCore extends EventTarget {
 
         const targetJob =
           job ||
-          (core.state?.habits || []).find(
+          (core.state?.jobs || []).find(
             (h) =>
               h.id === jobId ||
               (docId &&
@@ -1380,8 +1395,8 @@ class LocalFirstCore extends EventTarget {
     if (shopName && this.state?.role === 'shop') {
       return slugifyShopId(shopName)
     }
-    if (this.state && Array.isArray(this.state.habits)) {
-      const jobWithShop = this.state.habits.find((j) => j && j.shopId)
+    if (this.state && Array.isArray(this.state.jobs)) {
+      const jobWithShop = this.state.jobs.find((j) => j && j.shopId)
       if (jobWithShop) return jobWithShop.shopId
     }
     if (this.state && Array.isArray(this.state.parts)) {
@@ -1434,7 +1449,7 @@ class LocalFirstCore extends EventTarget {
   // - 'customer' (Customer): ONLY their own jobs (no shop queues/lists)
   getVisibleJobsForRole(roleOverride) {
     const role = roleOverride || (this.state && this.state.role) || null
-    const allJobs = (this.state && this.state.habits) || []
+    const allJobs = (this.state && this.state.jobs) || []
     if (role === 'shop') {
       return [...allJobs]
     }
@@ -1588,8 +1603,95 @@ class LocalFirstCore extends EventTarget {
       ...(part.lastOrder ? { lastOrder: String(part.lastOrder).trim() } : {}),
       ...(part.orderedBy ? { orderedBy: String(part.orderedBy).trim() } : {}),
       ...(part.barcode ? { barcode: String(part.barcode).trim() } : {}),
+      ...(part.internalNotes ? { internalNotes: String(part.internalNotes).trim() } : {}),
       updatedAt: part.updatedAt || Date.now()
     }
+  }
+
+  /**
+   * Strip all internal workshop-only fields from a part before exposing it publicly or to customers.
+   */
+  toPublicPart(part) {
+    if (!part || typeof part !== 'object') return null
+    const {
+      cost: _c,
+      lastOrder: _lo,
+      orderedBy: _ob,
+      supplierId: _sid,
+      supplierPartNo: _spn,
+      barcode: _bc,
+      internalNotes: _in,
+      ...publicFields
+    } = part
+    return publicFields
+  }
+
+  _serializePrivatePart(partData, partIdOverride = '', shopIdOverride = '') {
+    if (!partData || typeof partData !== 'object') return null
+    const partId = String(partIdOverride || partData.partId || partData.id || '').trim()
+    if (!partId) return null
+    const shopId = String(shopIdOverride || partData.shopId || this.getActiveShopId() || '').trim()
+    return {
+      partId,
+      shopId,
+      cost: Number.isFinite(Number(partData.cost)) ? Number(partData.cost) : 0,
+      supplierId: String(partData.supplierId || '').trim(),
+      supplierPartNo: String(partData.supplierPartNo || '').trim(),
+      lastOrder: String(partData.lastOrder || '').trim(),
+      orderedBy: String(partData.orderedBy || '').trim(),
+      barcode: String(partData.barcode || '').trim(),
+      internalNotes: String(partData.internalNotes || '').trim(),
+      updatedAt: typeof partData.updatedAt === 'number' ? partData.updatedAt : Date.now()
+    }
+  }
+
+  /**
+   * Get the bike-shop-only private part record associated with a part ID (never exposed to customers).
+   */
+  getPrivatePart(partId) {
+    if (!partId || this.state?.role === 'customer') return null
+    const map = this.state?.privateParts
+    if (map && typeof map === 'object' && map[partId]) {
+      return map[partId]
+    }
+    // Fallback for legacy parts created before privateParts map existed
+    const legacy = (this.state?.parts || []).find((p) => p && p.id === partId)
+    if (!legacy) return null
+    const hasPrivate =
+      legacy.cost ||
+      legacy.lastOrder ||
+      legacy.orderedBy ||
+      legacy.supplierId ||
+      legacy.supplierPartNo ||
+      legacy.barcode ||
+      legacy.internalNotes
+    return hasPrivate ? this._serializePrivatePart(legacy, legacy.id, legacy.shopId) : null
+  }
+
+  savePrivatePart(partId, privateData = {}) {
+    if (!partId || this.state?.role === 'customer') return null
+    if (!this.state) this.state = createInitialState()
+    if (!this.state.privateParts || typeof this.state.privateParts !== 'object') {
+      this.state.privateParts = {}
+    }
+    const existing = this.state.privateParts[partId] || {}
+    const serialized = this._serializePrivatePart(
+      { ...existing, ...privateData, updatedAt: Date.now() },
+      partId,
+      privateData.shopId || existing.shopId || this.getActiveShopId()
+    )
+    if (!serialized) return null
+    this.state.privateParts[partId] = serialized
+    this.saveState()
+    return serialized
+  }
+
+  getPartWithPrivate(partId, shopIdOverride) {
+    const base = this.getPart(partId, shopIdOverride)
+    if (!base) return null
+    if (this.state?.role === 'customer') return this.toPublicPart(base)
+    const priv = this.getPrivatePart(partId)
+    return priv ? { ...base, ...priv, id: base.id } : base
   }
 
   getPartsCatalogue(shopIdOverride) {
@@ -1675,11 +1777,8 @@ class LocalFirstCore extends EventTarget {
     const pages = this.getShopPages(shopId).map((p) => ({ ...p }))
     const publicParts = this.getPartsCatalogue(shopId)
       .filter((p) => p && Boolean(p.customerSelectable))
-      .map((p) => {
-        // Strip internal wholesale cost and supplier purchasing metadata from public share
-        const { cost: _c, lastOrder: _lo, orderedBy: _ob, ...publicFields } = p
-        return publicFields
-      })
+      .map((p) => this.toPublicPart(p))
+      .filter(Boolean)
 
     const baseBundle = {
       type: 'bikefix_shop_public',
@@ -2264,6 +2363,31 @@ class LocalFirstCore extends EventTarget {
 
     // Persist immediately for instant local-first UI responsiveness
     upsertInState(serialized)
+    if (this.state.role !== 'customer') {
+      if (!this.state.privateParts || typeof this.state.privateParts !== 'object') {
+        this.state.privateParts = {}
+      }
+      const existingPriv = this.state.privateParts[serialized.id] || {}
+      const priv = this._serializePrivatePart(
+        {
+          ...existingPriv,
+          ...partData,
+          cost: serialized.cost,
+          supplierId: serialized.supplierId ?? existingPriv.supplierId ?? '',
+          supplierPartNo: serialized.supplierPartNo ?? existingPriv.supplierPartNo ?? '',
+          lastOrder: serialized.lastOrder ?? existingPriv.lastOrder ?? '',
+          orderedBy: serialized.orderedBy ?? existingPriv.orderedBy ?? '',
+          barcode: serialized.barcode ?? existingPriv.barcode ?? '',
+          internalNotes: serialized.internalNotes ?? existingPriv.internalNotes ?? '',
+          updatedAt: serialized.updatedAt
+        },
+        serialized.id,
+        serialized.shopId
+      )
+      if (priv) {
+        this.state.privateParts[serialized.id] = priv
+      }
+    }
     this.recordUpdateEvent({
       type: 'part_upsert',
       partId: serialized.id,
@@ -2505,6 +2629,13 @@ class LocalFirstCore extends EventTarget {
         this.state.parts.push(serialized)
         importedCount++
       }
+      if (!this.state.privateParts || typeof this.state.privateParts !== 'object') {
+        this.state.privateParts = {}
+      }
+      const priv = this._serializePrivatePart(serialized, serialized.id, shopId)
+      if (priv) {
+        this.state.privateParts[serialized.id] = priv
+      }
       importedParts.push(serialized)
     }
 
@@ -2518,6 +2649,9 @@ class LocalFirstCore extends EventTarget {
   deletePart(partId) {
     if (!partId || !this.state) return
     this.state.parts = (this.state.parts || []).filter((p) => p.id !== partId)
+    if (this.state.privateParts && typeof this.state.privateParts === 'object') {
+      delete this.state.privateParts[partId]
+    }
     if (!Array.isArray(this.state.deletedPartIds)) this.state.deletedPartIds = []
     if (!this.state.deletedPartIds.includes(partId)) {
       this.state.deletedPartIds.push(partId)
@@ -2628,7 +2762,7 @@ class LocalFirstCore extends EventTarget {
       )
     }
 
-    ;(this.state?.habits || []).forEach((h) => {
+    ;(this.state?.jobs || []).forEach((h) => {
       if (h && h.shopId) {
         addShop(h.shopId, h.shopName || h.shopId, '', 0, h.ownerPublicKey || '')
       }
@@ -2846,7 +2980,7 @@ class LocalFirstCore extends EventTarget {
   }
 
   addJobLabour(jobId, { title = 'Workshop Labour', hours = 1, rate = 40, price } = {}) {
-    const job = (this.state.habits || []).find((h) => h.id === jobId)
+    const job = (this.state.jobs || []).find((h) => h.id === jobId)
     if (!job) return Promise.resolve(null)
     if (!Array.isArray(job.services)) job.services = []
 
@@ -2878,7 +3012,7 @@ class LocalFirstCore extends EventTarget {
       includeFittingLabour = true
     } = {}
   ) {
-    const job = (this.state.habits || []).find((h) => h.id === jobId)
+    const job = (this.state.jobs || []).find((h) => h.id === jobId)
     if (!job) return Promise.resolve(null)
     if (!Array.isArray(job.services)) job.services = []
 
@@ -2966,8 +3100,8 @@ class LocalFirstCore extends EventTarget {
   }
 
   getJobsForBike(bikeId) {
-    if (!bikeId || !this.state || !Array.isArray(this.state.habits)) return []
-    return this.state.habits
+    if (!bikeId || !this.state || !Array.isArray(this.state.jobs)) return []
+    return this.state.jobs
       .filter((j) => j && (j.bike === bikeId || (j.theBike && j.theBike.id === bikeId)))
       .sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0))
   }
@@ -3050,7 +3184,7 @@ class LocalFirstCore extends EventTarget {
       this.state.bikes.push(serialized)
     }
 
-    ;(this.state.habits || []).forEach((job) => {
+    ;(this.state.jobs || []).forEach((job) => {
       if (job.bike === id || (job.theBike && job.theBike.id === id)) {
         job.bike = id
         job.theBike = {
@@ -3255,6 +3389,7 @@ class LocalFirstCore extends EventTarget {
     if (habit.createdByRole) h.createdByRole = habit.createdByRole
     if (habit.shopId) h.shopId = habit.shopId
     if (habit.shopName) h.shopName = habit.shopName
+    if (habit.shopPublicKey) h.shopPublicKey = habit.shopPublicKey
     if (habit.theBike) h.theBike = habit.theBike
     if (habit.bike) h.bike = habit.bike
     if (habit.customer) h.customer = habit.customer
@@ -3264,6 +3399,9 @@ class LocalFirstCore extends EventTarget {
     if (Array.isArray(habit.services)) h.services = habit.services
     if (habit.due !== undefined) h.due = habit.due
     if (habit.dueAtShop !== undefined) h.dueAtShop = habit.dueAtShop
+    if (habit.booking && typeof habit.booking === 'object') {
+      h.booking = { ...habit.booking }
+    }
     if (habit.status !== undefined) h.status = habit.status
     STATUSES.forEach((st) => {
       if (habit[st]) h[st] = habit[st]
@@ -3348,6 +3486,8 @@ class LocalFirstCore extends EventTarget {
         updatedAt,
         profile: src.profile ? { shopId: src.profile.shopId || '', shopName: src.profile.shopName || '' } : {},
         parts: Array.isArray(src.parts) ? src.parts : [],
+        privateParts:
+          src.privateParts && typeof src.privateParts === 'object' ? { ...src.privateParts } : {},
         deletedPartIds: Array.isArray(src.deletedPartIds) ? src.deletedPartIds : []
       },
       pages: {
@@ -3399,6 +3539,10 @@ class LocalFirstCore extends EventTarget {
       bikes: Array.isArray(bikesB.bikes) ? bikesB.bikes : [],
       deletedBikeIds: Array.isArray(bikesB.deletedBikeIds) ? bikesB.deletedBikeIds : [],
       parts: Array.isArray(partsB.parts) ? partsB.parts : [],
+      privateParts:
+        partsB.privateParts && typeof partsB.privateParts === 'object'
+          ? { ...partsB.privateParts }
+          : {},
       deletedPartIds: Array.isArray(partsB.deletedPartIds) ? partsB.deletedPartIds : [],
       shopPages: Array.isArray(pagesB.shopPages) ? pagesB.shopPages : [],
       deletedShopPageIds: Array.isArray(pagesB.deletedShopPageIds) ? pagesB.deletedShopPageIds : []
@@ -3442,6 +3586,10 @@ class LocalFirstCore extends EventTarget {
       bikes: serializedBikes,
       deletedBikeIds: deletedBikes.length > 0 ? Array.from(new Set(deletedBikes)) : [],
       parts: serializedParts,
+      privateParts:
+        this.state && this.state.privateParts && typeof this.state.privateParts === 'object'
+          ? { ...this.state.privateParts }
+          : {},
       deletedPartIds: deletedParts.length > 0 ? Array.from(new Set(deletedParts)) : [],
       shopPages: serializedShopPages,
       deletedShopPageIds:
@@ -3552,6 +3700,25 @@ class LocalFirstCore extends EventTarget {
       rawParts = rawParts.filter((p) => p && p.id && !deletedPartsSet.has(p.id))
     }
     this.state.parts = rawParts.map((p) => this._serializePart(p)).filter(Boolean)
+
+    const restoredPrivateParts = {}
+    if (parsed.privateParts && typeof parsed.privateParts === 'object') {
+      Object.entries(parsed.privateParts).forEach(([pid, pval]) => {
+        if (deletedPartsSet && deletedPartsSet.has(pid)) return
+        const s = this._serializePrivatePart(pval, pid, pval?.shopId)
+        if (s) restoredPrivateParts[pid] = s
+      })
+    }
+    this.state.parts.forEach((p) => {
+      if (
+        !restoredPrivateParts[p.id] &&
+        (p.cost || p.lastOrder || p.orderedBy || p.supplierId || p.supplierPartNo || p.barcode || p.internalNotes)
+      ) {
+        const s = this._serializePrivatePart(p, p.id, p.shopId)
+        if (s) restoredPrivateParts[p.id] = s
+      }
+    })
+    this.state.privateParts = restoredPrivateParts
 
     if (parsed.selectedShopId !== undefined) {
       this.state.selectedShopId = String(parsed.selectedShopId || '').trim()
@@ -3666,8 +3833,10 @@ class LocalFirstCore extends EventTarget {
         createdByRole: h.createdByRole || '',
         shopId: h.shopId || '',
         shopName: h.shopName || '',
+        ...(h.shopPublicKey ? { shopPublicKey: h.shopPublicKey } : {}),
         createdAt: h.createdAt || this.getTodayKey(),
         updatedAt: typeof h.updatedAt === 'number' ? h.updatedAt : Date.now(),
+        ...(h.booking && typeof h.booking === 'object' ? { booking: { ...h.booking } } : {}),
         logs: restoredLogs,
         theBike,
         bike: h.bike || theBike.id || '',
@@ -3848,7 +4017,7 @@ class LocalFirstCore extends EventTarget {
   saveHabit(habit) {
     if (!habit) return Promise.resolve(false)
     if (!this.state) this.state = createInitialState()
-    if (!Array.isArray(this.state.habits)) this.state.habits = []
+    if (!Array.isArray(this.state.jobs)) this.state.jobs = []
 
     if (!habit.id) {
       habit.id = 'job_' + Date.now().toString(36) + '_' + Math.random().toString(36).substring(2, 7)
@@ -3889,12 +4058,12 @@ class LocalFirstCore extends EventTarget {
     }
     habit.status = getStatus(habit)
 
-    const idx = this.state.habits.findIndex((h) => h.id === habit.id)
+    const idx = this.state.jobs.findIndex((h) => h.id === habit.id)
     if (idx >= 0) {
-      this.state.habits[idx] = { ...this.state.habits[idx], ...habit }
-      habit = this.state.habits[idx]
+      this.state.jobs[idx] = { ...this.state.jobs[idx], ...habit }
+      habit = this.state.jobs[idx]
     } else {
-      this.state.habits.push(habit)
+      this.state.jobs.push(habit)
     }
 
     this.recordUpdateEvent({
@@ -3932,7 +4101,7 @@ class LocalFirstCore extends EventTarget {
 
   updateJobStatus(jobId, newStatus, note = '') {
     if (!STATUSES.includes(newStatus)) return Promise.resolve(false)
-    const job = (this.state.habits || []).find((h) => h.id === jobId)
+    const job = (this.state.jobs || []).find((h) => h.id === jobId)
     if (!job) return Promise.resolve(false)
 
     const currentMaxHash = STATUSES.reduce((maxH, st) => {
@@ -3989,15 +4158,109 @@ class LocalFirstCore extends EventTarget {
       status: newStatus
     }
 
-    return this.saveHabit(job)
+    return this.saveJob(job)
+  }
+
+  updateJobDropOffTime(jobId, customerDropOffTime) {
+    const job = (this.state.jobs || []).find((h) => h.id === jobId)
+    if (!job) return Promise.resolve(null)
+    const cleanTime = String(customerDropOffTime || '').trim()
+    job.booking = {
+      ...(job.booking || { status: 'pending' }),
+      customerDropOffTime: cleanTime
+    }
+    job.updatedAt = Date.now()
+    return this.saveJob(job)
+  }
+
+  acceptJobBooking(jobId, { shopConfirmedTime = '', note = '' } = {}) {
+    const job = (this.state.jobs || []).find((h) => h.id === jobId)
+    if (!job) return Promise.resolve(null)
+    const confirmedTime =
+      String(shopConfirmedTime || '').trim() || job.booking?.customerDropOffTime || ''
+    const shopName =
+      this.state?.profile?.shopName ||
+      this.state?.profile?.displayName ||
+      job.shopName ||
+      'Bike Shop'
+    const decidedBy = this.state?.profile?.displayName || shopName
+    const now = Date.now()
+    const todayKey = this.getTodayKey()
+
+    job.booking = {
+      ...(job.booking || {}),
+      status: 'accepted',
+      customerDropOffTime: job.booking?.customerDropOffTime || '',
+      shopConfirmedTime: confirmedTime,
+      rejectionReason: '',
+      shopName,
+      decidedAt: now,
+      decidedBy,
+      decidedByPublicKey: this.CLIENT_ID || ''
+    }
+    job.Booked = job.Booked || now
+    job.status = 'Booked'
+    job.updatedAt = now
+    if (!job.logs) job.logs = {}
+    const existingLog = job.logs[todayKey] || { count: 0, note: '' }
+    const acceptMsg = confirmedTime
+      ? `[Accepted] Confirmed drop-off time: ${confirmedTime}${note ? ` (${note})` : ''}`
+      : `[Accepted] Booking accepted${note ? `: ${note}` : ''}`
+    job.logs[todayKey] = {
+      count: (existingLog.count || 0) + 1,
+      note: existingLog.note ? `${existingLog.note} • ${acceptMsg}` : acceptMsg,
+      status: 'Booked'
+    }
+
+    return this.saveJob(job)
+  }
+
+  rejectJobBooking(jobId, { rejectionReason = '' } = {}) {
+    const job = (this.state.jobs || []).find((h) => h.id === jobId)
+    if (!job) return Promise.resolve(null)
+    const reason =
+      String(rejectionReason || '').trim() || 'Unable to accept booking at this time'
+    const shopName =
+      this.state?.profile?.shopName ||
+      this.state?.profile?.displayName ||
+      job.shopName ||
+      'Bike Shop'
+    const decidedBy = this.state?.profile?.displayName || shopName
+    const now = Date.now()
+    const todayKey = this.getTodayKey()
+
+    job.booking = {
+      ...(job.booking || {}),
+      status: 'rejected',
+      customerDropOffTime: job.booking?.customerDropOffTime || '',
+      shopConfirmedTime: '',
+      rejectionReason: reason,
+      shopName,
+      decidedAt: now,
+      decidedBy,
+      decidedByPublicKey: this.CLIENT_ID || ''
+    }
+    job.AwaitingCustomer = now
+    job.status = 'AwaitingCustomer'
+    job.updatedAt = now
+    if (!job.logs) job.logs = {}
+    const existingLog = job.logs[todayKey] || { count: 0, note: '' }
+    const rejectMsg = `[Rejected] ${reason}`
+    job.logs[todayKey] = {
+      count: (existingLog.count || 0) + 1,
+      note: existingLog.note ? `${existingLog.note} • ${rejectMsg}` : rejectMsg,
+      status: 'AwaitingCustomer'
+    }
+
+    return this.saveJob(job)
   }
 
   deleteJob(jobId) {
     if (!jobId || !this.state) return
-    this.state.habits = (this.state.habits || []).filter((h) => h.id !== jobId)
-    if (!Array.isArray(this.state.deletedHabitIds)) this.state.deletedHabitIds = []
-    if (!this.state.deletedHabitIds.includes(jobId)) {
-      this.state.deletedHabitIds.push(jobId)
+    this.state.jobs = (this.state.jobs || []).filter((h) => h.id !== jobId)
+    if (!Array.isArray(this.state.deletedJobIds)) this.state.deletedJobIds = []
+    if (!this.state.deletedJobIds.includes(jobId)) {
+      this.state.deletedJobIds.push(jobId)
     }
     this.recordUpdateEvent({
       type: 'habit_delete',
@@ -4010,8 +4273,8 @@ class LocalFirstCore extends EventTarget {
   }
 
   saveLog(habitId, dateKey, count, note, unverified, status) {
-    if (this.state && Array.isArray(this.state.habits)) {
-      const habit = this.state.habits.find((h) => h.id === habitId)
+    if (this.state && Array.isArray(this.state.jobs)) {
+      const habit = this.state.jobs.find((h) => h.id === habitId)
       if (habit) {
         if (!habit.logs) habit.logs = {}
         if (count === 0 && (!note || !note.trim()) && !status) {
@@ -4241,8 +4504,8 @@ class LocalFirstCore extends EventTarget {
       })
     }
 
-    processHabitList(localPayload.habits || localPayload.jobs)
-    processHabitList(remotePayload.habits || remotePayload.jobs)
+    processHabitList(localPayload.jobs || localPayload.habits)
+    processHabitList(remotePayload.jobs || remotePayload.habits)
 
     const localLog = Array.isArray(localPayload.updateLog) ? localPayload.updateLog : []
     const remoteLog = Array.isArray(remotePayload.updateLog) ? remotePayload.updateLog : []
@@ -4359,6 +4622,20 @@ class LocalFirstCore extends EventTarget {
 
     merged.bikes = Array.from(bikeMap.values())
     merged.parts = Array.from(partMap.values())
+    const mergedPrivateParts = {}
+    const mergePrivMap = (map) => {
+      if (!map || typeof map !== 'object') return
+      Object.entries(map).forEach(([pid, pv]) => {
+        if (!pv || (deletedPartSet && deletedPartSet.has(pid))) return
+        const existing = mergedPrivateParts[pid]
+        if (!existing || (pv.updatedAt || 0) >= (existing.updatedAt || 0)) {
+          mergedPrivateParts[pid] = { ...(existing || {}), ...pv, partId: pid }
+        }
+      })
+    }
+    mergePrivMap(localPayload.privateParts)
+    mergePrivMap(remotePayload.privateParts)
+    merged.privateParts = mergedPrivateParts
     const shopPageMap = new Map()
     const processShopPageList = (pages) => {
       ;(pages || []).forEach((sp) => {
@@ -4373,8 +4650,7 @@ class LocalFirstCore extends EventTarget {
     processShopPageList(localPayload.shopPages)
     processShopPageList(remotePayload.shopPages)
     merged.shopPages = Array.from(shopPageMap.values())
-    merged.habits = Array.from(habitMap.values())
-    merged.jobs = merged.habits
+    merged.jobs = Array.from(habitMap.values())
     return merged
   }
 
@@ -4480,7 +4756,11 @@ class LocalFirstCore extends EventTarget {
       logs: habit.logs || {},
       shopId: habit.shopId || this.getActiveShopId(),
       shopName: habit.shopName || (this.state.profile && this.state.profile.shopName) || '',
-      shopPartsCatalogue: this.getPartsCatalogue(habit.shopId || this.getActiveShopId()),
+      ...(habit.shopPublicKey ? { shopPublicKey: habit.shopPublicKey } : {}),
+      // Never leak private shop part costs/order info in shared customer job payloads
+      shopPartsCatalogue: this.getPartsCatalogue(habit.shopId || this.getActiveShopId())
+        .map((p) => this.toPublicPart(p))
+        .filter(Boolean),
       theBike: habit.theBike || { make: '', model: '', color: '#33B679' },
       bike: habit.bike || (linkedBike && linkedBike.id) || '',
       bikeRecord: linkedBike ? this._serializeBike(linkedBike) : null,
@@ -4490,6 +4770,9 @@ class LocalFirstCore extends EventTarget {
       services: Array.isArray(habit.services) ? habit.services : [],
       due: habit.due || '',
       dueAtShop: habit.dueAtShop || '',
+      ...(habit.booking && typeof habit.booking === 'object'
+        ? { booking: { ...habit.booking } }
+        : {}),
       status: getStatus(habit),
       chat: habit.chat || {}
     }
@@ -4506,7 +4789,7 @@ class LocalFirstCore extends EventTarget {
   }
 
   enableJobSharing(jobId, options = {}) {
-    const job = (this.state.habits || []).find((h) => h.id === jobId)
+    const job = (this.state.jobs || []).find((h) => h.id === jobId)
     if (!job) return Promise.reject(new Error('Job not found'))
 
     if (!job.sharing) job.sharing = {}
@@ -4876,8 +5159,8 @@ class LocalFirstCore extends EventTarget {
             self.perHabitDebounceTimers[habitId] = setTimeout(() => {
               delete self.perHabitDebounceTimers[habitId]
               const freshHabit =
-                (core.state && Array.isArray(core.state.habits)
-                  ? core.state.habits.find((h) => h.id === habitId)
+                (core.state && Array.isArray(core.state.jobs)
+                  ? core.state.jobs.find((h) => h.id === habitId)
                   : null) || habit
               self
                 .uploadPerHabitBackup(freshHabit)
@@ -4984,6 +5267,10 @@ class LocalFirstCore extends EventTarget {
                       if (ownerKey && !allowed.includes(ownerKey)) allowed.push(ownerKey)
                       if (userKey.publicKeyBase64 && !allowed.includes(userKey.publicKeyBase64)) {
                         allowed.push(userKey.publicKeyBase64)
+                      }
+                      const targetShopPk = String(habit.shopPublicKey || '').trim()
+                      if (targetShopPk && !allowed.includes(targetShopPk)) {
+                        allowed.push(targetShopPk)
                       }
 
                       const updatedAllowed = Array.from(
@@ -5138,7 +5425,7 @@ class LocalFirstCore extends EventTarget {
                     const data = doc.data()
                     if (!data || !data.ciphertext) return
 
-                    const targetJob = core.state.habits.find(
+                    const targetJob = core.state.jobs.find(
                       (h) =>
                         (h.sharing &&
                           (h.sharing.docId === docId || h.sharing.collection === docId)) ||
@@ -5159,7 +5446,7 @@ class LocalFirstCore extends EventTarget {
                       .verifyAndDecryptSharedDocument(docId, data, passphrase)
                       .then((remoteJob) => {
                         if (!remoteJob) return
-                        const currentTargetJob = core.state.habits.find(
+                        const currentTargetJob = core.state.jobs.find(
                           (h) =>
                             (h.sharing &&
                               (h.sharing.docId === docId || h.sharing.collection === docId)) ||
@@ -5190,6 +5477,8 @@ class LocalFirstCore extends EventTarget {
                         const previousChatKeys = new Set(
                           Object.keys(currentTargetJob.chat || {})
                         )
+                        const prevBookingStatus = currentTargetJob.booking?.status || ''
+                        const prevBookingDecidedAt = currentTargetJob.booking?.decidedAt || 0
 
                         const syncFields = [
                           'name',
@@ -5205,6 +5494,7 @@ class LocalFirstCore extends EventTarget {
                           'services',
                           'due',
                           'dueAtShop',
+                          'booking',
                           'status',
                           ...STATUSES
                         ]
@@ -5215,6 +5505,21 @@ class LocalFirstCore extends EventTarget {
                         })
                         core._ensureBikeForJob(currentTargetJob)
                         currentTargetJob.status = getStatus(currentTargetJob)
+
+                        const nextBooking = currentTargetJob.booking
+                        if (
+                          nextBooking &&
+                          (nextBooking.status === 'accepted' || nextBooking.status === 'rejected') &&
+                          (nextBooking.status !== prevBookingStatus ||
+                            (nextBooking.decidedAt || 0) !== prevBookingDecidedAt) &&
+                          nextBooking.decidedByPublicKey !== core.CLIENT_ID
+                        ) {
+                          core.emitChange('booking_decision_notification', {
+                            jobId: currentTargetJob.id,
+                            jobName: currentTargetJob.name,
+                            booking: { ...nextBooking }
+                          })
+                        }
                         currentTargetJob.chat = {
                           ...(currentTargetJob.chat || {}),
                           ...(remoteJob.chat || {})
@@ -5328,8 +5633,8 @@ class LocalFirstCore extends EventTarget {
         },
 
         startAllPerHabitLiveSyncs() {
-          if (!core.state || !Array.isArray(core.state.habits)) return
-          core.state.habits.forEach((h) => {
+          if (!core.state || !Array.isArray(core.state.jobs)) return
+          core.state.jobs.forEach((h) => {
             if (h.sharing && h.sharing.enabled) {
               this.startPerHabitLiveSync(h)
             }
@@ -5337,8 +5642,8 @@ class LocalFirstCore extends EventTarget {
         },
 
         syncAllSharedHabits() {
-          if (!core.state || !Array.isArray(core.state.habits)) return
-          core.state.habits.forEach((h) => {
+          if (!core.state || !Array.isArray(core.state.jobs)) return
+          core.state.jobs.forEach((h) => {
             if (h.sharing && h.sharing.enabled && !h.sharing.readOnly) {
               this.uploadPerHabitBackupDebounced(h)
             }
@@ -5454,7 +5759,7 @@ class LocalFirstCore extends EventTarget {
                         )
                     )
                     .then(() => {
-                      const localJob = (core.state.habits || []).find(
+                      const localJob = (core.state.jobs || []).find(
                         (h) =>
                           h.id === docId ||
                           (h.sharing &&
@@ -5552,7 +5857,7 @@ class LocalFirstCore extends EventTarget {
                       .filter(Boolean)
                       .sort((a, b) => (a.timestamp || 0) - (b.timestamp || 0))
 
-                    const targetJob = (core.state?.habits || []).find(
+                    const targetJob = (core.state?.jobs || []).find(
                       (h) =>
                         h.id === docId ||
                         (h.sharing &&

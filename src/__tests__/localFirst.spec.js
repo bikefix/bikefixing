@@ -83,7 +83,7 @@ describe('Local-First Bikefix (Adapted from Habitual)', () => {
     const rawSaved = localStorage.getItem(localFirst.STORAGE_KEY)
     expect(rawSaved).toBeTruthy()
     const parsed = JSON.parse(rawSaved)
-    expect(parsed.version).toBe(2)
+    expect(parsed.version).toBe(3)
     expect(parsed.role).toBe('customer')
   })
 
@@ -255,8 +255,8 @@ describe('Local-First Bikefix (Adapted from Habitual)', () => {
     }
 
     const merged = localFirst.mergeStatePayloads(localPayload, remotePayload)
-    expect(merged.habits.length).toBe(2)
-    const mergedJob1 = merged.habits.find((h) => h.id === 'job_1')
+    expect(merged.jobs.length).toBe(2)
+    const mergedJob1 = merged.jobs.find((h) => h.id === 'job_1')
     expect(getStatus(mergedJob1)).toBe('Ready')
     expect(mergedJob1.logs['2026-11-19'].note).toBe('Wheel trued and ready')
   })
@@ -1058,7 +1058,7 @@ describe('Local-First Bikefix (Adapted from Habitual)', () => {
     expect(rawSaved).not.toBeNull()
 
     const parsed = JSON.parse(rawSaved)
-    const savedJob = parsed.habits[0]
+    const savedJob = parsed.jobs[0]
     expect(savedJob.id).toBe('dailyBikeCheck')
     expect(savedJob.logs['2026-10-02'].note).toBeUndefined()
 
@@ -1120,10 +1120,10 @@ describe('Local-First Bikefix (Adapted from Habitual)', () => {
 
     expect(merged.bikes.map((b) => b.id)).toEqual(['bike_keep_2'])
     expect(merged.parts.map((p) => p.id)).toEqual(['part_keep_2'])
-    expect(merged.habits.map((h) => h.id)).toEqual(['job_keep_2'])
+    expect(merged.jobs.map((h) => h.id)).toEqual(['job_keep_2'])
     expect(merged.deletedBikeIds).toContain('bike_del_1')
     expect(merged.deletedPartIds).toContain('part_del_1')
-    expect(merged.deletedHabitIds).toContain('job_del_1')
+    expect(merged.deletedJobIds).toContain('job_del_1')
   })
 
   it('[Habitual Issue #26] CryptoKeys caches ECDSA P-256 keypair in localStorage and encryptChatMessage/decryptChatMessage roundtrips and rejects wrong secret keys', async () => {
@@ -2624,7 +2624,7 @@ describe('Local-First Bikefix (Adapted from Habitual)', () => {
       'shop-secret-pass-2026',
       publicBundle.ownerPublicKey
     )
-    expect(decryptedInternal.habits.some((h) => h.name === 'Secret VIP Bike')).toBe(true)
+    expect(decryptedInternal.jobs.some((h) => h.name === 'Secret VIP Bike')).toBe(true)
     expect(decryptedInternal.parts.some((p) => p.id === 'p_internal_1' && p.cost === 50)).toBe(true)
     await expect(
       localFirst.decryptPrivateShopShareBundle(
@@ -3285,5 +3285,129 @@ describe('Local-First Bikefix (Adapted from Habitual)', () => {
     // Parts panel uses the same grouped part-picker display as adding parts to a job
     expect(shopContainer.querySelectorAll('[data-testid="parts-catalogue-table"] .part-picker-row').length).toBe(3)
     cleanup()
+  })
+
+  it('migrates legacy habits and deletedHabitIds payloads into canonical jobs and deletedJobIds without emitting habits', () => {
+    const legacyPayload = {
+      version: 2,
+      role: 'shop',
+      profile: { displayName: 'Alex', shopName: 'Camden Bikefix' },
+      habits: [
+        { id: 'job_keep', name: 'Brompton Service', status: 'ToDo', updatedAt: 1000 },
+        { id: 'job_gone', name: 'Deleted Job', status: 'Booked', updatedAt: 900 }
+      ],
+      deletedHabitIds: ['job_gone']
+    }
+
+    localFirst.applyPayloadToState(legacyPayload)
+
+    expect(localFirst.state.jobs.map((j) => j.id)).toEqual(['job_keep'])
+    expect(localFirst.state.deletedJobIds).toContain('job_gone')
+
+    const serialized = localFirst.getPayloadFromState()
+    expect(serialized.jobs.map((j) => j.id)).toEqual(['job_keep'])
+    expect(serialized.deletedJobIds).toContain('job_gone')
+    expect(serialized.habits).toBeUndefined()
+    expect(serialized.deletedHabitIds).toBeUndefined()
+
+    const buckets = localFirst.splitPayloadIntoBuckets(serialized)
+    expect(buckets.jobs.jobs.map((j) => j.id)).toEqual(['job_keep'])
+    expect(buckets.jobs.habits).toBeUndefined()
+    expect(buckets.jobs.deletedJobIds).toContain('job_gone')
+    expect(buckets.jobs.deletedHabitIds).toBeUndefined()
+  })
+
+  it('associates a private shop-only part record with public parts and supports booking accept/reject with drop-off times', async () => {
+    // 1. Bike shop saves a Customer Menu part with private shop-only fields
+    localFirst.setRole('shop', {
+      displayName: 'Alex',
+      shopName: 'Camden Cycles',
+      openingHours: 'Mon-Fri 9:00-18:00',
+      geohash: 'gcpvj0du'
+    })
+    await localFirst.savePart({
+      id: 'part_brake_tune',
+      title: 'Hydraulic Brake Service',
+      category: 'Brakes',
+      itemPrice: 12,
+      labourPrice: 30,
+      cost: 5.75,
+      lastOrder: '2026-11-18',
+      orderedBy: 'Alex',
+      supplierId: 'SUP_MAD',
+      supplierPartNo: 'SH-BLEED-1',
+      internalNotes: 'Wholesale fluid bin 4',
+      customerSelectable: true
+    })
+
+    // Private part is linked by partId for the shop and stored in the encrypted parts bucket
+    const priv = localFirst.getPrivatePart('part_brake_tune')
+    expect(priv).not.toBeNull()
+    expect(priv.cost).toBe(5.75)
+    expect(priv.lastOrder).toBe('2026-11-18')
+    expect(priv.orderedBy).toBe('Alex')
+    expect(priv.internalNotes).toBe('Wholesale fluid bin 4')
+
+    const buckets = localFirst.splitPayloadIntoBuckets(localFirst.getPayloadFromState())
+    expect(buckets.parts.privateParts.part_brake_tune.cost).toBe(5.75)
+
+    // Public bundle strips ALL private fields
+    const pubBundle = await localFirst.buildPublicShopShareBundle()
+    const pubPart = pubBundle.publicParts.find((p) => p.id === 'part_brake_tune')
+    expect(pubPart).toBeDefined()
+    expect(pubPart.cost).toBeUndefined()
+    expect(pubPart.lastOrder).toBeUndefined()
+    expect(pubPart.orderedBy).toBeUndefined()
+    expect(pubPart.supplierId).toBeUndefined()
+    expect(pubPart.internalNotes).toBeUndefined()
+
+    // 2. Booking accept (with customer + shop drop-off times) and reject (with reason)
+    await localFirst.saveJob({
+      id: 'job_booking_1',
+      name: 'Brompton P Line',
+      shopId: 'shop_camden_cycles',
+      services: [{ id: 's1', type: 'part', partId: 'part_brake_tune', title: 'Hydraulic Brake Service', price: 42, num: 1 }],
+      booking: {
+        status: 'pending',
+        customerDropOffTime: '2026-11-28 09:30',
+        shopConfirmedTime: '',
+        rejectionReason: ''
+      }
+    })
+
+    await localFirst.acceptJobBooking('job_booking_1', {
+      shopConfirmedTime: '2026-11-28 10:15'
+    })
+    let job = localFirst.state.jobs.find((j) => j.id === 'job_booking_1')
+    expect(job.booking.status).toBe('accepted')
+    expect(job.booking.customerDropOffTime).toBe('2026-11-28 09:30')
+    expect(job.booking.shopConfirmedTime).toBe('2026-11-28 10:15')
+
+    // Shop sees private part info on JobView
+    const shopJobEl = document.createElement('div')
+    const cleanupShopView = renderJobView(shopJobEl, {}, { id: 'job_booking_1' })
+    expect(shopJobEl.querySelector('[data-testid="private-part-info-part_brake_tune"]').textContent).toContain(
+      'Wholesale fluid bin 4'
+    )
+    cleanupShopView()
+
+    // Reject with reason
+    await localFirst.rejectJobBooking('job_booking_1', {
+      rejectionReason: 'Fully booked until Tuesday'
+    })
+    job = localFirst.state.jobs.find((j) => j.id === 'job_booking_1')
+    expect(job.booking.status).toBe('rejected')
+    expect(job.booking.rejectionReason).toBe('Fully booked until Tuesday')
+
+    // Customer cannot access private part record
+    localFirst.setRole('customer', { displayName: 'Jamie' })
+    expect(localFirst.getPrivatePart('part_brake_tune')).toBeNull()
+    const custJobEl = document.createElement('div')
+    const cleanupCustView = renderJobView(custJobEl, {}, { id: 'job_booking_1' })
+    expect(custJobEl.querySelector('[data-testid="private-part-info-part_brake_tune"]')).toBeNull()
+    expect(custJobEl.querySelector('[data-testid="booking-decision-alert"]').textContent).toContain(
+      'Fully booked until Tuesday'
+    )
+    cleanupCustView()
   })
 })

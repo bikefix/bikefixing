@@ -18,6 +18,11 @@ const routes = [
     load: () => import('../views/LoginView.js').then((m) => m.renderLoginView)
   },
   {
+    path: '/sync',
+    name: 'sync',
+    load: () => import('../views/SyncView.js').then((m) => m.renderSyncView)
+  },
+  {
     path: '/jobs',
     name: 'jobs',
     load: () => import('../views/JobsView.js').then((m) => m.renderJobsView)

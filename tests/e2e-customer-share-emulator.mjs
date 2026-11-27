@@ -123,7 +123,7 @@ async function run() {
     let emulatorDocExists = false
     for (let i = 0; i < 30; i++) {
       const res = await fetch(
-        `http://127.0.0.1:8080/v1/projects/bikefix-248611/databases/(default)/documents/share/${docId}`
+        `http://127.0.0.1:8080/v1/projects/bikefix-248611/databases/(default)/documents/shared_jobs/${docId}`
       )
       if (res.ok) {
         const json = await res.json()
@@ -155,6 +155,8 @@ async function run() {
     // Choose Bike Shop Owner role on the second device
     await shopPage.fill('#onboarding-display-name', 'Camden Bikefix')
     await shopPage.click('#btn-choose-shop')
+    await shopPage.waitForSelector('[data-testid="btn-complete-shop-setup"]')
+    await shopPage.click('[data-testid="btn-complete-shop-setup"]')
     await shopPage.waitForSelector('[data-testid="active-role-badge"]')
     const shopBadge = await shopPage.textContent('[data-testid="active-role-badge"]')
     assert.ok(shopBadge.includes('Bike Shop Owner (Camden Bikefix)'))

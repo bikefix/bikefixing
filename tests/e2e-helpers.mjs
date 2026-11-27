@@ -67,6 +67,10 @@ export async function onboardRole(page, baseUrl, role, displayName) {
     customer: '#btn-choose-customer'
   }
   await page.click(btnMap[role] || '#btn-choose-shop')
+  if (role === 'shop') {
+    await page.waitForSelector('[data-testid="btn-complete-shop-setup"]')
+    await page.click('[data-testid="btn-complete-shop-setup"]')
+  }
   await page.waitForSelector('[data-testid="active-role-badge"]')
 }
 

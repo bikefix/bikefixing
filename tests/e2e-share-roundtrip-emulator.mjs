@@ -62,7 +62,7 @@ async function run() {
     assert.ok(docId, 'Expected docId in share URL')
 
     const initialDoc = await waitForEmulatorDoc(
-      'share',
+      'shared_jobs',
       docId,
       (json) => json?.fields?.ciphertext?.stringValue?.startsWith('ENC:')
     )
@@ -92,7 +92,7 @@ async function run() {
     assert.equal(custStatusSelect, null, 'Read-only viewer must not see status dropdown')
 
     // Verify Read-Only viewer did not overwrite the Firestore document
-    const docAfterReadOnly = await waitForEmulatorDoc('share', docId)
+    const docAfterReadOnly = await waitForEmulatorDoc('shared_jobs', docId)
     assert.equal(
       docAfterReadOnly.fields.ciphertext.stringValue,
       initialCipher,
@@ -103,7 +103,7 @@ async function run() {
     await shopPage.selectOption('[data-action="change-status"]', 'Ready')
 
     await waitForEmulatorDoc(
-      'share',
+      'shared_jobs',
       docId,
       (json) =>
         json?.fields?.ciphertext?.stringValue?.startsWith('ENC:') &&

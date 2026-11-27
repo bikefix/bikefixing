@@ -12,6 +12,7 @@ import { CryptoKeys, E2EE } from '../crypto.js'
 import { renderJobsView } from '../views/JobsView.js'
 import { renderJobView } from '../views/JobView.js'
 import { renderLoginView } from '../views/LoginView.js'
+import { renderSyncView } from '../views/SyncView.js'
 import { renderHomeView } from '../views/HomeView.js'
 import {
   parseAspectRatio,
@@ -40,17 +41,32 @@ describe('Local-First Bikefix (Adapted from Habitual)', () => {
     expect(onboarding.textContent).toContain('Bike Shop')
     expect(onboarding.textContent).toContain('Customer')
 
-    // Choose "I'm a Bike Shop"
+    // Choose "I'm a Bike Shop" -> shows Bike Shop Owner setup step before proceeding
     const nameInput = container.querySelector('#onboarding-display-name')
     nameInput.value = 'Camden Bikefix'
     container.querySelector('#btn-choose-shop').click()
 
+    expect(localFirst.hasRole()).toBe(false)
+    const shopSetup = container.querySelector('[data-testid="shop-owner-setup"]')
+    expect(shopSetup).not.toBeNull()
+    expect(container.querySelector('#onboarding-shop-name').value).toBe('Camden Bikefix')
+
+    container.querySelector('#onboarding-owner-name').value = 'Alex'
+    container.querySelector('#onboarding-shop-phone').value = '+44 20 7946 0001'
+    container.querySelector('#onboarding-shop-geohash').value = 'gcpvj0du'
+    container.querySelector('#btn-complete-shop-setup').click()
+
     expect(localFirst.hasRole()).toBe(true)
     expect(localFirst.state.role).toBe('shop')
-    expect(localFirst.state.profile.displayName).toBe('Camden Bikefix')
+    expect(localFirst.state.profile.shopName).toBe('Camden Bikefix')
+    expect(localFirst.state.profile.displayName).toBe('Alex')
+    expect(localFirst.state.profile.phone).toBe('+44 20 7946 0001')
+    expect(localFirst.state.profile.geohash).toBe('gcpvj0du')
+    expect(localFirst.state.profile.shopId).toBe('shop_camden_bikefix')
 
     // Onboarding is replaced by the local-first jobs dashboard
     expect(container.querySelector('[data-testid="role-onboarding"]')).toBeNull()
+    expect(container.querySelector('[data-testid="shop-owner-setup"]')).toBeNull()
     const roleBadgeBtn = container.querySelector('[data-testid="active-role-badge"]')
     expect(roleBadgeBtn.tagName).toBe('BUTTON')
     expect(roleBadgeBtn.id).toBe('btn-switch-role')
@@ -586,7 +602,7 @@ describe('Local-First Bikefix (Adapted from Habitual)', () => {
     const initSpy = vi.spyOn(localFirst.SyncTargets.Firestore, 'init').mockImplementation(() => {
       localFirst.SyncTargets.Firestore.db = {
         collection: (colName) => {
-          if (colName !== 'habit_data') throw new Error('Unexpected collection ' + colName)
+          if (colName !== 'workshop_sync') throw new Error('Unexpected collection ' + colName)
           return {
             doc: (docId) => ({
               get: () =>
@@ -630,21 +646,27 @@ describe('Local-First Bikefix (Adapted from Habitual)', () => {
         localFirst.SyncTargets.Firestore.validateChannelAccess('HAB-BIKE99', 'WrongPassphrase')
       ).rejects.toThrow(/different Master Passphrase/)
 
-      // 3. Render LoginView in "Pair Another Device" mode and verify QR code SVG & pairing link
+      // 3. Render dedicated SyncView (/sync) in "Pair Another Device" mode and verify QR code SVG & pairing link
+      //    and verify LoginView (/login) does NOT display sync UI
       localStorage.setItem('habitual_firestore_share_mode', 'true')
-      const loginContainer = document.createElement('div')
-      renderLoginView(loginContainer, {})
+      const loginOnlyContainer = document.createElement('div')
+      renderLoginView(loginOnlyContainer, {})
+      expect(loginOnlyContainer.querySelector('[data-testid="multi-device-sync-section"]')).toBeNull()
+      expect(loginOnlyContainer.querySelector('[data-testid="lan-sync-section"]')).toBeNull()
 
-      const syncCodeInput = loginContainer.querySelector('[data-testid="input-firestore-sync-code"]')
+      const syncContainer = document.createElement('div')
+      renderSyncView(syncContainer, {})
+
+      const syncCodeInput = syncContainer.querySelector('[data-testid="input-firestore-sync-code"]')
       expect(syncCodeInput).not.toBeNull()
       expect(syncCodeInput.value).toBe('HAB-BIKE99')
 
-      const qrDisplay = loginContainer.querySelector('[data-testid="firestore-sync-qr-display"]')
+      const qrDisplay = syncContainer.querySelector('[data-testid="firestore-sync-qr-display"]')
       expect(qrDisplay).not.toBeNull()
       expect(qrDisplay.innerHTML).toContain('<svg')
 
       const pairingLink = localFirst.SyncManager.getDevicePairingLink()
-      expect(pairingLink).toContain('#sync?code=HAB-BIKE99')
+      expect(pairingLink).toContain('/sync#sync?code=HAB-BIKE99')
       expect(pairingLink).toContain('pass=MasterWorkshopKey2026!')
 
       // 4. Device B starts completely blank and pairs using the Sync Code + Master Passphrase
@@ -705,7 +727,7 @@ describe('Local-First Bikefix (Adapted from Habitual)', () => {
     const initSpy = vi.spyOn(localFirst.SyncTargets.Firestore, 'init').mockImplementation(() => {
       localFirst.SyncTargets.Firestore.db = {
         collection: (colName) => {
-          if (colName === 'share') {
+          if (colName === 'shared_jobs') {
             return {
               doc: (id) => ({
                 get: () =>
@@ -726,7 +748,7 @@ describe('Local-First Bikefix (Adapted from Habitual)', () => {
               })
             }
           }
-          if (colName === 'habit_chats') {
+          if (colName === 'job_chats') {
             return {
               doc: () => ({
                 collection: () => ({
@@ -883,7 +905,7 @@ describe('Local-First Bikefix (Adapted from Habitual)', () => {
     const initSpy = vi.spyOn(localFirst.SyncTargets.Firestore, 'init').mockImplementation(() => {
       localFirst.SyncTargets.Firestore.db = {
         collection: (colName) => {
-          if (colName === 'habit_chats') {
+          if (colName === 'job_chats') {
             return {
               doc: () => ({
                 collection: () => ({
@@ -1153,7 +1175,7 @@ describe('Local-First Bikefix (Adapted from Habitual)', () => {
         collection: (colName) => ({
           doc: () => ({
             get: () => {
-              if (colName === 'share_invites') {
+              if (colName === 'job_invites') {
                 return Promise.resolve({
                   exists: Boolean(inviteDoc),
                   data: () => inviteDoc
@@ -1165,9 +1187,9 @@ describe('Local-First Bikefix (Adapted from Habitual)', () => {
               })
             },
             set: (data, opts) => {
-              if (colName === 'share_invites') {
+              if (colName === 'job_invites') {
                 inviteDoc = opts && opts.merge ? { ...(inviteDoc || {}), ...data } : { ...data }
-              } else if (colName === 'share') {
+              } else if (colName === 'shared_jobs') {
                 shareDoc = opts && opts.merge ? { ...(shareDoc || {}), ...data } : { ...data }
               }
               return Promise.resolve()
@@ -1305,7 +1327,7 @@ describe('Local-First Bikefix (Adapted from Habitual)', () => {
     try {
       window.location.hash = '#sync?code=HAB-PAIR77&pass=AutoPairKey2026'
       const container = document.createElement('div')
-      renderLoginView(container, {})
+      renderSyncView(container, {})
 
       await new Promise((r) => setTimeout(r, 40))
       expect(localFirst.SyncTargets.Firestore.getSyncCode()).toBe('HAB-PAIR77')
@@ -1922,7 +1944,8 @@ describe('Local-First Bikefix (Adapted from Habitual)', () => {
     localFirst.setRole('shop', {
       displayName: 'Camden Bikefix',
       shopName: 'Camden Bikefix',
-      geohash: 'gcpvj0du'
+      geohash: 'gcpvj0du',
+      openingHours: 'Mon-Fri 9:00-18:00'
     })
     const bike = await localFirst.saveBike({
       id: 'bike_conc_1',
@@ -2528,7 +2551,8 @@ describe('Local-First Bikefix (Adapted from Habitual)', () => {
     localFirst.setRole('shop', {
       displayName: 'Camden Bikefix',
       shopName: 'Camden Bikefix',
-      geohash: 'gcpvj0du'
+      geohash: 'gcpvj0du',
+      openingHours: 'Mon-Fri 9:00-18:00'
     })
     await localFirst.saveShopPage({
       id: 'sp_map_camden',
@@ -2711,16 +2735,24 @@ describe('Local-First Bikefix (Adapted from Habitual)', () => {
       const health = await localFirst.SyncTargets.LocalLAN.testConnection(lanUrl)
       expect(health.ok).toBe(true)
 
-      // 1. Device A (Receptionist) enables ONLY LocalLAN (Firestore disabled!), sets passphrase & code, creates a job + part
+      // 1. Device A enables ONLY LocalLAN (Firestore disabled!), sets passphrase & code, creates a job, bike, part, and page
       localFirst.setRole('shop', { displayName: 'Camden Bikefix', shopName: 'Camden Bikefix' })
+      await localFirst.saveBike({ id: 'bike_lan_1', make: 'Brompton', model: 'P Line' })
       await localFirst.savePart({
         id: 'p_lan_1',
         title: 'LAN Synced Brake Pads',
         itemPrice: 16,
         labourPrice: 10
       })
+      await localFirst.saveShopPage({
+        id: 'sp_lan_1',
+        url: '/',
+        title: 'LAN Shop Notice',
+        content: '<p>Workshop open!</p>'
+      })
       await localFirst.saveJob({
         id: 'job_lan_1',
+        bike: 'bike_lan_1',
         name: 'Brompton LAN Sync',
         status: 'ToDo'
       })
@@ -2731,33 +2763,527 @@ describe('Local-First Bikefix (Adapted from Habitual)', () => {
       localFirst.SyncManager.toggleTarget('localLan', true)
       await localFirst.SyncManager.broadcastWrite()
 
-      // Verify server stored ONLY encrypted ENC: ciphertext (zero-knowledge)
+      // Verify server stored 4 separate encrypted ENC: buckets (jobs, bikes, parts, pages) + pinned ownerPublicKey
       const storedOnServer = lanServer.channels.get('SHOP-LAN1')
       expect(storedOnServer).toBeDefined()
-      expect(storedOnServer.ciphertext.startsWith('ENC:')).toBe(true)
-      expect(storedOnServer.ciphertext).not.toContain('LAN Synced Brake Pads')
-      expect(storedOnServer.ciphertext).not.toContain('Brompton LAN Sync')
+      expect(storedOnServer.ownerPublicKey).toBeTruthy()
+      expect(Object.keys(storedOnServer.buckets).sort()).toEqual(['bikes', 'jobs', 'parts', 'pages'].sort())
+      for (const b of ['jobs', 'bikes', 'parts', 'pages']) {
+        expect(storedOnServer.buckets[b].ciphertext.startsWith('ENC:')).toBe(true)
+        expect(storedOnServer.buckets[b].signature).toBeTruthy()
+        expect(storedOnServer.buckets[b].ciphertext).not.toContain('LAN Synced Brake Pads')
+        expect(storedOnServer.buckets[b].ciphertext).not.toContain('Brompton LAN Sync')
+      }
 
-      // Pairing link includes the LAN URL for 1-scan QR setup on workshop tablets
+      // Updating ONLY a job re-uploads ONLY the "jobs" bucket (parts/bikes/pages timestamps stay unchanged)
+      const partsTsBefore = storedOnServer.buckets.parts.updatedAt
+      const bikesTsBefore = storedOnServer.buckets.bikes.updatedAt
+      const pagesTsBefore = storedOnServer.buckets.pages.updatedAt
+      await new Promise((r) => setTimeout(r, 10))
+      localFirst.updateJobStatus('job_lan_1', 'Ready')
+      await localFirst.SyncManager.broadcastWrite()
+      const afterJobUpdate = lanServer.channels.get('SHOP-LAN1')
+      expect(afterJobUpdate.buckets.jobs.updatedAt).toBeGreaterThan(partsTsBefore)
+      expect(afterJobUpdate.buckets.parts.updatedAt).toBe(partsTsBefore)
+      expect(afterJobUpdate.buckets.bikes.updatedAt).toBe(bikesTsBefore)
+      expect(afterJobUpdate.buckets.pages.updatedAt).toBe(pagesTsBefore)
+
+      // Security check 1: Unsigned PUT to a bucket is rejected (401)
+      const unsignedRes = await fetch(`${lanUrl}/workshop_sync/SHOP-LAN1/jobs`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ciphertext: 'ENC:fake', updatedAt: Date.now() })
+      })
+      expect(unsignedRes.status).toBe(401)
+
+      // Security check 2: Tampered ECDSA signature is rejected (403)
+      const tamperedRes = await fetch(`${lanUrl}/workshop_sync/SHOP-LAN1/jobs`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          ciphertext: 'ENC:tampered',
+          writerPublicKey: storedOnServer.ownerPublicKey,
+          signature: afterJobUpdate.buckets.jobs.signature,
+          updatedAt: afterJobUpdate.buckets.jobs.updatedAt
+        })
+      })
+      expect(tamperedRes.status).toBe(403)
+
+      // Owner generates a signed pairing proof for workshop tablets
+      const pairingProof = await localFirst.SyncTargets.LocalLAN.createPairingProof('SHOP-LAN1')
       const pairingLink = localFirst.SyncManager.getDevicePairingLink()
       expect(pairingLink).toContain('lan=')
+      expect(pairingLink).toContain('lp=')
       expect(pairingLink).toContain(encodeURIComponent(lanUrl))
 
-      // 2. Device B (Mechanic tablet) starts fresh, pairs via pairDevice(code, pass, lanUrl) with NO Firestore
+      // Security check 3: An unauthorized second device (different keypair, NO pairingProof) is rejected (403)
+      localStorage.removeItem('habitual_ec_keypair')
+      localStorage.removeItem('bikefix_ec_keypair')
+      CryptoKeys._cachedKeyPair = null
+      const rogueKp = await CryptoKeys.getOrCreateUserKeyPair()
+      const rogueTs = Date.now()
+      const rogueCt = 'ENC:roguepayload'
+      const rogueSig = await CryptoKeys.signPayload(
+        rogueKp.privateKey,
+        JSON.stringify({ code: 'SHOP-LAN1', bucket: 'jobs', ciphertext: rogueCt, updatedAt: rogueTs })
+      )
+      const rogueRes = await fetch(`${lanUrl}/workshop_sync/SHOP-LAN1/jobs`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          ciphertext: rogueCt,
+          writerPublicKey: rogueKp.publicKeyBase64,
+          signature: rogueSig,
+          updatedAt: rogueTs
+        })
+      })
+      expect(rogueRes.status).toBe(403)
+
+      // 2. Device B (Mechanic tablet with its own keypair + owner's pairingProof) pairs & pulls all 4 sharded buckets
       localFirst.resetState()
       localFirst.setRole('mechanic', { displayName: 'Workshop Tablet' })
-      await localFirst.SyncManager.pairDevice('SHOP-LAN1', 'local-wifi-secret-99', lanUrl)
+      await localFirst.SyncManager.pairDevice(
+        'SHOP-LAN1',
+        'local-wifi-secret-99',
+        lanUrl,
+        pairingProof
+      )
 
       expect(localFirst.SyncManager.isTargetEnabled('localLan')).toBe(true)
       expect(localFirst.SyncManager.isTargetEnabled('firestore')).toBe(false)
       expect(localFirst.state.role).toBe('mechanic')
       expect(localFirst.state.habits.some((j) => j.name === 'Brompton LAN Sync')).toBe(true)
+      expect(localFirst.state.bikes.some((b) => b.id === 'bike_lan_1')).toBe(true)
       expect(localFirst.getPartsCatalogue().some((p) => p.title === 'LAN Synced Brake Pads')).toBe(
         true
       )
+      expect(localFirst.getShopPages('shop_camden_bikefix').some((p) => p.title === 'LAN Shop Notice')).toBe(
+        true
+      )
+
+      // Device B can now write its own signed updates to the LAN server because its key was authorized via pairingProof
+      await localFirst.savePart({
+        id: 'p_lan_from_b',
+        title: 'Mechanic LAN Cable',
+        itemPrice: 5,
+        labourPrice: 10
+      })
+      await localFirst.SyncManager.broadcastWrite()
+      const afterB = lanServer.channels.get('SHOP-LAN1')
+      expect(afterB.allowedPublicKeys).toContain(rogueKp.publicKeyBase64)
     } finally {
       localFirst.SyncTargets.LocalLAN.stopLiveSync()
       await lanServer.close()
     }
+  })
+
+  it('stores a separate customer location updatable on visit and optionally downloads verified public content from local bike shops', async () => {
+    // 1. Build signed public bundles for two shops: one in London (Camden: gcpvj0du) and one far away in Edinburgh (gcvwr3q1)
+    localFirst.setRole('shop', {
+      displayName: 'Camden Bikefix',
+      shopName: 'Camden Bikefix',
+      geohash: 'gcpvj0du',
+      openingHours: 'Mon-Fri 9:00-18:00'
+    })
+    await localFirst.saveShopPage({
+      id: 'sp_local_london',
+      url: '/',
+      title: 'Camden Local Special',
+      content: '<p>Free chain lube in Camden!</p>'
+    })
+    await localFirst.savePart({
+      id: 'p_local_london',
+      title: 'Camden Express Tube',
+      itemPrice: 7,
+      labourPrice: 10,
+      customerSelectable: true
+    })
+    const londonBundle = await localFirst.buildPublicShopShareBundle()
+
+    // Second shop far away in Edinburgh
+    localFirst.resetState()
+    localStorage.removeItem('habitual_ec_keypair')
+    localStorage.removeItem('bikefix_ec_keypair')
+    CryptoKeys._cachedKeyPair = null
+    localFirst.setRole('shop', {
+      displayName: 'Edinburgh Bikes',
+      shopName: 'Edinburgh Bikes',
+      geohash: 'gcvwr3q1'
+    })
+    await localFirst.saveShopPage({
+      id: 'sp_far_edinburgh',
+      url: '/',
+      title: 'Edinburgh Winter Offer',
+      content: '<p>Studded tyres in stock.</p>'
+    })
+    const edinburghBundle = await localFirst.buildPublicShopShareBundle()
+
+    // 2. Customer sets a separate customerLocation in London (does NOT overwrite shop profile.geohash)
+    localFirst.resetState()
+    localFirst.setRole('customer', { displayName: 'Eva' })
+    localFirst.setCustomerLocation({
+      geohash: 'gcpvj0du',
+      radiusKm: 15,
+      autoUpdateOnVisit: true,
+      autoDownloadNearby: false
+    })
+    expect(localFirst.getCustomerLocation().geohash).toBe('gcpvj0du')
+    expect(localFirst.state.profile.geohash).toBe('')
+
+    // 3. Only London shop is within 15 km; Edinburgh (~530 km away) is excluded
+    const nearby = localFirst.findLocalBikeShops([londonBundle, edinburghBundle])
+    expect(nearby.map((s) => s.shopId)).toEqual(['shop_camden_bikefix'])
+    expect(nearby[0].distanceKm).toBeLessThan(1)
+
+    // 4. Customer opens HomeView, opens Location panel, and clicks Download Local Shops
+    const mockGeo = vi.fn((success) =>
+      success({ coords: { latitude: 51.539, longitude: -0.1426 } })
+    )
+    const origGeo = navigator.geolocation
+    Object.defineProperty(navigator, 'geolocation', {
+      configurable: true,
+      value: { getCurrentPosition: mockGeo }
+    })
+
+    try {
+      const homeContainer = document.createElement('div')
+      const cleanupHome = renderHomeView(homeContainer, {
+        getData(cb) {
+          cb({})
+        },
+        getPublicShops(cb) {
+          cb([londonBundle, edinburghBundle])
+          return () => {}
+        }
+      })
+
+      // autoUpdateOnVisit triggered geolocation on visit
+      expect(mockGeo).toHaveBeenCalledTimes(1)
+
+      // Open Location panel & click Download Local Shops
+      homeContainer.querySelector('[data-testid="btn-toggle-customer-location"]').click()
+      homeContainer.querySelector('[data-testid="btn-download-local-shops"]').click()
+      await new Promise((r) => setTimeout(r, 80))
+
+      // Verified local London shop's public page & customer part were downloaded; faraway Edinburgh shop was NOT
+      expect(localFirst.state.shopPages.some((p) => p.id === 'sp_local_london')).toBe(true)
+      expect(localFirst.state.shopPages.some((p) => p.id === 'sp_far_edinburgh')).toBe(false)
+      expect(localFirst.state.parts.some((p) => p.id === 'p_local_london')).toBe(true)
+      cleanupHome()
+    } finally {
+      Object.defineProperty(navigator, 'geolocation', {
+        configurable: true,
+        value: origGeo
+      })
+    }
+  })
+
+  it('hides the page edit button unless user is a Bike Shop Owner and lets owners import current site JSON pages for editing', async () => {
+    const sitePagesJson = {
+      home_intro: {
+        url: '/',
+        title: 'Bikefix Servicing',
+        content: '<p>Expert bicycle repairs.</p>',
+        Weight: 1,
+        published: true
+      },
+      repairs_guide: {
+        url: '/repairs',
+        title: 'Puncture & Brake Repairs',
+        content: '<p>Fast turnaround.</p>',
+        Weight: 2,
+        published: true
+      }
+    }
+    const mockApp = {
+      user: { uid: 'u1', displayName: 'Someone' },
+      store: { state: { pages: sitePagesJson } },
+      getData(cb) {
+        cb(sitePagesJson)
+      }
+    }
+
+    // 1. Customer, Mechanic, and Receptionist must NOT see the edit button on HomeView
+    for (const nonOwnerRole of ['customer', 'mechanic', 'receptionist']) {
+      localFirst.resetState()
+      localFirst.setRole(nonOwnerRole, { displayName: 'StaffOrCust' })
+      const c = document.createElement('div')
+      const cleanup = renderHomeView(c, mockApp)
+      expect(c.querySelector('[data-testid="btn-edit-page-home_intro"]')).toBeNull()
+      cleanup()
+    }
+
+    // 2. Bike Shop Owner DOES see the edit button on HomeView
+    localFirst.resetState()
+    localFirst.setRole('shop', { displayName: 'Camden Bikefix', shopName: 'Camden Bikefix' })
+    const ownerHome = document.createElement('div')
+    const cleanupOwner = renderHomeView(ownerHome, mockApp)
+    expect(ownerHome.querySelector('[data-testid="btn-edit-page-home_intro"]')).not.toBeNull()
+    cleanupOwner()
+
+    // 3. Bike Shop Owner clicks "Import Site Pages" in JobsView Pages panel to import current site JSON data for editing
+    const jobsContainer = document.createElement('div')
+    renderJobsView(jobsContainer, mockApp)
+    jobsContainer.querySelector('[data-testid="btn-shop-pages"]').click()
+    jobsContainer.querySelector('[data-testid="btn-import-site-pages"]').click()
+    await new Promise((r) => setTimeout(r, 120))
+
+    const importedPages = localFirst.getShopPages('shop_camden_bikefix')
+    expect(importedPages.length).toBe(2)
+    expect(importedPages.map((p) => p.title)).toContain('Bikefix Servicing')
+    expect(importedPages.map((p) => p.title)).toContain('Puncture & Brake Repairs')
+
+    // 4. Imported HTML is converted to Markdown, and HomeView renders bike shop Markdown safely (blocking XSS scripts/handlers)
+    const servicingPage = importedPages.find((p) => p.title === 'Bikefix Servicing')
+    expect(servicingPage.contentFormat).toBe('markdown')
+    expect(servicingPage.content).toBe('Expert bicycle repairs.')
+    expect(servicingPage.content).not.toContain('<p>')
+
+    // Test rich HTML -> Markdown conversion + XSS stripping
+    await localFirst.importSitePagesFromJson({
+      xss_test: {
+        url: '/',
+        title: 'Safe Markdown Page',
+        content:
+          '<h2>Workshop Rates</h2><p><strong>Full Service</strong> &amp; <a href="/repairs">repairs</a></p><script>alert("xss")</script><ul><li>Brakes</li><li>Gears</li></ul>',
+        Weight: 5,
+        published: true
+      }
+    })
+    const safePage = localFirst
+      .getShopPages('shop_camden_bikefix')
+      .find((p) => p.title === 'Safe Markdown Page')
+    expect(safePage.content).toContain('## Workshop Rates')
+    expect(safePage.content).toContain('**Full Service**')
+    expect(safePage.content).toContain('[repairs](/repairs)')
+    expect(safePage.content).toContain('- Brakes')
+    expect(safePage.content).not.toContain('<script>')
+
+    // Even if a shop directly saves raw <script> or javascript: link in Markdown, HomeView escapes it for customers
+    await localFirst.saveShopPage({
+      id: 'sp_xss_attempt',
+      url: '/',
+      title: 'Untrusted Shop Note',
+      content: '**Open** <script>window.__xss=1</script> [bad](javascript:alert(1))',
+      Weight: 6
+    })
+    localFirst.setSelectedShop('shop_camden_bikefix')
+    const custHome = document.createElement('div')
+    const cleanupCustHome = renderHomeView(custHome, {
+      getData(cb) {
+        cb({})
+      }
+    })
+    expect(custHome.querySelector('script')).toBeNull()
+    expect(custHome.innerHTML).toContain('<strong>Open</strong>')
+    expect(custHome.innerHTML).not.toContain('javascript:alert')
+    cleanupCustHome()
+  })
+
+  it('lets customers pick a bike shop when adding a job and imports that shop public parts list without a personal parts list', async () => {
+    // 1. Bike Shop Owner creates one public part and one shop-only part, then builds a signed public bundle
+    localFirst.setRole('shop', {
+      displayName: 'Alex',
+      shopName: 'Soho Cycles',
+      geohash: 'gcpvj0du'
+    })
+    await localFirst.savePart({
+      id: 'p_soho_public',
+      title: 'Hydraulic Brake Bleed',
+      category: 'Brakes',
+      itemPrice: 10,
+      labourPrice: 25,
+      customerSelectable: true
+    })
+    await localFirst.savePart({
+      id: 'p_soho_internal',
+      title: 'Internal Press Tooling',
+      category: 'Workshop',
+      itemPrice: 50,
+      labourPrice: 50,
+      customerSelectable: false
+    })
+    const publicBundle = await localFirst.buildPublicShopShareBundle()
+    expect(publicBundle.publicParts.map((p) => p.id)).toEqual(['p_soho_public'])
+
+    // 2. Fresh Customer device with NO parts of their own
+    localFirst.clearSubscribers()
+    localStorage.clear()
+    CryptoKeys._cachedKeyPair = null
+    localFirst.resetState()
+    localFirst.setRole('customer', { displayName: 'Sam' })
+
+    expect(localFirst.seedDefaultPartsForShop()).toEqual([])
+    expect(localFirst.getSelectablePartsForRole()).toEqual([])
+
+    const custContainer = document.createElement('div')
+    const cleanupJobs = renderJobsView(custContainer, {
+      getPublicShops(cb) {
+        cb([publicBundle])
+        return () => {}
+      }
+    })
+
+    // Customers do not see a personal Parts Catalogue button
+    expect(custContainer.querySelector('[data-testid="btn-parts-catalogue"]')).toBeNull()
+
+    // Customer clicks "+ Job" to book a repair
+    custContainer.querySelector('#btn-toggle-create').click()
+
+    const shopSelect = custContainer.querySelector('[data-testid="new-job-shop-select"]')
+    expect(shopSelect).not.toBeNull()
+    expect(shopSelect.textContent).toContain('Soho Cycles')
+    expect(custContainer.querySelector('[data-testid="new-job-part-results"]').textContent).toContain(
+      'Select a bike shop above'
+    )
+
+    // Customer selects "Soho Cycles" -> imports its verified public parts list
+    shopSelect.value = publicBundle.shopId
+    shopSelect.dispatchEvent(new Event('change', { bubbles: true }))
+    await new Promise((r) => setTimeout(r, 100))
+
+    const statusText = custContainer.querySelector('[data-testid="new-job-shop-import-status"]').textContent
+    expect(statusText).toContain('Loaded 1 verified Customer Menu item(s) from Soho Cycles')
+
+    const resultsText = custContainer.querySelector('[data-testid="new-job-part-results"]').textContent
+    expect(resultsText).toContain('Hydraulic Brake Bleed')
+    expect(resultsText).not.toContain('Internal Press Tooling')
+
+    // Customer stages the imported public part and saves the job
+    custContainer.querySelector('#new-bike-make').value = 'Specialized'
+    custContainer.querySelector('#new-bike-model').value = 'Sirrus'
+    custContainer
+      .querySelector('[data-action="stage-new-job-part"][data-part-id="p_soho_public"]')
+      .click()
+    custContainer.querySelector('#btn-save-job').click()
+
+    const savedJob = localFirst.state.habits.find((j) => j.name === 'Specialized Sirrus')
+    expect(savedJob).toBeDefined()
+    expect(savedJob.shopId).toBe(publicBundle.shopId)
+    expect(savedJob.shopName).toBe('Soho Cycles')
+    expect(savedJob.services.some((s) => s.partId === 'p_soho_public')).toBe(true)
+
+    cleanupJobs()
+  })
+
+  it('requires opening hours, customer-available parts, and cloud sync before listing a bike shop on the public map', async () => {
+    // 1. Bike Shop Owner sets location only (no opening hours, no customer-available parts)
+    localFirst.setRole('shop', {
+      displayName: 'Alex',
+      shopName: 'Hackney Spoke',
+      geohash: 'gcpvj0du'
+    })
+
+    const initialReadiness = localFirst.getMapListingReadiness()
+    expect(initialReadiness.hasLocation).toBe(true)
+    expect(initialReadiness.hasOpeningHours).toBe(false)
+    expect(initialReadiness.hasPublicParts).toBe(false)
+    expect(initialReadiness.listedOnMap).toBe(false)
+
+    // JobsView clearly informs the bike shop owner they will not be listed on the map yet
+    const shopContainer = document.createElement('div')
+    const cleanupShop = renderJobsView(shopContainer, {})
+    const notice = shopContainer.querySelector('[data-testid="map-listing-notice"]')
+    expect(notice).not.toBeNull()
+    expect(notice.textContent).toContain('Not listed on the public map yet')
+    expect(notice.textContent).toContain('opening hours')
+    expect(notice.textContent).toContain('Customer Menu')
+    expect(notice.textContent).toContain('synced to the cloud')
+    cleanupShop()
+
+    // Public bundle without opening hours or customer-selectable parts is NOT eligible for the map
+    const incompleteBundle = await localFirst.buildPublicShopShareBundle()
+    expect(incompleteBundle.mapListed).toBe(false)
+    expect(localFirst.isShopEligibleForPublicMap(incompleteBundle)).toBe(false)
+
+    // Customer HomeView does NOT show the incomplete shop on the public map
+    localFirst.setRole('customer', { displayName: 'Pat' })
+    const homeBefore = document.createElement('div')
+    const cleanupHomeBefore = renderHomeView(homeBefore, {
+      getData(cb) {
+        cb({})
+      },
+      getPublicShops(cb) {
+        cb([incompleteBundle])
+        return () => {}
+      }
+    })
+    expect(homeBefore.querySelector('[data-testid="btn-toggle-shop-map"]')).toBeNull()
+    cleanupHomeBefore()
+
+    // 2. Owner adds opening hours + a customer-selectable part -> now eligible for public map with opening hours displayed
+    localFirst.setRole('shop', {
+      displayName: 'Alex',
+      shopName: 'Hackney Spoke',
+      geohash: 'gcpvj0du',
+      openingHours: 'Tue-Sat 09:30-18:00'
+    })
+    await localFirst.savePart({
+      id: 'p_hackney_tune',
+      title: 'Gear Tune-Up',
+      itemPrice: 0,
+      labourPrice: 25,
+      customerSelectable: true
+    })
+
+    const readyBundle = await localFirst.buildPublicShopShareBundle()
+    expect(readyBundle.openingHours).toBe('Tue-Sat 09:30-18:00')
+    expect(readyBundle.mapListed).toBe(true)
+    expect(localFirst.isShopEligibleForPublicMap(readyBundle)).toBe(true)
+
+    localFirst.setRole('customer', { displayName: 'Pat' })
+    const homeAfter = document.createElement('div')
+    const cleanupHomeAfter = renderHomeView(homeAfter, {
+      getData(cb) {
+        cb({})
+      },
+      getPublicShops(cb) {
+        cb([readyBundle])
+        return () => {}
+      }
+    })
+    const mapBtn = homeAfter.querySelector('[data-testid="btn-toggle-shop-map"]')
+    expect(mapBtn).not.toBeNull()
+    mapBtn.click()
+    const pin = homeAfter.querySelector('[data-testid="map-shop-pin-shop_hackney_spoke"]')
+    expect(pin).not.toBeNull()
+    expect(pin.textContent).toContain('Tue-Sat 09:30-18:00')
+    expect(pin.textContent).toContain('1 menu items')
+    cleanupHomeAfter()
+  })
+
+  it('provides a header-only parts CSV template with Visible to Customer and imports that column', () => {
+    localFirst.setRole('shop', {
+      displayName: 'Alex',
+      shopName: 'Camden Bikefix'
+    })
+
+    const template = localFirst.getPartsCsvTemplate()
+    const lines = template.trim().split('\n')
+    expect(lines.length).toBe(1)
+    expect(lines[0]).toBe(
+      'Id,Category,Make,Model,Cost,Item Price,Labour Price,Job Description,Weight,Supplier_ID,Supplier Part No,Last Order,Ordered by,Barcode,Visible to Customer'
+    )
+
+    const csvWithVisibility = [
+      lines[0],
+      'P1,Brakes,Shimano,Brake Pads,4.5,12,8,Replace pads,0,SUP1,BP-1,,,,Yes',
+      'P2,Workshop,Park Tool,Frame Jig,50,0,80,Internal,0,SUP1,FJ-1,,,,No',
+      'P3,Tyres,Schwalbe,Marathon Plus,18,35,10,,0,SUP2,MP-700,,,,true'
+    ].join('\n')
+
+    const res = localFirst.importPartsFromCsv(csvWithVisibility)
+    expect(res.importedCount).toBe(3)
+    expect(localFirst.getPart('P1').customerSelectable).toBe(true)
+    expect(localFirst.getPart('P2').customerSelectable).toBe(false)
+    expect(localFirst.getPart('P3').customerSelectable).toBe(true)
+
+    const shopContainer = document.createElement('div')
+    const cleanup = renderJobsView(shopContainer, {})
+    shopContainer.querySelector('[data-testid="btn-parts-catalogue"]').click()
+    expect(shopContainer.querySelector('[data-testid="btn-download-parts-csv-template"]')).not.toBeNull()
+    // Parts panel uses the same grouped part-picker display as adding parts to a job
+    expect(shopContainer.querySelectorAll('[data-testid="parts-catalogue-table"] .part-picker-row').length).toBe(3)
+    cleanup()
   })
 })

@@ -69,10 +69,10 @@ service cloud.firestore {
       allow read: if true;
       allow write: if request.auth.token.permissions.bikeshop.bfx.jobs.get == true;
     }
-    // Zero-knowledge client-side encrypted job/habit payloads and shared jobs (from Habitual)
+    // Zero-knowledge client-side encrypted bike shop jobs, invites, chats, and workshop sync
     // Enforces ENC: ciphertext prefix, ECDSA signature metadata, owner/allowedPublicKeys write guard,
     // and immutable single-use invite / chat records (backed by Cloud Function ECDSA verification).
-    match /share/{docId} {
+    match /shared_jobs/{docId} {
       allow read: if true;
       allow create: if request.resource.data.ciphertext is string
         && request.resource.data.ciphertext.matches('^ENC:.*')
@@ -101,7 +101,7 @@ service cloud.firestore {
         allow write: if false;
       }
     }
-    match /share_invites/{tokenId} {
+    match /job_invites/{tokenId} {
       allow read: if true;
       allow create: if request.resource.data.docId is string
         && request.resource.data.ownerPublicKey is string
@@ -112,18 +112,26 @@ service cloud.firestore {
         && request.resource.data.ownerPublicKey == resource.data.ownerPublicKey;
       allow delete: if false;
     }
-    match /habit_chats/{docId}/messages/{msgId} {
+    match /job_chats/{docId}/messages/{msgId} {
       allow read: if true;
       allow create: if request.resource.data.ciphertext is string
         && request.resource.data.writerPublicKey is string
         && request.resource.data.signature is string;
       allow update, delete: if false;
     }
-    match /habit_data/{syncCode} {
+    match /workshop_sync/{syncCode} {
       allow read: if true;
       allow create, update: if request.resource.data.ciphertext is string
         && request.resource.data.ciphertext.matches('^ENC:.*');
       allow delete: if false;
+
+      match /buckets/{bucket} {
+        allow read: if true;
+        allow create, update: if bucket in ['jobs', 'bikes', 'parts', 'pages']
+          && request.resource.data.ciphertext is string
+          && request.resource.data.ciphertext.matches('^ENC:.*');
+        allow delete: if false;
+      }
     }
     match /shop_pages/{pageId} {
       allow read: if true;

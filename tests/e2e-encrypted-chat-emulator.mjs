@@ -63,7 +63,7 @@ async function run() {
     assert.ok(docId, 'Expected docId in editor share URL')
 
     const initialServerDoc = await waitForEmulatorDoc(
-      'share',
+      'shared_jobs',
       docId,
       (json) => json?.fields?.ciphertext?.stringValue?.startsWith('ENC:')
     )
@@ -111,7 +111,7 @@ async function run() {
 
     // Wait for updated encrypted job document on Firestore Emulator
     const updatedServerDoc = await waitForEmulatorDoc(
-      'share',
+      'shared_jobs',
       docId,
       (json) =>
         json?.fields?.ciphertext?.stringValue?.startsWith('ENC:') &&
@@ -140,7 +140,7 @@ async function run() {
 
     // Check /habit_chats/{docId}/messages subcollection on the real local Firestore Emulator
     await new Promise((r) => setTimeout(r, 500))
-    const chatDocs = await fetchSubcollection(`habit_chats/${docId}/messages`)
+    const chatDocs = await fetchSubcollection(`job_chats/${docId}/messages`)
     assert.ok(chatDocs.length >= 2, `Expected at least 2 encrypted chat docs in /habit_chats/${docId}/messages`)
     const rawChatDocs = JSON.stringify(chatDocs)
     assert.ok(
@@ -193,8 +193,8 @@ async function run() {
 
     // Verify Customer's reply is also encrypted on the Firestore Emulator server
     await new Promise((r) => setTimeout(r, 500))
-    const finalServerDoc = await waitForEmulatorDoc('share', docId)
-    const finalChatDocs = await fetchSubcollection(`habit_chats/${docId}/messages`)
+    const finalServerDoc = await waitForEmulatorDoc('shared_jobs', docId)
+    const finalChatDocs = await fetchSubcollection(`job_chats/${docId}/messages`)
     assert.ok(finalChatDocs.length >= 3, 'Expected Customer reply to be stored encrypted in /habit_chats')
     const combinedServerRaw = JSON.stringify(finalServerDoc) + JSON.stringify(finalChatDocs)
     assert.ok(

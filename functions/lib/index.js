@@ -167,7 +167,7 @@ function registerExternalMessageTransport(adapter) {
     externalMessageTransports.push(adapter);
 }
 exports.onHabitChatMessageWrite = functions.region("europe-west2").
-    firestore.document("habit_chats/{docId}/messages/{msgId}").
+    firestore.document("job_chats/{docId}/messages/{msgId}").
     onWrite(async (change, context) => {
     const { docId, msgId } = context.params;
     const afterData = change.after.exists ? change.after.data() : null;
@@ -181,7 +181,7 @@ exports.onHabitChatMessageWrite = functions.region("europe-west2").
     if (!verifySignature(writerPublicKey, signature, payloadString)) {
         return change.after.ref.delete();
     }
-    const shareSnap = await db.collection("share").doc(docId).get();
+    const shareSnap = await db.collection("shared_jobs").doc(docId).get();
     if (!shareSnap.exists) {
         return change.after.ref.delete();
     }
@@ -225,7 +225,7 @@ exports.verifyAndWriteShare = functions.region("europe-west2").
     if (!verifySignature(writerPublicKey, signature, payloadString)) {
         throw new functions.https.HttpsError("unauthenticated", "Invalid ECDSA signature for shared job payload.");
     }
-    const shareRef = db.collection("share").doc(docId);
+    const shareRef = db.collection("shared_jobs").doc(docId);
     const snap = await shareRef.get();
     if (snap.exists) {
         const existing = snap.data() || {};
@@ -275,7 +275,7 @@ exports.createInviteToken = functions.region("europe-west2").
     if (!verifySignature(ownerPublicKey, signature, authPayload)) {
         throw new functions.https.HttpsError("unauthenticated", "Invalid signature for invite creation.");
     }
-    const shareSnap = await db.collection("share").doc(docId).get();
+    const shareSnap = await db.collection("shared_jobs").doc(docId).get();
     if (!shareSnap.exists) {
         throw new functions.https.HttpsError("not-found", "Shared job document does not exist.");
     }
@@ -288,7 +288,7 @@ exports.createInviteToken = functions.region("europe-west2").
         throw new functions.https.HttpsError("permission-denied", "Only authorized owners/editors can create invite tokens.");
     }
     const token = "inv_" + crypto.randomBytes(12).toString("hex");
-    await db.collection("share_invites").doc(token).set({
+    await db.collection("job_invites").doc(token).set({
         docId,
         ownerPublicKey,
         used: false,
@@ -305,7 +305,7 @@ exports.redeemInviteToken = functions.region("europe-west2").
     if (!docId || !token || !recipientPublicKey) {
         throw new functions.https.HttpsError("invalid-argument", "Missing docId, token, or recipientPublicKey.");
     }
-    const inviteRef = db.collection("share_invites").doc(token);
+    const inviteRef = db.collection("job_invites").doc(token);
     const inviteSnap = await inviteRef.get();
     if (!inviteSnap.exists) {
         throw new functions.https.HttpsError("not-found", "Invite token not found.");
@@ -317,7 +317,7 @@ exports.redeemInviteToken = functions.region("europe-west2").
     if (inviteData.used === true) {
         throw new functions.https.HttpsError("already-exists", "This invite link has already been used.");
     }
-    const shareRef = db.collection("share").doc(docId);
+    const shareRef = db.collection("shared_jobs").doc(docId);
     const shareSnap = await shareRef.get();
     if (!shareSnap.exists) {
         throw new functions.https.HttpsError("not-found", "Shared job document no longer exists.");
@@ -352,7 +352,7 @@ exports.verifyAndWriteChatMessage = functions.region("europe-west2").
     if (!verifySignature(writerPublicKey, signature, payloadString)) {
         throw new functions.https.HttpsError("unauthenticated", "Invalid ECDSA signature for chat message.");
     }
-    const shareSnap = await db.collection("share").doc(docId).get();
+    const shareSnap = await db.collection("shared_jobs").doc(docId).get();
     if (!shareSnap.exists) {
         throw new functions.https.HttpsError("not-found", "Shared job document does not exist.");
     }
@@ -363,7 +363,7 @@ exports.verifyAndWriteChatMessage = functions.region("europe-west2").
     if (!allowed.includes(writerPublicKey) && owner !== writerPublicKey) {
         throw new functions.https.HttpsError("permission-denied", "Writer public key is not authorized for this shared job chat.");
     }
-    await db.collection("habit_chats").doc(docId).collection("messages").doc(msgId).set({
+    await db.collection("job_chats").doc(docId).collection("messages").doc(msgId).set({
         docId,
         msgId,
         ciphertext,

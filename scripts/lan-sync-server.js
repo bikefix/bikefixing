@@ -5,8 +5,19 @@
  * Syncs workshop tablets/PCs over local shop Wi-Fi WITHOUT Firebase/Firestore.
  * Zero external npm dependencies (uses only Node.js built-ins).
  *
- * Security: Accepts and stores ONLY AES-256-GCM encrypted (`ENC:...`) blobs.
- * The server never sees customer names, phone numbers, jobs, bikes, or prices.
+ * Sharded Encrypted Buckets (keeps blobs small even with 800+ parts & images):
+ * - /workshop_sync/:code/jobs
+ * - /workshop_sync/:code/bikes
+ * - /workshop_sync/:code/parts
+ * - /workshop_sync/:code/pages
+ * - /workshop_sync/:code/buckets   (GET all 4 encrypted buckets at once)
+ * - /workshop_sync/:code/events    (SSE live push for all buckets)
+ *
+ * Security:
+ * - Zero-Knowledge: Accepts and stores ONLY AES-256-GCM encrypted (`ENC:...`) blobs.
+ * - Cryptographic Auth: Verifies ECDSA P-256 (SHA-256) public-key signatures on every PUT.
+ * - Channel Ownership: Pins `ownerPublicKey` on first write and only permits subsequent writes
+ *   from `ownerPublicKey`, `allowedPublicKeys`, or a device presenting an owner-signed `pairingProof`.
  *
  * Usage:
  *   npm run lan-sync
@@ -17,9 +28,12 @@ import http from 'node:http'
 import fs from 'node:fs'
 import path from 'node:path'
 import os from 'node:os'
+import { webcrypto } from 'node:crypto'
 import { fileURLToPath } from 'node:url'
 
 const __filename = fileURLToPath(import.meta.url)
+const subtle = webcrypto.subtle
+export const VALID_SYNC_BUCKETS = ['jobs', 'bikes', 'parts', 'pages']
 
 function getLocalLanAddresses() {
   const nets = os.networkInterfaces()
@@ -46,8 +60,56 @@ function sendJson(res, status, obj) {
   res.end(JSON.stringify(obj))
 }
 
+function base64ToUint8Array(b64) {
+  return new Uint8Array(Buffer.from(String(b64 || ''), 'base64'))
+}
+
+async function verifyEcdsaSignature(publicKeyBase64, signatureBase64, payloadStr) {
+  if (!publicKeyBase64 || !signatureBase64 || typeof payloadStr !== 'string') {
+    return false
+  }
+  try {
+    const pubKey = await subtle.importKey(
+      'spki',
+      base64ToUint8Array(publicKeyBase64),
+      { name: 'ECDSA', namedCurve: 'P-256' },
+      false,
+      ['verify']
+    )
+    const sigBytes = base64ToUint8Array(signatureBase64)
+    const dataBytes = new TextEncoder().encode(payloadStr)
+    return await subtle.verify(
+      { name: 'ECDSA', hash: { name: 'SHA-256' } },
+      pubKey,
+      sigBytes,
+      dataBytes
+    )
+  } catch {
+    return false
+  }
+}
+
+export function buildLanSyncSignaturePayload(code, ciphertext, updatedAt, bucket = '') {
+  const base = {
+    code: String(code || '').toUpperCase(),
+    ...(bucket ? { bucket } : {}),
+    ciphertext,
+    updatedAt
+  }
+  return JSON.stringify(base)
+}
+
+export function buildLanPairingProofPayload(code, grantedAt) {
+  return JSON.stringify({
+    type: 'lan_pair',
+    code: String(code || '').toUpperCase(),
+    grantedAt
+  })
+}
+
 export function createLanSyncServer(options = {}) {
   const dataFile = options.dataFile || null
+  // Each channel stores: { ownerPublicKey, allowedPublicKeys, buckets: { jobs, bikes, parts, pages }, ciphertext?, updatedAt }
   const channels = new Map()
   const sseClients = new Map()
 
@@ -56,7 +118,7 @@ export function createLanSyncServer(options = {}) {
       const saved = JSON.parse(fs.readFileSync(dataFile, 'utf8'))
       if (saved && typeof saved === 'object') {
         Object.entries(saved).forEach(([code, entry]) => {
-          if (entry && typeof entry.ciphertext === 'string' && entry.ciphertext.startsWith('ENC:')) {
+          if (entry && typeof entry === 'object') {
             channels.set(code, entry)
           }
         })
@@ -76,15 +138,143 @@ export function createLanSyncServer(options = {}) {
     }
   }
 
-  function broadcastSse(code, entry) {
+  function broadcastSse(code, payload) {
     const clients = sseClients.get(code)
     if (!clients || clients.size === 0) return
-    const msg = `data: ${JSON.stringify(entry)}\n\n`
+    const msg = `data: ${JSON.stringify(payload)}\n\n`
     clients.forEach((clientRes) => {
       try {
         clientRes.write(msg)
       } catch {
         clients.delete(clientRes)
+      }
+    })
+  }
+
+  async function handleSignedPut(req, res, code, bucket = '') {
+    let body = ''
+    let tooLarge = false
+    req.on('data', (chunk) => {
+      body += chunk
+      if (body.length > 10 * 1024 * 1024) {
+        tooLarge = true
+        req.destroy()
+      }
+    })
+    req.on('end', async () => {
+      if (tooLarge) {
+        sendJson(res, 413, { error: 'Payload too large (max 10 MB)' })
+        return
+      }
+      try {
+        const parsed = JSON.parse(body || '{}')
+        if (typeof parsed.ciphertext !== 'string' || !parsed.ciphertext.startsWith('ENC:')) {
+          sendJson(res, 400, {
+            error: 'Zero-knowledge requirement: ciphertext must start with ENC:'
+          })
+          return
+        }
+        const writerPublicKey = String(parsed.writerPublicKey || '').trim()
+        const signature = String(parsed.signature || '').trim()
+        const updatedAt = typeof parsed.updatedAt === 'number' ? parsed.updatedAt : null
+        if (!writerPublicKey || !signature || updatedAt === null) {
+          sendJson(res, 401, {
+            error: 'ECDSA writerPublicKey, signature, and numeric updatedAt are required'
+          })
+          return
+        }
+
+        // 1. Verify ECDSA P-256 signature
+        const sigPayload = buildLanSyncSignaturePayload(code, parsed.ciphertext, updatedAt, bucket)
+        const sigValid = await verifyEcdsaSignature(writerPublicKey, signature, sigPayload)
+        if (!sigValid) {
+          sendJson(res, 403, { error: 'Invalid ECDSA P-256 signature' })
+          return
+        }
+
+        // 2. Enforce channel ownership & allowedPublicKeys
+        const existing = channels.get(code)
+        let ownerPublicKey = writerPublicKey
+        let allowedPublicKeys = [writerPublicKey]
+
+        if (existing && existing.ownerPublicKey) {
+          ownerPublicKey = existing.ownerPublicKey
+          const currentAllowed = new Set([
+            existing.ownerPublicKey,
+            ...(Array.isArray(existing.allowedPublicKeys) ? existing.allowedPublicKeys : [])
+          ])
+
+          if (!currentAllowed.has(writerPublicKey)) {
+            const proof = parsed.pairingProof
+            let proofValid = false
+            if (proof && typeof proof.grantedAt === 'number' && proof.ownerSignature) {
+              const proofPayload = buildLanPairingProofPayload(code, proof.grantedAt)
+              proofValid = await verifyEcdsaSignature(
+                existing.ownerPublicKey,
+                proof.ownerSignature,
+                proofPayload
+              )
+            }
+            if (!proofValid) {
+              sendJson(res, 403, {
+                error: 'Unauthorized public key for this sync channel'
+              })
+              return
+            }
+            currentAllowed.add(writerPublicKey)
+          }
+
+          if (
+            writerPublicKey === existing.ownerPublicKey &&
+            Array.isArray(parsed.allowedPublicKeys)
+          ) {
+            parsed.allowedPublicKeys.forEach((pk) => {
+              if (typeof pk === 'string' && pk.trim()) currentAllowed.add(pk.trim())
+            })
+          }
+          allowedPublicKeys = Array.from(currentAllowed)
+        }
+
+        const bucketRecord = {
+          bucket: bucket || 'all',
+          ciphertext: parsed.ciphertext,
+          writerId: String(parsed.writerId || ''),
+          writerPublicKey,
+          signature,
+          updatedAt
+        }
+
+        const nextChannel = {
+          ...(existing || {}),
+          ownerPublicKey,
+          allowedPublicKeys,
+          buckets: { ...((existing && existing.buckets) || {}) },
+          updatedAt: Math.max((existing && existing.updatedAt) || 0, updatedAt)
+        }
+
+        if (bucket) {
+          nextChannel.buckets[bucket] = bucketRecord
+        } else {
+          nextChannel.ciphertext = parsed.ciphertext
+          nextChannel.writerId = bucketRecord.writerId
+          nextChannel.writerPublicKey = writerPublicKey
+          nextChannel.signature = signature
+        }
+
+        channels.set(code, nextChannel)
+        persistToDisk()
+        broadcastSse(code, bucketRecord)
+        sendJson(res, 200, {
+          ok: true,
+          code,
+          bucket: bucket || 'all',
+          verified: true,
+          ownerPublicKey,
+          allowedPublicKeysCount: allowedPublicKeys.length,
+          updatedAt
+        })
+      } catch {
+        sendJson(res, 400, { error: 'Invalid JSON body' })
       }
     })
   }
@@ -104,12 +294,14 @@ export function createLanSyncServer(options = {}) {
       sendJson(res, 200, {
         ok: true,
         service: 'bikefix-lan-sync',
+        ecdsaVerified: true,
+        shardedBuckets: VALID_SYNC_BUCKETS,
         channels: channels.size
       })
       return
     }
 
-    const eventsMatch = pathname.match(/^\/sync\/([A-Za-z0-9_-]{3,64})\/events$/)
+    const eventsMatch = pathname.match(/^\/workshop_sync\/([A-Za-z0-9_-]{3,64})\/events$/)
     if (req.method === 'GET' && eventsMatch) {
       const code = eventsMatch[1].toUpperCase()
       res.writeHead(200, {
@@ -123,7 +315,15 @@ export function createLanSyncServer(options = {}) {
 
       const existing = channels.get(code)
       if (existing) {
-        res.write(`data: ${JSON.stringify(existing)}\n\n`)
+        if (existing.buckets) {
+          VALID_SYNC_BUCKETS.forEach((b) => {
+            if (existing.buckets[b]) {
+              res.write(`data: ${JSON.stringify(existing.buckets[b])}\n\n`)
+            }
+          })
+        } else if (existing.ciphertext) {
+          res.write(`data: ${JSON.stringify(existing)}\n\n`)
+        }
       }
 
       const heartbeat = setInterval(() => {
@@ -142,10 +342,53 @@ export function createLanSyncServer(options = {}) {
       return
     }
 
-    const syncMatch = pathname.match(/^\/sync\/([A-Za-z0-9_-]{3,64})$/)
+    // GET all sharded buckets for a sync channel in one request
+    const allBucketsMatch = pathname.match(/^\/workshop_sync\/([A-Za-z0-9_-]{3,64})\/buckets$/)
+    if (req.method === 'GET' && allBucketsMatch) {
+      const code = allBucketsMatch[1].toUpperCase()
+      const entry = channels.get(code)
+      if (!entry) {
+        sendJson(res, 404, { error: 'Channel empty' })
+        return
+      }
+      sendJson(res, 200, {
+        code,
+        ownerPublicKey: entry.ownerPublicKey || '',
+        allowedPublicKeys: entry.allowedPublicKeys || [],
+        buckets: entry.buckets || {},
+        ...(entry.ciphertext ? { legacyCiphertext: entry.ciphertext } : {}),
+        updatedAt: entry.updatedAt || 0
+      })
+      return
+    }
+
+    // Sharded per-bucket endpoints: /workshop_sync/:code/(jobs|bikes|parts|pages)
+    const bucketMatch = pathname.match(
+      /^\/workshop_sync\/([A-Za-z0-9_-]{3,64})\/(jobs|bikes|parts|pages)$/
+    )
+    if (bucketMatch) {
+      const code = bucketMatch[1].toUpperCase()
+      const bucket = bucketMatch[2]
+      if (req.method === 'GET') {
+        const entry = channels.get(code)
+        const bRec = entry && entry.buckets && entry.buckets[bucket]
+        if (!bRec) {
+          sendJson(res, 404, { error: `Bucket "${bucket}" empty` })
+          return
+        }
+        sendJson(res, 200, bRec)
+        return
+      }
+      if (req.method === 'PUT') {
+        handleSignedPut(req, res, code, bucket)
+        return
+      }
+    }
+
+    // Legacy monolithic channel endpoint: /workshop_sync/:code
+    const syncMatch = pathname.match(/^\/workshop_sync\/([A-Za-z0-9_-]{3,64})$/)
     if (syncMatch) {
       const code = syncMatch[1].toUpperCase()
-
       if (req.method === 'GET') {
         const entry = channels.get(code)
         if (!entry) {
@@ -155,43 +398,8 @@ export function createLanSyncServer(options = {}) {
         sendJson(res, 200, entry)
         return
       }
-
       if (req.method === 'PUT') {
-        let body = ''
-        let tooLarge = false
-        req.on('data', (chunk) => {
-          body += chunk
-          if (body.length > 10 * 1024 * 1024) {
-            tooLarge = true
-            req.destroy()
-          }
-        })
-        req.on('end', () => {
-          if (tooLarge) {
-            sendJson(res, 413, { error: 'Payload too large (max 10 MB)' })
-            return
-          }
-          try {
-            const parsed = JSON.parse(body || '{}')
-            if (typeof parsed.ciphertext !== 'string' || !parsed.ciphertext.startsWith('ENC:')) {
-              sendJson(res, 400, {
-                error: 'Zero-knowledge requirement: ciphertext must start with ENC:'
-              })
-              return
-            }
-            const entry = {
-              ciphertext: parsed.ciphertext,
-              writerId: String(parsed.writerId || ''),
-              updatedAt: typeof parsed.updatedAt === 'number' ? parsed.updatedAt : Date.now()
-            }
-            channels.set(code, entry)
-            persistToDisk()
-            broadcastSse(code, entry)
-            sendJson(res, 200, { ok: true, code, updatedAt: entry.updatedAt })
-          } catch {
-            sendJson(res, 400, { error: 'Invalid JSON body' })
-          }
-        })
+        handleSignedPut(req, res, code, '')
         return
       }
     }
@@ -236,13 +444,15 @@ const isDirectRun =
 if (isDirectRun) {
   const port = Number(process.env.PORT) || 8787
   const dataFile =
-    process.env.LAN_SYNC_DATA_FILE || path.resolve(process.cwd(), '.lan-sync-data.json')
+    process.env.LAN_SYNC_DATA_FILE || path.resolve(process.cwd(), '.workshop-sync-data.json')
   const instance = createLanSyncServer({ dataFile })
   instance
     .listen(port, '0.0.0.0')
     .then(({ port: boundPort }) => {
       const ips = getLocalLanAddresses()
-      console.log(`Bikefix Local LAN Sync Server running (Zero-Knowledge ENC: only)`)
+      console.log(
+        `Bikefix Local LAN Sync Server running (Sharded jobs/bikes/parts/pages • Zero-Knowledge ENC: + ECDSA P-256)`
+      )
       console.log(`  Local:   http://localhost:${boundPort}`)
       ips.forEach((ip) => {
         console.log(`  Wi-Fi:   http://${ip}:${boundPort}`)

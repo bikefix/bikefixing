@@ -286,7 +286,7 @@ export function registerExternalMessageTransport(adapter: ExternalMessageTranspo
 }
 
 exports.onHabitChatMessageWrite = functions.region("europe-west2").
-    firestore.document("habit_chats/{docId}/messages/{msgId}").
+    firestore.document("job_chats/{docId}/messages/{msgId}").
     onWrite(async (change, context) => {
       const {docId, msgId} = context.params;
       const afterData = change.after.exists ? change.after.data() : null;
@@ -300,7 +300,7 @@ exports.onHabitChatMessageWrite = functions.region("europe-west2").
       if (!verifySignature(writerPublicKey, signature, payloadString)) {
         return change.after.ref.delete();
       }
-      const shareSnap = await db.collection("share").doc(docId).get();
+      const shareSnap = await db.collection("shared_jobs").doc(docId).get();
       if (!shareSnap.exists) {
         return change.after.ref.delete();
       }
@@ -369,7 +369,7 @@ exports.verifyAndWriteShare = functions.region("europe-west2").
         );
       }
 
-      const shareRef = db.collection("share").doc(docId);
+      const shareRef = db.collection("shared_jobs").doc(docId);
       const snap = await shareRef.get();
 
       if (snap.exists) {
@@ -438,7 +438,7 @@ exports.createInviteToken = functions.region("europe-west2").
         );
       }
 
-      const shareSnap = await db.collection("share").doc(docId).get();
+      const shareSnap = await db.collection("shared_jobs").doc(docId).get();
       if (!shareSnap.exists) {
         throw new functions.https.HttpsError("not-found", "Shared job document does not exist.");
       }
@@ -458,7 +458,7 @@ exports.createInviteToken = functions.region("europe-west2").
       }
 
       const token = "inv_" + crypto.randomBytes(12).toString("hex");
-      await db.collection("share_invites").doc(token).set({
+      await db.collection("job_invites").doc(token).set({
         docId,
         ownerPublicKey,
         used: false,
@@ -481,7 +481,7 @@ exports.redeemInviteToken = functions.region("europe-west2").
         );
       }
 
-      const inviteRef = db.collection("share_invites").doc(token);
+      const inviteRef = db.collection("job_invites").doc(token);
       const inviteSnap = await inviteRef.get();
       if (!inviteSnap.exists) {
         throw new functions.https.HttpsError("not-found", "Invite token not found.");
@@ -501,7 +501,7 @@ exports.redeemInviteToken = functions.region("europe-west2").
         );
       }
 
-      const shareRef = db.collection("share").doc(docId);
+      const shareRef = db.collection("shared_jobs").doc(docId);
       const shareSnap = await shareRef.get();
       if (!shareSnap.exists) {
         throw new functions.https.HttpsError("not-found", "Shared job document no longer exists.");
@@ -548,7 +548,7 @@ exports.verifyAndWriteChatMessage = functions.region("europe-west2").
         );
       }
 
-      const shareSnap = await db.collection("share").doc(docId).get();
+      const shareSnap = await db.collection("shared_jobs").doc(docId).get();
       if (!shareSnap.exists) {
         throw new functions.https.HttpsError("not-found", "Shared job document does not exist.");
       }
@@ -564,7 +564,7 @@ exports.verifyAndWriteChatMessage = functions.region("europe-west2").
         );
       }
 
-      await db.collection("habit_chats").doc(docId).collection("messages").doc(msgId).set({
+      await db.collection("job_chats").doc(docId).collection("messages").doc(msgId).set({
         docId,
         msgId,
         ciphertext,

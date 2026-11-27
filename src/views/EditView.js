@@ -1,7 +1,8 @@
 import firebase from 'firebase/compat/app'
 import 'firebase/compat/firestore'
 import 'firebase/compat/storage'
-import { renderLoginView } from './LoginView.js'
+import localFirst from '../localFirst.js'
+import { htmlToMarkdown, renderSafeMarkdown } from '../markdown.js'
 import {
   ASPECT_RATIO_PRESETS,
   loadImageFromFile,
@@ -123,7 +124,6 @@ export function renderEditView(container, app, params = {}) {
         <button type="button" id="btn-save" class="btn btn-primary">Save</button>
       </div>
     </div>
-    <div id="edit-login-container"></div>
   `
 
   container.appendChild(wrapper)
@@ -196,7 +196,11 @@ export function renderEditView(container, app, params = {}) {
   })
 
   contentInput.addEventListener('input', () => {
-    contentPreview.innerHTML = `<div>${contentInput.value}</div>`
+    if (localFirst.state?.role === 'shop') {
+      contentPreview.innerHTML = `<div>${renderSafeMarkdown(contentInput.value)}</div>`
+    } else {
+      contentPreview.innerHTML = `<div>${contentInput.value}</div>`
+    }
   })
 
   imageInput.addEventListener('input', () => {
@@ -279,33 +283,34 @@ export function renderEditView(container, app, params = {}) {
 
   wrapper.querySelector('#btn-save').addEventListener('click', () => {
     console.log('saving...')
-    const uid =
-      app?.user?.uid ||
-      (typeof firebase.auth === 'function' ? firebase.auth().currentUser?.uid : null)
-    if (uid) {
-      console.log(uid)
+    const payload = {
+      title: titleInput.value,
+      content: contentInput.value,
+      url: urlInput.value,
+      image: imageInput.value,
+      image512: image512Input.value || '',
+      imageThumb: imageThumbInput.value || '',
+      tag: tagInput.value,
+      Weight: Number(weightInput.value),
+      published: true
     }
 
-    firebase
-      .firestore()
-      .collection('anywhere')
-      .doc(pageId)
-      .set({
-        title: titleInput.value,
-        content: contentInput.value,
-        url: urlInput.value,
-        image: imageInput.value,
-        image512: image512Input.value || '',
-        imageThumb: imageThumbInput.value || '',
-        tag: tagInput.value,
-        Weight: Number(weightInput.value),
-        published: true
+    if (localFirst.state?.role === 'shop') {
+      localFirst.saveShopPage({
+        id: pageId.startsWith('sp_') ? pageId : `sp_site_${localFirst.getActiveShopId()}_${pageId}`,
+        ...payload
       })
+    }
+
+    try {
+      firebase.firestore().collection('anywhere').doc(pageId).set(payload).catch(() => {})
+    } catch {
+      // Offline or local-only shop edit
+    }
   })
 
-  app.getData((data) => {
-    if (!data || !data[pageId]) return
-    console.log(data[pageId])
+  const populateFields = (pageData, isFromGlobalHtml = false) => {
+    if (!pageData) return
     const {
       title = '',
       content = '',
@@ -315,11 +320,15 @@ export function renderEditView(container, app, params = {}) {
       imageThumb = '',
       tag = '',
       Weight = 0
-    } = data[pageId]
+    } = pageData
+    const isShopOwner = localFirst.state?.role === 'shop'
+    const displayContent = isShopOwner && isFromGlobalHtml ? htmlToMarkdown(content) : content
     headingTitle.textContent = title
     titleInput.value = title
-    contentInput.value = content
-    contentPreview.innerHTML = `<div>${content}</div>`
+    contentInput.value = displayContent
+    contentPreview.innerHTML = isShopOwner
+      ? `<div>${renderSafeMarkdown(displayContent)}</div>`
+      : `<div>${displayContent}</div>`
     urlInput.value = url
     imageInput.value = image
     image512Input.value = image512
@@ -327,12 +336,18 @@ export function renderEditView(container, app, params = {}) {
     updateImagePreview(image)
     tagInput.value = tag
     weightInput.value = Weight
-  })
-
-  const loginContainer = wrapper.querySelector('#edit-login-container')
-  const cleanupLogin = renderLoginView(loginContainer, app)
-
-  return () => {
-    if (cleanupLogin) cleanupLogin()
   }
+
+  localFirst.loadState()
+  const localShopPage = (localFirst.state?.shopPages || []).find((p) => p && p.id === pageId)
+  if (localShopPage) {
+    populateFields(localShopPage, false)
+  } else if (app && typeof app.getData === 'function') {
+    app.getData((data) => {
+      if (!data || !data[pageId]) return
+      populateFields(data[pageId], true)
+    })
+  }
+
+  return () => {}
 }

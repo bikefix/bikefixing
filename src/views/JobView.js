@@ -558,7 +558,7 @@ export function renderJobView(container, app, params = {}) {
             isShared && links
               ? `
             <p class="panel-hint">
-              &#128274; Syncing via <code>/share/${links.docId}</code> with <strong>AES-256-GCM</strong> encryption and <strong>ECDSA P-256</strong> digital signatures.
+              &#128274; Syncing via <code>/shared_jobs/${links.docId}</code> with <strong>AES-256-GCM</strong> encryption and <strong>ECDSA P-256</strong> digital signatures.
             </p>
             <label class="form-field">
               <span>Customer Tracking &amp; Chat Link</span>

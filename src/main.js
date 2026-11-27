@@ -432,7 +432,6 @@ export const app = {
                 <img alt="bikefix logo" class="logo" src="/bikefix.png" width="300" height="125" />
               </a>
               <nav class="app-nav">
-                <button type="button" id="btn-pwa-install" class="btn btn-primary btn-sm" style="display:none;">Install</button>
                 <a href="/jobs" class="btn btn-secondary btn-sm">#</a>
               </nav>
             </header>
@@ -478,22 +477,7 @@ if (typeof window !== 'undefined') {
   window.addEventListener('beforeinstallprompt', (e) => {
     e.preventDefault()
     window.__BIKEFIX_INSTALL_PROMPT__ = e
-    const installBtn = document.querySelector('#btn-pwa-install')
-    if (installBtn) {
-      installBtn.style.display = ''
-      installBtn.onclick = async () => {
-        const promptEvent = window.__BIKEFIX_INSTALL_PROMPT__
-        if (!promptEvent) return
-        promptEvent.prompt()
-        try {
-          await promptEvent.userChoice
-        } catch {
-          // ignore
-        }
-        window.__BIKEFIX_INSTALL_PROMPT__ = null
-        installBtn.style.display = 'none'
-      }
-    }
+    window.dispatchEvent(new CustomEvent('bikefix-install-available'))
   })
 
   if ('serviceWorker' in navigator && !window.location.search.includes('emulator=1')) {

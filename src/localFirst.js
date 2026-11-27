@@ -2,6 +2,7 @@ import firebase from 'firebase/compat/app'
 import 'firebase/compat/firestore'
 import { CryptoKeys, E2EE } from './crypto.js'
 import { generateQRCodeSVG } from './qr.js'
+import { htmlToMarkdown } from './markdown.js'
 import store from './store.js'
 
 export { generateQRCodeSVG }
@@ -18,6 +19,7 @@ export const STATUSES = [
 
 export const ROLES = ['shop', 'mechanic', 'receptionist', 'customer']
 export const IN_SHOP_STATUSES = ['Ready', 'AwaitingCustomer', 'AwaitingParts', 'ToDo', 'Booked']
+export const SYNC_BUCKETS = ['jobs', 'bikes', 'parts', 'pages']
 
 const GEOHASH_BASE32 = '0123456789bcdefghjkmnpqrstuvwxyz'
 
@@ -130,6 +132,27 @@ export function decodeGeohashBounds(geohash) {
     sw: [latMin, lngMin],
     ne: [latMax, lngMax]
   }
+}
+
+export function haversineDistanceKm(lat1, lng1, lat2, lng2) {
+  const toRad = (deg) => (deg * Math.PI) / 180
+  const R = 6371
+  const dLat = toRad(lat2 - lat1)
+  const dLng = toRad(lng2 - lng1)
+  const a =
+    Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLng / 2) * Math.sin(dLng / 2)
+  const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a))
+  return R * c
+}
+
+export function getDistanceBetweenGeohashesKm(gh1, gh2) {
+  const a = normalizeGeohash(gh1, 8)
+  const b = normalizeGeohash(gh2, 8)
+  if (!a || !b) return Infinity
+  const p1 = decodeGeohashBounds(a)
+  const p2 = decodeGeohashBounds(b)
+  return haversineDistanceKm(p1.lat, p1.lng, p2.lat, p2.lng)
 }
 
 export const DEFAULT_PARTS_CATALOGUE = [
@@ -305,6 +328,13 @@ function createInitialState() {
     deletedShopPageIds: [],
     selectedShopId: '',
     selectedShopPublicKey: '',
+    customerLocation: {
+      geohash: '',
+      autoUpdateOnVisit: false,
+      autoDownloadNearby: false,
+      radiusKm: 15,
+      updatedAt: 0
+    },
     habits,
     get jobs() {
       return this.habits
@@ -1035,6 +1065,7 @@ class LocalFirstCore extends EventTarget {
     ) {
       this.SyncTargets.LocalLAN.stopLiveSync()
       this.SyncTargets.LocalLAN.lastSentCiphertext = null
+      this.SyncTargets.LocalLAN.lastUploadedBucketHashes = {}
     }
     this._setupNotificationService()
     this._setupSyncManager()
@@ -1603,6 +1634,8 @@ class LocalFirstCore extends EventTarget {
       shopId: bundle.shopId,
       shopName: bundle.shopName,
       geohash: normalizeGeohash(bundle.geohash || '', 8),
+      openingHours: String(bundle.openingHours || '').trim(),
+      phone: String(bundle.phone || '').trim(),
       pages: (bundle.pages || []).map((p) => ({
         id: p.id,
         url: p.url,
@@ -1635,6 +1668,8 @@ class LocalFirstCore extends EventTarget {
     const shopName =
       this.state?.profile?.shopName || this.state?.profile?.displayName || 'Bike Shop'
     const geohash = normalizeGeohash(this.state?.profile?.geohash || '', 8)
+    const openingHours = String(this.state?.profile?.openingHours || '').trim()
+    const phone = String(this.state?.profile?.phone || '').trim()
     const kp = await CryptoKeys.getOrCreateUserKeyPair()
 
     const pages = this.getShopPages(shopId).map((p) => ({ ...p }))
@@ -1652,6 +1687,9 @@ class LocalFirstCore extends EventTarget {
       shopId,
       shopName,
       geohash,
+      openingHours,
+      phone,
+      mapListed: Boolean(geohash.length >= 4 && publicParts.length > 0 && openingHours.length > 0),
       pages,
       publicParts,
       ownerPublicKey: kp.publicKeyBase64,
@@ -1662,6 +1700,66 @@ class LocalFirstCore extends EventTarget {
       this.getShopPublicBundleSignaturePayload(baseBundle)
     )
     return { ...baseBundle, signature }
+  }
+
+  /**
+   * Returns true only when a public shop record has the required public map listing fields:
+   * a valid geohash location, at least 1 customer-selectable public part, and opening hours.
+   */
+  isShopEligibleForPublicMap(shopOrBundle) {
+    if (!shopOrBundle || typeof shopOrBundle !== 'object') return false
+    const bundle = shopOrBundle._bundle || shopOrBundle
+    const geohash = normalizeGeohash(shopOrBundle.geohash || bundle.geohash || '', 8)
+    if (geohash.length < 4) return false
+    const openingHours = String(
+      shopOrBundle.openingHours || bundle.openingHours || ''
+    ).trim()
+    if (!openingHours) return false
+    const publicPartCount = Number.isFinite(shopOrBundle.publicPartCount)
+      ? shopOrBundle.publicPartCount
+      : Array.isArray(bundle.publicParts)
+        ? bundle.publicParts.length
+        : 0
+    return publicPartCount > 0
+  }
+
+  /**
+   * Evaluate whether the current Bike Shop Owner meets all requirements to be listed on the public map.
+   */
+  getMapListingReadiness() {
+    const profile = this.state?.profile || {}
+    const shopId = this.getActiveShopId()
+    const geohash = normalizeGeohash(profile.geohash || '', 8)
+    const hasLocation = geohash.length >= 4
+    const openingHours = String(profile.openingHours || '').trim()
+    const hasOpeningHours = openingHours.length > 0
+    const publicPartsCount = this.getPartsCatalogue(shopId).filter(
+      (p) => p && Boolean(p.customerSelectable)
+    ).length
+    const hasPublicParts = publicPartsCount > 0
+    const publishedToCloud = Boolean(profile.lastPublicPublishAt)
+    const readyToPublish = hasLocation && hasOpeningHours && hasPublicParts
+    const listedOnMap = readyToPublish && publishedToCloud
+
+    const missingItems = []
+    if (!hasLocation) missingItems.push('shop location (map pin)')
+    if (!hasOpeningHours) missingItems.push('opening hours')
+    if (!hasPublicParts) missingItems.push('at least 1 Customer Menu item')
+    if (!publishedToCloud) missingItems.push('sync/publish public list to the cloud')
+
+    return {
+      hasLocation,
+      geohash,
+      hasOpeningHours,
+      openingHours,
+      hasPublicParts,
+      publicPartsCount,
+      publishedToCloud,
+      lastPublicPublishAt: profile.lastPublicPublishAt || 0,
+      readyToPublish,
+      listedOnMap,
+      missingItems
+    }
   }
 
   /**
@@ -1752,15 +1850,42 @@ class LocalFirstCore extends EventTarget {
 
   async publishPublicShopShare() {
     const bundle = await this.buildPublicShopShareBundle()
+    let syncedToCloud = false
     try {
       const db = await this.SyncTargets.Firestore.init()
       if (db && bundle.shopId) {
         await db.collection('shop_public').doc(bundle.shopId).set(bundle, { merge: true })
+        syncedToCloud = true
+        if (this.state && this.state.profile) {
+          this.state.profile.lastPublicPublishAt = bundle.updatedAt
+          this.saveState()
+          this.emitChange('public_shop_published', { shopId: bundle.shopId })
+        }
       }
     } catch {
       // Offline or Firestore unavailable — local bundle still returned
     }
-    return bundle
+    return { ...bundle, syncedToCloud, readiness: this.getMapListingReadiness() }
+  }
+
+  /**
+   * Fetch a bike shop's signed public bundle directly from Firestore `shop_public/{shopId}`.
+   */
+  async fetchPublicShopBundle(shopId) {
+    const cleanId = String(shopId || '').trim()
+    if (!cleanId) return null
+    try {
+      const db = await this.SyncTargets.Firestore.init()
+      if (!db) return null
+      const doc = await db.collection('shop_public').doc(cleanId).get()
+      if (doc && doc.exists) {
+        const data = doc.data() || {}
+        return { shopId: cleanId, ...data }
+      }
+    } catch {
+      // Offline or Firestore unavailable
+    }
+    return null
   }
 
   /**
@@ -1788,6 +1913,167 @@ class LocalFirstCore extends EventTarget {
 
     this.setSelectedShop(bundle.shopId, bundle.ownerPublicKey, res.pages)
     return true
+  }
+
+  /**
+   * Select a bike shop for a customer and import its verified public parts list
+   * (from a provided bundle, Firestore `shop_public/{shopId}`, or already-cached local verified parts).
+   */
+  async importPublicPartsForShop(shopId, bundle = null) {
+    const cleanId = String(shopId || '').trim()
+    if (!cleanId) {
+      this.setSelectedShop('')
+      return { imported: false, shopId: '', partCount: 0 }
+    }
+
+    let targetBundle = bundle && bundle.shopId === cleanId ? bundle : null
+    if (!targetBundle) {
+      targetBundle = await this.fetchPublicShopBundle(cleanId)
+    }
+
+    let imported = false
+    if (targetBundle && targetBundle.signature && targetBundle.ownerPublicKey) {
+      imported = await this.applyPublicShopBundleForCustomer(targetBundle)
+    }
+
+    if (!imported) {
+      this.setSelectedShop(cleanId)
+      await this.verifyAllForSelectedShop()
+    }
+
+    const parts = this.getSelectablePartsForRole(cleanId)
+    return { imported, shopId: cleanId, partCount: parts.length }
+  }
+
+  getCustomerLocation() {
+    const loc = (this.state && this.state.customerLocation) || {}
+    return {
+      geohash: normalizeGeohash(loc.geohash || '', 8),
+      autoUpdateOnVisit: Boolean(loc.autoUpdateOnVisit),
+      autoDownloadNearby: Boolean(loc.autoDownloadNearby),
+      radiusKm: Number(loc.radiusKm) > 0 ? Number(loc.radiusKm) : 15,
+      updatedAt: typeof loc.updatedAt === 'number' ? loc.updatedAt : 0
+    }
+  }
+
+  setCustomerLocation(updates = {}) {
+    if (!this.state) this.state = createInitialState()
+    const curr = this.getCustomerLocation()
+    const next = {
+      geohash:
+        updates.geohash !== undefined
+          ? normalizeGeohash(updates.geohash, 8)
+          : curr.geohash,
+      autoUpdateOnVisit:
+        updates.autoUpdateOnVisit !== undefined
+          ? Boolean(updates.autoUpdateOnVisit)
+          : curr.autoUpdateOnVisit,
+      autoDownloadNearby:
+        updates.autoDownloadNearby !== undefined
+          ? Boolean(updates.autoDownloadNearby)
+          : curr.autoDownloadNearby,
+      radiusKm:
+        updates.radiusKm !== undefined && Number(updates.radiusKm) > 0
+          ? Number(updates.radiusKm)
+          : curr.radiusKm,
+      updatedAt:
+        updates.geohash !== undefined && updates.geohash !== curr.geohash
+          ? Date.now()
+          : updates.updatedAt || curr.updatedAt || Date.now()
+    }
+    this.state.customerLocation = next
+    this.saveState(true)
+    this.emitChange('customer_location', next)
+    return next
+  }
+
+  requestBrowserCustomerLocation() {
+    return new Promise((resolve, reject) => {
+      if (typeof navigator === 'undefined' || !navigator.geolocation) {
+        reject(new Error('Browser geolocation is not available'))
+        return
+      }
+      navigator.geolocation.getCurrentPosition(
+        (pos) => {
+          const gh = encodeGeohash(pos.coords.latitude, pos.coords.longitude, 8)
+          resolve(this.setCustomerLocation({ geohash: gh, updatedAt: Date.now() }))
+        },
+        (err) => {
+          reject(new Error(err?.message || 'Could not determine your location'))
+        },
+        { enableHighAccuracy: false, timeout: 8000, maximumAge: 60000 }
+      )
+    })
+  }
+
+  findLocalBikeShops(publicShops = [], options = {}) {
+    const loc = this.getCustomerLocation()
+    const originGh = normalizeGeohash(options.geohash || loc.geohash || '', 8)
+    const radiusKm = Number(options.radiusKm) > 0 ? Number(options.radiusKm) : loc.radiusKm
+    if (!originGh) return []
+    return (publicShops || [])
+      .map((shop) => {
+        if (!shop || !shop.geohash) return null
+        const dist = getDistanceBetweenGeohashesKm(originGh, shop.geohash)
+        if (!Number.isFinite(dist) || dist > radiusKm) return null
+        return { ...shop, distanceKm: Math.round(dist * 10) / 10 }
+      })
+      .filter(Boolean)
+      .sort((a, b) => a.distanceKm - b.distanceKm)
+  }
+
+  async downloadLocalShopsPublicContent(publicShops = [], options = {}) {
+    const nearby = this.findLocalBikeShops(publicShops, options)
+    if (!this.state) this.state = createInitialState()
+    if (!Array.isArray(this.state.shopPages)) this.state.shopPages = []
+    if (!Array.isArray(this.state.parts)) this.state.parts = []
+    if (!this._verifiedShopItemCache) this._verifiedShopItemCache = new Map()
+
+    const downloadedShops = []
+    const rejectedShops = []
+    let pagesCount = 0
+    let partsCount = 0
+
+    for (const bundle of nearby) {
+      const res = await this.verifyPublicShopShareBundle(bundle, bundle.ownerPublicKey)
+      if (!res.valid) {
+        rejectedShops.push(bundle.shopId)
+        continue
+      }
+      downloadedShops.push({
+        shopId: bundle.shopId,
+        shopName: bundle.shopName,
+        geohash: bundle.geohash,
+        distanceKm: bundle.distanceKm
+      })
+      res.pages.forEach((sp) => {
+        const key = `page|${sp.id}|${sp.updatedAt || 0}|${sp.signature || ''}|${bundle.ownerPublicKey}`
+        this._verifiedShopItemCache.set(key, 'valid')
+        const idx = this.state.shopPages.findIndex((p) => p && p.id === sp.id)
+        if (idx >= 0) this.state.shopPages[idx] = sp
+        else this.state.shopPages.push(sp)
+        pagesCount += 1
+      })
+      res.publicParts.forEach((p) => {
+        const key = `part|${p.id}|${p.updatedAt || 0}|${p.signature || ''}|${bundle.ownerPublicKey}`
+        this._verifiedShopItemCache.set(key, 'valid')
+        const idx = this.state.parts.findIndex((existing) => existing && existing.id === p.id)
+        if (idx >= 0) this.state.parts[idx] = p
+        else this.state.parts.push(p)
+        partsCount += 1
+      })
+    }
+
+    if (downloadedShops.length > 0) {
+      this.saveState(true)
+      this.emitChange('local_shops_downloaded', {
+        shops: downloadedShops,
+        pagesCount,
+        partsCount
+      })
+    }
+
+    return { downloadedShops, rejectedShops, pagesCount, partsCount }
   }
 
   async verifyShopPart(part, expectedPublicKey) {
@@ -1880,10 +2166,11 @@ class LocalFirstCore extends EventTarget {
     if (!this.state || !Array.isArray(this.state.parts)) return []
     if (this.state.role === 'customer') {
       const targetShopId = String(shopIdOverride || this.getSelectedShopId() || '').trim()
+      if (!targetShopId) return []
       const selectedPk = this.getSelectedShopPublicKey()
       return this.state.parts.filter((p) => {
         if (!p || !Boolean(p.customerSelectable)) return false
-        if (targetShopId && p.shopId !== targetShopId) return false
+        if (p.shopId !== targetShopId) return false
         if (selectedPk) {
           return this._checkOrQueueShopItemVerification('part', p, selectedPk)
         }
@@ -1905,6 +2192,7 @@ class LocalFirstCore extends EventTarget {
   }
 
   seedDefaultPartsForShop(shopIdOverride) {
+    if (!shopIdOverride && this.state?.role === 'customer') return []
     const targetShopId = shopIdOverride || this.getActiveShopId()
     if (!this.state) this.state = createInitialState()
     if (!Array.isArray(this.state.parts)) this.state.parts = []
@@ -2079,6 +2367,28 @@ class LocalFirstCore extends EventTarget {
    * Import parts/services from a CSV string matching columns like:
    * Id,Category,Make,Model,Cost,Item Price,Labour Price,Job Description,Weight,Supplier_ID,Supplier Part No,Last Order,Ordered by,Barcode
    */
+  getPartsCsvTemplate() {
+    return (
+      [
+        'Id',
+        'Category',
+        'Make',
+        'Model',
+        'Cost',
+        'Item Price',
+        'Labour Price',
+        'Job Description',
+        'Weight',
+        'Supplier_ID',
+        'Supplier Part No',
+        'Last Order',
+        'Ordered by',
+        'Barcode',
+        'Visible to Customer'
+      ].join(',') + '\n'
+    )
+  }
+
   importPartsFromCsv(csvText, shopIdOverride) {
     const rows = this.parseCsvRows(csvText)
     if (rows.length < 2) {
@@ -2113,7 +2423,19 @@ class LocalFirstCore extends EventTarget {
       supplierPartNo: idxOf('supplierpartno', 'partno'),
       lastOrder: idxOf('lastorder'),
       orderedBy: idxOf('orderedby'),
-      barcode: idxOf('barcode')
+      barcode: idxOf('barcode'),
+      customerSelectable: idxOf(
+        'visibletocustomer',
+        'customermenu',
+        'customerselectable',
+        'customervisible',
+        'public'
+      )
+    }
+
+    const safeBool = (val) => {
+      const s = String(val || '').trim().toLowerCase()
+      return s === 'true' || s === 'yes' || s === '1' || s === 'y'
     }
 
     const safeNum = (val) => {
@@ -2165,6 +2487,7 @@ class LocalFirstCore extends EventTarget {
         labourPrice,
         price: itemPrice + labourPrice,
         jobDescription,
+        customerSelectable: safeBool(cell(r, col.customerSelectable)),
         weight: cell(r, col.weight),
         supplierId: cell(r, col.supplierId),
         supplierPartNo: cell(r, col.supplierPartNo),
@@ -2226,6 +2549,7 @@ class LocalFirstCore extends EventTarget {
       url: normalizedUrl,
       title: String(page.title || '').trim(),
       content: String(page.content || ''),
+      contentFormat: page.contentFormat === 'html' ? 'html' : 'markdown',
       image: String(page.image || '').trim(),
       image512: String(page.image512 || '').trim(),
       imageThumb: String(page.imageThumb || '').trim(),
@@ -2439,6 +2763,86 @@ class LocalFirstCore extends EventTarget {
         updatedAt: Date.now()
       })
     }
+  }
+
+  /**
+   * Import site pages JSON (object map from `anywhere`/store.state.pages or array of page objects)
+   * into the current Bike Shop Owner's editable shopPages.
+   */
+  async importSitePagesFromJson(rawInput) {
+    let parsed = rawInput
+    if (typeof rawInput === 'string') {
+      try {
+        parsed = JSON.parse(rawInput)
+      } catch {
+        throw new Error('Invalid JSON format for site pages')
+      }
+    }
+    if (!parsed || typeof parsed !== 'object') {
+      return { importedCount: 0, updatedCount: 0, skippedCount: 0, pages: [] }
+    }
+    if (parsed.pages && typeof parsed.pages === 'object' && !Array.isArray(parsed)) {
+      parsed = parsed.pages
+    }
+
+    const entries = Array.isArray(parsed)
+      ? parsed.map((p, idx) => [p?.id || `site_page_${idx}`, p])
+      : Object.entries(parsed)
+
+    const shopId = this.getActiveShopId()
+    const existingPages = this.getShopPages(shopId)
+    let importedCount = 0
+    let updatedCount = 0
+    let skippedCount = 0
+    const saved = []
+
+    for (const [rawId, pageObj] of entries) {
+      if (!pageObj || typeof pageObj !== 'object' || pageObj.published === false) {
+        skippedCount += 1
+        continue
+      }
+      const title = String(pageObj.title || '').trim()
+      const content = String(pageObj.content || '').trim()
+      if (!title && !content) {
+        skippedCount += 1
+        continue
+      }
+      const rawUrl = String(pageObj.url || '/').trim() || '/'
+      const normUrl = rawUrl.startsWith('/') ? rawUrl : `/${rawUrl}`
+      const targetId = `sp_site_${shopId}_${String(rawId || title).replace(/[^a-zA-Z0-9_-]/g, '_')}`
+      const alreadyExists = existingPages.some(
+        (ep) =>
+          ep.id === targetId ||
+          (ep.url === normUrl && ep.title.toLowerCase() === title.toLowerCase())
+      )
+      const existingMatch = existingPages.find(
+        (ep) =>
+          ep.id === targetId ||
+          (ep.url === normUrl && ep.title.toLowerCase() === title.toLowerCase())
+      )
+      const markdownContent = htmlToMarkdown(pageObj.content || '')
+      const result = await this.saveShopPage({
+        id: existingMatch ? existingMatch.id : targetId,
+        shopId,
+        url: normUrl,
+        title,
+        content: markdownContent,
+        contentFormat: 'markdown',
+        image: pageObj.image || '',
+        image512: pageObj.image512 || '',
+        imageThumb: pageObj.imageThumb || '',
+        tag: pageObj.tag || '',
+        Weight: Number.isFinite(Number(pageObj.Weight)) ? Number(pageObj.Weight) : 10,
+        published: true
+      })
+      if (result) {
+        saved.push(result)
+        if (alreadyExists) updatedCount += 1
+        else importedCount += 1
+      }
+    }
+
+    return { importedCount, updatedCount, skippedCount, pages: saved }
   }
 
   addJobLabour(jobId, { title = 'Workshop Labour', hours = 1, rate = 40, price } = {}) {
@@ -2903,27 +3307,125 @@ class LocalFirstCore extends EventTarget {
     return h
   }
 
+  splitPayloadIntoBuckets(payload) {
+    const src = payload || this.getPayloadFromState()
+    const updatedAt = typeof src.updatedAt === 'number' ? src.updatedAt : Date.now()
+    const jobsList = Array.isArray(src.jobs)
+      ? src.jobs
+      : Array.isArray(src.habits)
+        ? src.habits
+        : []
+    const deletedJobs = Array.isArray(src.deletedJobIds)
+      ? src.deletedJobIds
+      : Array.isArray(src.deletedHabitIds)
+        ? src.deletedHabitIds
+        : []
+    return {
+      jobs: {
+        version: 3,
+        bucket: 'jobs',
+        updatedAt,
+        role: src.role || null,
+        profile: src.profile ? { ...src.profile } : {},
+        selectedShopId: src.selectedShopId || '',
+        selectedShopPublicKey: src.selectedShopPublicKey || '',
+        jobs: jobsList,
+        deletedJobIds: deletedJobs,
+        updateLog: Array.isArray(src.updateLog) ? src.updateLog : [],
+        selectedJobId: src.selectedJobId || src.selectedHabitId || 'all',
+        selectedYear: src.selectedYear || this.CURRENT_YEAR
+      },
+      bikes: {
+        version: 3,
+        bucket: 'bikes',
+        updatedAt,
+        bikes: Array.isArray(src.bikes) ? src.bikes : [],
+        deletedBikeIds: Array.isArray(src.deletedBikeIds) ? src.deletedBikeIds : []
+      },
+      parts: {
+        version: 3,
+        bucket: 'parts',
+        updatedAt,
+        profile: src.profile ? { shopId: src.profile.shopId || '', shopName: src.profile.shopName || '' } : {},
+        parts: Array.isArray(src.parts) ? src.parts : [],
+        deletedPartIds: Array.isArray(src.deletedPartIds) ? src.deletedPartIds : []
+      },
+      pages: {
+        version: 3,
+        bucket: 'pages',
+        updatedAt,
+        shopPages: Array.isArray(src.shopPages) ? src.shopPages : [],
+        deletedShopPageIds: Array.isArray(src.deletedShopPageIds) ? src.deletedShopPageIds : []
+      }
+    }
+  }
+
+  assembleBucketsIntoPayload(bucketMap = {}) {
+    const jobsB = bucketMap.jobs || {}
+    const bikesB = bucketMap.bikes || {}
+    const partsB = bucketMap.parts || {}
+    const pagesB = bucketMap.pages || {}
+    const updatedAt = Math.max(
+      jobsB.updatedAt || 0,
+      bikesB.updatedAt || 0,
+      partsB.updatedAt || 0,
+      pagesB.updatedAt || 0,
+      Date.now()
+    )
+    const mergedProfile = {
+      ...(partsB.profile || {}),
+      ...(jobsB.profile || {})
+    }
+    const jobsList = Array.isArray(jobsB.jobs)
+      ? jobsB.jobs
+      : Array.isArray(jobsB.habits)
+        ? jobsB.habits
+        : []
+    const deletedJobIds = Array.isArray(jobsB.deletedJobIds)
+      ? jobsB.deletedJobIds
+      : Array.isArray(jobsB.deletedHabitIds)
+        ? jobsB.deletedHabitIds
+        : []
+    return {
+      version: 3,
+      updatedAt,
+      role: jobsB.role || null,
+      profile: mergedProfile,
+      selectedShopId: jobsB.selectedShopId || '',
+      selectedShopPublicKey: jobsB.selectedShopPublicKey || '',
+      jobs: jobsList,
+      deletedJobIds,
+      updateLog: Array.isArray(jobsB.updateLog) ? jobsB.updateLog : [],
+      bikes: Array.isArray(bikesB.bikes) ? bikesB.bikes : [],
+      deletedBikeIds: Array.isArray(bikesB.deletedBikeIds) ? bikesB.deletedBikeIds : [],
+      parts: Array.isArray(partsB.parts) ? partsB.parts : [],
+      deletedPartIds: Array.isArray(partsB.deletedPartIds) ? partsB.deletedPartIds : [],
+      shopPages: Array.isArray(pagesB.shopPages) ? pagesB.shopPages : [],
+      deletedShopPageIds: Array.isArray(pagesB.deletedShopPageIds) ? pagesB.deletedShopPageIds : []
+    }
+  }
+
   getPayloadFromState() {
     const deleted =
-      this.state && this.state.deletedHabitIds ? this.state.deletedHabitIds : []
+      this.state && this.state.deletedJobIds ? this.state.deletedJobIds : []
     const deletedBikes =
       this.state && this.state.deletedBikeIds ? this.state.deletedBikeIds : []
     const deletedParts =
       this.state && this.state.deletedPartIds ? this.state.deletedPartIds : []
     const deletedShopPages =
       this.state && this.state.deletedShopPageIds ? this.state.deletedShopPageIds : []
-    const habits = this.state && this.state.habits ? this.state.habits : []
+    const jobs = this.state && Array.isArray(this.state.jobs) ? this.state.jobs : []
     const bikes = this.state && this.state.bikes ? this.state.bikes : []
     const parts = this.state && Array.isArray(this.state.parts) ? this.state.parts : []
     const shopPages =
       this.state && Array.isArray(this.state.shopPages) ? this.state.shopPages : []
     const updateLog = this.pruneUpdateLog()
-    const serializedHabits = habits.map((h) => this._serializeHabit(h))
+    const serializedJobs = jobs.map((h) => this._serializeHabit(h))
     const serializedBikes = bikes.map((b) => this._serializeBike(b)).filter(Boolean)
     const serializedParts = parts.map((p) => this._serializePart(p)).filter(Boolean)
     const serializedShopPages = shopPages.map((sp) => this._serializeShopPage(sp)).filter(Boolean)
     return {
-      version: 2,
+      version: 3,
       updatedAt:
         this.state && typeof this.state.updatedAt === 'number'
           ? this.state.updatedAt
@@ -2932,10 +3434,11 @@ class LocalFirstCore extends EventTarget {
       profile:
         this.state && this.state.profile
           ? { ...this.state.profile }
-          : { displayName: '', shopName: '', shopId: '', phone: '', email: '' },
+          : { displayName: '', shopName: '', shopId: '', phone: '', email: '', openingHours: '' },
       selectedShopId: this.state && this.state.selectedShopId ? this.state.selectedShopId : '',
       selectedShopPublicKey:
         this.state && this.state.selectedShopPublicKey ? this.state.selectedShopPublicKey : '',
+      customerLocation: this.getCustomerLocation(),
       bikes: serializedBikes,
       deletedBikeIds: deletedBikes.length > 0 ? Array.from(new Set(deletedBikes)) : [],
       parts: serializedParts,
@@ -2943,16 +3446,17 @@ class LocalFirstCore extends EventTarget {
       shopPages: serializedShopPages,
       deletedShopPageIds:
         deletedShopPages.length > 0 ? Array.from(new Set(deletedShopPages)) : [],
-      habits: serializedHabits,
-      jobs: serializedHabits,
-      deletedHabitIds: deleted.length > 0 ? Array.from(new Set(deleted)) : [],
+      jobs: serializedJobs,
+      deletedJobIds: deleted.length > 0 ? Array.from(new Set(deleted)) : [],
       updateLog,
       remoteHashHistory:
         this.state && this.state.remoteHashHistory
           ? this.state.remoteHashHistory.slice(0, 30)
           : [],
-      selectedHabitId:
-        this.state && this.state.selectedHabitId ? this.state.selectedHabitId : 'all',
+      selectedJobId:
+        this.state && (this.state.selectedJobId || this.state.selectedHabitId)
+          ? this.state.selectedJobId || this.state.selectedHabitId
+          : 'all',
       selectedYear:
         this.state && this.state.selectedYear ? this.state.selectedYear : this.CURRENT_YEAR,
       showQuickLogOnStartup:
@@ -2990,7 +3494,11 @@ class LocalFirstCore extends EventTarget {
           (this.state.role === 'shop' && shopLabel ? slugifyShopId(shopLabel) : ''),
         phone: parsed.profile.phone || '',
         email: parsed.profile.email || '',
-        geohash: normalizeGeohash(parsed.profile.geohash || '', 8)
+        openingHours: parsed.profile.openingHours || '',
+        geohash: normalizeGeohash(parsed.profile.geohash || '', 8),
+        ...(parsed.profile.lastPublicPublishAt
+          ? { lastPublicPublishAt: parsed.profile.lastPublicPublishAt }
+          : {})
       }
     }
 
@@ -3051,6 +3559,21 @@ class LocalFirstCore extends EventTarget {
     if (parsed.selectedShopPublicKey !== undefined) {
       this.state.selectedShopPublicKey = String(parsed.selectedShopPublicKey || '').trim()
     }
+    if (parsed.customerLocation && typeof parsed.customerLocation === 'object') {
+      this.state.customerLocation = {
+        geohash: normalizeGeohash(parsed.customerLocation.geohash || '', 8),
+        autoUpdateOnVisit: Boolean(parsed.customerLocation.autoUpdateOnVisit),
+        autoDownloadNearby: Boolean(parsed.customerLocation.autoDownloadNearby),
+        radiusKm:
+          Number(parsed.customerLocation.radiusKm) > 0
+            ? Number(parsed.customerLocation.radiusKm)
+            : 15,
+        updatedAt:
+          typeof parsed.customerLocation.updatedAt === 'number'
+            ? parsed.customerLocation.updatedAt
+            : 0
+      }
+    }
 
     const incomingDeletedShopPages = parsed.deletedShopPageIds || []
     if (incomingDeletedShopPages.length > 0) {
@@ -3069,24 +3592,28 @@ class LocalFirstCore extends EventTarget {
     }
     this.state.shopPages = rawShopPages.map((sp) => this._serializeShopPage(sp)).filter(Boolean)
 
-    const incomingDeleted = parsed.deletedHabitIds || parsed.deletedJobIds || []
+    const incomingDeleted = parsed.deletedJobIds || parsed.deletedHabitIds || []
     if (incomingDeleted.length > 0) {
-      this.state.deletedHabitIds = Array.from(
-        new Set([...(this.state.deletedHabitIds || []), ...incomingDeleted])
+      this.state.deletedJobIds = Array.from(
+        new Set([...(this.state.deletedJobIds || []), ...incomingDeleted])
       )
     }
 
     const deletedSet =
-      this.state.deletedHabitIds && this.state.deletedHabitIds.length > 0
-        ? new Set(this.state.deletedHabitIds)
+      this.state.deletedJobIds && this.state.deletedJobIds.length > 0
+        ? new Set(this.state.deletedJobIds)
         : null
 
-    let rawHabits = parsed.habits || parsed.jobs || []
+    let rawJobs = Array.isArray(parsed.jobs)
+      ? parsed.jobs
+      : Array.isArray(parsed.habits)
+        ? parsed.habits
+        : []
     if (deletedSet) {
-      rawHabits = rawHabits.filter((h) => h && h.id && !deletedSet.has(h.id))
+      rawJobs = rawJobs.filter((h) => h && h.id && !deletedSet.has(h.id))
     }
 
-    this.state.habits = rawHabits.map((h) => {
+    this.state.jobs = rawJobs.map((h) => {
       const id = h.id
       const derivedName = this.deriveNameFromId(id)
       const derivedColor = this.getDefaultColorForId(id)
@@ -3565,32 +4092,41 @@ class LocalFirstCore extends EventTarget {
       shopId: pickNonEmpty('shopId'),
       phone: pickNonEmpty('phone'),
       email: pickNonEmpty('email'),
+      openingHours: pickNonEmpty('openingHours'),
       geohash: pickNonEmpty('geohash')
     }
 
     const merged = {
-      version: 2,
+      version: 3,
       updatedAt: Math.max(localPayload.updatedAt || 0, remotePayload.updatedAt || 0),
       // Preserve each device's own local role (e.g. Mechanic tablet vs Receptionist desktop)
       role: localPayload.role || remotePayload.role || null,
       profile: mergedProfile,
-      selectedHabitId: remoteIsNewer
-        ? remotePayload.selectedHabitId || localPayload.selectedHabitId || 'all'
-        : localPayload.selectedHabitId || remotePayload.selectedHabitId || 'all',
+      selectedJobId: remoteIsNewer
+        ? remotePayload.selectedJobId ||
+          remotePayload.selectedHabitId ||
+          localPayload.selectedJobId ||
+          localPayload.selectedHabitId ||
+          'all'
+        : localPayload.selectedJobId ||
+          localPayload.selectedHabitId ||
+          remotePayload.selectedJobId ||
+          remotePayload.selectedHabitId ||
+          'all',
       selectedYear: remoteIsNewer
         ? remotePayload.selectedYear || localPayload.selectedYear || this.CURRENT_YEAR
         : localPayload.selectedYear || remotePayload.selectedYear || this.CURRENT_YEAR,
       deletedBikeIds: mergedDeletedBikeIds,
       deletedPartIds: mergedDeletedPartIds,
       deletedShopPageIds: mergedDeletedShopPageIds,
-      deletedHabitIds: mergedDeletedHabitIds,
+      deletedJobIds: mergedDeletedHabitIds,
       selectedShopId: localPayload.selectedShopId || remotePayload.selectedShopId || '',
       selectedShopPublicKey:
         localPayload.selectedShopPublicKey || remotePayload.selectedShopPublicKey || '',
       bikes: [],
       parts: [],
       shopPages: [],
-      habits: []
+      jobs: []
     }
 
     const bikeMap = new Map()
@@ -4099,7 +4635,7 @@ class LocalFirstCore extends EventTarget {
 
           return self
             .init()
-            .then(() => self.db.collection('habit_data').doc(syncCode).get())
+            .then(() => self.db.collection('workshop_sync').doc(syncCode).get())
             .then((doc) => {
               if (!doc || !doc.exists || !doc.data() || !doc.data().ciphertext) {
                 return true
@@ -4139,7 +4675,7 @@ class LocalFirstCore extends EventTarget {
           const currentDataHash = core.computeDataHash(currentPayload)
 
           return self.init().then(() => {
-            const docRef = self.db.collection('habit_data').doc(syncCode)
+            const docRef = self.db.collection('workshop_sync').doc(syncCode)
             const performUpload = () => {
               self.lastSentCiphertext = encryptedText
               if (!core.state.remoteHashHistory) core.state.remoteHashHistory = []
@@ -4206,7 +4742,7 @@ class LocalFirstCore extends EventTarget {
           const syncCode = self.getSyncCode()
           return self
             .init()
-            .then(() => self.db.collection('habit_data').doc(syncCode).get())
+            .then(() => self.db.collection('workshop_sync').doc(syncCode).get())
             .then((doc) => {
               if (doc && doc.exists && doc.data() && doc.data().ciphertext) {
                 const data = doc.data()
@@ -4244,7 +4780,7 @@ class LocalFirstCore extends EventTarget {
             .init()
             .then(() => {
               self.unsubscribe = self.db
-                .collection('habit_data')
+                .collection('workshop_sync')
                 .doc(syncCode)
                 .onSnapshot(
                   (doc) => {
@@ -4408,7 +4944,7 @@ class LocalFirstCore extends EventTarget {
               return core.CryptoKeys.signPayload(userKey.privateKey, payloadString).then(
                 (signature) =>
                   self.db
-                    .collection('share')
+                    .collection('shared_jobs')
                     .doc(docId)
                     .get()
                     .then((snap) => {
@@ -4461,7 +4997,7 @@ class LocalFirstCore extends EventTarget {
                           : Date.now()
 
                       return self.db
-                        .collection('share')
+                        .collection('shared_jobs')
                         .doc(docId)
                         .set(
                           {
@@ -4534,7 +5070,7 @@ class LocalFirstCore extends EventTarget {
 
           return self
             .init()
-            .then(() => self.db.collection('share').doc(docId).get())
+            .then(() => self.db.collection('shared_jobs').doc(docId).get())
             .then((doc) => {
               if (!doc || !doc.exists || !doc.data() || !doc.data().ciphertext) {
                 throw new Error('Shared job document not found.')
@@ -4593,7 +5129,7 @@ class LocalFirstCore extends EventTarget {
             .init()
             .then(() => {
               const unsub = self.db
-                .collection('share')
+                .collection('shared_jobs')
                 .doc(docId)
                 .onSnapshot(
                   (doc) => {
@@ -4830,7 +5366,7 @@ class LocalFirstCore extends EventTarget {
                   firebase.firestore.FieldValue
                     ? firebase.firestore.FieldValue.serverTimestamp()
                     : Date.now()
-                return self.db.collection('share_invites').doc(token).set({
+                return self.db.collection('job_invites').doc(token).set({
                   docId,
                   ownerPublicKey: userKey.publicKeyBase64,
                   signature,
@@ -4859,7 +5395,7 @@ class LocalFirstCore extends EventTarget {
               userKey = kp
               return self.init()
             })
-            .then(() => self.db.collection('share_invites').doc(token).get())
+            .then(() => self.db.collection('job_invites').doc(token).get())
             .then((inviteSnap) => {
               if (!inviteSnap || !inviteSnap.exists) {
                 throw new Error('Invite link is invalid or expired.')
@@ -4873,7 +5409,7 @@ class LocalFirstCore extends EventTarget {
               }
 
               return self.db
-                .collection('share')
+                .collection('shared_jobs')
                 .doc(docId)
                 .get()
                 .then((shareSnap) => {
@@ -4895,7 +5431,7 @@ class LocalFirstCore extends EventTarget {
                       : Date.now()
 
                   return self.db
-                    .collection('share')
+                    .collection('shared_jobs')
                     .doc(docId)
                     .set(
                       {
@@ -4906,7 +5442,7 @@ class LocalFirstCore extends EventTarget {
                     )
                     .then(() =>
                       self.db
-                        .collection('share_invites')
+                        .collection('job_invites')
                         .doc(token)
                         .set(
                           {
@@ -4942,7 +5478,7 @@ class LocalFirstCore extends EventTarget {
             .then((userKey) =>
               self.init().then(() => {
                 const pubKey = userKey.publicKeyBase64
-                const docRef = self.db.collection('share').doc(docId)
+                const docRef = self.db.collection('shared_jobs').doc(docId)
                 return docRef.get().then((snap) => {
                   if (snap && snap.exists) {
                     const data = snap.data() || {}
@@ -4973,7 +5509,7 @@ class LocalFirstCore extends EventTarget {
             .init()
             .then(() => {
               if (isCancelled) return
-              const colRef = self.db.collection('habit_chats').doc(docId).collection('messages')
+              const colRef = self.db.collection('job_chats').doc(docId).collection('messages')
               activeSub = colRef.onSnapshot(
                 (snapshot) => {
                   if (!snapshot || !snapshot.docs) {
@@ -5113,7 +5649,7 @@ class LocalFirstCore extends EventTarget {
               return core.CryptoKeys.signPayload(userKey.privateKey, payloadToSign).then((sig) =>
                 self.init().then(() =>
                   self.db
-                    .collection('habit_chats')
+                    .collection('job_chats')
                     .doc(docId)
                     .collection('messages')
                     .doc(msgId)
@@ -5137,6 +5673,7 @@ class LocalFirstCore extends EventTarget {
         eventSource: null,
         pollTimer: null,
         lastSentCiphertext: null,
+        lastUploadedBucketHashes: {},
 
         getServerUrl() {
           if (typeof localStorage === 'undefined') return ''
@@ -5164,6 +5701,47 @@ class LocalFirstCore extends EventTarget {
           return core.SyncTargets.Firestore.getSyncCode()
         },
 
+        getPairingProof(codeOverride = '') {
+          if (typeof localStorage === 'undefined') return null
+          const code = String(codeOverride || this.getSyncCode() || '').toUpperCase()
+          try {
+            const raw = localStorage.getItem(`bikefix_lan_pair_proof_${code}`)
+            if (!raw) return null
+            const parsed = JSON.parse(raw)
+            if (parsed && typeof parsed.grantedAt === 'number' && parsed.ownerSignature) {
+              return parsed
+            }
+          } catch {
+            // ignore
+          }
+          return null
+        },
+
+        setPairingProof(proof, codeOverride = '') {
+          if (typeof localStorage === 'undefined') return
+          const code = String(codeOverride || this.getSyncCode() || '').toUpperCase()
+          try {
+            if (proof && typeof proof.grantedAt === 'number' && proof.ownerSignature) {
+              localStorage.setItem(`bikefix_lan_pair_proof_${code}`, JSON.stringify(proof))
+            } else {
+              localStorage.removeItem(`bikefix_lan_pair_proof_${code}`)
+            }
+          } catch {
+            // ignore
+          }
+        },
+
+        async createPairingProof(codeOverride = '') {
+          const code = String(codeOverride || this.getSyncCode() || '').toUpperCase()
+          const kp = await core.CryptoKeys.getOrCreateUserKeyPair()
+          const grantedAt = Date.now()
+          const proofPayload = JSON.stringify({ type: 'lan_pair', code, grantedAt })
+          const ownerSignature = await core.CryptoKeys.signPayload(kp.privateKey, proofPayload)
+          const proof = { grantedAt, ownerSignature }
+          this.setPairingProof(proof, code)
+          return proof
+        },
+
         testConnection(urlOverride = '') {
           const base = String(urlOverride || this.getServerUrl() || '')
             .trim()
@@ -5175,7 +5753,7 @@ class LocalFirstCore extends EventTarget {
           })
         },
 
-        uploadBackup(encryptedData) {
+        uploadBackup(encryptedData, bucket = '') {
           const base = this.getServerUrl()
           if (!base) return Promise.resolve(null)
           if (typeof encryptedData !== 'string' || !encryptedData.startsWith('ENC:')) {
@@ -5183,19 +5761,93 @@ class LocalFirstCore extends EventTarget {
               new Error('Zero-knowledge LAN sync requires AES-256-GCM ENC: ciphertext.')
             )
           }
-          const code = this.getSyncCode()
+          const code = String(this.getSyncCode() || '').toUpperCase()
+          const updatedAt = Date.now()
+          const sigPayload = JSON.stringify({
+            code,
+            ...(bucket ? { bucket } : {}),
+            ciphertext: encryptedData,
+            updatedAt
+          })
+          const pairingProof = this.getPairingProof(code)
           this.lastSentCiphertext = encryptedData
-          return fetch(`${base}/sync/${encodeURIComponent(code)}`, {
-            method: 'PUT',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              ciphertext: encryptedData,
-              writerId: core.CLIENT_ID || '',
-              updatedAt: Date.now()
+
+          const targetUrl = bucket
+            ? `${base}/workshop_sync/${encodeURIComponent(code)}/${encodeURIComponent(bucket)}`
+            : `${base}/workshop_sync/${encodeURIComponent(code)}`
+
+          return core.CryptoKeys.getOrCreateUserKeyPair().then((kp) =>
+            core.CryptoKeys.signPayload(kp.privateKey, sigPayload).then((signature) =>
+              fetch(targetUrl, {
+                method: 'PUT',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                  ciphertext: encryptedData,
+                  writerId: core.CLIENT_ID || '',
+                  writerPublicKey: kp.publicKeyBase64,
+                  signature,
+                  updatedAt,
+                  ...(pairingProof ? { pairingProof } : {})
+                })
+              }).then((res) => {
+                if (!res.ok) throw new Error(`LAN sync upload failed (HTTP ${res.status})`)
+                return res.json()
+              })
+            )
+          )
+        },
+
+        uploadShardedBuckets(payload, passphrase, forceAll = false) {
+          const self = this
+          const run = async () => {
+            const base = self.getServerUrl()
+            if (!base || !passphrase) return []
+            const buckets = core.splitPayloadIntoBuckets(payload)
+            if (!self.lastUploadedBucketHashes) self.lastUploadedBucketHashes = {}
+            const results = []
+            for (const bucketName of SYNC_BUCKETS) {
+              const bucketObj = buckets[bucketName]
+              const hash = core.computeDataHash(bucketObj)
+              if (!forceAll && self.lastUploadedBucketHashes[bucketName] === hash) {
+                continue
+              }
+              const prevHash = self.lastUploadedBucketHashes[bucketName]
+              self.lastUploadedBucketHashes[bucketName] = hash
+              try {
+                const encrypted = await core.E2EE.encrypt(bucketObj, passphrase)
+                const res = await self.uploadBackup(encrypted, bucketName)
+                results.push({ bucket: bucketName, res })
+              } catch (err) {
+                self.lastUploadedBucketHashes[bucketName] = prevHash
+                throw err
+              }
+            }
+            return results
+          }
+          const next = (self._uploadChain || Promise.resolve()).then(run, run)
+          self._uploadChain = next.catch(() => {})
+          return next
+        },
+
+        downloadShardedBuckets() {
+          const base = this.getServerUrl()
+          if (!base) return Promise.resolve(null)
+          const code = String(this.getSyncCode() || '').toUpperCase()
+          return fetch(`${base}/workshop_sync/${encodeURIComponent(code)}/buckets`).then((res) => {
+            if (res.status === 404) return null
+            if (!res.ok) throw new Error(`LAN sharded download failed (HTTP ${res.status})`)
+            return res.json().then((data) => {
+              if (!data) return null
+              const out = {}
+              SYNC_BUCKETS.forEach((b) => {
+                if (data.buckets && data.buckets[b] && data.buckets[b].ciphertext) {
+                  out[b] = data.buckets[b].ciphertext
+                }
+              })
+              if (Object.keys(out).length > 0) return { sharded: true, buckets: out }
+              if (data.legacyCiphertext) return { sharded: false, ciphertext: data.legacyCiphertext }
+              return null
             })
-          }).then((res) => {
-            if (!res.ok) throw new Error(`LAN sync upload failed (HTTP ${res.status})`)
-            return res.json()
           })
         },
 
@@ -5203,14 +5855,14 @@ class LocalFirstCore extends EventTarget {
           const base = this.getServerUrl()
           if (!base) return Promise.resolve(null)
           const code = this.getSyncCode()
-          return fetch(`${base}/sync/${encodeURIComponent(code)}`).then((res) => {
+          return fetch(`${base}/workshop_sync/${encodeURIComponent(code)}`).then((res) => {
             if (res.status === 404) return null
             if (!res.ok) throw new Error(`LAN sync download failed (HTTP ${res.status})`)
             return res.json().then((data) => (data && data.ciphertext ? data.ciphertext : null))
           })
         },
 
-        _applyIncomingCiphertext(ciphertext, writerId) {
+        _applyIncomingCiphertext(ciphertext, writerId, bucket = '') {
           if (!ciphertext || typeof ciphertext !== 'string' || !ciphertext.startsWith('ENC:')) {
             return Promise.resolve(false)
           }
@@ -5220,8 +5872,12 @@ class LocalFirstCore extends EventTarget {
           if (!passphrase) return Promise.resolve(false)
 
           return core.E2EE.decrypt(ciphertext, passphrase)
-            .then((remotePayload) => {
-              if (!remotePayload) return false
+            .then((decoded) => {
+              if (!decoded) return false
+              const remotePayload =
+                bucket && SYNC_BUCKETS.includes(bucket)
+                  ? core.assembleBucketsIntoPayload({ [bucket]: decoded })
+                  : decoded
               const currentLocal = core.getPayloadFromState()
               const merged = core.mergeStatePayloads(currentLocal, remotePayload)
               const beforeHash = core.computeDataHash(currentLocal)
@@ -5231,6 +5887,7 @@ class LocalFirstCore extends EventTarget {
                 core.saveState(true)
                 core.emitChange('multi_device_sync', {
                   target: 'localLan',
+                  bucket: bucket || 'all',
                   syncCode: this.getSyncCode()
                 })
                 return true
@@ -5247,11 +5904,11 @@ class LocalFirstCore extends EventTarget {
           const code = this.getSyncCode()
           if (typeof EventSource !== 'undefined') {
             try {
-              const es = new EventSource(`${base}/sync/${encodeURIComponent(code)}/events`)
+              const es = new EventSource(`${base}/workshop_sync/${encodeURIComponent(code)}/events`)
               es.onmessage = (evt) => {
                 try {
                   const data = JSON.parse(evt.data || '{}')
-                  this._applyIncomingCiphertext(data.ciphertext, data.writerId)
+                  this._applyIncomingCiphertext(data.ciphertext, data.writerId, data.bucket || '')
                 } catch {
                   // ignore malformed SSE event
                 }
@@ -5263,8 +5920,17 @@ class LocalFirstCore extends EventTarget {
             }
           }
           this.pollTimer = setInterval(() => {
-            this.downloadBackup()
-              .then((ct) => this._applyIncomingCiphertext(ct, ''))
+            this.downloadShardedBuckets()
+              .then((res) => {
+                if (!res) return
+                if (res.sharded && res.buckets) {
+                  Object.entries(res.buckets).forEach(([b, ct]) => {
+                    this._applyIncomingCiphertext(ct, '', b)
+                  })
+                } else if (res.ciphertext) {
+                  this._applyIncomingCiphertext(res.ciphertext, '', '')
+                }
+              })
               .catch(() => {})
           }, 5000)
         },
@@ -5425,7 +6091,11 @@ class LocalFirstCore extends EventTarget {
             }
             if (self.isTargetEnabled('localLan') && core.SyncTargets.LocalLAN) {
               uploadPromises.push(
-                core.SyncTargets.LocalLAN.uploadBackup(generatedCiphertext).catch(() => {})
+                core.SyncTargets.LocalLAN.uploadShardedBuckets(
+                  currentPayload,
+                  trimmed,
+                  true
+                ).catch(() => {})
               )
             }
             return Promise.all(uploadPromises)
@@ -5470,11 +6140,18 @@ class LocalFirstCore extends EventTarget {
           this.isTargetEnabled('localLan') && core.SyncTargets?.LocalLAN
             ? core.SyncTargets.LocalLAN.getServerUrl()
             : ''
+        const lanProof =
+          lanUrl && core.SyncTargets?.LocalLAN
+            ? core.SyncTargets.LocalLAN.getPairingProof(code)
+            : null
         const lanPart = lanUrl ? `&lan=${encodeURIComponent(lanUrl)}` : ''
-        return `${origin}/login#sync?code=${encodeURIComponent(code)}&pass=${encodeURIComponent(pass)}${lanPart}`
+        const proofPart = lanProof
+          ? `&lp=${encodeURIComponent(JSON.stringify(lanProof))}`
+          : ''
+        return `${origin}/sync#sync?code=${encodeURIComponent(code)}&pass=${encodeURIComponent(pass)}${lanPart}${proofPart}`
       },
 
-      pairDevice(syncCode, passphrase, lanServerUrl = '') {
+      pairDevice(syncCode, passphrase, lanServerUrl = '', lanPairingProof = null) {
         const cleanCode = String(syncCode || '').trim().toUpperCase()
         const cleanPass = String(passphrase || '').trim()
         const cleanLan = String(lanServerUrl || '').trim()
@@ -5488,6 +6165,9 @@ class LocalFirstCore extends EventTarget {
         const formattedCode = this.setFirestoreSyncCode(cleanCode)
         if (cleanLan && core.SyncTargets?.LocalLAN) {
           core.SyncTargets.LocalLAN.setServerUrl(cleanLan)
+          if (lanPairingProof) {
+            core.SyncTargets.LocalLAN.setPairingProof(lanPairingProof, formattedCode)
+          }
           this.toggleTarget('localLan', true)
         } else {
           if (typeof localStorage !== 'undefined') {
@@ -5566,9 +6246,11 @@ class LocalFirstCore extends EventTarget {
               )
             }
             promises.push(
-              core.SyncTargets.LocalLAN.uploadBackup(encryptedOrPlainText).catch((e) => {
-                console.warn('Local LAN Sync Write Warning:', e)
-              })
+              core.SyncTargets.LocalLAN.uploadShardedBuckets(targetPayload, passphrase).catch(
+                (e) => {
+                  console.warn('Local LAN Sync Write Warning:', e)
+                }
+              )
             )
           }
           return Promise.all(promises)
@@ -5586,7 +6268,7 @@ class LocalFirstCore extends EventTarget {
           pullPromises.push(core.SyncTargets.Firestore.downloadBackup().catch(() => null))
         }
         if (targets.includes('localLan') && core.SyncTargets?.LocalLAN) {
-          pullPromises.push(core.SyncTargets.LocalLAN.downloadBackup().catch(() => null))
+          pullPromises.push(core.SyncTargets.LocalLAN.downloadShardedBuckets().catch(() => null))
         }
 
         return Promise.all(pullPromises).then((results) => {
@@ -5599,7 +6281,28 @@ class LocalFirstCore extends EventTarget {
           }
 
           const decodePromises = validSnapshots.map((raw) => {
-            if (typeof raw === 'string' && raw.startsWith('ENC:')) {
+            if (raw && typeof raw === 'object' && raw.sharded && raw.buckets) {
+              if (!passphrase) {
+                return Promise.reject(
+                  new Error(
+                    'Sharded backup is encrypted (ENC:), but no Master Passphrase is set.'
+                  )
+                )
+              }
+              const entries = Object.entries(raw.buckets)
+              return Promise.all(
+                entries.map(([bucketName, ct]) => {
+                  if (typeof ct !== 'string' || !ct.startsWith('ENC:')) {
+                    return Promise.reject(
+                      new Error(`Unencrypted bucket "${bucketName}" rejected.`)
+                    )
+                  }
+                  return core.E2EE.decrypt(ct, passphrase).then((dec) => [bucketName, dec])
+                })
+              ).then((pairs) => core.assembleBucketsIntoPayload(Object.fromEntries(pairs)))
+            }
+            const rawStr = raw && typeof raw === 'object' ? raw.ciphertext : raw
+            if (typeof rawStr === 'string' && rawStr.startsWith('ENC:')) {
               if (!passphrase) {
                 return Promise.reject(
                   new Error(
@@ -5607,7 +6310,7 @@ class LocalFirstCore extends EventTarget {
                   )
                 )
               }
-              return core.E2EE.decrypt(raw, passphrase)
+              return core.E2EE.decrypt(rawStr, passphrase)
             }
             return Promise.reject(
               new Error(

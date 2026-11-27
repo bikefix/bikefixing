@@ -60,11 +60,12 @@ async function run() {
     )
     await pageA.click('#btn-close-parts-catalogue')
 
-    // Configure Master Passphrase + Sync Channel Code + 8-char Geohash on /login
+    // Configure 8-char Geohash on /login, then Master Passphrase + Sync Channel Code on /sync
     await pageA.goto(`${server.baseUrl}/login?emulator=1`, { waitUntil: 'domcontentloaded' })
     await pageA.waitForSelector('[data-testid="input-shop-geohash"]')
     await pageA.fill('[data-testid="input-shop-geohash"]', 'gcpvj0du')
     await pageA.click('#btn-save-profile')
+    await pageA.goto(`${server.baseUrl}/sync?emulator=1`, { waitUntil: 'domcontentloaded' })
     await pageA.waitForSelector('[data-testid="input-sync-passphrase"]')
     await pageA.fill('[data-testid="input-sync-passphrase"]', passphrase)
     await pageA.click('[data-testid="btn-save-passphrase"]')
@@ -90,7 +91,7 @@ async function run() {
     await pageA.click('[data-testid="btn-trigger-sync"]')
 
     const syncDoc = await waitForEmulatorDoc(
-      'habit_data',
+      'workshop_sync',
       syncCode,
       (json) => {
         const raw = JSON.stringify(json)
@@ -109,8 +110,8 @@ async function run() {
     await pageB.goto(pairingHashUrl, { waitUntil: 'domcontentloaded' })
     await pageB.waitForSelector('[data-testid="active-role-badge"]')
 
-    // Pull & merge on Device B via /login Sync Now, verify role stays Receptionist & geohash synced
-    await pageB.goto(`${server.baseUrl}/login?emulator=1`, { waitUntil: 'domcontentloaded' })
+    // Pull & merge on Device B via /sync Sync Now, verify role stays Receptionist & geohash synced
+    await pageB.goto(`${server.baseUrl}/sync?emulator=1`, { waitUntil: 'domcontentloaded' })
     await pageB.waitForSelector('[data-testid="btn-trigger-sync"]')
     await pageB.click('[data-testid="btn-trigger-sync"]')
     await pageB.waitForSelector('[data-testid="sync-feedback-banner"]')

@@ -1580,6 +1580,11 @@ class LocalFirstCore extends EventTarget {
     const itemPrice = Number(part.itemPrice ?? part.price ?? 0)
     const labourPrice = Number(part.labourPrice ?? 0)
     const total = Number(part.price !== undefined ? part.price : itemPrice + labourPrice)
+    const rawDesc = String(part.jobDescription || part.content || '').trim()
+    const hasHtmlDesc = /<[a-z][\s\S]*>/i.test(rawDesc)
+    const cleanDesc = hasHtmlDesc ? htmlToMarkdown(rawDesc) : rawDesc
+    const isCustomerSelectable =
+      part.customerSelectable !== undefined ? Boolean(part.customerSelectable) : hasHtmlDesc
     return {
       id,
       shopId,
@@ -1594,9 +1599,9 @@ class LocalFirstCore extends EventTarget {
       itemPrice: Number.isFinite(itemPrice) ? itemPrice : 0,
       labourPrice: Number.isFinite(labourPrice) ? labourPrice : 0,
       price: Number.isFinite(total) ? total : 0,
-      jobDescription: (part.jobDescription || part.content || '').trim(),
-      content: (part.content || part.jobDescription || '').trim(),
-      customerSelectable: Boolean(part.customerSelectable),
+      jobDescription: cleanDesc,
+      content: cleanDesc,
+      customerSelectable: isCustomerSelectable,
       ...(part.weight !== undefined && part.weight !== '' ? { weight: Number(part.weight) || 0 } : {}),
       ...(part.supplierId ? { supplierId: String(part.supplierId).trim() } : {}),
       ...(part.supplierPartNo ? { supplierPartNo: String(part.supplierPartNo).trim() } : {}),
@@ -2572,6 +2577,8 @@ class LocalFirstCore extends EventTarget {
     let importedCount = 0
     let updatedCount = 0
     let skippedCount = 0
+    let convertedHtmlCount = 0
+    let customerMenuCount = 0
     const importedParts = []
 
     for (let i = 1; i < rows.length; i++) {
@@ -2597,6 +2604,14 @@ class LocalFirstCore extends EventTarget {
         rawId ||
         'part_' + Date.now().toString(36) + '_' + i + '_' + Math.random().toString(36).substring(2, 5)
 
+      const rawVisCell = cell(r, col.customerSelectable)
+      const hasHtmlDesc = /<[a-z][\s\S]*>/i.test(jobDescription)
+      const markdownDesc = hasHtmlDesc ? htmlToMarkdown(jobDescription) : jobDescription
+      if (hasHtmlDesc) convertedHtmlCount++
+      const csvCustomerSelectable =
+        rawVisCell !== '' ? safeBool(rawVisCell) : hasHtmlDesc
+      if (csvCustomerSelectable) customerMenuCount++
+
       const serialized = this._serializePart({
         id,
         shopId,
@@ -2610,8 +2625,8 @@ class LocalFirstCore extends EventTarget {
         itemPrice,
         labourPrice,
         price: itemPrice + labourPrice,
-        jobDescription,
-        customerSelectable: safeBool(cell(r, col.customerSelectable)),
+        jobDescription: markdownDesc,
+        customerSelectable: csvCustomerSelectable,
         weight: cell(r, col.weight),
         supplierId: cell(r, col.supplierId),
         supplierPartNo: cell(r, col.supplierPartNo),
@@ -2643,7 +2658,14 @@ class LocalFirstCore extends EventTarget {
       this.saveState()
     }
 
-    return { importedCount, updatedCount, skippedCount, parts: importedParts }
+    return {
+      importedCount,
+      updatedCount,
+      skippedCount,
+      convertedHtmlCount,
+      customerMenuCount,
+      parts: importedParts
+    }
   }
 
   deletePart(partId) {
@@ -3036,11 +3058,14 @@ class LocalFirstCore extends EventTarget {
       : 0
     const qty = Number(num) > 0 ? Number(num) : 1
 
+    const resolvedDescription =
+      (cataloguePart && (cataloguePart.jobDescription || cataloguePart.content)) || ''
     const partEntry = {
       id: 'prt_' + Date.now().toString(36) + '_' + Math.random().toString(36).substring(2, 6),
       type: 'part',
       partId: cataloguePart ? cataloguePart.id : partId,
       title: resolvedTitle,
+      ...(resolvedDescription ? { description: resolvedDescription } : {}),
       itemPrice: resolvedItemPrice,
       labourPrice: resolvedLabourPrice,
       price: resolvedItemPrice + resolvedLabourPrice,

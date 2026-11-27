@@ -5,6 +5,7 @@ import {
   filterPartsList,
   renderGroupedPartResultsHtml
 } from '../partPicker.js'
+import { renderSafeMarkdown } from '../markdown.js'
 
 function formatMoney(amount, app) {
   if (app && typeof app.money === 'function') return app.money(amount)
@@ -514,10 +515,18 @@ export function renderJobView(container, app, params = {}) {
                                 .filter(Boolean)
                                 .join(' · ')
                             : ''
+                          const serviceDesc =
+                            srv.description ||
+                            (srv.partId ? localFirst.getPart(srv.partId)?.jobDescription || '' : '')
                           return `
                             <tr>
                               <td>
                                 <div>${escapeHtml(srv.title)}</div>
+                                ${
+                                  serviceDesc
+                                    ? `<div class="panel-hint" data-testid="job-service-desc-${escapeHtml(srv.partId || idx)}" style="margin: 3px 0 0; font-size: 0.82rem;">${renderSafeMarkdown(serviceDesc)}</div>`
+                                    : ''
+                                }
                                 ${
                                   privSummary
                                     ? `<div class="panel-hint" data-testid="private-part-info-${escapeHtml(srv.partId)}" style="margin: 2px 0 0; font-size: 0.78rem;">Private: ${escapeHtml(privSummary)}</div>`
@@ -814,6 +823,7 @@ export function renderJobView(container, app, params = {}) {
       resultsEl.innerHTML = renderGroupedPartResultsHtml(matches, bikeMake, (p, showCat) => {
         const meta = [p.make, showCat ? p.category : '', p.supplierPartNo].filter(Boolean).join(' · ')
         const isMakeMatch = partMatchesBikeMake(p, bikeMake) > 0
+        const descMd = p.jobDescription || p.content || ''
         return `
           <div class="part-picker-row">
             <div class="part-picker-info">
@@ -823,6 +833,7 @@ export function renderJobView(container, app, params = {}) {
               </div>
               ${meta ? `<span class="part-picker-meta">${escapeHtml(meta)}</span>` : ''}
               <span class="part-picker-price">Part ${formatMoney(p.itemPrice, app)} + Labour ${formatMoney(p.labourPrice, app)}</span>
+              ${descMd ? `<div class="part-picker-meta" style="margin-top:4px;">${renderSafeMarkdown(descMd)}</div>` : ''}
             </div>
             <button
               type="button"

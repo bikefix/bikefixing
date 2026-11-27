@@ -355,16 +355,14 @@ The server exposes a tiny, zero-knowledge HTTP + Server-Sent Events (SSE) API:
 **On-disk file structure (`/var/lib/bikefix/workshop-sync.json`):**
 ```json
 {
-  "channels": {
-    "SHOP-7K2M-9P4Q": {
-      "ownerPublicKey": "<owner's ECDSA P-256 public key>",
-      "allowedPublicKeys": ["<reception PC key>", "<mechanic tablet key>"],
-      "buckets": {
-        "jobs":  { "ciphertext": "ENC:...", "writerPublicKey": "...", "signature": "...", "updatedAt": 1732600000000 },
-        "bikes": { "ciphertext": "ENC:...", "writerPublicKey": "...", "signature": "...", "updatedAt": 1732600000000 },
-        "parts": { "ciphertext": "ENC:...", "writerPublicKey": "...", "signature": "...", "updatedAt": 1732600000000 },
-        "pages": { "ciphertext": "ENC:...", "writerPublicKey": "...", "signature": "...", "updatedAt": 1732600000000 }
-      }
+  "SHOP-7K2M-9P4Q": {
+    "ownerPublicKey": "<owner's ECDSA P-256 public key>",
+    "allowedPublicKeys": ["<reception PC key>", "<mechanic tablet key>"],
+    "buckets": {
+      "jobs":  { "ciphertext": "ENC:...", "writerPublicKey": "...", "signature": "...", "updatedAt": 1732600000000 },
+      "bikes": { "ciphertext": "ENC:...", "writerPublicKey": "...", "signature": "...", "updatedAt": 1732600000000 },
+      "parts": { "ciphertext": "ENC:...", "writerPublicKey": "...", "signature": "...", "updatedAt": 1732600000000 },
+      "pages": { "ciphertext": "ENC:...", "writerPublicKey": "...", "signature": "...", "updatedAt": 1732600000000 }
     }
   }
 }

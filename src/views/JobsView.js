@@ -18,6 +18,7 @@ import {
   loadImageFromFile,
   processImageSource
 } from '../imageProcessor.js'
+import { renderSafeMarkdown } from '../markdown.js'
 
 function formatMoney(amount, app) {
   if (app && typeof app.money === 'function') return app.money(amount)
@@ -1659,6 +1660,8 @@ export function renderJobsView(container, app) {
               </label>
             </div>
 
+            <div id="new-job-selected-part-desc" data-testid="new-job-selected-part-desc" class="panel-hint" style="display:none; margin: 4px 0 8px;"></div>
+
             <div class="form-row-2">
               <label class="form-field">
                 <span>Additional Labour Description (optional)</span>
@@ -2724,8 +2727,16 @@ export function renderJobsView(container, app) {
         const res = localFirst.importPartsFromCsv(csvText)
         const total = res.importedCount + res.updatedCount
         if (total > 0) {
+          const extras = []
+          if (res.convertedHtmlCount > 0) {
+            extras.push(`${res.convertedHtmlCount} HTML→Markdown`)
+          }
+          if (res.customerMenuCount > 0) {
+            extras.push(`${res.customerMenuCount} on Customer Menu`)
+          }
+          extras.push(`${res.skippedCount} skipped`)
           setBanner(
-            `Imported ${res.importedCount} new and updated ${res.updatedCount} parts (${res.skippedCount} skipped).`,
+            `Imported ${res.importedCount} new and updated ${res.updatedCount} parts (${extras.join(', ')}).`,
             'success'
           )
         } else {
@@ -2978,6 +2989,7 @@ export function renderJobsView(container, app) {
       resultsEl.innerHTML = renderGroupedPartResultsHtml(matches, bikeMake, (p, showCat) => {
         const meta = [p.make, showCat ? p.category : '', p.supplierPartNo].filter(Boolean).join(' · ')
         const isMakeMatch = partMatchesBikeMake(p, bikeMake) > 0
+        const descMd = p.jobDescription || p.content || ''
         return `
           <div class="part-picker-row">
             <div class="part-picker-info">
@@ -2987,6 +2999,7 @@ export function renderJobsView(container, app) {
               </div>
               ${meta ? `<span class="part-picker-meta">${escapeAttr(meta)}</span>` : ''}
               <span class="part-picker-price">Part ${formatMoney(p.itemPrice, app)} + Labour ${formatMoney(p.labourPrice, app)}</span>
+              ${descMd ? `<div class="part-picker-meta" style="margin-top:4px;">${renderSafeMarkdown(descMd)}</div>` : ''}
             </div>
             <button
               type="button"
@@ -3101,8 +3114,9 @@ export function renderJobsView(container, app) {
         ${pendingNewJobParts
           .map((item, idx) => {
             const lineTotal = ((+item.itemPrice || 0) + (+item.labourPrice || 0)) * (+item.num || 1)
+            const descMd = item.jobDescription || ''
             return `
-              <div class="staged-part-row" data-staged-part-id="${escapeAttr(item.partId)}">
+              <div class="staged-part-row" data-staged-part-id="${escapeAttr(item.partId)}" style="flex-wrap: wrap;">
                 <span class="staged-part-title">${escapeAttr(item.title)}</span>
                 <label class="staged-part-qty-wrap">
                   <span>Qty</span>
@@ -3110,6 +3124,11 @@ export function renderJobsView(container, app) {
                 </label>
                 <span class="staged-part-price">${formatMoney(lineTotal, app)}</span>
                 <button type="button" class="btn btn-text btn-sm" data-remove-staged-part="${idx}" title="Remove part">&times;</button>
+                ${
+                  descMd
+                    ? `<div class="panel-hint" data-testid="staged-part-desc-${escapeAttr(item.partId)}" style="width:100%; margin: 4px 0 0; font-size:0.84rem;">${renderSafeMarkdown(descMd)}</div>`
+                    : ''
+                }
               </div>
             `
           })
@@ -3157,6 +3176,7 @@ export function renderJobsView(container, app) {
       resultsEl.innerHTML = renderGroupedPartResultsHtml(matches, bikeMake, (p, showCat) => {
         const meta = [p.make, showCat ? p.category : '', p.supplierPartNo].filter(Boolean).join(' · ')
         const isMakeMatch = partMatchesBikeMake(p, bikeMake) > 0
+        const descMd = p.jobDescription || p.content || ''
         return `
           <div class="part-picker-row">
             <div class="part-picker-info">
@@ -3166,6 +3186,11 @@ export function renderJobsView(container, app) {
               </div>
               ${meta ? `<span class="part-picker-meta">${escapeAttr(meta)}</span>` : ''}
               <span class="part-picker-price">Part ${formatMoney(p.itemPrice, app)} + Labour ${formatMoney(p.labourPrice, app)}</span>
+              ${
+                descMd
+                  ? `<div class="part-picker-meta" data-testid="part-picker-desc-${escapeAttr(p.id)}" style="margin-top: 4px;">${renderSafeMarkdown(descMd)}</div>`
+                  : ''
+              }
             </div>
             <button
               type="button"
@@ -3190,6 +3215,7 @@ export function renderJobsView(container, app) {
               partId: catPart.id,
               title: catPart.title,
               make: catPart.make || '',
+              jobDescription: catPart.jobDescription || catPart.content || '',
               itemPrice: +catPart.itemPrice || 0,
               labourPrice: +catPart.labourPrice || 0,
               num: 1
@@ -3277,6 +3303,7 @@ export function renderJobsView(container, app) {
     if (partSelect) {
       partSelect.addEventListener('change', () => {
         const chosenPart = localFirst.getPart(partSelect.value)
+        const descBox = wrapper.querySelector('#new-job-selected-part-desc')
         if (chosenPart) {
           const titleInp = wrapper.querySelector('#new-service-title')
           const priceInp = wrapper.querySelector('#new-service-price')
@@ -3286,6 +3313,19 @@ export function renderJobsView(container, app) {
               (chosenPart.itemPrice || 0) + (chosenPart.labourPrice || 0)
             )
           }
+          const descMd = chosenPart.jobDescription || chosenPart.content || ''
+          if (descBox) {
+            if (descMd) {
+              descBox.innerHTML = renderSafeMarkdown(descMd)
+              descBox.style.display = 'block'
+            } else {
+              descBox.innerHTML = ''
+              descBox.style.display = 'none'
+            }
+          }
+        } else if (descBox) {
+          descBox.innerHTML = ''
+          descBox.style.display = 'none'
         }
       })
     }
@@ -3403,6 +3443,7 @@ export function renderJobsView(container, app) {
               type: 'part',
               partId: item.partId,
               title: item.title,
+              ...(item.jobDescription ? { description: item.jobDescription } : {}),
               itemPrice,
               labourPrice,
               price: itemPrice + labourPrice,
@@ -3414,11 +3455,13 @@ export function renderJobsView(container, app) {
         if (selectedCatPartId) {
           const catPart = localFirst.getPart(selectedCatPartId)
           if (catPart) {
+            const catDesc = catPart.jobDescription || catPart.content || ''
             services.push({
               id: 'prt_' + Date.now() + '_sel',
               type: 'part',
               partId: catPart.id,
               title: serviceTitle || catPart.title,
+              ...(catDesc ? { description: catDesc } : {}),
               itemPrice: catPart.itemPrice || 0,
               labourPrice: catPart.labourPrice || 0,
               price: servicePrice || (catPart.itemPrice || 0) + (catPart.labourPrice || 0),

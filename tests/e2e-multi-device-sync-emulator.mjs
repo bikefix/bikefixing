@@ -115,6 +115,8 @@ async function run() {
     await pageB.waitForSelector('[data-testid="btn-trigger-sync"]')
     await pageB.click('[data-testid="btn-trigger-sync"]')
     await pageB.waitForSelector('[data-testid="sync-feedback-banner"]')
+    await pageB.goto(`${server.baseUrl}/login?emulator=1`, { waitUntil: 'domcontentloaded' })
+    await pageB.waitForSelector('[data-testid="input-shop-geohash"]')
     const syncedGeohashB = await pageB.inputValue('[data-testid="input-shop-geohash"]')
     assert.equal(syncedGeohashB, 'gcpvj0du', 'Shop 8-char geohash must sync to Device B')
 
@@ -151,7 +153,11 @@ async function run() {
     )
 
     // Device A deletes the first part -> deletion tombstone propagates live to Device B
-    await pageA.click('tr:has-text("Gates CDX Belt 118T") [data-delete-catalogue-part]')
+    const catSummary = pageA.locator('[data-testid="parts-catalogue-table"] summary.part-picker-category-header').first()
+    if ((await catSummary.count()) > 0) {
+      await catSummary.click()
+    }
+    await pageA.click('[data-catalogue-part-id]:has-text("Gates CDX Belt 118T") [data-delete-catalogue-part]')
     await pageB.waitForFunction(
       () => !(document.querySelector('[data-testid="parts-catalogue-table"]')?.textContent || '').includes('Gates CDX Belt 118T')
     )

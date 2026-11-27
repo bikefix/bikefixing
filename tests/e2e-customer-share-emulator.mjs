@@ -51,7 +51,8 @@ async function run() {
       localStorage.setItem('bikefix_use_firestore_emulator', 'true')
     })
 
-    await customerPage.goto(`${BASE_URL}/jobs?emulator=1`, { waitUntil: 'networkidle' })
+    await customerPage.goto(`${BASE_URL}/jobs?emulator=1`, { waitUntil: 'domcontentloaded' })
+    await customerPage.waitForSelector('#onboarding-display-name')
 
     // Choose Customer role on first visit
     await customerPage.fill('#onboarding-display-name', 'Alice Customer')
@@ -150,7 +151,8 @@ async function run() {
       localStorage.setItem('bikefix_use_firestore_emulator', 'true')
     })
 
-    await shopPage.goto(`${BASE_URL}/jobs?emulator=1`, { waitUntil: 'networkidle' })
+    await shopPage.goto(`${BASE_URL}/jobs?emulator=1`, { waitUntil: 'domcontentloaded' })
+    await shopPage.waitForSelector('#onboarding-display-name')
 
     // Choose Bike Shop Owner role on the second device
     await shopPage.fill('#onboarding-display-name', 'Camden Bikefix')

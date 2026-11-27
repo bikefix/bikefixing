@@ -1612,7 +1612,8 @@ describe('Local-First Bikefix (Adapted from Habitual)', () => {
     expect(bleedService.labourPrice).toBe(30)
     expect(bleedService.price).toBe(30)
     expect(bleedService.weight).toBe(5.5)
-    expect(bleedService.jobDescription).toBe('<p>Hydraulic brakes, "fresh" fluid.</p>')
+    expect(bleedService.jobDescription).toBe('Hydraulic brakes, "fresh" fluid.')
+    expect(bleedService.customerSelectable).toBe(true)
 
     // Re-importing the same CSV updates existing records instead of duplicating
     const reimport = localFirst.importPartsFromCsv(sampleCsv)
@@ -3409,5 +3410,70 @@ describe('Local-First Bikefix (Adapted from Habitual)', () => {
       'Fully booked until Tuesday'
     )
     cleanupCustView()
+  })
+
+  it('converts HTML part descriptions to Markdown, auto-marks them on the Customer Menu, and shows the description while adding a job', async () => {
+    localFirst.setRole('shop', {
+      displayName: 'Alex',
+      shopName: 'Camden Bikefix',
+      openingHours: 'Mon-Fri 9:00-18:00',
+      geohash: 'gcpvj0du'
+    })
+
+    // Import CSV containing 1 service with HTML Job Description and 1 plain internal part with no description
+    const csv = [
+      'Id,Category,Make,Model,Cost,Item Price,Labour Price,Job Description,Weight,Supplier_ID,Supplier Part No,Last Order,Ordered by,Barcode',
+      'SVC_STD,Standard Service,Standard Service,,0,0,95,"<p>Includes <strong>wheel truing</strong> and <a href=""https://example.com/guide"">chain check</a>.</p><script>window.__PART_XSS__=1</script>",3,,,,,',
+      'PRT_INT,Transmission - Chains,KMC,X11 Chain,10.75,30,0,,0,RJC123x72,,,,'
+    ].join('\n')
+
+    const res = localFirst.importPartsFromCsv(csv)
+    expect(res.importedCount).toBe(2)
+
+    const stdSvc = localFirst.getPart('SVC_STD')
+    const intPart = localFirst.getPart('PRT_INT')
+
+    // HTML description converted to Markdown (no raw <p>/<script>) AND auto-marked for Customer Menu!
+    expect(stdSvc.customerSelectable).toBe(true)
+    expect(stdSvc.jobDescription).toContain('**wheel truing**')
+    expect(stdSvc.jobDescription).toContain('[chain check](https://example.com/guide)')
+    expect(stdSvc.jobDescription).not.toContain('<p>')
+    expect(stdSvc.jobDescription).not.toContain('<script>')
+
+    // Plain part without HTML description stays workshop-only
+    expect(intPart.customerSelectable).toBe(false)
+
+    // Opening Create Job shows the rendered Markdown description in the picker AND when staged
+    const container = document.createElement('div')
+    const cleanupJobs = renderJobsView(container, {})
+    container.querySelector('#btn-toggle-create').click()
+
+    const pickerDesc = container.querySelector('[data-testid="part-picker-desc-SVC_STD"]')
+    expect(pickerDesc).not.toBeNull()
+    expect(pickerDesc.innerHTML).toContain('<strong>wheel truing</strong>')
+    expect(pickerDesc.querySelector('script')).toBeNull()
+
+    // Stage the service -> description is displayed as part of the job being added!
+    container.querySelector('[data-action="stage-new-job-part"][data-part-id="SVC_STD"]').click()
+    const stagedDesc = container.querySelector('[data-testid="staged-part-desc-SVC_STD"]')
+    expect(stagedDesc).not.toBeNull()
+    expect(stagedDesc.innerHTML).toContain('<strong>wheel truing</strong>')
+
+    // Save job -> description is persisted on the service and rendered safely on JobView
+    container.querySelector('#new-bike-make').value = 'Brompton'
+    container.querySelector('#new-bike-model').value = 'C Line'
+    container.querySelector('#btn-save-job').click()
+    cleanupJobs()
+
+    const savedJob = localFirst.state.jobs.find((j) => j.name === 'Brompton C Line')
+    expect(savedJob).toBeDefined()
+    expect(savedJob.services[0].description).toContain('**wheel truing**')
+
+    const jobViewEl = document.createElement('div')
+    const cleanupJobView = renderJobView(jobViewEl, {}, { id: savedJob.id })
+    const jobSvcDesc = jobViewEl.querySelector('[data-testid="job-service-desc-SVC_STD"]')
+    expect(jobSvcDesc).not.toBeNull()
+    expect(jobSvcDesc.innerHTML).toContain('<strong>wheel truing</strong>')
+    cleanupJobView()
   })
 })

@@ -101,9 +101,9 @@ async function deploy() {
   const newVersion = getVersion()
   console.log(`\n[✓] Active version: v${newVersion} (was v${oldVersion})`)
 
-  // 2. Build Production Assets (Vite -> dist/)
-  if (!runStep('npm run build', 'Step 2/6: Building Production Assets (Vite)')) {
-    console.error('\n❌ Vite production build failed! Halting deployment.')
+  // 2. Build Production Assets (Vite -> dist/ & Cloud Functions TypeScript)
+  if (!runStep('npm run build && (cd functions && npm run build)', 'Step 2/6: Building Production Assets (Vite & Cloud Functions)')) {
+    console.error('\n❌ Production build failed! Halting deployment.')
     process.exit(1)
   }
 

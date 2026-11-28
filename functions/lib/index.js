@@ -59,6 +59,11 @@ exports.updateTypesenceJobs = functions.region("europe-west2").
     firestore.document("users/{uID}/jobs/{id}").
     onWrite(async (change, context) => {
     const { uID, id } = context.params;
+    if (change.before.exists &&
+        change.after.exists &&
+        JSON.stringify(change.before.data()) === JSON.stringify(change.after.data())) {
+        return null;
+    }
     console.log("Updating Typesense for user", uID, "job", id);
     const userRef = db.doc("users/" + uID);
     const user = await userRef.get();
@@ -67,7 +72,7 @@ exports.updateTypesenceJobs = functions.region("europe-west2").
     }
     let job = change.after.data();
     job.status = getStatus(job);
-    const userData = job.forCustomer || user.data();
+    const userData = job.forCustomer || user.data() || {};
     const n = job.forCustomer ? job.forCustomer.name : userData.displayName;
     const e = job.forCustomer ? job.forCustomer.email : userData.email;
     const userPhone = userData.phone || userData.phoneNumber;
@@ -126,40 +131,140 @@ function verifySignature(publicKeyBase64, signatureBase64, dataString) {
         return false;
     }
 }
+const ROLLBACK_GUARD_COLLECTION = "_function_guards";
+const ROLLBACK_TOKEN_TTL_MS = 60000;
+const ROLLBACK_CIRCUIT_WINDOW_MS = 15000;
+const MAX_ROLLBACKS_PER_WINDOW = 3;
+function isValidSignedShareData(docId, data) {
+    if (!data)
+        return false;
+    if (typeof data.ciphertext !== "string" || !data.ciphertext.startsWith("ENC:")) {
+        return false;
+    }
+    if (!data.writerPublicKey || !data.signature)
+        return false;
+    const payloadString = `${docId}:${data.ciphertext}:${data.hashOfdata || ""}`;
+    return verifySignature(data.writerPublicKey, data.signature, payloadString);
+}
+function hasSameShareSecurityFields(beforeData, afterData) {
+    const beforeAllowed = Array.isArray(beforeData.allowedPublicKeys) ?
+        [...beforeData.allowedPublicKeys].sort() : [];
+    const afterAllowed = Array.isArray(afterData.allowedPublicKeys) ?
+        [...afterData.allowedPublicKeys].sort() : [];
+    return (beforeData.ciphertext === afterData.ciphertext &&
+        (beforeData.hashOfdata || "") === (afterData.hashOfdata || "") &&
+        beforeData.writerPublicKey === afterData.writerPublicKey &&
+        beforeData.signature === afterData.signature &&
+        beforeData.ownerPublicKey === afterData.ownerPublicKey &&
+        JSON.stringify(beforeAllowed) === JSON.stringify(afterAllowed));
+}
+/**
+ * Safely performs a single rollback on shared_jobs/{docId} with 3 loop-prevention layers:
+ * 1. Never rolls back to a `beforeData` that is not itself cryptographically valid.
+ * 2. Records an unspoofable rollback token in server-only `_function_guards` so the
+ *    follow-up trigger recognizes its own rollback even if an attacker hijacked ownerPublicKey.
+ * 3. Trips a per-doc circuit breaker if >3 rollbacks happen within 15s.
+ */
+async function performGuardedShareRollback(docId, ref, beforeData, afterData, eventId) {
+    const guardRef = db.collection(ROLLBACK_GUARD_COLLECTION).doc(`share_${docId}`);
+    const guardSnap = await guardRef.get();
+    const guardData = guardSnap.exists ? guardSnap.data() || {} : {};
+    const now = Date.now();
+    // Layer 2: Recognize our own rollback write (even across owner/allowedPublicKeys hijacks)
+    const pending = guardData.pendingRollback;
+    if (pending &&
+        afterData &&
+        typeof pending.expiresAt === "number" &&
+        pending.expiresAt > now &&
+        pending.expectedCiphertext === afterData.ciphertext &&
+        pending.expectedSignature === afterData.signature &&
+        pending.expectedWriterPublicKey === afterData.writerPublicKey &&
+        (pending.expectedOwnerPublicKey || "") === (afterData.ownerPublicKey || "")) {
+        await guardRef.set({
+            pendingRollback: firestore_1.FieldValue.delete(),
+            lastConsumedRollbackAt: now,
+        }, { merge: true });
+        return null;
+    }
+    // Layer 1: Never restore an invalid/corrupted beforeData (prevents delete<->recreate or bounce loops)
+    if (beforeData && !isValidSignedShareData(docId, beforeData)) {
+        console.warn(`[onShareDocumentWrite] Skipping rollback for ${docId}: beforeData is not validly signed (preventing loop).`);
+        return null;
+    }
+    // Layer 3: Hard circuit breaker against runaway write loops
+    const windowStart = typeof guardData.rollbackWindowStart === "number" ?
+        guardData.rollbackWindowStart : 0;
+    const inWindow = now - windowStart < ROLLBACK_CIRCUIT_WINDOW_MS;
+    const nextCount = inWindow ? (Number(guardData.rollbackCount) || 0) + 1 : 1;
+    const nextWindowStart = inWindow ? windowStart : now;
+    if (nextCount > MAX_ROLLBACKS_PER_WINDOW) {
+        console.error(`[onShareDocumentWrite] CIRCUIT BREAKER TRIPPED for ${docId} (${nextCount} rollbacks in ${ROLLBACK_CIRCUIT_WINDOW_MS}ms). Halting writes to prevent infinite loop.`);
+        return null;
+    }
+    if (beforeData) {
+        await guardRef.set({
+            pendingRollback: {
+                expectedCiphertext: beforeData.ciphertext,
+                expectedSignature: beforeData.signature,
+                expectedWriterPublicKey: beforeData.writerPublicKey,
+                expectedOwnerPublicKey: beforeData.ownerPublicKey || "",
+                triggeredByEventId: eventId || "",
+                expiresAt: now + ROLLBACK_TOKEN_TTL_MS,
+            },
+            rollbackWindowStart: nextWindowStart,
+            rollbackCount: nextCount,
+            totalRollbacks: (Number(guardData.totalRollbacks) || 0) + 1,
+            lastRollbackAt: now,
+        }, { merge: true });
+        return ref.set(beforeData);
+    }
+    // Invalid newly-created doc (beforeData === null): delete once; the delete event sees
+    // afterData === null && invalid beforeData, so it exits cleanly without recreating.
+    await guardRef.set({
+        rollbackWindowStart: nextWindowStart,
+        rollbackCount: nextCount,
+        totalDeletes: (Number(guardData.totalDeletes) || 0) + 1,
+        lastRollbackAt: now,
+    }, { merge: true });
+    return ref.delete();
+}
 exports.onShareDocumentWrite = functions.region("europe-west2").
-    firestore.document("share/{docId}").
+    firestore.document("shared_jobs/{docId}").
     onWrite(async (change, context) => {
     const docId = context.params.docId;
     const beforeData = change.before.exists ? change.before.data() : null;
     const afterData = change.after.exists ? change.after.data() : null;
-    if (!afterData && beforeData && (beforeData.ownerPublicKey || beforeData.signature)) {
-        return change.before.ref.set(beforeData);
-    }
-    if (!afterData)
+    // Document deleted: only restore if beforeData was a genuinely valid signed share doc
+    if (!afterData) {
+        if (beforeData && (beforeData.ownerPublicKey || beforeData.signature)) {
+            return performGuardedShareRollback(docId, change.before.ref, beforeData, null, context.eventId);
+        }
         return null;
+    }
+    // Fast no-op exit: if security-relevant fields are unchanged (e.g. timestamp touch),
+    // perform ZERO Firestore reads/writes and stop immediately.
+    if (beforeData && hasSameShareSecurityFields(beforeData, afterData)) {
+        return null;
+    }
     if (beforeData && (beforeData.ownerPublicKey || beforeData.signature)) {
         if (!afterData.signature || !afterData.writerPublicKey) {
-            return change.after.ref.set(beforeData);
+            return performGuardedShareRollback(docId, change.after.ref, beforeData, afterData, context.eventId);
         }
         const allowed = Array.isArray(beforeData.allowedPublicKeys) ?
             beforeData.allowedPublicKeys : [];
         const owner = beforeData.ownerPublicKey || beforeData.writerPublicKey;
         const isAllowed = allowed.includes(afterData.writerPublicKey) ||
             owner === afterData.writerPublicKey;
-        if (!isAllowed) {
-            return change.after.ref.set(beforeData);
-        }
-        const payloadString = `${docId}:${afterData.ciphertext}:${afterData.hashOfdata || ""}`;
-        if (!verifySignature(afterData.writerPublicKey, afterData.signature, payloadString)) {
-            return change.after.ref.set(beforeData);
+        if (!isAllowed || !isValidSignedShareData(docId, afterData)) {
+            return performGuardedShareRollback(docId, change.after.ref, beforeData, afterData, context.eventId);
         }
     }
     else if (afterData.signature && afterData.writerPublicKey) {
-        const payloadString = `${docId}:${afterData.ciphertext}:${afterData.hashOfdata || ""}`;
-        if (!verifySignature(afterData.writerPublicKey, afterData.signature, payloadString)) {
-            return beforeData ? change.after.ref.set(beforeData) : change.after.ref.delete();
+        if (!isValidSignedShareData(docId, afterData)) {
+            return performGuardedShareRollback(docId, change.after.ref, beforeData, afterData, context.eventId);
         }
     }
+    // Valid update: perform ZERO Firestore writes -> runs strictly once per user update!
     return null;
 });
 const externalMessageTransports = [];
@@ -170,9 +275,18 @@ exports.onHabitChatMessageWrite = functions.region("europe-west2").
     firestore.document("job_chats/{docId}/messages/{msgId}").
     onWrite(async (change, context) => {
     const { docId, msgId } = context.params;
+    const beforeData = change.before.exists ? change.before.data() : null;
     const afterData = change.after.exists ? change.after.data() : null;
+    // Delete event (including our own delete of an invalid message): exit immediately with 0 ops
     if (!afterData)
         return null;
+    // Unchanged security fields on update: exit immediately (no duplicate notifications or writes)
+    if (beforeData &&
+        beforeData.ciphertext === afterData.ciphertext &&
+        beforeData.writerPublicKey === afterData.writerPublicKey &&
+        beforeData.signature === afterData.signature) {
+        return null;
+    }
     const { ciphertext, writerPublicKey, signature } = afterData;
     if (!ciphertext || !writerPublicKey || !signature) {
         return change.after.ref.delete();
@@ -208,7 +322,7 @@ exports.onHabitChatMessageWrite = functions.region("europe-west2").
     return null;
 });
 /**
- * Server-verified callable write for shared jobs (/share/{docId}).
+ * Server-verified callable write for shared jobs (/shared_jobs/{docId}).
  * Enforces AES-256-GCM ENC: prefix, ECDSA P-256 signature verification,
  * and allowedPublicKeys authorization.
  */
@@ -340,7 +454,7 @@ exports.redeemInviteToken = functions.region("europe-west2").
     return { success: true, docId };
 });
 /**
- * Server-verified callable write for encrypted job chat messages (/habit_chats/{docId}/messages/{msgId}).
+ * Server-verified callable write for encrypted job chat messages (/job_chats/{docId}/messages/{msgId}).
  */
 exports.verifyAndWriteChatMessage = functions.region("europe-west2").
     https.onCall(async (data) => {

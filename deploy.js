@@ -114,15 +114,25 @@ async function deploy() {
     process.exit(1)
   }
 
-  // 4. Run Playwright + Firestore Emulator E2E Test Suite
+  // 4. Run Playwright + Firestore & Cloud Functions Emulator E2E Test Suite
   if (!skipPlaywright) {
     if (
-      !runStep('npm run test:e2e:emulator', 'Step 4/6: Running Playwright + Firestore Emulator E2E Suite', {
+      !runStep('npm run test:e2e:emulator', 'Step 4/6: Running Playwright + Firestore & Cloud Functions Emulator E2E Suite', {
         timeout: 300000
       })
     ) {
-      console.error(`\n❌ Playwright E2E suite failed! Halting deployment immediately.`)
-      console.error(`Use --no-playwright to bypass E2E tests if needed.`)
+      console.error(`\n❌ Playwright / Cloud Functions E2E suite failed! Halting deployment immediately.`)
+      console.error(`Use --no-playwright to skip browser tests (Cloud Functions tests still run before deploying functions).`)
+      process.exit(1)
+    }
+  } else if (!hostingOnly && !skipDeploy) {
+    console.log('\n[Skipping Playwright browser suites due to --no-playwright, but enforcing Cloud Functions Emulator tests before deployment]')
+    if (
+      !runStep('npm run test:functions:emulator', 'Step 4/6: Running Cloud Functions + Anti-Loop Emulator Suite', {
+        timeout: 180000
+      })
+    ) {
+      console.error(`\n❌ Cloud Functions Emulator suite failed! Halting deployment immediately.`)
       process.exit(1)
     }
   } else {
@@ -181,7 +191,7 @@ async function deploy() {
   console.log(`\n========================================`)
   console.log(`🎉 BIKEFIX DEPLOYMENT PIPELINE COMPLETE!`)
   console.log(`   Version:    v${newVersion}`)
-  console.log(`   Playwright: ${skipPlaywright ? 'Skipped' : 'All 10 E2E suites passed'}`)
+  console.log(`   Playwright: ${skipPlaywright ? (hostingOnly || skipDeploy ? 'Skipped' : 'Skipped (Cloud Functions + Anti-Loop passed)') : 'All 11 E2E suites passed (incl. Cloud Functions + Anti-Loop)'}`)
   console.log(`   Git Push:   ${skipPush ? 'Skipped' : 'Pushed to GitHub'}`)
   console.log(`   Firebase:   ${skipDeploy ? 'Skipped' : hostingOnly ? 'Deployed Hosting' : 'Deployed Hosting, Functions & Rules'}`)
   console.log(`========================================\n`)

@@ -1,0 +1,508 @@
+/**
+ * Local Cloud Functions + Firestore Emulator Test Suite
+ * -----------------------------------------------------
+ * Invokes and verifies all 6 zero-knowledge / ECDSA P-256 Cloud Functions locally
+ * against the real Firebase Functions Emulator (127.0.0.1:5001) and Firestore Emulator (127.0.0.1:8080):
+ *
+ * 1. `verifyAndWriteShare` (https.onCall):
+ *    - Rejects missing fields, plaintext (non-ENC:) payloads, forged signatures, and unauthorized writers.
+ *    - Accepts valid owner-signed ENC: writes and persists ownerPublicKey + allowedPublicKeys.
+ * 2. `onShareDocumentWrite` (firestore onWrite trigger on `shared_jobs/{docId}`):
+ *    - Automatically reverts tampered/forged direct writes back to the valid previous state.
+ *    - Allows valid owner-signed updates to persist.
+ * 3. `createInviteToken` & `redeemInviteToken` (https.onCall):
+ *    - Enforces ECDSA signature & owner/editor auth on invite creation.
+ *    - Atomically redeems single-use invite token, marks used=true, adds coEditor to allowedPublicKeys.
+ *    - Rejects replay of an already-used invite token.
+ *    - Grants coEditor write permission on `verifyAndWriteShare`.
+ * 4. `verifyAndWriteChatMessage` (https.onCall):
+ *    - Rejects forged signatures and unauthorized attackers.
+ *    - Persists authorized coEditor-signed encrypted chat messages to `job_chats/{docId}/messages/{msgId}`.
+ * 5. `onHabitChatMessageWrite` (firestore onWrite trigger on `job_chats/{docId}/messages/{msgId}`):
+ *    - Automatically deletes forged/unsigned or unauthorized direct chat message writes.
+ *    - Keeps valid authorized participant-signed messages.
+ */
+import assert from 'node:assert/strict'
+import { webcrypto } from 'node:crypto'
+
+const subtle = webcrypto.subtle
+const PROJECT_ID = 'bikefix-248611'
+const REGION = 'europe-west2'
+const FUNCTIONS_BASE = `http://127.0.0.1:5001/${PROJECT_ID}/${REGION}`
+const FIRESTORE_BASE = `http://127.0.0.1:8080/v1/projects/${PROJECT_ID}/databases/(default)/documents`
+
+async function generateEcdsaKeyPair() {
+  const kp = await subtle.generateKey(
+    { name: 'ECDSA', namedCurve: 'P-256' },
+    true,
+    ['sign', 'verify']
+  )
+  const spki = await subtle.exportKey('spki', kp.publicKey)
+  return {
+    privateKey: kp.privateKey,
+    publicKeyBase64: Buffer.from(spki).toString('base64')
+  }
+}
+
+async function signPayload(privateKey, payloadStr) {
+  const sig = await subtle.sign(
+    { name: 'ECDSA', hash: { name: 'SHA-256' } },
+    privateKey,
+    new TextEncoder().encode(payloadStr)
+  )
+  return Buffer.from(sig).toString('base64')
+}
+
+async function callFunction(name, data) {
+  const res = await fetch(`${FUNCTIONS_BASE}/${name}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ data })
+  })
+  const text = await res.text()
+  let json = null
+  try {
+    json = JSON.parse(text)
+  } catch {
+    json = { raw: text }
+  }
+  return { status: res.status, ok: res.ok, json }
+}
+
+async function getFirestoreDoc(docPath) {
+  const res = await fetch(`${FIRESTORE_BASE}/${docPath}`, {
+    headers: { Authorization: 'Bearer owner' }
+  })
+  if (res.status === 404) return null
+  if (!res.ok) throw new Error(`Firestore GET ${docPath} failed: ${res.status}`)
+  return res.json()
+}
+
+async function writeFirestoreDocAdmin(docPath, fields) {
+  const res = await fetch(`${FIRESTORE_BASE}/${docPath}`, {
+    method: 'PATCH',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: 'Bearer owner'
+    },
+    body: JSON.stringify({ fields })
+  })
+  if (!res.ok) {
+    const body = await res.text()
+    throw new Error(`Firestore PATCH ${docPath} failed (${res.status}): ${body}`)
+  }
+  return res.json()
+}
+
+async function waitForCondition(fn, description, timeoutMs = 10000) {
+  const start = Date.now()
+  while (Date.now() - start < timeoutMs) {
+    const val = await fn()
+    if (val) return val
+    await new Promise((r) => setTimeout(r, 150))
+  }
+  throw new Error(`Timed out waiting for: ${description}`)
+}
+
+async function run() {
+  // Clear emulator DB first
+  await fetch(
+    `http://127.0.0.1:8080/emulator/v1/projects/${PROJECT_ID}/databases/(default)/documents`,
+    { method: 'DELETE' }
+  )
+
+  const owner = await generateEcdsaKeyPair()
+  const coEditor = await generateEcdsaKeyPair()
+  const attacker = await generateEcdsaKeyPair()
+
+  const docId = 'fn_job_' + Math.random().toString(36).slice(2, 8)
+  const cipherV1 = 'ENC:v1_encrypted_job_payload_base64'
+  const hashV1 = 'hash_v1'
+  const sigV1 = await signPayload(owner.privateKey, `${docId}:${cipherV1}:${hashV1}`)
+
+  // ------------------------------------------------------------------
+  // 1. verifyAndWriteShare (callable)
+  // ------------------------------------------------------------------
+  // 1a. Reject plaintext (missing ENC: prefix)
+  const badPlain = await callFunction('verifyAndWriteShare', {
+    docId,
+    ciphertext: '{"plaintext":"not-encrypted"}',
+    hashOfdata: hashV1,
+    writerPublicKey: owner.publicKeyBase64,
+    signature: sigV1
+  })
+  assert.equal(badPlain.ok, false, 'Expected non-ENC: plaintext write to be rejected')
+
+  // 1b. Reject forged signature
+  const badSig = await callFunction('verifyAndWriteShare', {
+    docId,
+    ciphertext: cipherV1,
+    hashOfdata: hashV1,
+    writerPublicKey: owner.publicKeyBase64,
+    signature: Buffer.from('forged-signature-bytes').toString('base64')
+  })
+  assert.equal(badSig.ok, false, 'Expected forged ECDSA signature to be rejected')
+
+  // 1c. Accept valid owner-signed ENC: write
+  const okCreate = await callFunction('verifyAndWriteShare', {
+    docId,
+    ciphertext: cipherV1,
+    hashOfdata: hashV1,
+    writerPublicKey: owner.publicKeyBase64,
+    ownerPublicKey: owner.publicKeyBase64,
+    signature: sigV1
+  })
+  assert.equal(okCreate.ok, true, `Expected valid owner write to succeed: ${JSON.stringify(okCreate.json)}`)
+  assert.equal(okCreate.json?.result?.success, true)
+
+  const createdDoc = await getFirestoreDoc(`shared_jobs/${docId}`)
+  assert.equal(createdDoc?.fields?.ciphertext?.stringValue, cipherV1)
+  assert.equal(createdDoc?.fields?.ownerPublicKey?.stringValue, owner.publicKeyBase64)
+
+  // 1d. Reject unauthorized attacker even with attacker's own valid signature
+  const atkCipher = 'ENC:attacker_overwrite_attempt'
+  const atkSig = await signPayload(attacker.privateKey, `${docId}:${atkCipher}:hash_atk`)
+  const atkWrite = await callFunction('verifyAndWriteShare', {
+    docId,
+    ciphertext: atkCipher,
+    hashOfdata: 'hash_atk',
+    writerPublicKey: attacker.publicKeyBase64,
+    signature: atkSig
+  })
+  assert.equal(atkWrite.ok, false, 'Unauthorized attacker must be rejected by verifyAndWriteShare')
+
+  // ------------------------------------------------------------------
+  // 2. onShareDocumentWrite trigger on `shared_jobs/{docId}`
+  // ------------------------------------------------------------------
+  // Bypass rules via admin REST to tamper with ciphertext using an invalid signature
+  // -> `onShareDocumentWrite` trigger MUST detect the invalid signature and roll back to cipherV1!
+  await writeFirestoreDocAdmin(`shared_jobs/${docId}`, {
+    ciphertext: { stringValue: 'ENC:tampered_by_rogue_client' },
+    hashOfdata: { stringValue: 'bad_hash' },
+    writerPublicKey: { stringValue: owner.publicKeyBase64 },
+    ownerPublicKey: { stringValue: owner.publicKeyBase64 },
+    signature: { stringValue: Buffer.from('not-a-valid-sig').toString('base64') },
+    allowedPublicKeys: {
+      arrayValue: { values: [{ stringValue: owner.publicKeyBase64 }] }
+    }
+  })
+
+  await waitForCondition(async () => {
+    const doc = await getFirestoreDoc(`shared_jobs/${docId}`)
+    return doc?.fields?.ciphertext?.stringValue === cipherV1
+  }, 'onShareDocumentWrite to revert tampered shared_jobs document back to cipherV1')
+
+  // Valid owner-signed direct update persists AND runs strictly once (0 write-backs)
+  const cipherV2 = 'ENC:v2_valid_owner_update'
+  const hashV2 = 'hash_v2'
+  const sigV2 = await signPayload(owner.privateKey, `${docId}:${cipherV2}:${hashV2}`)
+  const writeV2Resp = await writeFirestoreDocAdmin(`shared_jobs/${docId}`, {
+    ciphertext: { stringValue: cipherV2 },
+    hashOfdata: { stringValue: hashV2 },
+    writerPublicKey: { stringValue: owner.publicKeyBase64 },
+    ownerPublicKey: { stringValue: owner.publicKeyBase64 },
+    signature: { stringValue: sigV2 },
+    allowedPublicKeys: {
+      arrayValue: { values: [{ stringValue: owner.publicKeyBase64 }] }
+    }
+  })
+  const v2WriteTime = writeV2Resp.updateTime
+  await new Promise((r) => setTimeout(r, 900))
+  const afterValidUpdate = await getFirestoreDoc(`shared_jobs/${docId}`)
+  assert.equal(
+    afterValidUpdate?.fields?.ciphertext?.stringValue,
+    cipherV2,
+    'Valid owner-signed update must not be reverted'
+  )
+  assert.equal(
+    afterValidUpdate?.updateTime,
+    v2WriteTime,
+    'Valid owner update must NOT be written back by onShareDocumentWrite (strictly 1 trigger run)'
+  )
+
+  // ------------------------------------------------------------------
+  // 3. createInviteToken & redeemInviteToken (callables)
+  // ------------------------------------------------------------------
+  // 3a. Unauthorized attacker cannot create invite token
+  const atkInvSig = await signPayload(attacker.privateKey, `${docId}:create_invite`)
+  const atkInviteRes = await callFunction('createInviteToken', {
+    docId,
+    ownerPublicKey: attacker.publicKeyBase64,
+    signature: atkInvSig
+  })
+  assert.equal(atkInviteRes.ok, false, 'Unauthorized attacker must not create invite tokens')
+
+  // 3b. Owner creates single-use invite token
+  const ownerInvSig = await signPayload(owner.privateKey, `${docId}:create_invite`)
+  const inviteRes = await callFunction('createInviteToken', {
+    docId,
+    ownerPublicKey: owner.publicKeyBase64,
+    signature: ownerInvSig
+  })
+  assert.equal(inviteRes.ok, true, `Expected createInviteToken to succeed: ${JSON.stringify(inviteRes.json)}`)
+  const token = inviteRes.json?.result?.token
+  assert.ok(token && token.startsWith('inv_'), `Expected inv_ token, got ${token}`)
+
+  // 3c. coEditor redeems token -> added to allowedPublicKeys & token marked used=true
+  const redeemRes = await callFunction('redeemInviteToken', {
+    docId,
+    token,
+    recipientPublicKey: coEditor.publicKeyBase64
+  })
+  assert.equal(redeemRes.ok, true, `Expected redeemInviteToken to succeed: ${JSON.stringify(redeemRes.json)}`)
+
+  const inviteDoc = await getFirestoreDoc(`job_invites/${token}`)
+  assert.equal(inviteDoc?.fields?.used?.booleanValue, true, 'Redeemed invite token must be marked used=true')
+
+  // 3d. Replaying the same single-use invite token fails
+  const replayRes = await callFunction('redeemInviteToken', {
+    docId,
+    token,
+    recipientPublicKey: attacker.publicKeyBase64
+  })
+  assert.equal(replayRes.ok, false, 'Replaying an already-used invite token must fail')
+
+  // 3e. coEditor can now write an authorized update via verifyAndWriteShare!
+  const cipherV3 = 'ENC:v3_coeditor_authorized_update'
+  const hashV3 = 'hash_v3'
+  const sigV3 = await signPayload(coEditor.privateKey, `${docId}:${cipherV3}:${hashV3}`)
+  const coEditWrite = await callFunction('verifyAndWriteShare', {
+    docId,
+    ciphertext: cipherV3,
+    hashOfdata: hashV3,
+    writerPublicKey: coEditor.publicKeyBase64,
+    signature: sigV3
+  })
+  assert.equal(coEditWrite.ok, true, `Authorized coEditor write failed: ${JSON.stringify(coEditWrite.json)}`)
+  const docV3 = await getFirestoreDoc(`shared_jobs/${docId}`)
+  assert.equal(docV3?.fields?.ciphertext?.stringValue, cipherV3)
+
+  // ------------------------------------------------------------------
+  // 4. verifyAndWriteChatMessage (callable)
+  // ------------------------------------------------------------------
+  const msgId1 = 'msg_coeditor_1'
+  const msgCipher1 = 'ENC:hello_from_coeditor'
+  const msgSig1 = await signPayload(coEditor.privateKey, `${docId}:${msgId1}:${msgCipher1}`)
+
+  // 4a. Reject unauthorized attacker chat message
+  const atkMsgSig = await signPayload(attacker.privateKey, `${docId}:msg_atk:ENC:spam`)
+  const atkChatRes = await callFunction('verifyAndWriteChatMessage', {
+    docId,
+    msgId: 'msg_atk',
+    ciphertext: 'ENC:spam',
+    writerPublicKey: attacker.publicKeyBase64,
+    signature: atkMsgSig
+  })
+  assert.equal(atkChatRes.ok, false, 'Unauthorized attacker chat write must fail')
+
+  // 4b. Accept authorized coEditor chat message
+  const okChatRes = await callFunction('verifyAndWriteChatMessage', {
+    docId,
+    msgId: msgId1,
+    ciphertext: msgCipher1,
+    writerPublicKey: coEditor.publicKeyBase64,
+    signature: msgSig1
+  })
+  assert.equal(okChatRes.ok, true, `Expected coEditor chat write to succeed: ${JSON.stringify(okChatRes.json)}`)
+  const chatDoc1 = await getFirestoreDoc(`job_chats/${docId}/messages/${msgId1}`)
+  assert.equal(chatDoc1?.fields?.ciphertext?.stringValue, msgCipher1)
+
+  // ------------------------------------------------------------------
+  // 5. onHabitChatMessageWrite trigger on `job_chats/{docId}/messages/{msgId}`
+  // ------------------------------------------------------------------
+  // 5a. Direct forged chat message write is automatically DELETED by trigger
+  const badMsgId = 'msg_forged_trigger'
+  await writeFirestoreDocAdmin(`job_chats/${docId}/messages/${badMsgId}`, {
+    docId: { stringValue: docId },
+    msgId: { stringValue: badMsgId },
+    ciphertext: { stringValue: 'ENC:forged_msg' },
+    writerPublicKey: { stringValue: owner.publicKeyBase64 },
+    signature: { stringValue: Buffer.from('bad-sig').toString('base64') }
+  })
+  await waitForCondition(async () => {
+    const doc = await getFirestoreDoc(`job_chats/${docId}/messages/${badMsgId}`)
+    return doc === null
+  }, 'onHabitChatMessageWrite to delete forged chat message')
+
+  // 5b. Direct unauthorized attacker-signed chat message is automatically DELETED by trigger
+  const unauthMsgId = 'msg_unauth_trigger'
+  const unauthSig = await signPayload(attacker.privateKey, `${docId}:${unauthMsgId}:ENC:unauth`)
+  await writeFirestoreDocAdmin(`job_chats/${docId}/messages/${unauthMsgId}`, {
+    docId: { stringValue: docId },
+    msgId: { stringValue: unauthMsgId },
+    ciphertext: { stringValue: 'ENC:unauth' },
+    writerPublicKey: { stringValue: attacker.publicKeyBase64 },
+    signature: { stringValue: unauthSig }
+  })
+  await waitForCondition(async () => {
+    const doc = await getFirestoreDoc(`job_chats/${docId}/messages/${unauthMsgId}`)
+    return doc === null
+  }, 'onHabitChatMessageWrite to delete unauthorized attacker chat message')
+
+  // 5c. Direct valid owner-signed chat message is verified, KEPT, and runs strictly once (0 write-backs)
+  const goodMsgId = 'msg_owner_valid_trigger'
+  const goodMsgCipher = 'ENC:valid_owner_chat'
+  const goodMsgSig = await signPayload(owner.privateKey, `${docId}:${goodMsgId}:${goodMsgCipher}`)
+  const goodMsgWrite = await writeFirestoreDocAdmin(`job_chats/${docId}/messages/${goodMsgId}`, {
+    docId: { stringValue: docId },
+    msgId: { stringValue: goodMsgId },
+    ciphertext: { stringValue: goodMsgCipher },
+    writerPublicKey: { stringValue: owner.publicKeyBase64 },
+    signature: { stringValue: goodMsgSig }
+  })
+  const goodMsgUpdateTime = goodMsgWrite.updateTime
+  await new Promise((r) => setTimeout(r, 900))
+  const keptMsg = await getFirestoreDoc(`job_chats/${docId}/messages/${goodMsgId}`)
+  assert.equal(
+    keptMsg?.fields?.ciphertext?.stringValue,
+    goodMsgCipher,
+    'Valid owner-signed chat message must be preserved'
+  )
+  assert.equal(
+    keptMsg?.updateTime,
+    goodMsgUpdateTime,
+    'Valid chat message must NOT be modified by onHabitChatMessageWrite (strictly 1 trigger run)'
+  )
+
+  // ------------------------------------------------------------------
+  // 6. ANTI-LOOP & SINGLE-EXECUTION REGRESSION TESTS
+  // ------------------------------------------------------------------
+  // 6a. Owner-Hijack Ping-Pong Loop Prevention:
+  //     Attacker overwrites ownerPublicKey + allowedPublicKeys + writerPublicKey with attacker's
+  //     own valid signature. Without the server-only rollback guard, Run 1 restores Owner and
+  //     Run 2 rejects Owner against Attacker's beforeData, ping-ponging forever!
+  const hijackDocId = 'fn_hijack_' + Math.random().toString(36).slice(2, 8)
+  const origCipher = 'ENC:owner_original_safe_payload'
+  const origHash = 'hash_orig'
+  const origSig = await signPayload(owner.privateKey, `${hijackDocId}:${origCipher}:${origHash}`)
+  const createHijackDoc = await callFunction('verifyAndWriteShare', {
+    docId: hijackDocId,
+    ciphertext: origCipher,
+    hashOfdata: origHash,
+    writerPublicKey: owner.publicKeyBase64,
+    ownerPublicKey: owner.publicKeyBase64,
+    signature: origSig
+  })
+  assert.equal(createHijackDoc.ok, true, 'Failed to create baseline doc for owner-hijack test')
+
+  const hijackCipher = 'ENC:attacker_hijacked_owner'
+  const hijackHash = 'hash_hijack'
+  const hijackSig = await signPayload(
+    attacker.privateKey,
+    `${hijackDocId}:${hijackCipher}:${hijackHash}`
+  )
+  await writeFirestoreDocAdmin(`shared_jobs/${hijackDocId}`, {
+    ciphertext: { stringValue: hijackCipher },
+    hashOfdata: { stringValue: hijackHash },
+    writerPublicKey: { stringValue: attacker.publicKeyBase64 },
+    ownerPublicKey: { stringValue: attacker.publicKeyBase64 },
+    signature: { stringValue: hijackSig },
+    allowedPublicKeys: {
+      arrayValue: { values: [{ stringValue: attacker.publicKeyBase64 }] }
+    }
+  })
+
+  // Wait for single rollback back to owner
+  const rolledBackDoc = await waitForCondition(async () => {
+    const d = await getFirestoreDoc(`shared_jobs/${hijackDocId}`)
+    return d?.fields?.ciphertext?.stringValue === origCipher ? d : null
+  }, 'onShareDocumentWrite to roll back owner-hijack attempt')
+  const rollbackUpdateTime = rolledBackDoc.updateTime
+
+  // Wait 1.5s and verify ZERO ping-pong oscillation and exactly 1 rollback recorded
+  await new Promise((r) => setTimeout(r, 1500))
+  const settledHijackDoc = await getFirestoreDoc(`shared_jobs/${hijackDocId}`)
+  assert.equal(
+    settledHijackDoc?.fields?.ciphertext?.stringValue,
+    origCipher,
+    'Owner-hijack rollback must stay settled on original owner payload (no ping-pong)'
+  )
+  assert.equal(
+    settledHijackDoc?.fields?.ownerPublicKey?.stringValue,
+    owner.publicKeyBase64,
+    'Owner public key must remain restored'
+  )
+  assert.equal(
+    settledHijackDoc?.updateTime,
+    rollbackUpdateTime,
+    'No additional writes may occur after rollback completes (loop prevented)'
+  )
+  const hijackGuard = await getFirestoreDoc(`_function_guards/share_${hijackDocId}`)
+  assert.equal(
+    Number(hijackGuard?.fields?.totalRollbacks?.integerValue || 0),
+    1,
+    'Owner-hijack test must record exactly 1 rollback (proving no loop)'
+  )
+  assert.equal(
+    hijackGuard?.fields?.pendingRollback,
+    undefined,
+    'Pending rollback token must be consumed on follow-up trigger'
+  )
+
+  // 6b. Client CANNOT read or forge `_function_guards` (enforced by firestore.rules default deny)
+  const unauthGuardRead = await fetch(
+    `${FIRESTORE_BASE}/_function_guards/share_${hijackDocId}`
+  )
+  assert.equal(
+    unauthGuardRead.status,
+    403,
+    'Clients must be denied (403) reading _function_guards'
+  )
+  const unauthGuardWrite = await fetch(
+    `${FIRESTORE_BASE}/_function_guards/share_${hijackDocId}`,
+    {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ fields: { spoofed: { booleanValue: true } } })
+    }
+  )
+  assert.equal(
+    unauthGuardWrite.status,
+    403,
+    'Clients must be denied (403) writing _function_guards'
+  )
+
+  // 6c. Invalid Newly-Created Document Delete-Recreate Loop Prevention:
+  //     Without Layer 1 self-validation, deleting an invalid new doc fires onWrite(after=null, before=invalid)
+  //     which used to RE-CREATE the invalid doc in an infinite delete <-> recreate loop!
+  const badNewDocId = 'fn_bad_new_' + Math.random().toString(36).slice(2, 8)
+  await writeFirestoreDocAdmin(`shared_jobs/${badNewDocId}`, {
+    ciphertext: { stringValue: 'ENC:forged_new_doc' },
+    hashOfdata: { stringValue: 'bad' },
+    writerPublicKey: { stringValue: attacker.publicKeyBase64 },
+    ownerPublicKey: { stringValue: attacker.publicKeyBase64 },
+    signature: { stringValue: Buffer.from('forged-sig').toString('base64') }
+  })
+  await waitForCondition(async () => {
+    const d = await getFirestoreDoc(`shared_jobs/${badNewDocId}`)
+    return d === null
+  }, 'onShareDocumentWrite to delete invalid newly-created document')
+
+  await new Promise((r) => setTimeout(r, 1500))
+  const stillDeleted = await getFirestoreDoc(`shared_jobs/${badNewDocId}`)
+  assert.equal(
+    stillDeleted,
+    null,
+    'Deleted invalid new document must NEVER be re-created (no delete<->recreate loop)'
+  )
+  const badNewGuard = await getFirestoreDoc(`_function_guards/share_${badNewDocId}`)
+  assert.equal(
+    Number(badNewGuard?.fields?.totalDeletes?.integerValue || 0),
+    1,
+    'Invalid new document must be deleted exactly once'
+  )
+  assert.equal(
+    Number(badNewGuard?.fields?.totalRollbacks?.integerValue || 0),
+    0,
+    'Invalid new document must never trigger a rollback recreation'
+  )
+
+  console.log(
+    'PASS: e2e-cloud-functions-emulator (All 6 ECDSA/Zero-Knowledge Cloud Functions + Anti-Loop & Single-Run Guards verified locally!)'
+  )
+}
+
+run().catch((err) => {
+  console.error('FAILED e2e-cloud-functions-emulator:', err)
+  process.exit(1)
+})

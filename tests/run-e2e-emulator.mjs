@@ -1,7 +1,9 @@
 /**
  * Unified Production E2E Test Runner:
- * - Auto-detects a Java 21+ runtime for Firebase Firestore Emulator.
- * - Runs all 8 Firestore Emulator Playwright E2E suites inside one emulator session.
+ * - Auto-detects a Java 21+ runtime for Firebase Firestore + Functions Emulators.
+ * - Ensures functions/ TypeScript is compiled before starting the Functions Emulator.
+ * - Runs all 9 Firestore + Functions Emulator E2E suites inside one emulator session
+ *   (or only the Cloud Functions suite when passed --functions-only).
  * - Runs the 2 standalone Playwright E2E suites (Local LAN Wi-Fi Sync Server & Workshop Roles/PWA).
  */
 import { spawnSync } from 'node:child_process'
@@ -44,6 +46,7 @@ function findJava21Home() {
 }
 
 const emulatorSuites = [
+  'tests/e2e-cloud-functions-emulator.mjs',
   'tests/e2e-customer-share-emulator.mjs',
   'tests/e2e-share-roundtrip-emulator.mjs',
   'tests/e2e-multi-device-sync-emulator.mjs',
@@ -74,19 +77,40 @@ if (java21Home) {
   console.log(`[e2e-runner] Using Java 21+ at ${java21Home}`)
 }
 
+const functionsOnly = process.argv.includes('--functions-only')
+const activeEmulatorSuites = functionsOnly
+  ? ['tests/e2e-cloud-functions-emulator.mjs']
+  : emulatorSuites
+
+console.log('\n[e2e-runner] Compiling Cloud Functions TypeScript (functions/)...')
+const fnBuild = spawnSync('npm', ['--prefix', 'functions', 'run', 'build'], {
+  stdio: 'inherit',
+  env
+})
+if (fnBuild.status !== 0) {
+  process.exit(fnBuild.status || 1)
+}
+
 const clearDbSnippet =
   "fetch('http://127.0.0.1:8080/emulator/v1/projects/bikefix-248611/databases/(default)/documents',{method:'DELETE'}).catch(()=>{})"
-const emulatorCmd = emulatorSuites
+const emulatorCmd = activeEmulatorSuites
   .map((s) => `node -e "${clearDbSnippet}" && node ${s}`)
   .join(' && ')
-console.log(`\n[e2e-runner] Running ${emulatorSuites.length} Firestore Emulator E2E suites...\n`)
+console.log(
+  `\n[e2e-runner] Running ${activeEmulatorSuites.length} Firestore + Functions Emulator E2E suite(s)...\n`
+)
 const emuRes = spawnSync(
   'firebase',
-  ['emulators:exec', '--only', 'firestore', emulatorCmd],
+  ['emulators:exec', '--only', 'firestore,functions', emulatorCmd],
   { stdio: 'inherit', env }
 )
 if (emuRes.status !== 0) {
   process.exit(emuRes.status || 1)
+}
+
+if (functionsOnly) {
+  console.log('\nCLOUD FUNCTIONS EMULATOR E2E SUITE PASSED!\n')
+  process.exit(0)
 }
 
 for (const suite of standaloneSuites) {
@@ -98,5 +122,5 @@ for (const suite of standaloneSuites) {
 }
 
 console.log(
-  `\nALL ${emulatorSuites.length + standaloneSuites.length} PRODUCTION E2E SUITES PASSED!\n`
+  `\nALL ${activeEmulatorSuites.length + standaloneSuites.length} PRODUCTION E2E SUITES PASSED!\n`
 )

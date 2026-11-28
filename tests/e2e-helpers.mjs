@@ -1,7 +1,31 @@
 import { createRequire } from 'node:module'
 import { spawn } from 'node:child_process'
+import net from 'node:net'
 
 const require = createRequire(import.meta.url)
+
+function findFreePort() {
+  return new Promise((resolve, reject) => {
+    const srv = net.createServer()
+    srv.unref()
+    srv.on('error', reject)
+    srv.listen(0, '127.0.0.1', () => {
+      const { port } = srv.address()
+      srv.close(() => resolve(port))
+    })
+  })
+}
+
+export async function clearEmulatorData() {
+  try {
+    await fetch(
+      'http://127.0.0.1:8080/emulator/v1/projects/bikefix-248611/databases/(default)/documents',
+      { method: 'DELETE' }
+    )
+  } catch {
+    // ignore if emulator not running
+  }
+}
 
 export function loadPlaywright() {
   try {
@@ -25,7 +49,8 @@ export async function waitForServer(url, timeoutMs = 15000) {
   throw new Error(`Timed out waiting for server at ${url}`)
 }
 
-export async function startPreviewServer(port = 4173) {
+export async function startPreviewServer() {
+  const port = await findFreePort()
   const baseUrl = `http://127.0.0.1:${port}`
   const proc = spawn(
     './node_modules/.bin/vite',
@@ -35,6 +60,7 @@ export async function startPreviewServer(port = 4173) {
   await waitForServer(`${baseUrl}/jobs`)
   return {
     baseUrl,
+    port,
     stop: () => {
       try {
         proc.kill('SIGKILL')

@@ -136,9 +136,16 @@ async function deploy() {
       process.exit(1)
     }
 
-    const commitMsg = `Bump version to v${newVersion} and release`
-    if (!runStep(`git commit -m "${commitMsg}"`, 'Step 5/6: Committing Release to Git')) {
-      console.warn('\n⚠️ Git commit returned non-zero exit (possibly no changes to commit). Proceeding...')
+    const hasStagedChanges =
+      spawnSync('git diff --cached --quiet', { shell: true, cwd: rootDir }).status !== 0
+    if (hasStagedChanges) {
+      const commitMsg = `Bump version to v${newVersion} and release`
+      if (!runStep(`git commit -m "${commitMsg}"`, 'Step 5/6: Committing Release to Git')) {
+        console.error('\n❌ Failed to commit changes with git.')
+        process.exit(1)
+      }
+    } else {
+      console.log('\n[No staged changes to commit; proceeding to push]')
     }
 
     if (!runStep('git push', 'Step 5/6: Pushing Changes to GitHub')) {
@@ -151,7 +158,10 @@ async function deploy() {
 
   // 6. Deploy to Firebase Hosting, Cloud Functions & Security Rules
   if (!skipDeploy) {
-    const firebaseCmd = hostingOnly ? 'npx firebase deploy --only hosting' : 'npx firebase deploy'
+    const hasGlobalFirebase =
+      spawnSync('command -v firebase', { shell: true, stdio: 'ignore' }).status === 0
+    const fbBin = hasGlobalFirebase ? 'firebase' : 'npx firebase'
+    const firebaseCmd = hostingOnly ? `${fbBin} deploy --only hosting` : `${fbBin} deploy`
     if (
       !runStep(
         firebaseCmd,
@@ -171,7 +181,7 @@ async function deploy() {
   console.log(`\n========================================`)
   console.log(`🎉 BIKEFIX DEPLOYMENT PIPELINE COMPLETE!`)
   console.log(`   Version:    v${newVersion}`)
-  console.log(`   Playwright: ${skipPlaywright ? 'Skipped' : 'All 5 E2E emulator suites passed'}`)
+  console.log(`   Playwright: ${skipPlaywright ? 'Skipped' : 'All 10 E2E suites passed'}`)
   console.log(`   Git Push:   ${skipPush ? 'Skipped' : 'Pushed to GitHub'}`)
   console.log(`   Firebase:   ${skipDeploy ? 'Skipped' : hostingOnly ? 'Deployed Hosting' : 'Deployed Hosting, Functions & Rules'}`)
   console.log(`========================================\n`)

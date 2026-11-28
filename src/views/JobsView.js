@@ -2104,6 +2104,36 @@ export function renderJobsView(container, app) {
             />
             <span>Show on Customer Menu</span>
           </label>
+          <div
+            id="cat-part-markdown-editor-wrap"
+            data-testid="cat-part-markdown-editor-wrap"
+            style="display: ${editingPart?.customerSelectable ? 'block' : 'none'}; margin-bottom: 12px; padding: 10px; border: 1px solid rgba(15,23,42,0.12); border-radius: 8px; background: rgba(15,23,42,0.02);"
+          >
+            <label class="form-field" style="margin-bottom: 8px;">
+              <span>Customer Menu Description (Markdown)</span>
+              <textarea
+                id="cat-part-job-description"
+                data-testid="cat-part-job-description"
+                rows="7"
+                style="width: 100%; min-height: 150px; font-family: monospace; resize: vertical;"
+                placeholder="Describe what is included in this service or part using Markdown (e.g. ## What's included, **bold**, - bullet list, [links](https://...))..."
+              >${escapeAttr(editingPart?.jobDescription || editingPart?.content || '')}</textarea>
+            </label>
+            <div style="margin-top: 8px;">
+              <div style="font-size: 0.8rem; font-weight: 600; opacity: 0.75; margin-bottom: 4px;">
+                Customer Preview
+              </div>
+              <div
+                id="cat-part-markdown-preview"
+                data-testid="cat-part-markdown-preview"
+                style="min-height: 64px; padding: 10px 12px; border: 1px solid rgba(15,23,42,0.12); border-radius: 6px; background: rgba(255,255,255,0.65); font-size: 0.92rem;"
+              >${
+                editingPart?.jobDescription || editingPart?.content
+                  ? renderSafeMarkdown(editingPart.jobDescription || editingPart.content)
+                  : '<span class="panel-hint" style="margin:0;">Preview will appear here as you type Markdown above.</span>'
+              }</div>
+            </div>
+          </div>
           <div class="card-actions" style="padding-top: 0; margin-bottom: 14px;">
             <button type="button" id="btn-save-catalogue-part" class="btn btn-primary btn-sm" data-testid="btn-save-catalogue-part">
               ${editingPart ? 'Save Part' : '+ Add Part'}
@@ -2602,6 +2632,8 @@ export function renderJobsView(container, app) {
         const customerSelectable = Boolean(
           wrapper.querySelector('#cat-part-customer-selectable')?.checked
         )
+        const jobDescription =
+          wrapper.querySelector('#cat-part-job-description')?.value.trim() || ''
         if (!title) return
         const existingPart = editingPartId ? localFirst.getPart(editingPartId) : null
         const payload = existingPart
@@ -2618,6 +2650,7 @@ export function renderJobsView(container, app) {
               lastOrder,
               orderedBy,
               internalNotes,
+              jobDescription,
               customerSelectable
             }
           : {
@@ -2630,6 +2663,7 @@ export function renderJobsView(container, app) {
               lastOrder,
               orderedBy,
               internalNotes,
+              jobDescription,
               customerSelectable
             }
         const wasEditing = Boolean(editingPartId)
@@ -2640,6 +2674,24 @@ export function renderJobsView(container, app) {
             'success'
           )
         })
+      })
+    }
+
+    const catCustMenuCb = wrapper.querySelector('#cat-part-customer-selectable')
+    const catMdWrap = wrapper.querySelector('#cat-part-markdown-editor-wrap')
+    const catMdTextarea = wrapper.querySelector('#cat-part-job-description')
+    const catMdPreview = wrapper.querySelector('#cat-part-markdown-preview')
+    if (catCustMenuCb && catMdWrap) {
+      catCustMenuCb.addEventListener('change', () => {
+        catMdWrap.style.display = catCustMenuCb.checked ? 'block' : 'none'
+      })
+    }
+    if (catMdTextarea && catMdPreview) {
+      catMdTextarea.addEventListener('input', () => {
+        const mdVal = catMdTextarea.value.trim()
+        catMdPreview.innerHTML = mdVal
+          ? renderSafeMarkdown(mdVal)
+          : '<span class="panel-hint" style="margin:0;">Preview will appear here as you type Markdown above.</span>'
       })
     }
 

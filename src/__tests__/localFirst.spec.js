@@ -3476,4 +3476,61 @@ describe('Local-First Bikefix (Adapted from Habitual)', () => {
     expect(jobSvcDesc.innerHTML).toContain('<strong>wheel truing</strong>')
     cleanupJobView()
   })
+
+  it('shows a large Markdown editor with live rendered preview in the Parts panel when Show on Customer Menu is checked', async () => {
+    localFirst.setRole('shop', {
+      displayName: 'Alex',
+      shopName: 'Camden Bikefix'
+    })
+
+    const container = document.createElement('div')
+    const cleanup = renderJobsView(container, {})
+    container.querySelector('[data-testid="btn-parts-catalogue"]').click()
+
+    const mdWrap = container.querySelector('[data-testid="cat-part-markdown-editor-wrap"]')
+    const custCb = container.querySelector('[data-testid="cat-part-customer-selectable"]')
+    const mdInput = container.querySelector('[data-testid="cat-part-job-description"]')
+    const mdPreview = container.querySelector('[data-testid="cat-part-markdown-preview"]')
+
+    // Hidden by default when Show on Customer Menu is unchecked
+    expect(mdWrap.style.display).toBe('none')
+
+    // Checking Show on Customer Menu reveals the large Markdown editor & live preview
+    custCb.checked = true
+    custCb.dispatchEvent(new Event('change', { bubbles: true }))
+    expect(mdWrap.style.display).toBe('block')
+
+    // Typing Markdown updates the live preview underneath and strips raw <script>
+    mdInput.value = '## Full Tune-Up\n\n- **Brake adjustment**\n- Gear indexing\n<script>window.__MD_XSS__=1</script>'
+    mdInput.dispatchEvent(new Event('input', { bubbles: true }))
+    expect(mdPreview.innerHTML).toContain('Full Tune-Up')
+    expect(mdPreview.innerHTML).toContain('<strong>Brake adjustment</strong>')
+    expect(mdPreview.querySelector('script')).toBeNull()
+
+    // Saving the part persists the Markdown description and Customer Menu flag
+    container.querySelector('#cat-part-title').value = 'Full Tune-Up'
+    container.querySelector('#cat-part-item-price').value = '0'
+    container.querySelector('#cat-part-labour-price').value = '60'
+    container.querySelector('[data-testid="btn-save-catalogue-part"]').click()
+    await new Promise((r) => setTimeout(r, 80))
+
+    const saved = localFirst.state.parts.find((p) => p.title === 'Full Tune-Up')
+    expect(saved).toBeDefined()
+    expect(saved.customerSelectable).toBe(true)
+    expect(saved.jobDescription).toContain('**Brake adjustment**')
+
+    // Clicking Edit on that Customer Menu part re-opens the editor visible with its Markdown & preview
+    container.querySelector(`[data-testid="btn-edit-part-${saved.id}"]`).click()
+    expect(
+      container.querySelector('[data-testid="cat-part-markdown-editor-wrap"]').style.display
+    ).toBe('block')
+    expect(container.querySelector('[data-testid="cat-part-job-description"]').value).toContain(
+      '## Full Tune-Up'
+    )
+    expect(container.querySelector('[data-testid="cat-part-markdown-preview"]').innerHTML).toContain(
+      '<strong>Brake adjustment</strong>'
+    )
+
+    cleanup()
+  })
 })

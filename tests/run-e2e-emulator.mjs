@@ -74,7 +74,11 @@ if (java21Home) {
   console.log(`[e2e-runner] Using Java 21+ at ${java21Home}`)
 }
 
-const emulatorCmd = emulatorSuites.map((s) => `node ${s}`).join(' && ')
+const clearDbSnippet =
+  "fetch('http://127.0.0.1:8080/emulator/v1/projects/bikefix-248611/databases/(default)/documents',{method:'DELETE'}).catch(()=>{})"
+const emulatorCmd = emulatorSuites
+  .map((s) => `node -e "${clearDbSnippet}" && node ${s}`)
+  .join(' && ')
 console.log(`\n[e2e-runner] Running ${emulatorSuites.length} Firestore Emulator E2E suites...\n`)
 const emuRes = spawnSync(
   'firebase',

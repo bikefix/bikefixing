@@ -1,43 +1,14 @@
-import { createRequire } from 'node:module'
-import { spawn } from 'node:child_process'
 import assert from 'node:assert/strict'
+import { loadPlaywright, startPreviewServer } from './e2e-helpers.mjs'
 
-const require = createRequire(import.meta.url)
-let playwright
-try {
-  playwright = require('playwright')
-} catch {
-  playwright = require('/home/marcus/habitual/node_modules/playwright')
-}
-
-const { chromium } = playwright
-const PREVIEW_PORT = 4173
-const BASE_URL = `http://127.0.0.1:${PREVIEW_PORT}`
-
-async function waitForServer(url, timeoutMs = 15000) {
-  const start = Date.now()
-  while (Date.now() - start < timeoutMs) {
-    try {
-      const res = await fetch(url)
-      if (res.ok) return
-    } catch {
-      // retry
-    }
-    await new Promise((r) => setTimeout(r, 250))
-  }
-  throw new Error(`Timed out waiting for server at ${url}`)
-}
+const { chromium } = loadPlaywright()
 
 async function run() {
-  const previewProc = spawn(
-    './node_modules/.bin/vite',
-    ['preview', '--port', String(PREVIEW_PORT), '--host', '127.0.0.1', '--strictPort'],
-    { stdio: 'ignore' }
-  )
+  const server = await startPreviewServer()
+  const BASE_URL = server.baseUrl
 
   let browser
   try {
-    await waitForServer(`${BASE_URL}/jobs`)
     browser = await chromium.launch({ headless: true })
 
     // ------------------------------------------------------------------
@@ -196,11 +167,7 @@ async function run() {
     await shopContext.close()
   } finally {
     if (browser) await browser.close()
-    try {
-      previewProc.kill('SIGKILL')
-    } catch {
-      // ignore
-    }
+    server.stop()
   }
 }
 

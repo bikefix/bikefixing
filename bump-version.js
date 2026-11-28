@@ -86,7 +86,8 @@ function promptUser(currentVersion, { major, minor, bugfix }) {
 }
 
 async function main() {
-  const arg = (process.argv[2] || '').toLowerCase().trim()
+  const rawArg = (process.argv[2] || '').trim()
+  const arg = rawArg === 'M' ? 'M' : rawArg.toLowerCase()
 
   if (['show', 'current', 'version', '-v', '--version', 'get', 'v'].includes(arg)) {
     showCurrentVersion()
@@ -145,6 +146,8 @@ async function main() {
       fs.writeFileSync(indexHtmlPath, updatedHtml, 'utf8')
       console.log(` [✓] Updated index.html -> v${newVersion}`)
     }
+  }
+
   // Update public/sw.js cache version if present
   const swPath = path.join(rootDir, 'public', 'sw.js')
   if (fs.existsSync(swPath)) {

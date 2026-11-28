@@ -33,7 +33,12 @@ export function checkURLHashForDeviceSync() {
     if (!code || !pass) return null
 
     if (window.history && window.history.replaceState) {
-      window.history.replaceState(null, '', window.location.pathname)
+      const safeSearch = new URLSearchParams(window.location.search || '')
+      ;['code', 'syncCode', 'col', 'pass', 'pwd', 'password', 'lan', 'lp'].forEach((k) =>
+        safeSearch.delete(k)
+      )
+      const qs = safeSearch.toString()
+      window.history.replaceState(null, '', `${window.location.pathname}${qs ? `?${qs}` : ''}`)
     }
 
     return localFirst.SyncManager.pairDevice(code, pass, lan, lanProof).then((res) => ({
@@ -61,7 +66,18 @@ export function renderSyncView(container, app) {
     pairPromise
       .then((res) => {
         if (res) {
-          feedbackMsg = `Device Connected! Master Passphrase & Multi-Device Sync configured (Channel ${res.code}).`
+          updateAppUser()
+          const syncedShopName = localFirst.state.profile?.shopName || ''
+          const syncedHours = localFirst.state.profile?.openingHours || ''
+          const syncedPartsCount = (localFirst.state.parts || []).length
+          const details = [
+            syncedShopName ? `Shop: ${syncedShopName}` : '',
+            syncedHours ? `Hours: ${syncedHours}` : '',
+            `Parts: ${syncedPartsCount}`
+          ]
+            .filter(Boolean)
+            .join(' • ')
+          feedbackMsg = `Device Connected! Master Passphrase & Multi-Device Sync configured (Channel ${res.code})${details ? ` — ${details}` : ''}.`
           render()
         }
       })
@@ -70,6 +86,20 @@ export function renderSyncView(container, app) {
         render()
       })
   }
+
+  const unsubSyncChange = localFirst.subscribe((detail) => {
+    if (!wrapper.isConnected) {
+      unsubSyncChange()
+      return
+    }
+    if (detail && detail.type === 'multi_device_sync') {
+      const activeTag = document.activeElement?.tagName?.toUpperCase()
+      if (activeTag !== 'INPUT' && activeTag !== 'TEXTAREA') {
+        updateAppUser()
+        render()
+      }
+    }
+  })
 
   localFirst.CryptoKeys.getOrCreateUserKeyPair()
     .then((kp) => {

@@ -361,26 +361,35 @@ async function performGuardedShareRollback(
   return ref.delete();
 }
 
-exports.onShareDocumentWrite = functions.region("europe-west2").
+exports.onShareDocumentCreate = functions.region("europe-west2").
     firestore.document("shared_jobs/{docId}").
-    onWrite(async (change, context) => {
+    onCreate(async (snap, context) => {
       const docId = context.params.docId;
-      const beforeData = change.before.exists ? change.before.data() : null;
-      const afterData = change.after.exists ? change.after.data() : null;
+      const afterData = snap.data();
+      if (!afterData) return null;
 
-      // Document deleted: only restore if beforeData was a genuinely valid signed share doc
-      if (!afterData) {
-        if (beforeData && (beforeData.ownerPublicKey || beforeData.signature)) {
+      if (afterData.signature && afterData.writerPublicKey) {
+        if (!isValidSignedShareData(docId, afterData)) {
           return performGuardedShareRollback(
             docId,
-            change.before.ref,
-            beforeData,
+            snap.ref,
             null,
+            afterData,
             context.eventId
           );
         }
-        return null;
       }
+      // Valid creation: perform ZERO Firestore writes -> runs strictly once!
+      return null;
+    });
+
+exports.onShareDocumentWrite = functions.region("europe-west2").
+    firestore.document("shared_jobs/{docId}").
+    onUpdate(async (change, context) => {
+      const docId = context.params.docId;
+      const beforeData = change.before.data();
+      const afterData = change.after.data();
+      if (!afterData) return null;
 
       // Fast no-op exit: if security-relevant fields are unchanged (e.g. timestamp touch),
       // perform ZERO Firestore reads/writes and stop immediately.
@@ -448,40 +457,29 @@ export function registerExternalMessageTransport(adapter: ExternalMessageTranspo
 
 exports.onHabitChatMessageWrite = functions.region("europe-west2").
     firestore.document("job_chats/{docId}/messages/{msgId}").
-    onWrite(async (change, context) => {
+    onCreate(async (snap, context) => {
       const {docId, msgId} = context.params;
-      const beforeData = change.before.exists ? change.before.data() : null;
-      const afterData = change.after.exists ? change.after.data() : null;
-      // Delete event (including our own delete of an invalid message): exit immediately with 0 ops
+      const afterData = snap.data();
       if (!afterData) return null;
-      // Unchanged security fields on update: exit immediately (no duplicate notifications or writes)
-      if (
-        beforeData &&
-        beforeData.ciphertext === afterData.ciphertext &&
-        beforeData.writerPublicKey === afterData.writerPublicKey &&
-        beforeData.signature === afterData.signature
-      ) {
-        return null;
-      }
 
       const {ciphertext, writerPublicKey, signature} = afterData;
       if (!ciphertext || !writerPublicKey || !signature) {
-        return change.after.ref.delete();
+        return snap.ref.delete();
       }
       const payloadString = `${docId}:${msgId}:${ciphertext}`;
       if (!verifySignature(writerPublicKey, signature, payloadString)) {
-        return change.after.ref.delete();
+        return snap.ref.delete();
       }
       const shareSnap = await db.collection("shared_jobs").doc(docId).get();
       if (!shareSnap.exists) {
-        return change.after.ref.delete();
+        return snap.ref.delete();
       }
       const shareData = shareSnap.data() || {};
       const allowed = Array.isArray(shareData.allowedPublicKeys) ?
         shareData.allowedPublicKeys : [];
       const owner = shareData.ownerPublicKey || shareData.writerPublicKey;
       if (!allowed.includes(writerPublicKey) && owner !== writerPublicKey) {
-        return change.after.ref.delete();
+        return snap.ref.delete();
       }
 
       // Notify participants in the shared job whose public key differs from writerPublicKey

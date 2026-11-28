@@ -100,6 +100,14 @@ export function renderRoleOnboarding(wrapper, onSelected) {
         </label>
 
         <div class="role-choice-grid">
+          <button type="button" id="btn-choose-customer" class="role-choice-btn" data-role="customer">
+            <div class="role-icon">&#128690;</div>
+            <div class="role-title">I'm a Customer</div>
+            <div class="role-desc">
+              See only your own bikes, bike history, and repair jobs, or track a shared job link from your bike shop.
+            </div>
+          </button>
+
           <button type="button" id="btn-choose-shop" class="role-choice-btn" data-role="shop">
             <div class="role-icon">&#128295;</div>
             <div class="role-title">I'm a Bike Shop Owner</div>
@@ -121,14 +129,6 @@ export function renderRoleOnboarding(wrapper, onSelected) {
             <div class="role-title">I'm a Receptionist</div>
             <div class="role-desc">
               Front-desk view of all <strong>bikes currently in the shop</strong> and their live job state (highlighting finished <strong>Ready</strong> bikes, customer details, pricing, and collection handover).
-            </div>
-          </button>
-
-          <button type="button" id="btn-choose-customer" class="role-choice-btn" data-role="customer">
-            <div class="role-icon">&#128690;</div>
-            <div class="role-title">I'm a Customer</div>
-            <div class="role-desc">
-              See only your own bikes, bike history, and repair jobs, or track a shared job link from your bike shop.
             </div>
           </button>
         </div>

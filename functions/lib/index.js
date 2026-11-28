@@ -1,13 +1,46 @@
 "use strict";
+var __createBinding = (this && this.__createBinding) || (Object.create ? (function(o, m, k, k2) {
+    if (k2 === undefined) k2 = k;
+    var desc = Object.getOwnPropertyDescriptor(m, k);
+    if (!desc || ("get" in desc ? !m.__esModule : desc.writable || desc.configurable)) {
+      desc = { enumerable: true, get: function() { return m[k]; } };
+    }
+    Object.defineProperty(o, k2, desc);
+}) : (function(o, m, k, k2) {
+    if (k2 === undefined) k2 = k;
+    o[k2] = m[k];
+}));
+var __setModuleDefault = (this && this.__setModuleDefault) || (Object.create ? (function(o, v) {
+    Object.defineProperty(o, "default", { enumerable: true, value: v });
+}) : function(o, v) {
+    o["default"] = v;
+});
+var __importStar = (this && this.__importStar) || (function () {
+    var ownKeys = function(o) {
+        ownKeys = Object.getOwnPropertyNames || function (o) {
+            var ar = [];
+            for (var k in o) if (Object.prototype.hasOwnProperty.call(o, k)) ar[ar.length] = k;
+            return ar;
+        };
+        return ownKeys(o);
+    };
+    return function (mod) {
+        if (mod && mod.__esModule) return mod;
+        var result = {};
+        if (mod != null) for (var k = ownKeys(mod), i = 0; i < k.length; i++) if (k[i] !== "default") __createBinding(result, mod, k[i]);
+        __setModuleDefault(result, mod);
+        return result;
+    };
+})();
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.verifySignature = verifySignature;
 exports.registerExternalMessageTransport = registerExternalMessageTransport;
-const functions = require("firebase-functions/v1");
+const functions = __importStar(require("firebase-functions/v1"));
 // const functions = require("firebase-functions/v1")
-const Typesense = require("typesense");
+const Typesense = __importStar(require("typesense"));
 const app_1 = require("firebase-admin/app");
 const firestore_1 = require("firebase-admin/firestore");
-const crypto = require("crypto");
+const crypto = __importStar(require("crypto"));
 const app = (0, app_1.initializeApp)();
 const db = (0, firestore_1.getFirestore)(app);
 const typesense = new Typesense.Client({
@@ -228,19 +261,29 @@ async function performGuardedShareRollback(docId, ref, beforeData, afterData, ev
     }, { merge: true });
     return ref.delete();
 }
+exports.onShareDocumentCreate = functions.region("europe-west2").
+    firestore.document("shared_jobs/{docId}").
+    onCreate(async (snap, context) => {
+    const docId = context.params.docId;
+    const afterData = snap.data();
+    if (!afterData)
+        return null;
+    if (afterData.signature && afterData.writerPublicKey) {
+        if (!isValidSignedShareData(docId, afterData)) {
+            return performGuardedShareRollback(docId, snap.ref, null, afterData, context.eventId);
+        }
+    }
+    // Valid creation: perform ZERO Firestore writes -> runs strictly once!
+    return null;
+});
 exports.onShareDocumentWrite = functions.region("europe-west2").
     firestore.document("shared_jobs/{docId}").
-    onWrite(async (change, context) => {
+    onUpdate(async (change, context) => {
     const docId = context.params.docId;
-    const beforeData = change.before.exists ? change.before.data() : null;
-    const afterData = change.after.exists ? change.after.data() : null;
-    // Document deleted: only restore if beforeData was a genuinely valid signed share doc
-    if (!afterData) {
-        if (beforeData && (beforeData.ownerPublicKey || beforeData.signature)) {
-            return performGuardedShareRollback(docId, change.before.ref, beforeData, null, context.eventId);
-        }
+    const beforeData = change.before.data();
+    const afterData = change.after.data();
+    if (!afterData)
         return null;
-    }
     // Fast no-op exit: if security-relevant fields are unchanged (e.g. timestamp touch),
     // perform ZERO Firestore reads/writes and stop immediately.
     if (beforeData && hasSameShareSecurityFields(beforeData, afterData)) {
@@ -273,38 +316,29 @@ function registerExternalMessageTransport(adapter) {
 }
 exports.onHabitChatMessageWrite = functions.region("europe-west2").
     firestore.document("job_chats/{docId}/messages/{msgId}").
-    onWrite(async (change, context) => {
+    onCreate(async (snap, context) => {
     const { docId, msgId } = context.params;
-    const beforeData = change.before.exists ? change.before.data() : null;
-    const afterData = change.after.exists ? change.after.data() : null;
-    // Delete event (including our own delete of an invalid message): exit immediately with 0 ops
+    const afterData = snap.data();
     if (!afterData)
         return null;
-    // Unchanged security fields on update: exit immediately (no duplicate notifications or writes)
-    if (beforeData &&
-        beforeData.ciphertext === afterData.ciphertext &&
-        beforeData.writerPublicKey === afterData.writerPublicKey &&
-        beforeData.signature === afterData.signature) {
-        return null;
-    }
     const { ciphertext, writerPublicKey, signature } = afterData;
     if (!ciphertext || !writerPublicKey || !signature) {
-        return change.after.ref.delete();
+        return snap.ref.delete();
     }
     const payloadString = `${docId}:${msgId}:${ciphertext}`;
     if (!verifySignature(writerPublicKey, signature, payloadString)) {
-        return change.after.ref.delete();
+        return snap.ref.delete();
     }
     const shareSnap = await db.collection("shared_jobs").doc(docId).get();
     if (!shareSnap.exists) {
-        return change.after.ref.delete();
+        return snap.ref.delete();
     }
     const shareData = shareSnap.data() || {};
     const allowed = Array.isArray(shareData.allowedPublicKeys) ?
         shareData.allowedPublicKeys : [];
     const owner = shareData.ownerPublicKey || shareData.writerPublicKey;
     if (!allowed.includes(writerPublicKey) && owner !== writerPublicKey) {
-        return change.after.ref.delete();
+        return snap.ref.delete();
     }
     // Notify participants in the shared job whose public key differs from writerPublicKey
     const allParticipants = Array.from(new Set([...allowed, ...(owner ? [owner] : [])]));

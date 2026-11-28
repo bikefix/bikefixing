@@ -7,7 +7,6 @@ import { getSig, CryptoKeys, E2EE } from './crypto.js'
 import localFirst from './localFirst.js'
 import firebase from 'firebase/compat/app'
 import 'firebase/compat/firestore'
-import TypesenseInstantSearchAdapter from 'typesense-instantsearch-adapter'
 
 export { deepEqual, localFirst, CryptoKeys, E2EE }
 
@@ -71,7 +70,8 @@ export function parseJwt(token) {
   return JSON.parse(new TextDecoder().decode(bytes))
 }
 
-export function getSearchAdapter(apiKey, nodes) {
+export async function getSearchAdapter(apiKey, nodes) {
+  const { default: TypesenseInstantSearchAdapter } = await import('typesense-instantsearch-adapter')
   return new TypesenseInstantSearchAdapter({
     server: {
       apiKey,
@@ -490,7 +490,11 @@ if (typeof window !== 'undefined') {
 asyncUser()
   .then((user) => {
     if (user && 'ts_key' in user && 'ts_nodes' in user) {
-      app.jobSearch = getSearchAdapter(user.ts_key, user.ts_nodes)
+      getSearchAdapter(user.ts_key, user.ts_nodes)
+        .then((adapter) => {
+          app.jobSearch = adapter
+        })
+        .catch(() => {})
     }
     if (localFirst.hasRole()) {
       app.user = user

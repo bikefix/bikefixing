@@ -354,7 +354,7 @@ function createInitialState() {
       showDuration: false,
       description: ''
     },
-    updatedAt: Date.now()
+    updatedAt: 0
   }
   // Non-enumerable legacy aliases so JSON.stringify emits only `jobs` / `deletedJobIds`
   // while older callers reading `state.habits` still work transparently.
@@ -3509,7 +3509,17 @@ class LocalFirstCore extends EventTarget {
         version: 3,
         bucket: 'parts',
         updatedAt,
-        profile: src.profile ? { shopId: src.profile.shopId || '', shopName: src.profile.shopName || '' } : {},
+        profile: src.profile
+          ? {
+              shopId: src.profile.shopId || '',
+              shopName: src.profile.shopName || '',
+              openingHours: src.profile.openingHours || '',
+              geohash: src.profile.geohash || '',
+              phone: src.profile.phone || '',
+              email: src.profile.email || '',
+              displayName: src.profile.displayName || ''
+            }
+          : {},
         parts: Array.isArray(src.parts) ? src.parts : [],
         privateParts:
           src.privateParts && typeof src.privateParts === 'object' ? { ...src.privateParts } : {},
@@ -3537,9 +3547,25 @@ class LocalFirstCore extends EventTarget {
       pagesB.updatedAt || 0,
       Date.now()
     )
+    const jobsProfile = jobsB.profile || {}
+    const partsProfile = partsB.profile || {}
+    const pickBucketProfile = (key) => {
+      const a = jobsProfile[key]
+      if (a !== undefined && a !== null && String(a).trim() !== '') return a
+      const b = partsProfile[key]
+      if (b !== undefined && b !== null && String(b).trim() !== '') return b
+      return ''
+    }
     const mergedProfile = {
-      ...(partsB.profile || {}),
-      ...(jobsB.profile || {})
+      ...partsProfile,
+      ...jobsProfile,
+      displayName: pickBucketProfile('displayName'),
+      shopName: pickBucketProfile('shopName'),
+      shopId: pickBucketProfile('shopId'),
+      phone: pickBucketProfile('phone'),
+      email: pickBucketProfile('email'),
+      openingHours: pickBucketProfile('openingHours'),
+      geohash: pickBucketProfile('geohash')
     }
     const jobsList = Array.isArray(jobsB.jobs)
       ? jobsB.jobs
@@ -3598,7 +3624,7 @@ class LocalFirstCore extends EventTarget {
       updatedAt:
         this.state && typeof this.state.updatedAt === 'number'
           ? this.state.updatedAt
-          : Date.now(),
+          : 0,
       role: this.state ? this.state.role || null : null,
       profile:
         this.state && this.state.profile
@@ -3903,7 +3929,8 @@ class LocalFirstCore extends EventTarget {
     this.state.selectedHabitId = parsed.selectedHabitId || 'all'
     this.state.selectedYear = parsed.selectedYear || this.CURRENT_YEAR
     this.state.showQuickLogOnStartup = Boolean(parsed.showQuickLogOnStartup)
-    this.state.updatedAt = parsed.updatedAt || Date.now()
+    this.state.updatedAt =
+      typeof parsed.updatedAt === 'number' ? parsed.updatedAt : Date.now()
     this.emitChange('apply')
   }
 
@@ -6510,10 +6537,18 @@ class LocalFirstCore extends EventTarget {
           this.setFirestoreEnabled(true)
         }
         this.saveSyncSettings()
-        return this.pullAndMergeAll().then((res) => ({
-          ...res,
-          syncCode: formattedCode
-        }))
+        return this.pullAndMergeAll().then((res) => {
+          if (this.isTargetEnabled('firestore') && core.SyncTargets?.Firestore?.startLiveSync) {
+            core.SyncTargets.Firestore.startLiveSync()
+          }
+          if (this.isTargetEnabled('localLan') && core.SyncTargets?.LocalLAN?.startLiveSync) {
+            core.SyncTargets.LocalLAN.startLiveSync()
+          }
+          return {
+            ...res,
+            syncCode: formattedCode
+          }
+        })
       },
 
       broadcastWriteDebounced(payload, delayMs = 300) {
@@ -6673,6 +6708,7 @@ class LocalFirstCore extends EventTarget {
             const hasChanges = finalHash !== initialHash
             core.applyPayloadToState(currentMerged)
             core.saveState(true)
+            core.emitChange('multi_device_sync', { hasChanges })
 
             const allRemotesHaveFinalHash =
               decodedPayloads.length > 0 &&

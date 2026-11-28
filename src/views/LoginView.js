@@ -45,7 +45,12 @@ export function checkURLHashForDeviceSync() {
     if (!code || !pass) return null
 
     if (window.history && window.history.replaceState) {
-      window.history.replaceState(null, '', window.location.pathname)
+      const safeSearch = new URLSearchParams(window.location.search || '')
+      ;['code', 'syncCode', 'col', 'pass', 'pwd', 'password', 'lan', 'lp'].forEach((k) =>
+        safeSearch.delete(k)
+      )
+      const qs = safeSearch.toString()
+      window.history.replaceState(null, '', `${window.location.pathname}${qs ? `?${qs}` : ''}`)
     }
 
     return localFirst.SyncManager.pairDevice(code, pass, lan, lanProof).then((res) => ({
@@ -75,6 +80,7 @@ export function renderLoginView(container, app) {
     pairPromise
       .then((res) => {
         if (res) {
+          updateAppUser()
           feedbackMsg = `Personal Device Connected! Master Passphrase & Multi-Device Sync configured (Channel ${res.code}).`
           render()
         }
@@ -84,6 +90,20 @@ export function renderLoginView(container, app) {
         render()
       })
   }
+
+  const unsubSyncChange = localFirst.subscribe((detail) => {
+    if (!wrapper.isConnected) {
+      unsubSyncChange()
+      return
+    }
+    if (detail && detail.type === 'multi_device_sync') {
+      const activeTag = document.activeElement?.tagName?.toUpperCase()
+      if (activeTag !== 'INPUT' && activeTag !== 'TEXTAREA') {
+        updateAppUser()
+        render()
+      }
+    }
+  })
 
   localFirst.CryptoKeys.getOrCreateUserKeyPair()
     .then((kp) => {
@@ -185,7 +205,7 @@ export function renderLoginView(container, app) {
           </div>
 
           ${
-            role === 'shop'
+            role !== 'customer'
               ? `
             <label class="form-field" style="margin-bottom: 8px;">
               <span>Bike Shop Name</span>
@@ -325,9 +345,11 @@ export function renderLoginView(container, app) {
       roleLabelFor(targetRole)
     const shopNameRaw = wrapper.querySelector('#identity-shop-name')?.value.trim()
     const shopName =
-      targetRole === 'shop'
-        ? shopNameRaw || localFirst.state.profile?.shopName || displayName
-        : ''
+      targetRole === 'customer'
+        ? ''
+        : shopNameRaw ||
+          localFirst.state.profile?.shopName ||
+          (targetRole === 'shop' ? displayName : '')
     const phone = wrapper.querySelector('#identity-phone')?.value.trim() || ''
     const email = wrapper.querySelector('#identity-email')?.value.trim() || ''
     const openingHoursRaw = wrapper.querySelector('#identity-opening-hours')?.value.trim()

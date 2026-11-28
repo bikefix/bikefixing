@@ -50,6 +50,7 @@ const emulatorSuites = [
   'tests/e2e-customer-share-emulator.mjs',
   'tests/e2e-share-roundtrip-emulator.mjs',
   'tests/e2e-multi-device-sync-emulator.mjs',
+  'tests/e2e-cross-browser-link-sync-emulator.mjs',
   'tests/e2e-encrypted-chat-emulator.mjs',
   'tests/e2e-security-privacy-emulator.mjs',
   'tests/e2e-booking-accept-emulator.mjs',

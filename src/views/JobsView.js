@@ -1050,7 +1050,7 @@ export function renderJobsView(container, app) {
                       </span>
                       <span style="display:inline-flex; flex-wrap:wrap; gap:6px;">
                         <button type="button" id="btn-import-site-pages" class="btn btn-secondary btn-sm" data-testid="btn-import-site-pages">
-                          Import Site Pages
+                          Import Current Pages
                         </button>
                         <input type="file" id="shop-pages-json-file" accept=".json,application/json" style="display:none;" data-testid="shop-pages-json-file" />
                         <button type="button" id="btn-import-pages-json" class="btn btn-secondary btn-sm" data-testid="btn-import-pages-json">
@@ -2382,33 +2382,34 @@ export function renderJobsView(container, app) {
 
     const importSitePagesBtn = wrapper.querySelector('#btn-import-site-pages')
     if (importSitePagesBtn) {
-      importSitePagesBtn.addEventListener('click', () => {
-        const doImport = (sitePagesData) => {
+      importSitePagesBtn.addEventListener('click', async () => {
+        const originalText = importSitePagesBtn.textContent
+        importSitePagesBtn.disabled = true
+        importSitePagesBtn.textContent = 'Importing...'
+        try {
+          const sitePagesData = await localFirst.fetchCurrentSitePages(app)
           const dataObj =
             sitePagesData && sitePagesData.pages ? sitePagesData.pages : sitePagesData
           if (!dataObj || Object.keys(dataObj).length === 0) {
-            setBanner('No site pages JSON data loaded yet.', 'info')
+            setBanner('No current site pages found in Firestore or cache to import.', 'info')
             return
           }
-          localFirst.importSitePagesFromJson(dataObj).then((res) => {
-            setBanner(
-              `Imported ${res.importedCount} new and updated ${res.updatedCount} site page(s) for editing!`,
-              'success'
-            )
-          })
-        }
-        const cachedPages = app?.store?.state?.pages
-        if (cachedPages && Object.keys(cachedPages).length > 0) {
-          doImport(cachedPages)
-        } else if (app && typeof app.getData === 'function') {
-          let handled = false
-          app.getData((d) => {
-            if (handled) return
-            handled = true
-            doImport(d)
-          })
-        } else {
-          setBanner('No site pages JSON data available to import.', 'info')
+          const res = await localFirst.importSitePagesFromJson(dataObj)
+          const shopLabel =
+            localFirst.state.profile?.shopName ||
+            localFirst.state.profile?.displayName ||
+            res.shopId
+          setBanner(
+            `Imported ${res.importedCount} new and updated ${res.updatedCount} current page(s) into "${shopLabel}" for editing. Click "Publish Public Share" to publish them to the new shop data!`,
+            'success'
+          )
+        } catch (err) {
+          setBanner(`Could not import current pages: ${err.message || err}`, 'error')
+        } finally {
+          if (importSitePagesBtn.isConnected) {
+            importSitePagesBtn.disabled = false
+            importSitePagesBtn.textContent = originalText
+          }
         }
       })
     }

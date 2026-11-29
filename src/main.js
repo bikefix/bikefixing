@@ -238,18 +238,19 @@ export const app = {
   },
 
   getData(cb = () => {}) {
-    fs.collection('anywhere')
-      .where('published', '!=', false)
-      .onSnapshot((snapshot) => {
-        const data = {}
-        snapshot.forEach((doc) => {
-          data[doc.id] = doc.data()
-        })
-        console.log('data', data)
-        store.commit('pages', data)
-        SimpleIDB.set('d', data)
-        if (cb) cb(data)
+    fs.collection('anywhere').onSnapshot((snapshot) => {
+      const data = {}
+      snapshot.forEach((doc) => {
+        const d = doc.data() || {}
+        if (d.published !== false) {
+          data[doc.id] = d
+        }
       })
+      console.log('data', data)
+      store.commit('pages', data)
+      SimpleIDB.set('d', data)
+      if (cb) cb(data)
+    })
 
     return SimpleIDB.get('d').then((d) => {
       if (d && d !== true) {

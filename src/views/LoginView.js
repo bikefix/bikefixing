@@ -151,7 +151,7 @@ export function renderLoginView(container, app) {
         : ''
     const qrSvgHtml =
       isShareMode && pairingUrl && localFirst.generateQRCodeSVG
-        ? localFirst.generateQRCodeSVG(pairingUrl, 200)
+        ? localFirst.generateQRCodeSVG(pairingUrl, 260, { fgColor: '#000000', bgColor: '#ffffff' })
         : ''
 
     wrapper.innerHTML = `

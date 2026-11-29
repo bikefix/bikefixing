@@ -18,6 +18,7 @@ export const STATUSES = [
 ]
 
 export const ROLES = ['shop', 'mechanic', 'receptionist', 'customer']
+export const DEFAULT_SHOP_ID = 'shop_bikefix'
 export const IN_SHOP_STATUSES = ['Ready', 'AwaitingCustomer', 'AwaitingParts', 'ToDo', 'Booked']
 export const SYNC_BUCKETS = ['jobs', 'bikes', 'parts', 'pages']
 
@@ -2783,6 +2784,7 @@ class LocalFirstCore extends EventTarget {
       tag: String(page.tag || '').trim(),
       Weight: Number.isFinite(Number(page.Weight)) ? Number(page.Weight) : 10,
       published: page.published !== false,
+      ...(page.sourcePageId ? { sourcePageId: String(page.sourcePageId).trim() } : {}),
       ownerPublicKey: String(page.ownerPublicKey || '').trim(),
       signature: String(page.signature || '').trim(),
       updatedAt: typeof page.updatedAt === 'number' ? page.updatedAt : Date.now()
@@ -2993,10 +2995,77 @@ class LocalFirstCore extends EventTarget {
   }
 
   /**
-   * Import site pages JSON (object map from `anywhere`/store.state.pages or array of page objects)
-   * into the current Bike Shop Owner's editable shopPages.
+   * Fetch the current legacy site pages from Firestore (`anywhere` collection) or cached store/app.
+   * Includes legacy docs where `published` is omitted and excludes only `published === false`.
    */
-  async importSitePagesFromJson(rawInput) {
+  async fetchCurrentSitePages(app = null) {
+    const cached = app?.store?.state?.pages
+    if (cached && typeof cached === 'object' && Object.keys(cached).length > 0) {
+      return cached
+    }
+
+    // Prefer direct live Firestore query against `anywhere` so importing works from /jobs
+    // even if the owner never visited / first or IndexedDB cache is empty/stale.
+    try {
+      await this.SyncTargets.Firestore.init()
+      if (this.SyncTargets.Firestore.db) {
+        const snap = await this.SyncTargets.Firestore.db.collection('anywhere').get()
+        const pagesMap = {}
+        snap.forEach((doc) => {
+          const d = doc.data() || {}
+          if (d.published !== false) {
+            pagesMap[doc.id] = { id: doc.id, ...d }
+          }
+        })
+        if (Object.keys(pagesMap).length > 0) {
+          if (app?.store && typeof app.store.commit === 'function') {
+            app.store.commit('pages', pagesMap)
+          }
+          return pagesMap
+        }
+      }
+    } catch {
+      // Fall through to app.getData() fallback (offline / mocked unit test environment)
+    }
+
+    if (app && typeof app.getData === 'function') {
+      return new Promise((resolve) => {
+        let resolved = false
+        let fallbackTimer = null
+        const finish = (val) => {
+          if (resolved) return
+          resolved = true
+          if (fallbackTimer) clearTimeout(fallbackTimer)
+          resolve(val || {})
+        }
+        fallbackTimer = setTimeout(() => finish({}), 2500)
+        const maybePromise = app.getData((d) => {
+          const obj = d && d.pages ? d.pages : d
+          if (obj && typeof obj === 'object' && Object.keys(obj).length > 0) {
+            finish(obj)
+          }
+        })
+        if (maybePromise && typeof maybePromise.then === 'function') {
+          maybePromise
+            .then((d) => {
+              const obj = d && d.pages ? d.pages : d
+              if (obj && typeof obj === 'object' && Object.keys(obj).length > 0) {
+                finish(obj)
+              }
+            })
+            .catch(() => {})
+        }
+      })
+    }
+
+    return {}
+  }
+
+  /**
+   * Import site pages JSON (object map from `anywhere`/store.state.pages or array of page objects)
+   * into the current Bike Shop Owner's editable shopPages (or Bikefix default shop when shopIdOverride is passed).
+   */
+  async importSitePagesFromJson(rawInput, options = {}) {
     let parsed = rawInput
     if (typeof rawInput === 'string') {
       try {
@@ -3016,7 +3085,7 @@ class LocalFirstCore extends EventTarget {
       ? parsed.map((p, idx) => [p?.id || `site_page_${idx}`, p])
       : Object.entries(parsed)
 
-    const shopId = this.getActiveShopId()
+    const shopId = String(options.shopId || this.getActiveShopId() || DEFAULT_SHOP_ID).trim()
     const existingPages = this.getShopPages(shopId)
     let importedCount = 0
     let updatedCount = 0
@@ -3036,21 +3105,20 @@ class LocalFirstCore extends EventTarget {
       }
       const rawUrl = String(pageObj.url || '/').trim() || '/'
       const normUrl = rawUrl.startsWith('/') ? rawUrl : `/${rawUrl}`
-      const targetId = `sp_site_${shopId}_${String(rawId || title).replace(/[^a-zA-Z0-9_-]/g, '_')}`
-      const alreadyExists = existingPages.some(
-        (ep) =>
-          ep.id === targetId ||
-          (ep.url === normUrl && ep.title.toLowerCase() === title.toLowerCase())
-      )
+      const cleanSourceId = String(pageObj.id || rawId || '').trim()
+      const targetId = `sp_site_${shopId}_${String(cleanSourceId || title).replace(/[^a-zA-Z0-9_-]/g, '_')}`
       const existingMatch = existingPages.find(
         (ep) =>
           ep.id === targetId ||
+          (cleanSourceId && ep.sourcePageId === cleanSourceId) ||
           (ep.url === normUrl && ep.title.toLowerCase() === title.toLowerCase())
       )
+      const alreadyExists = Boolean(existingMatch)
       const markdownContent = htmlToMarkdown(pageObj.content || '')
       const result = await this.saveShopPage({
         id: existingMatch ? existingMatch.id : targetId,
         shopId,
+        sourcePageId: cleanSourceId || undefined,
         url: normUrl,
         title,
         content: markdownContent,
@@ -3069,7 +3137,7 @@ class LocalFirstCore extends EventTarget {
       }
     }
 
-    return { importedCount, updatedCount, skippedCount, pages: saved }
+    return { importedCount, updatedCount, skippedCount, shopId, pages: saved }
   }
 
   addJobLabour(jobId, { title = 'Workshop Labour', hours = 1, rate = 40, price } = {}) {
@@ -6901,9 +6969,11 @@ class LocalFirstCore extends EventTarget {
 
             const finalHash = core.computeDataHash(currentMerged)
             const hasChanges = finalHash !== initialHash
-            core.applyPayloadToState(currentMerged)
-            core.saveState(true)
-            core.emitChange('multi_device_sync', { hasChanges })
+            if (hasChanges) {
+              core.applyPayloadToState(currentMerged)
+              core.saveState(true)
+              core.emitChange('multi_device_sync', { hasChanges: true })
+            }
 
             const allRemotesHaveFinalHash =
               decodedPayloads.length > 0 &&

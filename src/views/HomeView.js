@@ -1,4 +1,5 @@
 import localFirst, {
+  DEFAULT_SHOP_ID,
   decodeGeohashBounds,
   getDistanceBetweenGeohashesKm
 } from '../localFirst.js'
@@ -463,18 +464,54 @@ export function renderHomeView(container, app) {
     const urls = Object.keys(pages).map((p) => pages[p]?.url)
 
     const matchedGlobal = Object.keys(pages)
-      .filter((k) => urlMatchesPath(pages[k]?.url, path))
+      .filter((k) => pages[k] && pages[k].published !== false && urlMatchesPath(pages[k]?.url, path))
       .map((k) => ({ ...pages[k], id: k, _isShopPage: false }))
 
     const selectedShopId = localFirst.getSelectedShopId()
-    const matchedShop = selectedShopId
-      ? localFirst
-          .getVerifiedShopPages(selectedShopId, getAllExtraPages())
+    const extraPages = getAllExtraPages()
+    let activeShopIdForPages = selectedShopId
+    let matchedShop = []
+    if (activeShopIdForPages) {
+      matchedShop = localFirst
+        .getVerifiedShopPages(activeShopIdForPages, extraPages)
+        .filter((sp) => urlMatchesPath(sp.url, path))
+        .map((sp) => ({ ...sp, _isShopPage: true }))
+    } else {
+      // Transition to the new shop data: if default shop "Bikefix" (shop_bikefix) has published
+      // pages in shop_public, display Bikefix's verified shop pages by default!
+      const defaultBikefixBundle = remotePublicShops.find(
+        (b) => b && b.shopId === DEFAULT_SHOP_ID && Array.isArray(b.pages) && b.pages.length > 0
+      )
+      const defaultBikefixPages = defaultBikefixBundle
+        ? defaultBikefixBundle.pages.filter((sp) => sp && sp.published !== false)
+        : localFirst.getShopPages(DEFAULT_SHOP_ID)
+      if (defaultBikefixPages.length > 0) {
+        activeShopIdForPages = DEFAULT_SHOP_ID
+        matchedShop = defaultBikefixPages
           .filter((sp) => urlMatchesPath(sp.url, path))
-          .map((sp) => ({ ...sp, _isShopPage: true }))
-      : []
+          .map((sp) => ({
+            ...sp,
+            shopName: sp.shopName || defaultBikefixBundle?.shopName || 'Bikefix',
+            _isShopPage: true
+          }))
+      }
+    }
 
-    const matchedPages = [...matchedGlobal, ...matchedShop]
+    // Avoid duplicating legacy `anywhere` pages that have already been imported into the active shop
+    const importedSourceIds = new Set(
+      matchedShop.map((sp) => String(sp.sourcePageId || '').trim()).filter(Boolean)
+    )
+    const importedTitleKeys = new Set(
+      matchedShop.map((sp) => `${normalizePageUrl(sp.url)}|${String(sp.title || '').trim().toLowerCase()}`)
+    )
+    const filteredGlobal = matchedGlobal.filter((gp) => {
+      if (importedSourceIds.has(String(gp.id || '').trim())) return false
+      const key = `${normalizePageUrl(gp.url)}|${String(gp.title || '').trim().toLowerCase()}`
+      if (importedTitleKeys.has(key)) return false
+      return true
+    })
+
+    const matchedPages = [...filteredGlobal, ...matchedShop]
       .sort((a, b) => +(a.Weight || 0) - +(b.Weight || 0))
       .map((p) => {
         const rawContent = p.content || ''

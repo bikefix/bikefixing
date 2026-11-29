@@ -223,27 +223,131 @@ async function run() {
 
     // ------------------------------------------------------------------
     // 3. LIVE CROSS-BROWSER UPDATES (Chromium -> Firefox without reload!)
+    //    Set Firefox to its OWN local role (mechanic) & user name ("Sam Mechanic"),
+    //    then update EVERY OTHER setting on Chromium ("Alice Owner" / shop) and verify:
+    //    - Firefox strictly preserves its OWN role ("mechanic") & displayName ("Sam Mechanic")
+    //    - EVERY OTHER setting syncs live from Chromium -> Firefox!
     // ------------------------------------------------------------------
-    // Leave Firefox open on /login while Chromium updates Shop Name & Opening Hours
     await ffPage.goto(`${server.baseUrl}/login?emulator=1`, { waitUntil: 'domcontentloaded' })
     await ffPage.waitForSelector('[data-testid="input-shop-name"]')
+    await ffPage.fill('#identity-display-name', 'Sam Mechanic')
+    await ffPage.click('[data-testid="select-role-mechanic"]')
+    await ffPage.waitForFunction(() => {
+      const core = window.HabitualCore
+      return core.state.role === 'mechanic' && core.state.profile?.displayName === 'Sam Mechanic'
+    })
 
+    // Chromium updates Shop Name, Opening Hours, Phone, Email, Geohash + all app settings
     await chromePage.goto(`${server.baseUrl}/login?emulator=1`, { waitUntil: 'domcontentloaded' })
     await chromePage.waitForSelector('[data-testid="input-shop-name"]')
     await chromePage.fill('[data-testid="input-shop-name"]', updatedShopName)
     await chromePage.fill('[data-testid="input-opening-hours"]', updatedHours)
+    await chromePage.fill('#identity-phone', '+44 20 7946 0123')
+    await chromePage.fill('#identity-email', 'hello@camdencycleworks.co.uk')
+    await chromePage.fill('[data-testid="input-shop-geohash"]', 'gcpvj0dv')
     await chromePage.click('#btn-save-profile')
 
-    // Firefox receives the updated Shop Name & Opening Hours LIVE without reloading!
+    // Also update non-profile app settings on Chromium and broadcast
+    await chromePage.evaluate(() => {
+      const core = window.HabitualCore
+      core.state.customerLocation = {
+        geohash: 'gcpvj0dv',
+        autoUpdateOnVisit: true,
+        autoDownloadNearby: true,
+        radiusKm: 30,
+        updatedAt: Date.now()
+      }
+      core.state.showQuickLogOnStartup = true
+      core.state.backgroundSync = true
+      core.state.dayBoundaryMode = '4am'
+      core.state.selectedShopId = 'shop_camden_cycle_works_hq'
+      core.state.selectedShopPublicKey = 'pk_shop_synced_123'
+      core.state.selectedJobId = 'job_pinned_99'
+      core.state.selectedYear = 2027
+      core.state.allPreferences = {
+        sortOrder: 'alphabetical',
+        sortReverse: true,
+        showStreak: true,
+        showCount: false,
+        showDuration: true,
+        description: 'Synced workshop prefs'
+      }
+      core.saveState()
+    })
+
+    // Firefox receives the updated Shop Name, Opening Hours, Phone, Email, Geohash & ALL settings LIVE
+    // while strictly keeping its OWN device role (mechanic) and user name (Sam Mechanic)!
     await ffPage.waitForFunction(
       ([expectedName, expectedHours]) => {
+        const core = window.HabitualCore
         const nameEl = document.querySelector('[data-testid="input-shop-name"]')
         const hoursEl = document.querySelector('[data-testid="input-opening-hours"]')
-        return nameEl?.value === expectedName && hoursEl?.value === expectedHours
+        return (
+          nameEl?.value === expectedName &&
+          hoursEl?.value === expectedHours &&
+          core.state.dayBoundaryMode === '4am' &&
+          core.state.allPreferences?.sortOrder === 'alphabetical'
+        )
       },
       [updatedShopName, updatedHours],
       { timeout: 15000 }
     )
+
+    const ffSettingsSnapshot = await ffPage.evaluate(() => {
+      const core = window.HabitualCore
+      return {
+        role: core.state.role,
+        displayName: core.state.profile?.displayName,
+        shopName: core.state.profile?.shopName,
+        openingHours: core.state.profile?.openingHours,
+        phone: core.state.profile?.phone,
+        email: core.state.profile?.email,
+        geohash: core.state.profile?.geohash,
+        customerLocation: core.getCustomerLocation(),
+        showQuickLogOnStartup: core.state.showQuickLogOnStartup,
+        backgroundSync: core.state.backgroundSync,
+        dayBoundaryMode: core.state.dayBoundaryMode,
+        selectedShopId: core.state.selectedShopId,
+        selectedShopPublicKey: core.state.selectedShopPublicKey,
+        selectedJobId: core.state.selectedJobId,
+        selectedYear: core.state.selectedYear,
+        allPreferences: core.state.allPreferences
+      }
+    })
+
+    // Device-local fields MUST stay untouched on Firefox
+    assert.equal(ffSettingsSnapshot.role, 'mechanic', 'Firefox device role must NOT be overwritten by sync')
+    assert.equal(
+      ffSettingsSnapshot.displayName,
+      'Sam Mechanic',
+      'Firefox device user displayName must NOT be overwritten by sync'
+    )
+
+    // EVERY OTHER setting MUST have synced from Chromium -> Firefox
+    assert.equal(ffSettingsSnapshot.shopName, updatedShopName)
+    assert.equal(ffSettingsSnapshot.openingHours, updatedHours)
+    assert.equal(ffSettingsSnapshot.phone, '+44 20 7946 0123')
+    assert.equal(ffSettingsSnapshot.email, 'hello@camdencycleworks.co.uk')
+    assert.equal(ffSettingsSnapshot.geohash, 'gcpvj0dv')
+    assert.equal(ffSettingsSnapshot.customerLocation.geohash, 'gcpvj0dv')
+    assert.equal(ffSettingsSnapshot.customerLocation.autoUpdateOnVisit, true)
+    assert.equal(ffSettingsSnapshot.customerLocation.autoDownloadNearby, true)
+    assert.equal(ffSettingsSnapshot.customerLocation.radiusKm, 30)
+    assert.equal(ffSettingsSnapshot.showQuickLogOnStartup, true)
+    assert.equal(ffSettingsSnapshot.backgroundSync, true)
+    assert.equal(ffSettingsSnapshot.dayBoundaryMode, '4am')
+    assert.equal(ffSettingsSnapshot.selectedShopId, 'shop_camden_cycle_works_hq')
+    assert.equal(ffSettingsSnapshot.selectedShopPublicKey, 'pk_shop_synced_123')
+    assert.equal(ffSettingsSnapshot.selectedJobId, 'job_pinned_99')
+    assert.equal(ffSettingsSnapshot.selectedYear, 2027)
+    assert.deepEqual(ffSettingsSnapshot.allPreferences, {
+      sortOrder: 'alphabetical',
+      sortReverse: true,
+      showStreak: true,
+      showCount: false,
+      showDuration: true,
+      description: 'Synced workshop prefs'
+    })
 
     // Chromium adds a 3rd part -> Firefox receives it live too!
     await chromePage.goto(`${server.baseUrl}/jobs?emulator=1`, { waitUntil: 'domcontentloaded' })
@@ -269,7 +373,7 @@ async function run() {
     await chromeCtx.close()
     await ffCtx.close()
     console.log(
-      'PASS: e2e-cross-browser-link-sync-emulator (Chromium -> Firefox zero-pollution pairing link synced Parts + Private Parts + Shop Name + Opening Hours + live updates!)'
+      'PASS: e2e-cross-browser-link-sync-emulator (Chromium -> Firefox zero-pollution sync synced ALL settings + Parts + Private Parts + Shop Name + Opening Hours while keeping ONLY device role & user displayName local!)'
     )
   } finally {
     if (chromeBrowser) await chromeBrowser.close()

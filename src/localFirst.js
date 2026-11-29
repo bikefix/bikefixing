@@ -1779,11 +1779,58 @@ class LocalFirstCore extends EventTarget {
     const phone = String(this.state?.profile?.phone || '').trim()
     const kp = await CryptoKeys.getOrCreateUserKeyPair()
 
-    const pages = this.getShopPages(shopId).map((p) => ({ ...p }))
-    const publicParts = this.getPartsCatalogue(shopId)
-      .filter((p) => p && Boolean(p.customerSelectable))
-      .map((p) => this.toPublicPart(p))
-      .filter(Boolean)
+    const rawPages = this.getShopPages(shopId).map((p) => ({ ...p }))
+    const pages = []
+    let stateUpdatedWithSigs = false
+    for (const sp of rawPages) {
+      let pageOut = sp
+      if (!pageOut.signature || pageOut.ownerPublicKey !== kp.publicKeyBase64) {
+        const sig = await CryptoKeys.signPayload(
+          kp.privateKey,
+          this.getShopPageSignaturePayload(pageOut)
+        )
+        pageOut = { ...pageOut, ownerPublicKey: kp.publicKeyBase64, signature: sig }
+        const idx = (this.state.shopPages || []).findIndex(
+          (x) => x && x.id === pageOut.id && x.shopId === pageOut.shopId
+        )
+        if (idx >= 0) {
+          this.state.shopPages[idx] = { ...this.state.shopPages[idx], ...pageOut }
+          stateUpdatedWithSigs = true
+        }
+      }
+      pages.push(pageOut)
+    }
+
+    const rawPublicParts = this.getPartsCatalogue(shopId).filter(
+      (p) => p && Boolean(p.customerSelectable)
+    )
+    const publicParts = []
+    for (const p of rawPublicParts) {
+      let partToPublish = p
+      if (!partToPublish.signature || partToPublish.ownerPublicKey !== kp.publicKeyBase64) {
+        const sig = await CryptoKeys.signPayload(
+          kp.privateKey,
+          this.getPartSignaturePayload(partToPublish)
+        )
+        partToPublish = {
+          ...partToPublish,
+          ownerPublicKey: kp.publicKeyBase64,
+          signature: sig
+        }
+        const idx = (this.state.parts || []).findIndex(
+          (x) => x && x.id === partToPublish.id && x.shopId === partToPublish.shopId
+        )
+        if (idx >= 0) {
+          this.state.parts[idx] = { ...this.state.parts[idx], ...partToPublish }
+          stateUpdatedWithSigs = true
+        }
+      }
+      const pub = this.toPublicPart(partToPublish)
+      if (pub) publicParts.push(pub)
+    }
+    if (stateUpdatedWithSigs) {
+      this.saveState(true)
+    }
 
     const baseBundle = {
       type: 'bikefix_shop_public',
@@ -2656,6 +2703,30 @@ class LocalFirstCore extends EventTarget {
 
     if (importedCount > 0 || updatedCount > 0) {
       this.saveState()
+      // Asynchronously ECDSA-sign imported parts with the shop owner's keypair so they verify
+      // immediately both locally and when published to the public Customer Menu
+      CryptoKeys.getOrCreateUserKeyPair()
+        .then(async (kp) => {
+          if (!kp || !kp.privateKey || !kp.publicKeyBase64) return
+          let signedAny = false
+          for (const part of importedParts) {
+            const target = (this.state.parts || []).find(
+              (x) => x && x.id === part.id && x.shopId === part.shopId
+            )
+            if (!target) continue
+            const sig = await CryptoKeys.signPayload(
+              kp.privateKey,
+              this.getPartSignaturePayload(target)
+            )
+            target.ownerPublicKey = kp.publicKeyBase64
+            target.signature = sig
+            signedAny = true
+          }
+          if (signedAny) {
+            this.saveState(true)
+          }
+        })
+        .catch(() => {})
     }
 
     return {
@@ -3492,11 +3563,16 @@ class LocalFirstCore extends EventTarget {
         profile: src.profile ? { ...src.profile } : {},
         selectedShopId: src.selectedShopId || '',
         selectedShopPublicKey: src.selectedShopPublicKey || '',
+        customerLocation: src.customerLocation ? { ...src.customerLocation } : undefined,
         jobs: jobsList,
         deletedJobIds: deletedJobs,
         updateLog: Array.isArray(src.updateLog) ? src.updateLog : [],
         selectedJobId: src.selectedJobId || src.selectedHabitId || 'all',
-        selectedYear: src.selectedYear || this.CURRENT_YEAR
+        selectedYear: src.selectedYear || this.CURRENT_YEAR,
+        showQuickLogOnStartup: Boolean(src.showQuickLogOnStartup),
+        backgroundSync: Boolean(src.backgroundSync),
+        dayBoundaryMode: src.dayBoundaryMode || 'midnight',
+        allPreferences: src.allPreferences ? { ...src.allPreferences } : undefined
       },
       bikes: {
         version: 3,
@@ -3584,9 +3660,20 @@ class LocalFirstCore extends EventTarget {
       profile: mergedProfile,
       selectedShopId: jobsB.selectedShopId || '',
       selectedShopPublicKey: jobsB.selectedShopPublicKey || '',
+      ...(jobsB.customerLocation ? { customerLocation: { ...jobsB.customerLocation } } : {}),
       jobs: jobsList,
       deletedJobIds,
       updateLog: Array.isArray(jobsB.updateLog) ? jobsB.updateLog : [],
+      selectedJobId: jobsB.selectedJobId || jobsB.selectedHabitId || 'all',
+      selectedYear: jobsB.selectedYear || this.CURRENT_YEAR,
+      ...(jobsB.showQuickLogOnStartup !== undefined
+        ? { showQuickLogOnStartup: Boolean(jobsB.showQuickLogOnStartup) }
+        : {}),
+      ...(jobsB.backgroundSync !== undefined
+        ? { backgroundSync: Boolean(jobsB.backgroundSync) }
+        : {}),
+      ...(jobsB.dayBoundaryMode ? { dayBoundaryMode: jobsB.dayBoundaryMode } : {}),
+      ...(jobsB.allPreferences ? { allPreferences: { ...jobsB.allPreferences } } : {}),
       bikes: Array.isArray(bikesB.bikes) ? bikesB.bikes : [],
       deletedBikeIds: Array.isArray(bikesB.deletedBikeIds) ? bikesB.deletedBikeIds : [],
       parts: Array.isArray(partsB.parts) ? partsB.parts : [],
@@ -3662,6 +3749,9 @@ class LocalFirstCore extends EventTarget {
         this.state && this.state.showQuickLogOnStartup
           ? this.state.showQuickLogOnStartup
           : false,
+      backgroundSync: Boolean(this.state && this.state.backgroundSync),
+      dayBoundaryMode:
+        this.state && this.state.dayBoundaryMode ? this.state.dayBoundaryMode : 'midnight',
       allPreferences:
         this.state && this.state.allPreferences
           ? { ...this.state.allPreferences }
@@ -3926,9 +4016,30 @@ class LocalFirstCore extends EventTarget {
     if (Array.isArray(parsed.updateLog)) {
       this.state.updateLog = parsed.updateLog
     }
-    this.state.selectedHabitId = parsed.selectedHabitId || 'all'
+    const resolvedSelectedJobId = parsed.selectedJobId || parsed.selectedHabitId || 'all'
+    this.state.selectedJobId = resolvedSelectedJobId
+    this.state.selectedHabitId = resolvedSelectedJobId
     this.state.selectedYear = parsed.selectedYear || this.CURRENT_YEAR
     this.state.showQuickLogOnStartup = Boolean(parsed.showQuickLogOnStartup)
+    if (parsed.backgroundSync !== undefined) {
+      this.state.backgroundSync = Boolean(parsed.backgroundSync)
+    }
+    if (parsed.dayBoundaryMode !== undefined) {
+      this.state.dayBoundaryMode = String(parsed.dayBoundaryMode || 'midnight')
+    }
+    if (parsed.allPreferences && typeof parsed.allPreferences === 'object') {
+      this.state.allPreferences = {
+        ...(this.state.allPreferences || {
+          sortOrder: 'manual',
+          sortReverse: false,
+          showStreak: false,
+          showCount: true,
+          showDuration: false,
+          description: ''
+        }),
+        ...parsed.allPreferences
+      }
+    }
     this.state.updatedAt =
       typeof parsed.updatedAt === 'number' ? parsed.updatedAt : Date.now()
     this.emitChange('apply')
@@ -4399,22 +4510,98 @@ class LocalFirstCore extends EventTarget {
       if (b !== undefined && b !== null && String(b).trim() !== '') return b
       return ''
     }
+    const localDisplayName = String(
+      (localPayload.profile && localPayload.profile.displayName) || ''
+    ).trim()
+    const remoteDisplayName = String(
+      (remotePayload.profile && remotePayload.profile.displayName) || ''
+    ).trim()
+    const mergedPublishAt = Math.max(
+      Number(localPayload.profile?.lastPublicPublishAt || 0) || 0,
+      Number(remotePayload.profile?.lastPublicPublishAt || 0) || 0
+    )
     const mergedProfile = {
       ...secondaryProfile,
       ...primaryProfile,
-      displayName: pickNonEmpty('displayName'),
+      // Device-local user name: never overwrite this device's user name with another device's name
+      displayName: localDisplayName || remoteDisplayName,
       shopName: pickNonEmpty('shopName'),
       shopId: pickNonEmpty('shopId'),
       phone: pickNonEmpty('phone'),
       email: pickNonEmpty('email'),
       openingHours: pickNonEmpty('openingHours'),
-      geohash: pickNonEmpty('geohash')
+      geohash: pickNonEmpty('geohash'),
+      ...(mergedPublishAt > 0 ? { lastPublicPublishAt: mergedPublishAt } : {})
     }
+
+    // Merge customerLocation (preferring whichever side has the newer customerLocation.updatedAt,
+    // or non-empty geohash / payload updatedAt as tiebreaker)
+    const localLoc = localPayload.customerLocation || null
+    const remoteLoc = remotePayload.customerLocation || null
+    let mergedCustomerLocation
+    if (localLoc || remoteLoc) {
+      const localLocTs = Number(localLoc?.updatedAt || 0) || 0
+      const remoteLocTs = Number(remoteLoc?.updatedAt || 0) || 0
+      const preferRemoteLoc =
+        remoteLocTs > localLocTs ||
+        (remoteLocTs === localLocTs &&
+          ((remoteLoc?.geohash && !localLoc?.geohash) || (remoteIsNewer && Boolean(remoteLoc))))
+      const primaryLoc = preferRemoteLoc ? remoteLoc || {} : localLoc || {}
+      const secondaryLoc = preferRemoteLoc ? localLoc || {} : remoteLoc || {}
+      mergedCustomerLocation = {
+        geohash: primaryLoc.geohash || secondaryLoc.geohash || '',
+        autoUpdateOnVisit: Boolean(
+          primaryLoc.autoUpdateOnVisit !== undefined
+            ? primaryLoc.autoUpdateOnVisit
+            : secondaryLoc.autoUpdateOnVisit
+        ),
+        autoDownloadNearby: Boolean(
+          primaryLoc.autoDownloadNearby !== undefined
+            ? primaryLoc.autoDownloadNearby
+            : secondaryLoc.autoDownloadNearby
+        ),
+        radiusKm:
+          Number(primaryLoc.radiusKm) > 0
+            ? Number(primaryLoc.radiusKm)
+            : Number(secondaryLoc.radiusKm) > 0
+              ? Number(secondaryLoc.radiusKm)
+              : 15,
+        updatedAt: Math.max(localLocTs, remoteLocTs)
+      }
+    }
+
+    const pickSetting = (key, defaultVal) => {
+      const primary = remoteIsNewer ? remotePayload : localPayload
+      const secondary = remoteIsNewer ? localPayload : remotePayload
+      if (primary[key] !== undefined) return primary[key]
+      if (secondary[key] !== undefined) return secondary[key]
+      return defaultVal
+    }
+
+    const primaryPrefs = remoteIsNewer
+      ? remotePayload.allPreferences || {}
+      : localPayload.allPreferences || {}
+    const secondaryPrefs = remoteIsNewer
+      ? localPayload.allPreferences || {}
+      : remotePayload.allPreferences || {}
+    const mergedAllPreferences =
+      localPayload.allPreferences || remotePayload.allPreferences
+        ? {
+            sortOrder: 'manual',
+            sortReverse: false,
+            showStreak: false,
+            showCount: true,
+            showDuration: false,
+            description: '',
+            ...secondaryPrefs,
+            ...primaryPrefs
+          }
+        : undefined
 
     const merged = {
       version: 3,
       updatedAt: Math.max(localPayload.updatedAt || 0, remotePayload.updatedAt || 0),
-      // Preserve each device's own local role (e.g. Mechanic tablet vs Receptionist desktop)
+      // Device-local role: preserve each device's own local role (e.g. Mechanic tablet vs Receptionist desktop)
       role: localPayload.role || remotePayload.role || null,
       profile: mergedProfile,
       selectedJobId: remoteIsNewer
@@ -4431,13 +4618,21 @@ class LocalFirstCore extends EventTarget {
       selectedYear: remoteIsNewer
         ? remotePayload.selectedYear || localPayload.selectedYear || this.CURRENT_YEAR
         : localPayload.selectedYear || remotePayload.selectedYear || this.CURRENT_YEAR,
+      showQuickLogOnStartup: Boolean(pickSetting('showQuickLogOnStartup', false)),
+      backgroundSync: Boolean(pickSetting('backgroundSync', false)),
+      dayBoundaryMode: String(pickSetting('dayBoundaryMode', 'midnight') || 'midnight'),
+      ...(mergedAllPreferences ? { allPreferences: mergedAllPreferences } : {}),
+      ...(mergedCustomerLocation ? { customerLocation: mergedCustomerLocation } : {}),
       deletedBikeIds: mergedDeletedBikeIds,
       deletedPartIds: mergedDeletedPartIds,
       deletedShopPageIds: mergedDeletedShopPageIds,
       deletedJobIds: mergedDeletedHabitIds,
-      selectedShopId: localPayload.selectedShopId || remotePayload.selectedShopId || '',
-      selectedShopPublicKey:
-        localPayload.selectedShopPublicKey || remotePayload.selectedShopPublicKey || '',
+      selectedShopId: remoteIsNewer
+        ? remotePayload.selectedShopId || localPayload.selectedShopId || ''
+        : localPayload.selectedShopId || remotePayload.selectedShopId || '',
+      selectedShopPublicKey: remoteIsNewer
+        ? remotePayload.selectedShopPublicKey || localPayload.selectedShopPublicKey || ''
+        : localPayload.selectedShopPublicKey || remotePayload.selectedShopPublicKey || '',
       bikes: [],
       parts: [],
       shopPages: [],

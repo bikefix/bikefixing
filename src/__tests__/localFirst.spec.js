@@ -3533,4 +3533,193 @@ describe('Local-First Bikefix (Adapted from Habitual)', () => {
 
     cleanup()
   })
+
+  it('syncs every application and shop setting across devices while keeping only device role and user displayName local', () => {
+    // Device B (Mechanic tablet with its own local role & user displayName)
+    const deviceBPayload = {
+      version: 3,
+      updatedAt: 1000,
+      role: 'mechanic',
+      profile: {
+        displayName: 'Sam Mechanic',
+        shopName: 'Old Shop Name',
+        shopId: 'shop_old_name',
+        phone: '',
+        email: '',
+        openingHours: '',
+        geohash: ''
+      },
+      selectedShopId: 'shop_old_sel',
+      selectedShopPublicKey: 'old_pk',
+      customerLocation: {
+        geohash: '',
+        autoUpdateOnVisit: false,
+        autoDownloadNearby: false,
+        radiusKm: 15,
+        updatedAt: 0
+      },
+      selectedJobId: 'all',
+      selectedYear: 2025,
+      showQuickLogOnStartup: false,
+      backgroundSync: false,
+      dayBoundaryMode: 'midnight',
+      allPreferences: {
+        sortOrder: 'manual',
+        sortReverse: false,
+        showStreak: false,
+        showCount: true,
+        showDuration: false,
+        description: ''
+      },
+      bikes: [],
+      deletedBikeIds: [],
+      parts: [],
+      privateParts: {},
+      deletedPartIds: [],
+      shopPages: [],
+      deletedShopPageIds: [],
+      jobs: [],
+      deletedJobIds: [],
+      updateLog: []
+    }
+
+    // Device A (Bike Shop Owner desktop with newer updatedAt & all settings configured)
+    const deviceAPayload = {
+      version: 3,
+      updatedAt: 5000,
+      role: 'shop',
+      profile: {
+        displayName: 'Alice Owner',
+        shopName: 'Camden Cycle Works',
+        shopId: 'shop_camden_cycle_works',
+        phone: '+44 20 7946 0999',
+        email: 'workshop@camdencycles.co.uk',
+        openingHours: 'Mon-Sat 08:30-18:00',
+        geohash: 'gcpvj0du',
+        lastPublicPublishAt: 4900
+      },
+      selectedShopId: 'shop_camden_cycle_works',
+      selectedShopPublicKey: 'pk_camden_abc123',
+      customerLocation: {
+        geohash: 'gcpvj0du',
+        autoUpdateOnVisit: true,
+        autoDownloadNearby: true,
+        radiusKm: 25,
+        updatedAt: 4800
+      },
+      selectedJobId: 'job_focus_42',
+      selectedYear: 2026,
+      showQuickLogOnStartup: true,
+      backgroundSync: true,
+      dayBoundaryMode: '4am',
+      allPreferences: {
+        sortOrder: 'alphabetical',
+        sortReverse: true,
+        showStreak: true,
+        showCount: false,
+        showDuration: true,
+        description: 'Workshop board view'
+      },
+      bikes: [],
+      deletedBikeIds: [],
+      parts: [],
+      privateParts: {},
+      deletedPartIds: [],
+      shopPages: [],
+      deletedShopPageIds: [],
+      jobs: [],
+      deletedJobIds: [],
+      updateLog: []
+    }
+
+    // 1. Direct merge (Firestore sync path) + applyPayloadToState
+    const mergedForB = localFirst.mergeStatePayloads(deviceBPayload, deviceAPayload)
+    localFirst.applyPayloadToState(mergedForB)
+    const restoredB = localFirst.getPayloadFromState()
+
+    // ONLY device role & device user displayName stay local to Device B
+    expect(restoredB.role).toBe('mechanic')
+    expect(restoredB.profile.displayName).toBe('Sam Mechanic')
+
+    // EVERY other setting MUST have synced from Device A -> Device B
+    expect(restoredB.profile.shopName).toBe('Camden Cycle Works')
+    expect(restoredB.profile.shopId).toBe('shop_camden_cycle_works')
+    expect(restoredB.profile.phone).toBe('+44 20 7946 0999')
+    expect(restoredB.profile.email).toBe('workshop@camdencycles.co.uk')
+    expect(restoredB.profile.openingHours).toBe('Mon-Sat 08:30-18:00')
+    expect(restoredB.profile.geohash).toBe('gcpvj0du')
+    expect(restoredB.profile.lastPublicPublishAt).toBe(4900)
+    expect(restoredB.selectedShopId).toBe('shop_camden_cycle_works')
+    expect(restoredB.selectedShopPublicKey).toBe('pk_camden_abc123')
+    expect(restoredB.customerLocation).toEqual({
+      geohash: 'gcpvj0du',
+      autoUpdateOnVisit: true,
+      autoDownloadNearby: true,
+      radiusKm: 25,
+      updatedAt: 4800
+    })
+    expect(restoredB.selectedJobId).toBe('job_focus_42')
+    expect(restoredB.selectedYear).toBe(2026)
+    expect(restoredB.showQuickLogOnStartup).toBe(true)
+    expect(restoredB.backgroundSync).toBe(true)
+    expect(restoredB.dayBoundaryMode).toBe('4am')
+    expect(restoredB.allPreferences).toEqual({
+      sortOrder: 'alphabetical',
+      sortReverse: true,
+      showStreak: true,
+      showCount: false,
+      showDuration: true,
+      description: 'Workshop board view'
+    })
+
+    // 2. Sharded LAN bucket round-trip preserves every single setting too
+    const buckets = localFirst.splitPayloadIntoBuckets(deviceAPayload)
+    const assembled = localFirst.assembleBucketsIntoPayload(buckets)
+    const mergedViaLan = localFirst.mergeStatePayloads(deviceBPayload, assembled)
+    expect(mergedViaLan.role).toBe('mechanic')
+    expect(mergedViaLan.profile.displayName).toBe('Sam Mechanic')
+    expect(mergedViaLan.profile.shopName).toBe('Camden Cycle Works')
+    expect(mergedViaLan.profile.openingHours).toBe('Mon-Sat 08:30-18:00')
+    expect(mergedViaLan.profile.phone).toBe('+44 20 7946 0999')
+    expect(mergedViaLan.profile.email).toBe('workshop@camdencycles.co.uk')
+    expect(mergedViaLan.profile.geohash).toBe('gcpvj0du')
+    expect(mergedViaLan.customerLocation.radiusKm).toBe(25)
+    expect(mergedViaLan.showQuickLogOnStartup).toBe(true)
+    expect(mergedViaLan.backgroundSync).toBe(true)
+    expect(mergedViaLan.dayBoundaryMode).toBe('4am')
+    expect(mergedViaLan.allPreferences.sortOrder).toBe('alphabetical')
+    expect(mergedViaLan.selectedJobId).toBe('job_focus_42')
+    expect(mergedViaLan.selectedYear).toBe(2026)
+
+    // 3. Schema guard: verify EVERY setting key on getPayloadFromState() matches Device A
+    //    except the explicitly allowed device-local/internal fields
+    const nonSyncedOrCollectionKeys = new Set([
+      'version',
+      'updatedAt',
+      'role',
+      'profile',
+      'bikes',
+      'deletedBikeIds',
+      'parts',
+      'privateParts',
+      'deletedPartIds',
+      'shopPages',
+      'deletedShopPageIds',
+      'jobs',
+      'deletedJobIds',
+      'updateLog',
+      'remoteHashHistory'
+    ])
+    Object.keys(restoredB).forEach((key) => {
+      if (nonSyncedOrCollectionKeys.has(key)) return
+      expect(restoredB[key]).toEqual(deviceAPayload[key])
+    })
+    Object.keys(deviceAPayload.profile).forEach((pKey) => {
+      if (pKey === 'displayName') {
+        expect(restoredB.profile.displayName).toBe('Sam Mechanic')
+      } else {
+        expect(restoredB.profile[pKey]).toEqual(deviceAPayload.profile[pKey])
+      }
+    })
+  })
 })

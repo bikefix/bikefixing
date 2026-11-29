@@ -150,7 +150,7 @@ export function renderSyncView(container, app) {
       : ''
     const qrSvgHtml =
       isShareMode && pairingUrl
-        ? generateQRCodeSVG(pairingUrl, 210, { fg: '#111827', bg: '#ffffff' })
+        ? generateQRCodeSVG(pairingUrl, 260, { fgColor: '#000000', bgColor: '#ffffff' })
         : ''
 
     wrapper.innerHTML = `

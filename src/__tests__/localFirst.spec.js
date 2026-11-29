@@ -1,5 +1,7 @@
 // @vitest-environment jsdom
 import { describe, it, expect, beforeEach, vi } from 'vitest'
+import jsQR from 'jsqr'
+import { encodeQRMatrix } from '../qr.js'
 import localFirst, {
   getStatus,
   getJobPricingBreakdown,
@@ -3721,5 +3723,175 @@ describe('Local-First Bikefix (Adapted from Habitual)', () => {
         expect(restoredB.profile[pKey]).toEqual(deviceAPayload.profile[pKey])
       }
     })
+  })
+
+  it('generates ISO/IEC 18004 scannable QR codes that decode byte-for-byte via an independent QR decoder (jsQR) across versions 1-14, EC levels, long LAN pairing links, and UTF-8', () => {
+    const decodeWithJsQR = (text, options = {}) => {
+      const qr = encodeQRMatrix(text, options)
+      const quiet = 4
+      const scale = 4
+      const totalModules = qr.size + quiet * 2
+      const imgSize = totalModules * scale
+      const rgba = new Uint8ClampedArray(imgSize * imgSize * 4)
+      rgba.fill(255)
+      for (let r = 0; r < qr.size; r++) {
+        for (let c = 0; c < qr.size; c++) {
+          if (!qr.modules[r][c]) continue
+          for (let dy = 0; dy < scale; dy++) {
+            for (let dx = 0; dx < scale; dx++) {
+              const px = (c + quiet) * scale + dx
+              const py = (r + quiet) * scale + dy
+              const idx = (py * imgSize + px) * 4
+              rgba[idx] = 0
+              rgba[idx + 1] = 0
+              rgba[idx + 2] = 0
+              rgba[idx + 3] = 255
+            }
+          }
+        }
+      }
+      const decoded = jsQR(rgba, imgSize, imgSize)
+      return { qr, decoded }
+    }
+
+    // 1. Short payload (Version 1)
+    const shortRes = decodeWithJsQR('BIKEFIX-V1')
+    expect(shortRes.qr.version).toBe(1)
+    expect(shortRes.decoded?.data).toBe('BIKEFIX-V1')
+
+    // 2. Typical Cloud Sync Pairing URL (multi-block RS interleaving)
+    const cloudPairingUrl =
+      'https://bikefix.co.uk/sync#sync?code=BFIX-9K4M2P&pass=correct-horse-battery-staple-2026'
+    const cloudRes = decodeWithJsQR(cloudPairingUrl)
+    expect(cloudRes.qr.version).toBeGreaterThanOrEqual(4)
+    expect(cloudRes.decoded?.data).toBe(cloudPairingUrl)
+
+    // 3. Long Local LAN Sync Pairing URL with ECDSA pairing proof (Version 10+, 16-bit length + BCH version info!)
+    const longLanProof = JSON.stringify({
+      channel: 'BFIX-9K4M2P',
+      ownerPublicKey: 'MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE' + 'A'.repeat(84),
+      sig: 'B'.repeat(86),
+      exp: 1893456000000
+    })
+    const lanPairingUrl = `https://bikefix.co.uk/sync#sync?code=BFIX-9K4M2P&pass=workshop-secret-pass&lan=${encodeURIComponent('http://192.168.1.50:8787')}&lp=${encodeURIComponent(longLanProof)}`
+    expect(lanPairingUrl.length).toBeGreaterThan(300)
+    const lanRes = decodeWithJsQR(lanPairingUrl)
+    expect(lanRes.qr.version).toBeGreaterThanOrEqual(10)
+    expect(lanRes.decoded?.data).toBe(lanPairingUrl)
+
+    // 4. UTF-8 payload
+    const utf8Url = 'https://bikefix.co.uk/sync#sync?code=CAFÉ&pass=Vélo-2026'
+    const utf8Res = decodeWithJsQR(utf8Url)
+    expect(utf8Res.decoded?.data).toBe(utf8Url)
+
+    // 5. All 4 EC levels (L, M, Q, H)
+    for (const ecLevel of ['L', 'M', 'Q', 'H']) {
+      const res = decodeWithJsQR(cloudPairingUrl, { ecLevel })
+      expect(res.qr.ecLevel).toBe(ecLevel)
+      expect(res.decoded?.data).toBe(cloudPairingUrl)
+    }
+
+    // 6. Crisp integer-grid SVG output with shape-rendering="crispEdges" and option aliases
+    const svg = generateQRCodeSVG(cloudPairingUrl, 260, { fg: '#111827', bg: '#ffffff' })
+    expect(svg).toContain('shape-rendering="crispEdges"')
+    expect(svg).toContain('fill="#111827"')
+    expect(svg).toContain('<path d="M')
+    expect(svg).not.toContain('width="0.')
+  })
+
+  it('imports current legacy anywhere pages into Bikefix default shop and transitions HomeView without duplicate cards', async () => {
+    // 1. Bikefix (the default shop: shop_bikefix) clicks "Import Current Pages"
+    localFirst.setRole('shop', {
+      displayName: 'Marcus',
+      shopName: 'Bikefix',
+      geohash: 'gcpvj0du',
+      openingHours: 'Mon-Sat 09:00-18:00'
+    })
+    expect(localFirst.getActiveShopId()).toBe('shop_bikefix')
+
+    const legacyAnywhereDocs = {
+      legacy_home_1: {
+        url: '/',
+        title: 'Bikefix Workshop',
+        content: '<h2>London Bike Repairs</h2><p>Serving riders since <strong>1995</strong>.</p>',
+        Weight: 1,
+        published: true
+      },
+      legacy_no_pub_flag: {
+        url: '/servicing',
+        title: 'Servicing Packages',
+        content: '<p>Full tune-up available.</p>',
+        Weight: 2
+        // Note: no explicit `published` field — must still be imported!
+      },
+      legacy_draft_hidden: {
+        url: '/',
+        title: 'Unpublished Draft',
+        content: '<p>Hidden draft</p>',
+        published: false
+      }
+    }
+
+    const jobsContainer = document.createElement('div')
+    const mockApp = {
+      store: { state: { pages: {} } },
+      getData(cb) {
+        // Simulate empty cache first, then live Firestore snapshot arriving
+        cb({})
+        setTimeout(() => cb(legacyAnywhereDocs), 10)
+      }
+    }
+    const cleanupJobs = renderJobsView(jobsContainer, mockApp)
+    jobsContainer.querySelector('[data-testid="btn-shop-pages"]').click()
+
+    const importBtn = jobsContainer.querySelector('[data-testid="btn-import-site-pages"]')
+    expect(importBtn).not.toBeNull()
+    expect(importBtn.textContent.trim()).toBe('Import Current Pages')
+    importBtn.click()
+    await new Promise((r) => setTimeout(r, 180))
+
+    const bikefixPages = localFirst.getShopPages('shop_bikefix')
+    expect(bikefixPages.length).toBe(2)
+    const homePage = bikefixPages.find((p) => p.title === 'Bikefix Workshop')
+    expect(homePage).toBeDefined()
+    expect(homePage.sourcePageId).toBe('legacy_home_1')
+    expect(homePage.content).toContain('## London Bike Repairs')
+    expect(homePage.content).toContain('**1995**')
+    expect(homePage.signature).toBeTruthy()
+    expect(bikefixPages.some((p) => p.title === 'Servicing Packages')).toBe(true)
+    expect(bikefixPages.some((p) => p.title === 'Unpublished Draft')).toBe(false)
+
+    // Re-importing updates in place without creating duplicates
+    const secondRes = await localFirst.importSitePagesFromJson(legacyAnywhereDocs)
+    expect(secondRes.importedCount).toBe(0)
+    expect(secondRes.updatedCount).toBe(2)
+    expect(localFirst.getShopPages('shop_bikefix').length).toBe(2)
+
+    // Publish Bikefix's new public bundle
+    const bikefixBundle = await localFirst.buildPublicShopShareBundle()
+    expect(bikefixBundle.shopId).toBe('shop_bikefix')
+    expect(bikefixBundle.pages.length).toBe(2)
+    cleanupJobs()
+
+    // 2. Fresh Customer visits "/" with NO shop manually selected -> automatically sees
+    //    Bikefix's verified shop pages from shop_public WITHOUT duplicating legacy `anywhere`!
+    localFirst.resetState()
+    localFirst.setRole('customer', { displayName: 'Visitor' })
+    const homeContainer = document.createElement('div')
+    const cleanupHome = renderHomeView(homeContainer, {
+      getData(cb) {
+        cb(legacyAnywhereDocs)
+      },
+      getPublicShops(cb) {
+        cb([bikefixBundle])
+        return () => {}
+      }
+    })
+
+    const cards = Array.from(homeContainer.querySelectorAll('article.card'))
+    expect(cards.length).toBe(1)
+    expect(cards[0].getAttribute('data-shop-page-id')).toBe(homePage.id)
+    expect(homeContainer.innerHTML).toContain('<strong>1995</strong>')
+    cleanupHome()
   })
 })

@@ -175,11 +175,80 @@ async function run() {
     assert.equal(xssResult.hasBadLink, false, 'javascript: links must be stripped from Markdown')
     assert.equal(xssResult.hasEditLink, false, 'Customer must NOT see page Edit button')
 
+    // ------------------------------------------------------------------
+    // 5. BIKEFIX DEFAULT SHOP: Import Current Pages from Firestore `anywhere`
+    //    into `shop_bikefix`, publish to `shop_public/shop_bikefix`, and verify
+    //    a fresh visitor on "/" sees Bikefix's verified shop page with ZERO duplicates!
+    // ------------------------------------------------------------------
+    const anywhereBase =
+      'http://127.0.0.1:8080/v1/projects/bikefix-248611/databases/(default)/documents/anywhere'
+    const seedPage1 = await fetch(`${anywhereBase}/legacy_bikefix_home`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer owner' },
+      body: JSON.stringify({
+        fields: {
+          url: { stringValue: '/' },
+          title: { stringValue: 'Bikefix London Workshop' },
+          content: {
+            stringValue:
+              '<h2>Expert Repairs</h2><p>Original <strong>Bikefix</strong> home page content.</p>'
+          },
+          Weight: { integerValue: '1' },
+          published: { booleanValue: true }
+        }
+      })
+    })
+    assert.equal(seedPage1.ok, true, 'Failed to seed legacy anywhere page in emulator')
+
+    const { context: bfxCtx, page: bfxPage } = await createEmulatorPage(browser)
+    await bfxPage.goto(`${server.baseUrl}/jobs?emulator=1`, { waitUntil: 'domcontentloaded' })
+    await bfxPage.waitForSelector('#onboarding-display-name')
+    await bfxPage.fill('#onboarding-display-name', 'Marcus')
+    await bfxPage.click('#btn-choose-shop')
+    await bfxPage.waitForSelector('[data-testid="shop-owner-setup"]')
+    await bfxPage.fill('#onboarding-shop-name', 'Bikefix')
+    await bfxPage.fill('#onboarding-shop-hours', 'Mon-Sat 09:00-18:00')
+    await bfxPage.fill('#onboarding-shop-geohash', 'gcpvj0du')
+    await bfxPage.click('[data-testid="btn-complete-shop-setup"]')
+    await bfxPage.waitForSelector('[data-testid="active-role-badge"]')
+
+    // Go straight to Shop Pages on /jobs (never visited "/") and click "Import Current Pages"
+    await bfxPage.click('[data-testid="btn-shop-pages"]')
+    await bfxPage.waitForSelector('[data-testid="btn-import-site-pages"]')
+    await bfxPage.click('[data-testid="btn-import-site-pages"]')
+
+    await bfxPage.waitForFunction(() =>
+      (document.querySelector('[data-testid="shop-pages-panel"]')?.textContent || '').includes(
+        'Bikefix London Workshop'
+      )
+    )
+
+    // Publish Bikefix's imported pages to shop_public/shop_bikefix
+    await bfxPage.click('[data-testid="btn-publish-public-shop"]')
+    await waitForEmulatorDoc('shop_public', 'shop_bikefix', (json) =>
+      JSON.stringify(json).includes('Bikefix London Workshop')
+    )
+
+    // Fresh visitor opens "/" without selecting any shop -> sees Bikefix's new shop page (no duplicate!)
+    const { context: visCtx, page: visPage } = await createEmulatorPage(browser)
+    await visPage.goto(`${server.baseUrl}/?emulator=1`, { waitUntil: 'domcontentloaded' })
+    await visPage.waitForFunction(() => {
+      const cards = Array.from(document.querySelectorAll('article.card'))
+      const matching = cards.filter((c) => c.textContent.includes('Bikefix London Workshop'))
+      return (
+        matching.length === 1 &&
+        Boolean(matching[0].getAttribute('data-shop-page-id')) &&
+        matching[0].innerHTML.includes('<strong>Bikefix</strong>')
+      )
+    })
+
     console.log(
-      'PASS: e2e-public-storefront-map-emulator (Map gate + Opening hours + Customer Location + Safe Markdown + ECDSA verification!)'
+      'PASS: e2e-public-storefront-map-emulator (Map gate + Opening hours + Customer Location + Safe Markdown + ECDSA verification + Import Current Pages Bikefix default transition!)'
     )
     await shopCtx.close()
     await custCtx.close()
+    await bfxCtx.close()
+    await visCtx.close()
   } finally {
     if (browser) await browser.close()
     server.stop()

@@ -41,6 +41,7 @@ const Typesense = __importStar(require("typesense"));
 const app_1 = require("firebase-admin/app");
 const firestore_1 = require("firebase-admin/firestore");
 const crypto = __importStar(require("crypto"));
+const mcpPublic_1 = require("./mcpPublic");
 const app = (0, app_1.initializeApp)();
 const db = (0, firestore_1.getFirestore)(app);
 const typesense = new Typesense.Client({
@@ -521,6 +522,12 @@ exports.verifyAndWriteChatMessage = functions.region("europe-west2").
     });
     return { success: true, docId, msgId };
 });
+/**
+ * Level 1 Public Storefront MCP Server (Streamable HTTP JSON-RPC 2.0).
+ * Read-only, ECDSA-verified access to public bike shops, opening hours,
+ * Customer Menus, and storefront pages (strictly zero private data).
+ */
+exports.mcpPublic = (0, mcpPublic_1.createMcpPublicHandler)(db);
 //exports.users = require("./users")
 //exports.sync  = require("./sync")
 //# sourceMappingURL=index.js.map

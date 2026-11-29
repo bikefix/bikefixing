@@ -167,3 +167,31 @@ sudo systemctl enable --now bikefix-lan-sync
 ```
 
 > **Tip (HTTPS / Mixed Content):** If you load Bikefix from an `https://` domain rather than `http://localhost`, browsers may block `http://192.168.x.x` requests. Put a local HTTPS reverse proxy (such as [Caddy](https://caddyserver.com) or Tailscale HTTPS) in front of port `8787`, or serve the built app locally on the same LAN host.
+
+---
+
+## Public Storefront MCP Server (AI Assistants)
+
+Bikefix exposes a **read-only, zero-knowledge, ECDSA-verified Model Context Protocol (MCP)** server for public bike shop discovery and Customer Menu lookup. Every shop, Customer Menu part, and storefront page is cryptographically verified via ECDSA P-256 before being returned, and internal workshop jobs, bikes, customer PII, and private costs/suppliers are never exposed.
+
+- **Hosted Streamable HTTP endpoint:** `https://bikefix.co.uk/mcp` (backed by Cloud Function `mcpPublic` in `europe-west2`)
+- **Local `stdio` CLI bridge:** `npm run mcp:public` (`scripts/mcp-public-server.mjs`, configurable via `BIKEFIX_MCP_URL`)
+
+### Available MCP Tools & Resources
+- **Tools:** `find_bike_shops`, `get_shop_customer_menu`, `get_shop_details`, `search_services_nearby`, `create_booking_link`
+- **Resources:** `bikefix://shops`, `bikefix://shops/{shopId}`, `bikefix://shops/{shopId}/menu`
+
+### Example MCP Client Configuration (`stdio`)
+```json
+{
+  "mcpServers": {
+    "bikefix": {
+      "command": "node",
+      "args": ["/path/to/bikefixing/scripts/mcp-public-server.mjs"],
+      "env": {
+        "BIKEFIX_MCP_URL": "https://bikefix.co.uk/mcp"
+      }
+    }
+  }
+}
+```

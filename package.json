@@ -1,6 +1,6 @@
 {
   "name": "bikefix",
-  "version": "1.0.4",
+  "version": "1.1.0",
   "private": true,
   "type": "module",
   "scripts": {
@@ -8,6 +8,7 @@
     "build": "vite build",
     "preview": "vite preview",
     "lan-sync": "node scripts/lan-sync-server.js",
+    "mcp:public": "node scripts/mcp-public-server.mjs",
     "test:unit": "vitest",
     "test:e2e": "start-server-and-test preview http://localhost:4173 'cypress run --e2e'",
     "test:e2e:emulator": "node tests/run-e2e-emulator.mjs",

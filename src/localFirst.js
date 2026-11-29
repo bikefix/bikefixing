@@ -1059,6 +1059,7 @@ class LocalFirstCore extends EventTarget {
   }
 
   resetState() {
+    this.pendingProfileConflicts = null
     this.localStorageQuotaThresholdBytes = 4 * 1024 * 1024
     this.activeStorageEngine =
       (typeof localStorage !== 'undefined' && localStorage.getItem('habitual_storage_engine')) ||
@@ -2948,7 +2949,7 @@ class LocalFirstCore extends EventTarget {
         this.state.shopPages.push(pageToStore)
       }
 
-      this.saveState(true)
+      this.saveState(Boolean(pageData._skipRemoteSync))
       this.emitChange('shop_pages', { pageId: pageToStore.id })
       this._publishShopPageToFirestore(pageToStore)
       return pageToStore
@@ -4920,11 +4921,13 @@ class LocalFirstCore extends EventTarget {
       }
     })
 
-    // Ensure all synced devices on the same personal sync channel share a consistent shopId for parts
-    // (must run AFTER replaying mergedUpdateLog so part_upsert events don't revert shopId)
+    // Ensure all synced devices on the same personal sync channel share a consistent shopId
+    // for parts, private parts, AND shop pages so additional items from both devices merge cleanly.
     const canonicalShopId =
       merged.profile.shopId ||
       Array.from(partMap.values()).find((p) => p && p.shopId)?.shopId ||
+      (localPayload.shopPages || remotePayload.shopPages || []).find((sp) => sp && sp.shopId)
+        ?.shopId ||
       ''
     if (canonicalShopId) {
       merged.profile.shopId = canonicalShopId
@@ -4944,7 +4947,12 @@ class LocalFirstCore extends EventTarget {
         if (!pv || (deletedPartSet && deletedPartSet.has(pid))) return
         const existing = mergedPrivateParts[pid]
         if (!existing || (pv.updatedAt || 0) >= (existing.updatedAt || 0)) {
-          mergedPrivateParts[pid] = { ...(existing || {}), ...pv, partId: pid }
+          mergedPrivateParts[pid] = {
+            ...(existing || {}),
+            ...pv,
+            partId: pid,
+            ...(canonicalShopId ? { shopId: canonicalShopId } : {})
+          }
         }
       })
     }
@@ -4958,7 +4966,12 @@ class LocalFirstCore extends EventTarget {
         if (deletedShopPageSet && deletedShopPageSet.has(sp.id)) return
         const existing = shopPageMap.get(sp.id)
         if (!existing || (sp.updatedAt || 0) >= (existing.updatedAt || 0)) {
-          shopPageMap.set(sp.id, { ...(existing || {}), ...sp })
+          shopPageMap.set(sp.id, {
+            ...(existing || {}),
+            ...sp,
+            ...(canonicalShopId ? { shopId: canonicalShopId } : {}),
+            ...(merged.profile.shopName ? { shopName: merged.profile.shopName } : {})
+          })
         }
       })
     }
@@ -4967,6 +4980,98 @@ class LocalFirstCore extends EventTarget {
     merged.shopPages = Array.from(shopPageMap.values())
     merged.jobs = Array.from(habitMap.values())
     return merged
+  }
+
+  /**
+   * Detect conflicting non-empty Shop Name or Opening Hours between two devices being merged.
+   * Returns null if there are no conflicts (e.g. a brand-new empty device inheriting remote data).
+   */
+  detectSyncProfileConflicts(localPayload, remotePayload, mergedPayload = null) {
+    if (!localPayload || !remotePayload) return null
+    const localProf = localPayload.profile || {}
+    const remoteProf = remotePayload.profile || {}
+    const mergedProf = (mergedPayload && mergedPayload.profile) || {}
+    const fields = {}
+
+    const localShopName = String(localProf.shopName || '').trim()
+    const remoteShopName = String(remoteProf.shopName || '').trim()
+    if (localShopName && remoteShopName && localShopName !== remoteShopName) {
+      fields.shopName = {
+        local: localShopName,
+        remote: remoteShopName,
+        current: String(mergedProf.shopName || remoteShopName).trim()
+      }
+    }
+
+    const localHours = String(localProf.openingHours || '').trim()
+    const remoteHours = String(remoteProf.openingHours || '').trim()
+    if (localHours && remoteHours && localHours !== remoteHours) {
+      fields.openingHours = {
+        local: localHours,
+        remote: remoteHours,
+        current: String(mergedProf.openingHours || remoteHours).trim()
+      }
+    }
+
+    if (Object.keys(fields).length === 0) return null
+    return {
+      detectedAt: Date.now(),
+      fields
+    }
+  }
+
+  /**
+   * Resolve pending Shop Name / Opening Hours sync conflicts chosen by the user,
+   * unifying shopId across all merged parts, privateParts, and shopPages, and broadcasting
+   * the winning details + merged data to all synced devices.
+   */
+  resolveProfileConflicts(choices = {}) {
+    if (!this.state) this.state = createInitialState()
+    if (!this.state.profile) this.state.profile = {}
+
+    if (typeof choices.shopName === 'string' && choices.shopName.trim()) {
+      const chosenName = choices.shopName.trim()
+      const chosenShopId = slugifyShopId(chosenName)
+      this.state.profile.shopName = chosenName
+      if (chosenShopId) {
+        this.state.profile.shopId = chosenShopId
+        if (Array.isArray(this.state.parts)) {
+          this.state.parts = this.state.parts.map((p) => (p ? { ...p, shopId: chosenShopId } : p))
+        }
+        if (this.state.privateParts && typeof this.state.privateParts === 'object') {
+          Object.keys(this.state.privateParts).forEach((pid) => {
+            if (this.state.privateParts[pid]) {
+              this.state.privateParts[pid] = {
+                ...this.state.privateParts[pid],
+                shopId: chosenShopId
+              }
+            }
+          })
+        }
+        if (Array.isArray(this.state.shopPages)) {
+          this.state.shopPages = this.state.shopPages.map((sp) =>
+            sp ? { ...sp, shopId: chosenShopId, shopName: chosenName } : sp
+          )
+        }
+      }
+    }
+
+    if (typeof choices.openingHours === 'string' && choices.openingHours.trim()) {
+      this.state.profile.openingHours = choices.openingHours.trim()
+    }
+
+    this.pendingProfileConflicts = null
+    this.saveState()
+    if (
+      this.SyncManager &&
+      typeof this.SyncManager.broadcastWrite === 'function' &&
+      (this.SyncManager.isTargetEnabled('firestore') ||
+        this.SyncManager.isTargetEnabled('localLan'))
+    ) {
+      this.SyncManager.broadcastWrite(this.getPayloadFromState()).catch(() => {})
+    }
+    this.emitChange('profile_conflict_resolved', { profile: { ...this.state.profile } })
+    return { ...this.state.profile }
   }
 
   canonicalJson(
@@ -6800,7 +6905,7 @@ class LocalFirstCore extends EventTarget {
           this.setFirestoreEnabled(true)
         }
         this.saveSyncSettings()
-        return this.pullAndMergeAll().then((res) => {
+        return this.pullAndMergeAll({ detectConflicts: true }).then((res) => {
           if (this.isTargetEnabled('firestore') && core.SyncTargets?.Firestore?.startLiveSync) {
             core.SyncTargets.Firestore.startLiveSync()
           }
@@ -6885,7 +6990,7 @@ class LocalFirstCore extends EventTarget {
         })
       },
 
-      pullAndMergeAll() {
+      pullAndMergeAll(options = {}) {
         const self = this
         const targets = self.settings.enabledTargets || []
         const passphrase = self.settings.passphrase
@@ -6948,8 +7053,10 @@ class LocalFirstCore extends EventTarget {
           })
 
           return Promise.all(decodePromises).then((decodedPayloads) => {
-            let currentMerged = core.getPayloadFromState()
+            const initialLocal = core.getPayloadFromState()
+            let currentMerged = initialLocal
             const initialHash = core.computeDataHash(currentMerged)
+            let detectedConflicts = null
 
             decodedPayloads.forEach((remotePayload) => {
               if (remotePayload) {
@@ -6963,7 +7070,15 @@ class LocalFirstCore extends EventTarget {
                     }
                   }
                 }
-                currentMerged = core.mergeStatePayloads(currentMerged, remotePayload)
+                const nextMerged = core.mergeStatePayloads(currentMerged, remotePayload)
+                if (options.detectConflicts && !detectedConflicts) {
+                  detectedConflicts = core.detectSyncProfileConflicts(
+                    initialLocal,
+                    remotePayload,
+                    nextMerged
+                  )
+                }
+                currentMerged = nextMerged
               }
             })
 
@@ -6974,18 +7089,25 @@ class LocalFirstCore extends EventTarget {
               core.saveState(true)
               core.emitChange('multi_device_sync', { hasChanges: true })
             }
+            if (detectedConflicts) {
+              core.pendingProfileConflicts = detectedConflicts
+              core.emitChange('profile_conflict', { conflicts: detectedConflicts })
+            }
 
             const allRemotesHaveFinalHash =
               decodedPayloads.length > 0 &&
               decodedPayloads.every((p) => core.computeDataHash(p) === finalHash)
 
-            if (!allRemotesHaveFinalHash) {
+            // Defer overwriting remote shop profile while the user chooses between conflicting
+            // shopName / openingHours values; resolveProfileConflicts() will broadcast the winner!
+            if (!allRemotesHaveFinalHash && !detectedConflicts) {
               return self.broadcastWrite(currentMerged).then(() => ({
                 merged: true,
-                hasChanges
+                hasChanges,
+                conflicts: null
               }))
             }
-            return { merged: true, hasChanges }
+            return { merged: true, hasChanges, conflicts: detectedConflicts }
           })
         })
       }

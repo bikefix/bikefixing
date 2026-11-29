@@ -1,4 +1,5 @@
 import localFirst, { generateQRCodeSVG } from '../localFirst.js'
+import { renderProfileConflictCardHtml, bindProfileConflictEvents } from '../conflictPrompt.js'
 
 export function checkURLHashForDeviceSync() {
   if (typeof window === 'undefined' || !window.location) return null
@@ -92,7 +93,12 @@ export function renderSyncView(container, app) {
       unsubSyncChange()
       return
     }
-    if (detail && detail.type === 'multi_device_sync') {
+    if (
+      detail &&
+      (detail.type === 'multi_device_sync' ||
+        detail.type === 'profile_conflict' ||
+        detail.type === 'profile_conflict_resolved')
+    ) {
       const activeTag = document.activeElement?.tagName?.toUpperCase()
       if (activeTag !== 'INPUT' && activeTag !== 'TEXTAREA') {
         updateAppUser()
@@ -168,6 +174,7 @@ export function renderSyncView(container, app) {
           </p>
 
           ${feedbackMsg ? `<div class="status-banner status-banner-info" data-testid="sync-feedback-banner">${feedbackMsg}</div>` : ''}
+          ${renderProfileConflictCardHtml(localFirst.pendingProfileConflicts)}
 
           ${
             localFirst.state?.role === 'shop'
@@ -415,6 +422,12 @@ export function renderSyncView(container, app) {
   }
 
   function bindEvents() {
+    bindProfileConflictEvents(wrapper, localFirst, (resolved) => {
+      updateAppUser()
+      feedbackMsg = `Saved chosen shop details (${resolved.shopName || 'Shop'}${resolved.openingHours ? ` • ${resolved.openingHours}` : ''}) and synced across devices.`
+      render()
+    })
+
     wrapper.querySelector('#btn-sync-publish-public')?.addEventListener('click', () => {
       localFirst.publishPublicShopShare().then((res) => {
         if (!res.syncedToCloud) {
@@ -629,10 +642,12 @@ export function renderSyncView(container, app) {
       ) {
         localFirst.SyncManager.toggleTarget('firestore', true)
       }
-      localFirst.SyncManager.pullAndMergeAll()
-        .then(() => {
+      localFirst.SyncManager.pullAndMergeAll({ detectConflicts: true })
+        .then((res) => {
           updateAppUser()
-          feedbackMsg = `Multi-device sync complete on channel ${localFirst.SyncTargets.Firestore.getSyncCode()}!`
+          feedbackMsg = res?.conflicts
+            ? `Pages and parts merged on channel ${localFirst.SyncTargets.Firestore.getSyncCode()}. Please choose your preferred Shop Name / Opening Hours below.`
+            : `Multi-device sync complete on channel ${localFirst.SyncTargets.Firestore.getSyncCode()}!`
           render()
         })
         .catch((err) => {

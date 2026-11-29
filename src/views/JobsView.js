@@ -1185,16 +1185,40 @@ export function renderJobsView(container, app) {
                         myShopPages.length === 0
                           ? '<p class="panel-hint">No shop page content added yet.</p>'
                           : myShopPages
-                              .map(
-                                (sp) => `
+                              .map((sp) => {
+                                const rawThumbSrc = sp.image512 || sp.image || sp.imageThumb || ''
+                                const safeThumbSrc =
+                                  /^(https?:\/\/|\/|data:image\/)/i.test(rawThumbSrc.trim())
+                                    ? rawThumbSrc.trim()
+                                    : ''
+                                const safeBgThumb =
+                                  sp.imageThumb && /^data:image\//i.test(sp.imageThumb.trim())
+                                    ? sp.imageThumb.trim()
+                                    : ''
+                                return `
                               <div class="job-log-item" data-shop-page-row="${escapeAttr(sp.id)}" style="display:flex; justify-content:space-between; align-items:flex-start; gap:10px; margin-bottom:8px;">
-                                <div>
-                                  <div>
-                                    <span class="local-badge">${escapeAttr(sp.url)}</span>
-                                    <strong>${escapeAttr(sp.title || 'Untitled')}</strong>
-                                    <span class="panel-hint">(Weight: ${sp.Weight ?? 10})</span>
+                                <div style="display:flex; align-items:flex-start; gap:10px; min-width:0; flex:1;">
+                                  ${
+                                    safeThumbSrc
+                                      ? `<img
+                                          src="${escapeAttr(safeThumbSrc)}"
+                                          alt="${escapeAttr(sp.title || 'Page thumbnail')}"
+                                          data-testid="shop-page-row-thumb-${escapeAttr(sp.id)}"
+                                          loading="lazy"
+                                          decoding="async"
+                                          onerror="this.style.display='none'"
+                                          style="width:56px; height:56px; object-fit:cover; border-radius:6px; flex-shrink:0; border:1px solid rgba(15,23,42,0.14);${safeBgThumb ? ` background-image:url('${escapeAttr(safeBgThumb)}'); background-size:cover; background-position:center;` : ''}"
+                                        />`
+                                      : ''
+                                  }
+                                  <div style="min-width:0;">
+                                    <div>
+                                      <span class="local-badge">${escapeAttr(sp.url)}</span>
+                                      <strong>${escapeAttr(sp.title || 'Untitled')}</strong>
+                                      <span class="panel-hint">(Weight: ${sp.Weight ?? 10})</span>
+                                    </div>
+                                    <div class="panel-hint" style="margin-top:4px;">${escapeAttr((sp.content || '').replace(/<[^>]*>/g, '').slice(0, 140))}</div>
                                   </div>
-                                  <div class="panel-hint" style="margin-top:4px;">${escapeAttr((sp.content || '').replace(/<[^>]*>/g, '').slice(0, 140))}</div>
                                 </div>
                                 <div style="display:flex; gap:6px; flex-shrink:0;">
                                   <button type="button" class="btn btn-secondary btn-sm" data-action="edit-shop-page" data-page-id="${escapeAttr(sp.id)}">Edit</button>
@@ -1202,7 +1226,7 @@ export function renderJobsView(container, app) {
                                 </div>
                               </div>
                             `
-                              )
+                              })
                               .join('')
                       }
                     </div>
@@ -2500,6 +2524,18 @@ export function renderJobsView(container, app) {
       const imgUrlEl = wrapper.querySelector('#shop-page-image')
       const img512UrlEl = wrapper.querySelector('#shop-page-image-512')
       const thumbUrlEl = wrapper.querySelector('#shop-page-image-thumb')
+
+      if (imgUrlEl && previewEl) {
+        imgUrlEl.addEventListener('input', () => {
+          const val = imgUrlEl.value.trim()
+          if (val && /^(https?:\/\/|\/|data:image\/)/i.test(val)) {
+            previewEl.src = val
+            previewEl.style.display = 'block'
+          } else {
+            previewEl.style.display = 'none'
+          }
+        })
+      }
 
       const reprocessShopImg = async () => {
         if (!loadedShopImg) return

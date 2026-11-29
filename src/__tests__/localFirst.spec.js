@@ -3814,6 +3814,7 @@ describe('Local-First Bikefix (Adapted from Habitual)', () => {
         url: '/',
         title: 'Bikefix Workshop',
         content: '<h2>London Bike Repairs</h2><p>Serving riders since <strong>1995</strong>.</p>',
+        image: 'https://bikefix.co.uk/bikefix.png',
         Weight: 1,
         published: true
       },
@@ -3860,6 +3861,15 @@ describe('Local-First Bikefix (Adapted from Habitual)', () => {
     expect(homePage.signature).toBeTruthy()
     expect(bikefixPages.some((p) => p.title === 'Servicing Packages')).toBe(true)
     expect(bikefixPages.some((p) => p.title === 'Unpublished Draft')).toBe(false)
+
+    // Page preview list renders a small thumbnail when the page has an image, and omits it when absent
+    const homeThumb = jobsContainer.querySelector(`[data-testid="shop-page-row-thumb-${homePage.id}"]`)
+    expect(homeThumb).not.toBeNull()
+    expect(homeThumb.getAttribute('src')).toBe('https://bikefix.co.uk/bikefix.png')
+    const servicingPage = bikefixPages.find((p) => p.title === 'Servicing Packages')
+    expect(
+      jobsContainer.querySelector(`[data-testid="shop-page-row-thumb-${servicingPage.id}"]`)
+    ).toBeNull()
 
     // Re-importing updates in place without creating duplicates
     const secondRes = await localFirst.importSitePagesFromJson(legacyAnywhereDocs)
@@ -4026,5 +4036,389 @@ describe('Local-First Bikefix (Adapted from Habitual)', () => {
     expect(
       localFirst.detectSyncProfileConflicts({ profile: { shopName: '', openingHours: '' } }, remotePayload)
     ).toBeNull()
+  })
+
+  it('backs up and restores EVERY individual field of profile, settings, bikes, parts, privateParts, shopPages, jobs, and tombstones through E2EE cloud encryption and sharded LAN buckets', async () => {
+    const pass = 'field-level-backup-verification-passphrase'
+    const now = 1795900000000
+
+    // Populate EVERY field across EVERY entity in Bikefix
+    localFirst.setRole('shop', {
+      displayName: 'Marcus Owner',
+      shopName: 'Bikefix Flagship',
+      phone: '+44 20 7946 0011',
+      email: 'team@bikefix.co.uk',
+      openingHours: 'Mon-Sat 08:30-18:00',
+      geohash: 'gcpvj0du',
+      lastPublicPublishAt: now - 500
+    })
+    localFirst.state.selectedShopId = 'shop_bikefix_flagship'
+    localFirst.state.selectedShopPublicKey = 'pk_flagship_999'
+    localFirst.state.customerLocation = {
+      geohash: 'gcpvj0du',
+      autoUpdateOnVisit: true,
+      autoDownloadNearby: true,
+      radiusKm: 20,
+      updatedAt: now - 400
+    }
+    localFirst.state.selectedJobId = 'job_full_1'
+    localFirst.state.selectedYear = 2026
+    localFirst.state.showQuickLogOnStartup = true
+    localFirst.state.backgroundSync = true
+    localFirst.state.dayBoundaryMode = '4am'
+    localFirst.state.allPreferences = {
+      sortOrder: 'alphabetical',
+      sortReverse: true,
+      showStreak: true,
+      showCount: false,
+      showDuration: true,
+      description: 'Full workshop backup prefs'
+    }
+
+    // 1. Bike with every individual field + history entry + files
+    localFirst.state.bikes = [
+      localFirst._serializeBike({
+        id: 'bike_full_1',
+        make: 'Brompton',
+        model: 'T Line Urban',
+        displayName: 'Brompton T Line Urban (Ti)',
+        color: '#c0c0c0',
+        color2: '#111111',
+        frameNumber: 'TI-2026-88421',
+        phone: '+44 7700 900777',
+        notes: 'Titanium frame, torque seat clamp to 5Nm',
+        customer: { name: 'Clara Rider', phone: '+44 7700 900777', email: 'clara@example.com' },
+        files: [{ name: 'frame-photo.jpg', url: 'https://bikefix.co.uk/img/frame.jpg' }],
+        history: [
+          {
+            id: 'bh_1',
+            date: '2026-10-15',
+            title: 'Annual Hub Service',
+            notes: 'Re-greased Sturmey hub',
+            cost: 65,
+            shop: 'Bikefix Flagship',
+            jobId: 'job_prev_1',
+            addedBy: 'Marcus Owner',
+            timestamp: now - 10000
+          }
+        ],
+        createdAt: '2026-01-10',
+        updatedAt: now - 300
+      })
+    ]
+
+    // 2. Part + associated Private Part with every individual field
+    await localFirst.savePart({
+      id: 'part_full_1',
+      title: 'Shimano Ultegra Disc Pads',
+      displayName: 'Ultegra Pads',
+      category: 'Brakes - Disc',
+      make: 'Shimano',
+      model: 'L05A-RF',
+      cost: 8.75,
+      itemPrice: 19.5,
+      labourPrice: 15,
+      price: 34.5,
+      jobDescription: 'Includes **pad bedding** and rotor wipe.',
+      customerSelectable: true,
+      weight: 45,
+      supplierId: 'SUP-MADISON',
+      supplierPartNo: 'Y8PU98010',
+      lastOrder: '2026-11-20',
+      orderedBy: 'Marcus Owner',
+      barcode: '4524667999111',
+      internalNotes: 'Drawer A4 wholesale bin'
+    })
+
+    // 3. Shop Page with every individual field including 3-tier images & sourcePageId
+    await localFirst.saveShopPage({
+      id: 'sp_full_1',
+      sourcePageId: 'legacy_home_99',
+      url: '/servicing',
+      title: 'Workshop Servicing Guide',
+      content: '## Gold Service\n\nIncludes **full strip-down**.',
+      contentFormat: 'markdown',
+      image: 'https://bikefix.co.uk/img/service-1024.jpg',
+      image512: 'https://bikefix.co.uk/img/service-512.jpg',
+      imageThumb: 'data:image/jpeg;base64,/9j/4AAQSkZJRg==',
+      tag: 'servicing',
+      Weight: 5,
+      published: true
+    })
+
+    // 4. Job with every individual field (booking, services, status timestamps, logs, chat, sharing)
+    localFirst.state.jobs = [
+      {
+        id: 'job_full_1',
+        name: 'Brompton T Line Gold Service',
+        type: 'positive',
+        description: 'Customer reports slight creak on folding hinge',
+        category: 'Repair',
+        colorTheme: '#ed6803',
+        dailyTarget: 2,
+        parentId: 'job_parent_0',
+        parentDependency: 'blocks',
+        createdByRole: 'customer',
+        shopId: 'shop_bikefix_flagship',
+        shopName: 'Bikefix Flagship',
+        shopPublicKey: 'pk_flagship_999',
+        ownerPublicKey: 'pk_customer_111',
+        bike: 'bike_full_1',
+        theBike: { id: 'bike_full_1', make: 'Brompton', model: 'T Line Urban', color: '#c0c0c0' },
+        customer: { name: 'Clara Rider', phone: '+44 7700 900777', email: 'clara@example.com' },
+        phone: '+44 7700 900777',
+        email: 'clara@example.com',
+        due: '2026-12-03',
+        dueAtShop: '2026-12-02 17:00',
+        Booked: 't1000',
+        ToDo: 't1001',
+        AwaitingParts: 't1002',
+        Ready: 't1003',
+        status: 'Ready',
+        booking: {
+          status: 'accepted',
+          customerDropOffTime: '2026-12-01 09:00',
+          shopConfirmedTime: '2026-12-01 09:30',
+          rejectionReason: '',
+          shopName: 'Bikefix Flagship',
+          decidedAt: now - 200,
+          decidedBy: 'Marcus Owner'
+        },
+        services: [
+          {
+            id: 'svc_1',
+            partId: 'part_full_1',
+            title: 'Shimano Ultegra Disc Pads',
+            itemPrice: 19.5,
+            labourPrice: 15,
+            price: 34.5,
+            qty: 2,
+            jobDescription: 'Includes **pad bedding** and rotor wipe.'
+          },
+          { id: 'svc_labour_1', type: 'labour', title: 'Hinge Overhaul', hours: 1.5, rate: 40, price: 60 }
+        ],
+        logs: {
+          '2026-11-29': { count: 1, note: 'Replaced hinge pin & bled brakes', status: 'Ready' }
+        },
+        chat: {
+          m1: { date: 't1001', txt: 'Ready for pickup at 5pm', image: null, video: null }
+        },
+        sharing: {
+          docId: 'share_doc_abc',
+          passphrase: 'job-share-secret',
+          isOwner: true,
+          readOnly: false
+        },
+        createdAt: '2026-11-28',
+        updatedAt: now
+      }
+    ]
+
+    // 5. Deletion tombstones
+    localFirst.state.deletedBikeIds = ['bike_del_1']
+    localFirst.state.deletedPartIds = ['part_del_1']
+    localFirst.state.deletedShopPageIds = ['sp_del_1']
+    localFirst.state.deletedJobIds = ['job_del_1']
+
+    const originalPayload = localFirst.getPayloadFromState()
+
+    // Encrypt full cloud backup payload & verify ZERO plaintext leakage
+    const ciphertext = await E2EE.encrypt(originalPayload, pass)
+    expect(ciphertext.startsWith('ENC:')).toBe(true)
+    for (const secret of [
+      'Bikefix Flagship',
+      'TI-2026-88421',
+      'Clara Rider',
+      'SUP-MADISON',
+      'Drawer A4 wholesale bin',
+      'Workshop Servicing Guide',
+      'Replaced hinge pin'
+    ]) {
+      expect(ciphertext).not.toContain(secret)
+    }
+
+    // Restore onto a completely wiped empty device via cloud decryption
+    const decrypted = await E2EE.decrypt(ciphertext, pass)
+    localFirst.resetState()
+    const mergedClean = localFirst.mergeStatePayloads(localFirst.getPayloadFromState(), decrypted)
+    localFirst.applyPayloadToState(mergedClean)
+    const restored = localFirst.state
+
+    // Assert EVERY individual Profile & Settings field
+    expect(restored.profile.shopName).toBe('Bikefix Flagship')
+    expect(restored.profile.shopId).toBe('shop_bikefix_flagship')
+    expect(restored.profile.phone).toBe('+44 20 7946 0011')
+    expect(restored.profile.email).toBe('team@bikefix.co.uk')
+    expect(restored.profile.openingHours).toBe('Mon-Sat 08:30-18:00')
+    expect(restored.profile.geohash).toBe('gcpvj0du')
+    expect(restored.profile.lastPublicPublishAt).toBe(now - 500)
+    expect(restored.selectedShopId).toBe('shop_bikefix_flagship')
+    expect(restored.selectedShopPublicKey).toBe('pk_flagship_999')
+    expect(restored.customerLocation).toEqual({
+      geohash: 'gcpvj0du',
+      autoUpdateOnVisit: true,
+      autoDownloadNearby: true,
+      radiusKm: 20,
+      updatedAt: now - 400
+    })
+    expect(restored.selectedJobId).toBe('job_full_1')
+    expect(restored.selectedYear).toBe(2026)
+    expect(restored.showQuickLogOnStartup).toBe(true)
+    expect(restored.backgroundSync).toBe(true)
+    expect(restored.dayBoundaryMode).toBe('4am')
+    expect(restored.allPreferences).toEqual({
+      sortOrder: 'alphabetical',
+      sortReverse: true,
+      showStreak: true,
+      showCount: false,
+      showDuration: true,
+      description: 'Full workshop backup prefs'
+    })
+
+    // Assert EVERY individual Bike field
+    const bike = restored.bikes.find((b) => b.id === 'bike_full_1')
+    expect(bike).toBeDefined()
+    expect(bike.make).toBe('Brompton')
+    expect(bike.model).toBe('T Line Urban')
+    expect(bike.displayName).toBe('Brompton T Line Urban (Ti)')
+    expect(bike.color).toBe('#c0c0c0')
+    expect(bike.color2).toBe('#111111')
+    expect(bike.frameNumber).toBe('TI-2026-88421')
+    expect(bike.phone).toBe('+44 7700 900777')
+    expect(bike.notes).toBe('Titanium frame, torque seat clamp to 5Nm')
+    expect(bike.customer).toEqual({
+      name: 'Clara Rider',
+      phone: '+44 7700 900777',
+      email: 'clara@example.com'
+    })
+    expect(bike.files).toEqual([{ name: 'frame-photo.jpg', url: 'https://bikefix.co.uk/img/frame.jpg' }])
+    expect(bike.history[0]).toMatchObject({
+      id: 'bh_1',
+      date: '2026-10-15',
+      title: 'Annual Hub Service',
+      notes: 'Re-greased Sturmey hub',
+      cost: 65,
+      shop: 'Bikefix Flagship',
+      jobId: 'job_prev_1',
+      addedBy: 'Marcus Owner'
+    })
+
+    // Assert EVERY individual Part & PrivatePart field
+    const part = restored.parts.find((p) => p.id === 'part_full_1')
+    expect(part).toMatchObject({
+      id: 'part_full_1',
+      shopId: 'shop_bikefix_flagship',
+      title: 'Shimano Ultegra Disc Pads',
+      displayName: 'Ultegra Pads',
+      category: 'Brakes - Disc',
+      make: 'Shimano',
+      model: 'L05A-RF',
+      itemPrice: 19.5,
+      labourPrice: 15,
+      price: 34.5,
+      jobDescription: 'Includes **pad bedding** and rotor wipe.',
+      customerSelectable: true,
+      weight: 45
+    })
+    expect(part.signature).toBeTruthy()
+    expect(restored.privateParts.part_full_1).toMatchObject({
+      partId: 'part_full_1',
+      shopId: 'shop_bikefix_flagship',
+      cost: 8.75,
+      supplierId: 'SUP-MADISON',
+      supplierPartNo: 'Y8PU98010',
+      lastOrder: '2026-11-20',
+      orderedBy: 'Marcus Owner',
+      barcode: '4524667999111',
+      internalNotes: 'Drawer A4 wholesale bin'
+    })
+
+    // Assert EVERY individual ShopPage field
+    const page = restored.shopPages.find((sp) => sp.id === 'sp_full_1')
+    expect(page).toMatchObject({
+      id: 'sp_full_1',
+      shopId: 'shop_bikefix_flagship',
+      sourcePageId: 'legacy_home_99',
+      url: '/servicing',
+      title: 'Workshop Servicing Guide',
+      content: '## Gold Service\n\nIncludes **full strip-down**.',
+      contentFormat: 'markdown',
+      image: 'https://bikefix.co.uk/img/service-1024.jpg',
+      image512: 'https://bikefix.co.uk/img/service-512.jpg',
+      imageThumb: 'data:image/jpeg;base64,/9j/4AAQSkZJRg==',
+      tag: 'servicing',
+      Weight: 5,
+      published: true
+    })
+    expect(page.signature).toBeTruthy()
+
+    // Assert EVERY individual Job field
+    const job = restored.jobs.find((j) => j.id === 'job_full_1')
+    expect(job).toMatchObject({
+      id: 'job_full_1',
+      name: 'Brompton T Line Gold Service',
+      type: 'positive',
+      description: 'Customer reports slight creak on folding hinge',
+      category: 'Repair',
+      colorTheme: '#ed6803',
+      dailyTarget: 2,
+      parentId: 'job_parent_0',
+      parentDependency: 'blocks',
+      createdByRole: 'customer',
+      shopId: 'shop_bikefix_flagship',
+      shopName: 'Bikefix Flagship',
+      shopPublicKey: 'pk_flagship_999',
+      ownerPublicKey: 'pk_customer_111',
+      bike: 'bike_full_1',
+      phone: '+44 7700 900777',
+      email: 'clara@example.com',
+      due: '2026-12-03',
+      dueAtShop: '2026-12-02 17:00',
+      Booked: 't1000',
+      ToDo: 't1001',
+      AwaitingParts: 't1002',
+      Ready: 't1003',
+      status: 'Ready',
+      booking: {
+        status: 'accepted',
+        customerDropOffTime: '2026-12-01 09:00',
+        shopConfirmedTime: '2026-12-01 09:30',
+        rejectionReason: '',
+        shopName: 'Bikefix Flagship',
+        decidedAt: now - 200,
+        decidedBy: 'Marcus Owner'
+      },
+      sharing: {
+        docId: 'share_doc_abc',
+        passphrase: 'job-share-secret',
+        isOwner: true,
+        readOnly: false
+      }
+    })
+    expect(job.services.length).toBe(2)
+    expect(job.services[0].qty).toBe(2)
+    expect(job.services[1].hours).toBe(1.5)
+    expect(job.logs['2026-11-29']).toMatchObject({
+      count: 1,
+      note: 'Replaced hinge pin & bled brakes',
+      status: 'Ready'
+    })
+    expect(job.chat.m1.txt).toBe('Ready for pickup at 5pm')
+
+    // Assert ALL 4 tombstone arrays backed up
+    expect(restored.deletedBikeIds).toContain('bike_del_1')
+    expect(restored.deletedPartIds).toContain('part_del_1')
+    expect(restored.deletedShopPageIds).toContain('sp_del_1')
+    expect(restored.deletedJobIds).toContain('job_del_1')
+
+    // Also verify 4-bucket sharded LAN sync preserves every entity & field
+    const buckets = localFirst.splitPayloadIntoBuckets(originalPayload)
+    const reassembled = localFirst.assembleBucketsIntoPayload(buckets)
+    expect(reassembled.bikes[0].frameNumber).toBe('TI-2026-88421')
+    expect(reassembled.privateParts.part_full_1.barcode).toBe('4524667999111')
+    expect(reassembled.shopPages[0].image512).toBe('https://bikefix.co.uk/img/service-512.jpg')
+    expect(reassembled.jobs[0].booking.shopConfirmedTime).toBe('2026-12-01 09:30')
+    expect(reassembled.jobs[0].dailyTarget).toBe(2)
+    expect(reassembled.jobs[0].ownerPublicKey).toBe('pk_customer_111')
   })
 })

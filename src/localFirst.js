@@ -2479,6 +2479,22 @@ class LocalFirstCore extends EventTarget {
                 )
                 if (idx >= 0) {
                   this.state.parts[idx] = signed
+                  // Also attach signature to the matching updateLog event so merge replay never strips it
+                  if (Array.isArray(this.state.updateLog)) {
+                    for (let i = this.state.updateLog.length - 1; i >= 0; i--) {
+                      const evt = this.state.updateLog[i]
+                      if (
+                        evt &&
+                        evt.type === 'part_upsert' &&
+                        evt.partId === signed.id &&
+                        evt.partData &&
+                        evt.partData.updatedAt === signed.updatedAt
+                      ) {
+                        evt.partData = signed
+                        break
+                      }
+                    }
+                  }
                   this.saveState()
                 }
               }
@@ -3555,6 +3571,10 @@ class LocalFirstCore extends EventTarget {
     if (habit.shopId) h.shopId = habit.shopId
     if (habit.shopName) h.shopName = habit.shopName
     if (habit.shopPublicKey) h.shopPublicKey = habit.shopPublicKey
+    if (habit.ownerPublicKey) h.ownerPublicKey = habit.ownerPublicKey
+    if (habit.dailyTarget !== undefined && habit.dailyTarget !== 1) {
+      h.dailyTarget = habit.dailyTarget
+    }
     if (habit.theBike) h.theBike = habit.theBike
     if (habit.bike) h.bike = habit.bike
     if (habit.customer) h.customer = habit.customer
@@ -4044,6 +4064,8 @@ class LocalFirstCore extends EventTarget {
         shopId: h.shopId || '',
         shopName: h.shopName || '',
         ...(h.shopPublicKey ? { shopPublicKey: h.shopPublicKey } : {}),
+        ...(h.ownerPublicKey ? { ownerPublicKey: h.ownerPublicKey } : {}),
+        ...(h.forCustomer ? { forCustomer: h.forCustomer } : {}),
         createdAt: h.createdAt || this.getTodayKey(),
         updatedAt: typeof h.updatedAt === 'number' ? h.updatedAt : Date.now(),
         ...(h.booking && typeof h.booking === 'object' ? { booking: { ...h.booking } } : {}),
@@ -4741,8 +4763,17 @@ class LocalFirstCore extends EventTarget {
         if (!p || !p.id) return
         if (deletedPartSet && deletedPartSet.has(p.id)) return
         const existing = partMap.get(p.id)
-        if (!existing || (p.updatedAt || 0) >= (existing.updatedAt || 0)) {
+        const pTs = p.updatedAt || 0
+        const eTs = existing?.updatedAt || 0
+        if (!existing || pTs > eTs) {
           partMap.set(p.id, { ...(existing || {}), ...p })
+        } else if (pTs === eTs) {
+          const mergedPart = { ...existing, ...p }
+          if (!mergedPart.signature && existing.signature) mergedPart.signature = existing.signature
+          if (!mergedPart.ownerPublicKey && existing.ownerPublicKey) {
+            mergedPart.ownerPublicKey = existing.ownerPublicKey
+          }
+          partMap.set(p.id, mergedPart)
         }
       })
     }
@@ -4872,8 +4903,19 @@ class LocalFirstCore extends EventTarget {
         partMap.delete(evt.partId)
       } else if (evt.type === 'part_upsert' && evt.partId && evt.partData) {
         const existingPart = partMap.get(evt.partId)
-        if (!existingPart || evt.timestamp >= (existingPart.updatedAt || 0)) {
+        const evtUpdatedAt = evt.partData.updatedAt || evt.timestamp || 0
+        const existingUpdatedAt = existingPart?.updatedAt || 0
+        if (!existingPart || evtUpdatedAt > existingUpdatedAt) {
           partMap.set(evt.partId, { ...(existingPart || {}), ...evt.partData })
+        } else if (evtUpdatedAt === existingUpdatedAt) {
+          const mergedPart = { ...existingPart, ...evt.partData }
+          if (!mergedPart.signature && existingPart.signature) {
+            mergedPart.signature = existingPart.signature
+          }
+          if (!mergedPart.ownerPublicKey && existingPart.ownerPublicKey) {
+            mergedPart.ownerPublicKey = existingPart.ownerPublicKey
+          }
+          partMap.set(evt.partId, mergedPart)
         }
       } else if (evt.type === 'log_update' && evt.habitId && evt.dateKey) {
         const habit = habitMap.get(evt.habitId)

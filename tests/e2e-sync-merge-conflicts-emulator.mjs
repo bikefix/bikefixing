@@ -60,6 +60,7 @@ async function run() {
 
     await chromePage.waitForSelector('[data-testid="btn-complete-shop-setup"]')
     await chromePage.fill('#onboarding-shop-name', 'Bikefix Central')
+    await chromePage.fill('#onboarding-owner-name', 'Alice Central')
     await chromePage.fill('#onboarding-shop-hours', 'Mon-Fri 09:00-18:00')
     await chromePage.fill('#onboarding-shop-geohash', 'gcpvj0du')
     await chromePage.click('[data-testid="btn-complete-shop-setup"]')
@@ -126,6 +127,7 @@ async function run() {
 
     await ffPage.waitForSelector('[data-testid="btn-complete-shop-setup"]')
     await ffPage.fill('#onboarding-shop-name', 'Bikefix North')
+    await ffPage.fill('#onboarding-owner-name', 'Bob North')
     await ffPage.fill('#onboarding-shop-hours', 'Tue-Sat 08:00-17:00')
     await ffPage.fill('#onboarding-shop-geohash', 'gcpvj0du')
     await ffPage.click('[data-testid="btn-complete-shop-setup"]')

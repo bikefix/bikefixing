@@ -19,6 +19,7 @@ import {
   processImageSource
 } from '../imageProcessor.js'
 import { renderSafeMarkdown } from '../markdown.js'
+import { renderProfileConflictCardHtml, bindProfileConflictEvents } from '../conflictPrompt.js'
 
 function formatMoney(amount, app) {
   if (app && typeof app.money === 'function') return app.money(amount)
@@ -822,6 +823,7 @@ export function renderJobsView(container, app) {
               </div>`
             : ''
         }
+        ${renderProfileConflictCardHtml(localFirst.pendingProfileConflicts)}
 
         ${
           isCustomer
@@ -2295,6 +2297,13 @@ export function renderJobsView(container, app) {
   }
 
   function bindEvents() {
+    bindProfileConflictEvents(wrapper, localFirst, (resolved) => {
+      setBanner(
+        `Saved chosen shop details (${resolved.shopName || 'Shop'}${resolved.openingHours ? ` • ${resolved.openingHours}` : ''}) and synced across devices.`,
+        'success'
+      )
+    })
+
     const switchRoleBtn = wrapper.querySelector('#btn-switch-role')
     if (switchRoleBtn) {
       switchRoleBtn.addEventListener('click', () => {

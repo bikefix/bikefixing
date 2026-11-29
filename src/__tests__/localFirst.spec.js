@@ -3894,4 +3894,137 @@ describe('Local-First Bikefix (Adapted from Habitual)', () => {
     expect(homeContainer.innerHTML).toContain('<strong>1995</strong>')
     cleanupHome()
   })
+
+  it('merges additional pages and parts from both devices and prompts the user to resolve conflicting Shop Name and Opening Hours', async () => {
+    // Device B (local) has its own shop name, opening hours, part, and page
+    localFirst.setRole('shop', {
+      displayName: 'Bob Local',
+      shopName: 'Bikefix North',
+      openingHours: 'Tue-Sat 08:00-17:00',
+      geohash: 'gcpvj0du'
+    })
+    await localFirst.savePart({
+      id: 'p_north_only',
+      title: 'North Branch Chain Lube',
+      itemPrice: 9,
+      labourPrice: 0,
+      customerSelectable: true
+    })
+    await localFirst.saveShopPage({
+      id: 'sp_north_only',
+      url: '/north',
+      title: 'North Branch Info',
+      content: 'North London workshop details'
+    })
+    const localBefore = localFirst.getPayloadFromState()
+
+    // Device A (remote) has a DIFFERENT shop name, DIFFERENT opening hours, AND its own part + page
+    const remotePayload = {
+      version: 3,
+      updatedAt: Date.now() + 5000,
+      role: 'shop',
+      profile: {
+        displayName: 'Alice Remote',
+        shopName: 'Bikefix Central',
+        shopId: 'shop_bikefix_central',
+        openingHours: 'Mon-Fri 09:00-18:00',
+        geohash: 'gcpvj0du'
+      },
+      parts: [
+        {
+          id: 'p_central_only',
+          shopId: 'shop_bikefix_central',
+          title: 'Central Branch Brake Bleed',
+          itemPrice: 15,
+          labourPrice: 30,
+          price: 45,
+          customerSelectable: true,
+          updatedAt: Date.now() + 5000
+        }
+      ],
+      privateParts: {
+        p_central_only: {
+          partId: 'p_central_only',
+          shopId: 'shop_bikefix_central',
+          cost: 6,
+          updatedAt: Date.now() + 5000
+        }
+      },
+      shopPages: [
+        {
+          id: 'sp_central_only',
+          shopId: 'shop_bikefix_central',
+          shopName: 'Bikefix Central',
+          url: '/central',
+          title: 'Central Branch Info',
+          content: 'Central London workshop details',
+          published: true,
+          updatedAt: Date.now() + 5000
+        }
+      ],
+      bikes: [],
+      jobs: [],
+      deletedBikeIds: [],
+      deletedPartIds: [],
+      deletedShopPageIds: [],
+      deletedJobIds: [],
+      updateLog: []
+    }
+
+    // 1. Merge combines BOTH parts and BOTH pages under one unified shopId
+    const merged = localFirst.mergeStatePayloads(localBefore, remotePayload)
+    expect(merged.parts.map((p) => p.id).sort()).toEqual(['p_central_only', 'p_north_only'])
+    expect(merged.shopPages.map((p) => p.id).sort()).toEqual(['sp_central_only', 'sp_north_only'])
+    expect(new Set(merged.parts.map((p) => p.shopId)).size).toBe(1)
+    expect(new Set(merged.shopPages.map((p) => p.shopId)).size).toBe(1)
+
+    // 2. Conflict detector flags both Shop Name and Opening Hours
+    const conflicts = localFirst.detectSyncProfileConflicts(localBefore, remotePayload, merged)
+    expect(conflicts).not.toBeNull()
+    expect(conflicts.fields.shopName).toEqual({
+      local: 'Bikefix North',
+      remote: 'Bikefix Central',
+      current: 'Bikefix Central'
+    })
+    expect(conflicts.fields.openingHours).toEqual({
+      local: 'Tue-Sat 08:00-17:00',
+      remote: 'Mon-Fri 09:00-18:00',
+      current: 'Mon-Fri 09:00-18:00'
+    })
+
+    // 3. Render SyncView conflict prompt and choose local shopName + remote openingHours
+    localFirst.applyPayloadToState(merged)
+    localFirst.saveState(true)
+    localFirst.pendingProfileConflicts = conflicts
+
+    const syncContainer = document.createElement('div')
+    renderSyncView(syncContainer, {})
+    expect(syncContainer.querySelector('[data-testid="profile-conflict-card"]')).not.toBeNull()
+
+    syncContainer.querySelector('[data-testid="conflict-choice-shopName-local"]').checked = true
+    syncContainer.querySelector('[data-testid="conflict-choice-openingHours-remote"]').checked = true
+    syncContainer.querySelector('[data-testid="btn-resolve-profile-conflicts"]').click()
+
+    expect(localFirst.pendingProfileConflicts).toBeNull()
+    expect(syncContainer.querySelector('[data-testid="profile-conflict-card"]')).toBeNull()
+    expect(localFirst.state.profile.shopName).toBe('Bikefix North')
+    expect(localFirst.state.profile.shopId).toBe('shop_bikefix_north')
+    expect(localFirst.state.profile.openingHours).toBe('Mon-Fri 09:00-18:00')
+    // Device-local displayName stays untouched!
+    expect(localFirst.state.profile.displayName).toBe('Bob Local')
+    // ALL merged parts AND ALL merged pages remain visible under the chosen shopId!
+    expect(localFirst.getPartsCatalogue().map((p) => p.id).sort()).toEqual([
+      'p_central_only',
+      'p_north_only'
+    ])
+    expect(localFirst.getShopPages().map((p) => p.id).sort()).toEqual([
+      'sp_central_only',
+      'sp_north_only'
+    ])
+
+    // 4. Fresh empty device pairing produces NO conflict prompt
+    expect(
+      localFirst.detectSyncProfileConflicts({ profile: { shopName: '', openingHours: '' } }, remotePayload)
+    ).toBeNull()
+  })
 })

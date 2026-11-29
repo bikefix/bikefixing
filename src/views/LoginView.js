@@ -5,6 +5,7 @@ import localFirst, {
   encodeGeohash,
   decodeGeohashBounds
 } from '../localFirst.js'
+import { renderProfileConflictCardHtml, bindProfileConflictEvents } from '../conflictPrompt.js'
 
 function roleLabelFor(role) {
   if (role === 'shop') return 'Bike Shop Owner'
@@ -96,7 +97,12 @@ export function renderLoginView(container, app) {
       unsubSyncChange()
       return
     }
-    if (detail && detail.type === 'multi_device_sync') {
+    if (
+      detail &&
+      (detail.type === 'multi_device_sync' ||
+        detail.type === 'profile_conflict' ||
+        detail.type === 'profile_conflict_resolved')
+    ) {
       const activeTag = document.activeElement?.tagName?.toUpperCase()
       if (activeTag !== 'INPUT' && activeTag !== 'TEXTAREA') {
         updateAppUser()
@@ -165,6 +171,7 @@ export function renderLoginView(container, app) {
           </p>
 
           ${feedbackMsg ? `<div class="status-banner status-banner-info" data-testid="sync-feedback-banner">${feedbackMsg}</div>` : ''}
+          ${renderProfileConflictCardHtml(localFirst.pendingProfileConflicts)}
 
           <div class="form-field">
             <span>Active Mode / Role</span>
@@ -377,6 +384,12 @@ export function renderLoginView(container, app) {
   }
 
   function bindEvents() {
+    bindProfileConflictEvents(wrapper, localFirst, (resolved) => {
+      updateAppUser()
+      feedbackMsg = `Saved chosen shop details (${resolved.shopName || 'Shop'}${resolved.openingHours ? ` • ${resolved.openingHours}` : ''}) and synced across devices.`
+      render()
+    })
+
     wrapper.querySelector('#btn-role-shop')?.addEventListener('click', () => {
       saveProfileWithRole('shop')
     })

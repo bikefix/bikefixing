@@ -2,7 +2,10 @@
 
 A local-first, offline-capable workshop management web app and CMS for **Bikefix**, built with **Vanilla JavaScript**, **Native Browser APIs**, **Vite**, and **Firebase**.
 
-> **Data & Privacy Documentation:** See [**DATA.md**](./DATA.md) for the full breakdown of local storage, encryption & ECDSA signing, sharded sync buckets (`jobs`, `bikes`, `parts`, `pages`), public vs. private data separation, Customer Menu & map listing rules, and the Parts CSV schema.
+> **Guides & Data Privacy Documentation:**
+> - [**Customer Journey & Where Your Data Lives (`CUSTOMER_JOURNEY.md`)**](./CUSTOMER_JOURNEY.md) — Step-by-step guide for cyclists covering finding shops, booking repairs, live chat, bike history, backups, and exactly where your data is stored at each step.
+> - [**Bike Shop Owner Journey & Workshop Data Guide (`SHOP_OWNER_JOURNEY.md`)**](./SHOP_OWNER_JOURNEY.md) — Step-by-step guide for bike shops covering setup, parts/CSV & private costs, storefront publishing, staff roles, cloud/LAN QR syncing, and backups.
+> - [**Technical Data Architecture & Pi Sync Guide (`DATA.md`)**](./DATA.md) — Full breakdown of local storage, AES-256-GCM encryption & ECDSA signing, Firestore collections, sharded sync buckets (`jobs`, `bikes`, `parts`, `pages`), Raspberry Pi LAN setup, and the Parts CSV schema.
 
 ---
 
@@ -34,6 +37,8 @@ A local-first, offline-capable workshop management web app and CMS for **Bikefix
 
 ```text
 bikefixing/
+├── CUSTOMER_JOURNEY.md         # Customer step-by-step guide & where customer data lives
+├── SHOP_OWNER_JOURNEY.md       # Bike shop owner guide, staff roles & workshop data boundaries
 ├── DATA.md                     # Data architecture, encryption, sync buckets & CSV schema
 ├── index.html                  # App entry HTML
 ├── public/

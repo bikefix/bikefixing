@@ -350,18 +350,27 @@ async function run() {
     })
 
     // Chromium adds a 3rd part -> Firefox receives it live too!
+    await ffPage.goto(`${server.baseUrl}/jobs?emulator=1`, { waitUntil: 'domcontentloaded' })
+    await ffPage.waitForSelector('[data-testid="btn-parts-catalogue"]')
+    await ffPage.click('[data-testid="btn-parts-catalogue"]')
+    await ffPage.waitForSelector('[data-testid="parts-catalogue-table"]')
+
     await chromePage.goto(`${server.baseUrl}/jobs?emulator=1`, { waitUntil: 'domcontentloaded' })
     await chromePage.waitForSelector('[data-testid="btn-parts-catalogue"]')
     await chromePage.click('[data-testid="btn-parts-catalogue"]')
+    await chromePage.waitForSelector('#cat-part-title')
     await chromePage.fill('#cat-part-title', 'DT Swiss Tubeless Tape 25mm')
     await chromePage.fill('#cat-part-make', 'DT Swiss')
     await chromePage.fill('#cat-part-item-price', '14')
     await chromePage.fill('#cat-part-labour-price', '10')
     await chromePage.click('[data-testid="btn-save-catalogue-part"]')
+    await chromePage.waitForFunction(() =>
+      (document.querySelector('[data-testid="parts-catalogue-table"]')?.textContent || '').includes(
+        'DT Swiss Tubeless Tape 25mm'
+      )
+    )
 
-    await ffPage.goto(`${server.baseUrl}/jobs?emulator=1`, { waitUntil: 'domcontentloaded' })
-    await ffPage.waitForSelector('[data-testid="btn-parts-catalogue"]')
-    await ffPage.click('[data-testid="btn-parts-catalogue"]')
+    // Firefox receives the 3rd part LIVE with its Parts panel already open!
     await ffPage.waitForFunction(
       () =>
         (document.querySelector('[data-testid="parts-catalogue-table"]')?.textContent || '').includes(

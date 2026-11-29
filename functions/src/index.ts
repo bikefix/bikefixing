@@ -4,6 +4,7 @@ import * as Typesense from "typesense";
 import {initializeApp} from "firebase-admin/app";
 import {getFirestore, FieldValue} from "firebase-admin/firestore";
 import * as crypto from "crypto";
+import {createMcpPublicHandler} from "./mcpPublic";
 
 const app = initializeApp();
 const db = getFirestore(app);
@@ -745,6 +746,13 @@ exports.verifyAndWriteChatMessage = functions.region("europe-west2").
 
       return {success: true, docId, msgId};
     });
+
+/**
+ * Level 1 Public Storefront MCP Server (Streamable HTTP JSON-RPC 2.0).
+ * Read-only, ECDSA-verified access to public bike shops, opening hours,
+ * Customer Menus, and storefront pages (strictly zero private data).
+ */
+exports.mcpPublic = createMcpPublicHandler(db);
 
 //exports.users = require("./users")
 //exports.sync  = require("./sync")

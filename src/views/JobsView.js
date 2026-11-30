@@ -116,7 +116,8 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
   let showAddBikeForm = false
   let showPartsCatalogue = initialRouteSection === 'parts'
   let showShopPages = initialRouteSection === 'pages'
-  let editingShopPageId = null
+  let editingShopPageId =
+    initialRouteSection === 'pages' ? (initialQuery.edit || '').trim() || null : null
   let partsSearchQuery = ''
   let editingBikeId = null
   let editingPartId = null
@@ -791,9 +792,6 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
                   '/repairs',
                   '/servicing',
                   '/contact',
-                  ...Object.values(app?.store?.state?.pages || {})
-                    .map((p) => p?.url)
-                    .filter(Boolean),
                   ...myShopPages.map((p) => p.url).filter(Boolean)
                 ])
               )
@@ -818,13 +816,6 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
                         ${localFirst.state.profile?.geohash ? ` &bull; Map Pin: <code>${escapeAttr(localFirst.state.profile.geohash)}</code>` : ' &bull; <a href="/profile">Set Map Pin</a>'}
                       </span>
                       <span style="display:inline-flex; flex-wrap:wrap; gap:6px;">
-                        <button type="button" id="btn-import-site-pages" class="btn btn-secondary btn-sm" data-testid="btn-import-site-pages">
-                          Import Current Pages
-                        </button>
-                        <input type="file" id="shop-pages-json-file" accept=".json,application/json" style="display:none;" data-testid="shop-pages-json-file" />
-                        <button type="button" id="btn-import-pages-json" class="btn btn-secondary btn-sm" data-testid="btn-import-pages-json">
-                          Import Pages JSON
-                        </button>
                         <button type="button" id="btn-publish-public-shop" class="btn btn-secondary btn-sm" data-testid="btn-publish-public-shop">
                           Publish Public Share
                         </button>
@@ -2154,67 +2145,6 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
       cancelEditShopPageBtn.addEventListener('click', () => {
         editingShopPageId = null
         render()
-      })
-    }
-
-    const importSitePagesBtn = wrapper.querySelector('#btn-import-site-pages')
-    if (importSitePagesBtn) {
-      importSitePagesBtn.addEventListener('click', async () => {
-        const originalText = importSitePagesBtn.textContent
-        importSitePagesBtn.disabled = true
-        importSitePagesBtn.textContent = 'Importing...'
-        try {
-          const sitePagesData = await localFirst.fetchCurrentSitePages(app)
-          const dataObj =
-            sitePagesData && sitePagesData.pages ? sitePagesData.pages : sitePagesData
-          if (!dataObj || Object.keys(dataObj).length === 0) {
-            setBanner('No current site pages found in Firestore or cache to import.', 'info')
-            return
-          }
-          const res = await localFirst.importSitePagesFromJson(dataObj)
-          const shopLabel =
-            localFirst.state.profile?.shopName ||
-            localFirst.state.profile?.displayName ||
-            res.shopId
-          setBanner(
-            `Imported ${res.importedCount} new and updated ${res.updatedCount} current page(s) into "${shopLabel}" for editing. Click "Publish Public Share" to publish them to the new shop data!`,
-            'success'
-          )
-        } catch (err) {
-          setBanner(`Could not import current pages: ${err.message || err}`, 'error')
-        } finally {
-          if (importSitePagesBtn.isConnected) {
-            importSitePagesBtn.disabled = false
-            importSitePagesBtn.textContent = originalText
-          }
-        }
-      })
-    }
-
-    const importPagesJsonBtn = wrapper.querySelector('#btn-import-pages-json')
-    const importPagesJsonFile = wrapper.querySelector('#shop-pages-json-file')
-    if (importPagesJsonBtn && importPagesJsonFile) {
-      importPagesJsonBtn.addEventListener('click', () => {
-        importPagesJsonFile.click()
-      })
-      importPagesJsonFile.addEventListener('change', (e) => {
-        const file = e.target.files?.[0]
-        if (!file) return
-        const reader = new FileReader()
-        reader.onload = (ev) => {
-          localFirst
-            .importSitePagesFromJson(String(ev.target?.result || ''))
-            .then((res) => {
-              setBanner(
-                `Imported ${res.importedCount} new and updated ${res.updatedCount} page(s) from JSON!`,
-                'success'
-              )
-            })
-            .catch((err) => {
-              setBanner(`Pages JSON import error: ${err.message || err}`, 'error')
-            })
-        }
-        reader.readAsText(file)
       })
     }
 
@@ -3607,6 +3537,7 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
     app && typeof app.getPublicShops === 'function'
       ? app.getPublicShops((shops) => {
           remotePublicShops = Array.isArray(shops) ? shops : []
+          localFirst.maybeAutoSelectDefaultShop(remotePublicShops).catch(() => {})
           if (
             showCreateForm &&
             localFirst.state.role === 'customer' &&

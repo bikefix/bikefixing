@@ -59,26 +59,6 @@ export const routes = [
     load: () => import('../views/JobsView.js').then((m) => m.renderJobsView)
   },
   {
-    path: '/pages/create',
-    name: 'page-create',
-    load: () => import('../views/CreateView.js').then((m) => m.renderCreateView)
-  },
-  {
-    path: '/create',
-    name: 'create',
-    load: () => import('../views/CreateView.js').then((m) => m.renderCreateView)
-  },
-  {
-    path: '/pages/edit/:id',
-    name: 'page-edit',
-    load: () => import('../views/EditView.js').then((m) => m.renderEditView)
-  },
-  {
-    path: '/edit/:id',
-    name: 'edit',
-    load: () => import('../views/EditView.js').then((m) => m.renderEditView)
-  },
-  {
     path: '/sync',
     name: 'sync',
     load: () => import('../views/SyncView.js').then((m) => m.renderSyncView)

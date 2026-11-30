@@ -274,30 +274,10 @@ async function run() {
     )
 
     // ------------------------------------------------------------------
-    // 5. BIKEFIX DEFAULT SHOP: Import Current Pages from Firestore `anywhere`
-    //    into `shop_bikefix`, publish to `shop_public/shop_bikefix`, and verify
-    //    a fresh visitor on "/" sees Bikefix's verified shop page with ZERO duplicates!
+    // 5. BIKEFIX DEFAULT SHOP: Create a Bikefix page in Shop Pages,
+    //    publish to `shop_public/shop_bikefix`, and verify a fresh visitor
+    //    on "/" sees Bikefix's verified shop page with NO redundant Bikefix badge!
     // ------------------------------------------------------------------
-    const anywhereBase =
-      'http://127.0.0.1:8080/v1/projects/bikefix-248611/databases/(default)/documents/anywhere'
-    const seedPage1 = await fetch(`${anywhereBase}/legacy_bikefix_home`, {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer owner' },
-      body: JSON.stringify({
-        fields: {
-          url: { stringValue: '/' },
-          title: { stringValue: 'Bikefix London Workshop' },
-          content: {
-            stringValue:
-              '<h2>Expert Repairs</h2><p>Original <strong>Bikefix</strong> home page content.</p>'
-          },
-          Weight: { integerValue: '1' },
-          published: { booleanValue: true }
-        }
-      })
-    })
-    assert.equal(seedPage1.ok, true, 'Failed to seed legacy anywhere page in emulator')
-
     const { context: bfxCtx, page: bfxPage } = await createEmulatorPage(browser)
     await bfxPage.goto(`${server.baseUrl}/jobs?emulator=1`, { waitUntil: 'domcontentloaded' })
     await bfxPage.waitForSelector('#onboarding-display-name')
@@ -310,10 +290,16 @@ async function run() {
     await bfxPage.click('[data-testid="btn-complete-shop-setup"]')
     await bfxPage.waitForSelector('[data-testid="active-role-badge"]')
 
-    // Go straight to Shop Pages on /jobs (never visited "/") and click "Import Current Pages"
+    // Create a Bikefix page in Shop Pages and publish to shop_public/shop_bikefix
     await bfxPage.click('[data-testid="btn-shop-pages"]')
-    await bfxPage.waitForSelector('[data-testid="btn-import-site-pages"]')
-    await bfxPage.click('[data-testid="btn-import-site-pages"]')
+    await bfxPage.waitForSelector('#shop-page-title')
+    await bfxPage.fill('#shop-page-url', '/')
+    await bfxPage.fill('#shop-page-title', 'Bikefix London Workshop')
+    await bfxPage.fill(
+      '#shop-page-content',
+      '## Expert Repairs\n\nOriginal **Bikefix** home page content.'
+    )
+    await bfxPage.click('[data-testid="btn-save-shop-page"]')
 
     await bfxPage.waitForFunction(() =>
       (document.querySelector('[data-testid="shop-pages-panel"]')?.textContent || '').includes(
@@ -321,13 +307,13 @@ async function run() {
       )
     )
 
-    // Publish Bikefix's imported pages to shop_public/shop_bikefix
+    // Publish Bikefix's pages to shop_public/shop_bikefix
     await bfxPage.click('[data-testid="btn-publish-public-shop"]')
     await waitForEmulatorDoc('shop_public', 'shop_bikefix', (json) =>
       JSON.stringify(json).includes('Bikefix London Workshop')
     )
 
-    // Fresh visitor opens "/" without selecting any shop -> sees Bikefix's new shop page (no duplicate!)
+    // Fresh visitor opens "/" without selecting any shop -> sees Bikefix's shop page with NO Bikefix badge
     const { context: visCtx, page: visPage } = await createEmulatorPage(browser)
     await visPage.goto(`${server.baseUrl}/?emulator=1`, { waitUntil: 'domcontentloaded' })
     await visPage.waitForFunction(() => {
@@ -336,12 +322,13 @@ async function run() {
       return (
         matching.length === 1 &&
         Boolean(matching[0].getAttribute('data-shop-page-id')) &&
+        !matching[0].querySelector('[data-testid="shop-page-badge"]') &&
         matching[0].innerHTML.includes('<strong>Bikefix</strong>')
       )
     })
 
     console.log(
-      'PASS: e2e-public-storefront-map-emulator (Map gate + Opening hours + Customer Location + Safe Markdown + ECDSA verification + Import Current Pages Bikefix default transition!)'
+      'PASS: e2e-public-storefront-map-emulator (Map gate + Opening hours + Customer Location + Safe Markdown + ECDSA verification + Bikefix default shop_public storefront!)'
     )
     await shopCtx.close()
     await custCtx.close()

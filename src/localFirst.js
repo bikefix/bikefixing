@@ -19,6 +19,9 @@ export const STATUSES = [
 
 export const ROLES = ['shop', 'mechanic', 'receptionist', 'customer']
 export const DEFAULT_SHOP_ID = 'shop_bikefix'
+export const DEFAULT_SHOP_NAME = 'bikefix'
+export const DEFAULT_SHOP_PUBLIC_KEY =
+  'MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEXg2+VdFg8YqMsbxwFd/6XQg3RT5HM3cQ4EM6Li1Y2anmV7/qHYCnPfp4jkdqyzbkk4dnKWzfjI6XH03HoXXI6g=='
 export const IN_SHOP_STATUSES = ['Ready', 'AwaitingCustomer', 'AwaitingParts', 'ToDo', 'Booked']
 export const SYNC_BUCKETS = ['jobs', 'bikes', 'parts', 'pages']
 
@@ -332,6 +335,7 @@ function createInitialState() {
     selectedShopId: '',
     selectedShopPublicKey: '',
     selectedShopInfo: null,
+    defaultShopDismissed: false,
     customerLocation: {
       geohash: '',
       autoUpdateOnVisit: false,
@@ -2929,6 +2933,7 @@ class LocalFirstCore extends EventTarget {
 
   setSelectedShop(shopId, publicKey = '', extraPages = [], shopMeta = null) {
     if (!this.state) this.state = createInitialState()
+    const prevSelectedId = String(this.state.selectedShopId || '').trim()
     const cleanId = String(shopId || '').trim()
     this.state.selectedShopId = cleanId
     const found = cleanId
@@ -2938,9 +2943,17 @@ class LocalFirstCore extends EventTarget {
     if (!resolvedPk && found && found.publicKey) {
       resolvedPk = found.publicKey
     }
+    const isDefaultBikefixId =
+      cleanId === DEFAULT_SHOP_ID || cleanId.toLowerCase() === DEFAULT_SHOP_NAME
+    if (isDefaultBikefixId && !resolvedPk && !this.isLocalTestOrEmulatorEnv()) {
+      resolvedPk = DEFAULT_SHOP_PUBLIC_KEY
+    }
     this.state.selectedShopPublicKey = cleanId ? resolvedPk : ''
     if (!cleanId) {
       this.state.selectedShopInfo = null
+      if (prevSelectedId) {
+        this.state.defaultShopDismissed = true
+      }
     } else {
       const prevInfo =
         this.state.selectedShopInfo && this.state.selectedShopInfo.shopId === cleanId
@@ -2951,6 +2964,7 @@ class LocalFirstCore extends EventTarget {
         String(meta.shopName || '').trim() ||
         (found?.shopName && found.shopName !== cleanId ? found.shopName : '') ||
         String(prevInfo?.shopName || '').trim() ||
+        (isDefaultBikefixId ? DEFAULT_SHOP_NAME : '') ||
         found?.shopName ||
         cleanId
       const resolvedVerifiedCount =
@@ -2982,6 +2996,79 @@ class LocalFirstCore extends EventTarget {
       shopInfo: this.state.selectedShopInfo
     })
     return this.state.selectedShopId
+  }
+
+  isLocalTestOrEmulatorEnv() {
+    if (typeof import.meta !== 'undefined' && import.meta.env && import.meta.env.MODE === 'test') {
+      return true
+    }
+    if (typeof window !== 'undefined') {
+      if (window.__VITEST__) return true
+      try {
+        if (
+          window.location &&
+          new URLSearchParams(window.location.search || '').get('emulator') === '1'
+        ) {
+          return true
+        }
+      } catch {
+        // ignore
+      }
+    }
+    return false
+  }
+
+  isDefaultShopDismissed() {
+    return Boolean(this.state?.defaultShopDismissed)
+  }
+
+  /**
+   * Locate the default 'bikefix' public shop bundle.
+   * Always matches the pinned DEFAULT_SHOP_PUBLIC_KEY first (cryptographic identity).
+   * In local emulator / Vitest environments only, falls back to matching shop_bikefix
+   * so ephemeral-key tests can exercise the default-shop transition.
+   */
+  findDefaultBikefixBundle(
+    publicShops = [],
+    expectedPubKey = DEFAULT_SHOP_PUBLIC_KEY,
+    allowUnpinnedFallback = this.isLocalTestOrEmulatorEnv()
+  ) {
+    const list = Array.isArray(publicShops) ? publicShops : []
+    const pinnedKey = String(expectedPubKey || '').trim()
+    if (pinnedKey) {
+      const pinnedMatch = list.find(
+        (b) => b && typeof b === 'object' && String(b.ownerPublicKey || '').trim() === pinnedKey
+      )
+      if (pinnedMatch) return pinnedMatch
+    }
+    if (!allowUnpinnedFallback) return null
+    return (
+      list.find(
+        (b) =>
+          b &&
+          typeof b === 'object' &&
+          (b.shopId === DEFAULT_SHOP_ID ||
+            String(b.shopId || '').trim().toLowerCase() === DEFAULT_SHOP_NAME)
+      ) || null
+    )
+  }
+
+  /**
+   * Automatically select the pinned default 'bikefix' shop for visitors and customers
+   * when no shop is currently selected and the user has not dismissed it.
+   * Requires a cryptographically valid bundle signed by DEFAULT_SHOP_PUBLIC_KEY
+   * with at least 1 verified Customer Menu item.
+   */
+  async maybeAutoSelectDefaultShop(publicShops = [], expectedPubKey = DEFAULT_SHOP_PUBLIC_KEY) {
+    if (!this.state) this.loadState()
+    if (this.getSelectedShopId()) return false
+    if (this.isDefaultShopDismissed()) return false
+    const role = this.state?.role
+    if (role === 'shop' || role === 'mechanic' || role === 'receptionist') return false
+
+    const bundle = this.findDefaultBikefixBundle(publicShops, expectedPubKey, false)
+    if (!bundle || !this.hasCustomerMenu(bundle)) return false
+    return this.applyPublicShopBundleForCustomer(bundle)
   }
 
   getSelectedShopId() {
@@ -3115,152 +3202,6 @@ class LocalFirstCore extends EventTarget {
         updatedAt: Date.now()
       })
     }
-  }
-
-  /**
-   * Fetch the current legacy site pages from Firestore (`anywhere` collection) or cached store/app.
-   * Includes legacy docs where `published` is omitted and excludes only `published === false`.
-   */
-  async fetchCurrentSitePages(app = null) {
-    const cached = app?.store?.state?.pages
-    if (cached && typeof cached === 'object' && Object.keys(cached).length > 0) {
-      return cached
-    }
-
-    // Prefer direct live Firestore query against `anywhere` so importing works from /jobs
-    // even if the owner never visited / first or IndexedDB cache is empty/stale.
-    try {
-      await this.SyncTargets.Firestore.init()
-      if (this.SyncTargets.Firestore.db) {
-        const snap = await this.SyncTargets.Firestore.db.collection('anywhere').get()
-        const pagesMap = {}
-        snap.forEach((doc) => {
-          const d = doc.data() || {}
-          if (d.published !== false) {
-            pagesMap[doc.id] = { id: doc.id, ...d }
-          }
-        })
-        if (Object.keys(pagesMap).length > 0) {
-          if (app?.store && typeof app.store.commit === 'function') {
-            app.store.commit('pages', pagesMap)
-          }
-          return pagesMap
-        }
-      }
-    } catch {
-      // Fall through to app.getData() fallback (offline / mocked unit test environment)
-    }
-
-    if (app && typeof app.getData === 'function') {
-      return new Promise((resolve) => {
-        let resolved = false
-        let fallbackTimer = null
-        const finish = (val) => {
-          if (resolved) return
-          resolved = true
-          if (fallbackTimer) clearTimeout(fallbackTimer)
-          resolve(val || {})
-        }
-        fallbackTimer = setTimeout(() => finish({}), 2500)
-        const maybePromise = app.getData((d) => {
-          const obj = d && d.pages ? d.pages : d
-          if (obj && typeof obj === 'object' && Object.keys(obj).length > 0) {
-            finish(obj)
-          }
-        })
-        if (maybePromise && typeof maybePromise.then === 'function') {
-          maybePromise
-            .then((d) => {
-              const obj = d && d.pages ? d.pages : d
-              if (obj && typeof obj === 'object' && Object.keys(obj).length > 0) {
-                finish(obj)
-              }
-            })
-            .catch(() => {})
-        }
-      })
-    }
-
-    return {}
-  }
-
-  /**
-   * Import site pages JSON (object map from `anywhere`/store.state.pages or array of page objects)
-   * into the current Bike Shop Owner's editable shopPages (or Bikefix default shop when shopIdOverride is passed).
-   */
-  async importSitePagesFromJson(rawInput, options = {}) {
-    let parsed = rawInput
-    if (typeof rawInput === 'string') {
-      try {
-        parsed = JSON.parse(rawInput)
-      } catch {
-        throw new Error('Invalid JSON format for site pages')
-      }
-    }
-    if (!parsed || typeof parsed !== 'object') {
-      return { importedCount: 0, updatedCount: 0, skippedCount: 0, pages: [] }
-    }
-    if (parsed.pages && typeof parsed.pages === 'object' && !Array.isArray(parsed)) {
-      parsed = parsed.pages
-    }
-
-    const entries = Array.isArray(parsed)
-      ? parsed.map((p, idx) => [p?.id || `site_page_${idx}`, p])
-      : Object.entries(parsed)
-
-    const shopId = String(options.shopId || this.getActiveShopId() || DEFAULT_SHOP_ID).trim()
-    const existingPages = this.getShopPages(shopId)
-    let importedCount = 0
-    let updatedCount = 0
-    let skippedCount = 0
-    const saved = []
-
-    for (const [rawId, pageObj] of entries) {
-      if (!pageObj || typeof pageObj !== 'object' || pageObj.published === false) {
-        skippedCount += 1
-        continue
-      }
-      const title = String(pageObj.title || '').trim()
-      const content = String(pageObj.content || '').trim()
-      if (!title && !content) {
-        skippedCount += 1
-        continue
-      }
-      const rawUrl = String(pageObj.url || '/').trim() || '/'
-      const normUrl = rawUrl.startsWith('/') ? rawUrl : `/${rawUrl}`
-      const cleanSourceId = String(pageObj.id || rawId || '').trim()
-      const targetId = `sp_site_${shopId}_${String(cleanSourceId || title).replace(/[^a-zA-Z0-9_-]/g, '_')}`
-      const existingMatch = existingPages.find(
-        (ep) =>
-          ep.id === targetId ||
-          (cleanSourceId && ep.sourcePageId === cleanSourceId) ||
-          (ep.url === normUrl && ep.title.toLowerCase() === title.toLowerCase())
-      )
-      const alreadyExists = Boolean(existingMatch)
-      const markdownContent = htmlToMarkdown(pageObj.content || '')
-      const result = await this.saveShopPage({
-        id: existingMatch ? existingMatch.id : targetId,
-        shopId,
-        sourcePageId: cleanSourceId || undefined,
-        url: normUrl,
-        title,
-        content: markdownContent,
-        contentFormat: 'markdown',
-        image: pageObj.image || '',
-        image512: pageObj.image512 || '',
-        imageThumb: pageObj.imageThumb || '',
-        tag: pageObj.tag || '',
-        Weight: Number.isFinite(Number(pageObj.Weight)) ? Number(pageObj.Weight) : 10,
-        published: true
-      })
-      if (result) {
-        saved.push(result)
-        if (alreadyExists) updatedCount += 1
-        else importedCount += 1
-      }
-    }
-
-    return { importedCount, updatedCount, skippedCount, shopId, pages: saved }
   }
 
   addJobLabour(jobId, { title = 'Workshop Labour', hours = 1, rate = 40, price } = {}) {

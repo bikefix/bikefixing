@@ -152,6 +152,9 @@ export function createRouter(outlet, app) {
       query: Object.fromEntries(new URLSearchParams(window.location.search)),
       meta: route.meta || {}
     }
+    if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
+      window.dispatchEvent(new CustomEvent('bikefix-route-change', { detail: app.route }))
+    }
 
     let renderFn
     try {

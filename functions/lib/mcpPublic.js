@@ -265,6 +265,8 @@ function verifyAndSanitizeShopBundle(docId, raw) {
     const openingHours = String(raw.openingHours || "").trim();
     const center = geohash.length >= 4 ? decodeGeohashCenter(geohash) : null;
     const mapListed = Boolean(geohash.length >= 4 && openingHours.length > 0 && verifiedParts.length > 0);
+    const verifiedCustomerCount = Math.max(0, Number(raw.verifiedCustomerCount || 0) || 0);
+    const verifiedShop = Boolean(raw.verifiedShop) || verifiedCustomerCount >= 3;
     return {
         shopId,
         shopName: String(raw.shopName || shopId),
@@ -274,6 +276,8 @@ function verifyAndSanitizeShopBundle(docId, raw) {
         lat: center ? Number(center.lat.toFixed(6)) : null,
         lng: center ? Number(center.lng.toFixed(6)) : null,
         mapListed,
+        verifiedShop,
+        verifiedCustomerCount,
         ownerPublicKey: pk,
         updatedAt: typeof raw.updatedAt === "number" ? raw.updatedAt : 0,
         publicParts: verifiedParts,

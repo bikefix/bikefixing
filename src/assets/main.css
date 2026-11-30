@@ -995,6 +995,38 @@ body.has-selected-shop-footer {
   gap: 8px;
 }
 
+.selected-shop-home-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 5px 8px;
+}
+
+.selected-shop-close-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 1.15rem;
+  line-height: 1;
+  padding: 4px 8px;
+}
+
+.selected-shop-home-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 5px 8px;
+}
+
+.selected-shop-close-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 1.15rem;
+  line-height: 1;
+  padding: 4px 8px;
+}
+
 @media print {
   .selected-shop-footer {
     display: none !important;

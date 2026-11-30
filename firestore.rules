@@ -147,10 +147,15 @@ service cloud.firestore {
       allow read: if true;
       allow create: if request.resource.data.shopId == shopId
         && request.resource.data.ownerPublicKey is string
-        && request.resource.data.signature is string;
+        && request.resource.data.signature is string
+        && !request.resource.data.keys().hasAny(['verifiedShop', 'verifiedCustomerCount']);
       allow update: if request.resource.data.shopId == resource.data.shopId
         && request.resource.data.ownerPublicKey == resource.data.ownerPublicKey
-        && request.resource.data.signature is string;
+        && request.resource.data.signature is string
+        && (!('verifiedShop' in request.resource.data)
+          || request.resource.data.verifiedShop == resource.data.get('verifiedShop', false))
+        && (!('verifiedCustomerCount' in request.resource.data)
+          || request.resource.data.verifiedCustomerCount == resource.data.get('verifiedCustomerCount', 0));
       allow delete: if false;
     }
   }

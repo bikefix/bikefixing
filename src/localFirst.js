@@ -1861,6 +1861,20 @@ class LocalFirstCore extends EventTarget {
   }
 
   /**
+   * Returns true only when a shop or public shop bundle has at least 1 Customer Menu item.
+   */
+  hasCustomerMenu(shopOrBundle) {
+    if (!shopOrBundle || typeof shopOrBundle !== 'object') return false
+    const bundle = shopOrBundle._bundle || shopOrBundle
+    const publicPartCount = Number.isFinite(shopOrBundle.publicPartCount)
+      ? shopOrBundle.publicPartCount
+      : Array.isArray(bundle.publicParts)
+        ? bundle.publicParts.filter((p) => p && p.customerSelectable !== false).length
+        : 0
+    return publicPartCount > 0
+  }
+
+  /**
    * Returns true only when a public shop record has the required public map listing fields:
    * a valid geohash location, at least 1 customer-selectable public part, and opening hours.
    */
@@ -1873,12 +1887,7 @@ class LocalFirstCore extends EventTarget {
       shopOrBundle.openingHours || bundle.openingHours || ''
     ).trim()
     if (!openingHours) return false
-    const publicPartCount = Number.isFinite(shopOrBundle.publicPartCount)
-      ? shopOrBundle.publicPartCount
-      : Array.isArray(bundle.publicParts)
-        ? bundle.publicParts.length
-        : 0
-    return publicPartCount > 0
+    return this.hasCustomerMenu(shopOrBundle)
   }
 
   /**
@@ -2052,7 +2061,7 @@ class LocalFirstCore extends EventTarget {
   async applyPublicShopBundleForCustomer(bundle) {
     if (!bundle || !bundle.shopId || !bundle.ownerPublicKey) return false
     const res = await this.verifyPublicShopShareBundle(bundle, bundle.ownerPublicKey)
-    if (!res.valid) return false
+    if (!res.valid || res.publicParts.length === 0) return false
     if (!this.state) this.state = createInitialState()
     if (!Array.isArray(this.state.parts)) this.state.parts = []
     if (!this._verifiedShopItemCache) this._verifiedShopItemCache = new Map()
@@ -2074,7 +2083,9 @@ class LocalFirstCore extends EventTarget {
       shopName: bundle.shopName || '',
       openingHours: bundle.openingHours || '',
       phone: bundle.phone || '',
-      geohash: bundle.geohash || ''
+      geohash: bundle.geohash || '',
+      verifiedShop: Boolean(bundle.verifiedShop),
+      verifiedCustomerCount: Number(bundle.verifiedCustomerCount || 0) || 0
     })
     return true
   }
@@ -2098,6 +2109,10 @@ class LocalFirstCore extends EventTarget {
     let imported = false
     if (targetBundle && targetBundle.signature && targetBundle.ownerPublicKey) {
       imported = await this.applyPublicShopBundleForCustomer(targetBundle)
+      if (!imported) {
+        this.setSelectedShop('')
+        return { imported: false, shopId: cleanId, partCount: 0 }
+      }
     }
 
     if (!imported) {
@@ -2106,6 +2121,10 @@ class LocalFirstCore extends EventTarget {
     }
 
     const parts = this.getSelectablePartsForRole(cleanId)
+    if (parts.length === 0) {
+      this.setSelectedShop('')
+      return { imported: false, shopId: cleanId, partCount: 0 }
+    }
     return { imported, shopId: cleanId, partCount: parts.length }
   }
 
@@ -2848,6 +2867,7 @@ class LocalFirstCore extends EventTarget {
 
   getAvailableShops(extraPages = []) {
     const shopMap = new Map()
+    const publicPartIdsByShop = new Map()
     const addShop = (shopId, shopName, geohash = '', pageDelta = 0, publicKey = '') => {
       const id = String(shopId || '').trim()
       if (!id) return
@@ -2860,7 +2880,8 @@ class LocalFirstCore extends EventTarget {
         shopName: label,
         geohash: geo,
         publicKey: pk,
-        pageCount: (existing?.pageCount || 0) + pageDelta
+        pageCount: (existing?.pageCount || 0) + pageDelta,
+        publicPartCount: existing?.publicPartCount || 0
       })
     }
 
@@ -2870,8 +2891,14 @@ class LocalFirstCore extends EventTarget {
     })
 
     ;(this.state?.parts || []).forEach((p) => {
-      if (p && p.shopId && p.ownerPublicKey) {
-        addShop(p.shopId, p.shopName || '', '', 0, p.ownerPublicKey)
+      if (!p || !p.shopId) return
+      if (p.ownerPublicKey || p.customerSelectable) {
+        addShop(p.shopId, p.shopName || '', '', 0, p.ownerPublicKey || '')
+      }
+      if (p.customerSelectable) {
+        const sid = String(p.shopId).trim()
+        if (!publicPartIdsByShop.has(sid)) publicPartIdsByShop.set(sid, new Set())
+        publicPartIdsByShop.get(sid).add(p.id || p.title || String(publicPartIdsByShop.get(sid).size))
       }
     })
 
@@ -2892,7 +2919,12 @@ class LocalFirstCore extends EventTarget {
       }
     })
 
-    return Array.from(shopMap.values()).sort((a, b) => a.shopName.localeCompare(b.shopName))
+    return Array.from(shopMap.values())
+      .map((s) => ({
+        ...s,
+        publicPartCount: publicPartIdsByShop.get(s.shopId)?.size || s.publicPartCount || 0
+      }))
+      .sort((a, b) => a.shopName.localeCompare(b.shopName))
   }
 
   setSelectedShop(shopId, publicKey = '', extraPages = [], shopMeta = null) {
@@ -2921,6 +2953,14 @@ class LocalFirstCore extends EventTarget {
         String(prevInfo?.shopName || '').trim() ||
         found?.shopName ||
         cleanId
+      const resolvedVerifiedCount =
+        meta.verifiedCustomerCount !== undefined
+          ? Number(meta.verifiedCustomerCount) || 0
+          : Number(prevInfo?.verifiedCustomerCount) || 0
+      const resolvedVerifiedShop =
+        meta.verifiedShop !== undefined
+          ? Boolean(meta.verifiedShop)
+          : Boolean(prevInfo?.verifiedShop) || resolvedVerifiedCount >= 3
       this.state.selectedShopInfo = {
         shopId: cleanId,
         shopName: resolvedName,
@@ -2930,7 +2970,9 @@ class LocalFirstCore extends EventTarget {
         geohash:
           normalizeGeohash(meta.geohash || '', 8) ||
           normalizeGeohash(found?.geohash || '', 8) ||
-          normalizeGeohash(prevInfo?.geohash || '', 8)
+          normalizeGeohash(prevInfo?.geohash || '', 8),
+        verifiedShop: resolvedVerifiedShop,
+        verifiedCustomerCount: resolvedVerifiedCount
       }
     }
     this.saveState(true)
@@ -2962,13 +3004,16 @@ class LocalFirstCore extends EventTarget {
       String(stored?.shopName || '').trim() ||
       String(found?.shopName || '').trim() ||
       shopId
+    const verifiedCustomerCount = Number(stored?.verifiedCustomerCount || 0) || 0
     return {
       shopId,
       shopName,
       openingHours: String(stored?.openingHours || '').trim(),
       phone: String(stored?.phone || '').trim(),
       geohash: normalizeGeohash(stored?.geohash || found?.geohash || '', 8),
-      publicKey: this.getSelectedShopPublicKey()
+      publicKey: this.getSelectedShopPublicKey(),
+      verifiedShop: Boolean(stored?.verifiedShop) || verifiedCustomerCount >= 3,
+      verifiedCustomerCount
     }
   }
 
@@ -4036,7 +4081,9 @@ class LocalFirstCore extends EventTarget {
               shopName: String(parsed.selectedShopInfo.shopName || '').trim(),
               openingHours: String(parsed.selectedShopInfo.openingHours || '').trim(),
               phone: String(parsed.selectedShopInfo.phone || '').trim(),
-              geohash: normalizeGeohash(parsed.selectedShopInfo.geohash || '', 8)
+              geohash: normalizeGeohash(parsed.selectedShopInfo.geohash || '', 8),
+              verifiedShop: Boolean(parsed.selectedShopInfo.verifiedShop),
+              verifiedCustomerCount: Number(parsed.selectedShopInfo.verifiedCustomerCount || 0) || 0
             }
           : null
     } else if (!this.state.selectedShopId) {

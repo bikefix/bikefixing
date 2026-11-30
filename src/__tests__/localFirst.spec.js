@@ -17,7 +17,13 @@ import { renderLoginView } from '../views/LoginView.js'
 import { renderSyncView } from '../views/SyncView.js'
 import { renderHomeView } from '../views/HomeView.js'
 import { matchRoute, normalizePath } from '../router/index.js'
-import { renderSelectedShopFooter } from '../views/viewUtils.js'
+import {
+  renderSelectedShopFooter,
+  shopIdToSlug,
+  slugToShopId,
+  getShopStorefrontPath,
+  getShopBookingPath
+} from '../views/viewUtils.js'
 import {
   parseAspectRatio,
   computeCropRect,
@@ -3090,6 +3096,7 @@ describe('Local-First Bikefix (Adapted from Habitual)', () => {
     localFirst.setRole('shop', {
       displayName: 'Alex',
       shopName: 'Soho Cycles',
+      openingHours: 'Mon-Sat 9:00-18:00',
       geohash: 'gcpvj0du'
     })
     await localFirst.savePart({
@@ -3121,10 +3128,22 @@ describe('Local-First Bikefix (Adapted from Habitual)', () => {
     expect(localFirst.seedDefaultPartsForShop()).toEqual([])
     expect(localFirst.getSelectablePartsForRole()).toEqual([])
 
+    const ineligibleNoHoursBundle = {
+      ...publicBundle,
+      shopId: 'shop_no_hours',
+      shopName: 'No Hours Workshop',
+      openingHours: ''
+    }
+    const ineligibleNoMenuBundle = {
+      ...publicBundle,
+      shopId: 'shop_no_menu',
+      shopName: 'No Menu Workshop',
+      publicParts: []
+    }
     const custContainer = document.createElement('div')
     const cleanupJobs = renderJobsView(custContainer, {
       getPublicShops(cb) {
-        cb([publicBundle])
+        cb([publicBundle, ineligibleNoHoursBundle, ineligibleNoMenuBundle])
         return () => {}
       }
     })
@@ -3135,9 +3154,15 @@ describe('Local-First Bikefix (Adapted from Habitual)', () => {
     // Customer clicks "+ Job" to book a repair
     custContainer.querySelector('#btn-toggle-create').click()
 
+    // Removed "Pick Part (optional)" dropdown must not be present
+    expect(custContainer.querySelector('#new-job-part-select')).toBeNull()
+
     const shopSelect = custContainer.querySelector('[data-testid="new-job-shop-select"]')
     expect(shopSelect).not.toBeNull()
     expect(shopSelect.textContent).toContain('Soho Cycles')
+    // Shops that would not appear on the map (missing hours or no Customer Menu) must be hidden!
+    expect(shopSelect.textContent).not.toContain('No Hours Workshop')
+    expect(shopSelect.textContent).not.toContain('No Menu Workshop')
     expect(custContainer.querySelector('[data-testid="new-job-part-results"]').textContent).toContain(
       'Select a bike shop above'
     )
@@ -4636,7 +4661,8 @@ describe('Local-First Bikefix (Adapted from Habitual)', () => {
       'Mon-Sat 09:00-18:00'
     )
     expect(footerEl.textContent).toContain('Verified')
-    expect(footerEl.querySelector('a[href="/jobs/new"]')).not.toBeNull()
+    expect(footerEl.querySelector('a[href="/shop/regents-bikeworks/book"]')).not.toBeNull()
+    expect(footerEl.querySelector('a[href="/shop/regents-bikeworks"]')).not.toBeNull()
 
     // Persists through payload serialization & restore (reload / multi-device sync)
     const savedPayload = localFirst.getPayloadFromState()
@@ -4658,5 +4684,129 @@ describe('Local-First Bikefix (Adapted from Habitual)', () => {
     expect(document.body.classList.contains('has-selected-shop-footer')).toBe(false)
 
     footerEl.remove()
+  })
+
+  it('routes /shop/:shopSlug and /shop/:shopSlug/book and switches front-page book-in link only when a shop is selected', () => {
+    expect(shopIdToSlug('shop_regents_bikeworks')).toBe('regents-bikeworks')
+    expect(slugToShopId('regents-bikeworks')).toBe('shop_regents_bikeworks')
+    expect(slugToShopId('shop_regents_bikeworks')).toBe('shop_regents_bikeworks')
+    expect(getShopStorefrontPath('shop_regents_bikeworks')).toBe('/shop/regents-bikeworks')
+    expect(getShopStorefrontPath('shop_regents_bikeworks', '/servicing')).toBe(
+      '/shop/regents-bikeworks/servicing'
+    )
+    expect(getShopBookingPath('shop_regents_bikeworks')).toBe('/shop/regents-bikeworks/book')
+
+    expect(matchRoute('/shop/regents-bikeworks')).toMatchObject({
+      route: { name: 'shop-home' },
+      params: { shopSlug: 'regents-bikeworks' }
+    })
+    expect(matchRoute('/shop/regents-bikeworks/book')).toMatchObject({
+      route: { name: 'shop-book', meta: { section: 'new-job' } },
+      params: { shopSlug: 'regents-bikeworks' }
+    })
+    expect(matchRoute('/shop/regents-bikeworks/jobs/new')).toMatchObject({
+      route: { name: 'shop-job-new', meta: { section: 'new-job' } },
+      params: { shopSlug: 'regents-bikeworks' }
+    })
+    expect(matchRoute('/shop/regents-bikeworks/servicing')).toMatchObject({
+      route: { name: 'shop-page' },
+      params: { shopSlug: 'regents-bikeworks', pageSlug: 'servicing' }
+    })
+
+    // Front page "book in" button keeps Bikebook URL when NO shop is selected
+    const homeEl = document.createElement('div')
+    const cleanupHome = renderHomeView(homeEl, {})
+    const bookBtn = homeEl.querySelector('[data-testid="home-book-in-btn"]')
+    expect(bookBtn.getAttribute('href')).toBe('https://bikebook.co.uk/mechanic/bikefix/book')
+
+    // Once a bike shop is selected, "book in" switches to that shop's dedicated booking URL
+    localFirst.setSelectedShop('shop_regents_bikeworks', 'pk_regents', [], {
+      shopId: 'shop_regents_bikeworks',
+      shopName: 'Regents Bikeworks'
+    })
+    expect(bookBtn.getAttribute('href')).toBe('/shop/regents-bikeworks/book')
+
+    // Clearing the selected shop switches "book in" right back to Bikebook
+    localFirst.setSelectedShop('')
+    expect(bookBtn.getAttribute('href')).toBe('https://bikebook.co.uk/mechanic/bikefix/book')
+    cleanupHome()
+  })
+
+  it('auto-calculates "Max price before contacting you" as 10% above selected items until the user edits it', async () => {
+    localFirst.setRole('shop', {
+      displayName: 'Marcus',
+      shopName: 'Camden Bikefix',
+      openingHours: 'Mon-Sat 09:00-18:00',
+      geohash: 'gcpvj0du'
+    })
+    await localFirst.savePart({
+      id: 'p_max_1',
+      title: 'Full Gear Service',
+      itemPrice: 15,
+      labourPrice: 45, // £60 total
+      customerSelectable: true
+    })
+    await localFirst.savePart({
+      id: 'p_max_2',
+      title: 'Inner Tube',
+      itemPrice: 8,
+      labourPrice: 12, // £20 total
+      customerSelectable: true
+    })
+
+    const container = document.createElement('div')
+    const cleanup = renderJobsView(container, {}, {}, { section: 'new-job' })
+
+    // Label says "Max price before contacting you (£)"
+    expect(container.textContent).toContain('Max price before contacting you (£)')
+    const maxPriceInput = container.querySelector('#new-service-price')
+    expect(maxPriceInput.value).toBe('45')
+
+    // Adding a £60 item -> automatically sets max price to £66.00 (+10%)
+    container.querySelector('[data-action="stage-new-job-part"][data-part-id="p_max_1"]').click()
+    expect(maxPriceInput.value).toBe('66.00')
+
+    // Adding a £20 item (£80 total) -> automatically updates to £88.00 (+10%)
+    container.querySelector('[data-action="stage-new-job-part"][data-part-id="p_max_2"]').click()
+    expect(maxPriceInput.value).toBe('88.00')
+
+    // Changing quantity of first item to 2 (£120 + £20 = £140) -> £154.00 (+10%)
+    const qtyInput = container.querySelector('[data-stage-qty-idx="0"]')
+    qtyInput.value = '2'
+    qtyInput.dispatchEvent(new Event('change', { bubbles: true }))
+    expect(maxPriceInput.value).toBe('154.00')
+
+    // Adding £10 additional labour (£150 total) -> £165.00 (+10%)
+    const labourInput = container.querySelector('#new-labour-price')
+    labourInput.value = '10'
+    labourInput.dispatchEvent(new Event('input', { bubbles: true }))
+    expect(maxPriceInput.value).toBe('165.00')
+
+    // Once user manually edits the max price, further item changes do NOT overwrite it!
+    maxPriceInput.value = '200'
+    maxPriceInput.dispatchEvent(new Event('input', { bubbles: true }))
+    container.querySelector('[data-action="stage-new-job-part"][data-part-id="p_max_2"]').click()
+    expect(maxPriceInput.value).toBe('200')
+
+    // Saving the job persists maxPrice through serialization & displays it on JobView
+    container.querySelector('#new-bike-make').value = 'Brompton'
+    container.querySelector('#new-bike-model').value = 'C Line'
+    container.querySelector('#btn-save-job').click()
+    cleanup()
+
+    const savedJob = localFirst.state.jobs.find((j) => j.name === 'Brompton C Line')
+    expect(savedJob.maxPrice).toBe(200)
+
+    const payload = localFirst.getPayloadFromState()
+    localFirst.resetState()
+    localFirst.applyPayloadToState(payload)
+    expect(localFirst.state.jobs.find((j) => j.id === savedJob.id)?.maxPrice).toBe(200)
+
+    const detailEl = document.createElement('div')
+    const cleanupDetail = renderJobView(detailEl, {}, { id: savedJob.id })
+    expect(detailEl.querySelector('[data-testid="job-max-price-display"]').textContent).toContain(
+      '£200.00'
+    )
+    cleanupDetail()
   })
 })

@@ -3637,6 +3637,9 @@ class LocalFirstCore extends EventTarget {
     if (habit.dailyTarget !== undefined && habit.dailyTarget !== 1) {
       h.dailyTarget = habit.dailyTarget
     }
+    if (Number.isFinite(Number(habit.maxPrice)) && Number(habit.maxPrice) > 0) {
+      h.maxPrice = Number(habit.maxPrice)
+    }
     if (habit.theBike) h.theBike = habit.theBike
     if (habit.bike) h.bike = habit.bike
     if (habit.customer) h.customer = habit.customer
@@ -4159,6 +4162,9 @@ class LocalFirstCore extends EventTarget {
         phone: h.phone || customer.phone || '',
         email: h.email || customer.email || '',
         services: Array.isArray(h.services) ? h.services : [],
+        ...(Number.isFinite(Number(h.maxPrice)) && Number(h.maxPrice) > 0
+          ? { maxPrice: Number(h.maxPrice) }
+          : {}),
         due: h.due || '',
         dueAtShop: h.dueAtShop || '',
         chat: h.chat && typeof h.chat === 'object' ? h.chat : {}

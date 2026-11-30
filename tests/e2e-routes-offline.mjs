@@ -177,6 +177,17 @@ async function run() {
     await page.goto(`${server.baseUrl}/pages`, { waitUntil: 'domcontentloaded' })
     await page.waitForSelector('[data-testid="route-role-notice"]')
 
+    // 3i. Dedicated shop-scoped URLs /shop/:shopSlug and /shop/:shopSlug/book work 100% offline!
+    await page.goto(`${server.baseUrl}/shop/offline-bikefix`, { waitUntil: 'domcontentloaded' })
+    await page.waitForSelector('[data-testid="home-book-in-btn"]')
+    assert.equal(
+      await page.getAttribute('[data-testid="home-book-in-btn"]', 'href'),
+      '/shop/offline-bikefix/book'
+    )
+    await page.click('[data-testid="home-book-in-btn"]')
+    await page.waitForSelector('[data-testid="create-job-panel"]')
+    assert.equal(new URL(page.url()).pathname, '/shop/offline-bikefix/book')
+
     assert.equal(pageErrors.length, 0, `Unexpected offline page errors: ${pageErrors.join('; ')}`)
 
     console.log(

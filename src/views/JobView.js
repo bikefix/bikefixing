@@ -315,6 +315,7 @@ export function renderJobView(container, app, params = {}) {
               ${job.customer?.name ? `<span><strong>Customer:</strong> ${job.customer.name}</span>` : ''}
               ${job.phone || job.customer?.phone ? `<span><strong>Phone:</strong> ${job.phone || job.customer.phone}</span>` : ''}
               ${job.due ? `<span><strong>Due:</strong> ${job.due}</span>` : ''}
+              ${Number(job.maxPrice) > 0 ? `<span data-testid="job-max-price-display"><strong>Max price before contacting:</strong> ${formatMoney(job.maxPrice, app)}</span>` : ''}
             </div>
           </div>
           <div>

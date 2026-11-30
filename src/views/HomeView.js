@@ -4,6 +4,9 @@ import localFirst, {
   getDistanceBetweenGeohashesKm
 } from '../localFirst.js'
 import { renderSafeMarkdown } from '../markdown.js'
+import { slugToShopId, getShopBookingPath } from './viewUtils.js'
+
+const DEFAULT_BIKEBOOK_URL = 'https://bikebook.co.uk/mechanic/bikefix/book'
 
 function smImg(url) {
   const cleanUrl = url.replace('https://storage.googleapis.com/bikefix-248611.appspot.com/', '')
@@ -36,17 +39,25 @@ function urlMatchesPath(pageUrl, path) {
   )
 }
 
-export function renderHomeView(container, app) {
+export function renderHomeView(container, app, params = {}) {
   localFirst.loadState()
 
-  // Allow deep-linking to a specific bike shop via ?shop=<shopId>&pk=<publicKey>
-  if (typeof window !== 'undefined' && window.location && window.location.search) {
-    const sp = new URLSearchParams(window.location.search)
-    const queryShop = sp.get('shop')
-    const queryPk = sp.get('pk') || ''
-    if (queryShop && queryShop.trim()) {
-      localFirst.setSelectedShop(queryShop.trim(), queryPk.trim())
-    }
+  // Allow deep-linking to a specific bike shop via /shop/:shopSlug or ?shop=<shopId>&pk=<publicKey>
+  const queryParams =
+    typeof window !== 'undefined' && window.location && window.location.search
+      ? new URLSearchParams(window.location.search)
+      : null
+  const queryShop = queryParams?.get('shop') || ''
+  const queryPk = queryParams?.get('pk') || ''
+  const routeShopId = params && params.shopSlug ? slugToShopId(params.shopSlug) : ''
+  const deepLinkedShopId = routeShopId || queryShop.trim()
+  if (deepLinkedShopId) {
+    const existingPk =
+      queryPk.trim() ||
+      (localFirst.getSelectedShopId() === deepLinkedShopId
+        ? localFirst.getSelectedShopPublicKey()
+        : '')
+    localFirst.setSelectedShop(deepLinkedShopId, existingPk)
   }
 
   const viewEl = document.createElement('div')
@@ -59,11 +70,22 @@ export function renderHomeView(container, app) {
   const bookWrap = document.createElement('div')
   bookWrap.className = 'book-in-container'
   const bookBtn = document.createElement('a')
-  bookBtn.href = 'https://bikebook.co.uk/mechanic/bikefix/book'
+  bookBtn.href = DEFAULT_BIKEBOOK_URL
   bookBtn.className = 'btn btn-primary book-in-btn'
+  bookBtn.setAttribute('data-testid', 'home-book-in-btn')
   bookBtn.textContent = 'book in'
   bookWrap.appendChild(bookBtn)
   viewEl.appendChild(bookWrap)
+
+  function updateBookInLink() {
+    const activeShopId = localFirst.getSelectedShopId()
+    if (activeShopId) {
+      bookBtn.href = getShopBookingPath(activeShopId)
+    } else {
+      bookBtn.href = DEFAULT_BIKEBOOK_URL
+    }
+  }
+  updateBookInLink()
 
   const shopBarEl = document.createElement('div')
   shopBarEl.className = 'customer-shop-bar'
@@ -375,7 +397,10 @@ export function renderHomeView(container, app) {
   }
 
   function renderShopSelectorBar() {
-    const shops = getMergedAvailableShops()
+    const allShops = getMergedAvailableShops()
+    const shops = allShops.filter((s) =>
+      s._bundle ? localFirst.isShopEligibleForPublicMap(s) : true
+    )
     const selectedShopId = localFirst.getSelectedShopId()
     const custLoc = localFirst.getCustomerLocation()
 
@@ -464,10 +489,16 @@ export function renderHomeView(container, app) {
   }
 
   function renderPages() {
+    updateBookInLink()
     renderShopSelectorBar()
 
     const pages = globalPages && typeof globalPages === 'object' ? globalPages : {}
-    const path = (typeof window !== 'undefined' && window.location && window.location.pathname) || '/'
+    const path =
+      params && params.shopSlug
+        ? params.pageSlug
+          ? `/${String(params.pageSlug).replace(/^\/+/, '')}`
+          : '/'
+        : (typeof window !== 'undefined' && window.location && window.location.pathname) || '/'
     const urls = Object.keys(pages).map((p) => pages[p]?.url)
 
     const matchedGlobal = Object.keys(pages)

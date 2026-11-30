@@ -3,6 +3,28 @@ import { renderHomeView } from '../views/HomeView.js'
 export const routes = [
   { path: '/', name: 'home', render: renderHomeView },
   {
+    path: '/shop/:shopSlug/book',
+    name: 'shop-book',
+    meta: { section: 'new-job' },
+    load: () => import('../views/JobsView.js').then((m) => m.renderJobsView)
+  },
+  {
+    path: '/shop/:shopSlug/jobs/new',
+    name: 'shop-job-new',
+    meta: { section: 'new-job' },
+    load: () => import('../views/JobsView.js').then((m) => m.renderJobsView)
+  },
+  {
+    path: '/shop/:shopSlug',
+    name: 'shop-home',
+    render: renderHomeView
+  },
+  {
+    path: '/shop/:shopSlug/:pageSlug',
+    name: 'shop-page',
+    render: renderHomeView
+  },
+  {
     path: '/jobs',
     name: 'jobs',
     meta: { section: 'jobs' },

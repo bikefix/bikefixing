@@ -46,6 +46,43 @@ export function roleIconFor(role) {
   return '&#128690;'
 }
 
+export function shopIdToSlug(shopId) {
+  const clean = String(shopId || '')
+    .trim()
+    .toLowerCase()
+  if (!clean) return ''
+  return clean
+    .replace(/^shop_/, '')
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+}
+
+export function slugToShopId(slug) {
+  const clean = String(slug || '')
+    .trim()
+    .toLowerCase()
+  if (!clean) return ''
+  const normalized = clean
+    .replace(/^shop[_-]/, '')
+    .replace(/[^a-z0-9]+/g, '_')
+    .replace(/^_+|_+$/g, '')
+  return normalized ? `shop_${normalized}` : ''
+}
+
+export function getShopStorefrontPath(shopId, pagePath = '') {
+  const slug = shopIdToSlug(shopId)
+  if (!slug) return '/'
+  const cleanPage = String(pagePath || '')
+    .trim()
+    .replace(/^\/+|\/+$/g, '')
+  return cleanPage ? `/shop/${encodeURIComponent(slug)}/${encodeURIComponent(cleanPage)}` : `/shop/${encodeURIComponent(slug)}`
+}
+
+export function getShopBookingPath(shopId) {
+  const slug = shopIdToSlug(shopId)
+  return slug ? `/shop/${encodeURIComponent(slug)}/book` : '/jobs/new'
+}
+
 export function triggerFileDownload(contentStr, filename, mimeType = 'application/json') {
   const blob = new Blob([contentStr], { type: mimeType })
   const url = URL.createObjectURL(blob)
@@ -278,8 +315,8 @@ export function renderSelectedShopFooter(footerEl, core = localFirst) {
         ${metaParts.length > 0 ? `<span class="selected-shop-footer-meta" data-testid="selected-shop-footer-meta">${escapeHtml(metaParts.join(' · '))}</span>` : ''}
       </div>
       <div class="selected-shop-footer-actions">
-        <a href="/?shop=${encodeURIComponent(info.shopId)}" class="btn btn-secondary btn-sm" data-testid="footer-view-shop">View Shop</a>
-        <a href="/jobs/new" class="btn btn-primary btn-sm" data-testid="footer-book-job">Book Job</a>
+        <a href="${escapeAttr(getShopStorefrontPath(info.shopId))}" class="btn btn-secondary btn-sm" data-testid="footer-view-shop">View Shop</a>
+        <a href="${escapeAttr(getShopBookingPath(info.shopId))}" class="btn btn-primary btn-sm" data-testid="footer-book-job">Book Job</a>
         <button type="button" id="btn-clear-selected-shop" class="btn btn-text btn-sm" data-testid="btn-clear-selected-shop" title="Clear selected bike shop">&times; Clear</button>
       </div>
     </div>

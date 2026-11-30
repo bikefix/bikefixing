@@ -509,7 +509,7 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
               isShop
                 ? `
               <button type="button" id="btn-toggle-shop-pages" class="btn ${showShopPages ? 'btn-primary' : 'btn-secondary'}" data-testid="btn-shop-pages">
-                Pages (${localFirst.getShopPages().length})
+                Pages (${localFirst.getShopPages(null, [], { includeUnpublished: true }).length})
               </button>
             `
                 : ''
@@ -782,7 +782,11 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
         showShopPages && isShop
           ? (() => {
               const myShopId = localFirst.getActiveShopId()
-              const myShopPages = localFirst.getShopPages(myShopId)
+              const myShopPages = localFirst.getShopPages(myShopId, [], {
+                includeUnpublished: true
+              })
+              const publishedPagesCount = myShopPages.filter((p) => p.published !== false).length
+              const draftPagesCount = myShopPages.length - publishedPagesCount
               const editingPage = editingShopPageId
                 ? myShopPages.find((p) => p.id === editingShopPageId)
                 : null
@@ -811,7 +815,7 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
                     <div class="job-meta-row" style="margin-bottom: 12px; padding: 8px 10px; background: rgba(15,23,42,0.03); border-radius: 8px;">
                       <span>
                         <strong>Public Share (Signed Only):</strong>
-                        ${myShopPages.length} page(s),
+                        ${publishedPagesCount} published page(s)${draftPagesCount > 0 ? ` (${draftPagesCount} private draft${draftPagesCount === 1 ? '' : 's'})` : ''},
                         ${localFirst.getPartsCatalogue(myShopId).filter((p) => p.customerSelectable).length} Customer Menu item(s)
                         ${localFirst.state.profile?.geohash ? ` &bull; Map Pin: <code>${escapeAttr(localFirst.state.profile.geohash)}</code>` : ' &bull; <a href="/profile">Set Map Pin</a>'}
                       </span>
@@ -821,7 +825,7 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
                         </button>
                       </span>
                       <span class="panel-hint" style="margin:0;">
-                        <strong>Internal Shop Data (Encrypted):</strong> Jobs, bikes, customer info &amp; part costs stay AES-256-GCM encrypted in <a href="/sync">Data Sync</a>.
+                        <strong>Internal Shop Data (Encrypted):</strong> Unpublished draft pages, jobs, bikes, customer info &amp; part costs stay AES-256-GCM encrypted in <a href="/sync">Data Sync</a>.
                       </span>
                     </div>
                     <div class="form-row-3">
@@ -927,6 +931,15 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
                       <img id="shop-page-image-preview" alt="" style="max-width:100%; max-height:180px; display:${editingPage?.image ? 'block' : 'none'}; margin-top:6px; border-radius:6px;" src="${escapeAttr(editingPage?.image || '')}" />
                       <div id="shop-page-image-info" class="panel-hint" style="margin:4px 0 0;"></div>
                     </div>
+                    <label style="display:inline-flex; align-items:center; gap:8px; margin: 10px 0 4px; font-size:0.9rem; cursor:pointer;">
+                      <input
+                        type="checkbox"
+                        id="shop-page-published"
+                        data-testid="shop-page-published"
+                        ${editingPage ? (editingPage.published !== false ? 'checked' : '') : 'checked'}
+                      />
+                      <span><strong>Published</strong> (public on storefront &mdash; uncheck to keep private/draft in your encrypted backup)</span>
+                    </label>
                     <div class="card-actions" style="padding-top: 6px; margin-bottom: 14px;">
                       ${
                         editingPage
@@ -972,6 +985,11 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
                                   <div style="min-width:0;">
                                     <div>
                                       <span class="local-badge">${escapeAttr(sp.url)}</span>
+                                      ${
+                                        sp.published === false
+                                          ? '<span class="local-badge" data-testid="shop-page-draft-badge" style="background:rgba(217,119,6,0.14); color:#b45309;">Draft (Private)</span>'
+                                          : '<span class="shared-badge" data-testid="shop-page-published-badge">Published</span>'
+                                      }
                                       <strong>${escapeAttr(sp.title || 'Untitled')}</strong>
                                       <span class="panel-hint">(Weight: ${sp.Weight ?? 10})</span>
                                     </div>
@@ -979,6 +997,7 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
                                   </div>
                                 </div>
                                 <div style="display:flex; gap:6px; flex-shrink:0;">
+                                  <button type="button" class="btn btn-secondary btn-sm" data-action="toggle-shop-page-published" data-page-id="${escapeAttr(sp.id)}">${sp.published === false ? 'Publish' : 'Unpublish'}</button>
                                   <button type="button" class="btn btn-secondary btn-sm" data-action="edit-shop-page" data-page-id="${escapeAttr(sp.id)}">Edit</button>
                                   <button type="button" class="btn btn-text btn-sm" data-action="delete-shop-page" data-page-id="${escapeAttr(sp.id)}">&times;</button>
                                 </div>
@@ -2274,6 +2293,8 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
         const image512 = wrapper.querySelector('#shop-page-image-512')?.value.trim() || ''
         const imageThumb = wrapper.querySelector('#shop-page-image-thumb')?.value.trim() || ''
         const weight = parseFloat(wrapper.querySelector('#shop-page-weight')?.value || '10')
+        const publishedEl = wrapper.querySelector('#shop-page-published')
+        const published = publishedEl ? Boolean(publishedEl.checked) : true
         if (!title && !content) return
         localFirst
           .saveShopPage({
@@ -2284,18 +2305,50 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
             image,
             image512,
             imageThumb,
-            Weight: Number.isFinite(weight) ? weight : 10
+            Weight: Number.isFinite(weight) ? weight : 10,
+            published
           })
           .then(() => {
             const wasEdit = Boolean(editingShopPageId)
             editingShopPageId = null
             setBanner(
-              wasEdit ? `Updated page content "${title}"!` : `Added page content "${title}" for ${url}!`,
+              published
+                ? wasEdit
+                  ? `Updated published page "${title}"!`
+                  : `Added published page "${title}" for ${url}!`
+                : wasEdit
+                  ? `Saved "${title}" as private draft (encrypted backup only).`
+                  : `Saved "${title}" as private draft for ${url} (stored in your encrypted backup until published).`,
               'success'
             )
           })
       })
     }
+
+    wrapper.querySelectorAll('[data-action="toggle-shop-page-published"]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const pId = btn.getAttribute('data-page-id') || ''
+        if (!pId) return
+        const targetPage = localFirst
+          .getShopPages(localFirst.getActiveShopId(), [], { includeUnpublished: true })
+          .find((p) => p.id === pId)
+        if (!targetPage) return
+        const nextPublished = targetPage.published === false
+        localFirst
+          .saveShopPage({
+            ...targetPage,
+            published: nextPublished
+          })
+          .then(() => {
+            setBanner(
+              nextPublished
+                ? `Published "${targetPage.title}"! Click "Publish Public Share" to push it to the public storefront.`
+                : `Moved "${targetPage.title}" to private draft (encrypted backup only). Click "Publish Public Share" to remove it from the public storefront.`,
+              'success'
+            )
+          })
+      })
+    })
 
     wrapper.querySelectorAll('[data-action="edit-shop-page"]').forEach((btn) => {
       btn.addEventListener('click', () => {

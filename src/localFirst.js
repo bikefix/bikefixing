@@ -2842,12 +2842,21 @@ class LocalFirstCore extends EventTarget {
     }
   }
 
-  getShopPages(shopId = null, extraPages = []) {
+  getShopPages(shopId = null, extraPages = [], options = {}) {
+    const includeUnpublished = Boolean(options && options.includeUnpublished)
     const localPages = Array.isArray(this.state?.shopPages) ? this.state.shopPages : []
     const deletedSet = new Set(this.state?.deletedShopPageIds || [])
     const byId = new Map()
-    ;[...(extraPages || []), ...localPages].forEach((p) => {
+    ;(extraPages || []).forEach((p) => {
       if (!p || !p.id || p.published === false || deletedSet.has(p.id)) return
+      const existing = byId.get(p.id)
+      if (!existing || (p.updatedAt || 0) >= (existing.updatedAt || 0)) {
+        byId.set(p.id, p)
+      }
+    })
+    localPages.forEach((p) => {
+      if (!p || !p.id || deletedSet.has(p.id)) return
+      if (!includeUnpublished && p.published === false) return
       const existing = byId.get(p.id)
       if (!existing || (p.updatedAt || 0) >= (existing.updatedAt || 0)) {
         byId.set(p.id, p)
@@ -3152,6 +3161,7 @@ class LocalFirstCore extends EventTarget {
       }
 
       const idx = this.state.shopPages.findIndex((p) => p.id === pageToStore.id)
+      const prevPage = idx !== -1 ? this.state.shopPages[idx] : null
       if (idx !== -1) {
         this.state.shopPages[idx] = pageToStore
       } else {
@@ -3160,7 +3170,18 @@ class LocalFirstCore extends EventTarget {
 
       this.saveState(Boolean(pageData._skipRemoteSync))
       this.emitChange('shop_pages', { pageId: pageToStore.id })
-      this._publishShopPageToFirestore(pageToStore)
+      // Unpublished draft pages stay strictly in local state & the AES-256-GCM encrypted private blob.
+      // Never write draft page content to plaintext Firestore.
+      if (pageToStore.published !== false) {
+        this._publishShopPageToFirestore(pageToStore)
+      } else if (prevPage && prevPage.published !== false) {
+        this._publishShopPageToFirestore({
+          id: pageToStore.id,
+          shopId: pageToStore.shopId,
+          published: false,
+          updatedAt: pageToStore.updatedAt
+        })
+      }
       return pageToStore
     }
 

@@ -513,11 +513,24 @@ export function renderHomeView(container, app, params = {}) {
 
     const selectedShopId = localFirst.getSelectedShopId()
     const extraPages = getAllExtraPages()
+    const isOwnerRole = localFirst.state?.role === 'shop'
+    const ownerActiveShopId = isOwnerRole ? localFirst.getActiveShopId() : ''
     let matchedShop = []
     if (selectedShopId) {
       matchedShop = localFirst
         .getVerifiedShopPages(selectedShopId, extraPages)
         .filter((sp) => urlMatchesPath(sp.url, path))
+      // Allow a Bike Shop Owner to preview their own unpublished private drafts on the site
+      if (isOwnerRole && ownerActiveShopId && selectedShopId === ownerActiveShopId) {
+        const localDrafts = localFirst
+          .getShopPages(ownerActiveShopId, [], { includeUnpublished: true })
+          .filter((sp) => sp.published === false && urlMatchesPath(sp.url, path))
+        if (localDrafts.length > 0) {
+          const byId = new Map(matchedShop.map((p) => [p.id, p]))
+          localDrafts.forEach((d) => byId.set(d.id, d))
+          matchedShop = Array.from(byId.values())
+        }
+      }
     } else {
       // Load default shop "bikefix" (pinned to DEFAULT_SHOP_PUBLIC_KEY) from shop_public
       const defaultBikefixBundle = localFirst.findDefaultBikefixBundle(remotePublicShops)
@@ -546,6 +559,17 @@ export function renderHomeView(container, app, params = {}) {
             ...sp,
             shopName: sp.shopName || defaultBikefixBundle?.shopName || DEFAULT_SHOP_NAME
           }))
+      }
+      // If the signed-in Bike Shop Owner IS the default bikefix shop, include their own private drafts for preview
+      if (isOwnerRole && ownerActiveShopId === DEFAULT_SHOP_ID) {
+        const ownDrafts = localFirst
+          .getShopPages(DEFAULT_SHOP_ID, [], { includeUnpublished: true })
+          .filter((sp) => sp.published === false && urlMatchesPath(sp.url, path))
+        if (ownDrafts.length > 0) {
+          const byId = new Map(matchedShop.map((p) => [p.id, p]))
+          ownDrafts.forEach((d) => byId.set(d.id, d))
+          matchedShop = Array.from(byId.values())
+        }
       }
     }
 
@@ -629,6 +653,17 @@ export function renderHomeView(container, app, params = {}) {
         shopBadge.style.fontSize = '0.75rem'
         shopBadge.textContent = page.shopName
         titleEl.appendChild(shopBadge)
+      }
+      if (page.published === false) {
+        const draftBadge = document.createElement('span')
+        draftBadge.className = 'local-badge'
+        draftBadge.setAttribute('data-testid', 'shop-page-draft-badge')
+        draftBadge.style.marginLeft = '8px'
+        draftBadge.style.fontSize = '0.75rem'
+        draftBadge.style.background = 'rgba(217, 119, 6, 0.14)'
+        draftBadge.style.color = '#b45309'
+        draftBadge.textContent = 'Draft (Private)'
+        titleEl.appendChild(draftBadge)
       }
       card.appendChild(titleEl)
 

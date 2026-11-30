@@ -4987,4 +4987,122 @@ describe('Local-First Bikefix (Adapted from Habitual)', () => {
     expect(forShopOwner).toBe(false)
     expect(localFirst.getSelectedShopId()).toBe('')
   })
+
+  it('supports unpublished draft pages stored only in the owner encrypted private blob until published', async () => {
+    localFirst.setRole('shop', {
+      displayName: 'Marcus',
+      shopName: 'Camden Bikefix',
+      geohash: 'gcpvj0du',
+      openingHours: 'Mon-Sat 09:00-18:00'
+    })
+    await localFirst.savePart({
+      id: 'p_draft_test_1',
+      title: 'Safety Check',
+      itemPrice: 0,
+      labourPrice: 35,
+      customerSelectable: true
+    })
+
+    // 1. Owner creates 1 published page and 1 unpublished private draft via JobsView (/pages)
+    const jobsEl = document.createElement('div')
+    const cleanupJobs = renderJobsView(jobsEl, {}, {}, { section: 'pages' })
+
+    // Save published page (checkbox checked by default)
+    expect(jobsEl.querySelector('[data-testid="shop-page-published"]').checked).toBe(true)
+    jobsEl.querySelector('#shop-page-url').value = '/'
+    jobsEl.querySelector('#shop-page-title').value = 'Public Workshop Info'
+    jobsEl.querySelector('#shop-page-content').value = 'Open every day!'
+    jobsEl.querySelector('[data-testid="btn-save-shop-page"]').click()
+    await new Promise((r) => setTimeout(r, 80))
+
+    // Uncheck Published and save private draft page
+    jobsEl.querySelector('#shop-page-url').value = '/'
+    jobsEl.querySelector('#shop-page-title').value = 'Secret Winter Sale Draft'
+    jobsEl.querySelector('#shop-page-content').value = 'Half-price tuneups — internal draft only!'
+    jobsEl.querySelector('[data-testid="shop-page-published"]').checked = false
+    jobsEl.querySelector('[data-testid="btn-save-shop-page"]').click()
+    await new Promise((r) => setTimeout(r, 80))
+
+    // /pages lists BOTH pages, clearly marking the draft as Draft (Private)
+    expect(jobsEl.textContent).toContain('1 published page(s) (1 private draft)')
+    expect(jobsEl.textContent).toContain('Public Workshop Info')
+    expect(jobsEl.textContent).toContain('Secret Winter Sale Draft')
+    expect(jobsEl.querySelector('[data-testid="shop-page-draft-badge"]')?.textContent).toContain(
+      'Draft (Private)'
+    )
+
+    // 2. Public shop bundle MUST EXCLUDE the draft completely; encrypted private blob MUST INCLUDE it!
+    const publicBundle = await localFirst.buildPublicShopShareBundle()
+    expect(publicBundle.pages.map((p) => p.title)).toEqual(['Public Workshop Info'])
+    expect(JSON.stringify(publicBundle)).not.toContain('Secret Winter Sale Draft')
+    expect(JSON.stringify(publicBundle)).not.toContain('Half-price tuneups')
+
+    const privateBundle = await localFirst.buildPrivateShopShareBundle('draft-secret-pass')
+    expect(privateBundle.ciphertext).not.toContain('Secret Winter Sale Draft')
+    const decryptedPrivate = await localFirst.decryptPrivateShopShareBundle(
+      privateBundle,
+      'draft-secret-pass',
+      publicBundle.ownerPublicKey
+    )
+    const decryptedDraft = decryptedPrivate.shopPages.find(
+      (p) => p.title === 'Secret Winter Sale Draft'
+    )
+    expect(decryptedDraft).toBeDefined()
+    expect(decryptedDraft.published).toBe(false)
+
+    // 3. Owner previewing their own shop on HomeView sees BOTH published and draft (marked Draft (Private))
+    localFirst.setSelectedShop('shop_camden_bikefix', publicBundle.ownerPublicKey)
+    const ownerHome = document.createElement('div')
+    const cleanupOwnerHome = renderHomeView(ownerHome, {
+      getPublicShops(cb) {
+        cb([publicBundle])
+        return () => {}
+      }
+    })
+    expect(ownerHome.textContent).toContain('Public Workshop Info')
+    expect(ownerHome.textContent).toContain('Secret Winter Sale Draft')
+    expect(ownerHome.querySelector('[data-testid="shop-page-draft-badge"]')?.textContent).toBe(
+      'Draft (Private)'
+    )
+    cleanupOwnerHome()
+
+    // 4. Publishing the draft via the 1-click Publish button flips published -> true & includes it in shop_public!
+    const draftPage = localFirst
+      .getShopPages('shop_camden_bikefix', [], { includeUnpublished: true })
+      .find((p) => p.title === 'Secret Winter Sale Draft')
+    jobsEl
+      .querySelector(`[data-action="toggle-shop-page-published"][data-page-id="${draftPage.id}"]`)
+      .click()
+    await new Promise((r) => setTimeout(r, 80))
+
+    const publicBundleAfterPublish = await localFirst.buildPublicShopShareBundle()
+    expect(publicBundleAfterPublish.pages.map((p) => p.title)).toContain('Secret Winter Sale Draft')
+    cleanupJobs()
+
+    // 5. Customer viewing the pre-publish bundle NEVER sees the draft; viewing post-publish bundle DOES see it
+    localFirst.resetState()
+    localFirst.setRole('customer', { displayName: 'Dana' })
+    await localFirst.applyPublicShopBundleForCustomer(publicBundle)
+    const custHomeBefore = document.createElement('div')
+    const cleanupCustBefore = renderHomeView(custHomeBefore, {
+      getPublicShops(cb) {
+        cb([publicBundle])
+        return () => {}
+      }
+    })
+    expect(custHomeBefore.textContent).toContain('Public Workshop Info')
+    expect(custHomeBefore.textContent).not.toContain('Secret Winter Sale Draft')
+    cleanupCustBefore()
+
+    await localFirst.applyPublicShopBundleForCustomer(publicBundleAfterPublish)
+    const custHomeAfter = document.createElement('div')
+    const cleanupCustAfter = renderHomeView(custHomeAfter, {
+      getPublicShops(cb) {
+        cb([publicBundleAfterPublish])
+        return () => {}
+      }
+    })
+    expect(custHomeAfter.textContent).toContain('Secret Winter Sale Draft')
+    cleanupCustAfter()
+  })
 })

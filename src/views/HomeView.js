@@ -1,5 +1,7 @@
 import localFirst, {
   DEFAULT_SHOP_ID,
+  DEFAULT_SHOP_NAME,
+  DEFAULT_SHOP_PUBLIC_KEY,
   decodeGeohashBounds,
   getDistanceBetweenGeohashesKm
 } from '../localFirst.js'
@@ -7,21 +9,6 @@ import { renderSafeMarkdown } from '../markdown.js'
 import { slugToShopId, getShopBookingPath } from './viewUtils.js'
 
 const DEFAULT_BIKEBOOK_URL = 'https://bikebook.co.uk/mechanic/bikefix/book'
-
-function smImg(url) {
-  const cleanUrl = url.replace('https://storage.googleapis.com/bikefix-248611.appspot.com/', '')
-  return (
-    'https://firebasestorage.googleapis.com/v0/b/bikefix-248611.appspot.com/o/' +
-    cleanUrl
-      .split('/')
-      .join('%2F')
-      .replace(/(?:[.])([^.]*)$/, '_20x20.$1?alt=media')
-  )
-}
-
-function mdImg(url) {
-  return url.replace(/(?:[.])([^.]*)$/, '_400x400.$1?alt=media')
-}
 
 function normalizePageUrl(u) {
   const s = String(u || '').trim()
@@ -106,9 +93,9 @@ export function renderHomeView(container, app, params = {}) {
 
   container.appendChild(viewEl)
 
-  let globalPages = {}
-  let remoteShopPages = []
   let remotePublicShops = []
+  let verifiedDefaultBundleKey = ''
+  let verifiedDefaultPages = []
   let showShopMap = false
   let showLocationPanel = false
   let locationStatusMsg = ''
@@ -128,7 +115,7 @@ export function renderHomeView(container, app, params = {}) {
         b.pages.forEach((p) => fromBundles.push(p))
       }
     })
-    return [...remoteShopPages, ...fromBundles]
+    return fromBundles
   }
 
   function getMergedAvailableShops() {
@@ -517,84 +504,58 @@ export function renderHomeView(container, app, params = {}) {
     updateBookInLink()
     renderShopSelectorBar()
 
-    const pages = globalPages && typeof globalPages === 'object' ? globalPages : {}
     const path =
       params && params.shopSlug
         ? params.pageSlug
           ? `/${String(params.pageSlug).replace(/^\/+/, '')}`
           : '/'
         : (typeof window !== 'undefined' && window.location && window.location.pathname) || '/'
-    const urls = Object.keys(pages).map((p) => pages[p]?.url)
-
-    const matchedGlobal = Object.keys(pages)
-      .filter((k) => pages[k] && pages[k].published !== false && urlMatchesPath(pages[k]?.url, path))
-      .map((k) => ({ ...pages[k], id: k, _isShopPage: false }))
 
     const selectedShopId = localFirst.getSelectedShopId()
     const extraPages = getAllExtraPages()
-    let activeShopIdForPages = selectedShopId
     let matchedShop = []
-    if (activeShopIdForPages) {
+    if (selectedShopId) {
       matchedShop = localFirst
-        .getVerifiedShopPages(activeShopIdForPages, extraPages)
+        .getVerifiedShopPages(selectedShopId, extraPages)
         .filter((sp) => urlMatchesPath(sp.url, path))
-        .map((sp) => ({ ...sp, _isShopPage: true }))
     } else {
-      // Transition to the new shop data: if default shop "Bikefix" (shop_bikefix) has published
-      // pages in shop_public, display Bikefix's verified shop pages by default!
-      const defaultBikefixBundle = remotePublicShops.find(
-        (b) => b && b.shopId === DEFAULT_SHOP_ID && Array.isArray(b.pages) && b.pages.length > 0
-      )
-      const defaultBikefixPages = defaultBikefixBundle
-        ? defaultBikefixBundle.pages.filter((sp) => sp && sp.published !== false)
-        : localFirst.getShopPages(DEFAULT_SHOP_ID)
+      // Load default shop "bikefix" (pinned to DEFAULT_SHOP_PUBLIC_KEY) from shop_public
+      const defaultBikefixBundle = localFirst.findDefaultBikefixBundle(remotePublicShops)
+      const bundleCacheKey = defaultBikefixBundle
+        ? `${defaultBikefixBundle.shopId}|${defaultBikefixBundle.updatedAt || 0}|${defaultBikefixBundle.signature || ''}`
+        : ''
+      let defaultBikefixPages = []
+      if (defaultBikefixBundle) {
+        if (bundleCacheKey && bundleCacheKey === verifiedDefaultBundleKey) {
+          defaultBikefixPages = verifiedDefaultPages
+        } else if (
+          localFirst.isLocalTestOrEmulatorEnv() &&
+          Array.isArray(defaultBikefixBundle.pages)
+        ) {
+          defaultBikefixPages = defaultBikefixBundle.pages.filter(
+            (sp) => sp && sp.published !== false
+          )
+        }
+      } else {
+        defaultBikefixPages = localFirst.getShopPages(DEFAULT_SHOP_ID)
+      }
       if (defaultBikefixPages.length > 0) {
-        activeShopIdForPages = DEFAULT_SHOP_ID
         matchedShop = defaultBikefixPages
           .filter((sp) => urlMatchesPath(sp.url, path))
           .map((sp) => ({
             ...sp,
-            shopName: sp.shopName || defaultBikefixBundle?.shopName || 'Bikefix',
-            _isShopPage: true
+            shopName: sp.shopName || defaultBikefixBundle?.shopName || DEFAULT_SHOP_NAME
           }))
       }
     }
 
-    // Avoid duplicating legacy `anywhere` pages that have already been imported into the active shop
-    const importedSourceIds = new Set(
-      matchedShop.map((sp) => String(sp.sourcePageId || '').trim()).filter(Boolean)
-    )
-    const importedTitleKeys = new Set(
-      matchedShop.map((sp) => `${normalizePageUrl(sp.url)}|${String(sp.title || '').trim().toLowerCase()}`)
-    )
-    const filteredGlobal = matchedGlobal.filter((gp) => {
-      if (importedSourceIds.has(String(gp.id || '').trim())) return false
-      const key = `${normalizePageUrl(gp.url)}|${String(gp.title || '').trim().toLowerCase()}`
-      if (importedTitleKeys.has(key)) return false
-      return true
-    })
-
-    const matchedPages = [...filteredGlobal, ...matchedShop]
+    const matchedPages = matchedShop
       .sort((a, b) => +(a.Weight || 0) - +(b.Weight || 0))
-      .map((p) => {
-        const rawContent = p.content || ''
-        if (p._isShopPage) {
-          // Bike shop content is ALWAYS rendered through XSS-safe Markdown (raw HTML escaped)
-          return { ...p, html: renderSafeMarkdown(rawContent) }
-        }
-        const html = rawContent
-          .split('<a href="/')
-          .map((h, i) => {
-            if (!i) return h
-            const link = '/' + h.substring(0, h.indexOf('"'))
-            if (urls.indexOf(link) === -1) {
-              console.log('Missing link', link)
-            }
-            return h.replace('target="_blank"', '')
-          })
-          .join('<a href="/')
-        return { ...p, html }
-      })
+      .map((p) => ({
+        ...p,
+        // Bike shop content is ALWAYS rendered through XSS-safe Markdown (raw HTML escaped)
+        html: renderSafeMarkdown(p.content || '')
+      }))
 
     gridEl.innerHTML = ''
 
@@ -603,12 +564,8 @@ export function renderHomeView(container, app, params = {}) {
       col.className = 'page-col'
 
       const card = document.createElement('article')
-      card.className = page._isShopPage
-        ? 'card card-text-variant shop-page-card'
-        : 'card card-text-variant'
-      if (page._isShopPage) {
-        card.setAttribute('data-shop-page-id', page.id)
-      }
+      card.className = 'card card-text-variant shop-page-card'
+      card.setAttribute('data-shop-page-id', page.id)
 
       const anchor = document.createElement('a')
       anchor.name = page.title || ''
@@ -617,20 +574,13 @@ export function renderHomeView(container, app, params = {}) {
       if (page.image || page.image512) {
         const img = document.createElement('img')
         img.className = 'card-img'
-        const fullSrc = page.image || page.image512
+        const resolvedFull = page.image || page.image512
         const medSrc = page.image512 || ''
-        const isDataOrShopImg =
-          page._isShopPage ||
-          String(fullSrc).startsWith('data:') ||
-          String(medSrc).startsWith('data:')
-
-        const resolvedFull = isDataOrShopImg ? fullSrc : mdImg(fullSrc)
         const resolvedMed = medSrc || resolvedFull
 
         // Tier 1: tiny 20px blurry colour placeholder while loading
-        const thumbUrl = page.imageThumb || (!isDataOrShopImg ? smImg(fullSrc) : '')
-        if (thumbUrl) {
-          img.style.backgroundImage = `url("${thumbUrl}")`
+        if (page.imageThumb) {
+          img.style.backgroundImage = `url("${page.imageThumb}")`
           img.style.backgroundSize = 'cover'
           img.style.backgroundPosition = 'center'
         }
@@ -666,7 +616,12 @@ export function renderHomeView(container, app, params = {}) {
       const titleEl = document.createElement('div')
       titleEl.className = 'card-title'
       titleEl.textContent = page.title || ''
-      if (page._isShopPage && page.shopName) {
+      const isDefaultBikefixPage =
+        page.ownerPublicKey === DEFAULT_SHOP_PUBLIC_KEY ||
+        page.shopId === DEFAULT_SHOP_ID ||
+        String(page.shopId || '').trim().toLowerCase() === DEFAULT_SHOP_NAME ||
+        String(page.shopName || '').trim().toLowerCase() === DEFAULT_SHOP_NAME
+      if (page.shopName && !isDefaultBikefixPage) {
         const shopBadge = document.createElement('span')
         shopBadge.className = 'local-badge'
         shopBadge.setAttribute('data-testid', 'shop-page-badge')
@@ -683,13 +638,12 @@ export function renderHomeView(container, app, params = {}) {
       card.appendChild(textEl)
 
       const isBikeShopOwner = localFirst.state?.role === 'shop'
-      const isOwnShopPage =
-        page._isShopPage && page.shopId && page.shopId === localFirst.getActiveShopId()
-      if (isBikeShopOwner && (!page._isShopPage || isOwnShopPage)) {
+      const isOwnShopPage = Boolean(page.shopId && page.shopId === localFirst.getActiveShopId())
+      if (isBikeShopOwner && isOwnShopPage) {
         const actionsEl = document.createElement('div')
         actionsEl.className = 'card-actions'
         const editLink = document.createElement('a')
-        editLink.href = `/edit/${page.id}`
+        editLink.href = `/pages?edit=${encodeURIComponent(page.id)}`
         editLink.className = 'btn btn-primary mx-auto'
         editLink.setAttribute('data-testid', `btn-edit-page-${page.id}`)
         editLink.textContent = 'edit'
@@ -704,27 +658,35 @@ export function renderHomeView(container, app, params = {}) {
 
   renderPages()
 
-  if (app && typeof app.getData === 'function') {
-    app.getData((data) => {
-      if (data && typeof data === 'object') {
-        globalPages = data.pages || data
-        renderPages()
-      }
-    })
-  }
-
-  const unsubRemoteShopPages =
-    app && typeof app.getShopPages === 'function'
-      ? app.getShopPages((pages) => {
-          remoteShopPages = Array.isArray(pages) ? pages : []
-          renderPages()
-        })
-      : null
-
   const unsubPublicShops =
     app && typeof app.getPublicShops === 'function'
       ? app.getPublicShops((shops) => {
           remotePublicShops = Array.isArray(shops) ? shops : []
+
+          // Cryptographically verify the pinned default 'bikefix' bundle (DEFAULT_SHOP_PUBLIC_KEY)
+          const defaultBundle = localFirst.findDefaultBikefixBundle(remotePublicShops)
+          if (defaultBundle && defaultBundle.signature && defaultBundle.ownerPublicKey) {
+            const cacheKey = `${defaultBundle.shopId}|${defaultBundle.updatedAt || 0}|${defaultBundle.signature}`
+            if (cacheKey !== verifiedDefaultBundleKey) {
+              const expectedPk =
+                defaultBundle.ownerPublicKey === DEFAULT_SHOP_PUBLIC_KEY ||
+                !localFirst.isLocalTestOrEmulatorEnv()
+                  ? DEFAULT_SHOP_PUBLIC_KEY
+                  : defaultBundle.ownerPublicKey
+              localFirst
+                .verifyPublicShopShareBundle(defaultBundle, expectedPk)
+                .then((res) => {
+                  verifiedDefaultBundleKey = cacheKey
+                  verifiedDefaultPages = res.valid ? res.pages : []
+                  renderPages()
+                })
+                .catch(() => {})
+            }
+          }
+
+          // Automatically select pinned default 'bikefix' shop for visitors/customers if not dismissed
+          localFirst.maybeAutoSelectDefaultShop(remotePublicShops).catch(() => {})
+
           const curSelectedId = localFirst.getSelectedShopId()
           if (curSelectedId) {
             const matched = remotePublicShops.find((s) => s && s.shopId === curSelectedId)
@@ -777,7 +739,6 @@ export function renderHomeView(container, app, params = {}) {
   return () => {
     destroyLeafletMap()
     unsubLocal()
-    if (typeof unsubRemoteShopPages === 'function') unsubRemoteShopPages()
     if (typeof unsubPublicShops === 'function') unsubPublicShops()
   }
 }

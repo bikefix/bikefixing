@@ -3,6 +3,9 @@ import { describe, it, expect, beforeEach, vi } from 'vitest'
 import jsQR from 'jsqr'
 import { encodeQRMatrix } from '../qr.js'
 import localFirst, {
+  DEFAULT_SHOP_ID,
+  DEFAULT_SHOP_NAME,
+  DEFAULT_SHOP_PUBLIC_KEY,
   getStatus,
   getJobPricingBreakdown,
   formatDateKey,
@@ -2311,81 +2314,91 @@ describe('Local-First Bikefix (Adapted from Habitual)', () => {
     expect(camdenPages.length).toBe(1)
     expect(camdenPages[0].title).toBe('Camden Opening Hours')
 
-    // 2. Simulate a second bike shop (Shop B) publishing remote page content on "/"
-    //    plus a third shop (No Menu Shop) with NO Customer Menu items
-    const remoteShopPages = [
-      ...camdenPages,
+    // 2. Build public shop bundles for Camden Bikefix, Hackney Cycles, and a third shop with NO Customer Menu
+    const publicBundles = [
       {
-        id: 'sp_hackney_1',
-        shopId: 'shop_hackney_cycles',
-        shopName: 'Hackney Cycles',
-        url: '/',
-        title: 'Hackney Same-Day Punctures',
-        content: '<p>Drop in before noon for same-day puncture repair.</p>',
-        Weight: 2,
-        published: true,
-        updatedAt: Date.now()
+        shopId: 'shop_camden_bikefix',
+        shopName: 'Camden Bikefix',
+        geohash: 'gcpvj0du',
+        openingHours: 'Tue-Sat 09:00-18:00',
+        pages: camdenPages,
+        publicParts: [
+          {
+            id: 'p_camden_menu_1',
+            shopId: 'shop_camden_bikefix',
+            shopName: 'Camden Bikefix',
+            title: 'Camden Puncture Fix',
+            itemPrice: 8,
+            labourPrice: 12,
+            customerSelectable: true
+          }
+        ]
       },
       {
-        id: 'sp_nomenu_1',
+        shopId: 'shop_hackney_cycles',
+        shopName: 'Hackney Cycles',
+        geohash: 'gcpvj0du',
+        openingHours: 'Mon-Fri 09:00-18:00',
+        pages: [
+          {
+            id: 'sp_hackney_1',
+            shopId: 'shop_hackney_cycles',
+            shopName: 'Hackney Cycles',
+            url: '/',
+            title: 'Hackney Same-Day Punctures',
+            content: 'Drop in before noon for same-day puncture repair.',
+            Weight: 2,
+            published: true,
+            updatedAt: Date.now()
+          }
+        ],
+        publicParts: [
+          {
+            id: 'p_hackney_menu_1',
+            shopId: 'shop_hackney_cycles',
+            shopName: 'Hackney Cycles',
+            title: 'Hackney Brake Tune',
+            itemPrice: 0,
+            labourPrice: 20,
+            customerSelectable: true
+          }
+        ]
+      },
+      {
         shopId: 'shop_no_menu_cycles',
         shopName: 'No Menu Cycles',
-        url: '/',
-        title: 'No Menu Info',
-        content: '<p>We have no customer menu yet.</p>',
-        Weight: 3,
-        published: true,
-        updatedAt: Date.now()
+        geohash: 'gcpvj0du',
+        openingHours: 'Mon-Fri 09:00-18:00',
+        pages: [
+          {
+            id: 'sp_nomenu_1',
+            shopId: 'shop_no_menu_cycles',
+            shopName: 'No Menu Cycles',
+            url: '/',
+            title: 'No Menu Info',
+            content: 'We have no customer menu yet.',
+            Weight: 3,
+            published: true,
+            updatedAt: Date.now()
+          }
+        ],
+        publicParts: []
       }
     ]
 
-    // 3. Customer opens HomeView on "/" (with a default global Bikefix page)
-    //    Camden Bikefix and Hackney Cycles each have a Customer Menu item; No Menu Cycles does NOT
+    // 3. Customer opens HomeView on "/" with shops loaded from shop_public
     localFirst.resetState()
     localFirst.setRole('customer', { displayName: 'Alice' })
-    localFirst.state.parts = [
-      {
-        id: 'p_camden_menu_1',
-        shopId: 'shop_camden_bikefix',
-        shopName: 'Camden Bikefix',
-        title: 'Camden Puncture Fix',
-        itemPrice: 8,
-        labourPrice: 12,
-        customerSelectable: true
-      },
-      {
-        id: 'p_hackney_menu_1',
-        shopId: 'shop_hackney_cycles',
-        shopName: 'Hackney Cycles',
-        title: 'Hackney Brake Tune',
-        itemPrice: 0,
-        labourPrice: 20,
-        customerSelectable: true
-      }
-    ]
-    localFirst.saveState()
     const homeContainer = document.createElement('div')
     const mockApp = {
-      getData(cb) {
-        cb({
-          global_home: {
-            url: '/',
-            title: 'Welcome to Bikefix',
-            content: '<p>Global bike repair guide.</p>',
-            Weight: 1,
-            published: true
-          }
-        })
-      },
-      getShopPages(cb) {
-        cb(remoteShopPages)
+      getPublicShops(cb) {
+        cb(publicBundles)
         return () => {}
       }
     }
     const cleanupHome = renderHomeView(homeContainer, mockApp)
 
-    // Before selecting a bike shop: global page is shown, neither shop's content is shown
-    expect(homeContainer.textContent).toContain('Welcome to Bikefix')
+    // Before selecting a bike shop: neither non-default shop's content is shown
     expect(homeContainer.textContent).not.toContain('Camden Opening Hours')
     expect(homeContainer.textContent).not.toContain('Hackney Same-Day Punctures')
 
@@ -2401,8 +2414,10 @@ describe('Local-First Bikefix (Adapted from Habitual)', () => {
     shopSelect.dispatchEvent(new Event('change', { bubbles: true }))
 
     expect(homeContainer.querySelector('[data-testid="customer-shop-select"]')).toBeNull()
-    expect(homeContainer.textContent).toContain('Welcome to Bikefix')
     expect(homeContainer.textContent).toContain('Camden Opening Hours')
+    expect(homeContainer.querySelector('[data-testid="shop-page-badge"]')?.textContent).toBe(
+      'Camden Bikefix'
+    )
     expect(homeContainer.textContent).toContain('Open Tue-Sat 9am to 6pm in Camden!')
     expect(homeContainer.textContent).not.toContain('Hackney Same-Day Punctures')
 
@@ -2575,14 +2590,21 @@ describe('Local-First Bikefix (Adapted from Habitual)', () => {
     expect(verification.validParts.map((p) => p.id)).toEqual(['p_valid_camden'])
     expect(verification.invalidParts.map((p) => p.id)).toEqual(['p_tampered_camden'])
 
-    // 4. HomeView renders ONLY the genuine signed page from Shop A's public key
+    // 4. HomeView renders ONLY the genuine signed page from Shop A's public key (loaded from shop_public)
     const homeContainer = document.createElement('div')
     const cleanupHome = renderHomeView(homeContainer, {
-      getData(cb) {
-        cb({})
-      },
-      getShopPages(cb) {
-        cb(remotePages)
+      getPublicShops(cb) {
+        cb([
+          {
+            shopId: 'shop_camden_bikefix',
+            shopName: 'Camden Bikefix',
+            geohash: 'gcpvj0du',
+            openingHours: 'Mon-Sat 09:00-18:00',
+            ownerPublicKey: shopAKp.publicKeyBase64,
+            pages: remotePages,
+            publicParts: [validPart]
+          }
+        ])
         return () => {}
       }
     })
@@ -2767,19 +2789,32 @@ describe('Local-First Bikefix (Adapted from Habitual)', () => {
     // 5. HomeView progressive 3-tier loading: 20px thumb background -> 512px initial src -> upgrades to 1024px ONLY when displayed > 512px
     const homeContainer = document.createElement('div')
     const cleanupHome = renderHomeView(homeContainer, {
-      getData(cb) {
-        cb({
-          page_with_thumb: {
-            url: '/',
-            title: 'Client Resized Photo',
-            content: '<p>Fast loading!</p>',
-            image: 'data:image/jpeg;base64,IMG1024',
-            image512: 'data:image/jpeg;base64,IMG512',
-            imageThumb: 'data:image/jpeg;base64,TINY20',
-            Weight: 1,
-            published: true
+      getPublicShops(cb) {
+        cb([
+          {
+            shopId: 'shop_bikefix',
+            shopName: 'bikefix',
+            geohash: 'gcpvj0du',
+            openingHours: 'Mon-Sat 09:00-18:00',
+            pages: [
+              {
+                id: 'page_with_thumb',
+                shopId: 'shop_bikefix',
+                shopName: 'bikefix',
+                url: '/',
+                title: 'Client Resized Photo',
+                content: 'Fast loading!',
+                image: 'data:image/jpeg;base64,IMG1024',
+                image512: 'data:image/jpeg;base64,IMG512',
+                imageThumb: 'data:image/jpeg;base64,TINY20',
+                Weight: 1,
+                published: true
+              }
+            ],
+            publicParts: []
           }
-        })
+        ])
+        return () => {}
       }
     })
     const imgEl = homeContainer.querySelector('img.card-img')
@@ -3053,88 +3088,64 @@ describe('Local-First Bikefix (Adapted from Habitual)', () => {
     }
   })
 
-  it('hides the page edit button unless user is a Bike Shop Owner and lets owners import current site JSON pages for editing', async () => {
-    const sitePagesJson = {
-      home_intro: {
-        url: '/',
-        title: 'Bikefix Servicing',
-        content: '<p>Expert bicycle repairs.</p>',
-        Weight: 1,
-        published: true
-      },
-      repairs_guide: {
-        url: '/repairs',
-        title: 'Puncture & Brake Repairs',
-        content: '<p>Fast turnaround.</p>',
-        Weight: 2,
-        published: true
-      }
-    }
+  it('hides the page edit button unless user is a Bike Shop Owner and renders shop Markdown safely (blocking XSS)', async () => {
+    // 1. Bike Shop Owner creates a signed shop page + Customer Menu item and publishes to shop_public
+    localFirst.setRole('shop', {
+      displayName: 'Camden Bikefix',
+      shopName: 'Camden Bikefix',
+      geohash: 'gcpvj0du',
+      openingHours: 'Mon-Sat 09:00-18:00'
+    })
+    await localFirst.saveShopPage({
+      id: 'home_intro',
+      url: '/',
+      title: 'Bikefix Servicing',
+      content: '## Workshop Rates\n\n**Full Service** & [repairs](/repairs)',
+      Weight: 1
+    })
+    await localFirst.savePart({
+      id: 'p_camden_edit_1',
+      title: 'Full Service',
+      itemPrice: 0,
+      labourPrice: 65,
+      customerSelectable: true
+    })
+    const camdenBundle = await localFirst.buildPublicShopShareBundle()
     const mockApp = {
-      user: { uid: 'u1', displayName: 'Someone' },
-      store: { state: { pages: sitePagesJson } },
-      getData(cb) {
-        cb(sitePagesJson)
+      getPublicShops(cb) {
+        cb([camdenBundle])
+        return () => {}
       }
     }
 
-    // 1. Customer, Mechanic, and Receptionist must NOT see the edit button on HomeView
+    // 2. Bike Shop Owner DOES see the edit button for their own shop page, pointing to /pages?edit=home_intro
+    localFirst.setSelectedShop('shop_camden_bikefix', camdenBundle.ownerPublicKey)
+    const ownerHome = document.createElement('div')
+    const cleanupOwner = renderHomeView(ownerHome, mockApp)
+    const editBtn = ownerHome.querySelector('[data-testid="btn-edit-page-home_intro"]')
+    expect(editBtn).not.toBeNull()
+    expect(editBtn.getAttribute('href')).toBe('/pages?edit=home_intro')
+    cleanupOwner()
+
+    // 3. Customer, Mechanic, and Receptionist must NOT see the edit button on HomeView
     for (const nonOwnerRole of ['customer', 'mechanic', 'receptionist']) {
       localFirst.resetState()
       localFirst.setRole(nonOwnerRole, { displayName: 'StaffOrCust' })
+      await localFirst.applyPublicShopBundleForCustomer(camdenBundle)
       const c = document.createElement('div')
       const cleanup = renderHomeView(c, mockApp)
       expect(c.querySelector('[data-testid="btn-edit-page-home_intro"]')).toBeNull()
       cleanup()
     }
 
-    // 2. Bike Shop Owner DOES see the edit button on HomeView
+    // 4. Even if a shop saves raw <script> or javascript: link in Markdown, HomeView escapes it for customers
     localFirst.resetState()
-    localFirst.setRole('shop', { displayName: 'Camden Bikefix', shopName: 'Camden Bikefix' })
-    const ownerHome = document.createElement('div')
-    const cleanupOwner = renderHomeView(ownerHome, mockApp)
-    expect(ownerHome.querySelector('[data-testid="btn-edit-page-home_intro"]')).not.toBeNull()
-    cleanupOwner()
-
-    // 3. Bike Shop Owner clicks "Import Site Pages" in JobsView Pages panel to import current site JSON data for editing
-    const jobsContainer = document.createElement('div')
-    renderJobsView(jobsContainer, mockApp)
-    jobsContainer.querySelector('[data-testid="btn-shop-pages"]').click()
-    jobsContainer.querySelector('[data-testid="btn-import-site-pages"]').click()
-    await new Promise((r) => setTimeout(r, 120))
-
-    const importedPages = localFirst.getShopPages('shop_camden_bikefix')
-    expect(importedPages.length).toBe(2)
-    expect(importedPages.map((p) => p.title)).toContain('Bikefix Servicing')
-    expect(importedPages.map((p) => p.title)).toContain('Puncture & Brake Repairs')
-
-    // 4. Imported HTML is converted to Markdown, and HomeView renders bike shop Markdown safely (blocking XSS scripts/handlers)
-    const servicingPage = importedPages.find((p) => p.title === 'Bikefix Servicing')
-    expect(servicingPage.contentFormat).toBe('markdown')
-    expect(servicingPage.content).toBe('Expert bicycle repairs.')
-    expect(servicingPage.content).not.toContain('<p>')
-
-    // Test rich HTML -> Markdown conversion + XSS stripping
-    await localFirst.importSitePagesFromJson({
-      xss_test: {
-        url: '/',
-        title: 'Safe Markdown Page',
-        content:
-          '<h2>Workshop Rates</h2><p><strong>Full Service</strong> &amp; <a href="/repairs">repairs</a></p><script>alert("xss")</script><ul><li>Brakes</li><li>Gears</li></ul>',
-        Weight: 5,
-        published: true
-      }
+    localFirst.setRole('shop', {
+      displayName: 'Camden Bikefix',
+      shopName: 'Camden Bikefix',
+      geohash: 'gcpvj0du',
+      openingHours: 'Mon-Sat 09:00-18:00'
     })
-    const safePage = localFirst
-      .getShopPages('shop_camden_bikefix')
-      .find((p) => p.title === 'Safe Markdown Page')
-    expect(safePage.content).toContain('## Workshop Rates')
-    expect(safePage.content).toContain('**Full Service**')
-    expect(safePage.content).toContain('[repairs](/repairs)')
-    expect(safePage.content).toContain('- Brakes')
-    expect(safePage.content).not.toContain('<script>')
-
-    // Even if a shop directly saves raw <script> or javascript: link in Markdown, HomeView escapes it for customers
     await localFirst.saveShopPage({
       id: 'sp_xss_attempt',
       url: '/',
@@ -3144,11 +3155,7 @@ describe('Local-First Bikefix (Adapted from Habitual)', () => {
     })
     localFirst.setSelectedShop('shop_camden_bikefix')
     const custHome = document.createElement('div')
-    const cleanupCustHome = renderHomeView(custHome, {
-      getData(cb) {
-        cb({})
-      }
-    })
+    const cleanupCustHome = renderHomeView(custHome, {})
     expect(custHome.querySelector('script')).toBeNull()
     expect(custHome.innerHTML).toContain('<strong>Open</strong>')
     expect(custHome.innerHTML).not.toContain('javascript:alert')
@@ -3933,8 +3940,8 @@ describe('Local-First Bikefix (Adapted from Habitual)', () => {
     expect(svg).not.toContain('width="0.')
   })
 
-  it('imports current legacy anywhere pages into Bikefix default shop and transitions HomeView without duplicate cards', async () => {
-    // 1. Bikefix (the default shop: shop_bikefix) clicks "Import Current Pages"
+  it('publishes Bikefix default shop pages with thumbnails in shop_public and renders them on HomeView without a redundant Bikefix badge', async () => {
+    // 1. Bikefix (the default shop: shop_bikefix) authors signed Markdown pages in Shop Pages
     localFirst.setRole('shop', {
       displayName: 'Marcus',
       shopName: 'Bikefix',
@@ -3943,89 +3950,46 @@ describe('Local-First Bikefix (Adapted from Habitual)', () => {
     })
     expect(localFirst.getActiveShopId()).toBe('shop_bikefix')
 
-    const legacyAnywhereDocs = {
-      legacy_home_1: {
-        url: '/',
-        title: 'Bikefix Workshop',
-        content: '<h2>London Bike Repairs</h2><p>Serving riders since <strong>1995</strong>.</p>',
-        image: 'https://bikefix.co.uk/bikefix.png',
-        Weight: 1,
-        published: true
-      },
-      legacy_no_pub_flag: {
-        url: '/servicing',
-        title: 'Servicing Packages',
-        content: '<p>Full tune-up available.</p>',
-        Weight: 2
-        // Note: no explicit `published` field — must still be imported!
-      },
-      legacy_draft_hidden: {
-        url: '/',
-        title: 'Unpublished Draft',
-        content: '<p>Hidden draft</p>',
-        published: false
-      }
-    }
+    const homePage = await localFirst.saveShopPage({
+      id: 'sp_bikefix_home',
+      url: '/',
+      title: 'Bikefix Workshop',
+      content: '## London Bike Repairs\n\nServing riders since **1995**.',
+      image: 'https://bikefix.co.uk/bikefix.png',
+      Weight: 1
+    })
+    const servicingPage = await localFirst.saveShopPage({
+      id: 'sp_bikefix_servicing',
+      url: '/servicing',
+      title: 'Servicing Packages',
+      content: 'Full tune-up available.',
+      Weight: 2
+    })
 
     const jobsContainer = document.createElement('div')
-    const mockApp = {
-      store: { state: { pages: {} } },
-      getData(cb) {
-        // Simulate empty cache first, then live Firestore snapshot arriving
-        cb({})
-        setTimeout(() => cb(legacyAnywhereDocs), 10)
-      }
-    }
-    const cleanupJobs = renderJobsView(jobsContainer, mockApp)
+    const cleanupJobs = renderJobsView(jobsContainer, {})
     jobsContainer.querySelector('[data-testid="btn-shop-pages"]').click()
-
-    const importBtn = jobsContainer.querySelector('[data-testid="btn-import-site-pages"]')
-    expect(importBtn).not.toBeNull()
-    expect(importBtn.textContent.trim()).toBe('Import Current Pages')
-    importBtn.click()
-    await new Promise((r) => setTimeout(r, 180))
-
-    const bikefixPages = localFirst.getShopPages('shop_bikefix')
-    expect(bikefixPages.length).toBe(2)
-    const homePage = bikefixPages.find((p) => p.title === 'Bikefix Workshop')
-    expect(homePage).toBeDefined()
-    expect(homePage.sourcePageId).toBe('legacy_home_1')
-    expect(homePage.content).toContain('## London Bike Repairs')
-    expect(homePage.content).toContain('**1995**')
-    expect(homePage.signature).toBeTruthy()
-    expect(bikefixPages.some((p) => p.title === 'Servicing Packages')).toBe(true)
-    expect(bikefixPages.some((p) => p.title === 'Unpublished Draft')).toBe(false)
 
     // Page preview list renders a small thumbnail when the page has an image, and omits it when absent
     const homeThumb = jobsContainer.querySelector(`[data-testid="shop-page-row-thumb-${homePage.id}"]`)
     expect(homeThumb).not.toBeNull()
     expect(homeThumb.getAttribute('src')).toBe('https://bikefix.co.uk/bikefix.png')
-    const servicingPage = bikefixPages.find((p) => p.title === 'Servicing Packages')
     expect(
       jobsContainer.querySelector(`[data-testid="shop-page-row-thumb-${servicingPage.id}"]`)
     ).toBeNull()
 
-    // Re-importing updates in place without creating duplicates
-    const secondRes = await localFirst.importSitePagesFromJson(legacyAnywhereDocs)
-    expect(secondRes.importedCount).toBe(0)
-    expect(secondRes.updatedCount).toBe(2)
-    expect(localFirst.getShopPages('shop_bikefix').length).toBe(2)
-
-    // Publish Bikefix's new public bundle
+    // Publish Bikefix's signed public bundle
     const bikefixBundle = await localFirst.buildPublicShopShareBundle()
     expect(bikefixBundle.shopId).toBe('shop_bikefix')
     expect(bikefixBundle.pages.length).toBe(2)
     cleanupJobs()
 
-    // 2. Fresh Customer visits "/" with NO shop manually selected -> automatically sees
-    //    Bikefix's verified shop pages from shop_public WITHOUT duplicating legacy `anywhere`!
+    // 2. Fresh Customer visits "/" with NO shop manually selected -> sees Bikefix's pages from shop_public
+    //    with NO redundant shop badge next to the title!
     localFirst.resetState()
     localFirst.setRole('customer', { displayName: 'Visitor' })
     const homeContainer = document.createElement('div')
     const cleanupHome = renderHomeView(homeContainer, {
-      getData(cb) {
-        cb(legacyAnywhereDocs)
-      },
       getPublicShops(cb) {
         cb([bikefixBundle])
         return () => {}
@@ -4035,6 +3999,7 @@ describe('Local-First Bikefix (Adapted from Habitual)', () => {
     const cards = Array.from(homeContainer.querySelectorAll('article.card'))
     expect(cards.length).toBe(1)
     expect(cards[0].getAttribute('data-shop-page-id')).toBe(homePage.id)
+    expect(cards[0].querySelector('[data-testid="shop-page-badge"]')).toBeNull()
     expect(homeContainer.innerHTML).toContain('<strong>1995</strong>')
     cleanupHome()
   })
@@ -4628,16 +4593,6 @@ describe('Local-First Bikefix (Adapted from Habitual)', () => {
     })
     expect(matchRoute('/parts').route).toMatchObject({ name: 'parts', meta: { section: 'parts' } })
     expect(matchRoute('/pages').route).toMatchObject({ name: 'pages', meta: { section: 'pages' } })
-    expect(matchRoute('/pages/create').route.name).toBe('page-create')
-    expect(matchRoute('/create').route.name).toBe('create')
-    expect(matchRoute('/pages/edit/p_1')).toMatchObject({
-      route: { name: 'page-edit' },
-      params: { id: 'p_1' }
-    })
-    expect(matchRoute('/edit/p_1')).toMatchObject({
-      route: { name: 'edit' },
-      params: { id: 'p_1' }
-    })
     expect(matchRoute('/sync').route.name).toBe('sync')
     expect(matchRoute('/profile').route.name).toBe('profile')
     expect(matchRoute('/login').route.name).toBe('login')
@@ -4934,5 +4889,102 @@ describe('Local-First Bikefix (Adapted from Habitual)', () => {
       '£200.00'
     )
     cleanupDetail()
+  })
+
+  it('pins the default bikefix shop to its configured ECDSA public key and auto-selects it for visitors unless dismissed', async () => {
+    // 1. Verify exact default bikefix constants and that the pinned key is a valid WebCrypto P-256 SPKI key
+    expect(DEFAULT_SHOP_ID).toBe('shop_bikefix')
+    expect(DEFAULT_SHOP_NAME).toBe('bikefix')
+    expect(DEFAULT_SHOP_PUBLIC_KEY).toBe(
+      'MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEXg2+VdFg8YqMsbxwFd/6XQg3RT5HM3cQ4EM6Li1Y2anmV7/qHYCnPfp4jkdqyzbkk4dnKWzfjI6XH03HoXXI6g=='
+    )
+    const verifiedSpki = await CryptoKeys.verifySignature(
+      DEFAULT_SHOP_PUBLIC_KEY,
+      'invalid-sig',
+      'test'
+    )
+    expect(verifiedSpki).toBe(false)
+
+    // 2. Build a signed 'bikefix' bundle (with Customer Menu) and a spoofed 'shop_bikefix' bundle from another key
+    localFirst.setRole('shop', {
+      displayName: 'Marcus',
+      shopName: 'bikefix',
+      openingHours: 'Mon-Sat 09:00-18:00',
+      geohash: 'gcpvj0du'
+    })
+    await localFirst.savePart({
+      id: 'p_bfx_default_1',
+      title: 'Bikefix Standard Service',
+      itemPrice: 0,
+      labourPrice: 65,
+      customerSelectable: true
+    })
+    const realBikefixBundle = await localFirst.buildPublicShopShareBundle()
+    const realBikefixPk = realBikefixBundle.ownerPublicKey
+
+    // Generate a second distinct keypair for a spoofed bundle claiming shopId 'shop_bikefix'
+    CryptoKeys._cachedKeyPair = null
+    localStorage.removeItem('habitual_ec_keypair')
+    localStorage.removeItem('bikefix_ec_keypair')
+    localFirst.resetState()
+    localFirst.setRole('shop', {
+      displayName: 'Spoofer',
+      shopName: 'bikefix',
+      openingHours: '24/7',
+      geohash: 'gcpvj0du'
+    })
+    await localFirst.savePart({
+      id: 'p_spoof_1',
+      title: 'Spoofed Service',
+      itemPrice: 0,
+      labourPrice: 1,
+      customerSelectable: true
+    })
+    const spoofedBundle = await localFirst.buildPublicShopShareBundle()
+    expect(spoofedBundle.ownerPublicKey).not.toBe(realBikefixPk)
+
+    // 3. Production matching (allowUnpinnedFallback = false) ONLY matches the pinned public key
+    expect(
+      localFirst.findDefaultBikefixBundle([spoofedBundle], realBikefixPk, false)
+    ).toBeNull()
+    expect(
+      localFirst.findDefaultBikefixBundle([spoofedBundle, realBikefixBundle], realBikefixPk, false)
+        ?.ownerPublicKey
+    ).toBe(realBikefixPk)
+
+    // 4. Fresh visitor (role unset) automatically selects the pinned bikefix shop & loads its Customer Menu
+    localFirst.resetState()
+    const autoApplied = await localFirst.maybeAutoSelectDefaultShop(
+      [spoofedBundle, realBikefixBundle],
+      realBikefixPk
+    )
+    expect(autoApplied).toBe(true)
+    expect(localFirst.getSelectedShopId()).toBe('shop_bikefix')
+    expect(localFirst.getSelectedShopPublicKey()).toBe(realBikefixPk)
+    expect(localFirst.getSelectedShopInfo()?.shopName).toBe('bikefix')
+    expect(localFirst.getSelectablePartsForRole('shop_bikefix').map((p) => p.id)).toEqual([
+      'p_bfx_default_1'
+    ])
+
+    // 5. Clearing the selected shop (footer ×) sets defaultShopDismissed=true so it does NOT re-auto-select
+    localFirst.setSelectedShop('')
+    expect(localFirst.getSelectedShopId()).toBe('')
+    expect(localFirst.isDefaultShopDismissed()).toBe(true)
+    const afterDismiss = await localFirst.maybeAutoSelectDefaultShop(
+      [realBikefixBundle],
+      realBikefixPk
+    )
+    expect(afterDismiss).toBe(false)
+    expect(localFirst.getSelectedShopId()).toBe('')
+
+    // 6. Workshop roles (e.g. another bike shop owner) do NOT get bikefix auto-selected
+    localFirst.resetState()
+    localFirst.setRole('shop', { displayName: 'Other Owner', shopName: 'Camden Cycles' })
+    const forShopOwner = await localFirst.maybeAutoSelectDefaultShop(
+      [realBikefixBundle],
+      realBikefixPk
+    )
+    expect(forShopOwner).toBe(false)
+    expect(localFirst.getSelectedShopId()).toBe('')
   })
 })

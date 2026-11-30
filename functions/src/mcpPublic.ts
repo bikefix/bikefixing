@@ -810,7 +810,14 @@ async function handleToolCall(
     }
 
     const baseUrl = (process.env.BIKEFIX_APP_URL || DEFAULT_APP_BASE_URL).replace(/\/+$/, "");
-    const bookingUrl = `${baseUrl}/jobs/new?${params.toString()}`;
+    const shopSlug = shop.shopId
+      .toLowerCase()
+      .replace(/^shop_/, "")
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-+|-+$/g, "");
+    const bookingUrl = shopSlug
+      ? `${baseUrl}/shop/${encodeURIComponent(shopSlug)}/jobs/new?${params.toString()}`
+      : `${baseUrl}/jobs/new?${params.toString()}`;
     const data = {
       shopId: shop.shopId,
       shopName: shop.shopName,

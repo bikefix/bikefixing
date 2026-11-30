@@ -359,17 +359,20 @@ body {
 }
 
 .role-icon {
+  display: block;
   font-size: 2rem;
   margin-bottom: 8px;
 }
 
 .role-title {
+  display: block;
   font-size: 1.15rem;
   font-weight: 700;
   margin-bottom: 8px;
 }
 
 .role-desc {
+  display: block;
   font-size: 0.85rem;
   color: var(--text-secondary);
   line-height: 1.45;
@@ -882,7 +885,7 @@ body {
   padding: 10px 16px;
   margin: 20px auto 14px;
   max-width: 1120px;
-  background: rgba(15, 23, 42, 0.03);
+  background: #000;
   border: 1px solid rgba(15, 23, 42, 0.09);
   border-radius: 10px;
 }
@@ -907,7 +910,7 @@ body {
   max-width: 1120px;
   margin: 0 auto 16px;
   padding: 10px;
-  background: #fff;
+  background: #000;
   border: 1px solid rgba(15, 23, 42, 0.1);
   border-radius: 10px;
 }
@@ -924,4 +927,76 @@ body {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
+}
+
+/* Persistent Selected Bike Shop Footer */
+body.has-selected-shop-footer {
+  padding-bottom: 74px;
+}
+
+.selected-shop-footer {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 900;
+  background: rgba(24, 24, 27, 0.96);
+  backdrop-filter: blur(8px);
+  border-top: 2px solid var(--accent-color);
+  box-shadow: 0 -4px 18px rgba(0, 0, 0, 0.35);
+  padding: 10px 16px;
+}
+
+.selected-shop-footer-inner {
+  max-width: 1280px;
+  margin: 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px 16px;
+}
+
+.selected-shop-footer-info {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  font-size: 0.9rem;
+}
+
+.selected-shop-footer-label {
+  color: var(--text-secondary);
+}
+
+.selected-shop-footer-name {
+  color: var(--text-primary);
+}
+
+.selected-shop-verified {
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: #33b679;
+  background: rgba(51, 182, 121, 0.14);
+  border: 1px solid rgba(51, 182, 121, 0.35);
+  border-radius: 999px;
+  padding: 2px 8px;
+}
+
+.selected-shop-footer-meta {
+  font-size: 0.82rem;
+  color: var(--text-secondary);
+}
+
+.selected-shop-footer-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+@media print {
+  .selected-shop-footer {
+    display: none !important;
+  }
 }

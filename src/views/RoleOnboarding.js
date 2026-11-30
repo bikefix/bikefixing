@@ -1,0 +1,344 @@
+import localFirst, { normalizeGeohash, encodeGeohash } from '../localFirst.js'
+import { escapeAttr, createGeohashMapController } from './viewUtils.js'
+
+export function renderRoleOnboarding(wrapper, onSelected, options = {}) {
+  const { canCancel = false, onCancel = null, onShopSetupChange = null } = options
+  if (typeof onShopSetupChange === 'function') onShopSetupChange(false)
+  wrapper.innerHTML = `
+    <div class="card edit-card role-onboarding-card" data-testid="role-onboarding">
+      <div class="card-title" style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
+        <h2>${canCancel ? 'Switch Role' : 'Welcome to Bikefix Jobs'}</h2>
+        ${
+          canCancel
+            ? `<button type="button" id="btn-cancel-role-switch" data-testid="btn-cancel-role-switch" class="btn btn-text btn-sm">Cancel</button>`
+            : ''
+        }
+      </div>
+      <div class="card-text">
+        <p class="onboarding-subtitle">
+          Are you a <strong>Bike Shop Owner</strong>, a <strong>Mechanic</strong>, a <strong>Receptionist</strong>, or a <strong>Customer</strong>?
+          Everything works <strong>100% locally on your device</strong> to begin with—no account or login required.
+        </p>
+
+        <label class="form-field">
+          <span>Your Name or Shop Name (optional)</span>
+          <input type="text" id="onboarding-display-name" placeholder="e.g. Bikefix Workshop or Alex" value="${escapeAttr(
+            localFirst.state.profile?.displayName || ''
+          )}" />
+        </label>
+
+        <div class="role-choice-grid">
+          <button type="button" id="btn-choose-customer" class="role-choice-btn" data-role="customer">
+            <span class="role-icon">&#128690;</span>
+            <span class="role-title">I'm a Customer</span>
+            <span class="role-desc">
+              See only your own bikes, bike history, and repair jobs, or track a shared job link from your bike shop.
+            </span>
+          </button>
+
+          <button type="button" id="btn-choose-shop" class="role-choice-btn" data-role="shop">
+            <span class="role-icon">&#128295;</span>
+            <span class="role-title">I'm a Bike Shop Owner</span>
+            <span class="role-desc">
+              View the full list of all workshop jobs across every status, manage shop parts, and share encrypted job links with customers.
+            </span>
+          </button>
+
+          <button type="button" id="btn-choose-mechanic" class="role-choice-btn" data-role="mechanic">
+            <span class="role-icon">&#128736;</span>
+            <span class="role-title">I'm a Mechanic</span>
+            <span class="role-desc">
+              View only the workshop <strong>To-Do list</strong> of jobs ready to work on, add shop parts, log labour, and mark jobs Ready.
+            </span>
+          </button>
+
+          <button type="button" id="btn-choose-receptionist" class="role-choice-btn" data-role="receptionist">
+            <span class="role-icon">&#128203;</span>
+            <span class="role-title">I'm a Receptionist</span>
+            <span class="role-desc">
+              Front-desk view of all <strong>bikes currently in the shop</strong> and their live job state (highlighting finished <strong>Ready</strong> bikes, customer details, pricing, and collection handover).
+            </span>
+          </button>
+        </div>
+        <div style="margin-top: 12px;">
+          <button
+            type="button"
+            id="btn-pwa-install-onboarding"
+            data-testid="btn-pwa-install-onboarding"
+            class="btn btn-primary btn-sm"
+            style="display:${typeof window !== 'undefined' && window.__BIKEFIX_INSTALL_PROMPT__ ? '' : 'none'};"
+          >
+            Install App
+          </button>
+        </div>
+      </div>
+    </div>
+  `
+
+  const cancelBtn = wrapper.querySelector('#btn-cancel-role-switch')
+  if (cancelBtn && typeof onCancel === 'function') {
+    cancelBtn.addEventListener('click', () => onCancel())
+  }
+
+  const nameInput = wrapper.querySelector('#onboarding-display-name')
+  wrapper.querySelector('#btn-choose-shop').addEventListener('click', () => {
+    renderShopOwnerSetup(wrapper, nameInput.value.trim(), onSelected, options)
+  })
+
+  const bindQuickRole = (selector, roleKey, fallbackName) => {
+    wrapper.querySelector(selector).addEventListener('click', () => {
+      const displayName = nameInput.value.trim() || fallbackName
+      localFirst.setRole(roleKey, { displayName })
+      if (onSelected) onSelected(roleKey)
+    })
+  }
+  bindQuickRole('#btn-choose-mechanic', 'mechanic', 'Mechanic')
+  bindQuickRole('#btn-choose-receptionist', 'receptionist', 'Receptionist')
+  bindQuickRole('#btn-choose-customer', 'customer', 'Customer')
+
+  const onboardingInstallBtn = wrapper.querySelector('#btn-pwa-install-onboarding')
+  if (onboardingInstallBtn) {
+    onboardingInstallBtn.addEventListener('click', async () => {
+      const promptEvent = typeof window !== 'undefined' ? window.__BIKEFIX_INSTALL_PROMPT__ : null
+      if (!promptEvent) return
+      promptEvent.prompt()
+      try {
+        await promptEvent.userChoice
+      } catch {
+        // ignore
+      }
+      window.__BIKEFIX_INSTALL_PROMPT__ = null
+      onboardingInstallBtn.style.display = 'none'
+    })
+  }
+}
+
+function renderShopOwnerSetup(wrapper, initialName, onSelected, options = {}) {
+  const { onShopSetupChange = null } = options
+  if (typeof onShopSetupChange === 'function') onShopSetupChange(true)
+  const existing = localFirst.state.profile || {}
+  const prefillShopName = existing.shopName || initialName || ''
+  const prefillOwnerName = existing.displayName || ''
+  const prefillPhone = existing.phone || ''
+  const prefillOpeningHours = existing.openingHours || ''
+  const prefillGeohash = existing.geohash || ''
+
+  let mapController = null
+  let mapVisible = false
+
+  function destroyMap() {
+    if (mapController) {
+      mapController.destroy()
+      mapController = null
+    }
+  }
+
+  wrapper.innerHTML = `
+    <div class="card edit-card role-onboarding-card" data-testid="shop-owner-setup">
+      <div class="card-title">
+        <h2>Set Up Your Bike Shop</h2>
+      </div>
+      <div class="card-text">
+        <p class="onboarding-subtitle">
+          Enter your bike shop details before continuing. Everything is stored locally on your device until you choose to publish or sync.
+        </p>
+
+        <div class="form-row-2">
+          <label class="form-field">
+            <span>Bike Shop Name</span>
+            <input
+              type="text"
+              id="onboarding-shop-name"
+              data-testid="onboarding-shop-name"
+              placeholder="e.g. Camden Bikefix"
+              value="${escapeAttr(prefillShopName)}"
+            />
+          </label>
+          <label class="form-field">
+            <span>Your Name</span>
+            <input
+              type="text"
+              id="onboarding-owner-name"
+              data-testid="onboarding-owner-name"
+              placeholder="e.g. Alex"
+              value="${escapeAttr(prefillOwnerName)}"
+            />
+          </label>
+        </div>
+
+        <div class="form-row-2" style="margin-top: 8px;">
+          <label class="form-field">
+            <span>Phone Number</span>
+            <input
+              type="tel"
+              id="onboarding-shop-phone"
+              data-testid="onboarding-shop-phone"
+              placeholder="e.g. +44 20 7946 0001"
+              value="${escapeAttr(prefillPhone)}"
+            />
+          </label>
+          <label class="form-field">
+            <span>Shop Location (8-char Geohash)</span>
+            <div style="display: flex; gap: 6px; align-items: center; flex-wrap: wrap;">
+              <input
+                type="text"
+                id="onboarding-shop-geohash"
+                data-testid="onboarding-shop-geohash"
+                maxlength="8"
+                placeholder="e.g. gcpvj0du"
+                value="${escapeAttr(prefillGeohash)}"
+                style="font-family: monospace; max-width: 150px;"
+              />
+              <button
+                type="button"
+                id="btn-onboarding-gps"
+                data-testid="btn-onboarding-gps"
+                class="btn btn-secondary btn-sm"
+              >
+                Use GPS
+              </button>
+              <button
+                type="button"
+                id="btn-onboarding-map"
+                data-testid="btn-onboarding-map"
+                class="btn btn-secondary btn-sm"
+              >
+                Pick on Map
+              </button>
+            </div>
+          </label>
+        </div>
+
+        <label class="form-field" style="margin-top: 8px;">
+          <span>Opening Hours (required for public map listing)</span>
+          <input
+            type="text"
+            id="onboarding-shop-hours"
+            data-testid="onboarding-shop-hours"
+            placeholder="e.g. Mon–Fri 9:00–18:00, Sat 10:00–16:00"
+            value="${escapeAttr(prefillOpeningHours)}"
+          />
+        </label>
+
+        <div class="panel-hint" data-testid="onboarding-map-requirement-note" style="margin-top: 8px;">
+          <strong>Public Map Listing:</strong> Your bike shop will not be listed on the public customer map until you have opening hours, at least one item on your Customer Menu, and your Customer Menu synced to the cloud.
+        </div>
+
+        <div id="onboarding-location-status" class="panel-hint" style="margin-top: 6px;"></div>
+
+        <div
+          id="onboarding-map-drawer"
+          data-testid="onboarding-map-drawer"
+          class="bike-history-drawer"
+          style="display: none; margin-top: 10px;"
+        >
+          <div class="job-card-header" style="margin-bottom: 8px;">
+            <strong>Click Map to Set Shop Location</strong>
+          </div>
+          <div
+            id="onboarding-leaflet-map"
+            style="width: 100%; height: 280px; border: 1px solid rgba(255,255,255,0.15); border-radius: 8px; overflow: hidden;"
+          ></div>
+          <div id="onboarding-map-readout" class="panel-hint" style="margin-top: 6px;">
+            ${prefillGeohash ? `Selected geohash: <code>${escapeAttr(prefillGeohash)}</code>` : 'Click anywhere on the map to generate an 8-character geohash.'}
+          </div>
+        </div>
+
+        <div class="card-actions" style="justify-content: flex-start; padding-left: 0; margin-top: 16px; gap: 8px;">
+          <button
+            type="button"
+            id="btn-complete-shop-setup"
+            data-testid="btn-complete-shop-setup"
+            class="btn btn-primary"
+          >
+            Continue to Workshop
+          </button>
+          <button
+            type="button"
+            id="btn-onboarding-back"
+            data-testid="btn-onboarding-back"
+            class="btn btn-secondary"
+          >
+            Back
+          </button>
+        </div>
+      </div>
+    </div>
+  `
+
+  const shopNameInput = wrapper.querySelector('#onboarding-shop-name')
+  const ownerNameInput = wrapper.querySelector('#onboarding-owner-name')
+  const phoneInput = wrapper.querySelector('#onboarding-shop-phone')
+  const hoursInput = wrapper.querySelector('#onboarding-shop-hours')
+  const geohashInput = wrapper.querySelector('#onboarding-shop-geohash')
+  const locationStatus = wrapper.querySelector('#onboarding-location-status')
+  const mapDrawer = wrapper.querySelector('#onboarding-map-drawer')
+  const mapReadout = wrapper.querySelector('#onboarding-map-readout')
+
+  function applyHash(hash, label = 'Shop location') {
+    geohashInput.value = hash
+    if (mapReadout) mapReadout.innerHTML = `Selected geohash: <code>${escapeAttr(hash)}</code>`
+    if (locationStatus) locationStatus.textContent = `${label} set to ${hash}.`
+  }
+
+  wrapper.querySelector('#btn-onboarding-gps').addEventListener('click', () => {
+    if (!navigator.geolocation) {
+      locationStatus.textContent = 'Geolocation is not supported in this browser.'
+      return
+    }
+    locationStatus.textContent = 'Detecting current GPS location...'
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        const hash = encodeGeohash(pos.coords.latitude, pos.coords.longitude, 8)
+        applyHash(hash, 'GPS location')
+        if (mapController) mapController.updateOverlay(hash)
+      },
+      (err) => {
+        locationStatus.textContent = `Could not get GPS location: ${err.message}`
+      },
+      { enableHighAccuracy: true, timeout: 10000 }
+    )
+  })
+
+  wrapper.querySelector('#btn-onboarding-map').addEventListener('click', () => {
+    mapVisible = !mapVisible
+    mapDrawer.style.display = mapVisible ? 'block' : 'none'
+    if (mapVisible) {
+      destroyMap()
+      mapController = createGeohashMapController(wrapper.querySelector('#onboarding-leaflet-map'), {
+        initialHash: geohashInput.value,
+        accentColor: '#2196f3',
+        onSelect: (hash) => applyHash(hash),
+        onError: (err) => {
+          if (locationStatus) locationStatus.textContent = `Map unavailable: ${err.message}`
+        }
+      })
+    } else {
+      destroyMap()
+    }
+  })
+
+  wrapper.querySelector('#btn-onboarding-back').addEventListener('click', () => {
+    destroyMap()
+    renderRoleOnboarding(wrapper, onSelected, options)
+  })
+
+  wrapper.querySelector('#btn-complete-shop-setup').addEventListener('click', () => {
+    const shopName = shopNameInput.value.trim()
+    const ownerName = ownerNameInput.value.trim()
+    const phone = phoneInput.value.trim()
+    const openingHours = hoursInput?.value.trim() || ''
+    const geohash = normalizeGeohash(geohashInput.value, 8)
+
+    destroyMap()
+    if (typeof onShopSetupChange === 'function') onShopSetupChange(false)
+    localFirst.setRole('shop', {
+      displayName: ownerName || shopName || 'Bike Shop Owner',
+      shopName: shopName || ownerName || 'Bike Shop',
+      phone,
+      openingHours,
+      geohash
+    })
+    if (onSelected) onSelected('shop')
+  })
+}

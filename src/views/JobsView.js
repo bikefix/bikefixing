@@ -2,17 +2,10 @@ import localFirst, {
   STATUSES,
   IN_SHOP_STATUSES,
   getStatus,
-  getJobPricingBreakdown,
-  normalizeGeohash,
-  encodeGeohash,
-  decodeGeohashBounds
+  getJobPricingBreakdown
 } from '../localFirst.js'
-import { checkURLHashForDeviceSync } from './LoginView.js'
-import {
-  partMatchesBikeMake,
-  filterPartsList,
-  renderGroupedPartResultsHtml
-} from '../partPicker.js'
+import { renderRoleOnboarding } from './RoleOnboarding.js'
+import { filterPartsList, renderGroupedPartResultsHtml } from '../partPicker.js'
 import {
   ASPECT_RATIO_PRESETS,
   loadImageFromFile,
@@ -20,27 +13,18 @@ import {
 } from '../imageProcessor.js'
 import { renderSafeMarkdown } from '../markdown.js'
 import { renderProfileConflictCardHtml, bindProfileConflictEvents } from '../conflictPrompt.js'
+import {
+  formatMoney,
+  escapeAttr,
+  calcPrice,
+  roleLabelFor,
+  roleIconFor,
+  checkURLHashForDeviceSync,
+  triggerFileDownload,
+  renderPartPickerRowHtml
+} from './viewUtils.js'
 
-function formatMoney(amount, app) {
-  if (app && typeof app.money === 'function') return app.money(amount)
-  return new Intl.NumberFormat('en-GB', { style: 'currency', currency: 'GBP' }).format(
-    +(amount || 0)
-  )
-}
-
-function escapeAttr(val) {
-  return String(val ?? '')
-    .replace(/&/g, '&amp;')
-    .replace(/"/g, '&quot;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-}
-
-function calcPrice(services = [], app) {
-  if (app && typeof app.price === 'function') return app.price(services)
-  const sum = (services || []).reduce((acc, s) => acc + +(s.price || 0) * +(s.num || 1), 0)
-  return formatMoney(sum, app)
-}
+export { renderRoleOnboarding }
 
 function parseShareHashOrQuery() {
   if (typeof window === 'undefined') return null
@@ -81,430 +65,46 @@ function parseShareHashOrQuery() {
   return null
 }
 
-export function renderRoleOnboarding(wrapper, onSelected) {
-  wrapper.innerHTML = `
-    <div class="card edit-card role-onboarding-card" data-testid="role-onboarding">
-      <div class="card-title">
-        <h2>Welcome to Bikefix Jobs</h2>
-      </div>
-      <div class="card-text">
-        <p class="onboarding-subtitle">
-          Are you a <strong>Bike Shop Owner</strong>, a <strong>Mechanic</strong>, a <strong>Receptionist</strong>, or a <strong>Customer</strong>?
-          Everything works <strong>100% locally on your device</strong> to begin with—no account or login required.
-        </p>
-
-        <label class="form-field">
-          <span>Your Name or Shop Name (optional)</span>
-          <input type="text" id="onboarding-display-name" placeholder="e.g. Bikefix Workshop or Alex" value="${
-            localFirst.state.profile?.displayName || ''
-          }" />
-        </label>
-
-        <div class="role-choice-grid">
-          <button type="button" id="btn-choose-customer" class="role-choice-btn" data-role="customer">
-            <div class="role-icon">&#128690;</div>
-            <div class="role-title">I'm a Customer</div>
-            <div class="role-desc">
-              See only your own bikes, bike history, and repair jobs, or track a shared job link from your bike shop.
-            </div>
-          </button>
-
-          <button type="button" id="btn-choose-shop" class="role-choice-btn" data-role="shop">
-            <div class="role-icon">&#128295;</div>
-            <div class="role-title">I'm a Bike Shop Owner</div>
-            <div class="role-desc">
-              View the full list of all workshop jobs across every status, manage shop parts, and share encrypted job links with customers.
-            </div>
-          </button>
-
-          <button type="button" id="btn-choose-mechanic" class="role-choice-btn" data-role="mechanic">
-            <div class="role-icon">&#128736;</div>
-            <div class="role-title">I'm a Mechanic</div>
-            <div class="role-desc">
-              View only the workshop <strong>To-Do list</strong> of jobs ready to work on, add shop parts, log labour, and mark jobs Ready.
-            </div>
-          </button>
-
-          <button type="button" id="btn-choose-receptionist" class="role-choice-btn" data-role="receptionist">
-            <div class="role-icon">&#128203;</div>
-            <div class="role-title">I'm a Receptionist</div>
-            <div class="role-desc">
-              Front-desk view of all <strong>bikes currently in the shop</strong> and their live job state (highlighting finished <strong>Ready</strong> bikes, customer details, pricing, and collection handover).
-            </div>
-          </button>
-        </div>
-        <div style="margin-top: 12px;">
-          <button
-            type="button"
-            id="btn-pwa-install-onboarding"
-            data-testid="btn-pwa-install-onboarding"
-            class="btn btn-primary btn-sm"
-            style="display:${typeof window !== 'undefined' && window.__BIKEFIX_INSTALL_PROMPT__ ? '' : 'none'};"
-          >
-            Install App
-          </button>
-        </div>
-      </div>
-    </div>
-  `
-
-  const nameInput = wrapper.querySelector('#onboarding-display-name')
-  wrapper.querySelector('#btn-choose-shop').addEventListener('click', () => {
-    renderShopOwnerSetup(wrapper, nameInput.value.trim(), onSelected)
-  })
-
-  wrapper.querySelector('#btn-choose-mechanic').addEventListener('click', () => {
-    const displayName = nameInput.value.trim() || 'Mechanic'
-    localFirst.setRole('mechanic', { displayName })
-    if (onSelected) onSelected('mechanic')
-  })
-
-  wrapper.querySelector('#btn-choose-receptionist').addEventListener('click', () => {
-    const displayName = nameInput.value.trim() || 'Receptionist'
-    localFirst.setRole('receptionist', { displayName })
-    if (onSelected) onSelected('receptionist')
-  })
-
-  wrapper.querySelector('#btn-choose-customer').addEventListener('click', () => {
-    const displayName = nameInput.value.trim() || 'Customer'
-    localFirst.setRole('customer', { displayName })
-    if (onSelected) onSelected('customer')
-  })
-
-  const onboardingInstallBtn = wrapper.querySelector('#btn-pwa-install-onboarding')
-  if (onboardingInstallBtn) {
-    onboardingInstallBtn.addEventListener('click', async () => {
-      const promptEvent = typeof window !== 'undefined' ? window.__BIKEFIX_INSTALL_PROMPT__ : null
-      if (!promptEvent) return
-      promptEvent.prompt()
-      try {
-        await promptEvent.userChoice
-      } catch {
-        // ignore
-      }
-      window.__BIKEFIX_INSTALL_PROMPT__ = null
-      onboardingInstallBtn.style.display = 'none'
-    })
-  }
-}
-
-function renderShopOwnerSetup(wrapper, initialName, onSelected) {
-  const existing = localFirst.state.profile || {}
-  const prefillShopName = initialName || existing.shopName || ''
-  const prefillOwnerName = existing.displayName || ''
-  const prefillPhone = existing.phone || ''
-  const prefillOpeningHours = existing.openingHours || ''
-  const prefillGeohash = existing.geohash || ''
-
-  let mapInstance = null
-  let mapRect = null
-  let mapMarker = null
-  let mapVisible = false
-
-  function destroyMap() {
-    if (mapInstance) {
-      try {
-        mapInstance.remove()
-      } catch {
-        // ignore
-      }
-      mapInstance = null
-      mapRect = null
-      mapMarker = null
-    }
-  }
-
-  wrapper.innerHTML = `
-    <div class="card edit-card role-onboarding-card" data-testid="shop-owner-setup">
-      <div class="card-title">
-        <h2>Set Up Your Bike Shop</h2>
-      </div>
-      <div class="card-text">
-        <p class="onboarding-subtitle">
-          Enter your bike shop details before continuing. Everything is stored locally on your device until you choose to publish or sync.
-        </p>
-
-        <div class="form-row-2">
-          <label class="form-field">
-            <span>Bike Shop Name</span>
-            <input
-              type="text"
-              id="onboarding-shop-name"
-              data-testid="onboarding-shop-name"
-              placeholder="e.g. Camden Bikefix"
-              value="${escapeAttr(prefillShopName)}"
-            />
-          </label>
-          <label class="form-field">
-            <span>Your Name</span>
-            <input
-              type="text"
-              id="onboarding-owner-name"
-              data-testid="onboarding-owner-name"
-              placeholder="e.g. Alex"
-              value="${escapeAttr(prefillOwnerName)}"
-            />
-          </label>
-        </div>
-
-        <div class="form-row-2" style="margin-top: 8px;">
-          <label class="form-field">
-            <span>Phone Number</span>
-            <input
-              type="tel"
-              id="onboarding-shop-phone"
-              data-testid="onboarding-shop-phone"
-              placeholder="e.g. +44 20 7946 0001"
-              value="${escapeAttr(prefillPhone)}"
-            />
-          </label>
-          <label class="form-field">
-            <span>Shop Location (8-char Geohash)</span>
-            <div style="display: flex; gap: 6px; align-items: center; flex-wrap: wrap;">
-              <input
-                type="text"
-                id="onboarding-shop-geohash"
-                data-testid="onboarding-shop-geohash"
-                maxlength="8"
-                placeholder="e.g. gcpvj0du"
-                value="${escapeAttr(prefillGeohash)}"
-                style="font-family: monospace; max-width: 150px;"
-              />
-              <button
-                type="button"
-                id="btn-onboarding-gps"
-                data-testid="btn-onboarding-gps"
-                class="btn btn-secondary btn-sm"
-              >
-                Use GPS
-              </button>
-              <button
-                type="button"
-                id="btn-onboarding-map"
-                data-testid="btn-onboarding-map"
-                class="btn btn-secondary btn-sm"
-              >
-                Pick on Map
-              </button>
-            </div>
-          </label>
-        </div>
-
-        <label class="form-field" style="margin-top: 8px;">
-          <span>Opening Hours (required for public map listing)</span>
-          <input
-            type="text"
-            id="onboarding-shop-hours"
-            data-testid="onboarding-shop-hours"
-            placeholder="e.g. Mon–Fri 9:00–18:00, Sat 10:00–16:00"
-            value="${escapeAttr(prefillOpeningHours)}"
-          />
-        </label>
-
-        <div class="panel-hint" data-testid="onboarding-map-requirement-note" style="margin-top: 8px;">
-          <strong>Public Map Listing:</strong> Your bike shop will not be listed on the public customer map until you have opening hours, at least one item on your Customer Menu, and your Customer Menu synced to the cloud.
-        </div>
-
-        <div id="onboarding-location-status" class="panel-hint" style="margin-top: 6px;"></div>
-
-        <div
-          id="onboarding-map-drawer"
-          data-testid="onboarding-map-drawer"
-          class="bike-history-drawer"
-          style="display: none; margin-top: 10px;"
-        >
-          <div class="job-card-header" style="margin-bottom: 8px;">
-            <strong>Click Map to Set Shop Location</strong>
-          </div>
-          <div
-            id="onboarding-leaflet-map"
-            style="width: 100%; height: 280px; border: 1px solid rgba(255,255,255,0.15); border-radius: 8px; overflow: hidden;"
-          ></div>
-          <div id="onboarding-map-readout" class="panel-hint" style="margin-top: 6px;">
-            ${prefillGeohash ? `Selected geohash: <code>${escapeAttr(prefillGeohash)}</code>` : 'Click anywhere on the map to generate an 8-character geohash.'}
-          </div>
-        </div>
-
-        <div class="card-actions" style="justify-content: flex-start; padding-left: 0; margin-top: 16px; gap: 8px;">
-          <button
-            type="button"
-            id="btn-complete-shop-setup"
-            data-testid="btn-complete-shop-setup"
-            class="btn btn-primary"
-          >
-            Continue to Workshop
-          </button>
-          <button
-            type="button"
-            id="btn-onboarding-back"
-            data-testid="btn-onboarding-back"
-            class="btn btn-secondary"
-          >
-            Back
-          </button>
-        </div>
-      </div>
-    </div>
-  `
-
-  const shopNameInput = wrapper.querySelector('#onboarding-shop-name')
-  const ownerNameInput = wrapper.querySelector('#onboarding-owner-name')
-  const phoneInput = wrapper.querySelector('#onboarding-shop-phone')
-  const hoursInput = wrapper.querySelector('#onboarding-shop-hours')
-  const geohashInput = wrapper.querySelector('#onboarding-shop-geohash')
-  const locationStatus = wrapper.querySelector('#onboarding-location-status')
-  const mapDrawer = wrapper.querySelector('#onboarding-map-drawer')
-  const mapReadout = wrapper.querySelector('#onboarding-map-readout')
-
-  function updateMapOverlay(L, hash) {
-    if (!mapInstance || !hash) return
-    const bounds = decodeGeohashBounds(hash)
-    if (!bounds) return
-    if (mapRect) mapInstance.removeLayer(mapRect)
-    if (mapMarker) mapInstance.removeLayer(mapMarker)
-    mapRect = L.rectangle(
-      [
-        [bounds.minLat, bounds.minLng],
-        [bounds.maxLat, bounds.maxLng]
-      ],
-      { color: '#2196f3', weight: 2, fillOpacity: 0.2 }
-    ).addTo(mapInstance)
-    mapMarker = L.circleMarker([bounds.lat, bounds.lng], {
-      radius: 6,
-      color: '#1976d2',
-      fillColor: '#42a5f5',
-      fillOpacity: 0.9
-    }).addTo(mapInstance)
-    mapInstance.setView([bounds.lat, bounds.lng], 16)
-  }
-
-  async function initOnboardingMap() {
-    if (typeof window === 'undefined' || window.__VITEST__) return
-    const mapEl = wrapper.querySelector('#onboarding-leaflet-map')
-    if (!mapEl) return
-    destroyMap()
-    try {
-      const [{ default: L }] = await Promise.all([
-        import('leaflet'),
-        import('leaflet/dist/leaflet.css')
-      ])
-      const currentHash = normalizeGeohash(geohashInput.value, 8)
-      const initialBounds = currentHash ? decodeGeohashBounds(currentHash) : null
-      const center = initialBounds ? [initialBounds.lat, initialBounds.lng] : [51.5074, -0.1278]
-      const zoom = initialBounds ? 16 : 11
-
-      mapInstance = L.map(mapEl).setView(center, zoom)
-      L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-        attribution: '&copy; OpenStreetMap contributors',
-        maxZoom: 19
-      }).addTo(mapInstance)
-
-      if (currentHash) {
-        updateMapOverlay(L, currentHash)
-      }
-
-      mapInstance.on('click', (e) => {
-        const hash = encodeGeohash(e.latlng.lat, e.latlng.lng, 8)
-        geohashInput.value = hash
-        if (mapReadout) {
-          mapReadout.innerHTML = `Selected geohash: <code>${escapeAttr(hash)}</code>`
-        }
-        if (locationStatus) {
-          locationStatus.textContent = `Shop location set to ${hash}.`
-        }
-        updateMapOverlay(L, hash)
-      })
-    } catch (err) {
-      if (locationStatus) {
-        locationStatus.textContent = `Map unavailable: ${err.message}`
-      }
-    }
-  }
-
-  wrapper.querySelector('#btn-onboarding-gps').addEventListener('click', () => {
-    if (!navigator.geolocation) {
-      locationStatus.textContent = 'Geolocation is not supported in this browser.'
-      return
-    }
-    locationStatus.textContent = 'Detecting current GPS location...'
-    navigator.geolocation.getCurrentPosition(
-      async (pos) => {
-        const hash = encodeGeohash(pos.coords.latitude, pos.coords.longitude, 8)
-        geohashInput.value = hash
-        locationStatus.textContent = `GPS location set to ${hash}.`
-        if (mapReadout) {
-          mapReadout.innerHTML = `Selected geohash: <code>${escapeAttr(hash)}</code>`
-        }
-        if (mapVisible && mapInstance && typeof window !== 'undefined' && !window.__VITEST__) {
-          try {
-            const { default: L } = await import('leaflet')
-            updateMapOverlay(L, hash)
-          } catch {
-            // ignore
-          }
-        }
-      },
-      (err) => {
-        locationStatus.textContent = `Could not get GPS location: ${err.message}`
-      },
-      { enableHighAccuracy: true, timeout: 10000 }
-    )
-  })
-
-  wrapper.querySelector('#btn-onboarding-map').addEventListener('click', () => {
-    mapVisible = !mapVisible
-    mapDrawer.style.display = mapVisible ? 'block' : 'none'
-    if (mapVisible) {
-      initOnboardingMap()
-    } else {
-      destroyMap()
-    }
-  })
-
-  wrapper.querySelector('#btn-onboarding-back').addEventListener('click', () => {
-    destroyMap()
-    renderRoleOnboarding(wrapper, onSelected)
-  })
-
-  wrapper.querySelector('#btn-complete-shop-setup').addEventListener('click', () => {
-    const shopName = shopNameInput.value.trim()
-    const ownerName = ownerNameInput.value.trim()
-    const phone = phoneInput.value.trim()
-    const openingHours = hoursInput?.value.trim() || ''
-    const geohash = normalizeGeohash(geohashInput.value, 8)
-
-    destroyMap()
-    localFirst.setRole('shop', {
-      displayName: ownerName || shopName || 'Bike Shop Owner',
-      shopName: shopName || ownerName || 'Bike Shop',
-      phone,
-      openingHours,
-      geohash
-    })
-    if (onSelected) onSelected('shop')
-  })
-}
-
-export function renderJobsView(container, app) {
+export function renderJobsView(container, app, _params = {}, routeMeta = {}) {
   const wrapper = document.createElement('div')
   wrapper.className = 'jobs-view'
   container.appendChild(wrapper)
 
   localFirst.loadState()
 
+  const initialRouteSection = routeMeta?.section || app?.route?.meta?.section || 'jobs'
+  const initialQuery =
+    app?.route?.query ||
+    (typeof window !== 'undefined' && window.location
+      ? Object.fromEntries(new URLSearchParams(window.location.search))
+      : {})
+
   let statusFilter = 'All'
   let bikeFilterId = ''
   let searchQuery = ''
-  let showCreateForm = false
-  let preselectedBikeId = ''
+  let showCreateForm = initialRouteSection === 'new-job'
+  let preselectedBikeId = initialRouteSection === 'new-job' ? (initialQuery.bike || '').trim() : ''
+  let prefillMake = initialRouteSection === 'new-job' ? (initialQuery.make || '').trim() : ''
+  let prefillModel = initialRouteSection === 'new-job' ? (initialQuery.model || '').trim() : ''
+  let prefillDropOff = initialRouteSection === 'new-job' ? (initialQuery.dropoff || '').trim() : ''
+  let prefillNotes = initialRouteSection === 'new-job' ? (initialQuery.notes || '').trim() : ''
+  let pendingDeepLinkShopId =
+    initialRouteSection === 'new-job' ? (initialQuery.shop || '').trim() : ''
+  let pendingDeepLinkPartIds =
+    initialRouteSection === 'new-job' && initialQuery.parts
+      ? String(initialQuery.parts)
+          .split(',')
+          .map((s) => s.trim())
+          .filter(Boolean)
+      : []
   let pendingNewJobParts = []
   let newJobPartSearchQuery = ''
   let remotePublicShops = []
   let newJobShopImportStatus = ''
   const quickPartSearchByJobId = {}
   let showAddBikeForm = false
-  let showPartsCatalogue = false
-  let showShopPages = false
+  let showPartsCatalogue = initialRouteSection === 'parts'
+  let showShopPages = initialRouteSection === 'pages'
   let editingShopPageId = null
   let partsSearchQuery = ''
   let editingBikeId = null
@@ -513,10 +113,76 @@ export function renderJobsView(container, app) {
   let expandedBikeHistoryId = null
   let expandedJobPartsLabourId = null
   let showImportForm = false
+  let showRoleSwitcher = false
+  let isInShopOwnerSetup = false
   let activeShareModalJobId = null
   let backupBannerDismissed = false
   let statusBannerMsg = ''
   let statusBannerType = 'info'
+
+  function syncRouteUrl(targetPath) {
+    if (
+      !app ||
+      !app.router ||
+      typeof window === 'undefined' ||
+      !window.history ||
+      typeof window.history.pushState !== 'function'
+    ) {
+      return
+    }
+    const cleanTarget = String(targetPath || '/jobs').replace(/\/+$/, '') || '/'
+    const curPath = (window.location.pathname || '/').replace(/\/+$/, '') || '/'
+    if (curPath === cleanTarget) return
+    const curParams = new URLSearchParams(window.location.search)
+    const keepEmulator = curParams.get('emulator') === '1' ? '?emulator=1' : ''
+    window.history.pushState({}, '', `${cleanTarget}${keepEmulator}`)
+    if (app.route) {
+      app.route.path = cleanTarget
+    }
+  }
+
+  function applyPendingDeepLinkParts() {
+    if (pendingDeepLinkPartIds.length === 0) return
+    const selectable = localFirst.getSelectablePartsForRole()
+    if (!selectable || selectable.length === 0) return
+    const remaining = []
+    pendingDeepLinkPartIds.forEach((pid) => {
+      const catPart = selectable.find((p) => p && p.id === pid)
+      if (!catPart) {
+        remaining.push(pid)
+        return
+      }
+      if (!pendingNewJobParts.some((item) => item.partId === catPart.id)) {
+        pendingNewJobParts.push({
+          partId: catPart.id,
+          title: catPart.title,
+          make: catPart.make || '',
+          jobDescription: catPart.jobDescription || catPart.content || '',
+          itemPrice: +catPart.itemPrice || 0,
+          labourPrice: +catPart.labourPrice || 0,
+          num: 1
+        })
+      }
+    })
+    pendingDeepLinkPartIds = remaining
+  }
+
+  if (pendingDeepLinkShopId && localFirst.hasRole()) {
+    if (localFirst.state.role === 'customer') {
+      localFirst.setSelectedShop(pendingDeepLinkShopId)
+      if (typeof localFirst.selectShopAndImportPublicParts === 'function') {
+        localFirst
+          .selectShopAndImportPublicParts(pendingDeepLinkShopId)
+          .then(() => {
+            applyPendingDeepLinkParts()
+            render()
+          })
+          .catch(() => {})
+      }
+    }
+    pendingDeepLinkShopId = ''
+  }
+  applyPendingDeepLinkParts()
 
   function setBanner(msg, type = 'info') {
     statusBannerMsg = msg
@@ -668,19 +334,50 @@ export function renderJobsView(container, app) {
   }
 
   function render() {
-    // 1. First-time role check: Ask if Bike Shop Owner, Mechanic, or Customer
-    if (!localFirst.hasRole()) {
-      renderRoleOnboarding(wrapper, () => {
-        if (app) {
-          app.user = {
-            uid: localFirst.CLIENT_ID,
-            role: localFirst.state.role,
-            displayName: localFirst.state.profile?.displayName || localFirst.state.role
+    // 1. First-time role check or explicit role switch: Ask if Bike Shop Owner, Mechanic, Receptionist, or Customer
+    if (!localFirst.hasRole() || showRoleSwitcher) {
+      renderRoleOnboarding(
+        wrapper,
+        () => {
+          showRoleSwitcher = false
+          isInShopOwnerSetup = false
+          if (app) {
+            app.user = {
+              uid: localFirst.CLIENT_ID,
+              role: localFirst.state.role,
+              displayName: localFirst.state.profile?.displayName || localFirst.state.role
+            }
+          }
+          if (pendingDeepLinkShopId && localFirst.state.role === 'customer') {
+            const targetShop = pendingDeepLinkShopId
+            pendingDeepLinkShopId = ''
+            localFirst.setSelectedShop(targetShop)
+            if (typeof localFirst.selectShopAndImportPublicParts === 'function') {
+              localFirst
+                .selectShopAndImportPublicParts(targetShop)
+                .then(() => {
+                  applyPendingDeepLinkParts()
+                  render()
+                })
+                .catch(() => {})
+            }
+          }
+          applyPendingDeepLinkParts()
+          handleUrlShareImport()
+          render()
+        },
+        {
+          canCancel: localFirst.hasRole(),
+          onCancel: () => {
+            showRoleSwitcher = false
+            isInShopOwnerSetup = false
+            render()
+          },
+          onShopSetupChange: (inSetup) => {
+            isInShopOwnerSetup = Boolean(inSetup)
           }
         }
-        handleUrlShareImport()
-        render()
-      })
+      )
       return
     }
 
@@ -690,20 +387,8 @@ export function renderJobsView(container, app) {
     const isReceptionist = role === 'receptionist'
     const isCustomer = role === 'customer'
 
-    const roleLabel = isShop
-      ? 'Bike Shop Owner'
-      : isMechanic
-        ? 'Mechanic'
-        : isReceptionist
-          ? 'Receptionist'
-          : 'Customer'
-    const roleIcon = isShop
-      ? '&#128295;'
-      : isMechanic
-        ? '&#128736;'
-        : isReceptionist
-          ? '&#128203;'
-          : '&#128690;'
+    const roleLabel = roleLabelFor(role)
+    const roleIcon = roleIconFor(role)
     const displayName = localFirst.state.profile?.displayName || roleLabel
 
     // Role-based jobs list:
@@ -745,13 +430,21 @@ export function renderJobsView(container, app) {
       return true
     })
 
-    const headingTitle = isShop
-      ? 'Workshop'
-      : isMechanic
-        ? 'To-Do'
-        : isReceptionist
-          ? 'Reception'
-          : 'My Bikes'
+    const headingTitle = showShopPages
+      ? 'Shop Pages'
+      : showPartsCatalogue
+        ? 'Parts Catalogue'
+        : showCreateForm
+          ? isCustomer
+            ? 'Book a Repair Job'
+            : 'Add Workshop Job'
+          : isShop
+            ? 'Workshop'
+            : isMechanic
+              ? 'To-Do'
+              : isReceptionist
+                ? 'Reception'
+                : 'My Bikes'
 
     wrapper.innerHTML = `
       <div class="jobs-header card">
@@ -769,6 +462,14 @@ export function renderJobsView(container, app) {
                 ${roleIcon} ${roleLabel} (${displayName}) &#9662;
               </button>
               <a
+                href="/profile"
+                class="local-first-pill"
+                data-testid="nav-profile-pill"
+                title="Profile, Role &amp; Shop Location"
+              >
+                Profile
+              </a>
+              <a
                 href="/sync"
                 class="local-first-pill"
                 data-testid="active-storage-pill"
@@ -776,13 +477,18 @@ export function renderJobsView(container, app) {
               >
                 Sync
               </a>
+              ${
+                showCreateForm || showPartsCatalogue || showShopPages
+                  ? `<a href="/jobs" class="local-first-pill" data-testid="nav-all-jobs-pill">&larr; All Jobs</a>`
+                  : ''
+              }
             </div>
           </div>
           <div class="jobs-header-actions">
             ${
               isShop
                 ? `
-              <button type="button" id="btn-toggle-shop-pages" class="btn btn-secondary" data-testid="btn-shop-pages">
+              <button type="button" id="btn-toggle-shop-pages" class="btn ${showShopPages ? 'btn-primary' : 'btn-secondary'}" data-testid="btn-shop-pages">
                 Pages (${localFirst.getShopPages().length})
               </button>
             `
@@ -791,7 +497,7 @@ export function renderJobsView(container, app) {
             ${
               !isCustomer
                 ? `
-              <button type="button" id="btn-toggle-parts-catalogue" class="btn btn-secondary" data-testid="btn-parts-catalogue">
+              <button type="button" id="btn-toggle-parts-catalogue" class="btn ${showPartsCatalogue ? 'btn-primary' : 'btn-secondary'}" data-testid="btn-parts-catalogue">
                 Parts (${partsCatalogue.length})
               </button>
             `
@@ -876,8 +582,8 @@ export function renderJobsView(container, app) {
                       <strong>Not listed on the public map yet:</strong> Your bike shop will not appear on the customer map until you have <strong>opening hours</strong>, at least one item on your <strong>Customer Menu</strong>, and your Customer Menu <strong>synced to the cloud</strong>.
                     </div>
                     <div class="role-toggle-row" style="flex-wrap: wrap; gap: 6px; font-size: 0.85rem;">
-                      <span>${readiness.hasLocation ? '✓' : '○'} Location ${readiness.hasLocation ? `(${escapeAttr(readiness.geohash)})` : '(<a href="/login">set</a>)'}</span>
-                      <span>${readiness.hasOpeningHours ? '✓' : '○'} Opening Hours ${readiness.hasOpeningHours ? '' : '(<a href="/login">set</a>)'}</span>
+                      <span>${readiness.hasLocation ? '✓' : '○'} Location ${readiness.hasLocation ? `(${escapeAttr(readiness.geohash)})` : '(<a href="/profile">set</a>)'}</span>
+                      <span>${readiness.hasOpeningHours ? '✓' : '○'} Opening Hours ${readiness.hasOpeningHours ? '' : '(<a href="/profile">set</a>)'}</span>
                       <span>${readiness.hasPublicParts ? '✓' : '○'} Customer Menu (${readiness.publicPartsCount})</span>
                       <span>${readiness.publishedToCloud ? '✓' : '○'} Synced to Cloud</span>
                       <button
@@ -1011,6 +717,48 @@ export function renderJobsView(container, app) {
       </div>
 
       ${
+        showShopPages && !isShop
+          ? `
+        <div class="card edit-card jobs-panel" data-testid="route-role-notice">
+          <div class="card-title">
+            <h2>Shop Pages (Bike Shop Owner Only)</h2>
+          </div>
+          <div class="card-text">
+            <p class="panel-hint" style="margin-top: 0;">
+              Storefront pages at <code>/pages</code> are managed by the <strong>Bike Shop Owner</strong> role.
+            </p>
+            <div class="role-toggle-row">
+              <button type="button" class="btn btn-primary btn-sm" data-action="open-role-switcher">Switch Role</button>
+              <a href="/jobs" class="btn btn-secondary btn-sm">Back to Jobs</a>
+            </div>
+          </div>
+        </div>
+      `
+          : ''
+      }
+
+      ${
+        showPartsCatalogue && isCustomer
+          ? `
+        <div class="card edit-card jobs-panel" data-testid="route-role-notice">
+          <div class="card-title">
+            <h2>Parts Catalogue (Bike Shop Staff Only)</h2>
+          </div>
+          <div class="card-text">
+            <p class="panel-hint" style="margin-top: 0;">
+              Customers don&rsquo;t need a personal parts list &mdash; choose a bike shop when booking a job to browse their verified Customer Menu.
+            </p>
+            <div class="role-toggle-row">
+              <a href="/jobs/new" class="btn btn-primary btn-sm">Book a Repair Job</a>
+              <a href="/jobs" class="btn btn-secondary btn-sm">Back to Jobs</a>
+            </div>
+          </div>
+        </div>
+      `
+          : ''
+      }
+
+      ${
         showShopPages && isShop
           ? (() => {
               const myShopId = localFirst.getActiveShopId()
@@ -1048,7 +796,7 @@ export function renderJobsView(container, app) {
                         <strong>Public Share (Signed Only):</strong>
                         ${myShopPages.length} page(s),
                         ${localFirst.getPartsCatalogue(myShopId).filter((p) => p.customerSelectable).length} Customer Menu item(s)
-                        ${localFirst.state.profile?.geohash ? ` &bull; Map Pin: <code>${escapeAttr(localFirst.state.profile.geohash)}</code>` : ' &bull; <a href="/login">Set Map Pin</a>'}
+                        ${localFirst.state.profile?.geohash ? ` &bull; Map Pin: <code>${escapeAttr(localFirst.state.profile.geohash)}</code>` : ' &bull; <a href="/profile">Set Map Pin</a>'}
                       </span>
                       <span style="display:inline-flex; flex-wrap:wrap; gap:6px;">
                         <button type="button" id="btn-import-site-pages" class="btn btn-secondary btn-sm" data-testid="btn-import-site-pages">
@@ -1579,15 +1327,15 @@ export function renderJobsView(container, app) {
             <div class="form-row-2">
               <label class="form-field">
                 <span>Bike Make</span>
-                <input type="text" id="new-bike-make" placeholder="e.g. Brompton, Trek" value="${
-                  selectedBikeForCreate ? selectedBikeForCreate.make : ''
-                }" />
+                <input type="text" id="new-bike-make" placeholder="e.g. Brompton, Trek" value="${escapeAttr(
+                  selectedBikeForCreate ? selectedBikeForCreate.make : prefillMake
+                )}" />
               </label>
               <label class="form-field">
                 <span>Bike Model</span>
-                <input type="text" id="new-bike-model" placeholder="e.g. C Line, Domane" value="${
-                  selectedBikeForCreate ? selectedBikeForCreate.model : ''
-                }" />
+                <input type="text" id="new-bike-model" placeholder="e.g. C Line, Domane" value="${escapeAttr(
+                  selectedBikeForCreate ? selectedBikeForCreate.model : prefillModel
+                )}" />
               </label>
             </div>
 
@@ -1644,6 +1392,7 @@ export function renderJobsView(container, app) {
                 id="new-job-dropoff-time"
                 data-testid="new-job-dropoff-time"
                 placeholder="e.g. Tomorrow 09:30 or 2026-11-28 10:00"
+                value="${escapeAttr(prefillDropOff)}"
               />
             </label>
 
@@ -1701,7 +1450,7 @@ export function renderJobsView(container, app) {
 
             <label class="form-field">
               <span>Notes / Problem Description</span>
-              <textarea id="new-job-notes" rows="3" placeholder="Gears slipping, rear brake cable replacement..."></textarea>
+              <textarea id="new-job-notes" rows="3" placeholder="Gears slipping, rear brake cable replacement...">${escapeAttr(prefillNotes)}</textarea>
             </label>
           </div>
           <div class="card-actions">
@@ -2331,7 +2080,17 @@ export function renderJobsView(container, app) {
     const switchRoleBtn = wrapper.querySelector('#btn-switch-role')
     if (switchRoleBtn) {
       switchRoleBtn.addEventListener('click', () => {
-        localFirst.setRole(null)
+        showRoleSwitcher = true
+        isInShopOwnerSetup = false
+        showCreateForm = false
+        showAddBikeForm = false
+        showPartsCatalogue = false
+        showShopPages = false
+        showImportForm = false
+        activeShareModalJobId = null
+        statusFilter = 'All'
+        bikeFilterId = ''
+        searchQuery = ''
         render()
       })
     }
@@ -2363,13 +2122,7 @@ export function renderJobsView(container, app) {
             typeof URL !== 'undefined' &&
             typeof URL.createObjectURL === 'function'
           ) {
-            const blob = new Blob([jsonStr], { type: 'application/json' })
-            const url = URL.createObjectURL(blob)
-            const a = document.createElement('a')
-            a.href = url
-            a.download = `bikefix-backup-${localFirst.getTodayKey()}.json`
-            a.click()
-            URL.revokeObjectURL(url)
+            triggerFileDownload(jsonStr, `bikefix-backup-${localFirst.getTodayKey()}.json`)
           }
         } catch {
           // ignore in headless/jsdom
@@ -2383,6 +2136,14 @@ export function renderJobsView(container, app) {
       })
     }
 
+    wrapper.querySelectorAll('[data-action="open-role-switcher"]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        showRoleSwitcher = true
+        isInShopOwnerSetup = false
+        render()
+      })
+    })
+
     const toggleShopPagesBtn = wrapper.querySelector('#btn-toggle-shop-pages')
     if (toggleShopPagesBtn) {
       toggleShopPagesBtn.addEventListener('click', () => {
@@ -2392,6 +2153,7 @@ export function renderJobsView(container, app) {
         showCreateForm = false
         showImportForm = false
         showAddBikeForm = false
+        syncRouteUrl(showShopPages ? '/pages' : '/jobs')
         render()
       })
     }
@@ -2401,6 +2163,7 @@ export function renderJobsView(container, app) {
       closeShopPagesBtn.addEventListener('click', () => {
         showShopPages = false
         editingShopPageId = null
+        syncRouteUrl('/jobs')
         render()
       })
     }
@@ -2644,9 +2407,11 @@ export function renderJobsView(container, app) {
     if (togglePartsBtn) {
       togglePartsBtn.addEventListener('click', () => {
         showPartsCatalogue = !showPartsCatalogue
+        showShopPages = false
         showAddBikeForm = false
         showCreateForm = false
         showImportForm = false
+        syncRouteUrl(showPartsCatalogue ? '/parts' : '/jobs')
         render()
       })
     }
@@ -2655,6 +2420,7 @@ export function renderJobsView(container, app) {
     if (closePartsBtn) {
       closePartsBtn.addEventListener('click', () => {
         showPartsCatalogue = false
+        syncRouteUrl('/jobs')
         render()
       })
     }
@@ -3000,8 +2766,10 @@ export function renderJobsView(container, app) {
       toggleAddBikeBtn.addEventListener('click', () => {
         showAddBikeForm = !showAddBikeForm
         showCreateForm = false
+        showShopPages = false
         showImportForm = false
         showPartsCatalogue = false
+        syncRouteUrl('/jobs')
         render()
       })
     }
@@ -3084,31 +2852,16 @@ export function renderJobsView(container, app) {
         resultsEl.innerHTML = `<div class="panel-hint" style="margin:0;">No parts match "${escapeAttr(q)}".</div>`
         return
       }
-      resultsEl.innerHTML = renderGroupedPartResultsHtml(matches, bikeMake, (p, showCat) => {
-        const meta = [p.make, showCat ? p.category : '', p.supplierPartNo].filter(Boolean).join(' · ')
-        const isMakeMatch = partMatchesBikeMake(p, bikeMake) > 0
-        const descMd = p.jobDescription || p.content || ''
-        return `
-          <div class="part-picker-row">
-            <div class="part-picker-info">
-              <div>
-                <strong>${escapeAttr(p.title)}</strong>
-                ${isMakeMatch ? `<span class="local-badge" style="margin-left:4px; font-size:0.72rem;">${escapeAttr(bikeMake)} match</span>` : ''}
-              </div>
-              ${meta ? `<span class="part-picker-meta">${escapeAttr(meta)}</span>` : ''}
-              <span class="part-picker-price">Part ${formatMoney(p.itemPrice, app)} + Labour ${formatMoney(p.labourPrice, app)}</span>
-              ${descMd ? `<div class="part-picker-meta" style="margin-top:4px;">${renderSafeMarkdown(descMd)}</div>` : ''}
-            </div>
-            <button
-              type="button"
-              class="btn btn-secondary btn-sm"
-              data-action="quick-pick-part"
-              data-job-id="${escapeAttr(jId)}"
-              data-part-id="${escapeAttr(p.id)}"
-            >+ Add</button>
-          </div>
-        `
-      })
+      const hideDescInTree = localFirst.state.role === 'customer'
+      resultsEl.innerHTML = renderGroupedPartResultsHtml(matches, bikeMake, (p, showCat) =>
+        renderPartPickerRowHtml(p, {
+          showCat,
+          bikeMake,
+          app,
+          hideDesc: hideDescInTree,
+          buttonAttrs: `data-action="quick-pick-part" data-job-id="${escapeAttr(jId)}" data-part-id="${escapeAttr(p.id)}"`
+        })
+      )
 
       resultsEl.querySelectorAll('[data-action="quick-pick-part"]').forEach((btn) => {
         btn.addEventListener('click', () => {
@@ -3271,34 +3024,17 @@ export function renderJobsView(container, app) {
         resultsEl.innerHTML = `<div class="panel-hint" style="margin:0;">No parts match "${escapeAttr(newJobPartSearchQuery)}".</div>`
         return
       }
-      resultsEl.innerHTML = renderGroupedPartResultsHtml(matches, bikeMake, (p, showCat) => {
-        const meta = [p.make, showCat ? p.category : '', p.supplierPartNo].filter(Boolean).join(' · ')
-        const isMakeMatch = partMatchesBikeMake(p, bikeMake) > 0
-        const descMd = p.jobDescription || p.content || ''
-        return `
-          <div class="part-picker-row">
-            <div class="part-picker-info">
-              <div>
-                <strong>${escapeAttr(p.title)}</strong>
-                ${isMakeMatch ? `<span class="local-badge" style="margin-left:4px; font-size:0.72rem;">${escapeAttr(bikeMake)} match</span>` : ''}
-              </div>
-              ${meta ? `<span class="part-picker-meta">${escapeAttr(meta)}</span>` : ''}
-              <span class="part-picker-price">Part ${formatMoney(p.itemPrice, app)} + Labour ${formatMoney(p.labourPrice, app)}</span>
-              ${
-                descMd
-                  ? `<div class="part-picker-meta" data-testid="part-picker-desc-${escapeAttr(p.id)}" style="margin-top: 4px;">${renderSafeMarkdown(descMd)}</div>`
-                  : ''
-              }
-            </div>
-            <button
-              type="button"
-              class="btn btn-secondary btn-sm"
-              data-action="stage-new-job-part"
-              data-part-id="${escapeAttr(p.id)}"
-            >+ Add</button>
-          </div>
-        `
-      })
+      const hideDescInTree = localFirst.state.role === 'customer'
+      resultsEl.innerHTML = renderGroupedPartResultsHtml(matches, bikeMake, (p, showCat) =>
+        renderPartPickerRowHtml(p, {
+          showCat,
+          bikeMake,
+          app,
+          hideDesc: hideDescInTree,
+          descTestId: `part-picker-desc-${p.id}`,
+          buttonAttrs: `data-action="stage-new-job-part" data-part-id="${escapeAttr(p.id)}"`
+        })
+      )
 
       resultsEl.querySelectorAll('[data-action="stage-new-job-part"]').forEach((btn) => {
         btn.addEventListener('click', () => {
@@ -3435,10 +3171,16 @@ export function renderJobsView(container, app) {
         if (!showCreateForm) {
           pendingNewJobParts = []
           newJobPartSearchQuery = ''
+          prefillMake = ''
+          prefillModel = ''
+          prefillDropOff = ''
+          prefillNotes = ''
         }
+        showShopPages = false
         showImportForm = false
         showAddBikeForm = false
         showPartsCatalogue = false
+        syncRouteUrl(showCreateForm ? '/jobs/new' : '/jobs')
         render()
       })
     }
@@ -3448,8 +3190,10 @@ export function renderJobsView(container, app) {
       toggleImportBtn.addEventListener('click', () => {
         showImportForm = !showImportForm
         showCreateForm = false
+        showShopPages = false
         showAddBikeForm = false
         showPartsCatalogue = false
+        syncRouteUrl('/jobs')
         render()
       })
     }
@@ -3459,8 +3203,13 @@ export function renderJobsView(container, app) {
       cancelCreateBtn.addEventListener('click', () => {
         showCreateForm = false
         preselectedBikeId = ''
+        prefillMake = ''
+        prefillModel = ''
+        prefillDropOff = ''
+        prefillNotes = ''
         pendingNewJobParts = []
         newJobPartSearchQuery = ''
+        syncRouteUrl('/jobs')
         render()
       })
     }
@@ -3646,8 +3395,13 @@ export function renderJobsView(container, app) {
         localFirst.saveJob(newJob)
         showCreateForm = false
         preselectedBikeId = ''
+        prefillMake = ''
+        prefillModel = ''
+        prefillDropOff = ''
+        prefillNotes = ''
         pendingNewJobParts = []
         newJobPartSearchQuery = ''
+        syncRouteUrl('/jobs')
         setBanner(`Saved job "${jobName}" locally!`, 'success')
       })
     }
@@ -3803,6 +3557,8 @@ export function renderJobsView(container, app) {
       (Boolean(editingPartId) ||
         Boolean(wrapper.querySelector('#cat-part-title')?.value.trim()))
     if (
+      !showRoleSwitcher &&
+      !isInShopOwnerSetup &&
       !showCreateForm &&
       !showImportForm &&
       !showAddBikeForm &&

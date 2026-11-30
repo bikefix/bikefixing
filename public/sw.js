@@ -1,4 +1,4 @@
-const CACHE_NAME = 'bikefix-v1.1.5'
+const CACHE_NAME = 'bikefix-v1.2.0'
 const PRECACHE_URLS = [
   '/',
   '/index.html',
@@ -12,7 +12,23 @@ self.addEventListener('install', (event) => {
   event.waitUntil(
     caches
       .open(CACHE_NAME)
-      .then((cache) => cache.addAll(PRECACHE_URLS))
+      .then(async (cache) => {
+        await cache.addAll(PRECACHE_URLS)
+        try {
+          const manifestRes = await fetch('/precache-manifest.json', { cache: 'no-cache' })
+          if (manifestRes && manifestRes.ok) {
+            const manifest = await manifestRes.json()
+            const extraAssets = Array.isArray(manifest?.assets) ? manifest.assets : []
+            if (extraAssets.length > 0) {
+              await Promise.all(
+                extraAssets.map((assetUrl) => cache.add(assetUrl).catch(() => {}))
+              )
+            }
+          }
+        } catch {
+          // precache-manifest.json is generated on production build; optional in dev
+        }
+      })
       .then(() => self.skipWaiting())
   )
 })
@@ -37,10 +53,12 @@ self.addEventListener('fetch', (event) => {
   if (req.method !== 'GET') return
 
   const url = new URL(req.url)
-  // Bypass cross-origin requests (Firestore, OSM tiles, Typesense, etc.) and local emulators
+  // Bypass cross-origin requests (Firestore, OSM tiles, Typesense, etc.), local emulators, and MCP API
   if (url.origin !== self.location.origin) return
+  if (url.pathname === '/mcp' || url.pathname.startsWith('/mcp/')) return
 
-  // Network-first for HTML navigations, falling back to cached /index.html for offline SPA routes
+  // Network-first for HTML navigations, falling back to cached /index.html for all offline SPA routes
+  // (/jobs, /jobs/new, /jobs/:id, /job/:id, /parts, /pages, /sync, /profile, /login, etc.)
   if (req.mode === 'navigate') {
     event.respondWith(
       fetch(req)
@@ -51,24 +69,29 @@ self.addEventListener('fetch', (event) => {
           }
           return res
         })
-        .catch(() => caches.match('/index.html'))
+        .catch(() =>
+          caches.match('/index.html').then((shell) => shell || caches.match('/'))
+        )
     )
     return
   }
 
-  // Stale-while-revalidate for same-origin static assets (JS, CSS, images)
+  // Stale-while-revalidate for same-origin static assets (JS chunks, CSS, images, manifest)
   event.respondWith(
-    caches.match(req).then((cached) => {
-      const fetchPromise = fetch(req)
-        .then((res) => {
-          if (res && res.ok && res.type === 'basic') {
-            const copy = res.clone()
-            caches.open(CACHE_NAME).then((cache) => cache.put(req, copy)).catch(() => {})
-          }
-          return res
-        })
-        .catch(() => cached)
-      return cached || fetchPromise
-    })
+    caches
+      .match(req)
+      .then((cached) => cached || caches.match(url.pathname))
+      .then((cached) => {
+        const fetchPromise = fetch(req)
+          .then((res) => {
+            if (res && res.ok && res.type === 'basic') {
+              const copy = res.clone()
+              caches.open(CACHE_NAME).then((cache) => cache.put(req, copy)).catch(() => {})
+            }
+            return res
+          })
+          .catch(() => cached)
+        return cached || fetchPromise
+      })
   )
 })

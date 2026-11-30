@@ -5,6 +5,7 @@ import store, { deepEqual } from './store.js'
 import { createRouter } from './router/index.js'
 import { getSig, CryptoKeys, E2EE } from './crypto.js'
 import localFirst from './localFirst.js'
+import { renderSelectedShopFooter } from './views/viewUtils.js'
 import firebase from 'firebase/compat/app'
 import 'firebase/compat/firestore'
 
@@ -439,8 +440,31 @@ export const app = {
             <div id="router-outlet"></div>
           </div>
         </main>
+        <footer
+          id="selected-shop-footer"
+          class="app-footer selected-shop-footer"
+          data-testid="selected-shop-footer"
+          aria-live="polite"
+          style="display: none;"
+        ></footer>
       </div>
     `
+
+    const footerEl = root.querySelector('#selected-shop-footer')
+    const syncFooter = () => renderSelectedShopFooter(footerEl, localFirst)
+    syncFooter()
+    localFirst.subscribe((detail) => {
+      if (
+        !detail ||
+        detail.type === 'selected_shop' ||
+        detail.type === 'apply' ||
+        detail.type === 'multi_device_sync' ||
+        detail.type === 'shop_pages' ||
+        detail.type === 'role'
+      ) {
+        syncFooter()
+      }
+    })
 
     const outlet = root.querySelector('#router-outlet')
     this.router = createRouter(outlet, this)

@@ -1,7 +1,25 @@
 import { fileURLToPath, URL } from 'node:url'
 import { defineConfig } from 'vite'
 
+function bikefixPrecacheManifestPlugin() {
+  return {
+    name: 'bikefix-precache-manifest',
+    generateBundle(_options, bundle) {
+      const assets = Object.keys(bundle)
+        .filter((fileName) => /\.(js|css|svg|png|ico|webmanifest)$/.test(fileName))
+        .map((fileName) => `/${fileName.replace(/^\/+/, '')}`)
+        .sort()
+      this.emitFile({
+        type: 'asset',
+        fileName: 'precache-manifest.json',
+        source: JSON.stringify({ assets }, null, 2)
+      })
+    }
+  }
+}
+
 export default defineConfig({
+  plugins: [bikefixPrecacheManifestPlugin()],
   resolve: {
     alias: {
       '@': fileURLToPath(new URL('./src', import.meta.url))

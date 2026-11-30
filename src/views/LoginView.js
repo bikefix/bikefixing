@@ -1,67 +1,13 @@
-import L from 'leaflet'
-import 'leaflet/dist/leaflet.css'
-import localFirst, {
-  normalizeGeohash,
-  encodeGeohash,
-  decodeGeohashBounds
-} from '../localFirst.js'
+import localFirst, { normalizeGeohash, encodeGeohash } from '../localFirst.js'
 import { renderProfileConflictCardHtml, bindProfileConflictEvents } from '../conflictPrompt.js'
+import {
+  escapeAttr,
+  roleLabelFor,
+  checkURLHashForDeviceSync,
+  createGeohashMapController
+} from './viewUtils.js'
 
-function roleLabelFor(role) {
-  if (role === 'shop') return 'Bike Shop Owner'
-  if (role === 'mechanic') return 'Mechanic'
-  if (role === 'receptionist') return 'Receptionist'
-  return 'Customer'
-}
-
-export function checkURLHashForDeviceSync() {
-  if (typeof window === 'undefined' || !window.location) return null
-  const hash = String(window.location.hash || '').trim()
-  const search = String(window.location.search || '').trim()
-  if (
-    !hash.includes('sync?') &&
-    !hash.includes('pair-device?') &&
-    !hash.includes('code=') &&
-    !search.includes('syncCode=')
-  ) {
-    return null
-  }
-
-  try {
-    const rawQuery =
-      hash.includes('?') ? hash.substring(hash.indexOf('?') + 1) : search.replace(/^\?/, '')
-    const params = new URLSearchParams(rawQuery)
-    const code = params.get('code') || params.get('syncCode') || params.get('col')
-    const pass = params.get('pass') || params.get('pwd') || params.get('password')
-    const lan = (params.get('lan') || '').trim()
-    let lanProof = null
-    const rawLp = params.get('lp')
-    if (rawLp) {
-      try {
-        lanProof = JSON.parse(rawLp)
-      } catch {
-        lanProof = null
-      }
-    }
-    if (!code || !pass) return null
-
-    if (window.history && window.history.replaceState) {
-      const safeSearch = new URLSearchParams(window.location.search || '')
-      ;['code', 'syncCode', 'col', 'pass', 'pwd', 'password', 'lan', 'lp'].forEach((k) =>
-        safeSearch.delete(k)
-      )
-      const qs = safeSearch.toString()
-      window.history.replaceState(null, '', `${window.location.pathname}${qs ? `?${qs}` : ''}`)
-    }
-
-    return localFirst.SyncManager.pairDevice(code, pass, lan, lanProof).then((res) => ({
-      code: res.syncCode || code,
-      merged: Boolean(res.merged)
-    }))
-  } catch (e) {
-    return null
-  }
-}
+export { checkURLHashForDeviceSync }
 
 export function renderLoginView(container, app) {
   const wrapper = document.createElement('div')
@@ -72,9 +18,29 @@ export function renderLoginView(container, app) {
 
   let publicKeyStr = localFirst.CLIENT_ID || ''
   let feedbackMsg = ''
-  let showMasterPassphrase = false
   let showGeohashMap = false
-  let activeLeafletMap = null
+  let mapController = null
+
+  function destroyLeafletMap() {
+    if (mapController) {
+      mapController.destroy()
+      mapController = null
+    }
+  }
+
+  function updateAppUser() {
+    if (!app) return
+    if (localFirst.hasRole()) {
+      app.user = {
+        uid: publicKeyStr || localFirst.CLIENT_ID,
+        role: localFirst.state.role,
+        displayName:
+          localFirst.state.profile?.displayName || roleLabelFor(localFirst.state.role)
+      }
+    } else {
+      app.user = false
+    }
+  }
 
   const pairPromise = checkURLHashForDeviceSync()
   if (pairPromise && typeof pairPromise.then === 'function') {
@@ -116,15 +82,8 @@ export function renderLoginView(container, app) {
       if (kp && kp.publicKeyBase64) {
         publicKeyStr = kp.publicKeyBase64
         localFirst.CLIENT_ID = kp.publicKeyBase64
-        if (app && localFirst.hasRole()) {
-          app.user = {
-            uid: kp.publicKeyBase64,
-            role: localFirst.state.role,
-            displayName:
-              localFirst.state.profile?.displayName || roleLabelFor(localFirst.state.role)
-          }
-        }
-        render()
+        updateAppUser()
+        if (wrapper.isConnected) render()
       }
     })
     .catch(() => {})
@@ -132,33 +91,6 @@ export function renderLoginView(container, app) {
   function render() {
     const role = localFirst.state.role
     const profile = localFirst.state.profile || {}
-    const savedPassphrase =
-      (localFirst.SyncManager &&
-        localFirst.SyncManager.settings &&
-        localFirst.SyncManager.settings.passphrase) ||
-      ''
-    const hasPassphrase = Boolean(savedPassphrase && savedPassphrase.trim().length > 0)
-    const firestoreEnabled =
-      localFirst.SyncManager &&
-      typeof localFirst.SyncManager.isTargetEnabled === 'function' &&
-      localFirst.SyncManager.isTargetEnabled('firestore')
-    const syncCode =
-      localFirst.SyncTargets &&
-      localFirst.SyncTargets.Firestore &&
-      typeof localFirst.SyncTargets.Firestore.getSyncCode === 'function'
-        ? localFirst.SyncTargets.Firestore.getSyncCode()
-        : ''
-    const isShareMode =
-      typeof localStorage !== 'undefined' &&
-      localStorage.getItem('habitual_firestore_share_mode') === 'true'
-    const pairingUrl =
-      hasPassphrase && syncCode
-        ? localFirst.SyncManager.getDevicePairingLink(syncCode, savedPassphrase)
-        : ''
-    const qrSvgHtml =
-      isShareMode && pairingUrl && localFirst.generateQRCodeSVG
-        ? localFirst.generateQRCodeSVG(pairingUrl, 260, { fgColor: '#000000', bgColor: '#ffffff' })
-        : ''
 
     wrapper.innerHTML = `
       <div class="card edit-card local-identity-card" data-testid="local-identity-view">
@@ -220,7 +152,7 @@ export function renderLoginView(container, app) {
                 type="text"
                 id="identity-shop-name"
                 data-testid="input-shop-name"
-                value="${(profile.shopName || '').replace(/"/g, '&quot;')}"
+                value="${escapeAttr(profile.shopName || '')}"
                 placeholder="e.g. Camden Bikefix"
               />
             </label>
@@ -231,15 +163,15 @@ export function renderLoginView(container, app) {
           <div class="form-row-3">
             <label class="form-field">
               <span>${role === 'shop' ? 'Your Name (Owner)' : role === 'mechanic' ? 'Mechanic Name' : role === 'receptionist' ? 'Receptionist Name' : 'Your Name'}</span>
-              <input type="text" id="identity-display-name" value="${(profile.displayName || '').replace(/"/g, '&quot;')}" placeholder="Display Name" />
+              <input type="text" id="identity-display-name" value="${escapeAttr(profile.displayName || '')}" placeholder="Display Name" />
             </label>
             <label class="form-field">
               <span>Phone (optional)</span>
-              <input type="tel" id="identity-phone" value="${(profile.phone || '').replace(/"/g, '&quot;')}" placeholder="Phone" />
+              <input type="tel" id="identity-phone" value="${escapeAttr(profile.phone || '')}" placeholder="Phone" />
             </label>
             <label class="form-field">
               <span>Email (optional)</span>
-              <input type="email" id="identity-email" value="${(profile.email || '').replace(/"/g, '&quot;')}" placeholder="Email" />
+              <input type="email" id="identity-email" value="${escapeAttr(profile.email || '')}" placeholder="Email" />
             </label>
           </div>
 
@@ -252,7 +184,7 @@ export function renderLoginView(container, app) {
                 type="text"
                 id="identity-opening-hours"
                 data-testid="input-opening-hours"
-                value="${(profile.openingHours || '').replace(/"/g, '&quot;')}"
+                value="${escapeAttr(profile.openingHours || '')}"
                 placeholder="e.g. Mon–Fri 9:00–18:00, Sat 10:00–16:00"
               />
             </label>
@@ -265,7 +197,7 @@ export function renderLoginView(container, app) {
                   id="identity-geohash"
                   data-testid="input-shop-geohash"
                   maxlength="8"
-                  value="${(profile.geohash || '').replace(/"/g, '&quot;')}"
+                  value="${escapeAttr(profile.geohash || '')}"
                   placeholder="e.g. gcpvj0du"
                   style="font-family: monospace; max-width: 180px;"
                 />
@@ -299,7 +231,7 @@ export function renderLoginView(container, app) {
                   style="width: 100%; height: 320px; border: 1px solid rgba(255,255,255,0.15); border-radius: 8px; overflow: hidden;"
                 ></div>
                 <div id="geohash-map-readout" class="panel-hint" style="margin-top: 6px;">
-                  ${profile.geohash ? `Selected geohash: <code>${profile.geohash}</code>` : 'Click anywhere on the map to generate an 8-character geohash.'}
+                  ${profile.geohash ? `Selected geohash: <code>${escapeAttr(profile.geohash)}</code>` : 'Click anywhere on the map to generate an 8-character geohash.'}
                 </div>
               </div>
             `
@@ -332,28 +264,13 @@ export function renderLoginView(container, app) {
     bindEvents()
   }
 
-  function updateAppUser() {
-    if (!app) return
-    if (localFirst.hasRole()) {
-      app.user = {
-        uid: publicKeyStr || localFirst.CLIENT_ID,
-        role: localFirst.state.role,
-        displayName:
-          localFirst.state.profile?.displayName || roleLabelFor(localFirst.state.role)
-      }
-    } else {
-      app.user = false
-    }
-  }
-
   function saveProfileWithRole(targetRole) {
     const displayName =
-      wrapper.querySelector('#identity-display-name')?.value.trim() ||
-      roleLabelFor(targetRole)
+      wrapper.querySelector('#identity-display-name')?.value.trim() || roleLabelFor(targetRole)
     const shopNameRaw = wrapper.querySelector('#identity-shop-name')?.value.trim()
     const shopName =
       targetRole === 'customer'
-        ? ''
+        ? localFirst.state.profile?.shopName || ''
         : shopNameRaw ||
           localFirst.state.profile?.shopName ||
           (targetRole === 'shop' ? displayName : '')
@@ -361,9 +278,11 @@ export function renderLoginView(container, app) {
     const email = wrapper.querySelector('#identity-email')?.value.trim() || ''
     const openingHoursRaw = wrapper.querySelector('#identity-opening-hours')?.value.trim()
     const openingHours =
-      openingHoursRaw !== undefined
-        ? openingHoursRaw
-        : localFirst.state.profile?.openingHours || ''
+      targetRole === 'customer'
+        ? localFirst.state.profile?.openingHours || ''
+        : openingHoursRaw !== undefined
+          ? openingHoursRaw
+          : localFirst.state.profile?.openingHours || ''
     const geohashRaw = wrapper.querySelector('#identity-geohash')?.value.trim()
     const geohash =
       geohashRaw !== undefined
@@ -375,7 +294,7 @@ export function renderLoginView(container, app) {
       shopName,
       phone,
       email,
-      openingHours: targetRole === 'customer' ? '' : openingHours,
+      openingHours,
       geohash
     })
     updateAppUser()
@@ -390,20 +309,15 @@ export function renderLoginView(container, app) {
       render()
     })
 
-    wrapper.querySelector('#btn-role-shop')?.addEventListener('click', () => {
-      saveProfileWithRole('shop')
-    })
-
-    wrapper.querySelector('#btn-role-mechanic')?.addEventListener('click', () => {
-      saveProfileWithRole('mechanic')
-    })
-
-    wrapper.querySelector('#btn-role-receptionist')?.addEventListener('click', () => {
-      saveProfileWithRole('receptionist')
-    })
-
-    wrapper.querySelector('#btn-role-customer')?.addEventListener('click', () => {
-      saveProfileWithRole('customer')
+    ;[
+      ['#btn-role-shop', 'shop'],
+      ['#btn-role-mechanic', 'mechanic'],
+      ['#btn-role-receptionist', 'receptionist'],
+      ['#btn-role-customer', 'customer']
+    ].forEach(([selector, targetRole]) => {
+      wrapper.querySelector(selector)?.addEventListener('click', () => {
+        saveProfileWithRole(targetRole)
+      })
     })
 
     wrapper.querySelector('#btn-pwa-install')?.addEventListener('click', async () => {
@@ -429,29 +343,17 @@ export function renderLoginView(container, app) {
       const input = wrapper.querySelector('#identity-geohash')
       if (input) input.value = hash
       const readout = wrapper.querySelector('#geohash-map-readout')
-      if (readout) readout.innerHTML = `Selected geohash: <code>${hash}</code>`
+      if (readout) readout.innerHTML = `Selected geohash: <code>${escapeAttr(hash)}</code>`
       if (localFirst.state.profile) {
         localFirst.state.profile.geohash = hash
       }
       return hash
     }
 
-    const destroyLeafletMap = () => {
-      if (activeLeafletMap) {
-        try {
-          activeLeafletMap.remove()
-        } catch {
-          // ignore
-        }
-        activeLeafletMap = null
-      }
-    }
-
     const geohashInput = wrapper.querySelector('#identity-geohash')
     if (geohashInput) {
       geohashInput.addEventListener('change', (e) => {
-        const hash = normalizeGeohash(e.target.value, 8)
-        e.target.value = hash
+        e.target.value = normalizeGeohash(e.target.value, 8)
       })
     }
 
@@ -468,77 +370,13 @@ export function renderLoginView(container, app) {
     })
 
     const mapEl = wrapper.querySelector('#geohash-leaflet-map')
-    let updateMapVisuals = null
     if (mapEl) {
       destroyLeafletMap()
-      const currentHash = wrapper.querySelector('#identity-geohash')?.value.trim() || ''
-      const initialBounds = decodeGeohashBounds(currentHash)
-
-      const selectLatLng = (lat, lng) => {
-        const hash = encodeGeohash(lat, lng, 8)
-        applyGeohashValue(hash)
-        if (updateMapVisuals) updateMapVisuals(hash)
-        return hash
-      }
-      mapEl._pickLatLng = selectLatLng
-
-      try {
-        const map = L.map(mapEl, { zoomControl: true }).setView(
-          [initialBounds.lat, initialBounds.lng],
-          currentHash ? 16 : 12
-        )
-        L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
-          attribution: '&copy; OpenStreetMap contributors',
-          maxZoom: 19
-        }).addTo(map)
-
-        let cellRect = null
-        let pinMarker = null
-
-        updateMapVisuals = (hash) => {
-          try {
-            const b = decodeGeohashBounds(hash)
-            if (cellRect) cellRect.remove()
-            if (pinMarker) pinMarker.remove()
-            cellRect = L.rectangle([b.sw, b.ne], {
-              color: '#ed6803',
-              weight: 2,
-              fillOpacity: 0.2
-            }).addTo(map)
-            pinMarker = L.circleMarker([b.lat, b.lng], {
-              radius: 6,
-              color: '#ed6803',
-              fillColor: '#fff',
-              fillOpacity: 1
-            }).addTo(map)
-            map.setView([b.lat, b.lng], Math.max(map.getZoom(), 16))
-          } catch {
-            // Headless/jsdom environment without SVG/Canvas renderer
-          }
-        }
-
-        if (currentHash) {
-          updateMapVisuals(currentHash)
-        }
-
-        map.on('click', (e) => {
-          if (e && e.latlng) {
-            selectLatLng(e.latlng.lat, e.latlng.lng)
-          }
-        })
-
-        activeLeafletMap = map
-        mapEl._leafletMap = map
-        setTimeout(() => {
-          try {
-            map.invalidateSize()
-          } catch {
-            // ignore
-          }
-        }, 50)
-      } catch {
-        // Headless/jsdom fallback: _pickLatLng still works
-      }
+      mapController = createGeohashMapController(mapEl, {
+        initialHash: wrapper.querySelector('#identity-geohash')?.value.trim() || '',
+        accentColor: '#ed6803',
+        onSelect: (hash) => applyGeohashValue(hash)
+      })
     }
 
     wrapper.querySelector('#btn-geohash-gps')?.addEventListener('click', () => {
@@ -547,7 +385,7 @@ export function renderLoginView(container, app) {
           (pos) => {
             const hash = encodeGeohash(pos.coords.latitude, pos.coords.longitude, 8)
             applyGeohashValue(hash)
-            if (updateMapVisuals) updateMapVisuals(hash)
+            if (mapController) mapController.updateOverlay(hash)
           },
           () => {
             feedbackMsg = 'Could not read GPS location.'
@@ -555,269 +393,6 @@ export function renderLoginView(container, app) {
           }
         )
       }
-    })
-
-    wrapper.querySelector('#btn-toggle-show-passphrase')?.addEventListener('click', () => {
-      showMasterPassphrase = !showMasterPassphrase
-      render()
-    })
-
-    wrapper.querySelector('#btn-gen-passphrase')?.addEventListener('click', () => {
-      const generated = localFirst.generateRandomPassword(20)
-      showMasterPassphrase = true
-      localFirst.SyncManager.updatePassphrase(generated)
-        .then(() => {
-          feedbackMsg = 'Generated and saved strong Master Encryption Passphrase!'
-          render()
-        })
-        .catch((err) => {
-          feedbackMsg = `Passphrase error: ${err.message || err}`
-          render()
-        })
-    })
-
-    wrapper.querySelector('#btn-save-passphrase')?.addEventListener('click', () => {
-      const val = wrapper.querySelector('#input-sync-passphrase')?.value.trim() || ''
-      if (!val) {
-        feedbackMsg = 'Please enter a Master Encryption Passphrase first.'
-        render()
-        return
-      }
-      localFirst.SyncManager.updatePassphrase(val)
-        .then(() => {
-          feedbackMsg = 'Master Encryption Passphrase saved and verified (AES-256-GCM)!'
-          render()
-        })
-        .catch((err) => {
-          feedbackMsg = `Passphrase update error: ${err.message || err}`
-          render()
-        })
-    })
-
-    wrapper.querySelector('#chk-sync-firestore')?.addEventListener('change', (e) => {
-      const wantEnable = Boolean(e.target.checked)
-      if (wantEnable) {
-        const currentPass =
-          wrapper.querySelector('#input-sync-passphrase')?.value.trim() ||
-          localFirst.SyncManager.settings.passphrase
-        if (!currentPass) {
-          e.target.checked = false
-          feedbackMsg = 'Please enter and save a Master Encryption Passphrase first!'
-          render()
-          return
-        }
-        const ensurePass =
-          currentPass !== localFirst.SyncManager.settings.passphrase
-            ? localFirst.SyncManager.updatePassphrase(currentPass)
-            : Promise.resolve()
-
-        ensurePass
-          .then(() => {
-            const code = localFirst.SyncTargets.Firestore.getSyncCode()
-            return localFirst.SyncTargets.Firestore.validateChannelAccess(code, currentPass)
-              .catch(() => true)
-              .then(() => {
-                localFirst.SyncManager.toggleTarget('firestore', true)
-                feedbackMsg = `Encrypted Multi-Device Cloud Sync enabled on channel ${code}!`
-                render()
-              })
-          })
-          .catch((err) => {
-            e.target.checked = false
-            feedbackMsg = `Could not enable sync: ${err.message || err}`
-            render()
-          })
-      } else {
-        localFirst.SyncManager.toggleTarget('firestore', false)
-        feedbackMsg = 'Multi-Device Cloud Sync disabled.'
-        render()
-      }
-    })
-
-    wrapper.querySelector('#chk-firestore-share-mode')?.addEventListener('change', (e) => {
-      const checked = Boolean(e.target.checked)
-      if (typeof localStorage !== 'undefined') {
-        try {
-          localStorage.setItem('habitual_firestore_share_mode', checked ? 'true' : 'false')
-        } catch (err) {
-          // ignore
-        }
-      }
-      render()
-    })
-
-    wrapper.querySelector('#btn-save-firestore-code')?.addEventListener('click', () => {
-      const rawCode = wrapper.querySelector('#input-firestore-sync-code')?.value.trim() || ''
-      if (!rawCode) {
-        feedbackMsg = 'Please enter or paste a Sync Channel Code first.'
-        render()
-        return
-      }
-      const formatted = localFirst.SyncTargets.Firestore.setSyncCode(rawCode)
-      const currentPass = localFirst.SyncManager.settings.passphrase
-      if (!currentPass) {
-        feedbackMsg = `Sync Code set to ${formatted}. Please save a Master Passphrase to start syncing.`
-        render()
-        return
-      }
-      if (!localFirst.SyncManager.isTargetEnabled('firestore')) {
-        localFirst.SyncManager.toggleTarget('firestore', true)
-      }
-      localFirst.SyncManager.postToFirestoreIfReady()
-      localFirst.SyncManager.pullAndMergeAll()
-        .then(() => {
-          feedbackMsg = `Saved & synced with multi-device channel ${formatted}!`
-          render()
-        })
-        .catch(() => {
-          feedbackMsg = `Sync Code saved (${formatted}).`
-          render()
-        })
-    })
-
-    wrapper.querySelector('#btn-gen-firestore-code')?.addEventListener('click', () => {
-      const newCode = localFirst.SyncTargets.Firestore.generateNewSyncCode()
-      if (localFirst.SyncManager.settings.passphrase) {
-        if (!localFirst.SyncManager.isTargetEnabled('firestore')) {
-          localFirst.SyncManager.toggleTarget('firestore', true)
-        }
-        localFirst.SyncManager.postToFirestoreIfReady()
-      }
-      feedbackMsg = `Generated new Sync Channel Code: ${newCode}`
-      render()
-    })
-
-    wrapper.querySelector('#btn-copy-firestore-code')?.addEventListener('click', () => {
-      const code = localFirst.SyncTargets.Firestore.getSyncCode()
-      if (navigator.clipboard && navigator.clipboard.writeText) {
-        navigator.clipboard.writeText(code).catch(() => {})
-      }
-      feedbackMsg = `Sync Channel Code (${code}) copied to clipboard!`
-      render()
-    })
-
-    wrapper.querySelector('#btn-copy-sync-link')?.addEventListener('click', () => {
-      const link = localFirst.SyncManager.getDevicePairingLink()
-      if (link && navigator.clipboard && navigator.clipboard.writeText) {
-        navigator.clipboard.writeText(link).catch(() => {})
-      }
-      feedbackMsg = 'Multi-Device Pairing Link copied to clipboard!'
-      render()
-    })
-
-    wrapper.querySelector('#toggle-lan-sync')?.addEventListener('change', (e) => {
-      const enabled = Boolean(e.target.checked)
-      const urlVal = wrapper.querySelector('#input-lan-sync-url')?.value.trim() || ''
-      if (urlVal && localFirst.SyncTargets.LocalLAN) {
-        localFirst.SyncTargets.LocalLAN.setServerUrl(urlVal)
-      }
-      localFirst.SyncManager.toggleTarget('localLan', enabled)
-      feedbackMsg = enabled
-        ? 'Local Wi-Fi LAN Sync enabled.'
-        : 'Local Wi-Fi LAN Sync disabled.'
-      render()
-    })
-
-    wrapper.querySelector('#btn-save-lan-sync')?.addEventListener('click', () => {
-      const urlVal = wrapper.querySelector('#input-lan-sync-url')?.value.trim() || ''
-      if (!urlVal) {
-        feedbackMsg = 'Please enter your Local LAN Sync Server URL (e.g. http://192.168.1.50:8787).'
-        render()
-        return
-      }
-      localFirst.SyncTargets.LocalLAN.setServerUrl(urlVal)
-      localFirst.SyncTargets.LocalLAN.testConnection(urlVal)
-        .then(() => {
-          if (!localFirst.SyncManager.isTargetEnabled('localLan')) {
-            localFirst.SyncManager.toggleTarget('localLan', true)
-          }
-          return localFirst.SyncManager.pullAndMergeAll().catch(() => {})
-        })
-        .then(() => {
-          feedbackMsg = `Connected to Local LAN Sync Server (${urlVal})!`
-          render()
-        })
-        .catch((err) => {
-          feedbackMsg = `Saved LAN URL, but could not reach server: ${err.message || err}`
-          render()
-        })
-    })
-
-    wrapper.querySelector('#btn-trigger-sync')?.addEventListener('click', () => {
-      const currentPass = localFirst.SyncManager.settings.passphrase
-      if (!currentPass) {
-        feedbackMsg = 'Please enter and save a Master Encryption Passphrase before syncing.'
-        render()
-        return
-      }
-      if (!localFirst.SyncManager.isTargetEnabled('firestore')) {
-        localFirst.SyncManager.toggleTarget('firestore', true)
-      }
-      localFirst.SyncManager.pullAndMergeAll()
-        .then(() => {
-          updateAppUser()
-          feedbackMsg = `Multi-device sync complete on channel ${localFirst.SyncTargets.Firestore.getSyncCode()}!`
-          render()
-        })
-        .catch((err) => {
-          feedbackMsg = `Sync warning: ${err.message || err}`
-          render()
-        })
-    })
-
-    wrapper.querySelector('#btn-export-backup')?.addEventListener('click', () => {
-      const pwd = wrapper.querySelector('#backup-passphrase')?.value.trim() || ''
-      const payload = localFirst.getPayloadFromState()
-      const exportPromise = pwd
-        ? localFirst.E2EE.encrypt(payload, pwd)
-        : Promise.resolve(JSON.stringify(payload, null, 2))
-
-      exportPromise.then((contentStr) => {
-        const blob = new Blob([contentStr], { type: 'application/json' })
-        const url = URL.createObjectURL(blob)
-        const a = document.createElement('a')
-        a.href = url
-        a.download = `bikefix_backup_${localFirst.getTodayKey()}.json`
-        document.body.appendChild(a)
-        a.click()
-        document.body.removeChild(a)
-        URL.revokeObjectURL(url)
-        feedbackMsg = pwd
-          ? 'Exported AES-256-GCM encrypted backup!'
-          : 'Exported local JSON backup!'
-        render()
-      })
-    })
-
-    wrapper.querySelector('#input-import-backup')?.addEventListener('change', (e) => {
-      const file = e.target.files?.[0]
-      if (!file) return
-      const pwd = wrapper.querySelector('#backup-passphrase')?.value.trim() || ''
-      const reader = new FileReader()
-      reader.onload = (ev) => {
-        const rawText = String(ev.target?.result || '').trim()
-        const parsePromise = rawText.startsWith('ENC:')
-          ? localFirst.E2EE.decrypt(rawText, pwd)
-          : Promise.resolve(JSON.parse(rawText))
-
-        parsePromise
-          .then((imported) => {
-            const merged = localFirst.mergeStatePayloads(
-              localFirst.getPayloadFromState(),
-              imported
-            )
-            localFirst.applyPayloadToState(merged)
-            localFirst.saveState()
-            updateAppUser()
-            feedbackMsg = 'Backup restored and merged into local storage!'
-            render()
-          })
-          .catch((err) => {
-            feedbackMsg = `Backup restore failed: ${err.message || err}`
-            render()
-          })
-      }
-      reader.readAsText(file)
     })
   }
 
@@ -831,6 +406,8 @@ export function renderLoginView(container, app) {
 
   render()
   return () => {
+    unsubSyncChange()
+    destroyLeafletMap()
     if (typeof window !== 'undefined') {
       window.removeEventListener('bikefix-install-available', onInstallAvailable)
     }

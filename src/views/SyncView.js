@@ -1,55 +1,12 @@
 import localFirst, { generateQRCodeSVG } from '../localFirst.js'
 import { renderProfileConflictCardHtml, bindProfileConflictEvents } from '../conflictPrompt.js'
+import {
+  roleLabelFor,
+  checkURLHashForDeviceSync,
+  triggerFileDownload
+} from './viewUtils.js'
 
-export function checkURLHashForDeviceSync() {
-  if (typeof window === 'undefined' || !window.location) return null
-  const hash = window.location.hash || ''
-  const search = window.location.search || ''
-
-  if (
-    !hash.startsWith('#sync?') &&
-    !hash.startsWith('#share-sync?') &&
-    !search.includes('syncCode=')
-  ) {
-    return null
-  }
-
-  try {
-    const rawQuery = hash.includes('?')
-      ? hash.substring(hash.indexOf('?') + 1)
-      : search.replace(/^\?/, '')
-    const params = new URLSearchParams(rawQuery)
-    const code = params.get('code') || params.get('syncCode') || params.get('col')
-    const pass = params.get('pass') || params.get('pwd') || params.get('password')
-    const lan = (params.get('lan') || '').trim()
-    let lanProof = null
-    const rawLp = params.get('lp')
-    if (rawLp) {
-      try {
-        lanProof = JSON.parse(rawLp)
-      } catch {
-        lanProof = null
-      }
-    }
-    if (!code || !pass) return null
-
-    if (window.history && window.history.replaceState) {
-      const safeSearch = new URLSearchParams(window.location.search || '')
-      ;['code', 'syncCode', 'col', 'pass', 'pwd', 'password', 'lan', 'lp'].forEach((k) =>
-        safeSearch.delete(k)
-      )
-      const qs = safeSearch.toString()
-      window.history.replaceState(null, '', `${window.location.pathname}${qs ? `?${qs}` : ''}`)
-    }
-
-    return localFirst.SyncManager.pairDevice(code, pass, lan, lanProof).then((res) => ({
-      code: res.syncCode || code,
-      merged: Boolean(res.merged)
-    }))
-  } catch (e) {
-    return null
-  }
-}
+export { checkURLHashForDeviceSync }
 
 export function renderSyncView(container, app) {
   const wrapper = document.createElement('div')
@@ -117,13 +74,6 @@ export function renderSyncView(container, app) {
     })
     .catch(() => {})
 
-  function roleLabelFor(r) {
-    if (r === 'shop') return 'Bike Shop Owner'
-    if (r === 'mechanic') return 'Mechanic'
-    if (r === 'receptionist') return 'Receptionist'
-    return 'Customer'
-  }
-
   function updateAppUser() {
     if (!app) return
     if (localFirst.hasRole()) {
@@ -164,7 +114,7 @@ export function renderSyncView(container, app) {
         <div class="card-title job-card-header">
           <h2>Data Sync &amp; Backup</h2>
           <div class="role-toggle-row">
-            <a href="/login" class="btn btn-secondary btn-sm">Profile &amp; Role</a>
+            <a href="/profile" class="btn btn-secondary btn-sm">Profile &amp; Role</a>
             <a href="/jobs" class="btn btn-secondary btn-sm">Jobs</a>
           </div>
         </div>
@@ -187,8 +137,8 @@ export function renderSyncView(container, app) {
                         Your bike shop will <strong>not be listed on the public map</strong> until you set your location, add <strong>opening hours</strong>, add at least one item to your <strong>Customer Menu</strong>, and sync it to the cloud.
                       </p>
                       <div class="role-toggle-row" style="flex-wrap: wrap; gap: 10px; margin: 8px 0; font-size: 0.9rem;">
-                        <span>${readiness.hasLocation ? '✓' : '○'} Location ${readiness.hasLocation ? `(${readiness.geohash})` : '(<a href="/login">Set</a>)'}</span>
-                        <span>${readiness.hasOpeningHours ? '✓' : '○'} Opening Hours ${readiness.hasOpeningHours ? '' : '(<a href="/login">Set</a>)'}</span>
+                        <span>${readiness.hasLocation ? '✓' : '○'} Location ${readiness.hasLocation ? `(${readiness.geohash})` : '(<a href="/profile">Set</a>)'}</span>
+                        <span>${readiness.hasOpeningHours ? '✓' : '○'} Opening Hours ${readiness.hasOpeningHours ? '' : '(<a href="/profile">Set</a>)'}</span>
                         <span>${readiness.hasPublicParts ? '✓' : '○'} Customer Menu (${readiness.publicPartsCount})</span>
                         <span>${readiness.publishedToCloud ? '✓' : '○'} Synced to Cloud</span>
                       </div>
@@ -664,15 +614,7 @@ export function renderSyncView(container, app) {
         : Promise.resolve(JSON.stringify(payload, null, 2))
 
       exportPromise.then((contentStr) => {
-        const blob = new Blob([contentStr], { type: 'application/json' })
-        const url = URL.createObjectURL(blob)
-        const a = document.createElement('a')
-        a.href = url
-        a.download = `bikefix_backup_${localFirst.getTodayKey()}.json`
-        document.body.appendChild(a)
-        a.click()
-        document.body.removeChild(a)
-        URL.revokeObjectURL(url)
+        triggerFileDownload(contentStr, `bikefix_backup_${localFirst.getTodayKey()}.json`)
         feedbackMsg = pwd
           ? 'Exported AES-256-GCM encrypted backup!'
           : 'Exported local JSON backup!'
@@ -713,5 +655,7 @@ export function renderSyncView(container, app) {
   }
 
   render()
-  return () => {}
+  return () => {
+    unsubSyncChange()
+  }
 }

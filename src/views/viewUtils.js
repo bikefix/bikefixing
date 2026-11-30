@@ -1,0 +1,292 @@
+import localFirst, {
+  normalizeGeohash,
+  encodeGeohash,
+  decodeGeohashBounds
+} from '../localFirst.js'
+import { partMatchesBikeMake } from '../partPicker.js'
+import { renderSafeMarkdown } from '../markdown.js'
+
+const gbpFormatter = new Intl.NumberFormat('en-GB', {
+  style: 'currency',
+  currency: 'GBP'
+})
+
+export function escapeHtml(val) {
+  return String(val ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/"/g, '&quot;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+}
+
+export const escapeAttr = escapeHtml
+
+export function formatMoney(amount, app) {
+  if (app && typeof app.money === 'function') return app.money(amount)
+  return gbpFormatter.format(+(amount || 0))
+}
+
+export function calcPrice(services = [], app) {
+  if (app && typeof app.price === 'function') return app.price(services)
+  const sum = (services || []).reduce((acc, s) => acc + +(s.price || 0) * +(s.num || 1), 0)
+  return formatMoney(sum, app)
+}
+
+export function roleLabelFor(role) {
+  if (role === 'shop') return 'Bike Shop Owner'
+  if (role === 'mechanic') return 'Mechanic'
+  if (role === 'receptionist') return 'Receptionist'
+  return 'Customer'
+}
+
+export function roleIconFor(role) {
+  if (role === 'shop') return '&#128295;'
+  if (role === 'mechanic') return '&#128736;'
+  if (role === 'receptionist') return '&#128203;'
+  return '&#128690;'
+}
+
+export function triggerFileDownload(contentStr, filename, mimeType = 'application/json') {
+  const blob = new Blob([contentStr], { type: mimeType })
+  const url = URL.createObjectURL(blob)
+  const a = document.createElement('a')
+  a.href = url
+  a.download = filename
+  document.body.appendChild(a)
+  a.click()
+  document.body.removeChild(a)
+  URL.revokeObjectURL(url)
+}
+
+export function checkURLHashForDeviceSync() {
+  if (typeof window === 'undefined' || !window.location) return null
+  const hash = String(window.location.hash || '').trim()
+  const search = String(window.location.search || '').trim()
+  if (
+    !hash.includes('sync?') &&
+    !hash.includes('share-sync?') &&
+    !hash.includes('pair-device?') &&
+    !hash.includes('code=') &&
+    !search.includes('syncCode=')
+  ) {
+    return null
+  }
+
+  try {
+    const rawQuery = hash.includes('?')
+      ? hash.substring(hash.indexOf('?') + 1)
+      : search.replace(/^\?/, '')
+    const params = new URLSearchParams(rawQuery)
+    const code = params.get('code') || params.get('syncCode') || params.get('col')
+    const pass = params.get('pass') || params.get('pwd') || params.get('password')
+    const lan = (params.get('lan') || '').trim()
+    let lanProof = null
+    const rawLp = params.get('lp')
+    if (rawLp) {
+      try {
+        lanProof = JSON.parse(rawLp)
+      } catch {
+        lanProof = null
+      }
+    }
+    if (!code || !pass) return null
+
+    if (window.history && window.history.replaceState) {
+      const safeSearch = new URLSearchParams(window.location.search || '')
+      const keysToStrip = ['code', 'syncCode', 'col', 'pass', 'pwd', 'password', 'lan', 'lp']
+      keysToStrip.forEach((k) => safeSearch.delete(k))
+      const qs = safeSearch.toString()
+      window.history.replaceState(null, '', `${window.location.pathname}${qs ? `?${qs}` : ''}`)
+    }
+
+    return localFirst.SyncManager.pairDevice(code, pass, lan, lanProof).then((res) => ({
+      code: res.syncCode || code,
+      merged: Boolean(res.merged)
+    }))
+  } catch {
+    return null
+  }
+}
+
+export function renderPartPickerRowHtml(part, options = {}) {
+  const {
+    showCat = false,
+    bikeMake = '',
+    app = null,
+    hideDesc = false,
+    descTestId = '',
+    buttonAttrs = ''
+  } = options
+  const meta = [part.make, showCat ? part.category : '', part.supplierPartNo]
+    .filter(Boolean)
+    .join(' · ')
+  const isMakeMatch = partMatchesBikeMake(part, bikeMake) > 0
+  const descMd = hideDesc ? '' : part.jobDescription || part.content || ''
+  const descAttr = descTestId ? ` data-testid="${escapeAttr(descTestId)}"` : ''
+
+  return `
+    <div class="part-picker-row">
+      <div class="part-picker-info">
+        <div>
+          <strong>${escapeHtml(part.title)}</strong>
+          ${isMakeMatch ? `<span class="local-badge" style="margin-left:4px; font-size:0.72rem;">${escapeHtml(bikeMake)} match</span>` : ''}
+        </div>
+        ${meta ? `<span class="part-picker-meta">${escapeHtml(meta)}</span>` : ''}
+        <span class="part-picker-price">Part ${formatMoney(part.itemPrice, app)} + Labour ${formatMoney(part.labourPrice, app)}</span>
+        ${descMd ? `<div class="part-picker-meta"${descAttr} style="margin-top: 4px;">${renderSafeMarkdown(descMd)}</div>` : ''}
+      </div>
+      <button type="button" class="btn btn-secondary btn-sm" ${buttonAttrs}>+ Add</button>
+    </div>
+  `
+}
+
+export function createGeohashMapController(mapEl, options = {}) {
+  if (!mapEl) return null
+  const {
+    initialHash = '',
+    accentColor = '#ed6803',
+    onSelect = null,
+    onError = null
+  } = options
+
+  let mapInstance = null
+  let leafletLib = null
+  let cellRect = null
+  let pinMarker = null
+  let destroyed = false
+
+  const updateOverlay = (hash) => {
+    const cleanHash = normalizeGeohash(hash, 8)
+    if (!mapInstance || !leafletLib || !cleanHash) return
+    try {
+      const b = decodeGeohashBounds(cleanHash)
+      if (!b) return
+      if (cellRect) cellRect.remove()
+      if (pinMarker) pinMarker.remove()
+      cellRect = leafletLib
+        .rectangle([b.sw, b.ne], { color: accentColor, weight: 2, fillOpacity: 0.2 })
+        .addTo(mapInstance)
+      pinMarker = leafletLib
+        .circleMarker([b.lat, b.lng], {
+          radius: 6,
+          color: accentColor,
+          fillColor: '#fff',
+          fillOpacity: 1
+        })
+        .addTo(mapInstance)
+      mapInstance.setView([b.lat, b.lng], Math.max(mapInstance.getZoom(), 16))
+    } catch {
+      // Headless/jsdom environment without SVG/Canvas renderer
+    }
+  }
+
+  const selectLatLng = (lat, lng) => {
+    const hash = encodeGeohash(lat, lng, 8)
+    if (typeof onSelect === 'function') onSelect(hash)
+    updateOverlay(hash)
+    return hash
+  }
+
+  // Expose synchronous hook for tests and programmatic pin drops
+  mapEl._pickLatLng = selectLatLng
+
+  if (typeof window !== 'undefined' && !window.__VITEST__) {
+    Promise.all([import('leaflet'), import('leaflet/dist/leaflet.css')])
+      .then(([{ default: L }]) => {
+        if (destroyed || !mapEl.isConnected) return
+        leafletLib = L
+        const cleanInitial = normalizeGeohash(initialHash, 8)
+        const initialBounds = decodeGeohashBounds(cleanInitial)
+        const map = L.map(mapEl, { zoomControl: true }).setView(
+          [initialBounds.lat, initialBounds.lng],
+          cleanInitial ? 16 : 12
+        )
+        L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+          attribution: '&copy; OpenStreetMap contributors',
+          maxZoom: 19
+        }).addTo(map)
+
+        mapInstance = map
+        mapEl._leafletMap = map
+        if (cleanInitial) updateOverlay(cleanInitial)
+
+        map.on('click', (e) => {
+          if (e && e.latlng) selectLatLng(e.latlng.lat, e.latlng.lng)
+        })
+
+        setTimeout(() => {
+          if (!destroyed && mapInstance) {
+            try {
+              mapInstance.invalidateSize()
+            } catch {
+              // ignore
+            }
+          }
+        }, 50)
+      })
+      .catch((err) => {
+        if (!destroyed && typeof onError === 'function') onError(err)
+      })
+  }
+
+  return {
+    updateOverlay,
+    selectLatLng,
+    destroy() {
+      destroyed = true
+      if (mapInstance) {
+        try {
+          mapInstance.remove()
+        } catch {
+          // ignore
+        }
+        mapInstance = null
+        cellRect = null
+        pinMarker = null
+      }
+    }
+  }
+}
+
+export function renderSelectedShopFooter(footerEl, core = localFirst) {
+  if (!footerEl) return false
+  const info = core && typeof core.getSelectedShopInfo === 'function' ? core.getSelectedShopInfo() : null
+  if (!info || !info.shopId) {
+    footerEl.style.display = 'none'
+    footerEl.innerHTML = ''
+    if (typeof document !== 'undefined' && document.body) {
+      document.body.classList.remove('has-selected-shop-footer')
+    }
+    return false
+  }
+
+  const metaParts = [info.openingHours, info.phone].filter(Boolean)
+  const verifiedBadge = info.publicKey
+    ? `<span class="selected-shop-verified" title="Verified with Bike Shop ECDSA P-256 public key">&#10003; Verified</span>`
+    : ''
+
+  footerEl.style.display = ''
+  if (typeof document !== 'undefined' && document.body) {
+    document.body.classList.add('has-selected-shop-footer')
+  }
+  footerEl.innerHTML = `
+    <div class="selected-shop-footer-inner">
+      <div class="selected-shop-footer-info">
+        <span class="selected-shop-footer-label">&#128690; Selected Bike Shop:</span>
+        <strong class="selected-shop-footer-name" data-testid="selected-shop-footer-name">${escapeHtml(info.shopName)}</strong>
+        ${verifiedBadge}
+        ${metaParts.length > 0 ? `<span class="selected-shop-footer-meta" data-testid="selected-shop-footer-meta">${escapeHtml(metaParts.join(' · '))}</span>` : ''}
+      </div>
+      <div class="selected-shop-footer-actions">
+        <a href="/?shop=${encodeURIComponent(info.shopId)}" class="btn btn-secondary btn-sm" data-testid="footer-view-shop">View Shop</a>
+        <a href="/jobs/new" class="btn btn-primary btn-sm" data-testid="footer-book-job">Book Job</a>
+        <button type="button" id="btn-clear-selected-shop" class="btn btn-text btn-sm" data-testid="btn-clear-selected-shop" title="Clear selected bike shop">&times; Clear</button>
+      </div>
+    </div>
+  `
+
+  footerEl.querySelector('#btn-clear-selected-shop')?.addEventListener('click', () => {
+    core.setSelectedShop('')
+  })
+  return true
+}

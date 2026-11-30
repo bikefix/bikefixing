@@ -171,11 +171,19 @@ async function run() {
       const ind = document.querySelector('[data-testid="selected-shop-indicator"]')
       return (
         ind &&
-        ind.textContent.includes('✓ Verified: Regents Bikeworks') &&
+        ind.textContent.includes('Regents Bikeworks') &&
+        !ind.textContent.includes('✓ Verified') &&
         document.body.textContent.includes('Regents Canal Workshop') &&
         document.body.textContent.includes('Walk-in Repairs')
       )
     })
+
+    // Once a bike shop is selected, the front-page "Select Bike Shop" dropdown is hidden
+    assert.equal(
+      await custPage.$('[data-testid="customer-shop-select"]'),
+      null,
+      'Front-page Bike Shop selector must be hidden once a bike shop is selected'
+    )
 
     // Verify XSS never executed and dangerous href was stripped
     const xssResult = await custPage.evaluate(() => ({
@@ -199,8 +207,8 @@ async function run() {
     )
     const homeFooterText = (await custPage.textContent('[data-testid="selected-shop-footer"]')) || ''
     assert.ok(
-      homeFooterText.includes('Regents Bikeworks') && homeFooterText.includes('Verified'),
-      `Footer on / must show selected verified shop, got: ${homeFooterText}`
+      homeFooterText.includes('Regents Bikeworks') && !homeFooterText.includes('Verified'),
+      `Footer on / must show selected shop without green Verified mark (< 3 customer chats), got: ${homeFooterText}`
     )
 
     // Navigate to /sync and reload -> footer must persist across routes & reloads
@@ -213,6 +221,7 @@ async function run() {
     )
 
     // Clicking "Book Job" in the footer opens /shop/regents-bikeworks/book with footer still visible
+    // and the "Book Job" button hidden while on the booking page!
     await custPage.click('[data-testid="footer-book-job"]')
     await custPage.waitForFunction(() => window.location.pathname === '/shop/regents-bikeworks/book')
     assert.equal(
@@ -220,13 +229,27 @@ async function run() {
       true,
       'Selected shop footer must stay visible on /shop/regents-bikeworks/book'
     )
+    assert.equal(
+      await custPage.$('[data-testid="footer-book-job"]'),
+      null,
+      'Footer "Book Job" button must be hidden when already on the booking page'
+    )
+    assert.equal(
+      await custPage.$('[data-testid="new-job-shop-select"]'),
+      null,
+      'Booking form Bike Shop selector must be hidden when a bike shop is already selected'
+    )
 
-    // Visiting /shop/regents-bikeworks directly opens the shop storefront & keeps the shop booking link
+    // Visiting /shop/regents-bikeworks directly opens the shop storefront, brings back the footer "Book Job" button, & keeps the shop booking link
     await custPage.goto(`${server.baseUrl}/shop/regents-bikeworks?emulator=1`, {
       waitUntil: 'domcontentloaded'
     })
     await custPage.waitForFunction(() =>
       (document.body.textContent || '').includes('Regents Canal Workshop')
+    )
+    assert.ok(
+      await custPage.$('[data-testid="footer-book-job"]'),
+      'Footer "Book Job" button should reappear when leaving the booking page'
     )
     assert.equal(
       await custPage.getAttribute('[data-testid="home-book-in-btn"]', 'href'),
@@ -244,6 +267,10 @@ async function run() {
       await custPage.getAttribute('[data-testid="home-book-in-btn"]', 'href'),
       'https://bikebook.co.uk/mechanic/bikefix/book',
       'Clearing selected shop must revert book-in button back to Bikebook URL'
+    )
+    assert.ok(
+      await custPage.$('[data-testid="customer-shop-select"]'),
+      'Clearing selected shop must reveal the Bike Shop selector again'
     )
 
     // ------------------------------------------------------------------

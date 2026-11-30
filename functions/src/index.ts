@@ -456,6 +456,114 @@ export function registerExternalMessageTransport(adapter: ExternalMessageTranspo
   externalMessageTransports.push(adapter);
 }
 
+const SHOP_VERIFICATION_COLLECTION = "_shop_verification";
+const VERIFIED_SHOP_MIN_CUSTOMERS = 3;
+
+function hashPublicKeyHex(publicKeyBase64: string): string {
+  return crypto.createHash("sha256").update(publicKeyBase64).digest("hex");
+}
+
+/**
+ * Zero-knowledge shop verification:
+ * Tracks distinct ECDSA-verified writerPublicKeys per job chat without ever reading
+ * encrypted message content. Once a chat has back-and-forth messages (>= 2 distinct
+ * signed keys) involving a registered shop's ownerPublicKey, credits that shop with
+ * each distinct customer key hash. At >= 3 distinct customers, marks `verifiedShop: true`
+ * on `shop_public/{shopId}` (server-only, unforgeable by clients).
+ */
+async function recordBackAndForthChatForShopVerification(
+  docId: string,
+  writerPublicKey: string
+): Promise<void> {
+  const chatTrackRef = db.collection(SHOP_VERIFICATION_COLLECTION).doc(`chat_${docId}`);
+  const participantKeys = await db.runTransaction(async (tx) => {
+    const chatSnap = await tx.get(chatTrackRef);
+    const prevKeys: string[] =
+      chatSnap.exists && Array.isArray(chatSnap.data()?.participantKeys) ?
+        chatSnap.data()!.participantKeys :
+        [];
+
+    const participantSet = new Set<string>(prevKeys.filter((k) => typeof k === "string" && k));
+    const hadWriter = participantSet.has(writerPublicKey);
+    participantSet.add(writerPublicKey);
+    const nextKeys = Array.from(participantSet);
+
+    if (!hadWriter || !chatSnap.exists) {
+      tx.set(chatTrackRef, {
+        docId,
+        participantKeys: nextKeys,
+        hasBackAndForth: nextKeys.length >= 2,
+        updatedAt: Date.now(),
+      }, {merge: true});
+    }
+    return nextKeys;
+  });
+
+  // Only count as back-and-forth once at least 2 distinct signed participants have messaged
+  if (participantKeys.length < 2) {
+    return;
+  }
+
+  // Check if any participant in this back-and-forth conversation is a published bike shop
+  for (const candidateShopPk of participantKeys) {
+    const shopsSnap = await db
+      .collection("shop_public")
+      .where("ownerPublicKey", "==", candidateShopPk)
+      .get();
+    if (shopsSnap.empty) continue;
+
+    const customerKeyHashes = participantKeys
+      .filter((pk) => pk !== candidateShopPk)
+      .map((pk) => hashPublicKeyHex(pk));
+    if (customerKeyHashes.length === 0) continue;
+
+    for (const shopDoc of shopsSnap.docs) {
+      const shopId = shopDoc.id;
+      const shopTrackRef = db.collection(SHOP_VERIFICATION_COLLECTION).doc(`shop_${shopId}`);
+
+      await db.runTransaction(async (tx) => {
+        const [shopTrackSnap, freshShopSnap] = await Promise.all([
+          tx.get(shopTrackRef),
+          tx.get(shopDoc.ref),
+        ]);
+        const prevHashes: string[] =
+          shopTrackSnap.exists && Array.isArray(shopTrackSnap.data()?.customerKeyHashes) ?
+            shopTrackSnap.data()!.customerKeyHashes :
+            [];
+
+        const mergedSet = new Set<string>(prevHashes.filter((h) => typeof h === "string" && h));
+        const beforeSize = mergedSet.size;
+        customerKeyHashes.forEach((h) => mergedSet.add(h));
+        const nextHashes = Array.from(mergedSet);
+        const nextCount = nextHashes.length;
+        const isVerified = nextCount >= VERIFIED_SHOP_MIN_CUSTOMERS;
+
+        const currentShopData = freshShopSnap.exists ? freshShopSnap.data() || {} : {};
+        const currentCount = Number(currentShopData.verifiedCustomerCount || 0);
+        const currentVerified = Boolean(currentShopData.verifiedShop);
+
+        if (nextCount !== beforeSize || !shopTrackSnap.exists) {
+          tx.set(shopTrackRef, {
+            shopId,
+            ownerPublicKey: candidateShopPk,
+            customerKeyHashes: nextHashes,
+            verifiedCustomerCount: nextCount,
+            verifiedShop: isVerified,
+            updatedAt: Date.now(),
+          }, {merge: true});
+        }
+
+        if (freshShopSnap.exists && (currentCount !== nextCount || currentVerified !== isVerified)) {
+          tx.set(shopDoc.ref, {
+            verifiedCustomerCount: nextCount,
+            verifiedShop: isVerified,
+          }, {merge: true});
+        }
+      });
+    }
+  }
+}
+
 exports.onHabitChatMessageWrite = functions.region("europe-west2").
     firestore.document("job_chats/{docId}/messages/{msgId}").
     onCreate(async (snap, context) => {
@@ -481,6 +589,13 @@ exports.onHabitChatMessageWrite = functions.region("europe-west2").
       const owner = shareData.ownerPublicKey || shareData.writerPublicKey;
       if (!allowed.includes(writerPublicKey) && owner !== writerPublicKey) {
         return snap.ref.delete();
+      }
+
+      // Record back-and-forth verified chat participation for shop verification (3+ distinct customers)
+      try {
+        await recordBackAndForthChatForShopVerification(docId, writerPublicKey);
+      } catch (err) {
+        console.warn(`[onHabitChatMessageWrite] Shop verification tracking note for ${docId}:`, err);
       }
 
       // Notify participants in the shared job whose public key differs from writerPublicKey

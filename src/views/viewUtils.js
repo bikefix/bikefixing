@@ -285,7 +285,14 @@ export function createGeohashMapController(mapEl, options = {}) {
   }
 }
 
-export function renderSelectedShopFooter(footerEl, core = localFirst) {
+export function isBookingRoutePath(pathname) {
+  const clean = String(pathname || '/')
+    .trim()
+    .replace(/\/+$/, '') || '/'
+  return clean === '/jobs/new' || /^\/shop\/[^/]+\/(book|jobs\/new)$/.test(clean)
+}
+
+export function renderSelectedShopFooter(footerEl, core = localFirst, options = {}) {
   if (!footerEl) return false
   const info = core && typeof core.getSelectedShopInfo === 'function' ? core.getSelectedShopInfo() : null
   if (!info || !info.shopId) {
@@ -297,9 +304,17 @@ export function renderSelectedShopFooter(footerEl, core = localFirst) {
     return false
   }
 
+  const currentPath =
+    options && options.pathname !== undefined
+      ? options.pathname
+      : typeof window !== 'undefined' && window.location
+        ? window.location.pathname
+        : '/'
+  const onBookingPage = isBookingRoutePath(currentPath)
   const metaParts = [info.openingHours, info.phone].filter(Boolean)
-  const verifiedBadge = info.publicKey
-    ? `<span class="selected-shop-verified" title="Verified with Bike Shop ECDSA P-256 public key">&#10003; Verified</span>`
+  const isVerifiedShop = Boolean(info.verifiedShop) || Number(info.verifiedCustomerCount || 0) >= 3
+  const verifiedBadge = isVerifiedShop
+    ? `<span class="selected-shop-verified" data-testid="selected-shop-verified-badge" title="Verified Bike Shop — confirmed active back-and-forth chats with 3+ customers">&#10003; Verified</span>`
     : ''
 
   footerEl.style.display = ''
@@ -315,9 +330,24 @@ export function renderSelectedShopFooter(footerEl, core = localFirst) {
         ${metaParts.length > 0 ? `<span class="selected-shop-footer-meta" data-testid="selected-shop-footer-meta">${escapeHtml(metaParts.join(' · '))}</span>` : ''}
       </div>
       <div class="selected-shop-footer-actions">
-        <a href="${escapeAttr(getShopStorefrontPath(info.shopId))}" class="btn btn-secondary btn-sm" data-testid="footer-view-shop">View Shop</a>
-        <a href="${escapeAttr(getShopBookingPath(info.shopId))}" class="btn btn-primary btn-sm" data-testid="footer-book-job">Book Job</a>
-        <button type="button" id="btn-clear-selected-shop" class="btn btn-text btn-sm" data-testid="btn-clear-selected-shop" title="Clear selected bike shop">&times; Clear</button>
+        <a
+          href="${escapeAttr(getShopStorefrontPath(info.shopId))}"
+          class="btn btn-secondary btn-sm selected-shop-home-btn"
+          data-testid="footer-view-shop"
+          title="Shop Home"
+          aria-label="Shop Home"
+        >
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M3 10.5L12 3l9 7.5"></path>
+            <path d="M5 9.5V20a1 1 0 0 0 1 1h4v-6h4v6h4a1 1 0 0 0 1-1V9.5"></path>
+          </svg>
+        </a>
+        ${
+          onBookingPage
+            ? ''
+            : `<a href="${escapeAttr(getShopBookingPath(info.shopId))}" class="btn btn-primary btn-sm" data-testid="footer-book-job">Book Job</a>`
+        }
+        <button type="button" id="btn-clear-selected-shop" class="btn btn-text btn-sm selected-shop-close-btn" data-testid="btn-clear-selected-shop" title="Clear selected bike shop" aria-label="Clear selected bike shop">&times;</button>
       </div>
     </div>
   `

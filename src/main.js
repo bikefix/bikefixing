@@ -453,6 +453,9 @@ export const app = {
     const footerEl = root.querySelector('#selected-shop-footer')
     const syncFooter = () => renderSelectedShopFooter(footerEl, localFirst)
     syncFooter()
+    if (typeof window !== 'undefined') {
+      window.addEventListener('bikefix-route-change', syncFooter)
+    }
     localFirst.subscribe((detail) => {
       if (
         !detail ||

@@ -497,8 +497,227 @@ async function run() {
     'Invalid new document must never trigger a rollback recreation'
   )
 
+  // ------------------------------------------------------------------
+  // 7. ZERO-KNOWLEDGE 3-CUSTOMER BACK-AND-FORTH SHOP VERIFICATION
+  // ------------------------------------------------------------------
+  const shopOwner = await generateEcdsaKeyPair()
+  const cust1 = await generateEcdsaKeyPair()
+  const cust2 = await generateEcdsaKeyPair()
+  const cust3 = await generateEcdsaKeyPair()
+  const verifyShopId = 'shop_verify_' + Math.random().toString(36).slice(2, 8)
+
+  // 7a. Client CANNOT forge verifiedShop=true or verifiedCustomerCount=3 on create
+  const forgeCreateRes = await fetch(`${FIRESTORE_BASE}/shop_public/${verifyShopId}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      fields: {
+        shopId: { stringValue: verifyShopId },
+        shopName: { stringValue: 'Camden Green Tick Shop' },
+        ownerPublicKey: { stringValue: shopOwner.publicKeyBase64 },
+        signature: { stringValue: 'sig_initial' },
+        verifiedShop: { booleanValue: true },
+        verifiedCustomerCount: { integerValue: '3' }
+      }
+    })
+  })
+  assert.equal(
+    forgeCreateRes.status,
+    403,
+    'firestore.rules must block client forging verifiedShop=true on shop_public create'
+  )
+
+  // 7b. Legitimate shop creation (without verifiedShop / verifiedCustomerCount) succeeds
+  const legitCreateRes = await fetch(`${FIRESTORE_BASE}/shop_public/${verifyShopId}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      fields: {
+        shopId: { stringValue: verifyShopId },
+        shopName: { stringValue: 'Camden Green Tick Shop' },
+        ownerPublicKey: { stringValue: shopOwner.publicKeyBase64 },
+        signature: { stringValue: 'sig_initial' }
+      }
+    })
+  })
+  assert.equal(
+    legitCreateRes.ok,
+    true,
+    `Legitimate client shop_public create should succeed, got ${legitCreateRes.status}`
+  )
+
+  // 7c. Client CANNOT forge verifiedShop=true on update either
+  const forgeUpdateRes = await fetch(
+    `${FIRESTORE_BASE}/shop_public/${verifyShopId}?updateMask.fieldPaths=verifiedShop&updateMask.fieldPaths=verifiedCustomerCount`,
+    {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        fields: {
+          verifiedShop: { booleanValue: true },
+          verifiedCustomerCount: { integerValue: '3' }
+        }
+      })
+    }
+  )
+  assert.equal(
+    forgeUpdateRes.status,
+    403,
+    'firestore.rules must block client forging verifiedShop=true on shop_public update'
+  )
+
+  // Helper to create a shared job between shopOwner & customer and send signed chat messages
+  async function createShopCustomerJob(jobDocId, customerKeyPair) {
+    const c = `ENC:job_${jobDocId}`
+    const h = `hash_${jobDocId}`
+    const s = await signPayload(shopOwner.privateKey, `${jobDocId}:${c}:${h}`)
+    const w = await callFunction('verifyAndWriteShare', {
+      docId: jobDocId,
+      ciphertext: c,
+      hashOfdata: h,
+      writerPublicKey: shopOwner.publicKeyBase64,
+      ownerPublicKey: shopOwner.publicKeyBase64,
+      signature: s
+    })
+    assert.equal(w.ok, true, `Failed to create shared job ${jobDocId}`)
+    const invSig = await signPayload(shopOwner.privateKey, `${jobDocId}:create_invite`)
+    const inv = await callFunction('createInviteToken', {
+      docId: jobDocId,
+      ownerPublicKey: shopOwner.publicKeyBase64,
+      signature: invSig
+    })
+    assert.equal(inv.ok, true, `Failed to create invite for ${jobDocId}`)
+    const red = await callFunction('redeemInviteToken', {
+      docId: jobDocId,
+      token: inv.json.result.token,
+      recipientPublicKey: customerKeyPair.publicKeyBase64
+    })
+    assert.equal(red.ok, true, `Failed to redeem invite for ${jobDocId}`)
+  }
+
+  async function sendSignedChat(jobDocId, msgId, senderKeyPair, cipherText) {
+    const sig = await signPayload(senderKeyPair.privateKey, `${jobDocId}:${msgId}:${cipherText}`)
+    const res = await callFunction('verifyAndWriteChatMessage', {
+      docId: jobDocId,
+      msgId,
+      ciphertext: cipherText,
+      writerPublicKey: senderKeyPair.publicKeyBase64,
+      signature: sig
+    })
+    assert.equal(res.ok, true, `Failed to send signed chat ${msgId} on ${jobDocId}: ${JSON.stringify(res.json)}`)
+  }
+
+  // 7d. Customer 1 sends a ONE-WAY message (no reply from shop yet) -> must stay at 0 (not back-and-forth)
+  const jobC1a = `vjob_c1a_${Math.random().toString(36).slice(2, 7)}`
+  await createShopCustomerJob(jobC1a, cust1)
+  await sendSignedChat(jobC1a, 'm1_cust1', cust1, 'ENC:hi_shop_can_you_fix_my_brake')
+  await new Promise((r) => setTimeout(r, 900))
+  const shopAfterOneWay = await getFirestoreDoc(`shop_public/${verifyShopId}`)
+  assert.equal(
+    Number(shopAfterOneWay?.fields?.verifiedCustomerCount?.integerValue || 0),
+    0,
+    'One-way chat without a reply must NOT increment verifiedCustomerCount'
+  )
+  assert.equal(
+    Boolean(shopAfterOneWay?.fields?.verifiedShop?.booleanValue),
+    false,
+    'One-way chat must NOT mark shop as verified'
+  )
+
+  // 7e. Shop replies to Customer 1 -> back-and-forth! Count becomes 1, still NOT verified (< 3)
+  await sendSignedChat(jobC1a, 'm2_shop', shopOwner, 'ENC:yes_bring_it_in_tomorrow')
+  await waitForCondition(async () => {
+    const d = await getFirestoreDoc(`shop_public/${verifyShopId}`)
+    return Number(d?.fields?.verifiedCustomerCount?.integerValue || 0) === 1
+  }, 'shop verifiedCustomerCount to become 1 after Customer 1 back-and-forth')
+  const shopAfterC1 = await getFirestoreDoc(`shop_public/${verifyShopId}`)
+  assert.equal(
+    Boolean(shopAfterC1?.fields?.verifiedShop?.booleanValue),
+    false,
+    'Shop with only 1 customer must NOT be verified yet'
+  )
+
+  // 7f. Repeat back-and-forth with the SAME Customer 1 on a 2nd job -> deduplicated, stays 1!
+  const jobC1b = `vjob_c1b_${Math.random().toString(36).slice(2, 7)}`
+  await createShopCustomerJob(jobC1b, cust1)
+  await sendSignedChat(jobC1b, 'm1_cust1_repeat', cust1, 'ENC:second_bike_tuneup')
+  await sendSignedChat(jobC1b, 'm2_shop_repeat', shopOwner, 'ENC:sure_see_you_then')
+  await new Promise((r) => setTimeout(r, 900))
+  const shopAfterC1Repeat = await getFirestoreDoc(`shop_public/${verifyShopId}`)
+  assert.equal(
+    Number(shopAfterC1Repeat?.fields?.verifiedCustomerCount?.integerValue || 0),
+    1,
+    'Repeat back-and-forth with the same customer must be deduplicated (stay at 1)'
+  )
+
+  // 7g. Customer 2 back-and-forth -> count becomes 2, still NOT verified (< 3)
+  const jobC2 = `vjob_c2_${Math.random().toString(36).slice(2, 7)}`
+  await createShopCustomerJob(jobC2, cust2)
+  await sendSignedChat(jobC2, 'm1_cust2', cust2, 'ENC:wheel_true_quote')
+  await sendSignedChat(jobC2, 'm2_shop', shopOwner, 'ENC:20_pounds_ready_by_4pm')
+  await waitForCondition(async () => {
+    const d = await getFirestoreDoc(`shop_public/${verifyShopId}`)
+    return Number(d?.fields?.verifiedCustomerCount?.integerValue || 0) === 2
+  }, 'shop verifiedCustomerCount to become 2 after Customer 2 back-and-forth')
+  const shopAfterC2 = await getFirestoreDoc(`shop_public/${verifyShopId}`)
+  assert.equal(
+    Boolean(shopAfterC2?.fields?.verifiedShop?.booleanValue),
+    false,
+    'Shop with 2 customers must NOT be verified yet'
+  )
+
+  // 7h. Customer 3 back-and-forth -> count reaches 3 -> verifiedShop becomes TRUE!
+  const jobC3 = `vjob_c3_${Math.random().toString(36).slice(2, 7)}`
+  await createShopCustomerJob(jobC3, cust3)
+  await sendSignedChat(jobC3, 'm1_cust3', cust3, 'ENC:chain_replacement_today')
+  await sendSignedChat(jobC3, 'm2_shop', shopOwner, 'ENC:yep_drop_it_off_anytime')
+  await waitForCondition(async () => {
+    const d = await getFirestoreDoc(`shop_public/${verifyShopId}`)
+    return (
+      Number(d?.fields?.verifiedCustomerCount?.integerValue || 0) === 3 &&
+      d?.fields?.verifiedShop?.booleanValue === true
+    )
+  }, 'shop verifiedShop to become true once 3 distinct customers have had back-and-forth chats')
+
+  // 7i. Client CANNOT read or tamper with `_shop_verification` (server-only collection)
+  const unauthVerifyRead = await fetch(`${FIRESTORE_BASE}/_shop_verification/shop_${verifyShopId}`)
+  assert.equal(unauthVerifyRead.status, 403, 'Clients must be denied (403) reading _shop_verification')
+
+  // 7j. Shop owner can still re-publish shop_public fields (merge update) while preserving verifiedShop=true!
+  const republishRes = await fetch(
+    `${FIRESTORE_BASE}/shop_public/${verifyShopId}?updateMask.fieldPaths=shopId&updateMask.fieldPaths=shopName&updateMask.fieldPaths=ownerPublicKey&updateMask.fieldPaths=signature`,
+    {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        fields: {
+          shopId: { stringValue: verifyShopId },
+          shopName: { stringValue: 'Camden Green Tick Shop Updated' },
+          ownerPublicKey: { stringValue: shopOwner.publicKeyBase64 },
+          signature: { stringValue: 'sig_updated' }
+        }
+      })
+    }
+  )
+  assert.equal(
+    republishRes.ok,
+    true,
+    `Shop merge re-publish after verification should succeed, got ${republishRes.status}`
+  )
+  const shopAfterRepublish = await getFirestoreDoc(`shop_public/${verifyShopId}`)
+  assert.equal(
+    shopAfterRepublish?.fields?.verifiedShop?.booleanValue,
+    true,
+    'verifiedShop=true must be preserved across shop re-publishes'
+  )
+  assert.equal(
+    Number(shopAfterRepublish?.fields?.verifiedCustomerCount?.integerValue || 0),
+    3,
+    'verifiedCustomerCount=3 must be preserved across shop re-publishes'
+  )
+
   console.log(
-    'PASS: e2e-cloud-functions-emulator (All 6 ECDSA/Zero-Knowledge Cloud Functions + Anti-Loop & Single-Run Guards verified locally!)'
+    'PASS: e2e-cloud-functions-emulator (All 6 ECDSA/Zero-Knowledge Cloud Functions + Anti-Loop Guards + 3-Customer Back-and-Forth Shop Verification verified locally!)'
   )
 }
 

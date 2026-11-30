@@ -56,6 +56,8 @@ interface RawShopPublicBundle {
   publicParts?: RawPublicPart[];
   ownerPublicKey?: string;
   signature?: string;
+  verifiedShop?: boolean;
+  verifiedCustomerCount?: number;
   updatedAt?: number;
 }
 
@@ -91,6 +93,8 @@ export interface VerifiedPublicShop {
   lat: number | null;
   lng: number | null;
   mapListed: boolean;
+  verifiedShop: boolean;
+  verifiedCustomerCount: number;
   ownerPublicKey: string;
   updatedAt: number;
   publicParts: VerifiedPublicPart[];
@@ -319,6 +323,9 @@ function verifyAndSanitizeShopBundle(
     geohash.length >= 4 && openingHours.length > 0 && verifiedParts.length > 0
   );
 
+  const verifiedCustomerCount = Math.max(0, Number(raw.verifiedCustomerCount || 0) || 0);
+  const verifiedShop = Boolean(raw.verifiedShop) || verifiedCustomerCount >= 3;
+
   return {
     shopId,
     shopName: String(raw.shopName || shopId),
@@ -328,6 +335,8 @@ function verifyAndSanitizeShopBundle(
     lat: center ? Number(center.lat.toFixed(6)) : null,
     lng: center ? Number(center.lng.toFixed(6)) : null,
     mapListed,
+    verifiedShop,
+    verifiedCustomerCount,
     ownerPublicKey: pk,
     updatedAt: typeof raw.updatedAt === "number" ? raw.updatedAt : 0,
     publicParts: verifiedParts,

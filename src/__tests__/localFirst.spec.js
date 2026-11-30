@@ -2312,6 +2312,7 @@ describe('Local-First Bikefix (Adapted from Habitual)', () => {
     expect(camdenPages[0].title).toBe('Camden Opening Hours')
 
     // 2. Simulate a second bike shop (Shop B) publishing remote page content on "/"
+    //    plus a third shop (No Menu Shop) with NO Customer Menu items
     const remoteShopPages = [
       ...camdenPages,
       {
@@ -2324,12 +2325,45 @@ describe('Local-First Bikefix (Adapted from Habitual)', () => {
         Weight: 2,
         published: true,
         updatedAt: Date.now()
+      },
+      {
+        id: 'sp_nomenu_1',
+        shopId: 'shop_no_menu_cycles',
+        shopName: 'No Menu Cycles',
+        url: '/',
+        title: 'No Menu Info',
+        content: '<p>We have no customer menu yet.</p>',
+        Weight: 3,
+        published: true,
+        updatedAt: Date.now()
       }
     ]
 
     // 3. Customer opens HomeView on "/" (with a default global Bikefix page)
+    //    Camden Bikefix and Hackney Cycles each have a Customer Menu item; No Menu Cycles does NOT
     localFirst.resetState()
     localFirst.setRole('customer', { displayName: 'Alice' })
+    localFirst.state.parts = [
+      {
+        id: 'p_camden_menu_1',
+        shopId: 'shop_camden_bikefix',
+        shopName: 'Camden Bikefix',
+        title: 'Camden Puncture Fix',
+        itemPrice: 8,
+        labourPrice: 12,
+        customerSelectable: true
+      },
+      {
+        id: 'p_hackney_menu_1',
+        shopId: 'shop_hackney_cycles',
+        shopName: 'Hackney Cycles',
+        title: 'Hackney Brake Tune',
+        itemPrice: 0,
+        labourPrice: 20,
+        customerSelectable: true
+      }
+    ]
+    localFirst.saveState()
     const homeContainer = document.createElement('div')
     const mockApp = {
       getData(cb) {
@@ -2355,22 +2389,31 @@ describe('Local-First Bikefix (Adapted from Habitual)', () => {
     expect(homeContainer.textContent).not.toContain('Camden Opening Hours')
     expect(homeContainer.textContent).not.toContain('Hackney Same-Day Punctures')
 
-    // Customer selects "Camden Bikefix"
+    // Shop without Customer Menu must NOT be selectable in the dropdown
     const shopSelect = homeContainer.querySelector('[data-testid="customer-shop-select"]')
     expect(shopSelect).not.toBeNull()
+    expect(shopSelect.textContent).toContain('Camden Bikefix')
+    expect(shopSelect.textContent).toContain('Hackney Cycles')
+    expect(shopSelect.textContent).not.toContain('No Menu Cycles')
+
+    // Customer selects "Camden Bikefix" -> dropdown hides once a shop is selected!
     shopSelect.value = 'shop_camden_bikefix'
     shopSelect.dispatchEvent(new Event('change', { bubbles: true }))
 
+    expect(homeContainer.querySelector('[data-testid="customer-shop-select"]')).toBeNull()
     expect(homeContainer.textContent).toContain('Welcome to Bikefix')
     expect(homeContainer.textContent).toContain('Camden Opening Hours')
     expect(homeContainer.textContent).toContain('Open Tue-Sat 9am to 6pm in Camden!')
     expect(homeContainer.textContent).not.toContain('Hackney Same-Day Punctures')
 
-    // Customer switches to "Hackney Cycles"
+    // Clearing the selected shop brings back the selector so customer can switch to "Hackney Cycles"
+    localFirst.setSelectedShop('')
     const shopSelect2 = homeContainer.querySelector('[data-testid="customer-shop-select"]')
+    expect(shopSelect2).not.toBeNull()
     shopSelect2.value = 'shop_hackney_cycles'
     shopSelect2.dispatchEvent(new Event('change', { bubbles: true }))
 
+    expect(homeContainer.querySelector('[data-testid="customer-shop-select"]')).toBeNull()
     expect(homeContainer.textContent).toContain('Hackney Same-Day Punctures')
     expect(homeContainer.textContent).not.toContain('Camden Opening Hours')
 
@@ -2544,7 +2587,8 @@ describe('Local-First Bikefix (Adapted from Habitual)', () => {
       }
     })
     expect(homeContainer.textContent).toContain('Verified Camden Offer')
-    expect(homeContainer.textContent).toContain('✓ Verified: Camden Bikefix')
+    expect(homeContainer.textContent).toContain('Camden Bikefix')
+    expect(homeContainer.textContent).not.toContain('✓ Verified: Camden Bikefix')
     expect(homeContainer.textContent).not.toContain('Forged Phishing Banner')
     cleanupHome()
 
@@ -2670,11 +2714,31 @@ describe('Local-First Bikefix (Adapted from Habitual)', () => {
 
     expect(localFirst.getSelectedShopPublicKey()).toBe(publicBundle.ownerPublicKey)
     expect(homeContainer.textContent).toContain('Camden Workshop Map Info')
-    expect(homeContainer.textContent).toContain('✓ Verified: Camden Bikefix')
+    expect(homeContainer.textContent).toContain('Camden Bikefix')
+    // Brand-new shop with 0 customer back-and-forth chats must NOT show the green Verified badge yet
+    expect(homeContainer.textContent).not.toContain('✓ Verified: Camden Bikefix')
     // Verified public customer-selectable part is now available to the customer (without shop-only parts)
     const custSelectable = localFirst.getSelectablePartsForRole()
     expect(custSelectable.map((p) => p.id)).toEqual(['p_pub_1'])
     cleanupHome()
+
+    // 5. Once server marks shop verified (3+ distinct customers with back-and-forth chats), green ✓ Verified appears!
+    const verifiedHomeContainer = document.createElement('div')
+    const verifiedBundle = { ...publicBundle, verifiedShop: true, verifiedCustomerCount: 3 }
+    const cleanupVerifiedHome = renderHomeView(verifiedHomeContainer, {
+      getData(cb) {
+        cb({})
+      },
+      getPublicShops(cb) {
+        cb([verifiedBundle])
+        return () => {}
+      }
+    })
+    expect(verifiedHomeContainer.textContent).toContain('✓ Verified: Camden Bikefix')
+    expect(
+      verifiedHomeContainer.querySelector('[data-testid="selected-shop-indicator"]').className
+    ).toContain('shared-badge')
+    cleanupVerifiedHome()
   })
 
   it('crops images to user aspect ratio, caps max width at 1024px, creates tiny loading thumbnails, and supports black & white client-side', () => {
@@ -3167,10 +3231,18 @@ describe('Local-First Bikefix (Adapted from Habitual)', () => {
       'Select a bike shop above'
     )
 
-    // Customer selects "Soho Cycles" -> imports its verified public parts list
+    // Shops without a Customer Menu cannot be selected even directly via bundle import
+    const appliedNoMenu = await localFirst.applyPublicShopBundleForCustomer(ineligibleNoMenuBundle)
+    expect(appliedNoMenu).toBe(false)
+    expect(localFirst.getSelectedShopId()).toBe('')
+
+    // Customer selects "Soho Cycles" -> imports its verified public parts list & hides the shop dropdown!
     shopSelect.value = publicBundle.shopId
     shopSelect.dispatchEvent(new Event('change', { bubbles: true }))
     await new Promise((r) => setTimeout(r, 100))
+
+    // Once a bike shop is selected, the "Select Bike Shop" dropdown is hidden
+    expect(custContainer.querySelector('[data-testid="new-job-shop-select"]')).toBeNull()
 
     const statusText = custContainer.querySelector('[data-testid="new-job-shop-import-status"]').textContent
     expect(statusText).toContain('Loaded 1 verified Customer Menu item(s) from Soho Cycles')
@@ -3178,6 +3250,15 @@ describe('Local-First Bikefix (Adapted from Habitual)', () => {
     const resultsText = custContainer.querySelector('[data-testid="new-job-part-results"]').textContent
     expect(resultsText).toContain('Hydraulic Brake Bleed')
     expect(resultsText).not.toContain('Internal Press Tooling')
+
+    // Clearing the selected shop (as the footer × button does) brings back the shop dropdown
+    localFirst.setSelectedShop('')
+    expect(custContainer.querySelector('[data-testid="new-job-shop-select"]')).not.toBeNull()
+    const reselect = custContainer.querySelector('[data-testid="new-job-shop-select"]')
+    reselect.value = publicBundle.shopId
+    reselect.dispatchEvent(new Event('change', { bubbles: true }))
+    await new Promise((r) => setTimeout(r, 100))
+    expect(custContainer.querySelector('[data-testid="new-job-shop-select"]')).toBeNull()
 
     // Customer stages the imported public part and saves the job
     custContainer.querySelector('#new-bike-make').value = 'Specialized'
@@ -4660,9 +4741,54 @@ describe('Local-First Bikefix (Adapted from Habitual)', () => {
     expect(footerEl.querySelector('[data-testid="selected-shop-footer-meta"]').textContent).toContain(
       'Mon-Sat 09:00-18:00'
     )
+    // Unverified shop (< 3 back-and-forth customer chats) must NOT show the green Verified badge
+    expect(footerEl.querySelector('[data-testid="selected-shop-verified-badge"]')).toBeNull()
+    expect(footerEl.textContent).not.toContain('Verified')
+
+    // With 2 customers (still < 3), green Verified badge stays hidden
+    localFirst.setSelectedShop('shop_regents_bikeworks', 'pk_regents_123', [], {
+      shopId: 'shop_regents_bikeworks',
+      shopName: 'Regents Bikeworks',
+      openingHours: 'Mon-Sat 09:00-18:00',
+      phone: '+44 20 7946 0099',
+      geohash: 'gcpvj0du',
+      verifiedShop: false,
+      verifiedCustomerCount: 2
+    })
+    renderSelectedShopFooter(footerEl, localFirst)
+    expect(footerEl.querySelector('[data-testid="selected-shop-verified-badge"]')).toBeNull()
+
+    // Once server verifies the shop (3+ customers with back-and-forth chats), green Verified badge appears
+    localFirst.setSelectedShop('shop_regents_bikeworks', 'pk_regents_123', [], {
+      shopId: 'shop_regents_bikeworks',
+      shopName: 'Regents Bikeworks',
+      openingHours: 'Mon-Sat 09:00-18:00',
+      phone: '+44 20 7946 0099',
+      geohash: 'gcpvj0du',
+      verifiedShop: true,
+      verifiedCustomerCount: 3
+    })
+    renderSelectedShopFooter(footerEl, localFirst)
+    expect(footerEl.querySelector('[data-testid="selected-shop-verified-badge"]')).not.toBeNull()
     expect(footerEl.textContent).toContain('Verified')
     expect(footerEl.querySelector('a[href="/shop/regents-bikeworks/book"]')).not.toBeNull()
     expect(footerEl.querySelector('a[href="/shop/regents-bikeworks"]')).not.toBeNull()
+
+    // On a booking page (/shop/:slug/book or /jobs/new), keep showing the selected shop
+    // in the footer but HIDE the "Book Job" button
+    renderSelectedShopFooter(footerEl, localFirst, { pathname: '/shop/regents-bikeworks/book' })
+    expect(footerEl.style.display).toBe('')
+    expect(footerEl.querySelector('[data-testid="selected-shop-footer-name"]').textContent).toBe(
+      'Regents Bikeworks'
+    )
+    expect(footerEl.querySelector('[data-testid="footer-book-job"]')).toBeNull()
+
+    renderSelectedShopFooter(footerEl, localFirst, { pathname: '/jobs/new' })
+    expect(footerEl.querySelector('[data-testid="footer-book-job"]')).toBeNull()
+
+    // Reappears when navigating away from the booking page
+    renderSelectedShopFooter(footerEl, localFirst, { pathname: '/jobs' })
+    expect(footerEl.querySelector('[data-testid="footer-book-job"]')).not.toBeNull()
 
     // Persists through payload serialization & restore (reload / multi-device sync)
     const savedPayload = localFirst.getPayloadFromState()

@@ -144,8 +144,12 @@ export function renderHomeView(container, app, params = {}) {
         openingHours: b.openingHours || existing?.openingHours || '',
         phone: b.phone || existing?.phone || '',
         publicKey: b.ownerPublicKey || b.publicKey || existing?.publicKey || '',
+        verifiedShop: Boolean(b.verifiedShop) || Number(b.verifiedCustomerCount || 0) >= 3,
+        verifiedCustomerCount: Number(b.verifiedCustomerCount || 0) || 0,
         pageCount: Array.isArray(b.pages) ? b.pages.length : existing?.pageCount || 0,
-        publicPartCount: Array.isArray(b.publicParts) ? b.publicParts.length : 0,
+        publicPartCount: Array.isArray(b.publicParts)
+          ? b.publicParts.filter((p) => p && p.customerSelectable !== false).length
+          : 0,
         _bundle: b
       })
     })
@@ -172,12 +176,18 @@ export function renderHomeView(container, app, params = {}) {
       localFirst.setSelectedShop('')
       return
     }
+    if (!localFirst.hasCustomerMenu(shop)) {
+      return
+    }
+    showShopMap = false
     const meta = {
       shopId: shop.shopId,
       shopName: shop.shopName || '',
       openingHours: shop.openingHours || '',
       phone: shop.phone || '',
-      geohash: shop.geohash || ''
+      geohash: shop.geohash || '',
+      verifiedShop: Boolean(shop.verifiedShop),
+      verifiedCustomerCount: Number(shop.verifiedCustomerCount || 0) || 0
     }
     if (shop._bundle && shop._bundle.signature) {
       localFirst.applyPublicShopBundleForCustomer(shop._bundle).catch(() => {
@@ -229,7 +239,9 @@ export function renderHomeView(container, app, params = {}) {
       btn.setAttribute('data-testid', `map-shop-pin-${shop.shopId}`)
       const hoursText = shop.openingHours ? ` · ${shop.openingHours}` : ''
       const partsText = shop.publicPartCount > 0 ? ` · ${shop.publicPartCount} menu items` : ''
-      btn.textContent = `📍 ${shop.shopName} (${shop.geohash})${hoursText}${partsText}`
+      const isShopVerified = Boolean(shop.verifiedShop || Number(shop.verifiedCustomerCount || 0) >= 3)
+      const verifiedPinText = isShopVerified ? ' · ✓ Verified' : ''
+      btn.textContent = `📍 ${shop.shopName} (${shop.geohash})${hoursText}${partsText}${verifiedPinText}`
       btn.addEventListener('click', () => {
         selectShop(shop)
       })
@@ -260,6 +272,9 @@ export function renderHomeView(container, app, params = {}) {
               fillOpacity: 0.85
             }).addTo(leafletMap)
             const tooltipParts = [shop.shopName]
+            if (shop.verifiedShop || Number(shop.verifiedCustomerCount || 0) >= 3) {
+              tooltipParts.push('✓ Verified')
+            }
             if (shop.openingHours) tooltipParts.push(shop.openingHours)
             if (shop.publicPartCount > 0) tooltipParts.push(`${shop.publicPartCount} menu items`)
             marker.bindTooltip(tooltipParts.join(' · '))
@@ -398,8 +413,11 @@ export function renderHomeView(container, app, params = {}) {
 
   function renderShopSelectorBar() {
     const allShops = getMergedAvailableShops()
-    const shops = allShops.filter((s) =>
-      s._bundle ? localFirst.isShopEligibleForPublicMap(s) : true
+    // Customers may only select bike shops that have a Customer Menu (and, for public bundles, map eligibility)
+    const shops = allShops.filter(
+      (s) =>
+        localFirst.hasCustomerMenu(s) &&
+        (s._bundle ? localFirst.isShopEligibleForPublicMap(s) : true)
     )
     const selectedShopId = localFirst.getSelectedShopId()
     const custLoc = localFirst.getCustomerLocation()
@@ -419,7 +437,9 @@ export function renderHomeView(container, app, params = {}) {
     })
     shopBarEl.appendChild(locBtn)
 
-    if (shops.length > 0) {
+    // If a bike shop is already selected, hide the "Select Bike Shop" dropdown & map picker
+    // (the persistent footer shows the selected shop with an × button to clear/switch it)
+    if (!selectedShopId && shops.length > 0) {
       const label = document.createElement('label')
       label.className = 'customer-shop-label'
       const span = document.createElement('span')
@@ -441,9 +461,6 @@ export function renderHomeView(container, app, params = {}) {
         opt.value = shop.shopId
         opt.textContent =
           shop.distanceKm !== null ? `${shop.shopName} (${shop.distanceKm} km)` : shop.shopName
-        if (shop.shopId === selectedShopId) {
-          opt.selected = true
-        }
         select.appendChild(opt)
       })
 
@@ -469,23 +486,31 @@ export function renderHomeView(container, app, params = {}) {
         })
         shopBarEl.appendChild(mapBtn)
       }
+    }
 
-      const activeShop = shops.find((s) => s.shopId === selectedShopId)
+    if (selectedShopId) {
+      const activeShop =
+        shops.find((s) => s.shopId === selectedShopId) ||
+        allShops.find((s) => s.shopId === selectedShopId)
       if (activeShop) {
         const badge = document.createElement('span')
-        badge.className = 'shared-badge'
+        const isChatVerified =
+          Boolean(activeShop.verifiedShop) || Number(activeShop.verifiedCustomerCount || 0) >= 3
+        badge.className = isChatVerified ? 'shared-badge' : 'local-badge'
         badge.setAttribute('data-testid', 'selected-shop-indicator')
         const hasPk = Boolean(localFirst.getSelectedShopPublicKey())
         const hoursSuffix = activeShop.openingHours ? ` · ${activeShop.openingHours}` : ''
-        badge.textContent = hasPk
+        badge.textContent = isChatVerified
           ? `✓ Verified: ${activeShop.shopName}${hoursSuffix}`
-          : `Showing ${activeShop.shopName}${hoursSuffix} content`
+          : hasPk
+            ? `${activeShop.shopName}${hoursSuffix}`
+            : `Showing ${activeShop.shopName}${hoursSuffix} content`
         shopBarEl.appendChild(badge)
       }
     }
 
     renderCustomerLocationPanel()
-    renderShopMap(shops)
+    renderShopMap(selectedShopId ? [] : shops)
   }
 
   function renderPages() {
@@ -704,11 +729,16 @@ export function renderHomeView(container, app, params = {}) {
           if (curSelectedId) {
             const matched = remotePublicShops.find((s) => s && s.shopId === curSelectedId)
             const curInfo = localFirst.getSelectedShopInfo()
-            if (
+            if (matched && !localFirst.hasCustomerMenu(matched)) {
+              localFirst.setSelectedShop('')
+            } else if (
               matched &&
               ((matched.shopName && curInfo?.shopName !== matched.shopName) ||
                 (matched.openingHours && !curInfo?.openingHours) ||
-                (matched.phone && !curInfo?.phone))
+                (matched.phone && !curInfo?.phone) ||
+                Boolean(matched.verifiedShop) !== Boolean(curInfo?.verifiedShop) ||
+                (Number(matched.verifiedCustomerCount || 0) || 0) !==
+                  (Number(curInfo?.verifiedCustomerCount || 0) || 0))
             ) {
               localFirst.setSelectedShop(
                 matched.shopId,
@@ -719,7 +749,9 @@ export function renderHomeView(container, app, params = {}) {
                   shopName: matched.shopName || '',
                   openingHours: matched.openingHours || '',
                   phone: matched.phone || '',
-                  geohash: matched.geohash || ''
+                  geohash: matched.geohash || '',
+                  verifiedShop: Boolean(matched.verifiedShop),
+                  verifiedCustomerCount: Number(matched.verifiedCustomerCount || 0) || 0
                 }
               )
             }

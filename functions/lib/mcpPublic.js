@@ -674,7 +674,7 @@ async function handleToolCall(db, name, rawArgs) {
             params.set("notes", args.notes.trim().slice(0, 300));
         }
         const baseUrl = (process.env.BIKEFIX_APP_URL || DEFAULT_APP_BASE_URL).replace(/\/+$/, "");
-        const bookingUrl = `${baseUrl}/jobs?${params.toString()}`;
+        const bookingUrl = `${baseUrl}/jobs/new?${params.toString()}`;
         const data = {
             shopId: shop.shopId,
             shopName: shop.shopName,

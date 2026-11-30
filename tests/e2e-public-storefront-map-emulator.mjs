@@ -175,6 +175,40 @@ async function run() {
     assert.equal(xssResult.hasBadLink, false, 'javascript: links must be stripped from Markdown')
     assert.equal(xssResult.hasEditLink, false, 'Customer must NOT see page Edit button')
 
+    // Persistent Selected Bike Shop Footer must appear with shop name & hours,
+    // persist across navigation (/jobs, /jobs/new, /sync) & page reload, and clear cleanly!
+    await custPage.waitForSelector('[data-testid="selected-shop-footer"]', { state: 'visible' })
+    const homeFooterText = (await custPage.textContent('[data-testid="selected-shop-footer"]')) || ''
+    assert.ok(
+      homeFooterText.includes('Regents Bikeworks') && homeFooterText.includes('Verified'),
+      `Footer on / must show selected verified shop, got: ${homeFooterText}`
+    )
+
+    // Navigate to /sync and reload -> footer must persist across routes & reloads
+    await custPage.goto(`${server.baseUrl}/sync?emulator=1`, { waitUntil: 'domcontentloaded' })
+    await custPage.waitForSelector('[data-testid="selected-shop-footer"]', { state: 'visible' })
+    const syncFooterText = (await custPage.textContent('[data-testid="selected-shop-footer"]')) || ''
+    assert.ok(
+      syncFooterText.includes('Regents Bikeworks'),
+      `Footer must persist on /sync after navigation/reload, got: ${syncFooterText}`
+    )
+
+    // Clicking "Book Job" in the footer opens /jobs/new with footer still visible
+    await custPage.click('[data-testid="footer-book-job"]')
+    await custPage.waitForFunction(() => window.location.pathname === '/jobs/new')
+    assert.equal(
+      await custPage.isVisible('[data-testid="selected-shop-footer"]'),
+      true,
+      'Selected shop footer must stay visible on /jobs/new'
+    )
+
+    // Clicking Clear in the footer clears the selected shop and hides the footer
+    await custPage.click('[data-testid="btn-clear-selected-shop"]')
+    await custPage.waitForFunction(() => {
+      const f = document.querySelector('[data-testid="selected-shop-footer"]')
+      return f && f.style.display === 'none'
+    })
+
     // ------------------------------------------------------------------
     // 5. BIKEFIX DEFAULT SHOP: Import Current Pages from Firestore `anywhere`
     //    into `shop_bikefix`, publish to `shop_public/shop_bikefix`, and verify

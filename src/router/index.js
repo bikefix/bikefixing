@@ -1,11 +1,45 @@
 import { renderHomeView } from '../views/HomeView.js'
 
-const routes = [
+export const routes = [
   { path: '/', name: 'home', render: renderHomeView },
   {
-    path: '/edit/:id',
-    name: 'edit',
-    load: () => import('../views/EditView.js').then((m) => m.renderEditView)
+    path: '/jobs',
+    name: 'jobs',
+    meta: { section: 'jobs' },
+    load: () => import('../views/JobsView.js').then((m) => m.renderJobsView)
+  },
+  {
+    path: '/jobs/new',
+    name: 'job-new',
+    meta: { section: 'new-job' },
+    load: () => import('../views/JobsView.js').then((m) => m.renderJobsView)
+  },
+  {
+    path: '/jobs/:id',
+    name: 'job',
+    load: () => import('../views/JobView.js').then((m) => m.renderJobView)
+  },
+  {
+    path: '/job/:id',
+    name: 'job-legacy',
+    load: () => import('../views/JobView.js').then((m) => m.renderJobView)
+  },
+  {
+    path: '/parts',
+    name: 'parts',
+    meta: { section: 'parts' },
+    load: () => import('../views/JobsView.js').then((m) => m.renderJobsView)
+  },
+  {
+    path: '/pages',
+    name: 'pages',
+    meta: { section: 'pages' },
+    load: () => import('../views/JobsView.js').then((m) => m.renderJobsView)
+  },
+  {
+    path: '/pages/create',
+    name: 'page-create',
+    load: () => import('../views/CreateView.js').then((m) => m.renderCreateView)
   },
   {
     path: '/create',
@@ -13,9 +47,14 @@ const routes = [
     load: () => import('../views/CreateView.js').then((m) => m.renderCreateView)
   },
   {
-    path: '/login',
-    name: 'login',
-    load: () => import('../views/LoginView.js').then((m) => m.renderLoginView)
+    path: '/pages/edit/:id',
+    name: 'page-edit',
+    load: () => import('../views/EditView.js').then((m) => m.renderEditView)
+  },
+  {
+    path: '/edit/:id',
+    name: 'edit',
+    load: () => import('../views/EditView.js').then((m) => m.renderEditView)
   },
   {
     path: '/sync',
@@ -23,22 +62,31 @@ const routes = [
     load: () => import('../views/SyncView.js').then((m) => m.renderSyncView)
   },
   {
-    path: '/jobs',
-    name: 'jobs',
-    load: () => import('../views/JobsView.js').then((m) => m.renderJobsView)
+    path: '/profile',
+    name: 'profile',
+    load: () => import('../views/LoginView.js').then((m) => m.renderLoginView)
   },
   {
-    path: '/job/:id',
-    name: 'job',
-    load: () => import('../views/JobView.js').then((m) => m.renderJobView)
+    path: '/login',
+    name: 'login',
+    load: () => import('../views/LoginView.js').then((m) => m.renderLoginView)
   }
 ]
 
-function matchRoute(pathname) {
+export function normalizePath(pathname) {
+  const raw = String(pathname || '/').trim()
+  if (!raw || raw === '/') return '/'
+  const withLeading = raw.startsWith('/') ? raw : `/${raw}`
+  const trimmed = withLeading.replace(/\/+$/, '')
+  return trimmed || '/'
+}
+
+export function matchRoute(pathname) {
+  const cleanPath = normalizePath(pathname)
   for (const route of routes) {
     if (typeof window !== 'undefined' && 'URLPattern' in window) {
       const pattern = new window.URLPattern({ pathname: route.path })
-      const match = pattern.exec({ pathname })
+      const match = pattern.exec({ pathname: cleanPath })
       if (match) {
         return { route, params: match.pathname.groups || {} }
       }
@@ -49,7 +97,7 @@ function matchRoute(pathname) {
         return '([^/]+)'
       })
       const regex = new RegExp(`^${regexPath}$`)
-      const match = pathname.match(regex)
+      const match = cleanPath.match(regex)
       if (match) {
         const params = {}
         paramNames.forEach((name, idx) => {
@@ -73,16 +121,33 @@ export function createRouter(outlet, app) {
       currentCleanup = null
     }
     outlet.innerHTML = ''
-    const { route, params } = matchRoute(window.location.pathname)
+    const cleanPath = normalizePath(window.location.pathname)
+    const { route, params } = matchRoute(cleanPath)
     app.route = {
-      path: window.location.pathname,
+      name: route.name,
+      path: cleanPath,
       params,
-      query: Object.fromEntries(new URLSearchParams(window.location.search))
+      query: Object.fromEntries(new URLSearchParams(window.location.search)),
+      meta: route.meta || {}
     }
 
-    const renderFn = route.render || (await route.load())
+    let renderFn
+    try {
+      renderFn = route.render || (await route.load())
+    } catch (err) {
+      console.error(`Failed to load route "${cleanPath}":`, err)
+      outlet.innerHTML = `
+        <div class="card edit-card" data-testid="route-offline-error">
+          <div class="card-title"><h2>Page Unavailable Offline</h2></div>
+          <div class="card-text">
+            <p>This view could not be loaded while offline. Return to <a href="/jobs">Jobs</a> or <a href="/">Home</a>.</p>
+          </div>
+        </div>
+      `
+      return
+    }
     if (thisNav !== navId) return
-    currentCleanup = renderFn(outlet, app, params)
+    currentCleanup = renderFn(outlet, app, params, route.meta || {})
   }
 
   function push(url) {
@@ -90,9 +155,16 @@ export function createRouter(outlet, app) {
     resolve()
   }
 
-  window.addEventListener('popstate', resolve)
+  function replace(url) {
+    window.history.replaceState({}, '', url)
+    resolve()
+  }
 
-  document.addEventListener('click', (e) => {
+  function onPopState() {
+    resolve()
+  }
+
+  function onDocumentClick(e) {
     if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) {
       return
     }
@@ -113,12 +185,24 @@ export function createRouter(outlet, app) {
     }
     e.preventDefault()
     push(href)
-  })
+  }
+
+  window.addEventListener('popstate', onPopState)
+  document.addEventListener('click', onDocumentClick)
 
   return {
     push,
-    resolve
+    replace,
+    resolve,
+    destroy() {
+      window.removeEventListener('popstate', onPopState)
+      document.removeEventListener('click', onDocumentClick)
+      if (typeof currentCleanup === 'function') {
+        currentCleanup()
+        currentCleanup = null
+      }
+    }
   }
 }
 
-export default { createRouter }
+export default { routes, normalizePath, matchRoute, createRouter }

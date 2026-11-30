@@ -16,6 +16,8 @@ import { renderJobView } from '../views/JobView.js'
 import { renderLoginView } from '../views/LoginView.js'
 import { renderSyncView } from '../views/SyncView.js'
 import { renderHomeView } from '../views/HomeView.js'
+import { matchRoute, normalizePath } from '../router/index.js'
+import { renderSelectedShopFooter } from '../views/viewUtils.js'
 import {
   parseAspectRatio,
   computeCropRect,
@@ -3477,6 +3479,32 @@ describe('Local-First Bikefix (Adapted from Habitual)', () => {
     expect(jobSvcDesc).not.toBeNull()
     expect(jobSvcDesc.innerHTML).toContain('<strong>wheel truing</strong>')
     cleanupJobView()
+
+    // In Customer mode: tree-style picker MUST NOT show part info until the customer adds the part
+    const pubBundle = await localFirst.buildPublicShopShareBundle()
+    localFirst.setRole('customer', { displayName: 'Customer Tester' })
+    await localFirst.applyPublicShopBundleForCustomer(pubBundle)
+    localFirst.setSelectedShop(pubBundle.shopId, pubBundle.ownerPublicKey)
+    const custContainer = document.createElement('div')
+    const cleanupCust = renderJobsView(custContainer, {})
+    custContainer.querySelector('#btn-toggle-create').click()
+
+    expect(custContainer.querySelector('[data-testid="part-picker-desc-SVC_STD"]')).toBeNull()
+    expect(
+      custContainer.querySelector('[data-testid="new-job-part-results"]').textContent
+    ).toContain('Standard Service')
+    expect(
+      custContainer.querySelector('[data-testid="new-job-part-results"]').textContent
+    ).not.toContain('wheel truing')
+
+    // Once customer clicks + Add, the information appears in the staged parts list!
+    custContainer
+      .querySelector('[data-action="stage-new-job-part"][data-part-id="SVC_STD"]')
+      .click()
+    const custStagedDesc = custContainer.querySelector('[data-testid="staged-part-desc-SVC_STD"]')
+    expect(custStagedDesc).not.toBeNull()
+    expect(custStagedDesc.innerHTML).toContain('<strong>wheel truing</strong>')
+    cleanupCust()
   })
 
   it('shows a large Markdown editor with live rendered preview in the Parts panel when Show on Customer Menu is checked', async () => {
@@ -4420,5 +4448,215 @@ describe('Local-First Bikefix (Adapted from Habitual)', () => {
     expect(reassembled.jobs[0].booking.shopConfirmedTime).toBe('2026-12-01 09:30')
     expect(reassembled.jobs[0].dailyTarget).toBe(2)
     expect(reassembled.jobs[0].ownerPublicKey).toBe('pk_customer_111')
+  })
+
+  it('switches roles cleanly without snapping back during live sync, supports Cancel, and preserves shop profile on /login', () => {
+    localFirst.setRole('shop', {
+      displayName: 'Marcus',
+      shopName: 'Bristol Bikefix',
+      openingHours: 'Mon-Sat 09:00-18:00',
+      geohash: 'gcnht800'
+    })
+
+    const container = document.createElement('div')
+    renderJobsView(container, {})
+
+    // Clicking #btn-switch-role opens the role switcher WITHOUT wiping state.role to null
+    container.querySelector('#btn-switch-role').click()
+    expect(localFirst.state.role).toBe('shop')
+    expect(container.querySelector('[data-testid="role-onboarding"]')).not.toBeNull()
+    expect(container.querySelector('#btn-cancel-role-switch')).not.toBeNull()
+
+    // Background multi_device_sync event must NOT close the role switcher
+    localFirst.emitChange('multi_device_sync', { syncCode: 'TEST' })
+    expect(container.querySelector('[data-testid="role-onboarding"]')).not.toBeNull()
+
+    // Clicking Cancel returns to the current role without losing it
+    container.querySelector('#btn-cancel-role-switch').click()
+    expect(localFirst.state.role).toBe('shop')
+    expect(container.querySelector('[data-testid="shop-jobs-filter-bar"]')).not.toBeNull()
+
+    // Switching to Bike Shop Owner setup must survive a live sync event
+    container.querySelector('#btn-switch-role').click()
+    container.querySelector('#btn-choose-shop').click()
+    expect(container.querySelector('[data-testid="shop-owner-setup"]')).not.toBeNull()
+    localFirst.emitChange('multi_device_sync', { syncCode: 'TEST' })
+    expect(container.querySelector('[data-testid="shop-owner-setup"]')).not.toBeNull()
+
+    // Back -> Mechanic -> Receptionist -> Customer
+    container.querySelector('#btn-onboarding-back').click()
+    container.querySelector('#btn-choose-mechanic').click()
+    expect(localFirst.state.role).toBe('mechanic')
+
+    container.querySelector('#btn-switch-role').click()
+    container.querySelector('#btn-choose-receptionist').click()
+    expect(localFirst.state.role).toBe('receptionist')
+
+    // Switching to Customer on LoginView must NOT wipe shopName or openingHours
+    const loginContainer = document.createElement('div')
+    renderLoginView(loginContainer, {})
+    loginContainer.querySelector('#btn-role-customer').click()
+    expect(localFirst.state.role).toBe('customer')
+    expect(localFirst.state.profile.shopName).toBe('Bristol Bikefix')
+    expect(localFirst.state.profile.openingHours).toBe('Mon-Sat 09:00-18:00')
+  })
+
+  it('resolves all dedicated routes (/jobs/new, /parts, /pages, /jobs/:id, /profile) with trailing-slash normalization, deep-link prefill, and role guards', async () => {
+    // 1. Verify route table & trailing-slash normalization
+    expect(normalizePath('/')).toBe('/')
+    expect(normalizePath('/parts/')).toBe('/parts')
+    expect(normalizePath('/jobs/new///')).toBe('/jobs/new')
+
+    expect(matchRoute('/').route.name).toBe('home')
+    expect(matchRoute('/jobs').route.name).toBe('jobs')
+    expect(matchRoute('/jobs/').route.name).toBe('jobs')
+    expect(matchRoute('/jobs/new').route.name).toBe('job-new')
+    expect(matchRoute('/jobs/new/').route.meta).toEqual({ section: 'new-job' })
+    expect(matchRoute('/jobs/job_abc123')).toMatchObject({
+      route: { name: 'job' },
+      params: { id: 'job_abc123' }
+    })
+    expect(matchRoute('/job/job_legacy_1')).toMatchObject({
+      route: { name: 'job-legacy' },
+      params: { id: 'job_legacy_1' }
+    })
+    expect(matchRoute('/parts').route).toMatchObject({ name: 'parts', meta: { section: 'parts' } })
+    expect(matchRoute('/pages').route).toMatchObject({ name: 'pages', meta: { section: 'pages' } })
+    expect(matchRoute('/pages/create').route.name).toBe('page-create')
+    expect(matchRoute('/create').route.name).toBe('create')
+    expect(matchRoute('/pages/edit/p_1')).toMatchObject({
+      route: { name: 'page-edit' },
+      params: { id: 'p_1' }
+    })
+    expect(matchRoute('/edit/p_1')).toMatchObject({
+      route: { name: 'edit' },
+      params: { id: 'p_1' }
+    })
+    expect(matchRoute('/sync').route.name).toBe('sync')
+    expect(matchRoute('/profile').route.name).toBe('profile')
+    expect(matchRoute('/login').route.name).toBe('login')
+    // Dynamic CMS / storefront slugs fall back to home
+    expect(matchRoute('/servicing').route.name).toBe('home')
+    expect(matchRoute('/repairs').route.name).toBe('home')
+
+    // 2. Bike Shop Owner: /jobs/new opens Create Job directly & prefills deep-link query params
+    localFirst.setRole('shop', {
+      displayName: 'Marcus',
+      shopName: 'Camden Bikefix',
+      openingHours: 'Mon-Sat 09:00-18:00',
+      geohash: 'gcpvj0du'
+    })
+    await localFirst.savePart({
+      id: 'part_dl_1',
+      title: 'Hydraulic Bleed',
+      itemPrice: 12,
+      labourPrice: 28,
+      customerSelectable: true
+    })
+
+    const newJobEl = document.createElement('div')
+    const fakeApp = {
+      route: {
+        name: 'job-new',
+        path: '/jobs/new',
+        meta: { section: 'new-job' },
+        query: {
+          make: 'Brompton',
+          model: 'T Line',
+          dropoff: '2026-12-05 09:30',
+          notes: 'Rear brake spongy',
+          parts: 'part_dl_1'
+        }
+      }
+    }
+    const cleanupNew = renderJobsView(newJobEl, fakeApp, {}, { section: 'new-job' })
+    expect(newJobEl.querySelector('[data-testid="create-job-panel"]')).not.toBeNull()
+    expect(newJobEl.querySelector('#new-bike-make').value).toBe('Brompton')
+    expect(newJobEl.querySelector('#new-bike-model').value).toBe('T Line')
+    expect(newJobEl.querySelector('#new-job-dropoff-time').value).toBe('2026-12-05 09:30')
+    expect(newJobEl.querySelector('#new-job-notes').value).toBe('Rear brake spongy')
+    expect(newJobEl.querySelector('[data-testid="new-job-staged-parts"]').textContent).toContain(
+      'Hydraulic Bleed'
+    )
+    cleanupNew()
+
+    // 3. Bike Shop Owner: /parts opens Parts panel & /pages opens Shop Pages panel directly
+    const partsEl = document.createElement('div')
+    const cleanupParts = renderJobsView(partsEl, {}, {}, { section: 'parts' })
+    expect(partsEl.querySelector('[data-testid="parts-catalogue-panel"]')).not.toBeNull()
+    expect(partsEl.querySelector('.jobs-title').textContent.trim()).toBe('Parts Catalogue')
+    cleanupParts()
+
+    const pagesEl = document.createElement('div')
+    const cleanupPages = renderJobsView(pagesEl, {}, {}, { section: 'pages' })
+    expect(pagesEl.querySelector('[data-testid="shop-pages-panel"]')).not.toBeNull()
+    expect(pagesEl.querySelector('.jobs-title').textContent.trim()).toBe('Shop Pages')
+    cleanupPages()
+
+    // 4. Customer visiting /parts and /pages gets helpful role notices (never blank screen)
+    localFirst.setRole('customer', { displayName: 'Clara' })
+    const custPartsEl = document.createElement('div')
+    const cleanupCustParts = renderJobsView(custPartsEl, {}, {}, { section: 'parts' })
+    expect(custPartsEl.querySelector('[data-testid="parts-catalogue-panel"]')).toBeNull()
+    expect(custPartsEl.querySelector('[data-testid="route-role-notice"]')).not.toBeNull()
+    expect(custPartsEl.querySelector('a[href="/jobs/new"]')).not.toBeNull()
+    cleanupCustParts()
+
+    const custPagesEl = document.createElement('div')
+    const cleanupCustPages = renderJobsView(custPagesEl, {}, {}, { section: 'pages' })
+    expect(custPagesEl.querySelector('[data-testid="shop-pages-panel"]')).toBeNull()
+    expect(custPagesEl.querySelector('[data-testid="route-role-notice"]')).not.toBeNull()
+    cleanupCustPages()
+  })
+
+  it('shows a persistent footer with the selected bike shop, preserves shop info across reload/sync, and clears cleanly', () => {
+    const footerEl = document.createElement('footer')
+    document.body.appendChild(footerEl)
+
+    // Hidden when no bike shop is selected
+    expect(renderSelectedShopFooter(footerEl, localFirst)).toBe(false)
+    expect(footerEl.style.display).toBe('none')
+    expect(document.body.classList.contains('has-selected-shop-footer')).toBe(false)
+
+    // Selecting a shop persists shop metadata and renders the persistent footer
+    localFirst.setSelectedShop('shop_regents_bikeworks', 'pk_regents_123', [], {
+      shopId: 'shop_regents_bikeworks',
+      shopName: 'Regents Bikeworks',
+      openingHours: 'Mon-Sat 09:00-18:00',
+      phone: '+44 20 7946 0099',
+      geohash: 'gcpvj0du'
+    })
+    expect(renderSelectedShopFooter(footerEl, localFirst)).toBe(true)
+    expect(footerEl.style.display).toBe('')
+    expect(document.body.classList.contains('has-selected-shop-footer')).toBe(true)
+    expect(footerEl.querySelector('[data-testid="selected-shop-footer-name"]').textContent).toBe(
+      'Regents Bikeworks'
+    )
+    expect(footerEl.querySelector('[data-testid="selected-shop-footer-meta"]').textContent).toContain(
+      'Mon-Sat 09:00-18:00'
+    )
+    expect(footerEl.textContent).toContain('Verified')
+    expect(footerEl.querySelector('a[href="/jobs/new"]')).not.toBeNull()
+
+    // Persists through payload serialization & restore (reload / multi-device sync)
+    const savedPayload = localFirst.getPayloadFromState()
+    localFirst.resetState()
+    localFirst.applyPayloadToState(savedPayload)
+    expect(localFirst.getSelectedShopInfo()).toMatchObject({
+      shopId: 'shop_regents_bikeworks',
+      shopName: 'Regents Bikeworks',
+      openingHours: 'Mon-Sat 09:00-18:00',
+      phone: '+44 20 7946 0099'
+    })
+
+    // Clicking Clear in the footer clears the selected shop and hides the footer
+    footerEl.querySelector('#btn-clear-selected-shop').click()
+    expect(localFirst.getSelectedShopId()).toBe('')
+    expect(localFirst.getSelectedShopInfo()).toBeNull()
+    expect(renderSelectedShopFooter(footerEl, localFirst)).toBe(false)
+    expect(footerEl.style.display).toBe('none')
+    expect(document.body.classList.contains('has-selected-shop-footer')).toBe(false)
+
+    footerEl.remove()
   })
 })

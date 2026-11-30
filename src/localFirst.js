@@ -331,6 +331,7 @@ function createInitialState() {
     deletedShopPageIds: [],
     selectedShopId: '',
     selectedShopPublicKey: '',
+    selectedShopInfo: null,
     customerLocation: {
       geohash: '',
       autoUpdateOnVisit: false,
@@ -1412,9 +1413,10 @@ class LocalFirstCore extends EventTarget {
     if (role !== null && !ROLES.includes(role)) {
       throw new Error('Role must be "shop", "mechanic", "receptionist", "customer", or null')
     }
+    const prevProfile = { ...(this.state.profile || {}) }
     this.state.role = role
     const mergedProfile = {
-      ...(this.state.profile || {}),
+      ...prevProfile,
       ...profileUpdates
     }
     if (mergedProfile.geohash !== undefined) {
@@ -1439,7 +1441,12 @@ class LocalFirstCore extends EventTarget {
       role,
       profile: this.state.profile
     })
-    this.saveState()
+    // Role and displayName are strictly device-local; only trigger remote sync if a shared shop profile field actually changed
+    const syncedProfileFields = ['shopName', 'shopId', 'phone', 'email', 'openingHours', 'geohash']
+    const sharedProfileChanged =
+      role !== null &&
+      syncedProfileFields.some((k) => (prevProfile[k] || '') !== (mergedProfile[k] || ''))
+    this.saveState(!sharedProfileChanged)
     this.emitChange('role', { role, profile: this.state.profile })
     return this.state
   }
@@ -1620,16 +1627,14 @@ class LocalFirstCore extends EventTarget {
    */
   toPublicPart(part) {
     if (!part || typeof part !== 'object') return null
-    const {
-      cost: _c,
-      lastOrder: _lo,
-      orderedBy: _ob,
-      supplierId: _sid,
-      supplierPartNo: _spn,
-      barcode: _bc,
-      internalNotes: _in,
-      ...publicFields
-    } = part
+    const publicFields = { ...part }
+    delete publicFields.cost
+    delete publicFields.lastOrder
+    delete publicFields.orderedBy
+    delete publicFields.supplierId
+    delete publicFields.supplierPartNo
+    delete publicFields.barcode
+    delete publicFields.internalNotes
     return publicFields
   }
 
@@ -2064,7 +2069,13 @@ class LocalFirstCore extends EventTarget {
       this._verifiedShopItemCache.set(cacheKey, 'valid')
     })
 
-    this.setSelectedShop(bundle.shopId, bundle.ownerPublicKey, res.pages)
+    this.setSelectedShop(bundle.shopId, bundle.ownerPublicKey, res.pages, {
+      shopId: bundle.shopId,
+      shopName: bundle.shopName || '',
+      openingHours: bundle.openingHours || '',
+      phone: bundle.phone || '',
+      geohash: bundle.geohash || ''
+    })
     return true
   }
 
@@ -2322,7 +2333,7 @@ class LocalFirstCore extends EventTarget {
       if (!targetShopId) return []
       const selectedPk = this.getSelectedShopPublicKey()
       return this.state.parts.filter((p) => {
-        if (!p || !Boolean(p.customerSelectable)) return false
+        if (!p || !p.customerSelectable) return false
         if (p.shopId !== targetShopId) return false
         if (selectedPk) {
           return this._checkOrQueueShopItemVerification('part', p, selectedPk)
@@ -2874,7 +2885,8 @@ class LocalFirstCore extends EventTarget {
       )
     }
 
-    ;(this.state?.jobs || []).forEach((h) => {
+    const jobsForShop = this.state?.jobs || []
+    jobsForShop.forEach((h) => {
       if (h && h.shopId) {
         addShop(h.shopId, h.shopName || h.shopId, '', 0, h.ownerPublicKey || '')
       }
@@ -2883,22 +2895,49 @@ class LocalFirstCore extends EventTarget {
     return Array.from(shopMap.values()).sort((a, b) => a.shopName.localeCompare(b.shopName))
   }
 
-  setSelectedShop(shopId, publicKey = '', extraPages = []) {
+  setSelectedShop(shopId, publicKey = '', extraPages = [], shopMeta = null) {
     if (!this.state) this.state = createInitialState()
     const cleanId = String(shopId || '').trim()
     this.state.selectedShopId = cleanId
+    const found = cleanId
+      ? this.getAvailableShops(extraPages).find((s) => s.shopId === cleanId)
+      : null
     let resolvedPk = String(publicKey || '').trim()
-    if (!resolvedPk && cleanId) {
-      const found = this.getAvailableShops(extraPages).find((s) => s.shopId === cleanId)
-      if (found && found.publicKey) {
-        resolvedPk = found.publicKey
-      }
+    if (!resolvedPk && found && found.publicKey) {
+      resolvedPk = found.publicKey
     }
     this.state.selectedShopPublicKey = cleanId ? resolvedPk : ''
+    if (!cleanId) {
+      this.state.selectedShopInfo = null
+    } else {
+      const prevInfo =
+        this.state.selectedShopInfo && this.state.selectedShopInfo.shopId === cleanId
+          ? this.state.selectedShopInfo
+          : null
+      const meta = shopMeta && typeof shopMeta === 'object' ? shopMeta : {}
+      const resolvedName =
+        String(meta.shopName || '').trim() ||
+        (found?.shopName && found.shopName !== cleanId ? found.shopName : '') ||
+        String(prevInfo?.shopName || '').trim() ||
+        found?.shopName ||
+        cleanId
+      this.state.selectedShopInfo = {
+        shopId: cleanId,
+        shopName: resolvedName,
+        openingHours:
+          String(meta.openingHours || '').trim() || String(prevInfo?.openingHours || '').trim(),
+        phone: String(meta.phone || '').trim() || String(prevInfo?.phone || '').trim(),
+        geohash:
+          normalizeGeohash(meta.geohash || '', 8) ||
+          normalizeGeohash(found?.geohash || '', 8) ||
+          normalizeGeohash(prevInfo?.geohash || '', 8)
+      }
+    }
     this.saveState(true)
     this.emitChange('selected_shop', {
       shopId: this.state.selectedShopId,
-      publicKey: this.state.selectedShopPublicKey
+      publicKey: this.state.selectedShopPublicKey,
+      shopInfo: this.state.selectedShopInfo
     })
     return this.state.selectedShopId
   }
@@ -2909,6 +2948,28 @@ class LocalFirstCore extends EventTarget {
 
   getSelectedShopPublicKey() {
     return String(this.state?.selectedShopPublicKey || '').trim()
+  }
+
+  getSelectedShopInfo() {
+    const shopId = this.getSelectedShopId()
+    if (!shopId) return null
+    const stored =
+      this.state?.selectedShopInfo && this.state.selectedShopInfo.shopId === shopId
+        ? this.state.selectedShopInfo
+        : null
+    const found = this.getAvailableShops().find((s) => s.shopId === shopId) || null
+    const shopName =
+      String(stored?.shopName || '').trim() ||
+      String(found?.shopName || '').trim() ||
+      shopId
+    return {
+      shopId,
+      shopName,
+      openingHours: String(stored?.openingHours || '').trim(),
+      phone: String(stored?.phone || '').trim(),
+      geohash: normalizeGeohash(stored?.geohash || found?.geohash || '', 8),
+      publicKey: this.getSelectedShopPublicKey()
+    }
   }
 
   async _publishShopPageToFirestore(page) {
@@ -3365,7 +3426,8 @@ class LocalFirstCore extends EventTarget {
       this.state.bikes.push(serialized)
     }
 
-    ;(this.state.jobs || []).forEach((job) => {
+    const linkedJobs = this.state.jobs || []
+    linkedJobs.forEach((job) => {
       if (job.bike === id || (job.theBike && job.theBike.id === id)) {
         job.bike = id
         job.theBike = {
@@ -3652,6 +3714,7 @@ class LocalFirstCore extends EventTarget {
         profile: src.profile ? { ...src.profile } : {},
         selectedShopId: src.selectedShopId || '',
         selectedShopPublicKey: src.selectedShopPublicKey || '',
+        ...(src.selectedShopInfo ? { selectedShopInfo: { ...src.selectedShopInfo } } : {}),
         customerLocation: src.customerLocation ? { ...src.customerLocation } : undefined,
         jobs: jobsList,
         deletedJobIds: deletedJobs,
@@ -3749,6 +3812,7 @@ class LocalFirstCore extends EventTarget {
       profile: mergedProfile,
       selectedShopId: jobsB.selectedShopId || '',
       selectedShopPublicKey: jobsB.selectedShopPublicKey || '',
+      ...(jobsB.selectedShopInfo ? { selectedShopInfo: { ...jobsB.selectedShopInfo } } : {}),
       ...(jobsB.customerLocation ? { customerLocation: { ...jobsB.customerLocation } } : {}),
       jobs: jobsList,
       deletedJobIds,
@@ -3809,6 +3873,9 @@ class LocalFirstCore extends EventTarget {
       selectedShopId: this.state && this.state.selectedShopId ? this.state.selectedShopId : '',
       selectedShopPublicKey:
         this.state && this.state.selectedShopPublicKey ? this.state.selectedShopPublicKey : '',
+      ...(this.state && this.state.selectedShopInfo
+        ? { selectedShopInfo: { ...this.state.selectedShopInfo } }
+        : {}),
       customerLocation: this.getCustomerLocation(),
       bikes: serializedBikes,
       deletedBikeIds: deletedBikes.length > 0 ? Array.from(new Set(deletedBikes)) : [],
@@ -3955,6 +4022,22 @@ class LocalFirstCore extends EventTarget {
     }
     if (parsed.selectedShopPublicKey !== undefined) {
       this.state.selectedShopPublicKey = String(parsed.selectedShopPublicKey || '').trim()
+    }
+    if (parsed.selectedShopInfo !== undefined) {
+      this.state.selectedShopInfo =
+        parsed.selectedShopInfo &&
+        typeof parsed.selectedShopInfo === 'object' &&
+        parsed.selectedShopInfo.shopId
+          ? {
+              shopId: String(parsed.selectedShopInfo.shopId || '').trim(),
+              shopName: String(parsed.selectedShopInfo.shopName || '').trim(),
+              openingHours: String(parsed.selectedShopInfo.openingHours || '').trim(),
+              phone: String(parsed.selectedShopInfo.phone || '').trim(),
+              geohash: normalizeGeohash(parsed.selectedShopInfo.geohash || '', 8)
+            }
+          : null
+    } else if (!this.state.selectedShopId) {
+      this.state.selectedShopInfo = null
     }
     if (parsed.customerLocation && typeof parsed.customerLocation === 'object') {
       this.state.customerLocation = {
@@ -4139,7 +4222,9 @@ class LocalFirstCore extends EventTarget {
   loadState() {
     try {
       if (typeof localStorage === 'undefined') return this.state
-      const savedEngine = localStorage.getItem('habitual_storage_engine')
+      const savedEngine =
+        localStorage.getItem('habitual_v2_active_engine') ||
+        localStorage.getItem('habitual_storage_engine')
       if (savedEngine === 'indexedDB' || savedEngine === 'localStorage') {
         this.activeStorageEngine = savedEngine
       }
@@ -4724,6 +4809,9 @@ class LocalFirstCore extends EventTarget {
       selectedShopPublicKey: remoteIsNewer
         ? remotePayload.selectedShopPublicKey || localPayload.selectedShopPublicKey || ''
         : localPayload.selectedShopPublicKey || remotePayload.selectedShopPublicKey || '',
+      selectedShopInfo: remoteIsNewer
+        ? remotePayload.selectedShopInfo || localPayload.selectedShopInfo || null
+        : localPayload.selectedShopInfo || remotePayload.selectedShopInfo || null,
       bikes: [],
       parts: [],
       shopPages: [],
@@ -4732,7 +4820,8 @@ class LocalFirstCore extends EventTarget {
 
     const bikeMap = new Map()
     const processBikeList = (bikes) => {
-      ;(bikes || []).forEach((b) => {
+      if (!Array.isArray(bikes)) return
+      bikes.forEach((b) => {
         if (!b || !b.id) return
         if (deletedBikeSet && deletedBikeSet.has(b.id)) return
         if (!bikeMap.has(b.id)) {
@@ -4759,7 +4848,8 @@ class LocalFirstCore extends EventTarget {
 
     const partMap = new Map()
     const processPartList = (parts) => {
-      ;(parts || []).forEach((p) => {
+      if (!Array.isArray(parts)) return
+      parts.forEach((p) => {
         if (!p || !p.id) return
         if (deletedPartSet && deletedPartSet.has(p.id)) return
         const existing = partMap.get(p.id)
@@ -4782,7 +4872,8 @@ class LocalFirstCore extends EventTarget {
 
     const habitMap = new Map()
     const processHabitList = (habits) => {
-      ;(habits || []).forEach((h) => {
+      if (!Array.isArray(habits)) return
+      habits.forEach((h) => {
         if (!h || !h.id) return
         if (deletedSet && deletedSet.has(h.id)) return
         if (!habitMap.has(h.id)) {
@@ -5003,7 +5094,8 @@ class LocalFirstCore extends EventTarget {
     merged.privateParts = mergedPrivateParts
     const shopPageMap = new Map()
     const processShopPageList = (pages) => {
-      ;(pages || []).forEach((sp) => {
+      if (!Array.isArray(pages)) return
+      pages.forEach((sp) => {
         if (!sp || !sp.id) return
         if (deletedShopPageSet && deletedShopPageSet.has(sp.id)) return
         const existing = shopPageMap.get(sp.id)
@@ -5340,8 +5432,15 @@ class LocalFirstCore extends EventTarget {
 
         setSyncCode(newCode) {
           if (!newCode) return ''
+          const prevCode = this.getExistingSyncCode()
           const formatted = String(newCode).trim().toUpperCase().replace(/[^A-Z0-9-]/g, '')
           if (formatted) {
+            if (formatted !== prevCode) {
+              this.lastSentCiphertext = null
+              if (core.state) {
+                core.state.remoteHashHistory = []
+              }
+            }
             if (typeof localStorage !== 'undefined') {
               try {
                 localStorage.setItem('habitual_firestore_sync_code', formatted)

@@ -53,6 +53,7 @@ const emulatorSuites = [
   'tests/e2e-cross-browser-link-sync-emulator.mjs',
   'tests/e2e-sync-merge-conflicts-emulator.mjs',
   'tests/e2e-cloud-backup-fields-emulator.mjs',
+  'tests/e2e-firefox-role-switch-emulator.mjs',
   'tests/e2e-csv-customer-menu-cross-browser-emulator.mjs',
   'tests/e2e-encrypted-chat-emulator.mjs',
   'tests/e2e-security-privacy-emulator.mjs',
@@ -64,7 +65,8 @@ const emulatorSuites = [
 
 const standaloneSuites = [
   'tests/e2e-lan-sync-browser.mjs',
-  'tests/e2e-workshop-roles-pwa.mjs'
+  'tests/e2e-workshop-roles-pwa.mjs',
+  'tests/e2e-routes-offline.mjs'
 ]
 
 const java21Home = findJava21Home()

@@ -1,32 +1,13 @@
 import localFirst, { STATUSES, getStatus, getJobPricingBreakdown } from '../localFirst.js'
-import { renderRoleOnboarding } from './JobsView.js'
-import {
-  partMatchesBikeMake,
-  filterPartsList,
-  renderGroupedPartResultsHtml
-} from '../partPicker.js'
+import { renderRoleOnboarding } from './RoleOnboarding.js'
+import { filterPartsList, renderGroupedPartResultsHtml } from '../partPicker.js'
 import { renderSafeMarkdown } from '../markdown.js'
-
-function formatMoney(amount, app) {
-  if (app && typeof app.money === 'function') return app.money(amount)
-  return new Intl.NumberFormat('en-GB', { style: 'currency', currency: 'GBP' }).format(
-    +(amount || 0)
-  )
-}
-
-function calcPrice(services = [], app) {
-  if (app && typeof app.price === 'function') return app.price(services)
-  const sum = (services || []).reduce((acc, s) => acc + +(s.price || 0) * +(s.num || 1), 0)
-  return formatMoney(sum, app)
-}
-
-function escapeHtml(val) {
-  return String(val ?? '')
-    .replace(/&/g, '&amp;')
-    .replace(/"/g, '&quot;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-}
+import {
+  formatMoney,
+  calcPrice,
+  escapeHtml,
+  renderPartPickerRowHtml
+} from './viewUtils.js'
 
 export function buildPrintableTicketHtml(job, mode = 'receipt', app = null) {
   if (!job) return ''
@@ -820,29 +801,16 @@ export function renderJobView(container, app, params = {}) {
         resultsEl.innerHTML = `<div class="panel-hint" style="margin:0;">No parts match "${escapeHtml(query)}".</div>`
         return
       }
-      resultsEl.innerHTML = renderGroupedPartResultsHtml(matches, bikeMake, (p, showCat) => {
-        const meta = [p.make, showCat ? p.category : '', p.supplierPartNo].filter(Boolean).join(' · ')
-        const isMakeMatch = partMatchesBikeMake(p, bikeMake) > 0
-        const descMd = p.jobDescription || p.content || ''
-        return `
-          <div class="part-picker-row">
-            <div class="part-picker-info">
-              <div>
-                <strong>${escapeHtml(p.title)}</strong>
-                ${isMakeMatch ? `<span class="local-badge" style="margin-left:4px; font-size:0.72rem;">${escapeHtml(bikeMake)} match</span>` : ''}
-              </div>
-              ${meta ? `<span class="part-picker-meta">${escapeHtml(meta)}</span>` : ''}
-              <span class="part-picker-price">Part ${formatMoney(p.itemPrice, app)} + Labour ${formatMoney(p.labourPrice, app)}</span>
-              ${descMd ? `<div class="part-picker-meta" style="margin-top:4px;">${renderSafeMarkdown(descMd)}</div>` : ''}
-            </div>
-            <button
-              type="button"
-              class="btn btn-secondary btn-sm"
-              data-detail-quick-add-part="${escapeHtml(p.id)}"
-            >+ Add</button>
-          </div>
-        `
-      })
+      const hideDescInTree = localFirst.state.role === 'customer'
+      resultsEl.innerHTML = renderGroupedPartResultsHtml(matches, bikeMake, (p, showCat) =>
+        renderPartPickerRowHtml(p, {
+          showCat,
+          bikeMake,
+          app,
+          hideDesc: hideDescInTree,
+          buttonAttrs: `data-detail-quick-add-part="${escapeHtml(p.id)}"`
+        })
+      )
 
       resultsEl.querySelectorAll('[data-detail-quick-add-part]').forEach((btn) => {
         btn.addEventListener('click', () => {

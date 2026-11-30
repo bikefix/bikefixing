@@ -11,7 +11,17 @@ A local-first, offline-capable workshop management web app and CMS for **Bikefix
 
 ## Features
 
-### Local-First Workshop Portal (`/jobs` & `/job/:id`)
+### Local-First Workshop Portal (`/jobs`, `/jobs/new`, `/jobs/:id`, `/parts`, `/pages`, `/profile`, `/sync`)
+- **Dedicated Offline-Ready URLs** (all lazy route chunks are precached by `public/sw.js` via build-time `precache-manifest.json`):
+  - `/` — Public Storefront & Bike Shop Map (plus dynamic shop/CMS slugs like `/repairs`, `/servicing`, `/contact`)
+  - `/jobs` — Workshop / Reception / Mechanic / My Bikes dashboard
+  - `/jobs/new` — Dedicated Add / Book a Job URL (supports `?shop=`, `?parts=`, `?make=`, `?model=`, `?dropoff=`, `?notes=`, `?bike=` deep links)
+  - `/jobs/:id` *(and `/job/:id`)* — Single repair job detail, parts/labour, booking confirmation & E2EE chat
+  - `/parts` — Dedicated Parts Catalogue, CSV Import & Customer Menu manager *(bike shop staff)*
+  - `/pages` — Dedicated Shop Pages Markdown editor, legacy import & public storefront publishing *(bike shop owner)*
+  - `/profile` *(and `/login`)* — Local role, contact info & shop geohash map pin
+  - `/sync` — Encrypted Cloud / Local Wi-Fi LAN Sync, QR device pairing & JSON backups
+  - `/pages/create` & `/pages/edit/:id` *(and `/create`, `/edit/:id`)* — Legacy CMS page creator & editor
 - **Zero-Login Local Storage with Auto-IndexedDB Migration**: Works 100% locally in `localStorage` and automatically migrates to IndexedDB when storage approaches quota limits or throws `QuotaExceededError`.
 - **4 Workshop Roles** (click the active role badge in the header to switch roles):
   - **Bike Shop Owner**: Full view of all bikes, workshop jobs, parts, and sharing.

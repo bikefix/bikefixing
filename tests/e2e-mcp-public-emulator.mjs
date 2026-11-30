@@ -357,7 +357,8 @@ async function run() {
     assert.equal(bookData?.estimate?.labourTotal, 44)
     assert.equal(bookData?.estimate?.estimatedTotal, 64)
     assert.ok(
-      bookData?.bookingUrl?.includes('shop=shop_islington_spokes') &&
+      bookData?.bookingUrl?.includes('/jobs/new?') &&
+        bookData?.bookingUrl?.includes('shop=shop_islington_spokes') &&
         bookData?.bookingUrl?.includes('parts=mcp_bleed%2Cmcp_tube'),
       `Unexpected bookingUrl: ${bookData?.bookingUrl}`
     )

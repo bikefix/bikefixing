@@ -196,18 +196,18 @@ async function run() {
     const pickerHtml = await custPage.innerHTML('[data-testid="new-job-part-results"]')
     const pickerText = (await custPage.textContent('[data-testid="new-job-part-results"]')) || ''
 
-    // Customer MUST see both Customer Menu items and their rendered Markdown descriptions
+    // Customer MUST see both Customer Menu titles in the tree-style picker,
+    // WITHOUT cluttering the tree list with their Markdown descriptions yet
     assert.ok(
-      pickerHtml.includes('<strong>drivetrain clean</strong>'),
-      `Customer picker in Firefox must render converted Markdown bold: ${pickerHtml}`
+      pickerText.includes('Full Drivetrain Service') &&
+        pickerText.includes('Puncture & Tube Replacement'),
+      `Customer tree picker in Firefox must list both Customer Menu items: ${pickerText}`
     )
     assert.ok(
-      pickerHtml.includes('Degrease chain') && pickerHtml.includes('Check pad wear'),
-      'Customer picker in Firefox must render converted Markdown list items'
-    )
-    assert.ok(
-      pickerHtml.includes('<strong>new inner tube</strong>'),
-      'Customer picker in Firefox must render explicit Customer Menu Markdown'
+      !pickerHtml.includes('drivetrain clean') &&
+        !pickerHtml.includes('Degrease chain') &&
+        !pickerHtml.includes('new inner tube'),
+      `Customer tree picker must NOT display part descriptions before adding: ${pickerHtml}`
     )
 
     // Customer MUST NOT see workshop-only part or ANY private cost/supplier info
@@ -219,16 +219,23 @@ async function run() {
     assert.ok(!pickerText.includes('Sam Buyer'), 'Private buyer must not leak to Firefox')
     assert.ok(!pickerText.includes('11.50'), 'Private wholesale cost must not leak to Firefox')
 
-    // Customer stages "Full Drivetrain Service" -> staged part shows description while adding job
+    // Customer adds "Full Drivetrain Service" & "Emergency Puncture Kit" ->
+    // ONLY ONCE ADDED do their rendered Markdown descriptions appear!
     await custPage.click(
       '[data-testid="new-job-part-results"] [data-action="stage-new-job-part"][data-part-id="csv_html_svc"]'
+    )
+    await custPage.click(
+      '[data-testid="new-job-part-results"] [data-action="stage-new-job-part"][data-part-id="csv_tube_pub"]'
     )
 
     const stagedHtml = await custPage.innerHTML('[data-testid="new-job-staged-parts"]')
     assert.ok(
       stagedHtml.includes('Full Drivetrain Service') &&
-        stagedHtml.includes('<strong>drivetrain clean</strong>'),
-      `Staged part while adding job must display Markdown description: ${stagedHtml}`
+        stagedHtml.includes('<strong>drivetrain clean</strong>') &&
+        stagedHtml.includes('Degrease chain') &&
+        stagedHtml.includes('Check pad wear') &&
+        stagedHtml.includes('<strong>new inner tube</strong>'),
+      `Staged parts must display rendered Markdown descriptions once added: ${stagedHtml}`
     )
 
     // Save the job and verify JobView also displays the description cleanly

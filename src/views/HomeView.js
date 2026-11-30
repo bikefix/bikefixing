@@ -150,12 +150,19 @@ export function renderHomeView(container, app) {
       localFirst.setSelectedShop('')
       return
     }
+    const meta = {
+      shopId: shop.shopId,
+      shopName: shop.shopName || '',
+      openingHours: shop.openingHours || '',
+      phone: shop.phone || '',
+      geohash: shop.geohash || ''
+    }
     if (shop._bundle && shop._bundle.signature) {
       localFirst.applyPublicShopBundleForCustomer(shop._bundle).catch(() => {
-        localFirst.setSelectedShop(shop.shopId, shop.publicKey || '', getAllExtraPages())
+        localFirst.setSelectedShop(shop.shopId, shop.publicKey || '', getAllExtraPages(), meta)
       })
     } else {
-      localFirst.setSelectedShop(shop.shopId, shop.publicKey || '', getAllExtraPages())
+      localFirst.setSelectedShop(shop.shopId, shop.publicKey || '', getAllExtraPages(), meta)
     }
   }
 
@@ -662,6 +669,30 @@ export function renderHomeView(container, app) {
     app && typeof app.getPublicShops === 'function'
       ? app.getPublicShops((shops) => {
           remotePublicShops = Array.isArray(shops) ? shops : []
+          const curSelectedId = localFirst.getSelectedShopId()
+          if (curSelectedId) {
+            const matched = remotePublicShops.find((s) => s && s.shopId === curSelectedId)
+            const curInfo = localFirst.getSelectedShopInfo()
+            if (
+              matched &&
+              ((matched.shopName && curInfo?.shopName !== matched.shopName) ||
+                (matched.openingHours && !curInfo?.openingHours) ||
+                (matched.phone && !curInfo?.phone))
+            ) {
+              localFirst.setSelectedShop(
+                matched.shopId,
+                matched.ownerPublicKey || localFirst.getSelectedShopPublicKey(),
+                getAllExtraPages(),
+                {
+                  shopId: matched.shopId,
+                  shopName: matched.shopName || '',
+                  openingHours: matched.openingHours || '',
+                  phone: matched.phone || '',
+                  geohash: matched.geohash || ''
+                }
+              )
+            }
+          }
           const loc = localFirst.getCustomerLocation()
           if (
             !autoDownloadedThisVisit &&

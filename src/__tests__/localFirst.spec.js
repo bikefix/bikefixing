@@ -5576,4 +5576,153 @@ describe('Local-First Bikefix (Adapted from Habitual)', () => {
       globalThis.fetch = origFetch
     }
   })
+
+  it('syncs shop name, phone, email, opening hours, location, and owner name (when blank) via Sync Code without letting mechanic/receptionist name edits overwrite other devices', async () => {
+    const cloudDocs = {}
+    const origInit = localFirst.SyncTargets.Firestore.init
+    const origDb = localFirst.SyncTargets.Firestore.db
+    localFirst.SyncTargets.Firestore.init = vi.fn().mockImplementation(() => {
+      localFirst.SyncTargets.Firestore.db = {
+        collection: (colName) => {
+          expect(colName).toBe('workshop_sync')
+          return {
+            doc: (docId) => ({
+              get: () =>
+                Promise.resolve({
+                  exists: Boolean(cloudDocs[docId]),
+                  data: () => cloudDocs[docId]
+                }),
+              set: (data, opts) => {
+                cloudDocs[docId] =
+                  opts && opts.merge ? { ...(cloudDocs[docId] || {}), ...data } : { ...data }
+                return Promise.resolve()
+              },
+              onSnapshot: () => () => {}
+            })
+          }
+        }
+      }
+      return Promise.resolve(localFirst.SyncTargets.Firestore.db)
+    })
+
+    const syncCode = 'HAB-OWNER1'
+    const pass = 'shared-workshop-passphrase-2026'
+
+    try {
+      // 1. Device A (Owner "Marcus") configures full shop profile & syncs to cloud
+      localFirst.setRole('shop', {
+        displayName: 'Marcus',
+        shopName: 'Camden Bikefix',
+        phone: '+44 20 7946 0001',
+        email: 'workshop@camdenbikefix.co.uk',
+        openingHours: 'Mon-Sat 09:00-18:00',
+        geohash: 'gcpvj0du'
+      })
+      expect(localFirst.state.profile.ownerName).toBe('Marcus')
+
+      localFirst.SyncTargets.Firestore.setSyncCode(syncCode)
+      await localFirst.SyncManager.updatePassphrase(pass)
+      localFirst.SyncManager.toggleTarget('firestore', true, { skipAutoSync: true })
+      await localFirst.SyncManager.pullAndMergeAll({ detectConflicts: true })
+      expect(cloudDocs[syncCode]?.ciphertext?.startsWith('ENC:')).toBe(true)
+
+      const deviceASavedState = JSON.stringify(localFirst.getPayloadFromState())
+
+      // 2. Device B (brand-new blank device) enters Sync Code + Passphrase on /sync and clicks Save & Sync Code
+      localFirst.resetState()
+      localStorage.removeItem('habitual_firestore_sync_code')
+      localFirst.SyncManager.settings.enabledTargets = []
+      localFirst.SyncManager.settings.passphrase = ''
+      localStorage.setItem('habitual_firestore_share_mode', 'true')
+
+      const syncElB = document.createElement('div')
+      renderSyncView(syncElB, {})
+      syncElB.querySelector('#input-sync-passphrase').value = pass
+      syncElB.querySelector('#input-firestore-sync-code').value = syncCode
+      syncElB.querySelector('#btn-save-firestore-code').click()
+
+      await vi.waitFor(() => {
+        expect(localFirst.state.profile.shopName).toBe('Camden Bikefix')
+      })
+      expect(localFirst.state.profile.phone).toBe('+44 20 7946 0001')
+      expect(localFirst.state.profile.email).toBe('workshop@camdenbikefix.co.uk')
+      expect(localFirst.state.profile.openingHours).toBe('Mon-Sat 09:00-18:00')
+      expect(localFirst.state.profile.geohash).toBe('gcpvj0du')
+      // Blank name on Device B is auto-filled with the shop owner's name
+      expect(localFirst.state.profile.ownerName).toBe('Marcus')
+      expect(localFirst.state.profile.displayName).toBe('Marcus')
+
+      // 3. On Device B, a Mechanic changes their role & local name to "Sam Mechanic" and pushes a job update
+      localFirst.setRole('mechanic', { displayName: 'Sam Mechanic' })
+      expect(localFirst.state.profile.displayName).toBe('Sam Mechanic')
+      expect(localFirst.state.profile.ownerName).toBe('Marcus')
+      await localFirst.saveJob({ name: 'Wheel Truing', status: 'ToDo' })
+      await localFirst.SyncManager.broadcastWrite()
+
+      // 4. Device C (fresh device that left name blank -> generic "Receptionist") syncs AFTER Mechanic pushed
+      localFirst.resetState()
+      localFirst.setRole('receptionist', { displayName: 'Receptionist' })
+      localFirst.SyncTargets.Firestore.setSyncCode(syncCode)
+      localFirst.SyncManager.settings.passphrase = pass
+      localFirst.SyncManager.toggleTarget('firestore', true, { skipAutoSync: true })
+      await localFirst.SyncManager.pullAndMergeAll({ detectConflicts: true })
+
+      expect(localFirst.state.role).toBe('receptionist')
+      expect(localFirst.state.profile.shopName).toBe('Camden Bikefix')
+      expect(localFirst.state.profile.phone).toBe('+44 20 7946 0001')
+      expect(localFirst.state.profile.email).toBe('workshop@camdenbikefix.co.uk')
+      expect(localFirst.state.profile.openingHours).toBe('Mon-Sat 09:00-18:00')
+      expect(localFirst.state.profile.geohash).toBe('gcpvj0du')
+      // Inherits shop owner's name ("Marcus"), NOT the mechanic's name ("Sam Mechanic")!
+      expect(localFirst.state.profile.ownerName).toBe('Marcus')
+      expect(localFirst.state.profile.displayName).toBe('Marcus')
+
+      // 5. Device A pulls Mechanic's update -> keeps "Marcus", then updates phone & hours -> Device B keeps "Sam Mechanic"
+      localFirst.resetState()
+      localFirst.applyPayloadToState(JSON.parse(deviceASavedState))
+      localFirst.SyncTargets.Firestore.setSyncCode(syncCode)
+      localFirst.SyncManager.settings.passphrase = pass
+      localFirst.SyncManager.toggleTarget('firestore', true, { skipAutoSync: true })
+      await localFirst.SyncManager.pullAndMergeAll({ detectConflicts: true })
+      expect(localFirst.state.profile.displayName).toBe('Marcus')
+      expect(localFirst.state.jobs.some((j) => j.name === 'Wheel Truing')).toBe(true)
+
+      // Owner updates phone & opening hours
+      localFirst.setRole('shop', {
+        phone: '+44 20 7946 9999',
+        openingHours: 'Tue-Sun 10:00-17:00'
+      })
+      localFirst.state.updatedAt = Date.now() + 5000
+      await localFirst.SyncManager.broadcastWrite()
+
+      // Device B (Mechanic "Sam Mechanic") pulls -> gets updated shop phone/hours, keeps "Sam Mechanic" & mechanic role!
+      const mergedOnMechanic = localFirst.mergeStatePayloads(
+        {
+          version: 3,
+          updatedAt: 1000,
+          role: 'mechanic',
+          profile: {
+            displayName: 'Sam Mechanic',
+            ownerName: 'Marcus',
+            shopName: 'Camden Bikefix',
+            shopId: 'shop_camden_bikefix',
+            phone: '+44 20 7946 0001',
+            email: 'workshop@camdenbikefix.co.uk',
+            openingHours: 'Mon-Sat 09:00-18:00',
+            geohash: 'gcpvj0du'
+          }
+        },
+        localFirst.getPayloadFromState()
+      )
+      expect(mergedOnMechanic.role).toBe('mechanic')
+      expect(mergedOnMechanic.profile.displayName).toBe('Sam Mechanic')
+      expect(mergedOnMechanic.profile.ownerName).toBe('Marcus')
+      expect(mergedOnMechanic.profile.phone).toBe('+44 20 7946 9999')
+      expect(mergedOnMechanic.profile.openingHours).toBe('Tue-Sun 10:00-17:00')
+    } finally {
+      localFirst.SyncTargets.Firestore.stopLiveSync()
+      localFirst.SyncTargets.Firestore.init = origInit
+      localFirst.SyncTargets.Firestore.db = origDb
+    }
+  })
 })

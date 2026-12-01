@@ -309,6 +309,19 @@ function slugifyShopId(value) {
   return cleaned ? `shop_${cleaned}` : ''
 }
 
+const GENERIC_ROLE_DISPLAY_NAMES = new Set([
+  'bike shop owner',
+  'bike shop',
+  'mechanic',
+  'receptionist',
+  'customer'
+])
+
+function isBlankOrGenericDisplayName(name) {
+  const trimmed = String(name || '').trim()
+  return !trimmed || GENERIC_ROLE_DISPLAY_NAMES.has(trimmed.toLowerCase())
+}
+
 function createInitialState() {
   const jobs = []
   const bikes = []
@@ -318,6 +331,7 @@ function createInitialState() {
     role: null, // 'shop' | 'mechanic' | 'receptionist' | 'customer' | null (null triggers first-time prompt)
     profile: {
       displayName: '',
+      ownerName: '',
       shopName: '',
       shopId: '',
       phone: '',
@@ -1436,8 +1450,16 @@ class LocalFirstCore extends EventTarget {
         'shop'
       mergedProfile.shopName = shopLabel
       mergedProfile.shopId = profileUpdates.shopId || slugifyShopId(shopLabel)
+      if (profileUpdates.ownerName !== undefined) {
+        mergedProfile.ownerName = String(profileUpdates.ownerName || '').trim()
+      } else if (!isBlankOrGenericDisplayName(mergedProfile.displayName)) {
+        mergedProfile.ownerName = String(mergedProfile.displayName).trim()
+      }
     } else if (profileUpdates.shopId !== undefined) {
       mergedProfile.shopId = profileUpdates.shopId
+    }
+    if (mergedProfile.ownerName === undefined) {
+      mergedProfile.ownerName = String(prevProfile.ownerName || '').trim()
     }
     this.state.profile = mergedProfile
     this.recordUpdateEvent({
@@ -1446,7 +1468,15 @@ class LocalFirstCore extends EventTarget {
       profile: this.state.profile
     })
     // Role and displayName are strictly device-local; only trigger remote sync if a shared shop profile field actually changed
-    const syncedProfileFields = ['shopName', 'shopId', 'phone', 'email', 'openingHours', 'geohash']
+    const syncedProfileFields = [
+      'shopName',
+      'shopId',
+      'ownerName',
+      'phone',
+      'email',
+      'openingHours',
+      'geohash'
+    ]
     const sharedProfileChanged =
       role !== null &&
       syncedProfileFields.some((k) => (prevProfile[k] || '') !== (mergedProfile[k] || ''))
@@ -4176,6 +4206,7 @@ class LocalFirstCore extends EventTarget {
           ? {
               shopId: src.profile.shopId || '',
               shopName: src.profile.shopName || '',
+              ownerName: src.profile.ownerName || '',
               openingHours: src.profile.openingHours || '',
               geohash: src.profile.geohash || '',
               phone: src.profile.phone || '',
@@ -4223,6 +4254,7 @@ class LocalFirstCore extends EventTarget {
       ...partsProfile,
       ...jobsProfile,
       displayName: pickBucketProfile('displayName'),
+      ownerName: pickBucketProfile('ownerName'),
       shopName: pickBucketProfile('shopName'),
       shopId: pickBucketProfile('shopId'),
       phone: pickBucketProfile('phone'),
@@ -4304,7 +4336,15 @@ class LocalFirstCore extends EventTarget {
       profile:
         this.state && this.state.profile
           ? { ...this.state.profile }
-          : { displayName: '', shopName: '', shopId: '', phone: '', email: '', openingHours: '' },
+          : {
+              displayName: '',
+              ownerName: '',
+              shopName: '',
+              shopId: '',
+              phone: '',
+              email: '',
+              openingHours: ''
+            },
       selectedShopId: this.state && this.state.selectedShopId ? this.state.selectedShopId : '',
       selectedShopPublicKey:
         this.state && this.state.selectedShopPublicKey ? this.state.selectedShopPublicKey : '',
@@ -4366,8 +4406,14 @@ class LocalFirstCore extends EventTarget {
     }
     if (parsed.profile && typeof parsed.profile === 'object') {
       const shopLabel = parsed.profile.shopName || parsed.profile.displayName || ''
+      const inferredOwnerName =
+        String(parsed.profile.ownerName || '').trim() ||
+        (this.state.role === 'shop' && !isBlankOrGenericDisplayName(parsed.profile.displayName)
+          ? String(parsed.profile.displayName || '').trim()
+          : '')
       this.state.profile = {
         displayName: parsed.profile.displayName || '',
+        ownerName: inferredOwnerName,
         shopName: parsed.profile.shopName || '',
         shopId:
           parsed.profile.shopId ||
@@ -5132,6 +5178,31 @@ class LocalFirstCore extends EventTarget {
     const remoteDisplayName = String(
       (remotePayload.profile && remotePayload.profile.displayName) || ''
     ).trim()
+    const extractOwnerName = (payload, fallbackDisplay) => {
+      const explicit = String((payload.profile && payload.profile.ownerName) || '').trim()
+      if (explicit) return explicit
+      if (payload.role === 'shop' && !isBlankOrGenericDisplayName(fallbackDisplay)) {
+        return fallbackDisplay
+      }
+      return ''
+    }
+    const localOwnerName = extractOwnerName(localPayload, localDisplayName)
+    const remoteOwnerName = extractOwnerName(remotePayload, remoteDisplayName)
+    const mergedOwnerName = remoteIsNewer
+      ? remoteOwnerName || localOwnerName
+      : localOwnerName || remoteOwnerName
+
+    // Device-local user name:
+    // - If this device already has a custom user name (e.g. a Mechanic or Receptionist), preserve it.
+    // - If this device's name is blank (or a generic role placeholder), fill in the shop owner's name
+    //   assuming it's the same person syncing a new device; they can change it locally afterwards.
+    const mergedDisplayName = !isBlankOrGenericDisplayName(localDisplayName)
+      ? localDisplayName
+      : mergedOwnerName ||
+        (!isBlankOrGenericDisplayName(remoteDisplayName)
+          ? remoteDisplayName
+          : localDisplayName || remoteDisplayName)
+
     const mergedPublishAt = Math.max(
       Number(localPayload.profile?.lastPublicPublishAt || 0) || 0,
       Number(remotePayload.profile?.lastPublicPublishAt || 0) || 0
@@ -5139,8 +5210,8 @@ class LocalFirstCore extends EventTarget {
     const mergedProfile = {
       ...secondaryProfile,
       ...primaryProfile,
-      // Device-local user name: never overwrite this device's user name with another device's name
-      displayName: localDisplayName || remoteDisplayName,
+      displayName: mergedDisplayName,
+      ownerName: mergedOwnerName,
       shopName: pickNonEmpty('shopName'),
       shopId: pickNonEmpty('shopId'),
       phone: pickNonEmpty('phone'),
@@ -5964,12 +6035,14 @@ class LocalFirstCore extends EventTarget {
           return self.init().then(() => {
             const docRef = self.db.collection('workshop_sync').doc(syncCode)
             const performUpload = () => {
-              self.lastSentCiphertext = encryptedText
-              if (!core.state.remoteHashHistory) core.state.remoteHashHistory = []
-              if (currentDataHash && !core.state.remoteHashHistory.includes(currentDataHash)) {
-                core.state.remoteHashHistory.push(currentDataHash)
-                if (core.state.remoteHashHistory.length > 50) {
-                  core.state.remoteHashHistory.shift()
+              if (self.getSyncCode() === syncCode) {
+                self.lastSentCiphertext = encryptedText
+                if (!core.state.remoteHashHistory) core.state.remoteHashHistory = []
+                if (currentDataHash && !core.state.remoteHashHistory.includes(currentDataHash)) {
+                  core.state.remoteHashHistory.push(currentDataHash)
+                  if (core.state.remoteHashHistory.length > 50) {
+                    core.state.remoteHashHistory.shift()
+                  }
                 }
               }
               const serverTs =
@@ -7335,7 +7408,7 @@ class LocalFirstCore extends EventTarget {
           })
       },
 
-      toggleTarget(targetName, enable) {
+      toggleTarget(targetName, enable, options = {}) {
         const idx = this.settings.enabledTargets.indexOf(targetName)
         if (enable && idx === -1) {
           this.settings.enabledTargets.push(targetName)
@@ -7346,16 +7419,26 @@ class LocalFirstCore extends EventTarget {
 
         if (targetName === 'firestore') {
           if (enable) {
-            core.SyncTargets.Firestore.startLiveSync()
-            this.postToFirestoreIfReady()
-            this.pullAndMergeAll()
+            if (!options.skipAutoSync) {
+              // Always pull & merge BEFORE any upload so a new device joining an existing
+              // sync code downloads the shop profile & jobs instead of overwriting them!
+              this.pullAndMergeAll({ detectConflicts: true })
+                .catch(() => {})
+                .finally(() => {
+                  if (this.isTargetEnabled('firestore')) {
+                    core.SyncTargets.Firestore.startLiveSync()
+                  }
+                })
+            }
           } else {
             core.SyncTargets.Firestore.stopLiveSync()
           }
         } else if (targetName === 'localLan' && core.SyncTargets.LocalLAN) {
           if (enable) {
-            core.SyncTargets.LocalLAN.startLiveSync()
-            this.pullAndMergeAll()
+            if (!options.skipAutoSync) {
+              core.SyncTargets.LocalLAN.startLiveSync()
+              this.pullAndMergeAll({ detectConflicts: true }).catch(() => {})
+            }
           } else {
             core.SyncTargets.LocalLAN.stopLiveSync()
           }
@@ -7395,20 +7478,12 @@ class LocalFirstCore extends EventTarget {
             if (core.E2EE && core.E2EE._keyCache) {
               core.E2EE._keyCache.clear()
             }
-            const uploadPromises = []
-            if (self.isTargetEnabled('firestore')) {
-              uploadPromises.push(core.SyncTargets.Firestore.uploadBackup(generatedCiphertext))
+            if (self.isTargetEnabled('firestore') || self.isTargetEnabled('localLan')) {
+              // Pull & merge first so a new device entering an existing channel's passphrase
+              // inherits the remote shop profile instead of overwriting it with empty local state.
+              return self.pullAndMergeAll({ detectConflicts: true })
             }
-            if (self.isTargetEnabled('localLan') && core.SyncTargets.LocalLAN) {
-              uploadPromises.push(
-                core.SyncTargets.LocalLAN.uploadShardedBuckets(
-                  currentPayload,
-                  trimmed,
-                  true
-                ).catch(() => {})
-              )
-            }
-            return Promise.all(uploadPromises)
+            return Promise.resolve()
           })
           .then(() => ({ success: true, hash: beforeHash, ciphertext: generatedCiphertext }))
       },
@@ -7429,8 +7504,8 @@ class LocalFirstCore extends EventTarget {
         return ''
       },
 
-      setFirestoreEnabled(enable) {
-        this.toggleTarget('firestore', Boolean(enable))
+      setFirestoreEnabled(enable, options = {}) {
+        this.toggleTarget('firestore', Boolean(enable), options)
       },
 
       getDevicePairingLink(customCode, customPassphrase) {
@@ -7478,7 +7553,7 @@ class LocalFirstCore extends EventTarget {
           if (lanPairingProof) {
             core.SyncTargets.LocalLAN.setPairingProof(lanPairingProof, formattedCode)
           }
-          this.toggleTarget('localLan', true)
+          this.toggleTarget('localLan', true, { skipAutoSync: true })
         } else {
           if (typeof localStorage !== 'undefined') {
             try {
@@ -7487,7 +7562,7 @@ class LocalFirstCore extends EventTarget {
               // ignore
             }
           }
-          this.setFirestoreEnabled(true)
+          this.setFirestoreEnabled(true, { skipAutoSync: true })
         }
         this.saveSyncSettings()
         return this.pullAndMergeAll({ detectConflicts: true }).then((res) => {
@@ -7517,7 +7592,7 @@ class LocalFirstCore extends EventTarget {
         })
       },
 
-      broadcastWrite(payload) {
+      broadcastWrite(payload, options = {}) {
         const self = this
         const targets = self.settings.enabledTargets || []
         const passphrase = self.settings.passphrase
@@ -7532,6 +7607,7 @@ class LocalFirstCore extends EventTarget {
         }
 
         const isDuplicateInHistory =
+          !options.force &&
           Array.isArray(core.state.remoteHashHistory) &&
           core.state.remoteHashHistory.includes(currentHash)
 
@@ -7592,7 +7668,7 @@ class LocalFirstCore extends EventTarget {
         return Promise.all(pullPromises).then((results) => {
           const validSnapshots = results.filter((r) => r !== null && r !== undefined)
           if (validSnapshots.length === 0) {
-            return self.broadcastWrite(core.getPayloadFromState()).then(() => ({
+            return self.broadcastWrite(core.getPayloadFromState(), { force: true }).then(() => ({
               merged: false,
               uploadedLocal: true
             }))
@@ -7686,7 +7762,7 @@ class LocalFirstCore extends EventTarget {
             // Defer overwriting remote shop profile while the user chooses between conflicting
             // shopName / openingHours values; resolveProfileConflicts() will broadcast the winner!
             if (!allRemotesHaveFinalHash && !detectedConflicts) {
-              return self.broadcastWrite(currentMerged).then(() => ({
+              return self.broadcastWrite(currentMerged, { force: true }).then(() => ({
                 merged: true,
                 hasChanges,
                 conflicts: null

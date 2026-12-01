@@ -635,22 +635,34 @@ export function renderSyncView(container, app) {
         return
       }
       const formatted = localFirst.SyncTargets.Firestore.setSyncCode(rawCode)
-      const currentPass = localFirst.SyncManager.settings.passphrase
+      const typedPass = wrapper.querySelector('#input-sync-passphrase')?.value.trim() || ''
+      const currentPass = typedPass || localFirst.SyncManager.settings.passphrase
       if (!currentPass) {
         feedbackMsg = `Sync Code set to ${formatted}. Please save a Master Passphrase to start syncing.`
         render()
         return
       }
-      if (!localFirst.SyncManager.isTargetEnabled('firestore')) {
-        localFirst.SyncManager.toggleTarget('firestore', true)
+      if (currentPass !== localFirst.SyncManager.settings.passphrase) {
+        localFirst.SyncManager.settings.passphrase = currentPass
+        localFirst.SyncManager.saveSyncSettings()
+        if (localFirst.E2EE && localFirst.E2EE._keyCache) {
+          localFirst.E2EE._keyCache.clear()
+        }
       }
-      localFirst.SyncManager.postToFirestoreIfReady()
-      localFirst.SyncManager.pullAndMergeAll()
+      if (!localFirst.SyncManager.isTargetEnabled('firestore')) {
+        localFirst.SyncManager.toggleTarget('firestore', true, { skipAutoSync: true })
+      }
+      // Pull & merge FIRST so joining an existing sync code downloads the shop details
+      // (name, phone, email, opening hours, location, and owner name) before any write-back.
+      localFirst.SyncManager.pullAndMergeAll({ detectConflicts: true })
         .then(() => {
+          localFirst.SyncTargets.Firestore.startLiveSync()
+          updateAppUser()
           feedbackMsg = `Saved & synced with multi-device channel ${formatted}!`
           render()
         })
         .catch(() => {
+          localFirst.SyncTargets.Firestore.startLiveSync()
           feedbackMsg = `Sync Code saved (${formatted}).`
           render()
         })

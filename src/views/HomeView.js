@@ -7,6 +7,12 @@ import localFirst, {
 } from '../localFirst.js'
 import { renderSafeMarkdown } from '../markdown.js'
 import { slugToShopId, getShopBookingPath } from './viewUtils.js'
+import {
+  resolveLocationInput,
+  resolveLocationSync,
+  isRawGeohashInput,
+  formatGeohashAreaHint
+} from '../postcodeLookup.js'
 
 const DEFAULT_BIKEBOOK_URL = 'https://bikebook.co.uk/mechanic/bikefix/book'
 
@@ -295,12 +301,12 @@ export function renderHomeView(container, app, params = {}) {
       </div>
       <div class="form-row-3" style="margin-bottom: 8px;">
         <label class="form-field">
-          <span>Your 8-Char Geohash</span>
+          <span>Your Postcode or Area</span>
           <input
             type="text"
             id="input-customer-geohash"
             data-testid="input-customer-geohash"
-            placeholder="e.g. gcpvj0du"
+            placeholder="e.g. NW1 8AF or Camden"
             value="${loc.geohash || ''}"
           />
         </label>
@@ -348,11 +354,39 @@ export function renderHomeView(container, app, params = {}) {
     })
 
     locPanelEl.querySelector('#btn-save-customer-loc')?.addEventListener('click', () => {
-      const gh = locPanelEl.querySelector('#input-customer-geohash')?.value.trim() || ''
+      const rawLoc = locPanelEl.querySelector('#input-customer-geohash')?.value.trim() || ''
       const radiusKm = Number(locPanelEl.querySelector('#select-customer-radius')?.value || 15)
-      localFirst.setCustomerLocation({ geohash: gh, radiusKm })
-      locationStatusMsg = gh ? `Location set to ${gh} (${radiusKm} km).` : 'Location cleared.'
-      renderShopSelectorBar()
+      if (!rawLoc) {
+        localFirst.setCustomerLocation({ geohash: '', radiusKm })
+        locationStatusMsg = 'Location cleared.'
+        renderShopSelectorBar()
+        return
+      }
+      if (isRawGeohashInput(rawLoc)) {
+        localFirst.setCustomerLocation({ geohash: rawLoc, radiusKm })
+        const hint = formatGeohashAreaHint(rawLoc)
+        locationStatusMsg = `Location set to ${hint ? `${hint} (${rawLoc})` : rawLoc} (${radiusKm} km).`
+        renderShopSelectorBar()
+        return
+      }
+      locationStatusMsg = `Looking up "${rawLoc}"...`
+      renderCustomerLocationPanel()
+      resolveLocationInput(rawLoc)
+        .then((res) => {
+          const hash = res?.geohash || resolveLocationSync(rawLoc)
+          if (!hash) {
+            locationStatusMsg = `Could not find "${rawLoc}". Try a UK postcode (e.g. NW1 8AF) or Use My GPS.`
+            renderCustomerLocationPanel()
+            return
+          }
+          localFirst.setCustomerLocation({ geohash: hash, radiusKm })
+          locationStatusMsg = `Location set to ${res?.label || hash} (${radiusKm} km).`
+          renderShopSelectorBar()
+        })
+        .catch(() => {
+          locationStatusMsg = `Could not find "${rawLoc}".`
+          renderCustomerLocationPanel()
+        })
     })
 
     locPanelEl.querySelector('#btn-update-customer-geo')?.addEventListener('click', () => {
@@ -386,15 +420,24 @@ export function renderHomeView(container, app, params = {}) {
     })
 
     locPanelEl.querySelector('#btn-download-local-shops')?.addEventListener('click', () => {
-      const gh = locPanelEl.querySelector('#input-customer-geohash')?.value.trim() || ''
+      const rawLoc = locPanelEl.querySelector('#input-customer-geohash')?.value.trim() || ''
       const radiusKm = Number(locPanelEl.querySelector('#select-customer-radius')?.value || 15)
-      if (gh) localFirst.setCustomerLocation({ geohash: gh, radiusKm })
-      localFirst.downloadLocalShopsPublicContent(remotePublicShops, { geohash: gh, radiusKm }).then(
-        (res) => {
-          locationStatusMsg = `Downloaded verified public content from ${res.downloadedShops.length} local shop(s) (${res.pagesCount} page(s), ${res.partsCount} part(s)).`
-          renderShopSelectorBar()
-        }
-      )
+      const runDownload = (gh) => {
+        if (gh) localFirst.setCustomerLocation({ geohash: gh, radiusKm })
+        localFirst
+          .downloadLocalShopsPublicContent(remotePublicShops, { geohash: gh, radiusKm })
+          .then((res) => {
+            locationStatusMsg = `Downloaded verified public content from ${res.downloadedShops.length} local shop(s) (${res.pagesCount} page(s), ${res.partsCount} part(s)).`
+            renderShopSelectorBar()
+          })
+      }
+      if (!rawLoc || isRawGeohashInput(rawLoc)) {
+        runDownload(rawLoc)
+        return
+      }
+      resolveLocationInput(rawLoc)
+        .then((res) => runDownload(res?.geohash || resolveLocationSync(rawLoc)))
+        .catch(() => runDownload(resolveLocationSync(rawLoc)))
     })
   }
 
@@ -417,7 +460,12 @@ export function renderHomeView(container, app, params = {}) {
     locBtn.id = 'btn-toggle-customer-location'
     locBtn.className = showLocationPanel ? 'btn btn-primary btn-sm' : 'btn btn-secondary btn-sm'
     locBtn.setAttribute('data-testid', 'btn-toggle-customer-location')
-    locBtn.textContent = custLoc.geohash ? `📍 ${custLoc.geohash}` : '📍 Location'
+    const locAreaHint = custLoc.geohash ? formatGeohashAreaHint(custLoc.geohash) : ''
+    const locShortLabel = locAreaHint ? locAreaHint.split(' · ')[0] : custLoc.geohash
+    locBtn.textContent = custLoc.geohash ? `📍 ${locShortLabel}` : '📍 Location'
+    if (custLoc.geohash) {
+      locBtn.title = locAreaHint ? `${locAreaHint} (${custLoc.geohash})` : custLoc.geohash
+    }
     locBtn.addEventListener('click', () => {
       showLocationPanel = !showLocationPanel
       renderShopSelectorBar()

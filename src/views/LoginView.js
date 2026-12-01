@@ -1,4 +1,10 @@
 import localFirst, { normalizeGeohash, encodeGeohash } from '../localFirst.js'
+import {
+  resolveLocationInput,
+  resolveLocationSync,
+  isRawGeohashInput,
+  formatGeohashAreaHint
+} from '../postcodeLookup.js'
 import { renderProfileConflictCardHtml, bindProfileConflictEvents } from '../conflictPrompt.js'
 import {
   escapeAttr,
@@ -190,27 +196,46 @@ export function renderLoginView(container, app) {
             </label>
 
             <label class="form-field" style="margin-top: 8px;">
-              <span>Shop Location (8-char Geohash)</span>
-              <div class="input-with-icon" style="display: flex; gap: 6px; align-items: center;">
+              <span>Shop Location (Postcode or Area)</span>
+              <div class="input-with-icon" style="display: flex; gap: 6px; align-items: center; flex-wrap: wrap;">
                 <input
                   type="text"
                   id="identity-geohash"
                   data-testid="input-shop-geohash"
-                  maxlength="8"
                   value="${escapeAttr(profile.geohash || '')}"
-                  placeholder="e.g. gcpvj0du"
-                  style="font-family: monospace; max-width: 180px;"
+                  placeholder="e.g. NW1 8AF or Camden"
+                  style="min-width: 180px; max-width: 220px;"
                 />
+                <button
+                  type="button"
+                  id="btn-lookup-geohash"
+                  data-testid="btn-lookup-geohash"
+                  class="btn btn-secondary btn-sm"
+                >
+                  Find
+                </button>
                 <button
                   type="button"
                   id="btn-open-geohash-map"
                   data-testid="btn-open-geohash-map"
                   class="btn btn-secondary btn-sm"
-                  title="Pick location on geohash.softeng.co map"
-                  aria-label="Open Geohash Map"
+                  title="Pick shop location on map"
+                  aria-label="Open Shop Location Map"
                 >
                   &#128506;
                 </button>
+              </div>
+              <div id="profile-location-hint" data-testid="profile-location-hint" class="panel-hint" style="margin: 4px 0 0 0;">
+                ${
+                  profile.geohash
+                    ? (() => {
+                        const hint = formatGeohashAreaHint(profile.geohash)
+                        return hint
+                          ? `Area: <strong>${escapeAttr(hint)}</strong> (<code>${escapeAttr(profile.geohash)}</code>)`
+                          : `Location code: <code>${escapeAttr(profile.geohash)}</code>`
+                      })()
+                    : 'Enter a UK postcode (e.g. NW1 8AF), area name, or click the map button.'
+                }
               </div>
             </label>
 
@@ -284,22 +309,36 @@ export function renderLoginView(container, app) {
           ? openingHoursRaw
           : localFirst.state.profile?.openingHours || ''
     const geohashRaw = wrapper.querySelector('#identity-geohash')?.value.trim()
-    const geohash =
-      geohashRaw !== undefined
-        ? normalizeGeohash(geohashRaw, 8)
-        : localFirst.state.profile?.geohash || ''
 
-    localFirst.setRole(targetRole, {
-      displayName,
-      shopName,
-      phone,
-      email,
-      openingHours,
-      geohash
-    })
-    updateAppUser()
-    feedbackMsg = `Saved profile as ${roleLabelFor(targetRole)} (${displayName}).`
-    render()
+    const commitProfile = (resolvedGeohash) => {
+      localFirst.setRole(targetRole, {
+        displayName,
+        shopName,
+        phone,
+        email,
+        openingHours,
+        geohash: resolvedGeohash
+      })
+      updateAppUser()
+      feedbackMsg = `Saved profile as ${roleLabelFor(targetRole)} (${displayName}).`
+      render()
+    }
+
+    if (geohashRaw === undefined) {
+      commitProfile(localFirst.state.profile?.geohash || '')
+      return
+    }
+    if (!geohashRaw) {
+      commitProfile('')
+      return
+    }
+    if (isRawGeohashInput(geohashRaw)) {
+      commitProfile(normalizeGeohash(geohashRaw, 8))
+      return
+    }
+    resolveLocationInput(geohashRaw)
+      .then((res) => commitProfile(res?.geohash || resolveLocationSync(geohashRaw)))
+      .catch(() => commitProfile(resolveLocationSync(geohashRaw)))
   }
 
   function bindEvents() {
@@ -337,25 +376,58 @@ export function renderLoginView(container, app) {
       saveProfileWithRole(localFirst.state.role || 'customer')
     })
 
-    const applyGeohashValue = (rawVal) => {
+    const applyGeohashValue = (rawVal, explicitLabel = '') => {
       const hash = normalizeGeohash(rawVal, 8)
       if (!hash) return ''
       const input = wrapper.querySelector('#identity-geohash')
       if (input) input.value = hash
+      const hint = explicitLabel || formatGeohashAreaHint(hash)
       const readout = wrapper.querySelector('#geohash-map-readout')
-      if (readout) readout.innerHTML = `Selected geohash: <code>${escapeAttr(hash)}</code>`
+      if (readout) {
+        readout.innerHTML = hint
+          ? `Selected location: <strong>${escapeAttr(hint)}</strong> (<code>${escapeAttr(hash)}</code>)`
+          : `Selected location: <code>${escapeAttr(hash)}</code>`
+      }
+      const hintEl = wrapper.querySelector('#profile-location-hint')
+      if (hintEl) {
+        hintEl.innerHTML = hint
+          ? `Area: <strong>${escapeAttr(hint)}</strong> (<code>${escapeAttr(hash)}</code>)`
+          : `Location code: <code>${escapeAttr(hash)}</code>`
+      }
       if (localFirst.state.profile) {
         localFirst.state.profile.geohash = hash
       }
+      if (mapController) mapController.updateOverlay(hash)
       return hash
+    }
+
+    const runProfileLocationLookup = async () => {
+      const input = wrapper.querySelector('#identity-geohash')
+      const hintEl = wrapper.querySelector('#profile-location-hint')
+      const raw = input?.value.trim() || ''
+      if (!raw) return
+      if (hintEl) hintEl.textContent = `Looking up "${raw}"...`
+      const res = await resolveLocationInput(raw)
+      if (res && res.geohash) {
+        applyGeohashValue(res.geohash, res.label)
+      } else if (hintEl) {
+        hintEl.textContent = `Could not find "${raw}". Try a UK postcode (e.g. NW1 8AF) or pick on the map.`
+      }
     }
 
     const geohashInput = wrapper.querySelector('#identity-geohash')
     if (geohashInput) {
-      geohashInput.addEventListener('change', (e) => {
-        e.target.value = normalizeGeohash(e.target.value, 8)
+      geohashInput.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') {
+          e.preventDefault()
+          runProfileLocationLookup()
+        }
       })
     }
+
+    wrapper.querySelector('#btn-lookup-geohash')?.addEventListener('click', () => {
+      runProfileLocationLookup()
+    })
 
     wrapper.querySelector('#btn-open-geohash-map')?.addEventListener('click', () => {
       showGeohashMap = !showGeohashMap

@@ -1,4 +1,10 @@
 import localFirst, { normalizeGeohash, encodeGeohash } from '../localFirst.js'
+import {
+  resolveLocationInput,
+  resolveLocationSync,
+  isRawGeohashInput,
+  formatGeohashAreaHint
+} from '../postcodeLookup.js'
 import { escapeAttr, createGeohashMapController } from './viewUtils.js'
 
 export function renderRoleOnboarding(wrapper, onSelected, options = {}) {
@@ -178,17 +184,24 @@ function renderShopOwnerSetup(wrapper, initialName, onSelected, options = {}) {
             />
           </label>
           <label class="form-field">
-            <span>Shop Location (8-char Geohash)</span>
+            <span>Shop Location (Postcode or Area)</span>
             <div style="display: flex; gap: 6px; align-items: center; flex-wrap: wrap;">
               <input
                 type="text"
                 id="onboarding-shop-geohash"
                 data-testid="onboarding-shop-geohash"
-                maxlength="8"
-                placeholder="e.g. gcpvj0du"
+                placeholder="e.g. NW1 8AF or Camden"
                 value="${escapeAttr(prefillGeohash)}"
-                style="font-family: monospace; max-width: 150px;"
+                style="min-width: 170px; max-width: 210px;"
               />
+              <button
+                type="button"
+                id="btn-onboarding-lookup"
+                data-testid="btn-onboarding-lookup"
+                class="btn btn-secondary btn-sm"
+              >
+                Find
+              </button>
               <button
                 type="button"
                 id="btn-onboarding-gps"
@@ -277,9 +290,47 @@ function renderShopOwnerSetup(wrapper, initialName, onSelected, options = {}) {
 
   function applyHash(hash, label = 'Shop location') {
     geohashInput.value = hash
-    if (mapReadout) mapReadout.innerHTML = `Selected geohash: <code>${escapeAttr(hash)}</code>`
-    if (locationStatus) locationStatus.textContent = `${label} set to ${hash}.`
+    const hint = formatGeohashAreaHint(hash)
+    const pretty = hint ? `${hint} (${hash})` : hash
+    if (mapReadout) mapReadout.innerHTML = `Selected location: <strong>${escapeAttr(pretty)}</strong>`
+    if (locationStatus) locationStatus.textContent = `${label} set to ${pretty}.`
   }
+
+  async function lookupOnboardingLocation() {
+    const raw = geohashInput.value.trim()
+    if (!raw) {
+      if (locationStatus) locationStatus.textContent = 'Enter a postcode, area, or click Pick on Map.'
+      return ''
+    }
+    if (locationStatus) locationStatus.textContent = `Looking up "${raw}"...`
+    const res = await resolveLocationInput(raw)
+    if (res && res.geohash) {
+      geohashInput.value = res.geohash
+      if (mapReadout) {
+        mapReadout.innerHTML = `Selected location: <strong>${escapeAttr(res.label)}</strong> (<code>${escapeAttr(res.geohash)}</code>)`
+      }
+      if (locationStatus) {
+        locationStatus.textContent = `Location set to ${res.label} (${res.geohash}).`
+      }
+      if (mapController) mapController.updateOverlay(res.geohash)
+      return res.geohash
+    }
+    if (locationStatus) {
+      locationStatus.textContent = `Could not find "${raw}". Try a UK postcode (e.g. NW1 8AF), Use GPS, or Pick on Map.`
+    }
+    return ''
+  }
+
+  wrapper.querySelector('#btn-onboarding-lookup')?.addEventListener('click', () => {
+    lookupOnboardingLocation()
+  })
+
+  geohashInput?.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault()
+      lookupOnboardingLocation()
+    }
+  })
 
   wrapper.querySelector('#btn-onboarding-gps').addEventListener('click', () => {
     if (!navigator.geolocation) {
@@ -328,17 +379,32 @@ function renderShopOwnerSetup(wrapper, initialName, onSelected, options = {}) {
     const ownerName = ownerNameInput.value.trim()
     const phone = phoneInput.value.trim()
     const openingHours = hoursInput?.value.trim() || ''
-    const geohash = normalizeGeohash(geohashInput.value, 8)
+    const rawLoc = geohashInput.value.trim()
 
-    destroyMap()
-    if (typeof onShopSetupChange === 'function') onShopSetupChange(false)
-    localFirst.setRole('shop', {
-      displayName: ownerName || shopName || 'Bike Shop Owner',
-      shopName: shopName || ownerName || 'Bike Shop',
-      phone,
-      openingHours,
-      geohash
-    })
-    if (onSelected) onSelected('shop')
+    const finishSetup = (geohash) => {
+      destroyMap()
+      if (typeof onShopSetupChange === 'function') onShopSetupChange(false)
+      localFirst.setRole('shop', {
+        displayName: ownerName || shopName || 'Bike Shop Owner',
+        shopName: shopName || ownerName || 'Bike Shop',
+        phone,
+        openingHours,
+        geohash
+      })
+      if (onSelected) onSelected('shop')
+    }
+
+    if (!rawLoc) {
+      finishSetup('')
+      return
+    }
+    if (isRawGeohashInput(rawLoc)) {
+      finishSetup(normalizeGeohash(rawLoc, 8))
+      return
+    }
+    // User typed a postcode or place name directly -> resolve automatically before finishing
+    resolveLocationInput(rawLoc)
+      .then((res) => finishSetup(res?.geohash || resolveLocationSync(rawLoc)))
+      .catch(() => finishSetup(resolveLocationSync(rawLoc)))
   })
 }

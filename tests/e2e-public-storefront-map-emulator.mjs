@@ -454,8 +454,37 @@ async function run() {
       (document.body.textContent || '').includes('Secret Winter Sale Draft')
     )
 
+    // 6. PRIVATE-KEY-VERIFIED REMOVAL OF PUBLIC SHOP DATA FROM /sync:
+    //    Bikefix Owner clicks "Remove Public Data" on /sync -> signs delete challenge with private key,
+    //    Cloud Function verifies & deletes `shop_public/shop_bikefix` while keeping local data intact!
+    await bfxPage.goto(`${server.baseUrl}/sync?emulator=1`, { waitUntil: 'domcontentloaded' })
+    await bfxPage.waitForSelector('[data-testid="btn-sync-remove-public"]')
+    bfxPage.once('dialog', (dialog) => dialog.accept())
+    await bfxPage.click('[data-testid="btn-sync-remove-public"]')
+    await bfxPage.waitForFunction(() =>
+      (document.querySelector('[data-testid="sync-feedback-banner"]')?.textContent || '').includes(
+        'Removed public cloud data'
+      )
+    )
+    const afterDelCheck = await fetch(
+      'http://127.0.0.1:8080/v1/projects/bikefix-248611/databases/(default)/documents/shop_public/shop_bikefix',
+      { headers: { Authorization: 'Bearer owner' } }
+    )
+    assert.equal(
+      afterDelCheck.status,
+      404,
+      'shop_public/shop_bikefix must be deleted from Firestore after owner clicks Remove Public Data'
+    )
+    const localPagesStillKept = await bfxPage.evaluate(
+      () => window.HabitualCore.getShopPages('shop_bikefix', [], { includeUnpublished: true }).length
+    )
+    assert.ok(
+      localPagesStillKept >= 2,
+      `Local workshop pages must remain intact after removing public cloud data, got ${localPagesStillKept}`
+    )
+
     console.log(
-      'PASS: e2e-public-storefront-map-emulator (Map gate + Opening hours + Live Green Verified badge + Footer clear/home + Draft/Published privacy + /pages?edit + Bikefix default storefront!)'
+      'PASS: e2e-public-storefront-map-emulator (Map gate + Opening hours + Live Green Verified badge + Footer clear/home + Draft/Published privacy + /pages?edit + Private-Key Public Data Removal!)'
     )
     await shopCtx.close()
     await custCtx.close()

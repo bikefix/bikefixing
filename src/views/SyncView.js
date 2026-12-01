@@ -168,14 +168,25 @@ export function renderSyncView(container, app) {
                         <span>${readiness.hasPublicParts ? '✓' : '○'} Customer Menu (${readiness.publicPartsCount})</span>
                         <span>${readiness.publishedToCloud ? '✓' : '○'} Synced to Cloud</span>
                       </div>
-                      <button
-                        type="button"
-                        id="btn-sync-publish-public"
-                        data-testid="btn-sync-publish-public"
-                        class="btn btn-primary btn-sm"
-                      >
-                        Sync Customer Menu &amp; Opening Hours to Cloud
-                      </button>
+                      <div class="role-toggle-row" style="flex-wrap: wrap; gap: 8px;">
+                        <button
+                          type="button"
+                          id="btn-sync-publish-public"
+                          data-testid="btn-sync-publish-public"
+                          class="btn btn-primary btn-sm"
+                        >
+                          Sync Customer Menu &amp; Opening Hours to Cloud
+                        </button>
+                        <button
+                          type="button"
+                          id="btn-sync-remove-public"
+                          data-testid="btn-sync-remove-public"
+                          class="btn btn-secondary btn-sm"
+                          title="Cryptographically signed with your device's private key to remove your public shop listing from the cloud"
+                        >
+                          Remove Public Data
+                        </button>
+                      </div>
                     </div>
                   `
                 })()
@@ -499,6 +510,32 @@ export function renderSyncView(container, app) {
         }
         render()
       })
+    })
+
+    wrapper.querySelector('#btn-sync-remove-public')?.addEventListener('click', () => {
+      if (
+        typeof window !== 'undefined' &&
+        typeof window.confirm === 'function' &&
+        !window.__VITEST__ &&
+        !window.confirm(
+          'Remove your bike shop’s public listing, storefront pages, and Customer Menu from the cloud? Your local & encrypted workshop data will stay safe on this device. (Verified with your device’s private key.)'
+        )
+      ) {
+        return
+      }
+      localFirst
+        .removePublicShopShare({ simpleIdb: app?.SimpleIDB || null })
+        .then((res) => {
+          cachedIdbPublicShops = cachedIdbPublicShops.filter((b) => b && b.shopId !== res.shopId)
+          feedbackMsg = res.deleted
+            ? `Removed public cloud data for "${res.shopId}" (verified with your private key). Your local & encrypted workshop data is untouched.`
+            : `No public cloud listing was found for "${res.shopId}".`
+          render()
+        })
+        .catch((err) => {
+          feedbackMsg = `Could not remove public data: ${err.message || err}`
+          render()
+        })
     })
 
     wrapper.querySelector('#btn-toggle-show-passphrase')?.addEventListener('click', () => {

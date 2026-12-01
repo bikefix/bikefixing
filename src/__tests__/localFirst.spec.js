@@ -5262,4 +5262,146 @@ describe('Local-First Bikefix (Adapted from Habitual)', () => {
     await localFirst.clearAllCachedShops()
     expect(localFirst.state.parts.map((p) => p.id)).toEqual(['p_own_workshop'])
   })
+
+  it('stores compact max 200x200 Base64 data URL pictures on parts, publishes them in shop_public, and displays thumbnails in catalogue & customer picker', async () => {
+    // 1. 200x200 max bounding-box dimension calculation (landscape, portrait, square, no upscaling)
+    expect(computeTargetDimensions(1000, 500, 200, 200)).toEqual({ width: 200, height: 100 })
+    expect(computeTargetDimensions(500, 1000, 200, 200)).toEqual({ width: 100, height: 200 })
+    expect(computeTargetDimensions(800, 800, 200, 200)).toEqual({ width: 200, height: 200 })
+    expect(computeTargetDimensions(120, 80, 200, 200)).toEqual({ width: 120, height: 80 })
+
+    // 2. Bike Shop Owner adds a Customer Menu part with a Base64 data URL image in /parts
+    const sampleBase64Img = 'data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAA=='
+    localFirst.setRole('shop', {
+      displayName: 'Marcus',
+      shopName: 'Camden Bikefix',
+      geohash: 'gcpvj0du',
+      openingHours: 'Mon-Sat 09:00-18:00'
+    })
+
+    const partsEl = document.createElement('div')
+    const cleanupParts = renderJobsView(partsEl, {}, {}, { section: 'parts' })
+    partsEl.querySelector('#cat-part-title').value = 'Tanwall Folding Tyre'
+    partsEl.querySelector('#cat-part-category').value = 'Tyres'
+    partsEl.querySelector('#cat-part-item-price').value = '42'
+    partsEl.querySelector('#cat-part-labour-price').value = '12'
+    partsEl.querySelector('[data-testid="cat-part-image"]').value = sampleBase64Img
+    partsEl
+      .querySelector('[data-testid="cat-part-image"]')
+      .dispatchEvent(new Event('input', { bubbles: true }))
+    expect(partsEl.querySelector('[data-testid="cat-part-image-preview"]').getAttribute('src')).toBe(
+      sampleBase64Img
+    )
+    partsEl.querySelector('[data-testid="cat-part-customer-selectable"]').checked = true
+    partsEl.querySelector('[data-testid="btn-save-catalogue-part"]').click()
+    await new Promise((r) => setTimeout(r, 80))
+
+    const savedPart = localFirst
+      .getPartsCatalogue()
+      .find((p) => p.title === 'Tanwall Folding Tyre')
+    expect(savedPart).toBeDefined()
+    expect(savedPart.image).toBe(sampleBase64Img)
+
+    // Thumbnail renders in the Shop Parts Catalogue
+    const catThumb = partsEl.querySelector(`[data-testid="catalogue-part-thumb-${savedPart.id}"]`)
+    expect(catThumb).not.toBeNull()
+    expect(catThumb.getAttribute('src')).toBe(sampleBase64Img)
+
+    // Dangerous javascript: image URLs are stripped before saving
+    partsEl.querySelector('#cat-part-title').value = 'Bad URL Part'
+    partsEl.querySelector('[data-testid="cat-part-image"]').value = 'javascript:alert(1)'
+    partsEl.querySelector('[data-testid="btn-save-catalogue-part"]').click()
+    await new Promise((r) => setTimeout(r, 80))
+    const badUrlPart = localFirst.getPartsCatalogue().find((p) => p.title === 'Bad URL Part')
+    expect(badUrlPart.image).toBeUndefined()
+    cleanupParts()
+
+    // 3. Base64 image persists through E2EE backup/restore AND into shop_public bundle
+    const payload = localFirst.getPayloadFromState()
+    const publicBundle = await localFirst.buildPublicShopShareBundle()
+    const pubPart = publicBundle.publicParts.find((p) => p.id === savedPart.id)
+    expect(pubPart?.image).toBe(sampleBase64Img)
+
+    localFirst.resetState()
+    localFirst.applyPayloadToState(payload)
+    expect(localFirst.getPart(savedPart.id)?.image).toBe(sampleBase64Img)
+
+    // 4. Customer selects the shop and sees the part picture thumbnail in the booking Part Picker!
+    localFirst.resetState()
+    localFirst.setRole('customer', { displayName: 'Dana' })
+    await localFirst.applyPublicShopBundleForCustomer(publicBundle)
+    const custJobsEl = document.createElement('div')
+    const cleanupCustJobs = renderJobsView(custJobsEl, {}, {}, { section: 'new-job' })
+    const pickerThumb = custJobsEl.querySelector(
+      `[data-testid="part-picker-thumb-${savedPart.id}"]`
+    )
+    expect(pickerThumb).not.toBeNull()
+    expect(pickerThumb.getAttribute('src')).toBe(sampleBase64Img)
+    cleanupCustJobs()
+  })
+
+  it('signs a timestamped private-key proof to remove public shop data while preserving local workshop data', async () => {
+    localFirst.setRole('shop', {
+      displayName: 'Marcus',
+      shopName: 'Camden Bikefix',
+      geohash: 'gcpvj0du',
+      openingHours: 'Mon-Sat 09:00-18:00'
+    })
+    await localFirst.savePart({
+      id: 'p_keep_local_1',
+      title: 'Local Service',
+      itemPrice: 0,
+      labourPrice: 45,
+      customerSelectable: true
+    })
+    localFirst.state.profile.lastPublicPublishAt = Date.now()
+    localFirst.saveState(true)
+
+    let capturedBody = null
+    const mockFetchOk = async (_url, opts) => {
+      capturedBody = JSON.parse(opts.body)
+      return {
+        ok: true,
+        status: 200,
+        text: async () =>
+          JSON.stringify({
+            result: { success: true, deleted: true, shopId: 'shop_camden_bikefix', deletedPagesCount: 0 }
+          })
+      }
+    }
+
+    const res = await localFirst.removePublicShopShare({ fetchImpl: mockFetchOk })
+    expect(res.removed).toBe(true)
+    expect(res.deleted).toBe(true)
+    expect(localFirst.state.profile.lastPublicPublishAt).toBe(0)
+    // Local workshop parts must NOT be deleted when public cloud data is removed
+    expect(localFirst.getPartsCatalogue().map((p) => p.id)).toEqual(['p_keep_local_1'])
+
+    // Verify the outbound request carried a genuine ECDSA P-256 signature proving private-key possession
+    const reqData = capturedBody?.data
+    expect(reqData?.shopId).toBe('shop_camden_bikefix')
+    expect(
+      await CryptoKeys.verifySignature(
+        reqData.ownerPublicKey,
+        reqData.signature,
+        `delete_shop_public:${reqData.shopId}:${reqData.timestamp}`
+      )
+    ).toBe(true)
+
+    // Server permission-denied error (wrong private key) surfaces cleanly
+    const mockFetchDenied = async () => ({
+      ok: false,
+      status: 403,
+      text: async () =>
+        JSON.stringify({
+          error: {
+            status: 'PERMISSION_DENIED',
+            message: "Only the holder of this shop's private key can remove its public data."
+          }
+        })
+    })
+    await expect(
+      localFirst.removePublicShopShare({ fetchImpl: mockFetchDenied })
+    ).rejects.toThrow(/private key/i)
+  })
 })

@@ -24,7 +24,8 @@ import {
   getShopBookingPath,
   checkURLHashForDeviceSync,
   triggerFileDownload,
-  renderPartPickerRowHtml
+  renderPartPickerRowHtml,
+  sanitizePartImageSrc
 } from './viewUtils.js'
 
 export { renderRoleOnboarding }
@@ -827,6 +828,9 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
                       <span style="display:inline-flex; flex-wrap:wrap; gap:6px;">
                         <button type="button" id="btn-publish-public-shop" class="btn btn-secondary btn-sm" data-testid="btn-publish-public-shop">
                           Publish Public Share
+                        </button>
+                        <button type="button" id="btn-remove-public-shop" class="btn btn-text btn-sm" data-testid="btn-remove-public-shop" title="Remove your public shop data from the cloud (requires this shop's private key)">
+                          Remove Public Data
                         </button>
                       </span>
                       <span class="panel-hint" style="margin:0;">
@@ -2252,6 +2256,35 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
       publishPublicShopBtn.addEventListener('click', handlePublishPublicShop)
     }
 
+    const removePublicShopBtn = wrapper.querySelector('#btn-remove-public-shop')
+    if (removePublicShopBtn) {
+      removePublicShopBtn.addEventListener('click', () => {
+        if (
+          typeof window !== 'undefined' &&
+          typeof window.confirm === 'function' &&
+          !window.__VITEST__ &&
+          !window.confirm(
+            'Remove your bike shop’s public listing, storefront pages, and Customer Menu from the cloud? Your local & encrypted workshop data will NOT be deleted. (Verified with your private key.)'
+          )
+        ) {
+          return
+        }
+        localFirst
+          .removePublicShopShare({ simpleIdb: app?.SimpleIDB || null })
+          .then((res) => {
+            setBanner(
+              res.deleted
+                ? 'Removed public shop data from the cloud (verified with your private key). Local & encrypted data kept.'
+                : 'No public shop listing was found in the cloud.',
+              'success'
+            )
+          })
+          .catch((err) => {
+            setBanner(`Could not remove public data: ${err.message || err}`, 'error')
+          })
+      })
+    }
+
     const bannerPublishPublicBtn = wrapper.querySelector('#btn-banner-publish-public')
     if (bannerPublishPublicBtn) {
       bannerPublishPublicBtn.addEventListener('click', handlePublishPublicShop)
@@ -2508,6 +2541,76 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
             'success'
           )
         })
+      })
+    }
+
+    const catPartImgFile = wrapper.querySelector('#cat-part-image-file')
+    const catPartImgInput = wrapper.querySelector('#cat-part-image')
+    const catPartImgPreview = wrapper.querySelector('#cat-part-image-preview')
+    const catPartImgInfo = wrapper.querySelector('#cat-part-image-info')
+    const clearCatPartImgBtn = wrapper.querySelector('#btn-clear-cat-part-image')
+
+    const syncCatPartImgPreview = (rawSrc, infoText = '') => {
+      const safe = sanitizePartImageSrc(rawSrc)
+      if (catPartImgPreview) {
+        catPartImgPreview.src = safe
+        catPartImgPreview.style.display = safe ? 'block' : 'none'
+      }
+      if (clearCatPartImgBtn) {
+        clearCatPartImgBtn.style.display = safe ? 'inline-flex' : 'none'
+      }
+      if (catPartImgInfo && infoText !== null) {
+        catPartImgInfo.textContent = infoText
+      }
+    }
+
+    if (catPartImgFile) {
+      catPartImgFile.addEventListener('change', () => {
+        const f = catPartImgFile.files?.[0]
+        if (!f) return
+        if (catPartImgInfo) catPartImgInfo.textContent = 'Resizing to max 200×200...'
+        loadImageFromFile(f)
+          .then((img) =>
+            processImageSource(img, {
+              maxWidth: 200,
+              maxHeight: 200,
+              mediumWidth: 200,
+              mimeType: 'image/jpeg',
+              quality: 0.78
+            })
+          )
+          .then((res) => {
+            if (catPartImgInput) catPartImgInput.value = res.dataUrl
+            const approxKb = (res.dataUrl.length / 1024).toFixed(1)
+            syncCatPartImgPreview(
+              res.dataUrl,
+              `Resized to ${res.width}×${res.height}px (${approxKb} KB Base64 data URL — ready for Firestore)`
+            )
+          })
+          .catch((err) => {
+            if (catPartImgInfo) {
+              catPartImgInfo.textContent = err?.message || 'Could not decode image'
+            }
+          })
+      })
+    }
+
+    if (catPartImgInput) {
+      catPartImgInput.addEventListener('input', () => {
+        const val = catPartImgInput.value.trim()
+        const safe = sanitizePartImageSrc(val)
+        syncCatPartImgPreview(
+          safe,
+          val && !safe ? 'Please enter a valid data:image/... or https:// URL.' : ''
+        )
+      })
+    }
+
+    if (clearCatPartImgBtn) {
+      clearCatPartImgBtn.addEventListener('click', () => {
+        if (catPartImgInput) catPartImgInput.value = ''
+        if (catPartImgFile) catPartImgFile.value = ''
+        syncCatPartImgPreview('', '')
       })
     }
 

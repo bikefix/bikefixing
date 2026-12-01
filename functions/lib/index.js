@@ -623,6 +623,65 @@ exports.verifyAndWriteChatMessage = functions.region("europe-west2").
     return { success: true, docId, msgId };
 });
 /**
+ * Private-key-verified deletion of a bike shop's public cloud data (`shop_public/{shopId}`
+ * and any legacy `shop_pages` owned by the same public key).
+ * Direct client deletes remain forbidden in `firestore.rules`; callers must sign a fresh
+ * timestamped challenge (`delete_shop_public:{shopId}:{timestamp}`) with the ECDSA P-256
+ * private key corresponding to the shop's `ownerPublicKey`.
+ */
+exports.deletePublicShopShare = functions.region("europe-west2").
+    https.onCall(async (data) => {
+    var _a;
+    const { shopId, ownerPublicKey, timestamp, signature } = data || {};
+    const cleanShopId = String(shopId || "").trim();
+    const cleanPk = String(ownerPublicKey || "").trim();
+    const ts = Number(timestamp);
+    const cleanSig = String(signature || "").trim();
+    if (!cleanShopId || !cleanPk || !Number.isFinite(ts) || !cleanSig) {
+        throw new functions.https.HttpsError("invalid-argument", "Missing required fields (shopId, ownerPublicKey, timestamp, signature).");
+    }
+    const MAX_CLOCK_SKEW_MS = 5 * 60 * 1000;
+    if (Math.abs(Date.now() - ts) > MAX_CLOCK_SKEW_MS) {
+        throw new functions.https.HttpsError("invalid-argument", "Delete request timestamp is expired or invalid.");
+    }
+    const payloadString = `delete_shop_public:${cleanShopId}:${ts}`;
+    if (!verifySignature(cleanPk, cleanSig, payloadString)) {
+        throw new functions.https.HttpsError("unauthenticated", "Invalid ECDSA signature — possession of the shop's private key is required.");
+    }
+    const shopRef = db.collection("shop_public").doc(cleanShopId);
+    const shopSnap = await shopRef.get();
+    let deletedPublicDoc = false;
+    if (shopSnap.exists) {
+        const existingOwnerPk = String(((_a = shopSnap.data()) === null || _a === void 0 ? void 0 : _a.ownerPublicKey) || "").trim();
+        if (!existingOwnerPk || existingOwnerPk !== cleanPk) {
+            throw new functions.https.HttpsError("permission-denied", "Only the holder of this shop's private key can remove its public data.");
+        }
+        await shopRef.delete();
+        deletedPublicDoc = true;
+    }
+    // Also remove any legacy public shop_pages owned by this exact key for this shop
+    const legacyPagesSnap = await db
+        .collection("shop_pages")
+        .where("shopId", "==", cleanShopId)
+        .where("ownerPublicKey", "==", cleanPk)
+        .get();
+    let deletedPagesCount = 0;
+    if (!legacyPagesSnap.empty) {
+        const batch = db.batch();
+        legacyPagesSnap.docs.forEach((doc) => {
+            batch.delete(doc.ref);
+            deletedPagesCount += 1;
+        });
+        await batch.commit();
+    }
+    return {
+        success: true,
+        deleted: deletedPublicDoc || deletedPagesCount > 0,
+        shopId: cleanShopId,
+        deletedPagesCount,
+    };
+});
+/**
  * Level 1 Public Storefront MCP Server (Streamable HTTP JSON-RPC 2.0).
  * Read-only, ECDSA-verified access to public bike shops, opening hours,
  * Customer Menus, and storefront pages (strictly zero private data).

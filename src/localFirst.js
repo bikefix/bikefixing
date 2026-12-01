@@ -2040,6 +2040,106 @@ class LocalFirstCore extends EventTarget {
     return { ...bundle, syncedToCloud, readiness: this.getMapListingReadiness() }
   }
 
+  getCloudFunctionUrl(functionName) {
+    const cleanName = String(functionName || '').trim()
+    const isEmulator =
+      typeof window !== 'undefined' &&
+      window.location &&
+      (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1') &&
+      (window.__USE_FIRESTORE_EMULATOR__ ||
+        (typeof localStorage !== 'undefined' &&
+          localStorage.getItem('bikefix_use_firestore_emulator') === 'true') ||
+        new URLSearchParams(window.location.search || '').get('emulator') === '1')
+    if (isEmulator) {
+      return `http://127.0.0.1:5001/bikefix-248611/europe-west2/${cleanName}`
+    }
+    return `https://europe-west2-bikefix-248611.cloudfunctions.net/${cleanName}`
+  }
+
+  /**
+   * Cryptographically prove possession of this shop's ECDSA P-256 private key and ask
+   * the `deletePublicShopShare` Cloud Function to delete `shop_public/{shopId}` (and any
+   * legacy `shop_pages` owned by the same public key). Local & encrypted workshop data
+   * remain completely untouched.
+   */
+  async removePublicShopShare(options = {}) {
+    const shopId = String(options.shopId || this.getActiveShopId() || '').trim()
+    if (!shopId) {
+      throw new Error('No active bike shop ID to remove.')
+    }
+    const kp = await CryptoKeys.getOrCreateUserKeyPair()
+    if (!kp || !kp.privateKey || !kp.publicKeyBase64) {
+      throw new Error('Device private key is not available.')
+    }
+    const timestamp = Date.now()
+    const payloadStr = `delete_shop_public:${shopId}:${timestamp}`
+    const signature = await CryptoKeys.signPayload(kp.privateKey, payloadStr)
+    const fetchFn = options.fetchImpl || (typeof fetch === 'function' ? fetch : null)
+    if (!fetchFn) {
+      throw new Error('Network fetch is unavailable.')
+    }
+
+    const url = options.url || this.getCloudFunctionUrl('deletePublicShopShare')
+    const res = await fetchFn(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        data: {
+          shopId,
+          ownerPublicKey: kp.publicKeyBase64,
+          timestamp,
+          signature
+        }
+      })
+    })
+
+    const rawText = await res.text()
+    let parsed = null
+    try {
+      parsed = JSON.parse(rawText)
+    } catch {
+      parsed = null
+    }
+
+    if (!res.ok || parsed?.error) {
+      const errMsg =
+        parsed?.error?.message ||
+        parsed?.message ||
+        `Could not remove public shop data (HTTP ${res.status}).`
+      throw new Error(errMsg)
+    }
+
+    const result = parsed?.result || {}
+    if (this.state && this.state.profile) {
+      this.state.profile.lastPublicPublishAt = 0
+      this.saveState(true)
+    }
+
+    const simpleIdb = options.simpleIdb || null
+    if (simpleIdb && typeof simpleIdb.get === 'function' && typeof simpleIdb.set === 'function') {
+      try {
+        const cachedList = await simpleIdb.get('shop_public')
+        if (Array.isArray(cachedList)) {
+          await simpleIdb.set(
+            'shop_public',
+            cachedList.filter((b) => b && b.shopId !== shopId)
+          )
+        }
+      } catch {
+        // ignore IDB error
+      }
+    }
+
+    this.emitChange('public_shop_removed', { shopId })
+    return {
+      removed: true,
+      deleted: Boolean(result.deleted),
+      shopId,
+      deletedPagesCount: Number(result.deletedPagesCount || 0),
+      readiness: this.getMapListingReadiness()
+    }
+  }
+
   /**
    * Fetch a bike shop's signed public bundle directly from Firestore `shop_public/{shopId}`.
    */

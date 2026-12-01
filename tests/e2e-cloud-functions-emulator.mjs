@@ -716,8 +716,91 @@ async function run() {
     'verifiedCustomerCount=3 must be preserved across shop re-publishes'
   )
 
+  // ------------------------------------------------------------------
+  // 8. PRIVATE-KEY-VERIFIED DELETION OF PUBLIC SHOP DATA (`deletePublicShopShare`)
+  // ------------------------------------------------------------------
+  // 8a. Direct unauthenticated client DELETE on shop_public is blocked (403) by firestore.rules
+  const directDeleteRes = await fetch(`${FIRESTORE_BASE}/shop_public/${verifyShopId}`, {
+    method: 'DELETE'
+  })
+  assert.equal(
+    directDeleteRes.status,
+    403,
+    'firestore.rules must block direct client DELETE on shop_public'
+  )
+
+  // 8b. Forged signature is rejected
+  const nowTs = Date.now()
+  const forgedDelRes = await callFunction('deletePublicShopShare', {
+    shopId: verifyShopId,
+    ownerPublicKey: shopOwner.publicKeyBase64,
+    timestamp: nowTs,
+    signature: Buffer.from('forged-delete-sig').toString('base64')
+  })
+  assert.equal(forgedDelRes.ok, false, 'Forged signature must be rejected by deletePublicShopShare')
+
+  // 8c. Expired timestamp (> 5 min old) is rejected even with valid owner signature
+  const staleTs = Date.now() - 10 * 60 * 1000
+  const staleSig = await signPayload(
+    shopOwner.privateKey,
+    `delete_shop_public:${verifyShopId}:${staleTs}`
+  )
+  const staleDelRes = await callFunction('deletePublicShopShare', {
+    shopId: verifyShopId,
+    ownerPublicKey: shopOwner.publicKeyBase64,
+    timestamp: staleTs,
+    signature: staleSig
+  })
+  assert.equal(staleDelRes.ok, false, 'Expired timestamp must be rejected by deletePublicShopShare')
+
+  // 8d. Valid signature from a DIFFERENT key (attacker) is rejected with permission-denied
+  const atkDelTs = Date.now()
+  const atkDelSig = await signPayload(
+    attacker.privateKey,
+    `delete_shop_public:${verifyShopId}:${atkDelTs}`
+  )
+  const atkDelRes = await callFunction('deletePublicShopShare', {
+    shopId: verifyShopId,
+    ownerPublicKey: attacker.publicKeyBase64,
+    timestamp: atkDelTs,
+    signature: atkDelSig
+  })
+  assert.equal(
+    atkDelRes.ok,
+    false,
+    'Attacker without the shop private key must be rejected by deletePublicShopShare'
+  )
+  assert.ok(
+    (await getFirestoreDoc(`shop_public/${verifyShopId}`)) !== null,
+    'shop_public doc must still exist after rejected delete attempts'
+  )
+
+  // 8e. Valid signature from the shop owner's PRIVATE KEY deletes shop_public/{shopId}!
+  const ownerDelTs = Date.now()
+  const ownerDelSig = await signPayload(
+    shopOwner.privateKey,
+    `delete_shop_public:${verifyShopId}:${ownerDelTs}`
+  )
+  const ownerDelRes = await callFunction('deletePublicShopShare', {
+    shopId: verifyShopId,
+    ownerPublicKey: shopOwner.publicKeyBase64,
+    timestamp: ownerDelTs,
+    signature: ownerDelSig
+  })
+  assert.equal(
+    ownerDelRes.ok,
+    true,
+    `Owner private-key deletePublicShopShare should succeed: ${JSON.stringify(ownerDelRes.json)}`
+  )
+  assert.equal(ownerDelRes.json?.result?.deleted, true)
+  assert.equal(
+    await getFirestoreDoc(`shop_public/${verifyShopId}`),
+    null,
+    'shop_public document must be deleted from Firestore once owner proves private key possession'
+  )
+
   console.log(
-    'PASS: e2e-cloud-functions-emulator (All 6 ECDSA/Zero-Knowledge Cloud Functions + Anti-Loop Guards + 3-Customer Back-and-Forth Shop Verification verified locally!)'
+    'PASS: e2e-cloud-functions-emulator (All 7 ECDSA/Zero-Knowledge Cloud Functions + Anti-Loop Guards + 3-Customer Verification + Private-Key Shop Delete verified locally!)'
   )
 }
 

@@ -60,9 +60,14 @@ async function run() {
     )
     await pageA.click('#btn-close-parts-catalogue')
 
-    // Configure 8-char Geohash on /login, then Master Passphrase + Sync Channel Code on /sync
+    // Configure ALL shop profile fields on /profile, then Master Passphrase + Sync Channel Code on /sync
     await pageA.goto(`${server.baseUrl}/login?emulator=1`, { waitUntil: 'domcontentloaded' })
     await pageA.waitForSelector('[data-testid="input-shop-geohash"]')
+    await pageA.fill('[data-testid="input-shop-name"]', 'Camden Bikefix')
+    await pageA.fill('#identity-display-name', 'Marcus Owner')
+    await pageA.fill('#identity-phone', '+44 20 7946 0123')
+    await pageA.fill('#identity-email', 'workshop@camdenbikefix.co.uk')
+    await pageA.fill('[data-testid="input-opening-hours"]', 'Mon-Sat 09:00-18:00')
     await pageA.fill('[data-testid="input-shop-geohash"]', 'gcpvj0du')
     await pageA.click('#btn-save-profile')
     await pageA.goto(`${server.baseUrl}/sync?emulator=1`, { waitUntil: 'domcontentloaded' })
@@ -186,8 +191,93 @@ async function run() {
     assert.ok(!jobsTextC.includes('Load 75'), 'Device with wrong passphrase must not decrypt synced data')
     await ctxC.close()
 
+    // 6. Brand-new blank Device D enters the Sync Code manually on /sync (no pairing link, no prior profile)
+    //    and verifies EVERY shop field + Owner Name is filled out on /profile, then edits its own Mechanic name
+    //    without overwriting Device A's Owner Name!
+    const { context: ctxD, page: pageD } = await createEmulatorPage(browser)
+    await pageD.goto(`${server.baseUrl}/sync?emulator=1`, { waitUntil: 'domcontentloaded' })
+    await pageD.waitForSelector('[data-testid="input-sync-passphrase"]')
+    await pageD.fill('[data-testid="input-sync-passphrase"]', passphrase)
+    const chkShareD = pageD.locator('[data-testid="chk-firestore-share-mode"]')
+    if (!(await chkShareD.isChecked())) {
+      await chkShareD.check()
+    }
+    await pageD.waitForSelector('[data-testid="input-firestore-sync-code"]')
+    await pageD.fill('[data-testid="input-firestore-sync-code"]', syncCode)
+    await pageD.click('[data-testid="btn-save-firestore-code"]')
+    await pageD.waitForFunction(
+      () =>
+        (document.querySelector('[data-testid="sync-feedback-banner"]')?.textContent || '').includes(
+          'Saved & synced'
+        ),
+      { timeout: 15000 }
+    )
+
+    // Navigate to /profile on Device D and verify ALL 6 form fields are filled in from Device A!
+    await pageD.goto(`${server.baseUrl}/profile?emulator=1`, { waitUntil: 'domcontentloaded' })
+    await pageD.waitForSelector('[data-testid="input-shop-name"]')
+    assert.equal(
+      await pageD.inputValue('[data-testid="input-shop-name"]'),
+      'Camden Bikefix',
+      'New device synced via Sync Code must have Bike Shop Name filled out'
+    )
+    assert.equal(
+      await pageD.inputValue('#identity-display-name'),
+      'Marcus Owner',
+      'New blank device synced via Sync Code must have Owner Name filled out'
+    )
+    assert.equal(
+      await pageD.inputValue('#identity-phone'),
+      '+44 20 7946 0123',
+      'New device synced via Sync Code must have Phone Number filled out'
+    )
+    assert.equal(
+      await pageD.inputValue('#identity-email'),
+      'workshop@camdenbikefix.co.uk',
+      'New device synced via Sync Code must have Email Address filled out'
+    )
+    assert.equal(
+      await pageD.inputValue('[data-testid="input-opening-hours"]'),
+      'Mon-Sat 09:00-18:00',
+      'New device synced via Sync Code must have Opening Hours filled out'
+    )
+    assert.equal(
+      await pageD.inputValue('[data-testid="input-shop-geohash"]'),
+      'gcpvj0du',
+      'New device synced via Sync Code must have Shop Location filled out'
+    )
+
+    // Now switch Device D to a Mechanic with a different name -> stays local and does NOT overwrite Device A!
+    await pageD.fill('#identity-display-name', 'Sam Mechanic')
+    await pageD.click('[data-testid="select-role-mechanic"]')
+    await pageD.goto(`${server.baseUrl}/sync?emulator=1`, { waitUntil: 'domcontentloaded' })
+    await pageD.waitForSelector('[data-testid="btn-trigger-sync"]')
+    await pageD.click('[data-testid="btn-trigger-sync"]')
+    await pageD.waitForSelector('[data-testid="sync-feedback-banner"]')
+    await pageD.goto(`${server.baseUrl}/profile?emulator=1`, { waitUntil: 'domcontentloaded' })
+    await pageD.waitForSelector('#identity-display-name')
+    assert.equal(
+      await pageD.inputValue('#identity-display-name'),
+      'Sam Mechanic',
+      'Device D must keep its custom Mechanic name after sync'
+    )
+
+    // Verify Device A still has its own Owner Name ("Marcus Owner") untouched
+    await pageA.goto(`${server.baseUrl}/sync?emulator=1`, { waitUntil: 'domcontentloaded' })
+    await pageA.waitForSelector('[data-testid="btn-trigger-sync"]')
+    await pageA.click('[data-testid="btn-trigger-sync"]')
+    await pageA.waitForSelector('[data-testid="sync-feedback-banner"]')
+    await pageA.goto(`${server.baseUrl}/profile?emulator=1`, { waitUntil: 'domcontentloaded' })
+    await pageA.waitForSelector('#identity-display-name')
+    assert.equal(
+      await pageA.inputValue('#identity-display-name'),
+      'Marcus Owner',
+      'Device A Owner Name must NOT be overwritten when Device D changes to a Mechanic name'
+    )
+    await ctxD.close()
+
     console.log(
-      'PASS: e2e-multi-device-sync-emulator (QR pairing + role preservation + geohash + live onSnapshot parts/deletions + wrong-passphrase safety)'
+      'PASS: e2e-multi-device-sync-emulator (QR pairing + manual Sync Code full profile prefill + owner-name fallback + local staff name preservation + live onSnapshot parts/deletions + wrong-passphrase safety)'
     )
     await ctxA.close()
     await ctxB.close()

@@ -1,0 +1,360 @@
+import { STORAGE_KEYS } from './constants.js'
+
+export const STATUSES = [
+  'Booked',
+  'ToDo',
+  'Ready',
+  'AwaitingCustomer',
+  'AwaitingParts',
+  'Collected',
+  'filed'
+]
+
+export const ROLES = ['shop', 'mechanic', 'receptionist', 'customer']
+export const DEFAULT_SHOP_ID = 'shop_bikefix'
+export const DEFAULT_SHOP_NAME = 'bikefix'
+export const DEFAULT_SHOP_PUBLIC_KEY =
+  'MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEXg2+VdFg8YqMsbxwFd/6XQg3RT5HM3cQ4EM6Li1Y2anmV7/qHYCnPfp4jkdqyzbkk4dnKWzfjI6XH03HoXXI6g=='
+export const IN_SHOP_STATUSES = ['Ready', 'AwaitingCustomer', 'AwaitingParts', 'ToDo', 'Booked']
+export const SYNC_BUCKETS = ['jobs', 'bikes', 'parts', 'pages']
+
+const GEOHASH_BASE32 = '0123456789bcdefghjkmnpqrstuvwxyz'
+
+/**
+ * Extract and normalize an 8-character base32 geohash from either a raw geohash
+ * or a URL such as https://geohash.softeng.co/gcpvj0du6q.
+ */
+export function normalizeGeohash(input, length = 8) {
+  if (!input) return ''
+  let str = String(input).trim()
+  if (!str) return ''
+
+  if (/^https?:\/\//i.test(str) || str.includes('geohash.softeng.co')) {
+    try {
+      const normalizedUrl = /^https?:\/\//i.test(str) ? str : `https://${str}`
+      const u = new URL(normalizedUrl)
+      const qHash = u.searchParams.get('geohash') || u.searchParams.get('hash') || ''
+      const frag = (u.hash || '').replace(/^#\/?/, '')
+      const pathSegs = (u.pathname || '').split('/').filter(Boolean)
+      const lastSeg = pathSegs.length > 0 ? pathSegs[pathSegs.length - 1] : ''
+      str = qHash || frag || lastSeg || ''
+    } catch {
+      const m = str.match(/geohash\.softeng\.co\/([0-9b-hjkmnp-z]+)/i)
+      str = m ? m[1] : ''
+    }
+  }
+
+  return str
+    .toLowerCase()
+    .replace(/[^0-9b-hjkmnp-z]/g, '')
+    .slice(0, length)
+}
+
+/**
+ * Encode latitude/longitude into a base32 geohash of the requested precision (default 8).
+ */
+export function encodeGeohash(lat, lng, precision = 8) {
+  let latMin = -90
+  let latMax = 90
+  let lngMin = -180
+  let lngMax = 180
+  let isEven = true
+  let bit = 0
+  let ch = 0
+  let hash = ''
+
+  while (hash.length < precision) {
+    if (isEven) {
+      const mid = (lngMin + lngMax) / 2
+      if (lng >= mid) {
+        ch |= 1 << (4 - bit)
+        lngMin = mid
+      } else {
+        lngMax = mid
+      }
+    } else {
+      const mid = (latMin + latMax) / 2
+      if (lat >= mid) {
+        ch |= 1 << (4 - bit)
+        latMin = mid
+      } else {
+        latMax = mid
+      }
+    }
+    isEven = !isEven
+    if (bit < 4) {
+      bit++
+    } else {
+      hash += GEOHASH_BASE32[ch]
+      bit = 0
+      ch = 0
+    }
+  }
+  return hash
+}
+
+/**
+ * Decode a base32 geohash into its bounding box and center coordinates.
+ */
+export function decodeGeohashBounds(geohash) {
+  const hash = normalizeGeohash(geohash, 12)
+  if (!hash) {
+    return { lat: 51.5074, lng: -0.1278, sw: [51.49, -0.15], ne: [51.52, -0.10] }
+  }
+  let latMin = -90
+  let latMax = 90
+  let lngMin = -180
+  let lngMax = 180
+  let isEven = true
+
+  for (let i = 0; i < hash.length; i++) {
+    const idx = GEOHASH_BASE32.indexOf(hash[i])
+    if (idx === -1) break
+    for (let mask = 16; mask >= 1; mask >>= 1) {
+      if (isEven) {
+        const mid = (lngMin + lngMax) / 2
+        if (idx & mask) lngMin = mid
+        else lngMax = mid
+      } else {
+        const mid = (latMin + latMax) / 2
+        if (idx & mask) latMin = mid
+        else latMax = mid
+      }
+      isEven = !isEven
+    }
+  }
+  return {
+    lat: (latMin + latMax) / 2,
+    lng: (lngMin + lngMax) / 2,
+    sw: [latMin, lngMin],
+    ne: [latMax, lngMax]
+  }
+}
+
+export function haversineDistanceKm(lat1, lng1, lat2, lng2) {
+  const toRad = (deg) => (deg * Math.PI) / 180
+  const R = 6371
+  const dLat = toRad(lat2 - lat1)
+  const dLng = toRad(lng2 - lng1)
+  const a =
+    Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLng / 2) * Math.sin(dLng / 2)
+  const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a))
+  return R * c
+}
+
+export function getDistanceBetweenGeohashesKm(gh1, gh2) {
+  const a = normalizeGeohash(gh1, 8)
+  const b = normalizeGeohash(gh2, 8)
+  if (!a || !b) return Infinity
+  const p1 = decodeGeohashBounds(a)
+  const p2 = decodeGeohashBounds(b)
+  return haversineDistanceKm(p1.lat, p1.lng, p2.lat, p2.lng)
+}
+
+export const DEFAULT_PARTS_CATALOGUE = [
+  {
+    id: 'part_inner_tube',
+    title: 'Inner Tube (700c / 26" / 16" Brompton)',
+    displayName: 'Inner Tube',
+    category: 'Tyres & Tubes',
+    make: 'Schwalbe',
+    model: 'Standard Butyl',
+    cost: 3.5,
+    itemPrice: 7.5,
+    labourPrice: 12.5,
+    price: 20,
+    jobDescription: 'Supply and fit replacement inner tube'
+  },
+  {
+    id: 'part_marathon_tyre',
+    title: 'Schwalbe Marathon Plus Tyre',
+    displayName: 'Marathon Plus Tyre',
+    category: 'Tyres & Tubes',
+    make: 'Schwalbe',
+    model: 'Marathon Plus',
+    cost: 22,
+    itemPrice: 38,
+    labourPrice: 15,
+    price: 53,
+    jobDescription: 'Supply and fit puncture-resistant tyre'
+  },
+  {
+    id: 'part_brake_pads',
+    title: 'Brake Pads (Pair)',
+    displayName: 'Brake Pads',
+    category: 'Brakes',
+    make: 'Kool-Stop / Shimano',
+    model: 'Rim / Disc Pads',
+    cost: 6,
+    itemPrice: 14,
+    labourPrice: 15,
+    price: 29,
+    jobDescription: 'Fit new brake pads and align calliper'
+  },
+  {
+    id: 'part_chain_9_11',
+    title: 'Chain (8/9/10/11-Speed)',
+    displayName: 'Replacement Chain',
+    category: 'Drivetrain',
+    make: 'KMC / Shimano',
+    model: 'X-Series',
+    cost: 12,
+    itemPrice: 25,
+    labourPrice: 15,
+    price: 40,
+    jobDescription: 'Size and fit new chain with quick-link'
+  },
+  {
+    id: 'part_gear_cable',
+    title: 'Stainless Gear Cable & Outer Set',
+    displayName: 'Gear Cable Set',
+    category: 'Gears',
+    make: 'Jagwire',
+    model: 'Pro Stainless',
+    cost: 5,
+    itemPrice: 12,
+    labourPrice: 20,
+    price: 32,
+    jobDescription: 'Replace inner and outer gear cable and index gears'
+  }
+]
+
+export const COLOR_PALETTE = [
+  '#795548',
+  '#E67C73',
+  '#D50000',
+  '#F4511E',
+  '#EF6C00',
+  '#F09300',
+  '#009688',
+  '#0B8043',
+  '#7CB342',
+  '#33B679',
+  '#039BE5',
+  '#3F51B5',
+  '#7986CB',
+  '#8E24AA'
+]
+
+export function formatDateKey(date = new Date()) {
+  const d = date instanceof Date ? date : new Date(date)
+  const y = d.getFullYear()
+  const m = String(d.getMonth() + 1).padStart(2, '0')
+  const day = String(d.getDate()).padStart(2, '0')
+  return `${y}-${m}-${day}`
+}
+
+export function hashNow(n = 0) {
+  return Math.floor(Date.now() / (15 * 60 * 1000) + n).toString(36)
+}
+
+export function getStatus(job) {
+  if (!job) return 'Booked'
+  const legacyJob = { ...job, ...(typeof job.status === 'object' ? job.status : {}) }
+  if (typeof job.status === 'string' && STATUSES.includes(job.status) && !legacyJob[job.status]) {
+    return job.status
+  }
+  return STATUSES.reduce((a, v) => {
+    if (legacyJob[v] && (!legacyJob[a] || legacyJob[a] <= legacyJob[v])) {
+      return v
+    }
+    return a
+  }, 'Booked')
+}
+
+export function getJobPricingBreakdown(services = []) {
+  let partsTotal = 0
+  let labourTotal = 0
+  ;(services || []).forEach((s) => {
+    const qty = +(s.num || 1)
+    if (s.type === 'labour') {
+      labourTotal += +(s.price ?? s.labourPrice ?? 0) * qty
+    } else if (s.itemPrice !== undefined || s.labourPrice !== undefined) {
+      const iPrice = +(s.itemPrice || 0)
+      const lPrice = +(s.labourPrice || 0)
+      if (iPrice > 0 || lPrice > 0) {
+        partsTotal += iPrice * qty
+        labourTotal += lPrice * qty
+      } else {
+        partsTotal += +(s.price || 0) * qty
+      }
+    } else {
+      partsTotal += +(s.price || 0) * qty
+    }
+  })
+  return {
+    partsTotal,
+    labourTotal,
+    total: partsTotal + labourTotal
+  }
+}
+
+export const STORAGE_KEY = STORAGE_KEYS.STATE
+export const CURRENT_YEAR = new Date().getFullYear()
+
+export function slugifyShopId(value) {
+  const cleaned = String(value || '')
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '_')
+    .replace(/^_+|_+$/g, '')
+  return cleaned ? `shop_${cleaned}` : ''
+}
+
+export const GENERIC_ROLE_DISPLAY_NAMES = new Set([
+  'bike shop owner',
+  'bike shop',
+  'mechanic',
+  'receptionist',
+  'customer'
+])
+
+export function isBlankOrGenericDisplayName(name) {
+  const trimmed = String(name || '').trim()
+  return !trimmed || GENERIC_ROLE_DISPLAY_NAMES.has(trimmed.toLowerCase())
+}
+
+export function normalizeStaffNames(raw) {
+  const src = raw && typeof raw === 'object' ? raw : {}
+  const dedupeList = (arr) => {
+    if (!Array.isArray(arr)) return []
+    const seen = new Set()
+    const out = []
+    arr.forEach((entry) => {
+      const clean = String(entry || '').trim()
+      if (!clean || isBlankOrGenericDisplayName(clean)) return
+      const key = clean.toLowerCase()
+      if (seen.has(key)) return
+      seen.add(key)
+      out.push(clean)
+    })
+    return out
+  }
+  return {
+    mechanic: dedupeList(src.mechanic),
+    receptionist: dedupeList(src.receptionist)
+  }
+}
+
+export function mergeStaffNames(a, b) {
+  const na = normalizeStaffNames(a)
+  const nb = normalizeStaffNames(b)
+  return normalizeStaffNames({
+    mechanic: [...na.mechanic, ...nb.mechanic],
+    receptionist: [...na.receptionist, ...nb.receptionist]
+  })
+}
+
+export function normalizeRoleNames(raw) {
+  const src = raw && typeof raw === 'object' ? raw : {}
+  const out = {}
+  ROLES.forEach((r) => {
+    const clean = String(src[r] || '').trim()
+    if (clean && !isBlankOrGenericDisplayName(clean)) {
+      out[r] = clean
+    }
+  })
+  return out
+}
+

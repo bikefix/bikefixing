@@ -1,0 +1,1992 @@
+// @vitest-environment jsdom
+import { describe, it, expect, beforeEach } from 'vitest'
+import { resetTestEnv } from './testSetup.js'
+import localFirst, { getStatus, getJobPricingBreakdown, formatDateKey } from '../localFirst.js'
+import { E2EE } from '../crypto.js'
+import { renderJobsView } from '../views/JobsView.js'
+import { renderJobView } from '../views/JobView.js'
+import { renderSyncView } from '../views/SyncView.js'
+import { renderHomeView } from '../views/HomeView.js'
+import { matchRoute, normalizePath } from '../router/index.js'
+import { parseAspectRatio, computeCropRect, computeTargetDimensions, applyGrayscaleToImageData } from '../imageProcessor.js'
+
+describe('Parts Catalogue, Pictures & Storefront Pages', () => {
+  beforeEach(() => {
+    resetTestEnv()
+  })
+
+  it('manages the Parts Catalogue and adds Parts and Labour to a job with accurate pricing breakdown', async () => {
+    localFirst.setRole('mechanic', { displayName: 'Dave Mechanic' })
+
+    // 1. Add a new part to the Parts Catalogue
+    const newPart = await localFirst.savePart({
+      id: 'part_shimano_cassette',
+      title: 'Shimano 11-Speed Cassette',
+      category: 'Drivetrain',
+      make: 'Shimano',
+      itemPrice: 45,
+      labourPrice: 20,
+      cost: 24
+    })
+    expect(newPart.price).toBe(65)
+    expect(
+      localFirst.getPartsCatalogue().some((p) => p.id === 'part_shimano_cassette')
+    ).toBe(true)
+
+    // 2. Create a ToDo job and add both the catalogue part and extra workshop labour
+    await localFirst.saveJob({
+      id: 'job_drivetrain_overhaul',
+      name: 'Canyon Endurace',
+      status: 'ToDo',
+      services: []
+    })
+
+    await localFirst.addJobPart('job_drivetrain_overhaul', {
+      partId: 'part_shimano_cassette',
+      num: 1
+    })
+    await localFirst.addJobLabour('job_drivetrain_overhaul', {
+      title: 'Bottom Bracket Servicing & Ultrasonic Clean',
+      hours: 1.5,
+      rate: 40
+    })
+
+    const job = localFirst.state.habits.find((j) => j.id === 'job_drivetrain_overhaul')
+    expect(job.services.length).toBe(2)
+
+    const breakdown = getJobPricingBreakdown(job.services)
+    // Part itemPrice = 45; Fitting labour (20) + 1.5h * 40 (60) = 80; Total = 125
+    expect(breakdown.partsTotal).toBe(45)
+    expect(breakdown.labourTotal).toBe(80)
+    expect(breakdown.total).toBe(125)
+
+    // Verify JobView renders the Parts Total, Labour Total, and Overall Total
+    const detailContainer = document.createElement('div')
+    renderJobView(detailContainer, {}, { id: 'job_drivetrain_overhaul' })
+    expect(detailContainer.querySelector('[data-testid="job-parts-total"]').textContent).toBe(
+      '£45.00'
+    )
+    expect(detailContainer.querySelector('[data-testid="job-labour-total"]').textContent).toBe(
+      '£80.00'
+    )
+    expect(detailContainer.querySelector('[data-testid="job-overall-total"]').textContent).toBe(
+      '£125.00'
+    )
+  })
+
+  it('keeps the Parts Catalogue unique to each Bike Shop Owner', async () => {
+    // 1. First Bike Shop Owner: Camden Bikefix
+    localFirst.setRole('shop', { displayName: 'Camden Bikefix', shopName: 'Camden Bikefix' })
+    expect(localFirst.getActiveShopId()).toBe('shop_camden_bikefix')
+    expect(localFirst.getPartsCatalogue().length).toBe(0)
+
+    await localFirst.savePart({
+      id: 'part_camden_tyre',
+      title: 'Camden Custom Brompton Tanwall Tyre',
+      itemPrice: 42,
+      labourPrice: 15
+    })
+    expect(localFirst.getPartsCatalogue().length).toBe(1)
+    expect(localFirst.getPartsCatalogue()[0].title).toBe('Camden Custom Brompton Tanwall Tyre')
+
+    // 2. Second Bike Shop Owner: Soho Cycles
+    localFirst.setRole('shop', { displayName: 'Soho Cycles', shopName: 'Soho Cycles' })
+    expect(localFirst.getActiveShopId()).toBe('shop_soho_cycles')
+    // Soho Cycles must NOT see Camden Bikefix's parts catalogue!
+    expect(localFirst.getPartsCatalogue().length).toBe(0)
+
+    await localFirst.savePart({
+      id: 'part_soho_chain',
+      title: 'Soho Gold Track Chain',
+      itemPrice: 30,
+      labourPrice: 12
+    })
+    expect(localFirst.getPartsCatalogue().length).toBe(1)
+    expect(localFirst.getPartsCatalogue()[0].title).toBe('Soho Gold Track Chain')
+
+    // 3. Switching back to Camden Bikefix shows only Camden Bikefix's catalogue
+    localFirst.setRole('shop', { displayName: 'Camden Bikefix', shopName: 'Camden Bikefix' })
+    expect(localFirst.getPartsCatalogue().length).toBe(1)
+    expect(localFirst.getPartsCatalogue()[0].title).toBe('Camden Custom Brompton Tanwall Tyre')
+  })
+
+  it('[Habitual Feature 37] tombstones deleted jobs, bikes, and parts and propagates deletions across devices via mergeStatePayloads', async () => {
+    localFirst.setRole('shop', { displayName: 'Camden Bikefix', shopName: 'Camden Bikefix' })
+
+    await localFirst.saveBike({ id: 'bike_del_1', make: 'Trek', model: 'FX3' })
+    await localFirst.saveBike({ id: 'bike_keep_2', make: 'Brompton', model: 'P Line' })
+
+    await localFirst.savePart({ id: 'part_del_1', title: 'Old Rim Tape', itemPrice: 4 })
+    await localFirst.savePart({ id: 'part_keep_2', title: 'SwissStop Pads', itemPrice: 22 })
+
+    await localFirst.saveJob({ id: 'job_del_1', name: 'Trek FX3 Tune', status: 'ToDo' })
+    await localFirst.saveJob({ id: 'job_keep_2', name: 'Brompton P Line Tune', status: 'ToDo' })
+
+    // Delete 1 bike, 1 part, and 1 job on Device A
+    localFirst.deleteBike('bike_del_1')
+    localFirst.deletePart('part_del_1')
+    localFirst.deleteJob('job_del_1')
+
+    expect(localFirst.state.deletedBikeIds).toContain('bike_del_1')
+    expect(localFirst.state.deletedPartIds).toContain('part_del_1')
+    expect(localFirst.state.deletedHabitIds).toContain('job_del_1')
+
+    // Device B still has all 2 bikes, 2 parts, and 2 jobs in its local state
+    const deviceBPayload = {
+      bikes: [
+        { id: 'bike_del_1', make: 'Trek', model: 'FX3' },
+        { id: 'bike_keep_2', make: 'Brompton', model: 'P Line' }
+      ],
+      parts: [
+        { id: 'part_del_1', title: 'Old Rim Tape', shopId: 'shop_camden_bikefix', itemPrice: 4 },
+        { id: 'part_keep_2', title: 'SwissStop Pads', shopId: 'shop_camden_bikefix', itemPrice: 22 }
+      ],
+      habits: [
+        { id: 'job_del_1', name: 'Trek FX3 Tune', status: 'ToDo' },
+        { id: 'job_keep_2', name: 'Brompton P Line Tune', status: 'ToDo' }
+      ],
+      deletedBikeIds: [],
+      deletedPartIds: [],
+      deletedHabitIds: []
+    }
+
+    const deviceAPayload = localFirst.getPayloadFromState()
+    const merged = localFirst.mergeStatePayloads(deviceBPayload, deviceAPayload)
+
+    expect(merged.bikes.map((b) => b.id)).toEqual(['bike_keep_2'])
+    expect(merged.parts.map((p) => p.id)).toEqual(['part_keep_2'])
+    expect(merged.jobs.map((h) => h.id)).toEqual(['job_keep_2'])
+    expect(merged.deletedBikeIds).toContain('bike_del_1')
+    expect(merged.deletedPartIds).toContain('part_del_1')
+    expect(merged.deletedJobIds).toContain('job_del_1')
+  })
+
+  it('[Bikefix + Habitual] includes Shop Parts Catalogue and Bike Record inside shared job payloads so recipients can view bike history and parts', async () => {
+    localFirst.setRole('shop', { displayName: 'Camden Bikefix', shopName: 'Camden Bikefix' })
+
+    const bike = await localFirst.saveBike({
+      id: 'bike_shared_payload_1',
+      make: 'Omnium',
+      model: 'Cargo V3',
+      color: '#EF6C00',
+      history: [{ id: 'bh_1', date: '2026-01-10', title: 'Steering rod bearing greased' }]
+    })
+
+    await localFirst.savePart({
+      id: 'part_omnium_kickstand',
+      title: 'Omnium Heavy Duty Kickstand',
+      itemPrice: 55,
+      labourPrice: 15
+    })
+
+    await localFirst.saveJob({
+      id: 'job_omnium_1',
+      name: 'Omnium Cargo V3 Service',
+      bike: bike.id,
+      status: 'ToDo',
+      services: []
+    })
+
+    const savedJobObj = localFirst.state.habits.find((h) => h.id === 'job_omnium_1')
+    const perJobPayload = localFirst.getPerJobPayload(savedJobObj)
+    expect(perJobPayload.shopId).toBe('shop_camden_bikefix')
+    expect(perJobPayload.bikeRecord).not.toBeNull()
+    expect(perJobPayload.bikeRecord.make).toBe('Omnium')
+    expect(perJobPayload.bikeRecord.history.length).toBe(1)
+    expect(Array.isArray(perJobPayload.shopPartsCatalogue)).toBe(true)
+    expect(
+      perJobPayload.shopPartsCatalogue.some((p) => p.title === 'Omnium Heavy Duty Kickstand')
+    ).toBe(true)
+
+    // Formatting helper check from Habitual Feature 1
+    expect(formatDateKey(new Date(2026, 0, 5))).toBe('2026-01-05')
+  })
+
+  it('shows the simplified Parts panel to all bike shop staff (shop, mechanic, receptionist) and hides it from customers', () => {
+    const staffRoles = ['shop', 'mechanic', 'receptionist']
+
+    for (const role of staffRoles) {
+      localFirst.setRole(role, { displayName: `Staff (${role})` })
+      const c = document.createElement('div')
+      renderJobsView(c, {})
+      const btn = c.querySelector('[data-testid="btn-parts-catalogue"]')
+      expect(btn).not.toBeNull()
+      expect(btn.textContent.trim()).toContain('Parts (')
+
+      btn.click()
+      const panel = c.querySelector('[data-testid="parts-catalogue-panel"]')
+      expect(panel).not.toBeNull()
+      expect(panel.textContent).toContain('Bike Shop Staff Only')
+    }
+
+    localFirst.setRole('customer', { displayName: 'Alice Customer' })
+    const custContainer = document.createElement('div')
+    renderJobsView(custContainer, {})
+    expect(custContainer.querySelector('[data-testid="btn-parts-catalogue"]')).toBeNull()
+    expect(custContainer.querySelector('[data-testid="parts-catalogue-panel"]')).toBeNull()
+  })
+
+  it('imports parts and services from CSV with quoted fields, escaped quotes, NaN prices, and empty placeholder rows', async () => {
+    localFirst.setRole('shop', { displayName: 'Workshop Owner', shopName: 'Cycle Hub' })
+
+    const sampleCsv = [
+      'Id,Category,Make,Model,Cost,Item Price,Labour Price,Job Description,Weight,Supplier_ID,Supplier Part No,Last Order,Ordered by,Barcode',
+      '2D82A8F3,Transmission  - Rear Mech,Shimano,XTR Rear Mech M970SGS,15.75,74.95,0,,0,MAD72D8X,,,,',
+      '45D90873,Transmission - Front Mech,Shimano,"XT, 28.6",9.9,20,0,,0,MAD72D8X,,,,',
+      'FG1AGR2SD,Recumbent - HP - Suspension,HP Velotechnik,"Susp.fork Grind 1""AH bl disc  ",133.61,127,0,,0,HPVELO141,FG1AGR2SD,,,',
+      'HABKND,Recumbent - HP -E Bike,HP Velotechnik,Retrofit-kit Neodrives        ,2344.54,NaN,0,,0,HPVELO146,HABKND,,,',
+      '2C8057BN,Brake Service,Bleed Hydraulic Brake (one),,0,0,30,"<p>Hydraulic brakes, ""fresh"" fluid.</p>",5.5,,,,,',
+      '1NJrRa7gMWA2YRlCYJfy,,,,0,0,0,,0,,,,,',
+      'E3LCKsysj0wZ9rqVqdkk,Brakes - Disc Rotor - 160 center lock,,,0,0,0,,0,,,,,'
+    ].join('\r\n')
+
+    const res = localFirst.importPartsFromCsv(sampleCsv)
+    expect(res.importedCount).toBe(5)
+    expect(res.updatedCount).toBe(0)
+    expect(res.skippedCount).toBe(2)
+
+    const frontMech = localFirst.getPart('45D90873')
+    expect(frontMech).not.toBeNull()
+    expect(frontMech.title).toBe('XT, 28.6')
+    expect(frontMech.make).toBe('Shimano')
+    expect(frontMech.cost).toBe(9.9)
+    expect(frontMech.itemPrice).toBe(20)
+    expect(frontMech.supplierId).toBe('MAD72D8X')
+
+    const fork = localFirst.getPart('FG1AGR2SD')
+    expect(fork.title).toBe('Susp.fork Grind 1"AH bl disc')
+    expect(fork.supplierPartNo).toBe('FG1AGR2SD')
+
+    const ebikeKit = localFirst.getPart('HABKND')
+    expect(ebikeKit.itemPrice).toBe(0) // NaN sanitized to 0
+
+    const bleedService = localFirst.getPart('2C8057BN')
+    expect(bleedService.title).toBe('Bleed Hydraulic Brake (one)')
+    expect(bleedService.make).toBe('')
+    expect(bleedService.labourPrice).toBe(30)
+    expect(bleedService.price).toBe(30)
+    expect(bleedService.weight).toBe(5.5)
+    expect(bleedService.jobDescription).toBe('Hydraulic brakes, "fresh" fluid.')
+    expect(bleedService.customerSelectable).toBe(true)
+
+    // Re-importing the same CSV updates existing records instead of duplicating
+    const reimport = localFirst.importPartsFromCsv(sampleCsv)
+    expect(reimport.importedCount).toBe(0)
+    expect(reimport.updatedCount).toBe(5)
+    expect(localFirst.getPartsCatalogue().length).toBe(5)
+
+    // Verify UI Import CSV button + file input in Parts panel
+    const container = document.createElement('div')
+    renderJobsView(container, {})
+    container.querySelector('[data-testid="btn-parts-catalogue"]').click()
+    const fileInput = container.querySelector('[data-testid="parts-csv-file"]')
+    const importBtn = container.querySelector('[data-testid="btn-import-parts-csv"]')
+    expect(importBtn).not.toBeNull()
+    expect(fileInput).not.toBeNull()
+
+    const mockFile = { text: async () => sampleCsv }
+    Object.defineProperty(fileInput, 'files', { value: [mockFile], configurable: true })
+    fileInput.dispatchEvent(new Event('change'))
+    await new Promise((r) => setTimeout(r, 10))
+    expect(container.querySelector('[data-testid="parts-catalogue-table"]').textContent).toContain('XTR Rear Mech M970SGS')
+  })
+
+  it('allows editing bikes, parts, and jobs inline from JobsView', async () => {
+    localFirst.setRole('shop', { displayName: 'Workshop Owner', shopName: 'Cycle Hub' })
+
+    // Seed a bike, a part, and a job
+    const bike = await localFirst.saveBike({
+      id: 'bike_edit_1',
+      make: 'Trek',
+      model: 'FX 2',
+      color: '#33B679',
+      phone: '07700900111',
+      notes: 'Original notes',
+      customer: { name: 'Chris', phone: '07700900111', email: '' }
+    })
+
+    const part = await localFirst.savePart({
+      id: 'part_edit_1',
+      title: 'Brake Cable',
+      category: 'Brakes',
+      make: 'Shimano',
+      itemPrice: 5,
+      labourPrice: 10,
+      cost: 2
+    })
+
+    localFirst.saveHabit({
+      id: 'job_edit_1',
+      bike: bike.id,
+      theBike: { id: bike.id, make: 'Trek', model: 'FX 2', color: '#33B679' },
+      customer: { name: 'Chris', phone: '07700900111', email: '' },
+      phone: '07700900111',
+      description: 'Front brake loose',
+      status: 'Booked',
+      Booked: 'h1',
+      services: [{ id: 's1', title: 'Brake Tune', price: 20 }]
+    })
+
+    const container = document.createElement('div')
+    renderJobsView(container, {})
+
+    // 1. Edit Bike
+    container.querySelector(`[data-testid="btn-edit-bike-${bike.id}"]`).click()
+    expect(container.querySelector(`[data-testid="edit-bike-form-${bike.id}"]`)).not.toBeNull()
+    container.querySelector(`#edit-bike-model-${bike.id}`).value = 'FX 3 Disc'
+    container.querySelector(`#edit-bike-phone-${bike.id}`).value = '07700900222'
+    container.querySelector(`#edit-bike-notes-${bike.id}`).value = 'Updated notes'
+    container.querySelector(`[data-testid="btn-save-edit-bike-${bike.id}"]`).click()
+
+    const updatedBike = localFirst.getBike(bike.id)
+    expect(updatedBike.model).toBe('FX 3 Disc')
+    expect(updatedBike.phone).toBe('07700900222')
+    expect(updatedBike.notes).toBe('Updated notes')
+
+    // 2. Edit Part
+    container.querySelector('[data-testid="btn-parts-catalogue"]').click()
+    container.querySelector(`[data-testid="btn-edit-part-${part.id}"]`).click()
+    expect(container.querySelector('#cat-part-title').value).toBe('Brake Cable')
+    container.querySelector('#cat-part-title').value = 'Stainless Brake Cable'
+    container.querySelector('#cat-part-item-price').value = '8'
+    container.querySelector('#cat-part-labour-price').value = '15'
+    container.querySelector('[data-testid="btn-save-catalogue-part"]').click()
+    await new Promise((r) => setTimeout(r, 10))
+
+    const updatedPart = localFirst.getPart(part.id)
+    expect(updatedPart.title).toBe('Stainless Brake Cable')
+    expect(updatedPart.itemPrice).toBe(8)
+    expect(updatedPart.labourPrice).toBe(15)
+    expect(updatedPart.price).toBe(23)
+
+    // 3. Edit Job
+    container.querySelector('[data-testid="btn-parts-catalogue"]').click() // close parts panel
+    container.querySelector('[data-testid="btn-edit-job-job_edit_1"]').click()
+    expect(container.querySelector('[data-testid="edit-job-form-job_edit_1"]')).not.toBeNull()
+    container.querySelector('#edit-job-customer-name-job_edit_1').value = 'Chris Evans'
+    container.querySelector('#edit-job-customer-phone-job_edit_1').value = '07700900333'
+    container.querySelector('#edit-job-notes-job_edit_1').value = 'Replace front & rear brake cables'
+    container.querySelector('#edit-job-status-job_edit_1').value = 'Ready'
+    container.querySelector('[data-testid="btn-save-edit-job-job_edit_1"]').click()
+
+    const updatedJob = localFirst.state.habits.find((h) => h.id === 'job_edit_1')
+    expect(updatedJob.customer.name).toBe('Chris Evans')
+    expect(updatedJob.phone).toBe('07700900333')
+    expect(updatedJob.description).toBe('Replace front & rear brake cables')
+    expect(getStatus(updatedJob)).toBe('Ready')
+  })
+
+  it('filters parts in the Parts panel using the parts search input', async () => {
+    localFirst.setRole('shop', { displayName: 'Workshop Owner', shopName: 'Cycle Hub' })
+    await localFirst.savePart({
+      id: 'part_s1',
+      title: 'XTR Rear Mech M970SGS',
+      category: 'Transmission - Rear Mech',
+      make: 'Shimano',
+      supplierPartNo: 'RDM970SGS',
+      itemPrice: 74.95,
+      labourPrice: 15
+    })
+    await localFirst.savePart({
+      id: 'part_s2',
+      title: 'Marathon Plus 700 x 35',
+      category: 'Tyres - 622',
+      make: 'Schwalbe',
+      supplierPartNo: 'BOH311',
+      itemPrice: 42,
+      labourPrice: 10
+    })
+
+    const container = document.createElement('div')
+    renderJobsView(container, {})
+    container.querySelector('[data-testid="btn-parts-catalogue"]').click()
+
+    const searchInput = container.querySelector('[data-testid="parts-search-input"]')
+    expect(searchInput).not.toBeNull()
+    expect(container.querySelectorAll('[data-catalogue-part-id]').length).toBe(2)
+
+    // Filter by make
+    searchInput.value = 'Schwalbe'
+    searchInput.dispatchEvent(new Event('input'))
+    let rows = container.querySelectorAll('[data-catalogue-part-id]')
+    expect(rows.length).toBe(1)
+    expect(rows[0].getAttribute('data-catalogue-part-id')).toBe('part_s2')
+
+    // Filter by supplier part no
+    const searchInput2 = container.querySelector('[data-testid="parts-search-input"]')
+    searchInput2.value = 'RDM970SGS'
+    searchInput2.dispatchEvent(new Event('input'))
+    rows = container.querySelectorAll('[data-catalogue-part-id]')
+    expect(rows.length).toBe(1)
+    expect(rows[0].getAttribute('data-catalogue-part-id')).toBe('part_s1')
+  })
+
+  it('syncs parts across devices even when devices have different display names or roles (shopId unification + live Parts panel refresh)', async () => {
+    // Device A (Bike Shop Owner "Camden Bikefix") adds a part
+    localFirst.setRole('shop', { displayName: 'Camden Bikefix', shopName: 'Camden Bikefix' })
+    await localFirst.savePart({
+      id: 'part_sync_1',
+      title: 'Schwalbe Marathon Plus 700x35',
+      category: 'Tyres',
+      make: 'Schwalbe',
+      itemPrice: 42,
+      labourPrice: 10
+    })
+    const payloadA = localFirst.getPayloadFromState()
+    expect(payloadA.parts.length).toBe(1)
+    expect(payloadA.profile.shopId).toBe('shop_camden_bikefix')
+
+    // Device B (onboarded separately as Receptionist "Front Desk Tablet" with empty shopId)
+    localFirst.resetState()
+    localFirst.setRole('receptionist', { displayName: 'Front Desk Tablet' })
+    expect(localFirst.getPartsCatalogue().length).toBe(0)
+    const payloadB = localFirst.getPayloadFromState()
+
+    // Merge Device A's payload into Device B (even if Device B's timestamp is newer)
+    payloadB.updatedAt = payloadA.updatedAt + 5000
+    const merged = localFirst.mergeStatePayloads(payloadB, payloadA)
+    localFirst.applyPayloadToState(merged)
+    localFirst.saveState(true)
+
+    // Device B must immediately see Device A's parts in getPartsCatalogue()
+    const partsOnB = localFirst.getPartsCatalogue()
+    expect(partsOnB.length).toBe(1)
+    expect(partsOnB[0].title).toBe('Schwalbe Marathon Plus 700x35')
+
+    // Also verify when Parts panel is already open on Device B, a live multi_device_sync refreshes it
+    const container = document.createElement('div')
+    renderJobsView(container, {})
+    container.querySelector('[data-testid="btn-parts-catalogue"]').click()
+    expect(container.querySelector('[data-testid="parts-catalogue-table"]').textContent).toContain(
+      'Schwalbe Marathon Plus 700x35'
+    )
+
+    // Simulate another part arriving via live multi_device_sync while Parts panel is open
+    const nextPayloadA = {
+      ...payloadA,
+      updatedAt: Date.now() + 10000,
+      parts: [
+        ...payloadA.parts,
+        {
+          id: 'part_sync_2',
+          shopId: 'shop_camden_bikefix',
+          title: 'KMC X10 Chain',
+          category: 'Chains',
+          make: 'KMC',
+          itemPrice: 28,
+          labourPrice: 12,
+          price: 40,
+          updatedAt: Date.now() + 10000
+        }
+      ]
+    }
+    const merged2 = localFirst.mergeStatePayloads(localFirst.getPayloadFromState(), nextPayloadA)
+    localFirst.applyPayloadToState(merged2)
+    localFirst.saveState(true)
+    localFirst.emitChange('multi_device_sync', { syncCode: 'TEST' })
+
+    expect(container.querySelector('[data-testid="parts-catalogue-table"]').textContent).toContain(
+      'KMC X10 Chain'
+    )
+  })
+
+  it('preserves each device role, merges concurrent offline edits (bikes, jobs, parts), enforces part/bike tombstones, and syncs shop geohash', async () => {
+    // 1. Device A (Bike Shop Owner with 8-char geohash) creates a bike, two parts, and a job
+    localFirst.setRole('shop', {
+      displayName: 'Camden Bikefix',
+      shopName: 'Camden Bikefix',
+      geohash: 'gcpvj0du',
+      openingHours: 'Mon-Fri 9:00-18:00'
+    })
+    const bike = await localFirst.saveBike({
+      id: 'bike_conc_1',
+      make: 'Brompton',
+      model: 'C Line',
+      phone: '+44 7700 900111',
+      history: [{ id: 'bh_a1', date: '2026-11-01', title: 'New Tyres', timestamp: 1000 }]
+    })
+    await localFirst.savePart({ id: 'part_keep', title: 'Inner Tube', itemPrice: 6, labourPrice: 10 })
+    await localFirst.savePart({ id: 'part_del', title: 'Old Discontinued Grip', itemPrice: 8, labourPrice: 0 })
+    await localFirst.saveJob({
+      id: 'job_conc_1',
+      bike: bike.id,
+      name: 'Brompton C Line',
+      status: 'ToDo',
+      services: [{ id: 'svc_base', type: 'labour', title: 'Safety Check', price: 25, num: 1 }]
+    })
+    const snapshotBase = JSON.parse(JSON.stringify(localFirst.getPayloadFromState()))
+
+    // 2. Device A goes offline and: adds Part A, adds bike history bh_a2, adds a job part, and deletes part_del
+    await localFirst.savePart({ id: 'part_from_a', title: 'Shimano Chain', itemPrice: 22, labourPrice: 10 })
+    await localFirst.addBikeHistoryEntry('bike_conc_1', {
+      id: 'bh_a2',
+      date: '2026-11-20',
+      title: 'Rear Wheel True',
+      timestamp: 2000
+    })
+    await localFirst.addJobPart('job_conc_1', { title: 'Brake Pads', itemPrice: 12, labourPrice: 8 })
+    localFirst.deletePart('part_del')
+    const payloadA = JSON.parse(JSON.stringify(localFirst.getPayloadFromState()))
+
+    // 3. Device B (Mechanic tablet) starts from snapshotBase while offline, adds Part B, adds bike history bh_b1,
+    //    adds workshop labour to the SAME job, and still has part_del locally
+    localFirst.resetState()
+    localFirst.applyPayloadToState(snapshotBase)
+    localFirst.setRole('mechanic', { displayName: 'Alex Mechanic' })
+    await localFirst.savePart({ id: 'part_from_b', title: 'Gear Cable', itemPrice: 5, labourPrice: 10 })
+    await localFirst.addBikeHistoryEntry('bike_conc_1', {
+      id: 'bh_b1',
+      date: '2026-11-21',
+      title: 'Bottom Bracket Greased',
+      timestamp: 2500
+    })
+    await localFirst.addJobLabour('job_conc_1', { title: 'Hub Adjustment', hours: 1, rate: 30 })
+    const payloadB = JSON.parse(JSON.stringify(localFirst.getPayloadFromState()))
+
+    // 4. Merge Device A into Device B
+    const mergedOnB = localFirst.mergeStatePayloads(payloadB, payloadA)
+    localFirst.applyPayloadToState(mergedOnB)
+    localFirst.saveState(true)
+
+    // Role preservation: Device B stays Mechanic (not flipped to Shop Owner!)
+    expect(localFirst.state.role).toBe('mechanic')
+
+    // Shop geohash & profile synced cleanly
+    expect(localFirst.state.profile.geohash).toBe('gcpvj0du')
+
+    // Concurrent bike history entries from BOTH devices survived
+    const mergedBike = localFirst.getBike('bike_conc_1')
+    const histIds = mergedBike.history.map((h) => h.id)
+    expect(histIds).toContain('bh_a1')
+    expect(histIds).toContain('bh_a2')
+    expect(histIds).toContain('bh_b1')
+
+    // Concurrent job services from BOTH devices (Mechanic's labour + Shop's part + base) survived
+    const mergedJob = localFirst.state.habits.find((j) => j.id === 'job_conc_1')
+    const svcTitles = mergedJob.services.map((s) => s.title)
+    expect(svcTitles).toContain('Safety Check')
+    expect(svcTitles).toContain('Brake Pads')
+    expect(svcTitles).toContain('Hub Adjustment')
+
+    // Concurrent parts from BOTH devices survived, AND deleted part_del was NOT resurrected
+    const partIds = localFirst.getPartsCatalogue().map((p) => p.id)
+    expect(partIds).toContain('part_keep')
+    expect(partIds).toContain('part_from_a')
+    expect(partIds).toContain('part_from_b')
+    expect(partIds).not.toContain('part_del')
+
+    // 5. Wrong Master Passphrase safety: decrypting with wrong passphrase rejects without corrupting local state
+    const encrypted = await E2EE.encrypt(payloadA, 'right-passphrase-123')
+    await expect(E2EE.decrypt(encrypted, 'wrong-passphrase-999')).rejects.toThrow()
+    expect(localFirst.getPartsCatalogue().length).toBe(3)
+  })
+
+  it('allows searching and adding multiple parts when creating a job and on JobView', async () => {
+    localFirst.setRole('shop', { displayName: 'Camden Bikefix', shopName: 'Camden Bikefix' })
+    await localFirst.savePart({
+      id: 'p_tyre_1',
+      title: 'Schwalbe Marathon Plus 700x35',
+      make: 'Schwalbe',
+      category: 'Tyres',
+      supplierPartNo: 'SCH-700-35',
+      itemPrice: 38,
+      labourPrice: 12
+    })
+    await localFirst.savePart({
+      id: 'p_tube_1',
+      title: 'Continental Race 28 Inner Tube',
+      make: 'Continental',
+      category: 'Tubes',
+      supplierPartNo: 'CON-TUBE-28',
+      itemPrice: 7,
+      labourPrice: 8
+    })
+    await localFirst.savePart({
+      id: 'p_chain_1',
+      title: 'KMC X10 10-Speed Chain',
+      make: 'KMC',
+      category: 'Chains',
+      supplierPartNo: 'KMC-X10',
+      itemPrice: 25,
+      labourPrice: 15
+    })
+
+    // 1. Create New Job: search for "schwalbe", add it twice (qty becomes 2), then search "tube", add it too
+    const jobsContainer = document.createElement('div')
+    renderJobsView(jobsContainer, {})
+    jobsContainer.querySelector('#btn-toggle-create').click()
+
+    jobsContainer.querySelector('#new-bike-make').value = 'Surly'
+    jobsContainer.querySelector('#new-bike-model').value = 'Long Haul Trucker'
+
+    const searchInp = jobsContainer.querySelector('[data-testid="new-job-part-search"]')
+    searchInp.value = 'schwalbe 700'
+    searchInp.dispatchEvent(new Event('input', { bubbles: true }))
+    const resultsText1 = jobsContainer.querySelector('[data-testid="new-job-part-results"]').textContent
+    expect(resultsText1).toContain('Schwalbe Marathon Plus 700x35')
+    expect(resultsText1).not.toContain('KMC X10 10-Speed Chain')
+
+    // Click + Add twice on the tyre (stages qty=2)
+    jobsContainer.querySelector('[data-action="stage-new-job-part"][data-part-id="p_tyre_1"]').click()
+    jobsContainer.querySelector('[data-action="stage-new-job-part"][data-part-id="p_tyre_1"]').click()
+
+    // Now search for tube and add it
+    searchInp.value = 'CON-TUBE'
+    searchInp.dispatchEvent(new Event('input', { bubbles: true }))
+    jobsContainer.querySelector('[data-action="stage-new-job-part"][data-part-id="p_tube_1"]').click()
+
+    const stagedText = jobsContainer.querySelector('[data-testid="new-job-staged-parts"]').textContent
+    expect(stagedText).toContain('Schwalbe Marathon Plus 700x35')
+    expect(stagedText).toContain('Continental Race 28 Inner Tube')
+    expect(stagedText).toContain('Selected Parts (3)')
+
+    // Save job and verify both staged parts and quantities are saved
+    jobsContainer.querySelector('#btn-save-job').click()
+    const createdJob = localFirst.state.habits.find((j) => j.name === 'Surly Long Haul Trucker')
+    expect(createdJob).toBeDefined()
+    const tyreSvc = createdJob.services.find((s) => s.partId === 'p_tyre_1')
+    const tubeSvc = createdJob.services.find((s) => s.partId === 'p_tube_1')
+    expect(tyreSvc).toBeDefined()
+    expect(tyreSvc.num).toBe(2)
+    expect(tubeSvc).toBeDefined()
+    expect(tubeSvc.num).toBe(1)
+
+    // 2. Job Detail page: search for "kmc" and add chain via quick-add button
+    const detailContainer = document.createElement('div')
+    renderJobView(detailContainer, {}, { id: createdJob.id })
+    const detailSearch = detailContainer.querySelector('[data-testid="detail-part-search"]')
+    detailSearch.value = 'kmc'
+    detailSearch.dispatchEvent(new Event('input', { bubbles: true }))
+    const detailResultsText = detailContainer.querySelector('[data-testid="detail-part-results"]').textContent
+    expect(detailResultsText).toContain('KMC X10 10-Speed Chain')
+    expect(detailResultsText).not.toContain('Schwalbe Marathon Plus 700x35')
+
+    detailContainer.querySelector('[data-detail-quick-add-part="p_chain_1"]').click()
+    await new Promise((r) => setTimeout(r, 10))
+
+    const updatedJob = localFirst.state.habits.find((j) => j.id === createdJob.id)
+    expect(updatedJob.services.some((s) => s.partId === 'p_chain_1')).toBe(true)
+    expect(updatedJob.services.length).toBe(3)
+  })
+
+  it('prioritizes parts matching the bike make at the top of the part picker in Create Job and JobView', async () => {
+    localFirst.setRole('shop', { displayName: 'Camden Bikefix', shopName: 'Camden Bikefix' })
+    await localFirst.savePart({
+      id: 'p_gen_1',
+      title: 'Generic Inner Tube',
+      make: 'Continental',
+      itemPrice: 7,
+      labourPrice: 8
+    })
+    await localFirst.savePart({
+      id: 'p_brompton_1',
+      title: 'Hinge Clamp Plate',
+      make: 'Brompton',
+      itemPrice: 14,
+      labourPrice: 5
+    })
+    await localFirst.savePart({
+      id: 'p_brompton_2',
+      title: 'Brompton Rear Mudguard',
+      make: '',
+      itemPrice: 24,
+      labourPrice: 12
+    })
+
+    // 1. In Create Job form, typing "Brompton" into Bike Make immediately puts Brompton parts first
+    const jobsContainer = document.createElement('div')
+    renderJobsView(jobsContainer, {})
+    jobsContainer.querySelector('#btn-toggle-create').click()
+
+    const makeInp = jobsContainer.querySelector('#new-bike-make')
+    makeInp.value = 'Brompton'
+    makeInp.dispatchEvent(new Event('input', { bubbles: true }))
+
+    const newJobRows = Array.from(
+      jobsContainer.querySelectorAll('[data-testid="new-job-part-results"] .part-picker-row')
+    ).map((r) => r.textContent)
+    expect(newJobRows[0]).toContain('Hinge Clamp Plate')
+    expect(newJobRows[0]).toContain('Brompton match')
+    expect(newJobRows[1]).toContain('Brompton Rear Mudguard')
+    expect(newJobRows[2]).toContain('Generic Inner Tube')
+
+    // 2. On JobView for a Brompton job, Brompton parts appear at the top by default
+    await localFirst.saveJob({
+      id: 'job_brompton_rank',
+      name: 'Brompton C Line',
+      theBike: { make: 'Brompton', model: 'C Line' },
+      status: 'ToDo'
+    })
+    const detailContainer = document.createElement('div')
+    renderJobView(detailContainer, {}, { id: 'job_brompton_rank' })
+    const detailRows = Array.from(
+      detailContainer.querySelectorAll('[data-testid="detail-part-results"] .part-picker-row')
+    ).map((r) => r.textContent)
+    expect(detailRows[0]).toContain('Hinge Clamp Plate')
+    expect(detailRows[1]).toContain('Brompton Rear Mudguard')
+    expect(detailRows[2]).toContain('Generic Inner Tube')
+
+    // 3. Verify categories include ALL matching items (>6), start collapsed as <details>, and concertina open
+    for (let i = 1; i <= 8; i++) {
+      await localFirst.savePart({
+        id: `p_cat_tyre_${i}`,
+        title: `Road Tyre Model ${i}`,
+        category: 'Tyres',
+        itemPrice: 30 + i,
+        labourPrice: 10
+      })
+    }
+    await localFirst.savePart({
+      id: 'p_cat_brake_1',
+      title: 'KoolStop Brake Pads',
+      category: 'Brakes',
+      itemPrice: 15,
+      labourPrice: 10
+    })
+    const detailSearch = detailContainer.querySelector('[data-testid="detail-part-search"]')
+    detailSearch.value = ''
+    detailSearch.dispatchEvent(new Event('input', { bubbles: true }))
+
+    // Bike-make matches are categorized at the very top (collapsed when >1 item)
+    const allGroups = Array.from(
+      detailContainer.querySelectorAll('[data-testid="detail-part-results"] > details.part-picker-group')
+    )
+    expect(allGroups[0].getAttribute('data-part-category')).toBe('Brompton - General')
+    expect(allGroups[0].open).toBe(false)
+    expect(allGroups[0].querySelectorAll('.part-picker-row').length).toBe(2)
+
+    // Multi-item category (Tyres) has all 8 items and starts collapsed
+    const tyresGroup = detailContainer.querySelector(
+      '[data-testid="detail-part-results"] details.part-picker-group[data-part-category="Tyres"]'
+    )
+    expect(tyresGroup).not.toBeNull()
+    expect(tyresGroup.open).toBe(false)
+    expect(tyresGroup.querySelectorAll('.part-picker-row').length).toBe(8)
+    expect(tyresGroup.querySelector('summary').textContent).toContain('(8)')
+
+    // Single-item category (Brakes) is rendered flat without a <details> group
+    expect(
+      detailContainer.querySelector(
+        '[data-testid="detail-part-results"] details.part-picker-group[data-part-category="Brakes"]'
+      )
+    ).toBeNull()
+    expect(detailContainer.querySelector('[data-testid="detail-part-results"]').textContent).toContain(
+      'KoolStop Brake Pads'
+    )
+
+    // 4. Verify hyphen-segmented categories build a nested tree
+    await localFirst.savePart({
+      id: 'p_tree_1',
+      title: 'Shimano B05S Pads',
+      category: 'Drivetrain - Chains',
+      itemPrice: 18,
+      labourPrice: 10
+    })
+    await localFirst.savePart({
+      id: 'p_tree_2',
+      title: 'KMC X11 Chain',
+      category: 'Drivetrain - Chains',
+      itemPrice: 28,
+      labourPrice: 10
+    })
+    await localFirst.savePart({
+      id: 'p_tree_3',
+      title: 'Shimano 11-32 Cassette',
+      category: 'Drivetrain - Cassettes',
+      itemPrice: 45,
+      labourPrice: 15
+    })
+    await localFirst.savePart({
+      id: 'p_tree_4',
+      title: 'Shimano 11-34 Cassette',
+      category: 'Drivetrain - Cassettes',
+      itemPrice: 49,
+      labourPrice: 15
+    })
+    detailSearch.value = 'Drivetrain'
+    detailSearch.dispatchEvent(new Event('input', { bubbles: true }))
+
+    const drivetrainRoot = detailContainer.querySelector(
+      '[data-testid="detail-part-results"] > details.part-picker-group[data-part-category="Drivetrain"]'
+    )
+    expect(drivetrainRoot).not.toBeNull()
+    expect(drivetrainRoot.open).toBe(false)
+    expect(drivetrainRoot.querySelector('summary').textContent).toContain('(4)')
+
+    const chainsSub = drivetrainRoot.querySelector(
+      'details.part-picker-subgroup[data-part-category="Drivetrain - Chains"]'
+    )
+    const cassettesSub = drivetrainRoot.querySelector(
+      'details.part-picker-subgroup[data-part-category="Drivetrain - Cassettes"]'
+    )
+    expect(chainsSub).not.toBeNull()
+    expect(chainsSub.open).toBe(false)
+    expect(chainsSub.querySelectorAll('.part-picker-row').length).toBe(2)
+    expect(cassettesSub).not.toBeNull()
+    expect(cassettesSub.open).toBe(false)
+    expect(cassettesSub.querySelectorAll('.part-picker-row').length).toBe(2)
+  })
+
+  it('toggles whether parts are customer-selectable and shows only customer-selectable parts in the customer search box', async () => {
+    // 1. Bike Shop Owner creates two parts: one shop-only and one customer-selectable
+    localFirst.setRole('shop', {
+      displayName: 'Camden Bikefix',
+      shopName: 'Camden Bikefix'
+    })
+    await localFirst.savePart({
+      id: 'p_shop_only',
+      title: 'Internal Frame Alignment Tooling',
+      itemPrice: 60,
+      labourPrice: 40,
+      customerSelectable: false
+    })
+    await localFirst.savePart({
+      id: 'p_cust_ok',
+      title: 'Full Safety Service',
+      itemPrice: 0,
+      labourPrice: 55,
+      customerSelectable: true
+    })
+    await localFirst.savePart({
+      id: 'p_toggled_on',
+      title: 'Puncture Repair',
+      itemPrice: 8,
+      labourPrice: 12,
+      customerSelectable: false
+    })
+
+    // Shop owner toggles "Puncture Repair" on in 1 click inside the Parts panel
+    const shopContainer = document.createElement('div')
+    renderJobsView(shopContainer, {})
+    shopContainer.querySelector('[data-testid="btn-parts-catalogue"]').click()
+
+    const toggleCb = shopContainer.querySelector('[data-testid="toggle-customer-part-p_toggled_on"]')
+    expect(toggleCb).not.toBeNull()
+    expect(toggleCb.checked).toBe(false)
+    toggleCb.checked = true
+    toggleCb.dispatchEvent(new Event('change', { bubbles: true }))
+    await new Promise((r) => setTimeout(r, 120))
+    expect(localFirst.getPart('p_toggled_on').customerSelectable).toBe(true)
+
+    // 2. Customer selects Camden Bikefix and opens Create Job form
+    localFirst.setRole('customer', { displayName: 'Bob' })
+    localFirst.setSelectedShop('shop_camden_bikefix')
+    await localFirst.verifyAllForSelectedShop()
+
+    const custContainer = document.createElement('div')
+    renderJobsView(custContainer, {})
+    custContainer.querySelector('#btn-toggle-create').click()
+
+    const custResults = custContainer.querySelector('[data-testid="new-job-part-results"]').textContent
+    expect(custResults).toContain('Full Safety Service')
+    expect(custResults).toContain('Puncture Repair')
+    expect(custResults).not.toContain('Internal Frame Alignment Tooling')
+
+    // Customer stages "Puncture Repair" and saves their job
+    custContainer.querySelector('#new-bike-make').value = 'Trek'
+    custContainer.querySelector('#new-bike-model').value = 'FX2'
+    custContainer
+      .querySelector('[data-action="stage-new-job-part"][data-part-id="p_toggled_on"]')
+      .click()
+    custContainer.querySelector('#btn-save-job').click()
+
+    const custJob = localFirst.state.habits.find((j) => j.name === 'Trek FX2')
+    expect(custJob).toBeDefined()
+    expect(custJob.services.some((s) => s.partId === 'p_toggled_on')).toBe(true)
+
+    // 3. Customer opens JobView and can also search & add "Full Safety Service", still not seeing shop-only parts
+    const detailContainer = document.createElement('div')
+    renderJobView(detailContainer, {}, { id: custJob.id })
+    const detailResults = detailContainer.querySelector('[data-testid="detail-part-results"]').textContent
+    expect(detailResults).toContain('Full Safety Service')
+    expect(detailResults).not.toContain('Internal Frame Alignment Tooling')
+
+    detailContainer.querySelector('[data-detail-quick-add-part="p_cust_ok"]').click()
+    await new Promise((r) => setTimeout(r, 10))
+    const updatedJob = localFirst.state.habits.find((j) => j.id === custJob.id)
+    expect(updatedJob.services.some((s) => s.partId === 'p_cust_ok')).toBe(true)
+  })
+
+  it('crops images to user aspect ratio, caps max width at 1024px, creates tiny loading thumbnails, and supports black & white client-side', () => {
+    // 1. Aspect ratio parsing (presets + custom)
+    expect(parseAspectRatio('original')).toBeNull()
+    expect(parseAspectRatio('16:9')).toBeCloseTo(16 / 9, 4)
+    expect(parseAspectRatio('1:1')).toBe(1)
+    expect(parseAspectRatio('custom', 5, 4)).toBe(1.25)
+
+    // 2. Cropping a 2400x1200 landscape image to 1:1 square with center, left, and right focus
+    expect(computeCropRect(2400, 1200, 1, 0.5, 0.5)).toEqual({ sx: 600, sy: 0, sw: 1200, sh: 1200 })
+    expect(computeCropRect(2400, 1200, 1, 0, 0.5)).toEqual({ sx: 0, sy: 0, sw: 1200, sh: 1200 })
+    expect(computeCropRect(2400, 1200, 1, 1, 0.5)).toEqual({ sx: 1200, sy: 0, sw: 1200, sh: 1200 })
+
+    // 3. Max width capped at 1024px (no upscaling for smaller images) + tiny 24px loading thumbnail
+    expect(computeTargetDimensions(2400, 1200, 1024)).toEqual({ width: 1024, height: 512 })
+    expect(computeTargetDimensions(800, 600, 1024)).toEqual({ width: 800, height: 600 })
+    expect(computeTargetDimensions(1024, 512, 24)).toEqual({ width: 24, height: 12 })
+
+    // 4. Black & White (Rec. 601 grayscale) pixel conversion
+    const pixels = { data: new Uint8ClampedArray([255, 0, 0, 255, 0, 255, 0, 255]) }
+    applyGrayscaleToImageData(pixels)
+    // Pure red -> 76, pure green -> 150, alpha preserved at 255
+    expect(Array.from(pixels.data)).toEqual([76, 76, 76, 255, 150, 150, 150, 255])
+
+    // 5. HomeView progressive 3-tier loading: 20px thumb background -> 512px initial src -> upgrades to 1024px ONLY when displayed > 512px
+    const homeContainer = document.createElement('div')
+    const cleanupHome = renderHomeView(homeContainer, {
+      getPublicShops(cb) {
+        cb([
+          {
+            shopId: 'shop_bikefix',
+            shopName: 'bikefix',
+            geohash: 'gcpvj0du',
+            openingHours: 'Mon-Sat 09:00-18:00',
+            pages: [
+              {
+                id: 'page_with_thumb',
+                shopId: 'shop_bikefix',
+                shopName: 'bikefix',
+                url: '/',
+                title: 'Client Resized Photo',
+                content: 'Fast loading!',
+                image: 'data:image/jpeg;base64,IMG1024',
+                image512: 'data:image/jpeg;base64,IMG512',
+                imageThumb: 'data:image/jpeg;base64,TINY20',
+                Weight: 1,
+                published: true
+              }
+            ],
+            publicParts: []
+          }
+        ])
+        return () => {}
+      }
+    })
+    const imgEl = homeContainer.querySelector('img.card-img')
+    expect(imgEl).not.toBeNull()
+    // Starts with 20px blurry background + 512px src
+    expect(imgEl.style.backgroundImage).toContain('data:image/jpeg;base64,TINY20')
+    expect(imgEl.getAttribute('src')).toBe('data:image/jpeg;base64,IMG512')
+
+    // When displayed <= 512px (e.g. 400px card), stays on 512px version
+    Object.defineProperty(imgEl, 'clientWidth', { configurable: true, value: 400 })
+    imgEl.dispatchEvent(new Event('load'))
+    expect(imgEl.getAttribute('src')).toBe('data:image/jpeg;base64,IMG512')
+
+    // When displayed > 512px (e.g. 800px wide), upgrades to 1024px version
+    Object.defineProperty(imgEl, 'clientWidth', { configurable: true, value: 800 })
+    imgEl.dispatchEvent(new Event('load'))
+    expect(imgEl.getAttribute('src')).toBe('data:image/jpeg;base64,IMG1024')
+    cleanupHome()
+  })
+
+  it('hides the page edit button unless user is a Bike Shop Owner and renders shop Markdown safely (blocking XSS)', async () => {
+    // 1. Bike Shop Owner creates a signed shop page + Customer Menu item and publishes to shop_public
+    localFirst.setRole('shop', {
+      displayName: 'Camden Bikefix',
+      shopName: 'Camden Bikefix',
+      geohash: 'gcpvj0du',
+      openingHours: 'Mon-Sat 09:00-18:00'
+    })
+    await localFirst.saveShopPage({
+      id: 'home_intro',
+      url: '/',
+      title: 'Bikefix Servicing',
+      content: '## Workshop Rates\n\n**Full Service** & [repairs](/repairs)',
+      Weight: 1
+    })
+    await localFirst.savePart({
+      id: 'p_camden_edit_1',
+      title: 'Full Service',
+      itemPrice: 0,
+      labourPrice: 65,
+      customerSelectable: true
+    })
+    const camdenBundle = await localFirst.buildPublicShopShareBundle()
+    const mockApp = {
+      getPublicShops(cb) {
+        cb([camdenBundle])
+        return () => {}
+      }
+    }
+
+    // 2. Bike Shop Owner DOES see the edit button for their own shop page, pointing to /pages?edit=home_intro
+    localFirst.setSelectedShop('shop_camden_bikefix', camdenBundle.ownerPublicKey)
+    const ownerHome = document.createElement('div')
+    const cleanupOwner = renderHomeView(ownerHome, mockApp)
+    const editBtn = ownerHome.querySelector('[data-testid="btn-edit-page-home_intro"]')
+    expect(editBtn).not.toBeNull()
+    expect(editBtn.getAttribute('href')).toBe('/pages?edit=home_intro')
+    cleanupOwner()
+
+    // 3. Customer, Mechanic, and Receptionist must NOT see the edit button on HomeView
+    for (const nonOwnerRole of ['customer', 'mechanic', 'receptionist']) {
+      localFirst.resetState()
+      localFirst.setRole(nonOwnerRole, { displayName: 'StaffOrCust' })
+      await localFirst.applyPublicShopBundleForCustomer(camdenBundle)
+      const c = document.createElement('div')
+      const cleanup = renderHomeView(c, mockApp)
+      expect(c.querySelector('[data-testid="btn-edit-page-home_intro"]')).toBeNull()
+      cleanup()
+    }
+
+    // 4. Even if a shop saves raw <script> or javascript: link in Markdown, HomeView escapes it for customers
+    localFirst.resetState()
+    localFirst.setRole('shop', {
+      displayName: 'Camden Bikefix',
+      shopName: 'Camden Bikefix',
+      geohash: 'gcpvj0du',
+      openingHours: 'Mon-Sat 09:00-18:00'
+    })
+    await localFirst.saveShopPage({
+      id: 'sp_xss_attempt',
+      url: '/',
+      title: 'Untrusted Shop Note',
+      content: '**Open** <script>window.__xss=1</script> [bad](javascript:alert(1))',
+      Weight: 6
+    })
+    localFirst.setSelectedShop('shop_camden_bikefix')
+    const custHome = document.createElement('div')
+    const cleanupCustHome = renderHomeView(custHome, {})
+    expect(custHome.querySelector('script')).toBeNull()
+    expect(custHome.innerHTML).toContain('<strong>Open</strong>')
+    expect(custHome.innerHTML).not.toContain('javascript:alert')
+    cleanupCustHome()
+  })
+
+  it('provides a header-only parts CSV template with Visible to Customer and imports that column', () => {
+    localFirst.setRole('shop', {
+      displayName: 'Alex',
+      shopName: 'Camden Bikefix'
+    })
+
+    const template = localFirst.getPartsCsvTemplate()
+    const lines = template.trim().split('\n')
+    expect(lines.length).toBe(1)
+    expect(lines[0]).toBe(
+      'Id,Category,Make,Model,Cost,Item Price,Labour Price,Job Description,Weight,Supplier_ID,Supplier Part No,Last Order,Ordered by,Barcode,Visible to Customer'
+    )
+
+    const csvWithVisibility = [
+      lines[0],
+      'P1,Brakes,Shimano,Brake Pads,4.5,12,8,Replace pads,0,SUP1,BP-1,,,,Yes',
+      'P2,Workshop,Park Tool,Frame Jig,50,0,80,Internal,0,SUP1,FJ-1,,,,No',
+      'P3,Tyres,Schwalbe,Marathon Plus,18,35,10,,0,SUP2,MP-700,,,,true'
+    ].join('\n')
+
+    const res = localFirst.importPartsFromCsv(csvWithVisibility)
+    expect(res.importedCount).toBe(3)
+    expect(localFirst.getPart('P1').customerSelectable).toBe(true)
+    expect(localFirst.getPart('P2').customerSelectable).toBe(false)
+    expect(localFirst.getPart('P3').customerSelectable).toBe(true)
+
+    const shopContainer = document.createElement('div')
+    const cleanup = renderJobsView(shopContainer, {})
+    shopContainer.querySelector('[data-testid="btn-parts-catalogue"]').click()
+    expect(shopContainer.querySelector('[data-testid="btn-download-parts-csv-template"]')).not.toBeNull()
+    // Parts panel uses the same grouped part-picker display as adding parts to a job
+    expect(shopContainer.querySelectorAll('[data-testid="parts-catalogue-table"] .part-picker-row').length).toBe(3)
+    cleanup()
+  })
+
+  it('converts HTML part descriptions to Markdown, auto-marks them on the Customer Menu, and shows the description while adding a job', async () => {
+    localFirst.setRole('shop', {
+      displayName: 'Alex',
+      shopName: 'Camden Bikefix',
+      openingHours: 'Mon-Fri 9:00-18:00',
+      geohash: 'gcpvj0du'
+    })
+
+    // Import CSV containing 1 service with HTML Job Description and 1 plain internal part with no description
+    const csv = [
+      'Id,Category,Make,Model,Cost,Item Price,Labour Price,Job Description,Weight,Supplier_ID,Supplier Part No,Last Order,Ordered by,Barcode',
+      'SVC_STD,Standard Service,Standard Service,,0,0,95,"<p>Includes <strong>wheel truing</strong> and <a href=""https://example.com/guide"">chain check</a>.</p><script>window.__PART_XSS__=1</script>",3,,,,,',
+      'PRT_INT,Transmission - Chains,KMC,X11 Chain,10.75,30,0,,0,RJC123x72,,,,'
+    ].join('\n')
+
+    const res = localFirst.importPartsFromCsv(csv)
+    expect(res.importedCount).toBe(2)
+
+    const stdSvc = localFirst.getPart('SVC_STD')
+    const intPart = localFirst.getPart('PRT_INT')
+
+    // HTML description converted to Markdown (no raw <p>/<script>) AND auto-marked for Customer Menu!
+    expect(stdSvc.customerSelectable).toBe(true)
+    expect(stdSvc.jobDescription).toContain('**wheel truing**')
+    expect(stdSvc.jobDescription).toContain('[chain check](https://example.com/guide)')
+    expect(stdSvc.jobDescription).not.toContain('<p>')
+    expect(stdSvc.jobDescription).not.toContain('<script>')
+
+    // Plain part without HTML description stays workshop-only
+    expect(intPart.customerSelectable).toBe(false)
+
+    // Opening Create Job shows the rendered Markdown description in the picker AND when staged
+    const container = document.createElement('div')
+    const cleanupJobs = renderJobsView(container, {})
+    container.querySelector('#btn-toggle-create').click()
+
+    const pickerDesc = container.querySelector('[data-testid="part-picker-desc-SVC_STD"]')
+    expect(pickerDesc).not.toBeNull()
+    expect(pickerDesc.innerHTML).toContain('<strong>wheel truing</strong>')
+    expect(pickerDesc.querySelector('script')).toBeNull()
+
+    // Stage the service -> description is displayed as part of the job being added!
+    container.querySelector('[data-action="stage-new-job-part"][data-part-id="SVC_STD"]').click()
+    const stagedDesc = container.querySelector('[data-testid="staged-part-desc-SVC_STD"]')
+    expect(stagedDesc).not.toBeNull()
+    expect(stagedDesc.innerHTML).toContain('<strong>wheel truing</strong>')
+
+    // Save job -> description is persisted on the service and rendered safely on JobView
+    container.querySelector('#new-bike-make').value = 'Brompton'
+    container.querySelector('#new-bike-model').value = 'C Line'
+    container.querySelector('#btn-save-job').click()
+    cleanupJobs()
+
+    const savedJob = localFirst.state.jobs.find((j) => j.name === 'Brompton C Line')
+    expect(savedJob).toBeDefined()
+    expect(savedJob.services[0].description).toContain('**wheel truing**')
+
+    const jobViewEl = document.createElement('div')
+    const cleanupJobView = renderJobView(jobViewEl, {}, { id: savedJob.id })
+    const jobSvcDesc = jobViewEl.querySelector('[data-testid="job-service-desc-SVC_STD"]')
+    expect(jobSvcDesc).not.toBeNull()
+    expect(jobSvcDesc.innerHTML).toContain('<strong>wheel truing</strong>')
+    cleanupJobView()
+
+    // In Customer mode: tree-style picker MUST NOT show part info until the customer adds the part
+    const pubBundle = await localFirst.buildPublicShopShareBundle()
+    localFirst.setRole('customer', { displayName: 'Customer Tester' })
+    await localFirst.applyPublicShopBundleForCustomer(pubBundle)
+    localFirst.setSelectedShop(pubBundle.shopId, pubBundle.ownerPublicKey)
+    const custContainer = document.createElement('div')
+    const cleanupCust = renderJobsView(custContainer, {})
+    custContainer.querySelector('#btn-toggle-create').click()
+
+    expect(custContainer.querySelector('[data-testid="part-picker-desc-SVC_STD"]')).toBeNull()
+    expect(
+      custContainer.querySelector('[data-testid="new-job-part-results"]').textContent
+    ).toContain('Standard Service')
+    expect(
+      custContainer.querySelector('[data-testid="new-job-part-results"]').textContent
+    ).not.toContain('wheel truing')
+
+    // Once customer clicks + Add, the information appears in the staged parts list!
+    custContainer
+      .querySelector('[data-action="stage-new-job-part"][data-part-id="SVC_STD"]')
+      .click()
+    const custStagedDesc = custContainer.querySelector('[data-testid="staged-part-desc-SVC_STD"]')
+    expect(custStagedDesc).not.toBeNull()
+    expect(custStagedDesc.innerHTML).toContain('<strong>wheel truing</strong>')
+    cleanupCust()
+  })
+
+  it('shows a large Markdown editor with live rendered preview in the Parts panel when Show on Customer Menu is checked', async () => {
+    localFirst.setRole('shop', {
+      displayName: 'Alex',
+      shopName: 'Camden Bikefix'
+    })
+
+    const container = document.createElement('div')
+    const cleanup = renderJobsView(container, {})
+    container.querySelector('[data-testid="btn-parts-catalogue"]').click()
+
+    const mdWrap = container.querySelector('[data-testid="cat-part-markdown-editor-wrap"]')
+    const custCb = container.querySelector('[data-testid="cat-part-customer-selectable"]')
+    const mdInput = container.querySelector('[data-testid="cat-part-job-description"]')
+    const mdPreview = container.querySelector('[data-testid="cat-part-markdown-preview"]')
+
+    // Hidden by default when Show on Customer Menu is unchecked
+    expect(mdWrap.style.display).toBe('none')
+
+    // Checking Show on Customer Menu reveals the large Markdown editor & live preview
+    custCb.checked = true
+    custCb.dispatchEvent(new Event('change', { bubbles: true }))
+    expect(mdWrap.style.display).toBe('block')
+
+    // Typing Markdown updates the live preview underneath and strips raw <script>
+    mdInput.value = '## Full Tune-Up\n\n- **Brake adjustment**\n- Gear indexing\n<script>window.__MD_XSS__=1</script>'
+    mdInput.dispatchEvent(new Event('input', { bubbles: true }))
+    expect(mdPreview.innerHTML).toContain('Full Tune-Up')
+    expect(mdPreview.innerHTML).toContain('<strong>Brake adjustment</strong>')
+    expect(mdPreview.querySelector('script')).toBeNull()
+
+    // Saving the part persists the Markdown description and Customer Menu flag
+    container.querySelector('#cat-part-title').value = 'Full Tune-Up'
+    container.querySelector('#cat-part-item-price').value = '0'
+    container.querySelector('#cat-part-labour-price').value = '60'
+    container.querySelector('[data-testid="btn-save-catalogue-part"]').click()
+    await new Promise((r) => setTimeout(r, 80))
+
+    const saved = localFirst.state.parts.find((p) => p.title === 'Full Tune-Up')
+    expect(saved).toBeDefined()
+    expect(saved.customerSelectable).toBe(true)
+    expect(saved.jobDescription).toContain('**Brake adjustment**')
+
+    // Clicking Edit on that Customer Menu part re-opens the editor visible with its Markdown & preview
+    container.querySelector(`[data-testid="btn-edit-part-${saved.id}"]`).click()
+    expect(
+      container.querySelector('[data-testid="cat-part-markdown-editor-wrap"]').style.display
+    ).toBe('block')
+    expect(container.querySelector('[data-testid="cat-part-job-description"]').value).toContain(
+      '## Full Tune-Up'
+    )
+    expect(container.querySelector('[data-testid="cat-part-markdown-preview"]').innerHTML).toContain(
+      '<strong>Brake adjustment</strong>'
+    )
+
+    cleanup()
+  })
+
+  it('merges additional pages and parts from both devices and prompts the user to resolve conflicting Shop Name and Opening Hours', async () => {
+    // Device B (local) has its own shop name, opening hours, part, and page
+    localFirst.setRole('shop', {
+      displayName: 'Bob Local',
+      shopName: 'Bikefix North',
+      openingHours: 'Tue-Sat 08:00-17:00',
+      geohash: 'gcpvj0du'
+    })
+    await localFirst.savePart({
+      id: 'p_north_only',
+      title: 'North Branch Chain Lube',
+      itemPrice: 9,
+      labourPrice: 0,
+      customerSelectable: true
+    })
+    await localFirst.saveShopPage({
+      id: 'sp_north_only',
+      url: '/north',
+      title: 'North Branch Info',
+      content: 'North London workshop details'
+    })
+    const localBefore = localFirst.getPayloadFromState()
+
+    // Device A (remote) has a DIFFERENT shop name, DIFFERENT opening hours, AND its own part + page
+    const remotePayload = {
+      version: 3,
+      updatedAt: Date.now() + 5000,
+      role: 'shop',
+      profile: {
+        displayName: 'Alice Remote',
+        shopName: 'Bikefix Central',
+        shopId: 'shop_bikefix_central',
+        openingHours: 'Mon-Fri 09:00-18:00',
+        geohash: 'gcpvj0du'
+      },
+      parts: [
+        {
+          id: 'p_central_only',
+          shopId: 'shop_bikefix_central',
+          title: 'Central Branch Brake Bleed',
+          itemPrice: 15,
+          labourPrice: 30,
+          price: 45,
+          customerSelectable: true,
+          updatedAt: Date.now() + 5000
+        }
+      ],
+      privateParts: {
+        p_central_only: {
+          partId: 'p_central_only',
+          shopId: 'shop_bikefix_central',
+          cost: 6,
+          updatedAt: Date.now() + 5000
+        }
+      },
+      shopPages: [
+        {
+          id: 'sp_central_only',
+          shopId: 'shop_bikefix_central',
+          shopName: 'Bikefix Central',
+          url: '/central',
+          title: 'Central Branch Info',
+          content: 'Central London workshop details',
+          published: true,
+          updatedAt: Date.now() + 5000
+        }
+      ],
+      bikes: [],
+      jobs: [],
+      deletedBikeIds: [],
+      deletedPartIds: [],
+      deletedShopPageIds: [],
+      deletedJobIds: [],
+      updateLog: []
+    }
+
+    // 1. Merge combines BOTH parts and BOTH pages under one unified shopId
+    const merged = localFirst.mergeStatePayloads(localBefore, remotePayload)
+    expect(merged.parts.map((p) => p.id).sort()).toEqual(['p_central_only', 'p_north_only'])
+    expect(merged.shopPages.map((p) => p.id).sort()).toEqual(['sp_central_only', 'sp_north_only'])
+    expect(new Set(merged.parts.map((p) => p.shopId)).size).toBe(1)
+    expect(new Set(merged.shopPages.map((p) => p.shopId)).size).toBe(1)
+
+    // 2. Conflict detector flags both Shop Name and Opening Hours
+    const conflicts = localFirst.detectSyncProfileConflicts(localBefore, remotePayload, merged)
+    expect(conflicts).not.toBeNull()
+    expect(conflicts.fields.shopName).toEqual({
+      local: 'Bikefix North',
+      remote: 'Bikefix Central',
+      current: 'Bikefix Central'
+    })
+    expect(conflicts.fields.openingHours).toEqual({
+      local: 'Tue-Sat 08:00-17:00',
+      remote: 'Mon-Fri 09:00-18:00',
+      current: 'Mon-Fri 09:00-18:00'
+    })
+
+    // 3. Render SyncView conflict prompt and choose local shopName + remote openingHours
+    localFirst.applyPayloadToState(merged)
+    localFirst.saveState(true)
+    localFirst.pendingProfileConflicts = conflicts
+
+    const syncContainer = document.createElement('div')
+    renderSyncView(syncContainer, {})
+    expect(syncContainer.querySelector('[data-testid="profile-conflict-card"]')).not.toBeNull()
+
+    syncContainer.querySelector('[data-testid="conflict-choice-shopName-local"]').checked = true
+    syncContainer.querySelector('[data-testid="conflict-choice-openingHours-remote"]').checked = true
+    syncContainer.querySelector('[data-testid="btn-resolve-profile-conflicts"]').click()
+
+    expect(localFirst.pendingProfileConflicts).toBeNull()
+    expect(syncContainer.querySelector('[data-testid="profile-conflict-card"]')).toBeNull()
+    expect(localFirst.state.profile.shopName).toBe('Bikefix North')
+    expect(localFirst.state.profile.shopId).toBe('shop_bikefix_north')
+    expect(localFirst.state.profile.openingHours).toBe('Mon-Fri 09:00-18:00')
+    // Device-local displayName stays untouched!
+    expect(localFirst.state.profile.displayName).toBe('Bob Local')
+    // ALL merged parts AND ALL merged pages remain visible under the chosen shopId!
+    expect(localFirst.getPartsCatalogue().map((p) => p.id).sort()).toEqual([
+      'p_central_only',
+      'p_north_only'
+    ])
+    expect(localFirst.getShopPages().map((p) => p.id).sort()).toEqual([
+      'sp_central_only',
+      'sp_north_only'
+    ])
+
+    // 4. Fresh empty device pairing produces NO conflict prompt
+    expect(
+      localFirst.detectSyncProfileConflicts({ profile: { shopName: '', openingHours: '' } }, remotePayload)
+    ).toBeNull()
+  })
+
+  it('backs up and restores EVERY individual field of profile, settings, bikes, parts, privateParts, shopPages, jobs, and tombstones through E2EE cloud encryption and sharded LAN buckets', async () => {
+    const pass = 'field-level-backup-verification-passphrase'
+    const now = 1795900000000
+
+    // Populate EVERY field across EVERY entity in Bikefix
+    localFirst.setRole('shop', {
+      displayName: 'Marcus Owner',
+      shopName: 'Bikefix Flagship',
+      phone: '+44 20 7946 0011',
+      email: 'team@bikefix.co.uk',
+      openingHours: 'Mon-Sat 08:30-18:00',
+      geohash: 'gcpvj0du',
+      lastPublicPublishAt: now - 500
+    })
+    localFirst.state.selectedShopId = 'shop_bikefix_flagship'
+    localFirst.state.selectedShopPublicKey = 'pk_flagship_999'
+    localFirst.state.customerLocation = {
+      geohash: 'gcpvj0du',
+      autoUpdateOnVisit: true,
+      autoDownloadNearby: true,
+      radiusKm: 20,
+      updatedAt: now - 400
+    }
+    localFirst.state.selectedJobId = 'job_full_1'
+    localFirst.state.selectedYear = 2026
+    localFirst.state.showQuickLogOnStartup = true
+    localFirst.state.backgroundSync = true
+    localFirst.state.dayBoundaryMode = '4am'
+    localFirst.state.allPreferences = {
+      sortOrder: 'alphabetical',
+      sortReverse: true,
+      showStreak: true,
+      showCount: false,
+      showDuration: true,
+      description: 'Full workshop backup prefs'
+    }
+
+    // 1. Bike with every individual field + history entry + files
+    localFirst.state.bikes = [
+      localFirst._serializeBike({
+        id: 'bike_full_1',
+        make: 'Brompton',
+        model: 'T Line Urban',
+        displayName: 'Brompton T Line Urban (Ti)',
+        color: '#c0c0c0',
+        color2: '#111111',
+        frameNumber: 'TI-2026-88421',
+        phone: '+44 7700 900777',
+        notes: 'Titanium frame, torque seat clamp to 5Nm',
+        customer: { name: 'Clara Rider', phone: '+44 7700 900777', email: 'clara@example.com' },
+        files: [{ name: 'frame-photo.jpg', url: 'https://bikefix.co.uk/img/frame.jpg' }],
+        history: [
+          {
+            id: 'bh_1',
+            date: '2026-10-15',
+            title: 'Annual Hub Service',
+            notes: 'Re-greased Sturmey hub',
+            cost: 65,
+            shop: 'Bikefix Flagship',
+            jobId: 'job_prev_1',
+            addedBy: 'Marcus Owner',
+            timestamp: now - 10000
+          }
+        ],
+        createdAt: '2026-01-10',
+        updatedAt: now - 300
+      })
+    ]
+
+    // 2. Part + associated Private Part with every individual field
+    await localFirst.savePart({
+      id: 'part_full_1',
+      title: 'Shimano Ultegra Disc Pads',
+      displayName: 'Ultegra Pads',
+      category: 'Brakes - Disc',
+      make: 'Shimano',
+      model: 'L05A-RF',
+      cost: 8.75,
+      itemPrice: 19.5,
+      labourPrice: 15,
+      price: 34.5,
+      jobDescription: 'Includes **pad bedding** and rotor wipe.',
+      customerSelectable: true,
+      weight: 45,
+      supplierId: 'SUP-MADISON',
+      supplierPartNo: 'Y8PU98010',
+      lastOrder: '2026-11-20',
+      orderedBy: 'Marcus Owner',
+      barcode: '4524667999111',
+      internalNotes: 'Drawer A4 wholesale bin'
+    })
+
+    // 3. Shop Page with every individual field including 3-tier images & sourcePageId
+    await localFirst.saveShopPage({
+      id: 'sp_full_1',
+      sourcePageId: 'legacy_home_99',
+      url: '/servicing',
+      title: 'Workshop Servicing Guide',
+      content: '## Gold Service\n\nIncludes **full strip-down**.',
+      contentFormat: 'markdown',
+      image: 'https://bikefix.co.uk/img/service-1024.jpg',
+      image512: 'https://bikefix.co.uk/img/service-512.jpg',
+      imageThumb: 'data:image/jpeg;base64,/9j/4AAQSkZJRg==',
+      tag: 'servicing',
+      Weight: 5,
+      published: true
+    })
+
+    // 4. Job with every individual field (booking, services, status timestamps, logs, chat, sharing)
+    localFirst.state.jobs = [
+      {
+        id: 'job_full_1',
+        name: 'Brompton T Line Gold Service',
+        type: 'positive',
+        description: 'Customer reports slight creak on folding hinge',
+        category: 'Repair',
+        colorTheme: '#ed6803',
+        dailyTarget: 2,
+        parentId: 'job_parent_0',
+        parentDependency: 'blocks',
+        createdByRole: 'customer',
+        shopId: 'shop_bikefix_flagship',
+        shopName: 'Bikefix Flagship',
+        shopPublicKey: 'pk_flagship_999',
+        ownerPublicKey: 'pk_customer_111',
+        bike: 'bike_full_1',
+        theBike: { id: 'bike_full_1', make: 'Brompton', model: 'T Line Urban', color: '#c0c0c0' },
+        customer: { name: 'Clara Rider', phone: '+44 7700 900777', email: 'clara@example.com' },
+        phone: '+44 7700 900777',
+        email: 'clara@example.com',
+        due: '2026-12-03',
+        dueAtShop: '2026-12-02 17:00',
+        Booked: 't1000',
+        ToDo: 't1001',
+        AwaitingParts: 't1002',
+        Ready: 't1003',
+        status: 'Ready',
+        booking: {
+          status: 'accepted',
+          customerDropOffTime: '2026-12-01 09:00',
+          shopConfirmedTime: '2026-12-01 09:30',
+          rejectionReason: '',
+          shopName: 'Bikefix Flagship',
+          decidedAt: now - 200,
+          decidedBy: 'Marcus Owner'
+        },
+        services: [
+          {
+            id: 'svc_1',
+            partId: 'part_full_1',
+            title: 'Shimano Ultegra Disc Pads',
+            itemPrice: 19.5,
+            labourPrice: 15,
+            price: 34.5,
+            qty: 2,
+            jobDescription: 'Includes **pad bedding** and rotor wipe.'
+          },
+          { id: 'svc_labour_1', type: 'labour', title: 'Hinge Overhaul', hours: 1.5, rate: 40, price: 60 }
+        ],
+        logs: {
+          '2026-11-29': { count: 1, note: 'Replaced hinge pin & bled brakes', status: 'Ready' }
+        },
+        chat: {
+          m1: { date: 't1001', txt: 'Ready for pickup at 5pm', image: null, video: null }
+        },
+        sharing: {
+          docId: 'share_doc_abc',
+          passphrase: 'job-share-secret',
+          isOwner: true,
+          readOnly: false
+        },
+        createdAt: '2026-11-28',
+        updatedAt: now
+      }
+    ]
+
+    // 5. Deletion tombstones
+    localFirst.state.deletedBikeIds = ['bike_del_1']
+    localFirst.state.deletedPartIds = ['part_del_1']
+    localFirst.state.deletedShopPageIds = ['sp_del_1']
+    localFirst.state.deletedJobIds = ['job_del_1']
+
+    const originalPayload = localFirst.getPayloadFromState()
+
+    // Encrypt full cloud backup payload & verify ZERO plaintext leakage
+    const ciphertext = await E2EE.encrypt(originalPayload, pass)
+    expect(ciphertext.startsWith('ENC:')).toBe(true)
+    for (const secret of [
+      'Bikefix Flagship',
+      'TI-2026-88421',
+      'Clara Rider',
+      'SUP-MADISON',
+      'Drawer A4 wholesale bin',
+      'Workshop Servicing Guide',
+      'Replaced hinge pin'
+    ]) {
+      expect(ciphertext).not.toContain(secret)
+    }
+
+    // Restore onto a completely wiped empty device via cloud decryption
+    const decrypted = await E2EE.decrypt(ciphertext, pass)
+    localFirst.resetState()
+    const mergedClean = localFirst.mergeStatePayloads(localFirst.getPayloadFromState(), decrypted)
+    localFirst.applyPayloadToState(mergedClean)
+    const restored = localFirst.state
+
+    // Assert EVERY individual Profile & Settings field
+    expect(restored.profile.shopName).toBe('Bikefix Flagship')
+    expect(restored.profile.shopId).toBe('shop_bikefix_flagship')
+    expect(restored.profile.phone).toBe('+44 20 7946 0011')
+    expect(restored.profile.email).toBe('team@bikefix.co.uk')
+    expect(restored.profile.openingHours).toBe('Mon-Sat 08:30-18:00')
+    expect(restored.profile.geohash).toBe('gcpvj0du')
+    expect(restored.profile.lastPublicPublishAt).toBe(now - 500)
+    expect(restored.selectedShopId).toBe('shop_bikefix_flagship')
+    expect(restored.selectedShopPublicKey).toBe('pk_flagship_999')
+    expect(restored.customerLocation).toEqual({
+      geohash: 'gcpvj0du',
+      autoUpdateOnVisit: true,
+      autoDownloadNearby: true,
+      radiusKm: 20,
+      updatedAt: now - 400
+    })
+    expect(restored.selectedJobId).toBe('job_full_1')
+    expect(restored.selectedYear).toBe(2026)
+    expect(restored.showQuickLogOnStartup).toBe(true)
+    expect(restored.backgroundSync).toBe(true)
+    expect(restored.dayBoundaryMode).toBe('4am')
+    expect(restored.allPreferences).toEqual({
+      sortOrder: 'alphabetical',
+      sortReverse: true,
+      showStreak: true,
+      showCount: false,
+      showDuration: true,
+      description: 'Full workshop backup prefs'
+    })
+
+    // Assert EVERY individual Bike field
+    const bike = restored.bikes.find((b) => b.id === 'bike_full_1')
+    expect(bike).toBeDefined()
+    expect(bike.make).toBe('Brompton')
+    expect(bike.model).toBe('T Line Urban')
+    expect(bike.displayName).toBe('Brompton T Line Urban (Ti)')
+    expect(bike.color).toBe('#c0c0c0')
+    expect(bike.color2).toBe('#111111')
+    expect(bike.frameNumber).toBe('TI-2026-88421')
+    expect(bike.phone).toBe('+44 7700 900777')
+    expect(bike.notes).toBe('Titanium frame, torque seat clamp to 5Nm')
+    expect(bike.customer).toEqual({
+      name: 'Clara Rider',
+      phone: '+44 7700 900777',
+      email: 'clara@example.com'
+    })
+    expect(bike.files).toEqual([{ name: 'frame-photo.jpg', url: 'https://bikefix.co.uk/img/frame.jpg' }])
+    expect(bike.history[0]).toMatchObject({
+      id: 'bh_1',
+      date: '2026-10-15',
+      title: 'Annual Hub Service',
+      notes: 'Re-greased Sturmey hub',
+      cost: 65,
+      shop: 'Bikefix Flagship',
+      jobId: 'job_prev_1',
+      addedBy: 'Marcus Owner'
+    })
+
+    // Assert EVERY individual Part & PrivatePart field
+    const part = restored.parts.find((p) => p.id === 'part_full_1')
+    expect(part).toMatchObject({
+      id: 'part_full_1',
+      shopId: 'shop_bikefix_flagship',
+      title: 'Shimano Ultegra Disc Pads',
+      displayName: 'Ultegra Pads',
+      category: 'Brakes - Disc',
+      make: 'Shimano',
+      model: 'L05A-RF',
+      itemPrice: 19.5,
+      labourPrice: 15,
+      price: 34.5,
+      jobDescription: 'Includes **pad bedding** and rotor wipe.',
+      customerSelectable: true,
+      weight: 45
+    })
+    expect(part.signature).toBeTruthy()
+    expect(restored.privateParts.part_full_1).toMatchObject({
+      partId: 'part_full_1',
+      shopId: 'shop_bikefix_flagship',
+      cost: 8.75,
+      supplierId: 'SUP-MADISON',
+      supplierPartNo: 'Y8PU98010',
+      lastOrder: '2026-11-20',
+      orderedBy: 'Marcus Owner',
+      barcode: '4524667999111',
+      internalNotes: 'Drawer A4 wholesale bin'
+    })
+
+    // Assert EVERY individual ShopPage field
+    const page = restored.shopPages.find((sp) => sp.id === 'sp_full_1')
+    expect(page).toMatchObject({
+      id: 'sp_full_1',
+      shopId: 'shop_bikefix_flagship',
+      sourcePageId: 'legacy_home_99',
+      url: '/servicing',
+      title: 'Workshop Servicing Guide',
+      content: '## Gold Service\n\nIncludes **full strip-down**.',
+      contentFormat: 'markdown',
+      image: 'https://bikefix.co.uk/img/service-1024.jpg',
+      image512: 'https://bikefix.co.uk/img/service-512.jpg',
+      imageThumb: 'data:image/jpeg;base64,/9j/4AAQSkZJRg==',
+      tag: 'servicing',
+      Weight: 5,
+      published: true
+    })
+    expect(page.signature).toBeTruthy()
+
+    // Assert EVERY individual Job field
+    const job = restored.jobs.find((j) => j.id === 'job_full_1')
+    expect(job).toMatchObject({
+      id: 'job_full_1',
+      name: 'Brompton T Line Gold Service',
+      type: 'positive',
+      description: 'Customer reports slight creak on folding hinge',
+      category: 'Repair',
+      colorTheme: '#ed6803',
+      dailyTarget: 2,
+      parentId: 'job_parent_0',
+      parentDependency: 'blocks',
+      createdByRole: 'customer',
+      shopId: 'shop_bikefix_flagship',
+      shopName: 'Bikefix Flagship',
+      shopPublicKey: 'pk_flagship_999',
+      ownerPublicKey: 'pk_customer_111',
+      bike: 'bike_full_1',
+      phone: '+44 7700 900777',
+      email: 'clara@example.com',
+      due: '2026-12-03',
+      dueAtShop: '2026-12-02 17:00',
+      Booked: 't1000',
+      ToDo: 't1001',
+      AwaitingParts: 't1002',
+      Ready: 't1003',
+      status: 'Ready',
+      booking: {
+        status: 'accepted',
+        customerDropOffTime: '2026-12-01 09:00',
+        shopConfirmedTime: '2026-12-01 09:30',
+        rejectionReason: '',
+        shopName: 'Bikefix Flagship',
+        decidedAt: now - 200,
+        decidedBy: 'Marcus Owner'
+      },
+      sharing: {
+        docId: 'share_doc_abc',
+        passphrase: 'job-share-secret',
+        isOwner: true,
+        readOnly: false
+      }
+    })
+    expect(job.services.length).toBe(2)
+    expect(job.services[0].qty).toBe(2)
+    expect(job.services[1].hours).toBe(1.5)
+    expect(job.logs['2026-11-29']).toMatchObject({
+      count: 1,
+      note: 'Replaced hinge pin & bled brakes',
+      status: 'Ready'
+    })
+    expect(job.chat.m1.txt).toBe('Ready for pickup at 5pm')
+
+    // Assert ALL 4 tombstone arrays backed up
+    expect(restored.deletedBikeIds).toContain('bike_del_1')
+    expect(restored.deletedPartIds).toContain('part_del_1')
+    expect(restored.deletedShopPageIds).toContain('sp_del_1')
+    expect(restored.deletedJobIds).toContain('job_del_1')
+
+    // Also verify 4-bucket sharded LAN sync preserves every entity & field
+    const buckets = localFirst.splitPayloadIntoBuckets(originalPayload)
+    const reassembled = localFirst.assembleBucketsIntoPayload(buckets)
+    expect(reassembled.bikes[0].frameNumber).toBe('TI-2026-88421')
+    expect(reassembled.privateParts.part_full_1.barcode).toBe('4524667999111')
+    expect(reassembled.shopPages[0].image512).toBe('https://bikefix.co.uk/img/service-512.jpg')
+    expect(reassembled.jobs[0].booking.shopConfirmedTime).toBe('2026-12-01 09:30')
+    expect(reassembled.jobs[0].dailyTarget).toBe(2)
+    expect(reassembled.jobs[0].ownerPublicKey).toBe('pk_customer_111')
+  })
+
+  it('resolves all dedicated routes (/jobs/new, /parts, /pages, /jobs/:id, /profile) with trailing-slash normalization, deep-link prefill, and role guards', async () => {
+    // 1. Verify route table & trailing-slash normalization
+    expect(normalizePath('/')).toBe('/')
+    expect(normalizePath('/parts/')).toBe('/parts')
+    expect(normalizePath('/jobs/new///')).toBe('/jobs/new')
+
+    expect(matchRoute('/').route.name).toBe('home')
+    expect(matchRoute('/jobs').route.name).toBe('jobs')
+    expect(matchRoute('/jobs/').route.name).toBe('jobs')
+    expect(matchRoute('/jobs/new').route.name).toBe('job-new')
+    expect(matchRoute('/jobs/new/').route.meta).toEqual({ section: 'new-job' })
+    expect(matchRoute('/jobs/job_abc123')).toMatchObject({
+      route: { name: 'job' },
+      params: { id: 'job_abc123' }
+    })
+    expect(matchRoute('/job/job_legacy_1')).toMatchObject({
+      route: { name: 'job-legacy' },
+      params: { id: 'job_legacy_1' }
+    })
+    expect(matchRoute('/parts').route).toMatchObject({ name: 'parts', meta: { section: 'parts' } })
+    expect(matchRoute('/pages').route).toMatchObject({ name: 'pages', meta: { section: 'pages' } })
+    expect(matchRoute('/sync').route.name).toBe('sync')
+    expect(matchRoute('/profile').route.name).toBe('profile')
+    expect(matchRoute('/login').route.name).toBe('login')
+    // Dynamic CMS / storefront slugs fall back to home
+    expect(matchRoute('/servicing').route.name).toBe('home')
+    expect(matchRoute('/repairs').route.name).toBe('home')
+
+    // 2. Bike Shop Owner: /jobs/new opens Create Job directly & prefills deep-link query params
+    localFirst.setRole('shop', {
+      displayName: 'Marcus',
+      shopName: 'Camden Bikefix',
+      openingHours: 'Mon-Sat 09:00-18:00',
+      geohash: 'gcpvj0du'
+    })
+    await localFirst.savePart({
+      id: 'part_dl_1',
+      title: 'Hydraulic Bleed',
+      itemPrice: 12,
+      labourPrice: 28,
+      customerSelectable: true
+    })
+
+    const newJobEl = document.createElement('div')
+    const fakeApp = {
+      route: {
+        name: 'job-new',
+        path: '/jobs/new',
+        meta: { section: 'new-job' },
+        query: {
+          make: 'Brompton',
+          model: 'T Line',
+          dropoff: '2026-12-05 09:30',
+          notes: 'Rear brake spongy',
+          parts: 'part_dl_1'
+        }
+      }
+    }
+    const cleanupNew = renderJobsView(newJobEl, fakeApp, {}, { section: 'new-job' })
+    expect(newJobEl.querySelector('[data-testid="create-job-panel"]')).not.toBeNull()
+    expect(newJobEl.querySelector('#new-bike-make').value).toBe('Brompton')
+    expect(newJobEl.querySelector('#new-bike-model').value).toBe('T Line')
+    expect(newJobEl.querySelector('#new-job-dropoff-time').value).toBe('2026-12-05 09:30')
+    expect(newJobEl.querySelector('#new-job-notes').value).toBe('Rear brake spongy')
+    expect(newJobEl.querySelector('[data-testid="new-job-staged-parts"]').textContent).toContain(
+      'Hydraulic Bleed'
+    )
+    cleanupNew()
+
+    // 3. Bike Shop Owner: /parts opens Parts panel & /pages opens Shop Pages panel directly
+    const partsEl = document.createElement('div')
+    const cleanupParts = renderJobsView(partsEl, {}, {}, { section: 'parts' })
+    expect(partsEl.querySelector('[data-testid="parts-catalogue-panel"]')).not.toBeNull()
+    expect(partsEl.querySelector('.jobs-title').textContent.trim()).toBe('Parts Catalogue')
+    cleanupParts()
+
+    const pagesEl = document.createElement('div')
+    const cleanupPages = renderJobsView(pagesEl, {}, {}, { section: 'pages' })
+    expect(pagesEl.querySelector('[data-testid="shop-pages-panel"]')).not.toBeNull()
+    expect(pagesEl.querySelector('.jobs-title').textContent.trim()).toBe('Shop Pages')
+    cleanupPages()
+
+    // 4. Customer visiting /parts and /pages gets helpful role notices (never blank screen)
+    localFirst.setRole('customer', { displayName: 'Clara' })
+    const custPartsEl = document.createElement('div')
+    const cleanupCustParts = renderJobsView(custPartsEl, {}, {}, { section: 'parts' })
+    expect(custPartsEl.querySelector('[data-testid="parts-catalogue-panel"]')).toBeNull()
+    expect(custPartsEl.querySelector('[data-testid="route-role-notice"]')).not.toBeNull()
+    expect(custPartsEl.querySelector('a[href="/jobs/new"]')).not.toBeNull()
+    cleanupCustParts()
+
+    const custPagesEl = document.createElement('div')
+    const cleanupCustPages = renderJobsView(custPagesEl, {}, {}, { section: 'pages' })
+    expect(custPagesEl.querySelector('[data-testid="shop-pages-panel"]')).toBeNull()
+    expect(custPagesEl.querySelector('[data-testid="route-role-notice"]')).not.toBeNull()
+    cleanupCustPages()
+  })
+
+  it('supports unpublished draft pages stored only in the owner encrypted private blob until published', async () => {
+    localFirst.setRole('shop', {
+      displayName: 'Marcus',
+      shopName: 'Camden Bikefix',
+      geohash: 'gcpvj0du',
+      openingHours: 'Mon-Sat 09:00-18:00'
+    })
+    await localFirst.savePart({
+      id: 'p_draft_test_1',
+      title: 'Safety Check',
+      itemPrice: 0,
+      labourPrice: 35,
+      customerSelectable: true
+    })
+
+    // 1. Owner creates 1 published page and 1 unpublished private draft via JobsView (/pages)
+    const jobsEl = document.createElement('div')
+    const cleanupJobs = renderJobsView(jobsEl, {}, {}, { section: 'pages' })
+
+    // Save published page (checkbox checked by default)
+    expect(jobsEl.querySelector('[data-testid="shop-page-published"]').checked).toBe(true)
+    jobsEl.querySelector('#shop-page-url').value = '/'
+    jobsEl.querySelector('#shop-page-title').value = 'Public Workshop Info'
+    jobsEl.querySelector('#shop-page-content').value = 'Open every day!'
+    jobsEl.querySelector('[data-testid="btn-save-shop-page"]').click()
+    await new Promise((r) => setTimeout(r, 80))
+
+    // Uncheck Published and save private draft page
+    jobsEl.querySelector('#shop-page-url').value = '/'
+    jobsEl.querySelector('#shop-page-title').value = 'Secret Winter Sale Draft'
+    jobsEl.querySelector('#shop-page-content').value = 'Half-price tuneups — internal draft only!'
+    jobsEl.querySelector('[data-testid="shop-page-published"]').checked = false
+    jobsEl.querySelector('[data-testid="btn-save-shop-page"]').click()
+    await new Promise((r) => setTimeout(r, 80))
+
+    // /pages lists BOTH pages, clearly marking the draft as Draft (Private)
+    expect(jobsEl.textContent).toContain('1 published page(s) (1 private draft)')
+    expect(jobsEl.textContent).toContain('Public Workshop Info')
+    expect(jobsEl.textContent).toContain('Secret Winter Sale Draft')
+    expect(jobsEl.querySelector('[data-testid="shop-page-draft-badge"]')?.textContent).toContain(
+      'Draft (Private)'
+    )
+
+    // 2. Public shop bundle MUST EXCLUDE the draft completely; encrypted private blob MUST INCLUDE it!
+    const publicBundle = await localFirst.buildPublicShopShareBundle()
+    expect(publicBundle.pages.map((p) => p.title)).toEqual(['Public Workshop Info'])
+    expect(JSON.stringify(publicBundle)).not.toContain('Secret Winter Sale Draft')
+    expect(JSON.stringify(publicBundle)).not.toContain('Half-price tuneups')
+
+    const privateBundle = await localFirst.buildPrivateShopShareBundle('draft-secret-pass')
+    expect(privateBundle.ciphertext).not.toContain('Secret Winter Sale Draft')
+    const decryptedPrivate = await localFirst.decryptPrivateShopShareBundle(
+      privateBundle,
+      'draft-secret-pass',
+      publicBundle.ownerPublicKey
+    )
+    const decryptedDraft = decryptedPrivate.shopPages.find(
+      (p) => p.title === 'Secret Winter Sale Draft'
+    )
+    expect(decryptedDraft).toBeDefined()
+    expect(decryptedDraft.published).toBe(false)
+
+    // 3. Owner previewing their own shop on HomeView sees BOTH published and draft (marked Draft (Private))
+    localFirst.setSelectedShop('shop_camden_bikefix', publicBundle.ownerPublicKey)
+    const ownerHome = document.createElement('div')
+    const cleanupOwnerHome = renderHomeView(ownerHome, {
+      getPublicShops(cb) {
+        cb([publicBundle])
+        return () => {}
+      }
+    })
+    expect(ownerHome.textContent).toContain('Public Workshop Info')
+    expect(ownerHome.textContent).toContain('Secret Winter Sale Draft')
+    expect(ownerHome.querySelector('[data-testid="shop-page-draft-badge"]')?.textContent).toBe(
+      'Draft (Private)'
+    )
+    cleanupOwnerHome()
+
+    // 4. Deep-linking /pages?edit=<draftId> pre-loads the draft into the editor (with Published unchecked)
+    const draftPage = localFirst
+      .getShopPages('shop_camden_bikefix', [], { includeUnpublished: true })
+      .find((p) => p.title === 'Secret Winter Sale Draft')
+    const editDeepLinkEl = document.createElement('div')
+    const cleanupEditDeepLink = renderJobsView(
+      editDeepLinkEl,
+      { route: { query: { edit: draftPage.id }, meta: { section: 'pages' } } },
+      {},
+      { section: 'pages' }
+    )
+    expect(editDeepLinkEl.querySelector('#shop-page-title').value).toBe('Secret Winter Sale Draft')
+    expect(editDeepLinkEl.querySelector('[data-testid="shop-page-published"]').checked).toBe(false)
+    editDeepLinkEl.querySelector('#shop-page-content').value =
+      'Updated internal draft — still private!'
+    editDeepLinkEl.querySelector('[data-testid="btn-save-shop-page"]').click()
+    await new Promise((r) => setTimeout(r, 80))
+    const stillDraft = localFirst
+      .getShopPages('shop_camden_bikefix', [], { includeUnpublished: true })
+      .find((p) => p.id === draftPage.id)
+    expect(stillDraft.published).toBe(false)
+    expect(stillDraft.content).toContain('Updated internal draft')
+    cleanupEditDeepLink()
+
+    // 5. Publishing the draft via the 1-click Publish button flips published -> true & includes it in shop_public!
+    jobsEl
+      .querySelector(`[data-action="toggle-shop-page-published"][data-page-id="${draftPage.id}"]`)
+      .click()
+    await new Promise((r) => setTimeout(r, 80))
+
+    const publicBundleAfterPublish = await localFirst.buildPublicShopShareBundle()
+    expect(publicBundleAfterPublish.pages.map((p) => p.title)).toContain('Secret Winter Sale Draft')
+    cleanupJobs()
+
+    // 6. Customer viewing the pre-publish bundle NEVER sees the draft; viewing post-publish bundle DOES see it
+    localFirst.resetState()
+    localFirst.setRole('customer', { displayName: 'Dana' })
+    await localFirst.applyPublicShopBundleForCustomer(publicBundle)
+    const custHomeBefore = document.createElement('div')
+    const cleanupCustBefore = renderHomeView(custHomeBefore, {
+      getPublicShops(cb) {
+        cb([publicBundle])
+        return () => {}
+      }
+    })
+    expect(custHomeBefore.textContent).toContain('Public Workshop Info')
+    expect(custHomeBefore.textContent).not.toContain('Secret Winter Sale Draft')
+    cleanupCustBefore()
+
+    await localFirst.applyPublicShopBundleForCustomer(publicBundleAfterPublish)
+    const custHomeAfter = document.createElement('div')
+    const cleanupCustAfter = renderHomeView(custHomeAfter, {
+      getPublicShops(cb) {
+        cb([publicBundleAfterPublish])
+        return () => {}
+      }
+    })
+    expect(custHomeAfter.textContent).toContain('Secret Winter Sale Draft')
+    cleanupCustAfter()
+  })
+})

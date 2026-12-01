@@ -1,59 +1,20 @@
 import './assets/main.css'
 
 import SimpleIDB from './simpleIDB.js'
-import store, { deepEqual } from './store.js'
 import { createRouter } from './router/index.js'
 import { CryptoKeys, E2EE } from './crypto.js'
 import localFirst from './localFirst.js'
 import { renderSelectedShopFooter } from './views/viewUtils.js'
-import firebase from 'firebase/compat/app'
-import 'firebase/compat/firestore'
+import { getFirestoreDb } from './sync/firebaseClient.js'
 
-export { deepEqual, localFirst, CryptoKeys, E2EE }
+export { localFirst, CryptoKeys, E2EE }
 
-firebase.initializeApp({
-  apiKey: 'AIzaSyCn21vUBcaJn5MxXYJb5NbyoMr8XV1gjP8',
-  authDomain: 'bikefix-248611.firebaseapp.com',
-  projectId: 'bikefix-248611',
-  storageBucket: 'bikefix-248611.appspot.com',
-  messagingSenderId: '472007851446',
-  appId: '1:472007851446:web:e6cd7d1b36344b01079517'
-})
-
-const fs = firebase.firestore()
-if (
-  typeof window !== 'undefined' &&
-  window.location &&
-  (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1') &&
-  (window.__USE_FIRESTORE_EMULATOR__ ||
-    (typeof localStorage !== 'undefined' &&
-      localStorage.getItem('bikefix_use_firestore_emulator') === 'true') ||
-    new URLSearchParams(window.location.search).get('emulator') === '1')
-) {
-  try {
-    fs.useEmulator('127.0.0.1', 8080)
-  } catch (e) {
-    // Emulator already attached or not available
-  }
-}
+const fs = getFirestoreDb()
 
 const gbpFormatter = new Intl.NumberFormat('en-GB', {
   style: 'currency',
   currency: 'GBP'
 })
-
-export async function getSearchAdapter(apiKey, nodes) {
-  const { default: TypesenseInstantSearchAdapter } = await import('typesense-instantsearch-adapter')
-  return new TypesenseInstantSearchAdapter({
-    server: {
-      apiKey,
-      nodes
-    },
-    additionalSearchParameters: {
-      query_by: 'name, phone, email, theBikeMake, theBikeModel, theServices'
-    }
-  })
-}
 
 export function asyncUser(field = 'uid') {
   return localFirst.loadStateAsync().then(() =>
@@ -92,12 +53,9 @@ export const app = {
   localFirst,
   CryptoKeys,
   E2EE,
-  store,
   asyncUser,
   SimpleIDB,
   fs,
-  deepEqual,
-  getSearchAdapter,
 
   money(c) {
     if (typeof c === 'string') {
@@ -221,6 +179,7 @@ export const app = {
 
 if (typeof window !== 'undefined') {
   window.app = app
+  window.BikefixCore = localFirst
   window.HabitualCore = localFirst
 }
 
@@ -261,13 +220,6 @@ if (typeof window !== 'undefined') {
 
 asyncUser()
   .then((user) => {
-    if (user && 'ts_key' in user && 'ts_nodes' in user) {
-      getSearchAdapter(user.ts_key, user.ts_nodes)
-        .then((adapter) => {
-          app.jobSearch = adapter
-        })
-        .catch(() => {})
-    }
     if (localFirst.hasRole()) {
       app.user = user
     }
@@ -288,7 +240,7 @@ asyncUser()
         localFirst.SyncManager.pullAndMergeAll().catch(() => {})
       }
     }
-    localFirst.SyncTargets.Firestore.startAllPerHabitLiveSyncs()
+    localFirst.SyncTargets.Firestore.startAllSharedJobLiveSyncs()
   })
   .catch((e) => {
     console.warn('Local-first startup note:', e)

@@ -21,6 +21,35 @@ export function escapeHtml(val) {
 
 export const escapeAttr = escapeHtml
 
+const RAW_HTML_SYMBOL = Symbol('bikefix.rawHtml')
+
+/** Mark a pre-sanitized HTML fragment as safe for interpolation in `html\`...\``. */
+export function rawHtml(str) {
+  return { [RAW_HTML_SYMBOL]: true, value: String(str ?? '') }
+}
+
+/** Auto-escaping HTML tagged template helper (interpolated values are escaped by default). */
+export function html(strings, ...values) {
+  let out = ''
+  for (let i = 0; i < strings.length; i++) {
+    out += strings[i]
+    if (i < values.length) {
+      const val = values[i]
+      if (val === null || val === undefined || val === false) continue
+      if (Array.isArray(val)) {
+        out += val
+          .map((item) => (item && item[RAW_HTML_SYMBOL] ? item.value : escapeHtml(item)))
+          .join('')
+      } else if (val && val[RAW_HTML_SYMBOL]) {
+        out += val.value
+      } else {
+        out += escapeHtml(val)
+      }
+    }
+  }
+  return out
+}
+
 export function formatMoney(amount, app) {
   if (app && typeof app.money === 'function') return app.money(amount)
   return gbpFormatter.format(+(amount || 0))
@@ -44,6 +73,19 @@ export function roleIconFor(role) {
   if (role === 'mechanic') return '&#128736;'
   if (role === 'receptionist') return '&#128203;'
   return '&#128690;'
+}
+
+export function syncAppUser(app, core = localFirst, publicKeyOverride = '') {
+  if (!app) return
+  if (core.hasRole()) {
+    app.user = {
+      uid: publicKeyOverride || core.CLIENT_ID,
+      role: core.state.role,
+      displayName: core.state.profile?.displayName || roleLabelFor(core.state.role)
+    }
+  } else {
+    app.user = false
+  }
 }
 
 export function shopIdToSlug(shopId) {

@@ -1,0 +1,286 @@
+import { SYNC_BUCKETS } from '../core/geoPricing.js'
+import { STORAGE_KEYS } from '../core/constants.js'
+
+export function createLocalLanSyncTarget(core) {
+  return {
+  eventSource: null,
+  pollTimer: null,
+  lastSentCiphertext: null,
+  lastUploadedBucketHashes: {},
+
+  getServerUrl() {
+    if (typeof localStorage === 'undefined') return ''
+    return (localStorage.getItem(STORAGE_KEYS.LAN_SYNC_URL) || '').trim().replace(/\/+$/, '')
+  },
+
+  setServerUrl(url) {
+    const clean = String(url || '').trim().replace(/\/+$/, '')
+    if (typeof localStorage !== 'undefined') {
+      try {
+        if (clean) localStorage.setItem(STORAGE_KEYS.LAN_SYNC_URL, clean)
+        else localStorage.removeItem(STORAGE_KEYS.LAN_SYNC_URL)
+      } catch {
+        // ignore
+      }
+    }
+    if (core.SyncManager && core.SyncManager.isTargetEnabled('localLan')) {
+      this.stopLiveSync()
+      if (clean) this.startLiveSync()
+    }
+    return clean
+  },
+
+  getSyncCode() {
+    return core.SyncTargets.Firestore.getSyncCode()
+  },
+
+  getPairingProof(codeOverride = '') {
+    if (typeof localStorage === 'undefined') return null
+    const code = String(codeOverride || this.getSyncCode() || '').toUpperCase()
+    try {
+      const raw = localStorage.getItem(`${STORAGE_KEYS.LAN_PAIR_PROOF_PREFIX}${code}`)
+      if (!raw) return null
+      const parsed = JSON.parse(raw)
+      if (parsed && typeof parsed.grantedAt === 'number' && parsed.ownerSignature) {
+        return parsed
+      }
+    } catch {
+      // ignore
+    }
+    return null
+  },
+
+  setPairingProof(proof, codeOverride = '') {
+    if (typeof localStorage === 'undefined') return
+    const code = String(codeOverride || this.getSyncCode() || '').toUpperCase()
+    try {
+      if (proof && typeof proof.grantedAt === 'number' && proof.ownerSignature) {
+        localStorage.setItem(`${STORAGE_KEYS.LAN_PAIR_PROOF_PREFIX}${code}`, JSON.stringify(proof))
+      } else {
+        localStorage.removeItem(`bikefix_lan_pair_proof_${code}`)
+      }
+    } catch {
+      // ignore
+    }
+  },
+
+  async createPairingProof(codeOverride = '') {
+    const code = String(codeOverride || this.getSyncCode() || '').toUpperCase()
+    const kp = await core.CryptoKeys.getOrCreateUserKeyPair()
+    const grantedAt = Date.now()
+    const proofPayload = JSON.stringify({ type: 'lan_pair', code, grantedAt })
+    const ownerSignature = await core.CryptoKeys.signPayload(kp.privateKey, proofPayload)
+    const proof = { grantedAt, ownerSignature }
+    this.setPairingProof(proof, code)
+    return proof
+  },
+
+  testConnection(urlOverride = '') {
+    const base = String(urlOverride || this.getServerUrl() || '')
+      .trim()
+      .replace(/\/+$/, '')
+    if (!base) return Promise.reject(new Error('LAN sync server URL is required'))
+    return fetch(`${base}/health`).then((res) => {
+      if (!res.ok) throw new Error(`LAN server responded with HTTP ${res.status}`)
+      return res.json()
+    })
+  },
+
+  uploadBackup(encryptedData, bucket = '') {
+    const base = this.getServerUrl()
+    if (!base) return Promise.resolve(null)
+    if (typeof encryptedData !== 'string' || !encryptedData.startsWith('ENC:')) {
+      return Promise.reject(
+        new Error('Zero-knowledge LAN sync requires AES-256-GCM ENC: ciphertext.')
+      )
+    }
+    const code = String(this.getSyncCode() || '').toUpperCase()
+    const updatedAt = Date.now()
+    const sigPayload = JSON.stringify({
+      code,
+      ...(bucket ? { bucket } : {}),
+      ciphertext: encryptedData,
+      updatedAt
+    })
+    const pairingProof = this.getPairingProof(code)
+    this.lastSentCiphertext = encryptedData
+
+    const targetUrl = bucket
+      ? `${base}/workshop_sync/${encodeURIComponent(code)}/${encodeURIComponent(bucket)}`
+      : `${base}/workshop_sync/${encodeURIComponent(code)}`
+
+    return core.CryptoKeys.getOrCreateUserKeyPair().then((kp) =>
+      core.CryptoKeys.signPayload(kp.privateKey, sigPayload).then((signature) =>
+        fetch(targetUrl, {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            ciphertext: encryptedData,
+            writerId: core.CLIENT_ID || '',
+            writerPublicKey: kp.publicKeyBase64,
+            signature,
+            updatedAt,
+            ...(pairingProof ? { pairingProof } : {})
+          })
+        }).then((res) => {
+          if (!res.ok) throw new Error(`LAN sync upload failed (HTTP ${res.status})`)
+          return res.json()
+        })
+      )
+    )
+  },
+
+  uploadShardedBuckets(payload, passphrase, forceAll = false) {
+    const self = this
+    const run = async () => {
+      const base = self.getServerUrl()
+      if (!base || !passphrase) return []
+      const buckets = core.splitPayloadIntoBuckets(payload)
+      if (!self.lastUploadedBucketHashes) self.lastUploadedBucketHashes = {}
+      const results = []
+      for (const bucketName of SYNC_BUCKETS) {
+        const bucketObj = buckets[bucketName]
+        const hash = core.computeDataHash(bucketObj)
+        if (!forceAll && self.lastUploadedBucketHashes[bucketName] === hash) {
+          continue
+        }
+        const prevHash = self.lastUploadedBucketHashes[bucketName]
+        self.lastUploadedBucketHashes[bucketName] = hash
+        try {
+          const encrypted = await core.E2EE.encrypt(bucketObj, passphrase)
+          const res = await self.uploadBackup(encrypted, bucketName)
+          results.push({ bucket: bucketName, res })
+        } catch (err) {
+          self.lastUploadedBucketHashes[bucketName] = prevHash
+          throw err
+        }
+      }
+      return results
+    }
+    const next = (self._uploadChain || Promise.resolve()).then(run, run)
+    self._uploadChain = next.catch(() => {})
+    return next
+  },
+
+  downloadShardedBuckets() {
+    const base = this.getServerUrl()
+    if (!base) return Promise.resolve(null)
+    const code = String(this.getSyncCode() || '').toUpperCase()
+    return fetch(`${base}/workshop_sync/${encodeURIComponent(code)}/buckets`).then((res) => {
+      if (res.status === 404) return null
+      if (!res.ok) throw new Error(`LAN sharded download failed (HTTP ${res.status})`)
+      return res.json().then((data) => {
+        if (!data) return null
+        const out = {}
+        SYNC_BUCKETS.forEach((b) => {
+          if (data.buckets && data.buckets[b] && data.buckets[b].ciphertext) {
+            out[b] = data.buckets[b].ciphertext
+          }
+        })
+        if (Object.keys(out).length > 0) return { sharded: true, buckets: out }
+        if (data.legacyCiphertext) return { sharded: false, ciphertext: data.legacyCiphertext }
+        return null
+      })
+    })
+  },
+
+  downloadBackup() {
+    const base = this.getServerUrl()
+    if (!base) return Promise.resolve(null)
+    const code = this.getSyncCode()
+    return fetch(`${base}/workshop_sync/${encodeURIComponent(code)}`).then((res) => {
+      if (res.status === 404) return null
+      if (!res.ok) throw new Error(`LAN sync download failed (HTTP ${res.status})`)
+      return res.json().then((data) => (data && data.ciphertext ? data.ciphertext : null))
+    })
+  },
+
+  _applyIncomingCiphertext(ciphertext, writerId, bucket = '') {
+    if (!ciphertext || typeof ciphertext !== 'string' || !ciphertext.startsWith('ENC:')) {
+      return Promise.resolve(false)
+    }
+    if (writerId && writerId === core.CLIENT_ID) return Promise.resolve(false)
+    if (ciphertext === this.lastSentCiphertext) return Promise.resolve(false)
+    const passphrase = core.SyncManager?.settings?.passphrase || ''
+    if (!passphrase) return Promise.resolve(false)
+
+    return core.E2EE.decrypt(ciphertext, passphrase)
+      .then((decoded) => {
+        if (!decoded) return false
+        const remotePayload =
+          bucket && SYNC_BUCKETS.includes(bucket)
+            ? core.assembleBucketsIntoPayload({ [bucket]: decoded })
+            : decoded
+        const currentLocal = core.getPayloadFromState()
+        const merged = core.mergeStatePayloads(currentLocal, remotePayload)
+        const beforeHash = core.computeDataHash(currentLocal)
+        const afterHash = core.computeDataHash(merged)
+        if (afterHash !== beforeHash) {
+          core.applyPayloadToState(merged)
+          core.saveState(true)
+          core.emitChange('multi_device_sync', {
+            target: 'localLan',
+            bucket: bucket || 'all',
+            syncCode: this.getSyncCode()
+          })
+          return true
+        }
+        return false
+      })
+      .catch(() => false)
+  },
+
+  startLiveSync() {
+    this.stopLiveSync()
+    const base = this.getServerUrl()
+    if (!base) return
+    const code = this.getSyncCode()
+    if (typeof EventSource !== 'undefined') {
+      try {
+        const es = new EventSource(`${base}/workshop_sync/${encodeURIComponent(code)}/events`)
+        es.onmessage = (evt) => {
+          try {
+            const data = JSON.parse(evt.data || '{}')
+            this._applyIncomingCiphertext(data.ciphertext, data.writerId, data.bucket || '')
+          } catch {
+            // ignore malformed SSE event
+          }
+        }
+        this.eventSource = es
+        return
+      } catch {
+        // Fall back to lightweight LAN polling
+      }
+    }
+    this.pollTimer = setInterval(() => {
+      this.downloadShardedBuckets()
+        .then((res) => {
+          if (!res) return
+          if (res.sharded && res.buckets) {
+            Object.entries(res.buckets).forEach(([b, ct]) => {
+              this._applyIncomingCiphertext(ct, '', b)
+            })
+          } else if (res.ciphertext) {
+            this._applyIncomingCiphertext(res.ciphertext, '', '')
+          }
+        })
+        .catch(() => {})
+    }, 5000)
+  },
+
+  stopLiveSync() {
+    if (this.eventSource) {
+      try {
+        this.eventSource.close()
+      } catch {
+        // ignore
+      }
+      this.eventSource = null
+    }
+    if (this.pollTimer) {
+      clearInterval(this.pollTimer)
+      this.pollTimer = null
+    }
+  }
+  }
+}

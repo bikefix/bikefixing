@@ -1,0 +1,53 @@
+/**
+ * Centralized storage keys, Firestore collection names, and canonical signing
+ * message builders shared across Bikefix client modules.
+ *
+ * NOTE: Legacy `habitual_*` localStorage keys are preserved verbatim for
+ * backwards compatibility with existing user devices.
+ */
+
+export const STORAGE_KEYS = Object.freeze({
+  STATE: 'habitual_tracker_v1',
+  STORAGE_ENGINE: 'habitual_storage_engine',
+  LEGACY_STORAGE_ENGINE: 'habitual_v2_active_engine',
+  EC_KEYPAIR: 'bikefix_ec_keypair',
+  LEGACY_EC_KEYPAIR: 'habitual_ec_keypair',
+  SYNC_CODE: 'habitual_firestore_sync_code',
+  SYNC_SHARE_MODE: 'habitual_firestore_share_mode',
+  SYNC_TARGETS: 'habitual_sync_targets',
+  SYNC_PASSPHRASE: 'habitual_sync_passphrase',
+  LAN_SYNC_URL: 'bikefix_lan_sync_url',
+  LAN_PAIR_PROOF_PREFIX: 'bikefix_lan_pair_proof_',
+  LAST_BACKUP_AT: 'bikefix_last_backup_at',
+  USE_EMULATOR: 'bikefix_use_firestore_emulator',
+  LEGACY_USE_EMULATOR: 'habitual_use_firestore_emulator'
+})
+
+export const COLLECTIONS = Object.freeze({
+  WORKSHOP_SYNC: 'workshop_sync',
+  SHARED_JOBS: 'shared_jobs',
+  JOB_CHATS: 'job_chats',
+  JOB_CHAT_MESSAGES: 'messages',
+  JOB_INVITES: 'job_invites',
+  SHOP_PUBLIC: 'shop_public',
+  SHOP_PAGES: 'shop_pages'
+})
+
+/**
+ * Canonical signing message contracts mirrored by `functions/src/index.ts`
+ * and `functions/src/mcpPublic.ts`.
+ */
+export const SIGNING_CONTRACTS = Object.freeze({
+  deletePublicShop(shopId, timestamp) {
+    return `delete_shop_public:${shopId}:${timestamp}`
+  },
+  shareInvite(docId, token) {
+    return `invite:${docId}:${token}`
+  },
+  lanBucket(syncCode, bucketName, ciphertext) {
+    return `${syncCode}:${bucketName}:${ciphertext}`
+  },
+  lanPairProof(channel, ownerPublicKey, exp) {
+    return `pair:${channel}:${ownerPublicKey}:${exp}`
+  }
+})

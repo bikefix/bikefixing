@@ -10,6 +10,10 @@ import { escapeAttr, createGeohashMapController } from './viewUtils.js'
 export function renderRoleOnboarding(wrapper, onSelected, options = {}) {
   const { canCancel = false, onCancel = null, onShopSetupChange = null } = options
   if (typeof onShopSetupChange === 'function') onShopSetupChange(false)
+  const savedMechanics = localFirst.getStaffNames('mechanic')
+  const savedReceptionists = localFirst.getStaffNames('receptionist')
+  const savedOwnerName = localFirst.getNameForRole('shop')
+  const initialNameVal = canCancel ? '' : localFirst.state.profile?.displayName || ''
   wrapper.innerHTML = `
     <div class="card edit-card role-onboarding-card" data-testid="role-onboarding">
       <div class="card-title" style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
@@ -27,11 +31,58 @@ export function renderRoleOnboarding(wrapper, onSelected, options = {}) {
         </p>
 
         <label class="form-field">
-          <span>Your Name or Shop Name (optional)</span>
-          <input type="text" id="onboarding-display-name" placeholder="e.g. Bikefix Workshop or Alex" value="${escapeAttr(
-            localFirst.state.profile?.displayName || ''
+          <span>${canCancel ? 'Name for the role you choose (optional — each role keeps its own name)' : 'Your Name or Shop Name (optional)'}</span>
+          <input type="text" id="onboarding-display-name" placeholder="${canCancel ? 'e.g. Sam (Mechanic) or Jo (Receptionist)' : 'e.g. Bikefix Workshop or Alex'}" value="${escapeAttr(
+            initialNameVal
           )}" />
         </label>
+
+        ${
+          savedMechanics.length > 0 || savedReceptionists.length > 0
+            ? `
+          <div class="form-row-2" data-testid="onboarding-saved-staff-row" style="margin-top: 8px;">
+            ${
+              savedMechanics.length > 0
+                ? `
+              <label class="form-field">
+                <span>Saved Mechanics</span>
+                <select id="onboarding-mechanic-select" data-testid="onboarding-mechanic-select" class="form-select">
+                  <option value="">-- Choose saved mechanic --</option>
+                  ${savedMechanics
+                    .map(
+                      (n) =>
+                        `<option value="${escapeAttr(n)}" ${n === localFirst.getNameForRole('mechanic') ? 'selected' : ''}>${escapeAttr(n)}</option>`
+                    )
+                    .join('')}
+                  <option value="__new__">+ Add new mechanic...</option>
+                </select>
+              </label>
+            `
+                : ''
+            }
+            ${
+              savedReceptionists.length > 0
+                ? `
+              <label class="form-field">
+                <span>Saved Receptionists</span>
+                <select id="onboarding-receptionist-select" data-testid="onboarding-receptionist-select" class="form-select">
+                  <option value="">-- Choose saved receptionist --</option>
+                  ${savedReceptionists
+                    .map(
+                      (n) =>
+                        `<option value="${escapeAttr(n)}" ${n === localFirst.getNameForRole('receptionist') ? 'selected' : ''}>${escapeAttr(n)}</option>`
+                    )
+                    .join('')}
+                  <option value="__new__">+ Add new receptionist...</option>
+                </select>
+              </label>
+            `
+                : ''
+            }
+          </div>
+        `
+            : ''
+        }
 
         <div class="role-choice-grid">
           <button type="button" id="btn-choose-customer" class="role-choice-btn" data-role="customer">
@@ -44,7 +95,7 @@ export function renderRoleOnboarding(wrapper, onSelected, options = {}) {
 
           <button type="button" id="btn-choose-shop" class="role-choice-btn" data-role="shop">
             <span class="role-icon">&#128295;</span>
-            <span class="role-title">I'm a Bike Shop Owner</span>
+            <span class="role-title">I'm a Bike Shop Owner${savedOwnerName ? ` (${escapeAttr(savedOwnerName)})` : ''}</span>
             <span class="role-desc">
               View the full list of all workshop jobs across every status, manage shop parts, and share encrypted job links with customers.
             </span>
@@ -87,13 +138,36 @@ export function renderRoleOnboarding(wrapper, onSelected, options = {}) {
   }
 
   const nameInput = wrapper.querySelector('#onboarding-display-name')
+  const mechSelect = wrapper.querySelector('#onboarding-mechanic-select')
+  const recSelect = wrapper.querySelector('#onboarding-receptionist-select')
+
+  ;[mechSelect, recSelect].forEach((sel) => {
+    if (!sel) return
+    sel.addEventListener('change', () => {
+      if (sel.value === '__new__') {
+        nameInput.value = ''
+        nameInput.focus()
+      } else if (sel.value) {
+        nameInput.value = sel.value
+      }
+    })
+  })
+
   wrapper.querySelector('#btn-choose-shop').addEventListener('click', () => {
     renderShopOwnerSetup(wrapper, nameInput.value.trim(), onSelected, options)
   })
 
   const bindQuickRole = (selector, roleKey, fallbackName) => {
     wrapper.querySelector(selector).addEventListener('click', () => {
-      const displayName = nameInput.value.trim() || fallbackName
+      const selEl =
+        roleKey === 'mechanic' ? mechSelect : roleKey === 'receptionist' ? recSelect : null
+      const selectedStaff =
+        selEl && selEl.value && selEl.value !== '__new__' ? selEl.value.trim() : ''
+      const displayName =
+        nameInput.value.trim() ||
+        selectedStaff ||
+        localFirst.getNameForRole(roleKey) ||
+        fallbackName
       localFirst.setRole(roleKey, { displayName })
       if (onSelected) onSelected(roleKey)
     })
@@ -124,7 +198,10 @@ function renderShopOwnerSetup(wrapper, initialName, onSelected, options = {}) {
   if (typeof onShopSetupChange === 'function') onShopSetupChange(true)
   const existing = localFirst.state.profile || {}
   const prefillShopName = existing.shopName || initialName || ''
-  const prefillOwnerName = existing.displayName || existing.ownerName || ''
+  const prefillOwnerName =
+    existing.ownerName ||
+    (localFirst.state.role === 'shop' ? existing.displayName : '') ||
+    ''
   const prefillPhone = existing.phone || ''
   const prefillOpeningHours = existing.openingHours || ''
   const prefillGeohash = existing.geohash || ''

@@ -3,7 +3,7 @@ import { renderProfileConflictCardHtml, bindProfileConflictEvents } from '../con
 import {
   escapeHtml,
   escapeAttr,
-  roleLabelFor,
+  syncAppUser,
   checkURLHashForDeviceSync,
   triggerFileDownload,
   getShopStorefrontPath
@@ -101,17 +101,7 @@ export function renderSyncView(container, app) {
     .catch(() => {})
 
   function updateAppUser() {
-    if (!app) return
-    if (localFirst.hasRole()) {
-      app.user = {
-        uid: publicKeyStr || localFirst.CLIENT_ID,
-        role: localFirst.state.role,
-        displayName:
-          localFirst.state.profile?.displayName || roleLabelFor(localFirst.state.role)
-      }
-    } else {
-      app.user = false
-    }
+    syncAppUser(app, localFirst, publicKeyStr)
   }
 
   function isFirestoreShareMode() {
@@ -125,6 +115,8 @@ export function renderSyncView(container, app) {
     const lanEnabled = localFirst.SyncManager.isTargetEnabled('localLan')
     const lanUrl = localFirst.SyncTargets.LocalLAN?.getServerUrl() || ''
     const savedPassphrase = localFirst.SyncManager.settings.passphrase || ''
+    const existingPassInput = wrapper.querySelector('#input-sync-passphrase')?.value || ''
+    const displayedPassphrase = savedPassphrase || existingPassInput
     const hasPassphrase = Boolean(savedPassphrase.trim())
     const isShareMode = isFirestoreShareMode()
     const pairingUrl = hasPassphrase
@@ -203,7 +195,7 @@ export function renderSyncView(container, app) {
                 type="${showMasterPassphrase ? 'text' : 'password'}"
                 id="input-sync-passphrase"
                 data-testid="input-sync-passphrase"
-                value="${savedPassphrase.replace(/"/g, '&quot;')}"
+                value="${displayedPassphrase.replace(/"/g, '&quot;')}"
                 placeholder="Enter or generate Master Encryption Passphrase..."
                 style="flex: 1; min-width: 220px;"
               />

@@ -1,0 +1,559 @@
+import localFirst from '../../localFirst.js'
+import { filterPartsList, renderGroupedPartResultsHtml } from '../../partPicker.js'
+import { renderSafeMarkdown } from '../../markdown.js'
+import { loadImageFromFile, processImageSource } from '../../imageProcessor.js'
+import { escapeAttr, formatMoney, sanitizePartImageSrc } from '../viewUtils.js'
+
+export function renderPartsCatalogueHtml({
+  partsCatalogue,
+  shopOwnerName,
+  app,
+  editingPartId,
+  partsSearchQuery
+}) {
+  const shopLabel = localFirst.state?.profile?.shopName || shopOwnerName || 'Bike Shop'
+  const editingPart = editingPartId
+    ? partsCatalogue.find((p) => p.id === editingPartId) || null
+    : null
+  const q = partsSearchQuery.trim()
+  const filteredParts = filterPartsList(partsCatalogue, q)
+  return `
+    <div class="card edit-card jobs-panel" data-testid="parts-catalogue-panel">
+      <div class="card-title job-card-header">
+        <div>
+          <h2>Parts (${q ? `${filteredParts.length} / ${partsCatalogue.length}` : partsCatalogue.length})</h2>
+          <span class="local-badge">Bike Shop Staff Only &bull; ${shopLabel}</span>
+        </div>
+        <button type="button" id="btn-close-parts-catalogue" class="btn btn-text btn-sm">Close</button>
+      </div>
+      <div class="card-text">
+        <div class="form-row-3">
+          <label class="form-field">
+            <span>Part</span>
+            <input type="text" id="cat-part-title" placeholder="Name" value="${escapeAttr(editingPart ? editingPart.title : '')}" />
+          </label>
+          <label class="form-field">
+            <span>Category</span>
+            <input type="text" id="cat-part-category" placeholder="Category" value="${escapeAttr(editingPart ? editingPart.category || 'Parts' : 'Parts')}" />
+          </label>
+          <label class="form-field">
+            <span>Make</span>
+            <input type="text" id="cat-part-make" placeholder="Make" value="${escapeAttr(editingPart ? editingPart.make || '' : '')}" />
+          </label>
+        </div>
+        <div class="form-row-3">
+          <label class="form-field">
+            <span>Part (£)</span>
+            <input type="number" id="cat-part-item-price" value="${editingPart ? editingPart.itemPrice ?? 0 : 20}" min="0" step="0.01" />
+          </label>
+          <label class="form-field">
+            <span>Labour (£)</span>
+            <input type="number" id="cat-part-labour-price" value="${editingPart ? editingPart.labourPrice ?? 0 : 15}" min="0" step="0.01" />
+          </label>
+          <label class="form-field">
+            <span>Cost (£, private)</span>
+            <input type="number" id="cat-part-cost" value="${editingPart ? editingPart.cost ?? 0 : 10}" min="0" step="0.01" />
+          </label>
+        </div>
+        <div class="form-row-3" data-testid="private-part-fields" style="margin-top: 6px;">
+          <label class="form-field">
+            <span>Last Ordered (private)</span>
+            <input
+              type="text"
+              id="cat-part-last-order"
+              data-testid="cat-part-last-order"
+              placeholder="e.g. 2026-11-20"
+              value="${escapeAttr(editingPart ? localFirst.getPrivatePart(editingPart.id)?.lastOrder || editingPart.lastOrder || '' : '')}"
+            />
+          </label>
+          <label class="form-field">
+            <span>Ordered By (private)</span>
+            <input
+              type="text"
+              id="cat-part-ordered-by"
+              data-testid="cat-part-ordered-by"
+              placeholder="e.g. Alex"
+              value="${escapeAttr(editingPart ? localFirst.getPrivatePart(editingPart.id)?.orderedBy || editingPart.orderedBy || '' : '')}"
+            />
+          </label>
+          <label class="form-field">
+            <span>Internal Notes (private)</span>
+            <input
+              type="text"
+              id="cat-part-internal-notes"
+              data-testid="cat-part-internal-notes"
+              placeholder="Supplier shelf / margin notes"
+              value="${escapeAttr(editingPart ? localFirst.getPrivatePart(editingPart.id)?.internalNotes || editingPart.internalNotes || '' : '')}"
+            />
+          </label>
+        </div>
+        <div class="form-field part-upload-box">
+          <span>Part Picture (optional &mdash; auto-resized to max 200&times;200 Base64, stored in Firestore)</span>
+          <div class="flex-row-wrap" style="gap:10px; margin-top:4px; display:flex;">
+            <img
+              id="cat-part-image-preview"
+              data-testid="cat-part-image-preview"
+              alt="Part preview"
+              class="thumb-64"
+              src="${escapeAttr(sanitizePartImageSrc(editingPart?.image))}"
+              style="display:${sanitizePartImageSrc(editingPart?.image) ? 'block' : 'none'};"
+            />
+            <div style="flex:1; min-width:200px; display:flex; flex-direction:column; gap:6px;">
+              <div class="flex-row-wrap">
+                <input type="file" id="cat-part-image-file" data-testid="cat-part-image-file" accept="image/*" />
+                <button
+                  type="button"
+                  id="btn-clear-cat-part-image"
+                  data-testid="btn-clear-cat-part-image"
+                  class="btn btn-text btn-sm"
+                  style="display:${sanitizePartImageSrc(editingPart?.image) ? 'inline-flex' : 'none'};"
+                >
+                  &times; Remove Picture
+                </button>
+              </div>
+              <input
+                type="text"
+                id="cat-part-image"
+                data-testid="cat-part-image"
+                placeholder="Or paste Base64 data:image/... string or image URL"
+                value="${escapeAttr(editingPart?.image || '')}"
+              />
+              <div id="cat-part-image-info" data-testid="cat-part-image-info" class="panel-hint" style="margin:0;"></div>
+            </div>
+          </div>
+        </div>
+        <label class="inline-check-label" style="margin-bottom: 10px;">
+          <input
+            type="checkbox"
+            id="cat-part-customer-selectable"
+            data-testid="cat-part-customer-selectable"
+            ${editingPart?.customerSelectable ? 'checked' : ''}
+          />
+          <span>Show on Customer Menu</span>
+        </label>
+        <div
+          id="cat-part-markdown-editor-wrap"
+          data-testid="cat-part-markdown-editor-wrap"
+          class="markdown-editor-wrap"
+          style="display: ${editingPart?.customerSelectable ? 'block' : 'none'};"
+        >
+          <label class="form-field" style="margin-bottom: 8px;">
+            <span>Customer Menu Description (Markdown)</span>
+            <textarea
+              id="cat-part-job-description"
+              data-testid="cat-part-job-description"
+              rows="7"
+              style="width: 100%; min-height: 150px; font-family: monospace; resize: vertical;"
+              placeholder="Describe what is included in this service or part using Markdown (e.g. ## What's included, **bold**, - bullet list, [links](https://...))..."
+            >${escapeAttr(editingPart?.jobDescription || editingPart?.content || '')}</textarea>
+          </label>
+          <div style="margin-top: 8px;">
+            <div style="font-size: 0.8rem; font-weight: 600; opacity: 0.75; margin-bottom: 4px;">
+              Customer Preview
+            </div>
+            <div
+              id="cat-part-markdown-preview"
+              data-testid="cat-part-markdown-preview"
+              class="markdown-preview-box"
+            >${
+              editingPart?.jobDescription || editingPart?.content
+                ? renderSafeMarkdown(editingPart.jobDescription || editingPart.content)
+                : '<span class="panel-hint" style="margin:0;">Preview will appear here as you type Markdown above.</span>'
+            }</div>
+          </div>
+        </div>
+        <div class="card-actions" style="padding-top: 0; margin-bottom: 14px;">
+          <button type="button" id="btn-save-catalogue-part" class="btn btn-primary btn-sm" data-testid="btn-save-catalogue-part">
+            ${editingPart ? 'Save Part' : '+ Add Part'}
+          </button>
+          ${
+            editingPart
+              ? `<button type="button" id="btn-cancel-edit-part" class="btn btn-secondary btn-sm" data-testid="btn-cancel-edit-part">Cancel Edit</button>`
+              : ''
+          }
+          <input type="file" id="parts-csv-file" accept=".csv,text/csv" style="display:none" data-testid="parts-csv-file" />
+          <button type="button" id="btn-import-parts-csv" class="btn btn-secondary btn-sm" data-testid="btn-import-parts-csv">
+            Import CSV
+          </button>
+          <button type="button" id="btn-download-parts-csv-template" class="btn btn-secondary btn-sm" data-testid="btn-download-parts-csv-template">
+            CSV Template
+          </button>
+          ${
+            partsCatalogue.length === 0
+              ? `<button type="button" id="btn-seed-shop-parts" class="btn btn-secondary btn-sm">
+                  Load Starter Parts
+                </button>`
+              : ''
+          }
+        </div>
+
+        <div style="margin-bottom: 10px;">
+          <input
+            type="search"
+            id="parts-search-input"
+            class="form-input"
+            data-testid="parts-search-input"
+            placeholder="Search parts by name, make, category, or part no..."
+            value="${escapeAttr(partsSearchQuery)}"
+          />
+        </div>
+
+        <div class="part-picker-results" data-testid="parts-catalogue-table" style="max-height: 440px;">
+          ${
+            filteredParts.length === 0
+              ? `<div class="panel-hint" style="margin:0;">${
+                  q ? `No parts match "${escapeAttr(partsSearchQuery)}".` : 'No parts yet.'
+                }</div>`
+              : renderGroupedPartResultsHtml(filteredParts, '', (p, showCat) => {
+                  const meta = [p.make, showCat ? p.category : '', p.supplierPartNo]
+                    .filter(Boolean)
+                    .join(' · ')
+                  const total = (+p.itemPrice || 0) + (+p.labourPrice || 0)
+                  const priv = localFirst.getPrivatePart(p.id)
+                  const privBits = priv
+                    ? [
+                        priv.cost ? `Cost ${formatMoney(priv.cost, app)}` : '',
+                        priv.lastOrder ? `Last ordered: ${priv.lastOrder}` : '',
+                        priv.orderedBy ? `By: ${priv.orderedBy}` : '',
+                        priv.internalNotes ? priv.internalNotes : ''
+                      ]
+                        .filter(Boolean)
+                        .join(' · ')
+                    : ''
+                  const safePartImg = sanitizePartImageSrc(p.image)
+                  return `
+                    <div class="part-picker-row" data-catalogue-part-id="${escapeAttr(p.id)}">
+                      <div class="flex-row-start">
+                        ${
+                          safePartImg
+                            ? `<img
+                                src="${escapeAttr(safePartImg)}"
+                                alt="${escapeAttr(p.title || 'Part photo')}"
+                                data-testid="catalogue-part-thumb-${escapeAttr(p.id)}"
+                                class="thumb-48"
+                                loading="lazy"
+                                decoding="async"
+                                onerror="this.style.display='none'"
+                              />`
+                            : ''
+                        }
+                        <div class="part-picker-info">
+                          <div><strong>${escapeAttr(p.title)}</strong></div>
+                          ${meta ? `<span class="part-picker-meta">${escapeAttr(meta)}</span>` : ''}
+                          <span class="part-picker-price">
+                            Part ${formatMoney(p.itemPrice, app)} + Labour ${formatMoney(p.labourPrice, app)} = <strong>${formatMoney(total, app)}</strong>
+                          </span>
+                          ${
+                            privBits
+                              ? `<span class="part-picker-meta" data-testid="catalogue-private-part-${escapeAttr(p.id)}">Private: ${escapeAttr(privBits)}</span>`
+                              : ''
+                          }
+                        </div>
+                      </div>
+                      <div style="display:inline-flex; align-items:center; gap:6px; flex-wrap:wrap;">
+                        <label style="display:inline-flex; align-items:center; gap:4px; font-size:0.8rem; cursor:pointer;" title="Show on Customer Menu">
+                          <input
+                            type="checkbox"
+                            data-toggle-customer-part="${escapeAttr(p.id)}"
+                            data-testid="toggle-customer-part-${escapeAttr(p.id)}"
+                            ${p.customerSelectable ? 'checked' : ''}
+                          />
+                          <span>${p.customerSelectable ? 'Menu' : 'Shop'}</span>
+                        </label>
+                        <button type="button" class="btn btn-text btn-sm" data-edit-catalogue-part="${escapeAttr(p.id)}" data-testid="btn-edit-part-${escapeAttr(p.id)}">Edit</button>
+                        <button type="button" class="btn btn-text btn-sm" data-delete-catalogue-part="${escapeAttr(p.id)}" title="Delete part">&times;</button>
+                      </div>
+                    </div>
+                  `
+                })
+          }
+        </div>
+      </div>
+    </div>
+  `
+}
+
+export function bindPartsCatalogueEvents(
+  wrapper,
+  {
+    getEditingPartId,
+    setEditingPartId,
+    setPartsSearchQuery,
+    onClose,
+    setBanner,
+    render
+  }
+) {
+  const closePartsBtn = wrapper.querySelector('#btn-close-parts-catalogue')
+  if (closePartsBtn) {
+    closePartsBtn.addEventListener('click', () => {
+      onClose()
+    })
+  }
+
+  const saveCatPartBtn = wrapper.querySelector('#btn-save-catalogue-part')
+  if (saveCatPartBtn) {
+    saveCatPartBtn.addEventListener('click', () => {
+      const title = wrapper.querySelector('#cat-part-title')?.value.trim() || ''
+      const category = wrapper.querySelector('#cat-part-category')?.value.trim() || 'Parts'
+      const make = wrapper.querySelector('#cat-part-make')?.value.trim() || ''
+      const itemPrice = parseFloat(wrapper.querySelector('#cat-part-item-price')?.value || '0')
+      const labourPrice = parseFloat(
+        wrapper.querySelector('#cat-part-labour-price')?.value || '0'
+      )
+      const cost = parseFloat(wrapper.querySelector('#cat-part-cost')?.value || '0') || 0
+      const lastOrder = wrapper.querySelector('#cat-part-last-order')?.value.trim() || ''
+      const orderedBy = wrapper.querySelector('#cat-part-ordered-by')?.value.trim() || ''
+      const internalNotes = wrapper.querySelector('#cat-part-internal-notes')?.value.trim() || ''
+      const customerSelectable = Boolean(
+        wrapper.querySelector('#cat-part-customer-selectable')?.checked
+      )
+      const jobDescription =
+        wrapper.querySelector('#cat-part-job-description')?.value.trim() || ''
+      const image = sanitizePartImageSrc(wrapper.querySelector('#cat-part-image')?.value || '')
+      if (!title) return
+      const editingPartId = getEditingPartId()
+      const existingPart = editingPartId ? localFirst.getPart(editingPartId) : null
+      const payload = existingPart
+        ? {
+            ...existingPart,
+            id: editingPartId,
+            title,
+            displayName: title,
+            category,
+            make,
+            itemPrice,
+            labourPrice,
+            cost,
+            lastOrder,
+            orderedBy,
+            internalNotes,
+            jobDescription,
+            image,
+            customerSelectable
+          }
+        : {
+            title,
+            category,
+            make,
+            itemPrice,
+            labourPrice,
+            cost,
+            lastOrder,
+            orderedBy,
+            internalNotes,
+            jobDescription,
+            image,
+            customerSelectable
+          }
+      const wasEditing = Boolean(editingPartId)
+      setEditingPartId(null)
+      localFirst.savePart(payload).then(() => {
+        setBanner(
+          wasEditing ? `Updated part "${title}"!` : `Added "${title}" to Shop Parts!`,
+          'success'
+        )
+      })
+    })
+  }
+
+  const catPartImgFile = wrapper.querySelector('#cat-part-image-file')
+  const catPartImgInput = wrapper.querySelector('#cat-part-image')
+  const catPartImgPreview = wrapper.querySelector('#cat-part-image-preview')
+  const catPartImgInfo = wrapper.querySelector('#cat-part-image-info')
+  const clearCatPartImgBtn = wrapper.querySelector('#btn-clear-cat-part-image')
+
+  const syncCatPartImgPreview = (rawSrc, infoText = '') => {
+    const safe = sanitizePartImageSrc(rawSrc)
+    if (catPartImgPreview) {
+      catPartImgPreview.src = safe
+      catPartImgPreview.style.display = safe ? 'block' : 'none'
+    }
+    if (clearCatPartImgBtn) {
+      clearCatPartImgBtn.style.display = safe ? 'inline-flex' : 'none'
+    }
+    if (catPartImgInfo && infoText !== null) {
+      catPartImgInfo.textContent = infoText
+    }
+  }
+
+  if (catPartImgFile) {
+    catPartImgFile.addEventListener('change', () => {
+      const f = catPartImgFile.files?.[0]
+      if (!f) return
+      if (catPartImgInfo) catPartImgInfo.textContent = 'Resizing to max 200×200...'
+      loadImageFromFile(f)
+        .then((img) =>
+          processImageSource(img, {
+            maxWidth: 200,
+            maxHeight: 200,
+            mediumWidth: 200,
+            mimeType: 'image/jpeg',
+            quality: 0.78
+          })
+        )
+        .then((res) => {
+          if (catPartImgInput) catPartImgInput.value = res.dataUrl
+          const approxKb = (res.dataUrl.length / 1024).toFixed(1)
+          syncCatPartImgPreview(
+            res.dataUrl,
+            `Resized to ${res.width}×${res.height}px (${approxKb} KB Base64 data URL — ready for Firestore)`
+          )
+        })
+        .catch((err) => {
+          if (catPartImgInfo) {
+            catPartImgInfo.textContent = err?.message || 'Could not decode image'
+          }
+        })
+    })
+  }
+
+  if (catPartImgInput) {
+    catPartImgInput.addEventListener('input', () => {
+      const val = catPartImgInput.value.trim()
+      const safe = sanitizePartImageSrc(val)
+      syncCatPartImgPreview(
+        safe,
+        val && !safe ? 'Please enter a valid data:image/... or https:// URL.' : ''
+      )
+    })
+  }
+
+  if (clearCatPartImgBtn) {
+    clearCatPartImgBtn.addEventListener('click', () => {
+      if (catPartImgInput) catPartImgInput.value = ''
+      if (catPartImgFile) catPartImgFile.value = ''
+      syncCatPartImgPreview('', '')
+    })
+  }
+
+  const catCustMenuCb = wrapper.querySelector('#cat-part-customer-selectable')
+  const catMdWrap = wrapper.querySelector('#cat-part-markdown-editor-wrap')
+  const catMdTextarea = wrapper.querySelector('#cat-part-job-description')
+  const catMdPreview = wrapper.querySelector('#cat-part-markdown-preview')
+  if (catCustMenuCb && catMdWrap) {
+    catCustMenuCb.addEventListener('change', () => {
+      catMdWrap.style.display = catCustMenuCb.checked ? 'block' : 'none'
+    })
+  }
+  if (catMdTextarea && catMdPreview) {
+    catMdTextarea.addEventListener('input', () => {
+      const mdVal = catMdTextarea.value.trim()
+      catMdPreview.innerHTML = mdVal
+        ? renderSafeMarkdown(mdVal)
+        : '<span class="panel-hint" style="margin:0;">Preview will appear here as you type Markdown above.</span>'
+    })
+  }
+
+  const partsSearchInput = wrapper.querySelector('#parts-search-input')
+  if (partsSearchInput) {
+    partsSearchInput.addEventListener('input', (e) => {
+      const q = e.target.value
+      setPartsSearchQuery(q)
+      render()
+      const refocused = wrapper.querySelector('#parts-search-input')
+      if (refocused) {
+        refocused.focus()
+        refocused.setSelectionRange(q.length, q.length)
+      }
+    })
+  }
+
+  wrapper.querySelectorAll('[data-toggle-customer-part]').forEach((cb) => {
+    cb.addEventListener('change', () => {
+      const partId = cb.getAttribute('data-toggle-customer-part') || ''
+      if (!partId) return
+      localFirst.togglePartCustomerSelectable(partId).then(() => {
+        render()
+      })
+    })
+  })
+
+  const cancelEditPartBtn = wrapper.querySelector('#btn-cancel-edit-part')
+  if (cancelEditPartBtn) {
+    cancelEditPartBtn.addEventListener('click', () => {
+      setEditingPartId(null)
+      render()
+    })
+  }
+
+  wrapper.querySelectorAll('[data-edit-catalogue-part]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const partId = btn.getAttribute('data-edit-catalogue-part')
+      setEditingPartId(getEditingPartId() === partId ? null : partId)
+      render()
+    })
+  })
+
+  const seedShopPartsBtn = wrapper.querySelector('#btn-seed-shop-parts')
+  if (seedShopPartsBtn) {
+    seedShopPartsBtn.addEventListener('click', () => {
+      localFirst.seedDefaultPartsForShop()
+      render()
+    })
+  }
+
+  const downloadCsvTemplateBtn = wrapper.querySelector('#btn-download-parts-csv-template')
+  if (downloadCsvTemplateBtn) {
+    downloadCsvTemplateBtn.addEventListener('click', () => {
+      const csv = localFirst.getPartsCsvTemplate()
+      const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' })
+      const url = URL.createObjectURL(blob)
+      const a = document.createElement('a')
+      a.href = url
+      a.download = 'parts-template.csv'
+      document.body.appendChild(a)
+      a.click()
+      a.remove()
+      setTimeout(() => URL.revokeObjectURL(url), 1000)
+    })
+  }
+
+  const importCsvBtn = wrapper.querySelector('#btn-import-parts-csv')
+  const importCsvInput = wrapper.querySelector('#parts-csv-file')
+  if (importCsvBtn && importCsvInput) {
+    importCsvBtn.addEventListener('click', () => {
+      importCsvInput.click()
+    })
+    importCsvInput.addEventListener('change', async (e) => {
+      const file = e.target.files && e.target.files[0]
+      if (!file) return
+      const csvText =
+        typeof file.text === 'function'
+          ? await file.text()
+          : await new Promise((resolve, reject) => {
+              const reader = new FileReader()
+              reader.onload = () => resolve(String(reader.result || ''))
+              reader.onerror = () => reject(reader.error)
+              reader.readAsText(file)
+            })
+      const res = localFirst.importPartsFromCsv(csvText)
+      const total = res.importedCount + res.updatedCount
+      if (total > 0) {
+        const extras = []
+        if (res.convertedHtmlCount > 0) {
+          extras.push(`${res.convertedHtmlCount} HTML→Markdown`)
+        }
+        if (res.customerMenuCount > 0) {
+          extras.push(`${res.customerMenuCount} on Customer Menu`)
+        }
+        extras.push(`${res.skippedCount} skipped`)
+        setBanner(
+          `Imported ${res.importedCount} new and updated ${res.updatedCount} parts (${extras.join(', ')}).`,
+          'success'
+        )
+      } else {
+        setBanner('No valid parts found in CSV.', 'error')
+      }
+    })
+  }
+
+  wrapper.querySelectorAll('[data-delete-catalogue-part]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const partId = btn.getAttribute('data-delete-catalogue-part')
+      if (getEditingPartId() === partId) setEditingPartId(null)
+      localFirst.deletePart(partId)
+      render()
+    })
+  })
+}

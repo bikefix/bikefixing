@@ -9,6 +9,7 @@ import { renderProfileConflictCardHtml, bindProfileConflictEvents } from '../con
 import {
   escapeAttr,
   roleLabelFor,
+  syncAppUser,
   checkURLHashForDeviceSync,
   createGeohashMapController
 } from './viewUtils.js'
@@ -35,17 +36,7 @@ export function renderLoginView(container, app) {
   }
 
   function updateAppUser() {
-    if (!app) return
-    if (localFirst.hasRole()) {
-      app.user = {
-        uid: publicKeyStr || localFirst.CLIENT_ID,
-        role: localFirst.state.role,
-        displayName:
-          localFirst.state.profile?.displayName || roleLabelFor(localFirst.state.role)
-      }
-    } else {
-      app.user = false
-    }
+    syncAppUser(app, localFirst, publicKeyStr)
   }
 
   const pairPromise = checkURLHashForDeviceSync()
@@ -166,10 +157,50 @@ export function renderLoginView(container, app) {
               : ''
           }
 
+          ${(() => {
+            const isStaffRole = role === 'mechanic' || role === 'receptionist'
+            const savedStaff = isStaffRole ? localFirst.getStaffNames(role) : []
+            const savedMechCount = localFirst.getStaffNames('mechanic').length
+            const savedRecCount = localFirst.getStaffNames('receptionist').length
+            const roleWord = role === 'mechanic' ? 'mechanic' : 'receptionist'
+            return `
           <div class="form-row-3">
             <label class="form-field">
               <span>${role === 'shop' ? 'Your Name (Owner)' : role === 'mechanic' ? 'Mechanic Name' : role === 'receptionist' ? 'Receptionist Name' : 'Your Name'}</span>
-              <input type="text" id="identity-display-name" value="${escapeAttr(profile.displayName || '')}" placeholder="Display Name" />
+              ${
+                isStaffRole && savedStaff.length > 0
+                  ? `
+                <select
+                  id="identity-staff-select"
+                  data-testid="select-saved-staff"
+                  class="form-select"
+                  style="margin-bottom: 6px;"
+                >
+                  <option value="">-- Choose saved ${roleWord} --</option>
+                  ${savedStaff
+                    .map(
+                      (n) =>
+                        `<option value="${escapeAttr(n)}" ${n === (profile.displayName || '') ? 'selected' : ''}>${escapeAttr(n)}</option>`
+                    )
+                    .join('')}
+                  <option value="__new__">+ Add new ${roleWord}...</option>
+                </select>
+              `
+                  : ''
+              }
+              <input
+                type="text"
+                id="identity-display-name"
+                value="${escapeAttr(profile.displayName || '')}"
+                placeholder="${isStaffRole ? `Enter ${roleWord} name` : 'Display Name'}"
+              />
+              ${
+                role === 'shop' && (savedMechCount > 0 || savedRecCount > 0)
+                  ? `<div class="panel-hint" style="margin: 4px 0 0 0;">Saved staff: ${savedMechCount} mechanic(s), ${savedRecCount} receptionist(s).</div>`
+                  : isStaffRole
+                    ? `<div class="panel-hint" style="margin: 4px 0 0 0;">Saved to the ${roleWord} list on save${profile.ownerName ? ` (Shop Owner stays ${escapeAttr(profile.ownerName)})` : ''}.</div>`
+                    : ''
+              }
             </label>
             <label class="form-field">
               <span>Phone (optional)</span>
@@ -180,6 +211,8 @@ export function renderLoginView(container, app) {
               <input type="email" id="identity-email" value="${escapeAttr(profile.email || '')}" placeholder="Email" />
             </label>
           </div>
+          `
+          })()}
 
           ${
             role !== 'customer'
@@ -289,9 +322,20 @@ export function renderLoginView(container, app) {
     bindEvents()
   }
 
-  function saveProfileWithRole(targetRole) {
+  function saveProfileWithRole(targetRole, options = {}) {
+    const currentRole = localFirst.state.role
+    const currentSavedDisplay = String(localFirst.state.profile?.displayName || '').trim()
+    const typedName =
+      options.displayNameOverride !== undefined
+        ? String(options.displayNameOverride || '').trim()
+        : wrapper.querySelector('#identity-display-name')?.value.trim() || ''
+    const didEditName =
+      options.displayNameOverride !== undefined ||
+      (Boolean(typedName) && typedName !== currentSavedDisplay)
     const displayName =
-      wrapper.querySelector('#identity-display-name')?.value.trim() || roleLabelFor(targetRole)
+      targetRole === currentRole || didEditName
+        ? typedName || localFirst.getNameForRole(targetRole) || roleLabelFor(targetRole)
+        : localFirst.getNameForRole(targetRole) || roleLabelFor(targetRole)
     const shopNameRaw = wrapper.querySelector('#identity-shop-name')?.value.trim()
     const shopName =
       targetRole === 'customer'
@@ -375,6 +419,27 @@ export function renderLoginView(container, app) {
     wrapper.querySelector('#btn-save-profile')?.addEventListener('click', () => {
       saveProfileWithRole(localFirst.state.role || 'customer')
     })
+
+    const staffSelect = wrapper.querySelector('#identity-staff-select')
+    if (staffSelect) {
+      staffSelect.addEventListener('change', () => {
+        const picked = staffSelect.value
+        const nameInput = wrapper.querySelector('#identity-display-name')
+        if (picked === '__new__') {
+          if (nameInput) {
+            nameInput.value = ''
+            nameInput.focus()
+          }
+          return
+        }
+        if (picked) {
+          if (nameInput) nameInput.value = picked
+          saveProfileWithRole(localFirst.state.role || 'mechanic', {
+            displayNameOverride: picked
+          })
+        }
+      })
+    }
 
     const applyGeohashValue = (rawVal, explicitLabel = '') => {
       const hash = normalizeGeohash(rawVal, 8)

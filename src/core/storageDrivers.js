@@ -1,0 +1,452 @@
+import { STORAGE_KEY } from './geoPricing.js'
+
+export const LocalStorageDriver = {
+  name: 'localStorage',
+  getItem(key) {
+    try {
+      if (typeof localStorage === 'undefined') return Promise.resolve(null)
+      return Promise.resolve(localStorage.getItem(key))
+    } catch (e) {
+      return Promise.reject(e)
+    }
+  },
+  setItem(key, value) {
+    try {
+      if (typeof localStorage !== 'undefined') {
+        localStorage.setItem(key, value)
+      }
+      return Promise.resolve()
+    } catch (e) {
+      return Promise.reject(e)
+    }
+  },
+  removeItem(key) {
+    try {
+      if (typeof localStorage !== 'undefined') {
+        localStorage.removeItem(key)
+      }
+      return Promise.resolve()
+    } catch (e) {
+      return Promise.reject(e)
+    }
+  },
+  saveLog() {
+    return Promise.resolve(true)
+  },
+  saveHabit() {
+    return Promise.resolve(true)
+  },
+  saveBike() {
+    return Promise.resolve(true)
+  },
+  savePart() {
+    return Promise.resolve(true)
+  },
+  saveSettings() {
+    return Promise.resolve(true)
+  }
+}
+
+export const IndexedDBDriver = {
+  name: 'indexedDB',
+  dbName: 'habitual_db',
+  storeName: 'kv_store',
+  dbPromise: null,
+
+  getDB() {
+    if (this.dbPromise) return this.dbPromise
+    const self = this
+    this.dbPromise = new Promise((resolve, reject) => {
+      if (typeof indexedDB === 'undefined') {
+        reject(new Error('IndexedDB not supported in this browser.'))
+        return
+      }
+      const req = indexedDB.open(self.dbName, 4)
+      req.onupgradeneeded = (e) => {
+        const db = e.target.result
+        if (!db.objectStoreNames.contains('settings')) {
+          db.createObjectStore('settings', { keyPath: 'key' })
+        }
+        if (!db.objectStoreNames.contains('habits')) {
+          db.createObjectStore('habits', { keyPath: 'id' })
+        }
+        if (!db.objectStoreNames.contains('bikes')) {
+          db.createObjectStore('bikes', { keyPath: 'id' })
+        }
+        if (!db.objectStoreNames.contains('parts')) {
+          db.createObjectStore('parts', { keyPath: 'id' })
+        }
+        if (!db.objectStoreNames.contains('logs')) {
+          db.createObjectStore('logs', { keyPath: 'id' })
+        }
+        if (!db.objectStoreNames.contains(self.storeName)) {
+          db.createObjectStore(self.storeName)
+        }
+      }
+      req.onsuccess = (e) => {
+        const db = e.target.result
+        db.onversionchange = () => {
+          db.close()
+          self.dbPromise = null
+        }
+        resolve(db)
+      }
+      req.onerror = (e) => {
+        self.dbPromise = null
+        reject(e.target.error)
+      }
+    })
+    return this.dbPromise
+  },
+
+  getItem(key) {
+    const self = this
+    if (key !== STORAGE_KEY) {
+      return this.getDB().then(
+        (db) =>
+          new Promise((resolve, reject) => {
+            const tx = db.transaction(self.storeName, 'readonly')
+            const st = tx.objectStore(self.storeName)
+            const req = st.get(key)
+            req.onsuccess = () => resolve(req.result !== undefined ? req.result : null)
+            req.onerror = (e) => reject(e.target.error)
+          })
+      )
+    }
+
+    return this.getDB().then(
+      (db) =>
+        new Promise((resolve, reject) => {
+          const hasBikesStore = db.objectStoreNames.contains('bikes')
+          const hasPartsStore = db.objectStoreNames.contains('parts')
+          if (
+            !db.objectStoreNames.contains('settings') ||
+            !db.objectStoreNames.contains('habits') ||
+            !db.objectStoreNames.contains('logs')
+          ) {
+            const tx = db.transaction(self.storeName, 'readonly')
+            const req = tx.objectStore(self.storeName).get(key)
+            req.onsuccess = () => resolve(req.result !== undefined ? req.result : null)
+            req.onerror = (e) => reject(e.target.error)
+            return
+          }
+
+          const storeNames = ['settings', 'habits', 'logs', self.storeName]
+          if (hasBikesStore) storeNames.push('bikes')
+          if (hasPartsStore) storeNames.push('parts')
+
+          const tx = db.transaction(storeNames, 'readonly')
+          const settingsReq = tx.objectStore('settings').getAll()
+          const habitsReq = tx.objectStore('habits').getAll()
+          const bikesReq = hasBikesStore ? tx.objectStore('bikes').getAll() : { result: [] }
+          const partsReq = hasPartsStore ? tx.objectStore('parts').getAll() : { result: [] }
+          const logsReq = tx.objectStore('logs').getAll()
+          const legacyReq = tx.objectStore(self.storeName).get(key)
+
+          tx.oncomplete = () => {
+            const settingsArr = settingsReq.result || []
+            const habitsArr = habitsReq.result || []
+            const bikesArr = bikesReq.result || []
+            const partsArr = partsReq.result || []
+            const logsArr = logsReq.result || []
+            const legacyData = legacyReq.result
+
+            if (
+              settingsArr.length === 0 &&
+              habitsArr.length === 0 &&
+              bikesArr.length === 0 &&
+              partsArr.length === 0 &&
+              logsArr.length === 0
+            ) {
+              resolve(legacyData !== undefined ? legacyData : null)
+              return
+            }
+
+            if (legacyData && typeof legacyData === 'string') {
+              try {
+                const parsedLegacy = JSON.parse(legacyData)
+                const habitsMap = new Map()
+                habitsArr.forEach((h) => {
+                  h.logs = h.logs || {}
+                  habitsMap.set(h.id, h)
+                })
+                logsArr.forEach((logEntry) => {
+                  const date = logEntry.date || logEntry.id.substring(logEntry.id.length - 10)
+                  const habitId =
+                    logEntry.habitId || logEntry.id.substring(0, logEntry.id.length - 11)
+                  const habit = habitsMap.get(habitId)
+                  if (habit) {
+                    habit.logs[date] = {
+                      count: logEntry.count || 0,
+                      note: logEntry.note || ''
+                    }
+                    if (logEntry.status) habit.logs[date].status = logEntry.status
+                    if (logEntry.unverified) habit.logs[date].unverified = true
+                  }
+                })
+                if (habitsArr.length > 0) parsedLegacy.habits = habitsArr
+                if (bikesArr.length > 0) parsedLegacy.bikes = bikesArr
+                if (partsArr.length > 0) parsedLegacy.parts = partsArr
+                settingsArr.forEach((s) => {
+                  parsedLegacy[s.key] = s.value
+                })
+                resolve(parsedLegacy)
+                return
+              } catch (e) {
+                // fallback
+              }
+            }
+
+            const payload = { habits: [], bikes: bikesArr, parts: partsArr }
+            settingsArr.forEach((s) => {
+              payload[s.key] = s.value
+            })
+
+            const habitsMap = new Map()
+            habitsArr.forEach((h) => {
+              h.logs = {}
+              habitsMap.set(h.id, h)
+              payload.habits.push(h)
+            })
+
+            logsArr.forEach((logEntry) => {
+              const date = logEntry.date || logEntry.id.substring(logEntry.id.length - 10)
+              const habitId = logEntry.habitId || logEntry.id.substring(0, logEntry.id.length - 11)
+              const habit = habitsMap.get(habitId)
+              if (habit) {
+                habit.logs[date] = { count: logEntry.count || 0 }
+                if (logEntry.note) habit.logs[date].note = logEntry.note
+                if (logEntry.status) habit.logs[date].status = logEntry.status
+                if (logEntry.unverified) habit.logs[date].unverified = true
+              }
+            })
+
+            resolve(payload)
+          }
+
+          tx.onerror = (e) => reject(e.target.error)
+        })
+    )
+  },
+
+  setItem(key, value) {
+    const self = this
+    if (key !== STORAGE_KEY) {
+      return this.getDB().then(
+        (db) =>
+          new Promise((resolve, reject) => {
+            const tx = db.transaction(self.storeName, 'readwrite')
+            const req = tx.objectStore(self.storeName).put(value, key)
+            req.onsuccess = () => resolve()
+            req.onerror = (e) => reject(e.target.error)
+          })
+      )
+    }
+
+    return this.getDB().then(
+      (db) =>
+        new Promise((resolve, reject) => {
+          let payload
+          try {
+            payload = typeof value === 'string' ? JSON.parse(value) : value
+          } catch (e) {
+            reject(new Error('Failed to parse state for granular save.'))
+            return
+          }
+
+          const rawStr = typeof value === 'string' ? value : JSON.stringify(value)
+          const hasBikesStore = db.objectStoreNames.contains('bikes')
+          const hasPartsStore = db.objectStoreNames.contains('parts')
+
+          if (
+            !db.objectStoreNames.contains('settings') ||
+            !db.objectStoreNames.contains('habits') ||
+            !db.objectStoreNames.contains('logs')
+          ) {
+            const tx = db.transaction(self.storeName, 'readwrite')
+            const req = tx.objectStore(self.storeName).put(rawStr, key)
+            req.onsuccess = () => resolve()
+            req.onerror = (e) => reject(e.target.error)
+            return
+          }
+
+          const storeNames = ['settings', 'habits', 'logs', self.storeName]
+          if (hasBikesStore) storeNames.push('bikes')
+          if (hasPartsStore) storeNames.push('parts')
+
+          const tx = db.transaction(storeNames, 'readwrite')
+          tx.objectStore(self.storeName).put(rawStr, key)
+
+          const settingsStore = tx.objectStore('settings')
+          const settingKeys = [
+            'version',
+            'updatedAt',
+            'role',
+            'profile',
+            'selectedHabitId',
+            'selectedYear',
+            'showQuickLogOnStartup',
+            'allPreferences'
+          ]
+          settingKeys.forEach((k) => {
+            if (payload[k] !== undefined) {
+              settingsStore.put({ key: k, value: payload[k] })
+            }
+          })
+
+          const habitsStore = tx.objectStore('habits')
+          const logsStore = tx.objectStore('logs')
+
+          habitsStore.clear()
+          logsStore.clear()
+
+          if (hasBikesStore) {
+            const bikesStore = tx.objectStore('bikes')
+            bikesStore.clear()
+            ;(payload.bikes || []).forEach((bike) => {
+              if (bike && bike.id) bikesStore.put({ ...bike })
+            })
+          }
+
+          if (hasPartsStore) {
+            const partsStore = tx.objectStore('parts')
+            partsStore.clear()
+            ;(payload.parts || []).forEach((part) => {
+              if (part && part.id) partsStore.put({ ...part })
+            })
+          }
+
+          const items = payload.habits || payload.jobs || []
+          items.forEach((habit) => {
+            const habitCopy = { ...habit }
+            const logs = habitCopy.logs
+            delete habitCopy.logs
+            habitsStore.put(habitCopy)
+
+            if (logs) {
+              Object.keys(logs).forEach((date) => {
+                const logData = logs[date]
+                const logRec = {
+                  id: `${habit.id}_${date}`,
+                  habitId: habit.id,
+                  date,
+                  count: typeof logData === 'number' ? logData : logData.count || 0,
+                  note: logData && typeof logData === 'object' && logData.note ? logData.note : ''
+                }
+                if (logData && typeof logData === 'object' && logData.status) {
+                  logRec.status = logData.status
+                }
+                if (logData && typeof logData === 'object' && logData.unverified) {
+                  logRec.unverified = true
+                }
+                logsStore.put(logRec)
+              })
+            }
+          })
+
+          tx.oncomplete = () => resolve()
+          tx.onerror = (e) => reject(e.target.error)
+        })
+    )
+  },
+
+  removeItem(key) {
+    const self = this
+    return this.getDB().then(
+      (db) =>
+        new Promise((resolve, reject) => {
+          const tx = db.transaction(self.storeName, 'readwrite')
+          const req = tx.objectStore(self.storeName).delete(key)
+          req.onsuccess = () => resolve()
+          req.onerror = (e) => reject(e.target.error)
+        })
+    )
+  },
+
+  saveLog(habitId, dateKey, count, note, unverified, status) {
+    return this.getDB().then(
+      (db) =>
+        new Promise((resolve, reject) => {
+          if (!db.objectStoreNames.contains('logs')) return resolve(false)
+          const tx = db.transaction('logs', 'readwrite')
+          const st = tx.objectStore('logs')
+          if (count === 0 && (!note || note.trim() === '') && !status) {
+            st.delete(`${habitId}_${dateKey}`)
+          } else {
+            const rec = {
+              id: `${habitId}_${dateKey}`,
+              habitId,
+              date: dateKey,
+              count,
+              note: note || ''
+            }
+            if (status) rec.status = status
+            if (unverified) rec.unverified = true
+            st.put(rec)
+          }
+          tx.oncomplete = () => resolve(true)
+          tx.onerror = (e) => reject(e.target.error)
+        })
+    )
+  },
+
+  saveHabit(habit) {
+    return this.getDB().then(
+      (db) =>
+        new Promise((resolve, reject) => {
+          if (!db.objectStoreNames.contains('habits')) return resolve(false)
+          const tx = db.transaction('habits', 'readwrite')
+          const st = tx.objectStore('habits')
+          const copy = { ...habit }
+          delete copy.logs
+          st.put(copy)
+          tx.oncomplete = () => resolve(true)
+          tx.onerror = (e) => reject(e.target.error)
+        })
+    )
+  },
+
+  saveBike(bike) {
+    return this.getDB().then(
+      (db) =>
+        new Promise((resolve, reject) => {
+          if (!db.objectStoreNames.contains('bikes')) return resolve(false)
+          const tx = db.transaction('bikes', 'readwrite')
+          const st = tx.objectStore('bikes')
+          st.put({ ...bike })
+          tx.oncomplete = () => resolve(true)
+          tx.onerror = (e) => reject(e.target.error)
+        })
+    )
+  },
+
+  savePart(part) {
+    return this.getDB().then(
+      (db) =>
+        new Promise((resolve, reject) => {
+          if (!db.objectStoreNames.contains('parts')) return resolve(false)
+          const tx = db.transaction('parts', 'readwrite')
+          const st = tx.objectStore('parts')
+          st.put({ ...part })
+          tx.oncomplete = () => resolve(true)
+          tx.onerror = (e) => reject(e.target.error)
+        })
+    )
+  },
+
+  saveSettings(settings) {
+    return this.getDB().then(
+      (db) =>
+        new Promise((resolve, reject) => {
+          if (!db.objectStoreNames.contains('settings')) return resolve(false)
+          const tx = db.transaction('settings', 'readwrite')
+          const st = tx.objectStore('settings')
+          Object.keys(settings).forEach((k) => {
+            st.put({ key: k, value: settings[k] })
+          })
+          tx.oncomplete = () => resolve(true)
+          tx.onerror = (e) => reject(e.target.error)
+        })
+    )
+  }
+}

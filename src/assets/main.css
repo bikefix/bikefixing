@@ -1007,20 +1007,77 @@ body.has-selected-shop-footer {
   padding: 4px 8px;
 }
 
-.selected-shop-home-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  padding: 5px 8px;
+/* Reusable panel & thumbnail utility classes */
+.thumb-48,
+.thumb-56,
+.thumb-64 {
+  object-fit: cover;
+  border-radius: 6px;
+  flex-shrink: 0;
+  border: 1px solid rgba(15, 23, 42, 0.16);
+}
+.thumb-48 {
+  width: 48px;
+  height: 48px;
+}
+.thumb-56 {
+  width: 56px;
+  height: 56px;
+}
+.thumb-64 {
+  width: 64px;
+  height: 64px;
 }
 
-.selected-shop-close-btn {
+.part-upload-box {
+  margin-bottom: 10px;
+  padding: 8px 10px;
+  border: 1px dashed rgba(15, 23, 42, 0.18);
+  border-radius: 8px;
+}
+
+.markdown-editor-wrap {
+  margin-bottom: 12px;
+  padding: 10px;
+  border: 1px solid rgba(15, 23, 42, 0.12);
+  border-radius: 8px;
+  background: rgba(15, 23, 42, 0.02);
+}
+
+.markdown-preview-box {
+  min-height: 64px;
+  padding: 10px 12px;
+  border: 1px solid rgba(15, 23, 42, 0.12);
+  border-radius: 6px;
+  font-size: 0.92rem;
+}
+
+.inline-check-label {
   display: inline-flex;
   align-items: center;
-  justify-content: center;
-  font-size: 1.15rem;
-  line-height: 1;
-  padding: 4px 8px;
+  gap: 6px;
+  font-size: 0.88rem;
+  cursor: pointer;
+}
+
+.draft-badge {
+  background: rgba(217, 119, 6, 0.14);
+  color: #b45309;
+}
+
+.flex-row-start {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  min-width: 0;
+  flex: 1;
+}
+
+.flex-row-wrap {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
 }
 
 @media print {

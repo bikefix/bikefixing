@@ -117,7 +117,7 @@ export function renderJobView(container, app, params = {}) {
       unsubChat = null
     }
     if (job && job.sharing && job.sharing.enabled && job.sharing.docId) {
-      unsubChat = localFirst.SyncTargets.Firestore.subscribeToSharedHabitMessages(
+      unsubChat = localFirst.SyncTargets.Firestore.subscribeToSharedJobMessages(
         job.sharing.docId,
         job.sharing.password,
         (msgs) => {
@@ -230,13 +230,13 @@ export function renderJobView(container, app, params = {}) {
         dlBtn.addEventListener('click', () => {
           const pwd = wrapper.querySelector('#unlock-job-pwd')?.value.trim() || ''
           if (!pwd) return
-          localFirst.SyncTargets.Firestore.downloadPerHabitBackup(jobId, pwd, {
+          localFirst.SyncTargets.Firestore.downloadSharedJobBackup(jobId, pwd, {
             readOnly: localFirst.state.role === 'customer'
           })
             .then((decryptedJob) => {
               if (!decryptedJob) throw new Error('Job not found')
               return localFirst.saveJob(decryptedJob).then(() => {
-                localFirst.SyncTargets.Firestore.startPerHabitLiveSync(decryptedJob)
+                localFirst.SyncTargets.Firestore.startSharedJobLiveSync(decryptedJob)
                 render()
               })
             })
@@ -990,7 +990,7 @@ export function renderJobView(container, app, params = {}) {
         localFirst.saveJob(currentJob)
 
         if (currentJob.sharing && currentJob.sharing.enabled && currentJob.sharing.docId) {
-          localFirst.SyncTargets.Firestore.sendSharedHabitMessage(
+          localFirst.SyncTargets.Firestore.sendSharedJobMessage(
             currentJob.sharing.docId,
             txt,
             senderName,

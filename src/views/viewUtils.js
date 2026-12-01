@@ -145,6 +145,15 @@ export function checkURLHashForDeviceSync() {
   }
 }
 
+export function sanitizePartImageSrc(raw) {
+  const src = String(raw || '').trim()
+  if (!src) return ''
+  if (/^(data:image\/(png|jpe?g|webp|gif);base64,|https?:\/\/|\/)/i.test(src)) {
+    return src
+  }
+  return ''
+}
+
 export function renderPartPickerRowHtml(part, options = {}) {
   const {
     showCat = false,
@@ -160,17 +169,34 @@ export function renderPartPickerRowHtml(part, options = {}) {
   const isMakeMatch = partMatchesBikeMake(part, bikeMake) > 0
   const descMd = hideDesc ? '' : part.jobDescription || part.content || ''
   const descAttr = descTestId ? ` data-testid="${escapeAttr(descTestId)}"` : ''
+  const safeImg = sanitizePartImageSrc(part.image)
 
   return `
     <div class="part-picker-row">
-      <div class="part-picker-info">
-        <div>
-          <strong>${escapeHtml(part.title)}</strong>
-          ${isMakeMatch ? `<span class="local-badge" style="margin-left:4px; font-size:0.72rem;">${escapeHtml(bikeMake)} match</span>` : ''}
+      <div style="display:flex; align-items:flex-start; gap:10px; min-width:0; flex:1;">
+        ${
+          safeImg
+            ? `<img
+                src="${escapeAttr(safeImg)}"
+                alt="${escapeAttr(part.title || 'Part photo')}"
+                class="part-picker-thumb"
+                data-testid="part-picker-thumb-${escapeAttr(part.id || '')}"
+                loading="lazy"
+                decoding="async"
+                onerror="this.style.display='none'"
+                style="width:48px; height:48px; object-fit:cover; border-radius:6px; flex-shrink:0; border:1px solid rgba(15,23,42,0.14);"
+              />`
+            : ''
+        }
+        <div class="part-picker-info">
+          <div>
+            <strong>${escapeHtml(part.title)}</strong>
+            ${isMakeMatch ? `<span class="local-badge" style="margin-left:4px; font-size:0.72rem;">${escapeHtml(bikeMake)} match</span>` : ''}
+          </div>
+          ${meta ? `<span class="part-picker-meta">${escapeHtml(meta)}</span>` : ''}
+          <span class="part-picker-price">Part ${formatMoney(part.itemPrice, app)} + Labour ${formatMoney(part.labourPrice, app)}</span>
+          ${descMd ? `<div class="part-picker-meta"${descAttr} style="margin-top: 4px;">${renderSafeMarkdown(descMd)}</div>` : ''}
         </div>
-        ${meta ? `<span class="part-picker-meta">${escapeHtml(meta)}</span>` : ''}
-        <span class="part-picker-price">Part ${formatMoney(part.itemPrice, app)} + Labour ${formatMoney(part.labourPrice, app)}</span>
-        ${descMd ? `<div class="part-picker-meta"${descAttr} style="margin-top: 4px;">${renderSafeMarkdown(descMd)}</div>` : ''}
       </div>
       <button type="button" class="btn btn-secondary btn-sm" ${buttonAttrs}>+ Add</button>
     </div>

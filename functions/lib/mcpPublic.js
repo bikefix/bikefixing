@@ -483,6 +483,8 @@ async function handleToolCall(db, name, rawArgs) {
                 menuItemCount: s.publicParts.length,
                 pageCount: s.pages.length,
                 verified: true,
+                verifiedShop: s.verifiedShop,
+                verifiedCustomerCount: s.verifiedCustomerCount,
                 _parts: s.publicParts,
             };
         });
@@ -579,6 +581,8 @@ async function handleToolCall(db, name, rawArgs) {
             lng: shop.lng,
             mapListed: shop.mapListed,
             verified: true,
+            verifiedShop: shop.verifiedShop,
+            verifiedCustomerCount: shop.verifiedCustomerCount,
             menuItemCount: shop.publicParts.length,
             publicParts: shop.publicParts,
             pages: shop.pages,

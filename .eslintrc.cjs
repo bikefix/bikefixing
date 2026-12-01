@@ -8,12 +8,6 @@ module.exports = {
     node: true
   },
   extends: ['eslint:recommended'],
-  overrides: [
-    {
-      files: ['cypress/e2e/**/*.{cy,spec}.js', 'cypress/support/**/*.js'],
-      extends: ['plugin:cypress/recommended']
-    }
-  ],
   parserOptions: {
     ecmaVersion: 'latest',
     sourceType: 'module'

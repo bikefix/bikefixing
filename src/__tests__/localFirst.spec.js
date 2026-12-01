@@ -2716,9 +2716,6 @@ describe('Local-First Bikefix (Adapted from Habitual)', () => {
     localFirst.setRole('customer', { displayName: 'Dana' })
     const homeContainer = document.createElement('div')
     const cleanupHome = renderHomeView(homeContainer, {
-      getData(cb) {
-        cb({})
-      },
       getPublicShops(cb) {
         cb([publicBundle])
         return () => {}
@@ -2748,9 +2745,6 @@ describe('Local-First Bikefix (Adapted from Habitual)', () => {
     const verifiedHomeContainer = document.createElement('div')
     const verifiedBundle = { ...publicBundle, verifiedShop: true, verifiedCustomerCount: 3 }
     const cleanupVerifiedHome = renderHomeView(verifiedHomeContainer, {
-      getData(cb) {
-        cb({})
-      },
       getPublicShops(cb) {
         cb([verifiedBundle])
         return () => {}
@@ -3058,9 +3052,6 @@ describe('Local-First Bikefix (Adapted from Habitual)', () => {
     try {
       const homeContainer = document.createElement('div')
       const cleanupHome = renderHomeView(homeContainer, {
-        getData(cb) {
-          cb({})
-        },
         getPublicShops(cb) {
           cb([londonBundle, edinburghBundle])
           return () => {}
@@ -3318,9 +3309,6 @@ describe('Local-First Bikefix (Adapted from Habitual)', () => {
     localFirst.setRole('customer', { displayName: 'Pat' })
     const homeBefore = document.createElement('div')
     const cleanupHomeBefore = renderHomeView(homeBefore, {
-      getData(cb) {
-        cb({})
-      },
       getPublicShops(cb) {
         cb([incompleteBundle])
         return () => {}
@@ -3352,9 +3340,6 @@ describe('Local-First Bikefix (Adapted from Habitual)', () => {
     localFirst.setRole('customer', { displayName: 'Pat' })
     const homeAfter = document.createElement('div')
     const cleanupHomeAfter = renderHomeView(homeAfter, {
-      getData(cb) {
-        cb({})
-      },
       getPublicShops(cb) {
         cb([readyBundle])
         return () => {}
@@ -3988,10 +3973,27 @@ describe('Local-First Bikefix (Adapted from Habitual)', () => {
     //    with NO redundant shop badge next to the title!
     localFirst.resetState()
     localFirst.setRole('customer', { displayName: 'Visitor' })
+    const noPagesShopBundle = {
+      shopId: 'shop_menu_only_cycles',
+      shopName: 'Menu Only Cycles',
+      geohash: 'gcpvj0du',
+      openingHours: 'Mon-Fri 09:00-17:00',
+      pages: [],
+      publicParts: [
+        {
+          id: 'p_menu_only_1',
+          shopId: 'shop_menu_only_cycles',
+          title: 'Tube Fix',
+          itemPrice: 5,
+          labourPrice: 10,
+          customerSelectable: true
+        }
+      ]
+    }
     const homeContainer = document.createElement('div')
     const cleanupHome = renderHomeView(homeContainer, {
       getPublicShops(cb) {
-        cb([bikefixBundle])
+        cb([bikefixBundle, noPagesShopBundle])
         return () => {}
       }
     })
@@ -4001,6 +4003,22 @@ describe('Local-First Bikefix (Adapted from Habitual)', () => {
     expect(cards[0].getAttribute('data-shop-page-id')).toBe(homePage.id)
     expect(cards[0].querySelector('[data-testid="shop-page-badge"]')).toBeNull()
     expect(homeContainer.innerHTML).toContain('<strong>1995</strong>')
+
+    // 3. Customer selects a bike shop that has NO pages of its own -> falls back to showing Bikefix's pages
+    //    while keeping the selected shop active for booking!
+    localFirst.setSelectedShop('shop_menu_only_cycles', '', [], {
+      shopId: 'shop_menu_only_cycles',
+      shopName: 'Menu Only Cycles',
+      openingHours: 'Mon-Fri 09:00-17:00',
+      geohash: 'gcpvj0du'
+    })
+    const fallbackCards = Array.from(homeContainer.querySelectorAll('article.card'))
+    expect(fallbackCards.length).toBe(1)
+    expect(fallbackCards[0].getAttribute('data-shop-page-id')).toBe(homePage.id)
+    expect(homeContainer.innerHTML).toContain('<strong>1995</strong>')
+    expect(homeContainer.querySelector('[data-testid="home-book-in-btn"]').getAttribute('href')).toBe(
+      '/shop/menu-only-cycles/book'
+    )
     cleanupHome()
   })
 
@@ -5066,10 +5084,31 @@ describe('Local-First Bikefix (Adapted from Habitual)', () => {
     )
     cleanupOwnerHome()
 
-    // 4. Publishing the draft via the 1-click Publish button flips published -> true & includes it in shop_public!
+    // 4. Deep-linking /pages?edit=<draftId> pre-loads the draft into the editor (with Published unchecked)
     const draftPage = localFirst
       .getShopPages('shop_camden_bikefix', [], { includeUnpublished: true })
       .find((p) => p.title === 'Secret Winter Sale Draft')
+    const editDeepLinkEl = document.createElement('div')
+    const cleanupEditDeepLink = renderJobsView(
+      editDeepLinkEl,
+      { route: { query: { edit: draftPage.id }, meta: { section: 'pages' } } },
+      {},
+      { section: 'pages' }
+    )
+    expect(editDeepLinkEl.querySelector('#shop-page-title').value).toBe('Secret Winter Sale Draft')
+    expect(editDeepLinkEl.querySelector('[data-testid="shop-page-published"]').checked).toBe(false)
+    editDeepLinkEl.querySelector('#shop-page-content').value =
+      'Updated internal draft — still private!'
+    editDeepLinkEl.querySelector('[data-testid="btn-save-shop-page"]').click()
+    await new Promise((r) => setTimeout(r, 80))
+    const stillDraft = localFirst
+      .getShopPages('shop_camden_bikefix', [], { includeUnpublished: true })
+      .find((p) => p.id === draftPage.id)
+    expect(stillDraft.published).toBe(false)
+    expect(stillDraft.content).toContain('Updated internal draft')
+    cleanupEditDeepLink()
+
+    // 5. Publishing the draft via the 1-click Publish button flips published -> true & includes it in shop_public!
     jobsEl
       .querySelector(`[data-action="toggle-shop-page-published"][data-page-id="${draftPage.id}"]`)
       .click()
@@ -5079,7 +5118,7 @@ describe('Local-First Bikefix (Adapted from Habitual)', () => {
     expect(publicBundleAfterPublish.pages.map((p) => p.title)).toContain('Secret Winter Sale Draft')
     cleanupJobs()
 
-    // 5. Customer viewing the pre-publish bundle NEVER sees the draft; viewing post-publish bundle DOES see it
+    // 6. Customer viewing the pre-publish bundle NEVER sees the draft; viewing post-publish bundle DOES see it
     localFirst.resetState()
     localFirst.setRole('customer', { displayName: 'Dana' })
     await localFirst.applyPublicShopBundleForCustomer(publicBundle)
@@ -5104,5 +5143,123 @@ describe('Local-First Bikefix (Adapted from Habitual)', () => {
     })
     expect(custHomeAfter.textContent).toContain('Secret Winter Sale Draft')
     cleanupCustAfter()
+  })
+
+  it('lists, selects, refreshes, removes, and clears cached bike shops on /sync without affecting a shop owner own data', async () => {
+    // 1. Build two signed public shop bundles
+    localFirst.setRole('shop', {
+      displayName: 'Camden Owner',
+      shopName: 'Camden Bikefix',
+      geohash: 'gcpvj0du',
+      openingHours: 'Mon-Sat 09:00-18:00'
+    })
+    await localFirst.savePart({
+      id: 'p_cache_camden_1',
+      title: 'Camden Puncture Fix',
+      itemPrice: 8,
+      labourPrice: 12,
+      customerSelectable: true
+    })
+    await localFirst.saveShopPage({
+      id: 'sp_cache_camden_1',
+      url: '/',
+      title: 'Camden Info',
+      content: 'Welcome to Camden!',
+      Weight: 1
+    })
+    const camdenBundle = {
+      ...(await localFirst.buildPublicShopShareBundle()),
+      verifiedShop: true,
+      verifiedCustomerCount: 3
+    }
+
+    localFirst.resetState()
+    localFirst.setRole('shop', {
+      displayName: 'Hackney Owner',
+      shopName: 'Hackney Spoke',
+      geohash: 'gcpvj0du',
+      openingHours: 'Tue-Sat 09:30-18:00'
+    })
+    await localFirst.savePart({
+      id: 'p_cache_hackney_1',
+      title: 'Hackney Brake Bleed',
+      itemPrice: 10,
+      labourPrice: 25,
+      customerSelectable: true
+    })
+    const hackneyBundle = await localFirst.buildPublicShopShareBundle()
+
+    // 2. Customer caches both shops locally + in mocked SimpleIDB
+    localFirst.resetState()
+    localFirst.setRole('customer', { displayName: 'Alex' })
+    localFirst.setCustomerLocation({ geohash: 'gcpvj0du', radiusKm: 15 })
+    await localFirst.downloadLocalShopsPublicContent([camdenBundle, hackneyBundle])
+
+    const idbStore = { shop_public: [camdenBundle, hackneyBundle] }
+    const mockSimpleIDB = {
+      get: async (k) => idbStore[k],
+      set: async (k, v) => {
+        idbStore[k] = v
+      }
+    }
+
+    const syncEl = document.createElement('div')
+    renderSyncView(syncEl, { SimpleIDB: mockSimpleIDB })
+    await new Promise((r) => setTimeout(r, 60))
+
+    // Both cached shops appear with counts & verified badge on Camden Bikefix
+    const section = syncEl.querySelector('[data-testid="cached-shops-section"]')
+    expect(section).not.toBeNull()
+    expect(section.textContent).toContain('Cached Bike Shops (2)')
+    expect(section.textContent).toContain('Camden Bikefix')
+    expect(section.textContent).toContain('Hackney Spoke')
+    expect(section.querySelector('[data-testid="cached-shop-verified-badge"]')).not.toBeNull()
+
+    // Select Hackney Spoke directly from the cached shops list
+    syncEl
+      .querySelector('[data-action="select-cached-shop"][data-shop-id="shop_hackney_spoke"]')
+      .click()
+    await new Promise((r) => setTimeout(r, 60))
+    expect(localFirst.getSelectedShopId()).toBe('shop_hackney_spoke')
+
+    // Remove Hackney Spoke -> clears its parts, IDB entry, and active selection while keeping Camden Bikefix
+    syncEl
+      .querySelector('[data-action="remove-cached-shop"][data-shop-id="shop_hackney_spoke"]')
+      .click()
+    await new Promise((r) => setTimeout(r, 60))
+    expect(localFirst.getSelectedShopId()).toBe('')
+    expect(localFirst.state.parts.some((p) => p.shopId === 'shop_hackney_spoke')).toBe(false)
+    expect(localFirst.state.parts.some((p) => p.shopId === 'shop_camden_bikefix')).toBe(true)
+    expect(idbStore.shop_public.map((b) => b.shopId)).toEqual(['shop_camden_bikefix'])
+
+    // Clear All Cache removes remaining cached shop & empties IDB
+    syncEl.querySelector('[data-testid="btn-clear-all-cached-shops"]').click()
+    await new Promise((r) => setTimeout(r, 60))
+    expect(localFirst.state.parts.length).toBe(0)
+    expect(localFirst.state.shopPages.length).toBe(0)
+    expect(idbStore.shop_public).toEqual([])
+    expect(syncEl.querySelector('[data-testid="cached-shops-section"]').textContent).toContain(
+      'Cached Bike Shops (0)'
+    )
+
+    // 3. Bike Shop Owner's own workshop data is NEVER listed or removed as a cached external shop
+    localFirst.resetState()
+    localFirst.setRole('shop', {
+      displayName: 'Own Shop',
+      shopName: 'My Own Workshop',
+      geohash: 'gcpvj0du',
+      openingHours: 'Mon-Fri 09:00-17:00'
+    })
+    await localFirst.savePart({
+      id: 'p_own_workshop',
+      title: 'My Own Service',
+      itemPrice: 0,
+      labourPrice: 40,
+      customerSelectable: true
+    })
+    localFirst.state.parts.push({ ...camdenBundle.publicParts[0] })
+    expect(localFirst.getCachedShops().map((s) => s.shopId)).toEqual(['shop_camden_bikefix'])
+    await localFirst.clearAllCachedShops()
+    expect(localFirst.state.parts.map((p) => p.id)).toEqual(['p_own_workshop'])
   })
 })

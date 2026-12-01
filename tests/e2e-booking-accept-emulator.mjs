@@ -112,8 +112,15 @@ async function run() {
     assert.ok(!custPickerText.includes('Shelf B3 wholesale'), 'Customer must not see private notes')
     assert.ok(!custPickerText.includes('2026-11-20'), 'Customer must not see lastOrder')
 
-    // Stage the shop's Customer Menu service and set preferred customer drop-off time
+    // Stage the shop's Customer Menu service (£15 item + £45 labour = £60) ->
+    // "Max price before contacting you" auto-calculates +10% (£66.00), then customer overrides to £75
     await custPage.click('[data-action="stage-new-job-part"]')
+    assert.equal(
+      await custPage.inputValue('#new-service-price'),
+      '66.00',
+      'Max price before contacting you should auto-calculate +10% above £60 selected item (£66.00)'
+    )
+    await custPage.fill('#new-service-price', '75')
     await custPage.fill('[data-testid="new-job-dropoff-time"]', '2026-11-28 09:30')
     await custPage.fill('#new-job-notes', 'Rear gear indexing feels stiff')
     await custPage.click('[data-testid="btn-save-new-job"]')
@@ -162,9 +169,14 @@ async function run() {
     await shopPage.goto(`${server.baseUrl}${shopJobHref}`, { waitUntil: 'domcontentloaded' })
     await shopPage.waitForSelector('[data-testid="shop-booking-decision-panel"]')
 
-    // Bike shop sees the customer's requested time AND its own associated private part details
+    // Bike shop sees the customer's requested time, max price (£75.00), AND its own associated private part details
     const shopDetailText = await shopPage.textContent('.job-detail-view')
     assert.ok(shopDetailText.includes('2026-11-28 09:30'), 'Shop should see customer drop-off time')
+    const maxPriceDisplay = await shopPage.textContent('[data-testid="job-max-price-display"]')
+    assert.ok(
+      maxPriceDisplay && maxPriceDisplay.includes('£75.00'),
+      `Shop JobView should display customer max price £75.00, got: ${maxPriceDisplay}`
+    )
     assert.ok(
       shopDetailText.includes('Shelf B3 wholesale') && shopDetailText.includes('2026-11-20'),
       'Shop should see associated private part details (lastOrder & internalNotes)'

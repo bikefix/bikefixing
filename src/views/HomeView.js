@@ -531,8 +531,11 @@ export function renderHomeView(container, app, params = {}) {
           matchedShop = Array.from(byId.values())
         }
       }
-    } else {
-      // Load default shop "bikefix" (pinned to DEFAULT_SHOP_PUBLIC_KEY) from shop_public
+    }
+
+    // If no shop is selected OR the selected bike shop doesn't have any pages showing on this path,
+    // fall back to showing default "bikefix" (pinned to DEFAULT_SHOP_PUBLIC_KEY) pages!
+    if (matchedShop.length === 0) {
       const defaultBikefixBundle = localFirst.findDefaultBikefixBundle(remotePublicShops)
       const bundleCacheKey = defaultBikefixBundle
         ? `${defaultBikefixBundle.shopId}|${defaultBikefixBundle.updatedAt || 0}|${defaultBikefixBundle.signature || ''}`
@@ -560,8 +563,9 @@ export function renderHomeView(container, app, params = {}) {
             shopName: sp.shopName || defaultBikefixBundle?.shopName || DEFAULT_SHOP_NAME
           }))
       }
-      // If the signed-in Bike Shop Owner IS the default bikefix shop, include their own private drafts for preview
-      if (isOwnerRole && ownerActiveShopId === DEFAULT_SHOP_ID) {
+      // If the signed-in Bike Shop Owner IS the default bikefix shop (and no other shop is selected),
+      // include their own private drafts for preview
+      if (!selectedShopId && isOwnerRole && ownerActiveShopId === DEFAULT_SHOP_ID) {
         const ownDrafts = localFirst
           .getShopPages(DEFAULT_SHOP_ID, [], { includeUnpublished: true })
           .filter((sp) => sp.published === false && urlMatchesPath(sp.url, path))

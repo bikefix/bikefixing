@@ -124,7 +124,7 @@ function renderShopOwnerSetup(wrapper, initialName, onSelected, options = {}) {
   if (typeof onShopSetupChange === 'function') onShopSetupChange(true)
   const existing = localFirst.state.profile || {}
   const prefillShopName = existing.shopName || initialName || ''
-  const prefillOwnerName = existing.displayName || ''
+  const prefillOwnerName = existing.displayName || existing.ownerName || ''
   const prefillPhone = existing.phone || ''
   const prefillOpeningHours = existing.openingHours || ''
   const prefillGeohash = existing.geohash || ''
@@ -386,6 +386,7 @@ function renderShopOwnerSetup(wrapper, initialName, onSelected, options = {}) {
       if (typeof onShopSetupChange === 'function') onShopSetupChange(false)
       localFirst.setRole('shop', {
         displayName: ownerName || shopName || 'Bike Shop Owner',
+        ownerName: ownerName || '',
         shopName: shopName || ownerName || 'Bike Shop',
         phone,
         openingHours,

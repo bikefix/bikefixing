@@ -192,7 +192,12 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
         .importPublicPartsForShop(targetShop)
         .then(() => {
           applyPendingDeepLinkParts()
-          if (wrapper.isConnected) render()
+          if (!wrapper.isConnected) return
+          if (showCreateForm && typeof syncCreateFormShopPicker === 'function') {
+            syncCreateFormShopPicker()
+          } else {
+            render()
+          }
         })
         .catch(() => {})
     }
@@ -1861,6 +1866,40 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
               />
             </label>
           </div>
+          <div class="form-field" style="margin-bottom: 10px; padding: 8px 10px; border: 1px dashed rgba(15,23,42,0.18); border-radius: 8px;">
+            <span>Part Picture (optional &mdash; auto-resized to max 200&times;200 Base64, stored in Firestore)</span>
+            <div style="display:flex; align-items:center; flex-wrap:wrap; gap:10px; margin-top:4px;">
+              <img
+                id="cat-part-image-preview"
+                data-testid="cat-part-image-preview"
+                alt="Part preview"
+                src="${escapeAttr(sanitizePartImageSrc(editingPart?.image))}"
+                style="width:64px; height:64px; object-fit:cover; border-radius:6px; border:1px solid rgba(15,23,42,0.16); display:${sanitizePartImageSrc(editingPart?.image) ? 'block' : 'none'};"
+              />
+              <div style="flex:1; min-width:200px; display:flex; flex-direction:column; gap:6px;">
+                <div style="display:flex; align-items:center; flex-wrap:wrap; gap:6px;">
+                  <input type="file" id="cat-part-image-file" data-testid="cat-part-image-file" accept="image/*" />
+                  <button
+                    type="button"
+                    id="btn-clear-cat-part-image"
+                    data-testid="btn-clear-cat-part-image"
+                    class="btn btn-text btn-sm"
+                    style="display:${sanitizePartImageSrc(editingPart?.image) ? 'inline-flex' : 'none'};"
+                  >
+                    &times; Remove Picture
+                  </button>
+                </div>
+                <input
+                  type="text"
+                  id="cat-part-image"
+                  data-testid="cat-part-image"
+                  placeholder="Or paste Base64 data:image/... string or image URL"
+                  value="${escapeAttr(editingPart?.image || '')}"
+                />
+                <div id="cat-part-image-info" data-testid="cat-part-image-info" class="panel-hint" style="margin:0;"></div>
+              </div>
+            </div>
+          </div>
           <label style="display: inline-flex; align-items: center; gap: 6px; font-size: 0.88rem; margin-bottom: 10px; cursor: pointer;">
             <input
               type="checkbox"
@@ -1892,7 +1931,7 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
               <div
                 id="cat-part-markdown-preview"
                 data-testid="cat-part-markdown-preview"
-                style="min-height: 64px; padding: 10px 12px; border: 1px solid rgba(15,23,42,0.12); border-radius: 6px; background: rgba(255,255,255,0.65); font-size: 0.92rem;"
+                style="min-height: 64px; padding: 10px 12px; border: 1px solid rgba(15,23,42,0.12); border-radius: 6px;font-size: 0.92rem;"
               >${
                 editingPart?.jobDescription || editingPart?.content
                   ? renderSafeMarkdown(editingPart.jobDescription || editingPart.content)
@@ -1958,19 +1997,35 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
                           .filter(Boolean)
                           .join(' · ')
                       : ''
+                    const safePartImg = sanitizePartImageSrc(p.image)
                     return `
                       <div class="part-picker-row" data-catalogue-part-id="${escapeAttr(p.id)}">
-                        <div class="part-picker-info">
-                          <div><strong>${escapeAttr(p.title)}</strong></div>
-                          ${meta ? `<span class="part-picker-meta">${escapeAttr(meta)}</span>` : ''}
-                          <span class="part-picker-price">
-                            Part ${formatMoney(p.itemPrice, app)} + Labour ${formatMoney(p.labourPrice, app)} = <strong>${formatMoney(total, app)}</strong>
-                          </span>
+                        <div style="display:flex; align-items:flex-start; gap:10px; min-width:0; flex:1;">
                           ${
-                            privBits
-                              ? `<span class="part-picker-meta" data-testid="catalogue-private-part-${escapeAttr(p.id)}">Private: ${escapeAttr(privBits)}</span>`
+                            safePartImg
+                              ? `<img
+                                  src="${escapeAttr(safePartImg)}"
+                                  alt="${escapeAttr(p.title || 'Part photo')}"
+                                  data-testid="catalogue-part-thumb-${escapeAttr(p.id)}"
+                                  loading="lazy"
+                                  decoding="async"
+                                  onerror="this.style.display='none'"
+                                  style="width:48px; height:48px; object-fit:cover; border-radius:6px; flex-shrink:0; border:1px solid rgba(15,23,42,0.14);"
+                                />`
                               : ''
                           }
+                          <div class="part-picker-info">
+                            <div><strong>${escapeAttr(p.title)}</strong></div>
+                            ${meta ? `<span class="part-picker-meta">${escapeAttr(meta)}</span>` : ''}
+                            <span class="part-picker-price">
+                              Part ${formatMoney(p.itemPrice, app)} + Labour ${formatMoney(p.labourPrice, app)} = <strong>${formatMoney(total, app)}</strong>
+                            </span>
+                            ${
+                              privBits
+                                ? `<span class="part-picker-meta" data-testid="catalogue-private-part-${escapeAttr(p.id)}">Private: ${escapeAttr(privBits)}</span>`
+                                : ''
+                            }
+                          </div>
                         </div>
                         <div style="display:inline-flex; align-items:center; gap:6px; flex-wrap:wrap;">
                           <label style="display:inline-flex; align-items:center; gap:4px; font-size:0.8rem; cursor:pointer;" title="Show on Customer Menu">
@@ -2410,6 +2465,7 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
         )
         const jobDescription =
           wrapper.querySelector('#cat-part-job-description')?.value.trim() || ''
+        const image = sanitizePartImageSrc(wrapper.querySelector('#cat-part-image')?.value || '')
         if (!title) return
         const existingPart = editingPartId ? localFirst.getPart(editingPartId) : null
         const payload = existingPart
@@ -2427,6 +2483,7 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
               orderedBy,
               internalNotes,
               jobDescription,
+              image,
               customerSelectable
             }
           : {
@@ -2440,6 +2497,7 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
               orderedBy,
               internalNotes,
               jobDescription,
+              image,
               customerSelectable
             }
         const wasEditing = Boolean(editingPartId)

@@ -1,10 +1,20 @@
 import localFirst, { generateQRCodeSVG } from '../localFirst.js'
 import { renderProfileConflictCardHtml, bindProfileConflictEvents } from '../conflictPrompt.js'
 import {
+  escapeHtml,
+  escapeAttr,
   roleLabelFor,
   checkURLHashForDeviceSync,
-  triggerFileDownload
+  triggerFileDownload,
+  getShopStorefrontPath
 } from './viewUtils.js'
+
+function formatApproxSize(bytes) {
+  const n = Number(bytes) || 0
+  if (n < 1024) return `${n} B`
+  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`
+  return `${(n / (1024 * 1024)).toFixed(2)} MB`
+}
 
 export { checkURLHashForDeviceSync }
 
@@ -18,6 +28,19 @@ export function renderSyncView(container, app) {
   let publicKeyStr = localFirst.CLIENT_ID || ''
   let feedbackMsg = ''
   let showMasterPassphrase = false
+  let cachedIdbPublicShops = []
+  let destroyed = false
+
+  function loadIdbCachedShops() {
+    if (!app || !app.SimpleIDB || typeof app.SimpleIDB.get !== 'function') return Promise.resolve()
+    return app.SimpleIDB.get('shop_public')
+      .then((list) => {
+        cachedIdbPublicShops = Array.isArray(list) ? list : []
+        if (!destroyed) render()
+      })
+      .catch(() => {})
+  }
+  loadIdbCachedShops()
 
   const pairPromise = checkURLHashForDeviceSync()
   if (pairPromise && typeof pairPromise.then === 'function') {
@@ -54,7 +77,10 @@ export function renderSyncView(container, app) {
       detail &&
       (detail.type === 'multi_device_sync' ||
         detail.type === 'profile_conflict' ||
-        detail.type === 'profile_conflict_resolved')
+        detail.type === 'profile_conflict_resolved' ||
+        detail.type === 'selected_shop' ||
+        detail.type === 'local_shops_downloaded' ||
+        detail.type === 'cached_shops_changed')
     ) {
       const activeTag = document.activeElement?.tagName?.toUpperCase()
       if (activeTag !== 'INPUT' && activeTag !== 'TEXTAREA') {
@@ -341,6 +367,88 @@ export function renderSyncView(container, app) {
 
           <hr class="section-divider" />
 
+          ${(() => {
+            const cachedShops = localFirst.getCachedShops(cachedIdbPublicShops)
+            const totalBytes = cachedShops.reduce((sum, s) => sum + (s.estimatedBytes || 0), 0)
+            return `
+              <div class="cached-shops-section" data-testid="cached-shops-section" style="margin: 14px 0;">
+                <div class="job-card-header" style="margin-bottom: 6px; flex-wrap: wrap; gap: 8px;">
+                  <div>
+                    <h3 style="margin: 0;">&#128230; Cached Bike Shops (${cachedShops.length})</h3>
+                    <div class="panel-hint" style="margin: 2px 0 0 0;">
+                      Verified public menus &amp; pages saved locally on this device for fast offline browsing${cachedShops.length > 0 ? ` (&approx;${formatApproxSize(totalBytes)})` : ''}.
+                    </div>
+                  </div>
+                  ${
+                    cachedShops.length > 0
+                      ? `
+                    <div class="role-toggle-row" style="gap: 6px;">
+                      <button type="button" id="btn-refresh-cached-shops" data-testid="btn-refresh-cached-shops" class="btn btn-secondary btn-sm">
+                        &#128260; Refresh All
+                      </button>
+                      <button type="button" id="btn-clear-all-cached-shops" data-testid="btn-clear-all-cached-shops" class="btn btn-secondary btn-sm">
+                        Clear All Cache
+                      </button>
+                    </div>
+                  `
+                      : ''
+                  }
+                </div>
+
+                <div data-testid="cached-shops-list">
+                  ${
+                    cachedShops.length === 0
+                      ? `<p class="panel-hint" style="margin-top: 6px;">No cached bike shops stored on this device yet. Select a shop on the home page or download nearby shops to cache them for offline use.</p>`
+                      : cachedShops
+                          .map((shop) => {
+                            const canSelect =
+                              !shop.isSelected &&
+                              localFirst.hasCustomerMenu(shop)
+                            const metaBits = [
+                              `${shop.cachedPartsCount || shop.publicPartCount} menu item(s)`,
+                              `${shop.cachedPagesCount} page(s)`,
+                              shop.geohash ? shop.geohash : '',
+                              shop.openingHours ? shop.openingHours : '',
+                              shop.estimatedBytes > 0 ? formatApproxSize(shop.estimatedBytes) : ''
+                            ]
+                              .filter(Boolean)
+                              .join(' · ')
+                            return `
+                              <div
+                                class="job-log-item"
+                                data-cached-shop-row="${escapeAttr(shop.shopId)}"
+                                style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:8px; padding:10px; border:1px solid var(--border-dark); border-radius:8px;"
+                              >
+                                <div style="min-width:0; flex:1;">
+                                  <div style="display:flex; align-items:center; flex-wrap:wrap; gap:6px;">
+                                    <strong>${escapeHtml(shop.shopName)}</strong>
+                                    ${shop.verifiedShop ? '<span class="shared-badge" data-testid="cached-shop-verified-badge">&#10003; Verified</span>' : ''}
+                                    ${shop.isSelected ? '<span class="local-badge" data-testid="cached-shop-selected-badge">Selected</span>' : ''}
+                                  </div>
+                                  <div class="panel-hint" style="margin: 3px 0 0 0;">${escapeHtml(metaBits)}</div>
+                                </div>
+                                <div style="display:flex; flex-wrap:wrap; gap:6px; flex-shrink:0;">
+                                  ${
+                                    canSelect
+                                      ? `<button type="button" class="btn btn-primary btn-sm" data-action="select-cached-shop" data-shop-id="${escapeAttr(shop.shopId)}">Select</button>`
+                                      : ''
+                                  }
+                                  <a href="${escapeAttr(getShopStorefrontPath(shop.shopId))}" class="btn btn-secondary btn-sm">View</a>
+                                  <button type="button" class="btn btn-secondary btn-sm" data-action="refresh-cached-shop" data-shop-id="${escapeAttr(shop.shopId)}">Refresh</button>
+                                  <button type="button" class="btn btn-text btn-sm" data-action="remove-cached-shop" data-shop-id="${escapeAttr(shop.shopId)}" title="Remove cached shop">&times; Remove</button>
+                                </div>
+                              </div>
+                            `
+                          })
+                          .join('')
+                  }
+                </div>
+              </div>
+            `
+          })()}
+
+          <hr class="section-divider" />
+
           <label class="form-field">
             <span>Device Public Key (ECDSA P-256 SPKI Base64)</span>
             <input type="text" id="device-public-key" readonly value="${publicKeyStr}" />
@@ -606,6 +714,117 @@ export function renderSyncView(container, app) {
         })
     })
 
+    wrapper.querySelector('#btn-clear-all-cached-shops')?.addEventListener('click', () => {
+      localFirst
+        .clearAllCachedShops(app?.SimpleIDB || null)
+        .then((res) => {
+          cachedIdbPublicShops =
+            localFirst.state?.role === 'shop'
+              ? cachedIdbPublicShops.filter((b) => b && b.shopId === localFirst.getActiveShopId())
+              : []
+          feedbackMsg = `Cleared ${res.removedShopsCount} cached bike shop(s) (${res.removedPartsCount} menu item(s), ${res.removedPagesCount} page(s)).`
+          render()
+        })
+        .catch((err) => {
+          feedbackMsg = `Could not clear cached shops: ${err.message || err}`
+          render()
+        })
+    })
+
+    wrapper.querySelector('#btn-refresh-cached-shops')?.addEventListener('click', async () => {
+      const shops = localFirst.getCachedShops(cachedIdbPublicShops)
+      let refreshedCount = 0
+      for (const s of shops) {
+        try {
+          const r = await localFirst.refreshCachedShop(s.shopId, app?.SimpleIDB || null)
+          if (r.refreshed) refreshedCount += 1
+        } catch {
+          // continue refreshing remaining shops
+        }
+      }
+      await loadIdbCachedShops()
+      feedbackMsg =
+        refreshedCount > 0
+          ? `Refreshed ${refreshedCount} of ${shops.length} cached bike shop(s) from the cloud.`
+          : 'Could not reach the cloud to refresh cached shops right now.'
+      render()
+    })
+
+    wrapper.querySelectorAll('[data-action="select-cached-shop"]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const shopId = btn.getAttribute('data-shop-id') || ''
+        if (!shopId) return
+        const cached = localFirst
+          .getCachedShops(cachedIdbPublicShops)
+          .find((s) => s.shopId === shopId)
+        if (!cached) return
+        if (cached._bundle && cached._bundle.signature) {
+          localFirst
+            .applyPublicShopBundleForCustomer(cached._bundle)
+            .then((ok) => {
+              feedbackMsg = ok
+                ? `Selected "${cached.shopName}" from cached shops.`
+                : `Could not verify cached bundle for "${cached.shopName}".`
+              render()
+            })
+            .catch(() => {})
+        } else {
+          localFirst.setSelectedShop(cached.shopId, cached.publicKey || '', [], {
+            shopId: cached.shopId,
+            shopName: cached.shopName,
+            openingHours: cached.openingHours,
+            phone: cached.phone,
+            geohash: cached.geohash,
+            verifiedShop: cached.verifiedShop,
+            verifiedCustomerCount: cached.verifiedCustomerCount
+          })
+          feedbackMsg = `Selected "${cached.shopName}" from cached shops.`
+          render()
+        }
+      })
+    })
+
+    wrapper.querySelectorAll('[data-action="refresh-cached-shop"]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const shopId = btn.getAttribute('data-shop-id') || ''
+        if (!shopId) return
+        localFirst
+          .refreshCachedShop(shopId, app?.SimpleIDB || null)
+          .then((res) =>
+            loadIdbCachedShops().then(() => {
+              feedbackMsg = res.refreshed
+                ? `Refreshed "${res.shopName}" (${res.partsCount} menu item(s), ${res.pagesCount} page(s)).`
+                : res.invalidSignature
+                  ? `Rejected update for "${shopId}" because ECDSA signature verification failed.`
+                  : `Could not refresh "${shopId}" from the cloud right now.`
+              render()
+            })
+          )
+          .catch((err) => {
+            feedbackMsg = `Refresh error: ${err.message || err}`
+            render()
+          })
+      })
+    })
+
+    wrapper.querySelectorAll('[data-action="remove-cached-shop"]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const shopId = btn.getAttribute('data-shop-id') || ''
+        if (!shopId) return
+        localFirst
+          .removeCachedShop(shopId, app?.SimpleIDB || null)
+          .then((res) => {
+            cachedIdbPublicShops = cachedIdbPublicShops.filter((b) => b && b.shopId !== shopId)
+            feedbackMsg = `Removed cached shop (${res.removedPartsCount} menu item(s), ${res.removedPagesCount} page(s) cleared).`
+            render()
+          })
+          .catch((err) => {
+            feedbackMsg = `Remove error: ${err.message || err}`
+            render()
+          })
+      })
+    })
+
     wrapper.querySelector('#btn-export-backup')?.addEventListener('click', () => {
       const pwd = wrapper.querySelector('#backup-passphrase')?.value.trim() || ''
       const payload = localFirst.getPayloadFromState()
@@ -656,6 +875,7 @@ export function renderSyncView(container, app) {
 
   render()
   return () => {
+    destroyed = true
     unsubSyncChange()
   }
 }

@@ -2,9 +2,10 @@
  * Unified Production E2E Test Runner:
  * - Auto-detects a Java 21+ runtime for Firebase Firestore + Functions Emulators.
  * - Ensures functions/ TypeScript is compiled before starting the Functions Emulator.
- * - Runs all 9 Firestore + Functions Emulator E2E suites inside one emulator session
+ * - Runs all 15 Firestore + Functions Emulator E2E suites inside one emulator session
  *   (or only the Cloud Functions suite when passed --functions-only).
- * - Runs the 2 standalone Playwright E2E suites (Local LAN Wi-Fi Sync Server & Workshop Roles/PWA).
+ * - Runs the 3 standalone Playwright E2E suites (Local LAN Wi-Fi Sync Server, Workshop Roles/PWA,
+ *   and Dedicated Routes / 100% Offline PWA Navigation).
  */
 import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'

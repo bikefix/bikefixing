@@ -1614,6 +1614,7 @@ class LocalFirstCore extends EventTarget {
       price: Number.isFinite(total) ? total : 0,
       jobDescription: cleanDesc,
       content: cleanDesc,
+      ...(part.image ? { image: String(part.image).trim() } : {}),
       customerSelectable: isCustomerSelectable,
       ...(part.weight !== undefined && part.weight !== '' ? { weight: Number(part.weight) || 0 } : {}),
       ...(part.supplierId ? { supplierId: String(part.supplierId).trim() } : {}),
@@ -2261,6 +2262,330 @@ class LocalFirstCore extends EventTarget {
     }
 
     return { downloadedShops, rejectedShops, pagesCount, partsCount }
+  }
+
+  /**
+   * List bike shops currently cached locally on this device (parts, pages, and/or offline
+   * `shop_public` directory entries). Excludes the user's own workshop when role === 'shop'
+   * so workshop owners cannot accidentally wipe their own catalogue/pages.
+   */
+  getCachedShops(idbPublicShops = []) {
+    const ownShopId = this.state?.role === 'shop' ? this.getActiveShopId() : ''
+    const selectedShopId = this.getSelectedShopId()
+    const selectedInfo = this.getSelectedShopInfo()
+    const byId = new Map()
+
+    const ensureEntry = (shopId) => {
+      const id = String(shopId || '').trim()
+      if (!id || (ownShopId && id === ownShopId)) return null
+      if (!byId.has(id)) {
+        byId.set(id, {
+          shopId: id,
+          shopName: id,
+          geohash: '',
+          openingHours: '',
+          phone: '',
+          publicKey: '',
+          verifiedShop: false,
+          verifiedCustomerCount: 0,
+          isSelected: id === selectedShopId,
+          cachedPartsCount: 0,
+          cachedPagesCount: 0,
+          publicPartCount: 0,
+          inOfflineDirectory: false,
+          estimatedBytes: 0,
+          updatedAt: 0,
+          _bundle: null
+        })
+      }
+      return byId.get(id)
+    }
+
+    ;(Array.isArray(idbPublicShops) ? idbPublicShops : []).forEach((b) => {
+      if (!b || !b.shopId) return
+      const entry = ensureEntry(b.shopId)
+      if (!entry) return
+      entry.inOfflineDirectory = true
+      entry._bundle = b
+      if (b.shopName) entry.shopName = String(b.shopName)
+      if (b.geohash) entry.geohash = normalizeGeohash(b.geohash, 8)
+      if (b.openingHours) entry.openingHours = String(b.openingHours)
+      if (b.phone) entry.phone = String(b.phone)
+      if (b.ownerPublicKey) entry.publicKey = String(b.ownerPublicKey)
+      entry.verifiedCustomerCount = Math.max(
+        entry.verifiedCustomerCount,
+        Number(b.verifiedCustomerCount || 0) || 0
+      )
+      entry.verifiedShop =
+        entry.verifiedShop || Boolean(b.verifiedShop) || entry.verifiedCustomerCount >= 3
+      const bundleParts = Array.isArray(b.publicParts)
+        ? b.publicParts.filter((p) => p && p.customerSelectable !== false)
+        : []
+      entry.publicPartCount = Math.max(entry.publicPartCount, bundleParts.length)
+      if (typeof b.updatedAt === 'number' && b.updatedAt > entry.updatedAt) {
+        entry.updatedAt = b.updatedAt
+      }
+      try {
+        entry.estimatedBytes += JSON.stringify(b).length
+      } catch {
+        // ignore
+      }
+    })
+
+    ;(this.state?.parts || []).forEach((p) => {
+      if (!p || !p.shopId) return
+      const entry = ensureEntry(p.shopId)
+      if (!entry) return
+      entry.cachedPartsCount += 1
+      if (p.customerSelectable) {
+        entry.publicPartCount = Math.max(entry.publicPartCount, entry.cachedPartsCount)
+      }
+      if (p.shopName && entry.shopName === entry.shopId) entry.shopName = String(p.shopName)
+      if (p.ownerPublicKey && !entry.publicKey) entry.publicKey = String(p.ownerPublicKey)
+      if (typeof p.updatedAt === 'number' && p.updatedAt > entry.updatedAt) {
+        entry.updatedAt = p.updatedAt
+      }
+      try {
+        entry.estimatedBytes += JSON.stringify(p).length
+      } catch {
+        // ignore
+      }
+    })
+
+    ;(this.state?.shopPages || []).forEach((sp) => {
+      if (!sp || !sp.shopId) return
+      const entry = ensureEntry(sp.shopId)
+      if (!entry) return
+      entry.cachedPagesCount += 1
+      if (sp.shopName && entry.shopName === entry.shopId) entry.shopName = String(sp.shopName)
+      if (sp.geohash && !entry.geohash) entry.geohash = normalizeGeohash(sp.geohash, 8)
+      if (sp.ownerPublicKey && !entry.publicKey) entry.publicKey = String(sp.ownerPublicKey)
+      if (typeof sp.updatedAt === 'number' && sp.updatedAt > entry.updatedAt) {
+        entry.updatedAt = sp.updatedAt
+      }
+      try {
+        entry.estimatedBytes += JSON.stringify(sp).length
+      } catch {
+        // ignore
+      }
+    })
+
+    if (selectedInfo && selectedInfo.shopId) {
+      const entry = byId.get(selectedInfo.shopId)
+      if (entry) {
+        if (selectedInfo.shopName) entry.shopName = selectedInfo.shopName
+        if (selectedInfo.openingHours && !entry.openingHours) {
+          entry.openingHours = selectedInfo.openingHours
+        }
+        if (selectedInfo.geohash && !entry.geohash) entry.geohash = selectedInfo.geohash
+        if (selectedInfo.verifiedShop) entry.verifiedShop = true
+        entry.verifiedCustomerCount = Math.max(
+          entry.verifiedCustomerCount,
+          Number(selectedInfo.verifiedCustomerCount || 0) || 0
+        )
+      }
+    }
+
+    return Array.from(byId.values()).sort((a, b) => {
+      if (a.isSelected !== b.isSelected) return a.isSelected ? -1 : 1
+      return String(a.shopName || a.shopId).localeCompare(String(b.shopName || b.shopId))
+    })
+  }
+
+  /**
+   * Remove a single cached external bike shop's local parts, pages, and offline IndexedDB cache.
+   * Never removes the active Bike Shop Owner's own workshop data.
+   */
+  async removeCachedShop(shopId, simpleIdb = null) {
+    const cleanId = String(shopId || '').trim()
+    if (!cleanId) return { removed: false, removedPartsCount: 0, removedPagesCount: 0 }
+    if (this.state?.role === 'shop' && cleanId === this.getActiveShopId()) {
+      return { removed: false, removedPartsCount: 0, removedPagesCount: 0 }
+    }
+    if (!this.state) this.state = createInitialState()
+
+    const prevParts = Array.isArray(this.state.parts) ? this.state.parts : []
+    const prevPages = Array.isArray(this.state.shopPages) ? this.state.shopPages : []
+    this.state.parts = prevParts.filter((p) => !p || p.shopId !== cleanId)
+    this.state.shopPages = prevPages.filter((sp) => !sp || sp.shopId !== cleanId)
+    const removedPartsCount = prevParts.length - this.state.parts.length
+    const removedPagesCount = prevPages.length - this.state.shopPages.length
+
+    if (this._verifiedShopItemCache) {
+      this._verifiedShopItemCache.clear()
+    }
+
+    if (this.getSelectedShopId() === cleanId) {
+      this.setSelectedShop('')
+    } else {
+      this.saveState(true)
+    }
+
+    let removedFromIdb = false
+    if (simpleIdb && typeof simpleIdb.get === 'function' && typeof simpleIdb.set === 'function') {
+      try {
+        const cachedList = await simpleIdb.get('shop_public')
+        if (Array.isArray(cachedList)) {
+          const nextList = cachedList.filter((b) => b && b.shopId !== cleanId)
+          removedFromIdb = nextList.length !== cachedList.length
+          if (removedFromIdb) {
+            await simpleIdb.set('shop_public', nextList)
+          }
+        }
+      } catch {
+        // ignore IDB error
+      }
+    }
+
+    this.emitChange('cached_shops_changed', { shopId: cleanId, action: 'remove' })
+    return {
+      removed: removedPartsCount > 0 || removedPagesCount > 0 || removedFromIdb,
+      removedPartsCount,
+      removedPagesCount,
+      removedFromIdb
+    }
+  }
+
+  /**
+   * Clear all cached external bike shops from local state and IndexedDB while preserving
+   * the user's own workshop data when role === 'shop'.
+   */
+  async clearAllCachedShops(simpleIdb = null) {
+    if (!this.state) this.state = createInitialState()
+    const ownShopId = this.state.role === 'shop' ? this.getActiveShopId() : ''
+
+    const prevParts = Array.isArray(this.state.parts) ? this.state.parts : []
+    const prevPages = Array.isArray(this.state.shopPages) ? this.state.shopPages : []
+
+    const cachedShopIds = new Set()
+    prevParts.forEach((p) => {
+      if (p && p.shopId && p.shopId !== ownShopId) cachedShopIds.add(p.shopId)
+    })
+    prevPages.forEach((sp) => {
+      if (sp && sp.shopId && sp.shopId !== ownShopId) cachedShopIds.add(sp.shopId)
+    })
+
+    this.state.parts = ownShopId
+      ? prevParts.filter((p) => p && p.shopId === ownShopId)
+      : []
+    this.state.shopPages = ownShopId
+      ? prevPages.filter((sp) => sp && sp.shopId === ownShopId)
+      : []
+    const removedPartsCount = prevParts.length - this.state.parts.length
+    const removedPagesCount = prevPages.length - this.state.shopPages.length
+
+    if (this._verifiedShopItemCache) {
+      this._verifiedShopItemCache.clear()
+    }
+
+    const curSelected = this.getSelectedShopId()
+    if (curSelected && curSelected !== ownShopId) {
+      this.setSelectedShop('')
+    } else {
+      this.saveState(true)
+    }
+
+    if (simpleIdb && typeof simpleIdb.get === 'function' && typeof simpleIdb.set === 'function') {
+      try {
+        const cachedList = await simpleIdb.get('shop_public')
+        if (Array.isArray(cachedList)) {
+          cachedList.forEach((b) => {
+            if (b && b.shopId && b.shopId !== ownShopId) cachedShopIds.add(b.shopId)
+          })
+          const remaining = ownShopId
+            ? cachedList.filter((b) => b && b.shopId === ownShopId)
+            : []
+          await simpleIdb.set('shop_public', remaining)
+        }
+      } catch {
+        // ignore IDB error
+      }
+    }
+
+    this.emitChange('cached_shops_changed', { action: 'clear_all' })
+    return {
+      removedShopsCount: cachedShopIds.size,
+      removedPartsCount,
+      removedPagesCount
+    }
+  }
+
+  /**
+   * Re-fetch and cryptographically verify a cached shop's latest public bundle from Firestore
+   * and replace its cached local parts, pages, and offline IndexedDB record.
+   */
+  async refreshCachedShop(shopId, simpleIdb = null) {
+    const cleanId = String(shopId || '').trim()
+    if (!cleanId) return { refreshed: false, shopId: '', partsCount: 0, pagesCount: 0 }
+    if (this.state?.role === 'shop' && cleanId === this.getActiveShopId()) {
+      return { refreshed: false, shopId: cleanId, partsCount: 0, pagesCount: 0 }
+    }
+
+    const bundle = await this.fetchPublicShopBundle(cleanId)
+    if (!bundle || !bundle.signature || !bundle.ownerPublicKey) {
+      return { refreshed: false, shopId: cleanId, partsCount: 0, pagesCount: 0 }
+    }
+
+    const res = await this.verifyPublicShopShareBundle(bundle, bundle.ownerPublicKey)
+    if (!res.valid) {
+      return { refreshed: false, shopId: cleanId, partsCount: 0, pagesCount: 0, invalidSignature: true }
+    }
+
+    if (!this.state) this.state = createInitialState()
+    if (!Array.isArray(this.state.parts)) this.state.parts = []
+    if (!Array.isArray(this.state.shopPages)) this.state.shopPages = []
+    if (!this._verifiedShopItemCache) this._verifiedShopItemCache = new Map()
+
+    // Replace stale cached parts & pages for this shop with freshly verified items
+    this.state.parts = this.state.parts.filter((p) => !p || p.shopId !== cleanId)
+    res.publicParts.forEach((p) => {
+      const cacheKey = `part|${p.id}|${p.updatedAt || 0}|${p.signature || ''}|${bundle.ownerPublicKey}`
+      this._verifiedShopItemCache.set(cacheKey, 'valid')
+      this.state.parts.push(p)
+    })
+
+    this.state.shopPages = this.state.shopPages.filter((sp) => !sp || sp.shopId !== cleanId)
+    res.pages.forEach((sp) => {
+      const cacheKey = `page|${sp.id}|${sp.updatedAt || 0}|${sp.signature || ''}|${bundle.ownerPublicKey}`
+      this._verifiedShopItemCache.set(cacheKey, 'valid')
+      this.state.shopPages.push(sp)
+    })
+
+    if (this.getSelectedShopId() === cleanId) {
+      this.setSelectedShop(cleanId, bundle.ownerPublicKey, res.pages, {
+        shopId: cleanId,
+        shopName: bundle.shopName || '',
+        openingHours: bundle.openingHours || '',
+        phone: bundle.phone || '',
+        geohash: bundle.geohash || '',
+        verifiedShop: Boolean(bundle.verifiedShop),
+        verifiedCustomerCount: Number(bundle.verifiedCustomerCount || 0) || 0
+      })
+    } else {
+      this.saveState(true)
+    }
+
+    if (simpleIdb && typeof simpleIdb.get === 'function' && typeof simpleIdb.set === 'function') {
+      try {
+        const cachedList = await simpleIdb.get('shop_public')
+        const nextList = Array.isArray(cachedList)
+          ? cachedList.filter((b) => b && b.shopId !== cleanId)
+          : []
+        nextList.push(bundle)
+        await simpleIdb.set('shop_public', nextList)
+      } catch {
+        // ignore IDB error
+      }
+    }
+
+    this.emitChange('cached_shops_changed', { shopId: cleanId, action: 'refresh' })
+    return {
+      refreshed: true,
+      shopId: cleanId,
+      shopName: bundle.shopName || cleanId,
+      partsCount: res.publicParts.length,
+      pagesCount: res.pages.length
+    }
   }
 
   async verifyShopPart(part, expectedPublicKey) {
@@ -5337,6 +5662,9 @@ class LocalFirstCore extends EventTarget {
       phone: habit.phone || (habit.customer && habit.customer.phone) || '',
       email: habit.email || (habit.customer && habit.customer.email) || '',
       services: Array.isArray(habit.services) ? habit.services : [],
+      ...(Number.isFinite(Number(habit.maxPrice)) && Number(habit.maxPrice) > 0
+        ? { maxPrice: Number(habit.maxPrice) }
+        : {}),
       due: habit.due || '',
       dueAtShop: habit.dueAtShop || '',
       ...(habit.booking && typeof habit.booking === 'object'
@@ -6068,6 +6396,7 @@ class LocalFirstCore extends EventTarget {
                           'phone',
                           'email',
                           'services',
+                          'maxPrice',
                           'due',
                           'dueAtShop',
                           'booking',

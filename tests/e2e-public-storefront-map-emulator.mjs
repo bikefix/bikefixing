@@ -185,11 +185,13 @@ async function run() {
       'Front-page Bike Shop selector must be hidden once a bike shop is selected'
     )
 
-    // Verify XSS never executed and dangerous href was stripped
+    // Verify XSS never executed, dangerous href was stripped, and customer sees NO page edit link
     const xssResult = await custPage.evaluate(() => ({
       pwned: Boolean(window.__SHOP_XSS__),
       hasBadLink: document.body.innerHTML.includes('javascript:alert'),
-      hasEditLink: Boolean(document.querySelector('a[href^="/edit/"]'))
+      hasEditLink: Boolean(
+        document.querySelector('a[href^="/pages?edit="], [data-testid^="btn-edit-page-"]')
+      )
     }))
     assert.equal(xssResult.pwned, false, 'Markdown XSS script must never execute')
     assert.equal(xssResult.hasBadLink, false, 'javascript: links must be stripped from Markdown')
@@ -211,13 +213,29 @@ async function run() {
       `Footer on / must show selected shop without green Verified mark (< 3 customer chats), got: ${homeFooterText}`
     )
 
-    // Navigate to /sync and reload -> footer must persist across routes & reloads
+    // Navigate to /sync and reload -> footer must persist across routes & reloads,
+    // and Cached Bike Shops panel must list Regents Bikeworks with Refresh working live!
     await custPage.goto(`${server.baseUrl}/sync?emulator=1`, { waitUntil: 'domcontentloaded' })
     await custPage.waitForSelector('[data-testid="selected-shop-footer"]', { state: 'visible' })
     const syncFooterText = (await custPage.textContent('[data-testid="selected-shop-footer"]')) || ''
     assert.ok(
       syncFooterText.includes('Regents Bikeworks'),
       `Footer must persist on /sync after navigation/reload, got: ${syncFooterText}`
+    )
+    await custPage.waitForSelector('[data-cached-shop-row="shop_regents_bikeworks"]')
+    const cachedSectionText =
+      (await custPage.textContent('[data-testid="cached-shops-section"]')) || ''
+    assert.ok(
+      cachedSectionText.includes('Regents Bikeworks') && cachedSectionText.includes('Selected'),
+      `Cached Bike Shops panel on /sync should show Regents Bikeworks as Selected, got: ${cachedSectionText}`
+    )
+    await custPage.click(
+      '[data-action="refresh-cached-shop"][data-shop-id="shop_regents_bikeworks"]'
+    )
+    await custPage.waitForFunction(() =>
+      (document.querySelector('[data-testid="sync-feedback-banner"]')?.textContent || '').includes(
+        'Refreshed "Regents Bikeworks"'
+      )
     )
 
     // Clicking "Book Job" in the footer opens /shop/regents-bikeworks/book with footer still visible
@@ -240,12 +258,28 @@ async function run() {
       'Booking form Bike Shop selector must be hidden when a bike shop is already selected'
     )
 
-    // Visiting /shop/regents-bikeworks directly opens the shop storefront, brings back the footer "Book Job" button, & keeps the shop booking link
-    await custPage.goto(`${server.baseUrl}/shop/regents-bikeworks?emulator=1`, {
-      waitUntil: 'domcontentloaded'
-    })
-    await custPage.waitForFunction(() =>
-      (document.body.textContent || '').includes('Regents Canal Workshop')
+    // Clicking × in the footer while on /shop/regents-bikeworks/book immediately re-shows
+    // the Bike Shop dropdown in place WITHOUT losing form inputs, and re-selecting hides it again!
+    await custPage.fill('#new-bike-make', 'Brompton')
+    await custPage.click('[data-testid="btn-clear-selected-shop"]')
+    await custPage.waitForSelector('[data-testid="new-job-shop-select"]')
+    assert.equal(
+      await custPage.inputValue('#new-bike-make'),
+      'Brompton',
+      'Clearing selected shop on booking page must preserve typed bike fields'
+    )
+    await custPage.selectOption('[data-testid="new-job-shop-select"]', 'shop_regents_bikeworks')
+    await custPage.waitForFunction(
+      () => !document.querySelector('[data-testid="new-job-shop-select"]')
+    )
+    await custPage.waitForSelector('[data-testid="selected-shop-footer"]', { state: 'visible' })
+
+    // Clicking the Footer Home icon navigates straight to /shop/regents-bikeworks & restores "Book Job"
+    await custPage.click('[data-testid="footer-view-shop"]')
+    await custPage.waitForFunction(
+      () =>
+        window.location.pathname === '/shop/regents-bikeworks' &&
+        (document.body.textContent || '').includes('Regents Canal Workshop')
     )
     assert.ok(
       await custPage.$('[data-testid="footer-book-job"]'),
@@ -255,6 +289,34 @@ async function run() {
       await custPage.getAttribute('[data-testid="home-book-in-btn"]', 'href'),
       '/shop/regents-bikeworks/book'
     )
+
+    // Live Green ✓ Verified badge test: once server marks shop verified (3+ customers with
+    // back-and-forth chats), the live UI immediately displays the green ✓ Verified badge!
+    const verifyPatchRes = await fetch(
+      'http://127.0.0.1:8080/v1/projects/bikefix-248611/databases/(default)/documents/shop_public/shop_regents_bikeworks?updateMask.fieldPaths=verifiedShop&updateMask.fieldPaths=verifiedCustomerCount',
+      {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer owner' },
+        body: JSON.stringify({
+          fields: {
+            verifiedShop: { booleanValue: true },
+            verifiedCustomerCount: { integerValue: '3' }
+          }
+        })
+      }
+    )
+    assert.equal(verifyPatchRes.ok, true, 'Failed to patch verifiedShop=true in emulator')
+    await custPage.waitForFunction(() => {
+      const ind = document.querySelector('[data-testid="selected-shop-indicator"]')
+      const footerBadge = document.querySelector('[data-testid="selected-shop-verified-badge"]')
+      return (
+        ind &&
+        ind.textContent.includes('✓ Verified: Regents Bikeworks') &&
+        ind.className.includes('shared-badge') &&
+        footerBadge &&
+        footerBadge.textContent.includes('Verified')
+      )
+    })
 
     // Clicking Clear in the footer clears the selected shop, hides the footer,
     // and reverts the front-page book-in link back to Bikebook!
@@ -290,7 +352,7 @@ async function run() {
     await bfxPage.click('[data-testid="btn-complete-shop-setup"]')
     await bfxPage.waitForSelector('[data-testid="active-role-badge"]')
 
-    // Create a Bikefix page in Shop Pages and publish to shop_public/shop_bikefix
+    // Create a published Bikefix page AND an unpublished private draft page in Shop Pages
     await bfxPage.click('[data-testid="btn-shop-pages"]')
     await bfxPage.waitForSelector('#shop-page-title')
     await bfxPage.fill('#shop-page-url', '/')
@@ -307,13 +369,29 @@ async function run() {
       )
     )
 
-    // Publish Bikefix's pages to shop_public/shop_bikefix
-    await bfxPage.click('[data-testid="btn-publish-public-shop"]')
-    await waitForEmulatorDoc('shop_public', 'shop_bikefix', (json) =>
-      JSON.stringify(json).includes('Bikefix London Workshop')
+    // Save an unpublished private draft (uncheck Published) -> must NEVER enter shop_public!
+    await bfxPage.fill('#shop-page-url', '/')
+    await bfxPage.fill('#shop-page-title', 'Secret Winter Sale Draft')
+    await bfxPage.fill('#shop-page-content', 'Internal **private draft** content only.')
+    await bfxPage.uncheck('[data-testid="shop-page-published"]')
+    await bfxPage.click('[data-testid="btn-save-shop-page"]')
+    await bfxPage.waitForFunction(() =>
+      (document.querySelector('[data-testid="shop-pages-panel"]')?.textContent || '').includes(
+        'Secret Winter Sale Draft'
+      )
     )
 
-    // Fresh visitor opens "/" without selecting any shop -> sees Bikefix's shop page with NO Bikefix badge
+    // Publish Bikefix's public bundle -> Firestore shop_public/shop_bikefix has ONLY the published page
+    await bfxPage.click('[data-testid="btn-publish-public-shop"]')
+    const bikefixPubDoc = await waitForEmulatorDoc('shop_public', 'shop_bikefix', (json) =>
+      JSON.stringify(json).includes('Bikefix London Workshop')
+    )
+    assert.ok(
+      !JSON.stringify(bikefixPubDoc).includes('Secret Winter Sale Draft'),
+      'Unpublished draft page MUST NEVER be published to Firestore shop_public'
+    )
+
+    // Fresh visitor opens "/" without selecting any shop -> sees published Bikefix page (NO badge) & NO private draft
     const { context: visCtx, page: visPage } = await createEmulatorPage(browser)
     await visPage.goto(`${server.baseUrl}/?emulator=1`, { waitUntil: 'domcontentloaded' })
     await visPage.waitForFunction(() => {
@@ -326,9 +404,58 @@ async function run() {
         matching[0].innerHTML.includes('<strong>Bikefix</strong>')
       )
     })
+    assert.ok(
+      !(await visPage.textContent('body')).includes('Secret Winter Sale Draft'),
+      'Public visitor must NEVER see an unpublished private draft page'
+    )
+
+    // Bikefix Owner previews "/" -> sees their own private draft with Draft (Private) badge,
+    // clicks "edit" (/pages?edit=<id>), checks Published, saves & publishes -> visitor now sees it live!
+    await bfxPage.goto(`${server.baseUrl}/?emulator=1`, { waitUntil: 'domcontentloaded' })
+    await bfxPage.waitForFunction(() => {
+      const draftBadge = document.querySelector('[data-testid="shop-page-draft-badge"]')
+      return (
+        draftBadge &&
+        draftBadge.textContent.includes('Draft (Private)') &&
+        (document.body.textContent || '').includes('Secret Winter Sale Draft')
+      )
+    })
+    const draftEditHref = await bfxPage.evaluate(() => {
+      const cards = Array.from(document.querySelectorAll('article.card'))
+      const draftCard = cards.find((c) => c.textContent.includes('Secret Winter Sale Draft'))
+      return draftCard?.querySelector('[data-testid^="btn-edit-page-"]')?.getAttribute('href') || ''
+    })
+    assert.ok(
+      draftEditHref.startsWith('/pages?edit='),
+      `Expected owner edit link to point to /pages?edit=<id>, got: ${draftEditHref}`
+    )
+    await bfxPage.goto(`${server.baseUrl}${draftEditHref}&emulator=1`, {
+      waitUntil: 'domcontentloaded'
+    })
+    await bfxPage.waitForSelector('#shop-page-title')
+    assert.equal(
+      await bfxPage.inputValue('#shop-page-title'),
+      'Secret Winter Sale Draft',
+      '/pages?edit=<id> must pre-load the draft title into the editor'
+    )
+    assert.equal(
+      await bfxPage.isChecked('[data-testid="shop-page-published"]'),
+      false,
+      '/pages?edit=<id> must keep Published unchecked for an unpublished draft'
+    )
+    await bfxPage.check('[data-testid="shop-page-published"]')
+    await bfxPage.click('[data-testid="btn-save-shop-page"]')
+    await bfxPage.waitForFunction(() => !document.querySelector('[data-testid="shop-page-draft-badge"]'))
+    await bfxPage.click('[data-testid="btn-publish-public-shop"]')
+    await waitForEmulatorDoc('shop_public', 'shop_bikefix', (json) =>
+      JSON.stringify(json).includes('Secret Winter Sale Draft')
+    )
+    await visPage.waitForFunction(() =>
+      (document.body.textContent || '').includes('Secret Winter Sale Draft')
+    )
 
     console.log(
-      'PASS: e2e-public-storefront-map-emulator (Map gate + Opening hours + Customer Location + Safe Markdown + ECDSA verification + Bikefix default shop_public storefront!)'
+      'PASS: e2e-public-storefront-map-emulator (Map gate + Opening hours + Live Green Verified badge + Footer clear/home + Draft/Published privacy + /pages?edit + Bikefix default storefront!)'
     )
     await shopCtx.close()
     await custCtx.close()

@@ -63,16 +63,27 @@ export function computeCropRect(srcWidth, srcHeight, targetAspect, focusX = 0.5,
   return { sx: 0, sy, sw: w, sh }
 }
 
-export function computeTargetDimensions(cropWidth, cropHeight, maxWidth = 1024) {
+export function computeTargetDimensions(
+  cropWidth,
+  cropHeight,
+  maxWidth = 1024,
+  maxHeight = null
+) {
   const cw = Math.max(1, Math.round(Number(cropWidth) || 1))
   const ch = Math.max(1, Math.round(Number(cropHeight) || 1))
-  const limit = Math.max(1, Math.round(Number(maxWidth) || 1024))
-  if (cw <= limit) {
+  const limitW = Math.max(1, Math.round(Number(maxWidth) || 1024))
+  const limitH =
+    maxHeight !== null && maxHeight !== undefined && Number(maxHeight) > 0
+      ? Math.max(1, Math.round(Number(maxHeight)))
+      : null
+  const scaleW = cw > limitW ? limitW / cw : 1
+  const scaleH = limitH && ch > limitH ? limitH / ch : 1
+  const scale = Math.min(scaleW, scaleH)
+  if (scale >= 1) {
     return { width: cw, height: ch }
   }
-  const scale = limit / cw
   return {
-    width: limit,
+    width: Math.max(1, Math.round(cw * scale)),
     height: Math.max(1, Math.round(ch * scale))
   }
 }
@@ -147,6 +158,10 @@ function canvasToBlob(canvas, mimeType, quality) {
 
 export async function processImageSource(img, options = {}) {
   const maxWidth = Math.min(1024, Math.max(1, Number(options.maxWidth) || 1024))
+  const maxHeight =
+    options.maxHeight !== undefined && options.maxHeight !== null && Number(options.maxHeight) > 0
+      ? Math.min(1024, Math.max(1, Number(options.maxHeight)))
+      : null
   const mediumMaxWidth = Math.min(maxWidth, Math.max(64, Number(options.mediumWidth) || 512))
   const thumbMaxWidth = Math.max(8, Math.min(64, Number(options.thumbWidth) || 20))
   const grayscale = Boolean(options.grayscale)
@@ -167,9 +182,9 @@ export async function processImageSource(img, options = {}) {
     options.focusX ?? 0.5,
     options.focusY ?? 0.5
   )
-  const mainDims = computeTargetDimensions(cropRect.sw, cropRect.sh, maxWidth)
-  const mediumDims = computeTargetDimensions(cropRect.sw, cropRect.sh, mediumMaxWidth)
-  const thumbDims = computeTargetDimensions(cropRect.sw, cropRect.sh, thumbMaxWidth)
+  const mainDims = computeTargetDimensions(cropRect.sw, cropRect.sh, maxWidth, maxHeight)
+  const mediumDims = computeTargetDimensions(cropRect.sw, cropRect.sh, mediumMaxWidth, maxHeight)
+  const thumbDims = computeTargetDimensions(cropRect.sw, cropRect.sh, thumbMaxWidth, thumbMaxWidth)
 
   const main = renderCanvas(
     img,

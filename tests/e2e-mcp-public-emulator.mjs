@@ -290,6 +290,8 @@ async function run() {
     assert.equal(foundData?.shops?.[0]?.openingHours, 'Mon-Sat 08:30-18:00')
     assert.equal(foundData?.shops?.[0]?.menuItemCount, 2)
     assert.equal(foundData?.shops?.[0]?.verified, true)
+    assert.equal(foundData?.shops?.[0]?.verifiedShop, false)
+    assert.equal(foundData?.shops?.[0]?.verifiedCustomerCount, 0)
     assert.ok(
       !JSON.stringify(findRes.json).includes('Forged Scam Cycles'),
       'Forged shop with invalid ECDSA signature MUST be rejected'
@@ -328,6 +330,42 @@ async function run() {
     const detailData = detailRes.json?.result?.structuredContent
     assert.equal(detailData?.shopName, 'Islington Spokes')
     assert.equal(detailData?.pages?.length, 1)
+    assert.equal(detailData?.verifiedShop, false)
+    assert.equal(detailData?.verifiedCustomerCount, 0)
+
+    // 3g2. Once server marks shop verified (3+ customer back-and-forth chats), MCP exposes verifiedShop=true!
+    const verifyShopRes = await fetch(
+      `${FIRESTORE_BASE}/shop_public/shop_islington_spokes?updateMask.fieldPaths=verifiedShop&updateMask.fieldPaths=verifiedCustomerCount`,
+      {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: 'Bearer owner'
+        },
+        body: JSON.stringify({
+          fields: {
+            verifiedShop: { booleanValue: true },
+            verifiedCustomerCount: { integerValue: '3' }
+          }
+        })
+      }
+    )
+    assert.equal(verifyShopRes.ok, true, 'Failed to patch verifiedShop=true for MCP test')
+    const verifiedFindRes = await mcpCall('tools/call', {
+      name: 'find_bike_shops',
+      arguments: { geohash: 'gcpvj0du', radiusKm: 10 }
+    })
+    assert.equal(verifiedFindRes.json?.result?.structuredContent?.shops?.[0]?.verifiedShop, true)
+    assert.equal(
+      verifiedFindRes.json?.result?.structuredContent?.shops?.[0]?.verifiedCustomerCount,
+      3
+    )
+    const verifiedDetailRes = await mcpCall('tools/call', {
+      name: 'get_shop_details',
+      arguments: { shopId: 'shop_islington_spokes' }
+    })
+    assert.equal(verifiedDetailRes.json?.result?.structuredContent?.verifiedShop, true)
+    assert.equal(verifiedDetailRes.json?.result?.structuredContent?.verifiedCustomerCount, 3)
     assert.equal(detailData?.pages?.[0]?.title, 'Welcome to Islington Spokes')
     assert.ok(detailData?.pages?.[0]?.content?.includes('Same-Day Repairs'))
 

@@ -6,6 +6,10 @@ import {
 } from './geoPricing.js'
 import { COLLECTIONS, SIGNING_CONTRACTS, STORAGE_KEYS } from './constants.js'
 import { createInitialState } from './stateSchema.js'
+import { formatUserError } from './errorMessages.js'
+
+const PUBLIC_SHOP_INLINE_MAX_CHARS = 680000
+const PUBLIC_SHOP_CHUNK_SIZE_CHARS = 620000
 
 export class PublicShopsMethods {
   getPartSignaturePayload(part) {
@@ -309,24 +313,142 @@ export class PublicShopsMethods {
     return E2EE.decrypt(envelope.ciphertext, String(passphrase || '').trim())
   }
 
-  async publishPublicShopShare() {
+  async hydratePublicShopBundle(rawBundle, dbOverride = null) {
+    if (!rawBundle || typeof rawBundle !== 'object') return rawBundle
+    if (
+      !rawBundle.chunked ||
+      !rawBundle.chunkPrefix ||
+      !Number.isInteger(Number(rawBundle.chunkCount)) ||
+      Number(rawBundle.chunkCount) <= 0
+    ) {
+      return rawBundle
+    }
+    const shopId = String(rawBundle.shopId || '').trim()
+    const chunkCount = Number(rawBundle.chunkCount)
+    const db = dbOverride || (await this.SyncTargets.Firestore.init().catch(() => null))
+    if (!db || !shopId) return rawBundle
+
+    const chunksCol = db.collection(COLLECTIONS.SHOP_PUBLIC).doc(shopId).collection('chunks')
+    const snaps = await Promise.all(
+      Array.from({ length: chunkCount }, (_, i) =>
+        chunksCol.doc(`${rawBundle.chunkPrefix}_${i}`).get()
+      )
+    )
+    const parts = []
+    for (let i = 0; i < snaps.length; i++) {
+      const snap = snaps[i]
+      const cData = snap && snap.exists ? snap.data() : null
+      if (
+        !cData ||
+        typeof cData.data !== 'string' ||
+        (rawBundle.ownerPublicKey && cData.ownerPublicKey !== rawBundle.ownerPublicKey)
+      ) {
+        return rawBundle
+      }
+      parts.push(cData.data)
+    }
+    try {
+      const parsed = JSON.parse(parts.join(''))
+      return {
+        ...rawBundle,
+        pages: Array.isArray(parsed.pages) ? parsed.pages : [],
+        publicParts: Array.isArray(parsed.publicParts) ? parsed.publicParts : []
+      }
+    } catch {
+      return rawBundle
+    }
+  }
+
+  async publishPublicShopShare(options = {}) {
     const bundle = await this.buildPublicShopShareBundle()
+    const maxInlineChars = Number(options.maxInlineChars) || PUBLIC_SHOP_INLINE_MAX_CHARS
+    const chunkSize = Math.max(1024, Number(options.chunkSize) || PUBLIC_SHOP_CHUNK_SIZE_CHARS)
     let syncedToCloud = false
+    let syncError = ''
+    let chunked = false
+    let chunkCount = 0
     try {
       const db = await this.SyncTargets.Firestore.init()
       if (db && bundle.shopId) {
-        await db.collection(COLLECTIONS.SHOP_PUBLIC).doc(bundle.shopId).set(bundle, { merge: true })
+        const docRef = db.collection(COLLECTIONS.SHOP_PUBLIC).doc(bundle.shopId)
+        const serializedBundle = JSON.stringify(bundle)
+        if (serializedBundle.length <= maxInlineChars) {
+          await docRef.set(
+            {
+              ...bundle,
+              chunked: false,
+              chunkCount: 0,
+              chunkPrefix: '',
+              publicPartCount: Array.isArray(bundle.publicParts) ? bundle.publicParts.length : 0,
+              pageCount: Array.isArray(bundle.pages) ? bundle.pages.length : 0
+            },
+            { merge: true }
+          )
+        } else {
+          const kp = await CryptoKeys.getOrCreateUserKeyPair()
+          const payloadStr = JSON.stringify({
+            pages: bundle.pages || [],
+            publicParts: bundle.publicParts || []
+          })
+          const slices = []
+          for (let i = 0; i < payloadStr.length; i += chunkSize) {
+            slices.push(payloadStr.slice(i, i + chunkSize))
+          }
+          const chunkPrefix = `pub_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`
+          const chunksCol = docRef.collection('chunks')
+          for (let i = 0; i < slices.length; i++) {
+            const slice = slices[i]
+            const chunkSig = await CryptoKeys.signPayload(
+              kp.privateKey,
+              `shop_public_chunk:${bundle.shopId}:${chunkPrefix}:${i}:${slice}`
+            )
+            await chunksCol.doc(`${chunkPrefix}_${i}`).set({
+              shopId: bundle.shopId,
+              ownerPublicKey: bundle.ownerPublicKey,
+              chunkPrefix,
+              index: i,
+              total: slices.length,
+              data: slice,
+              signature: chunkSig,
+              updatedAt: bundle.updatedAt
+            })
+          }
+          await docRef.set(
+            {
+              ...bundle,
+              pages: [],
+              publicParts: [],
+              chunked: true,
+              chunkPrefix,
+              chunkCount: slices.length,
+              publicPartCount: Array.isArray(bundle.publicParts) ? bundle.publicParts.length : 0,
+              pageCount: Array.isArray(bundle.pages) ? bundle.pages.length : 0
+            },
+            { merge: true }
+          )
+          chunked = true
+          chunkCount = slices.length
+        }
         syncedToCloud = true
         if (this.state && this.state.profile) {
           this.state.profile.lastPublicPublishAt = bundle.updatedAt
           this.saveState()
           this.emitChange('public_shop_published', { shopId: bundle.shopId })
         }
+      } else {
+        syncError = 'Cloud Firestore is unavailable right now.'
       }
-    } catch {
-      // Offline or Firestore unavailable — local bundle still returned
+    } catch (err) {
+      syncError = formatUserError(err, { kind: 'channel' })
     }
-    return { ...bundle, syncedToCloud, readiness: this.getMapListingReadiness() }
+    return {
+      ...bundle,
+      syncedToCloud,
+      syncError,
+      chunked,
+      chunkCount,
+      readiness: this.getMapListingReadiness()
+    }
   }
 
   getCloudFunctionUrl(functionName) {
@@ -343,6 +465,37 @@ export class PublicShopsMethods {
       return `http://127.0.0.1:5001/bikefix-248611/europe-west2/${cleanName}`
     }
     return `https://europe-west2-bikefix-248611.cloudfunctions.net/${cleanName}`
+  }
+
+  async callCloudFunction(functionName, data = {}, options = {}) {
+    const fetchFn = options.fetchImpl || (typeof fetch === 'function' ? fetch : null)
+    if (!fetchFn) {
+      throw new Error('Network fetch is unavailable.')
+    }
+    const url = options.url || this.getCloudFunctionUrl(functionName)
+    const res = await fetchFn(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ data })
+    })
+    const rawText = await res.text()
+    let parsed = null
+    try {
+      parsed = JSON.parse(rawText)
+    } catch {
+      parsed = null
+    }
+    if (!res.ok || parsed?.error) {
+      const errMsg =
+        parsed?.error?.message ||
+        parsed?.message ||
+        `Cloud Function ${functionName} failed (HTTP ${res.status}).`
+      const err = new Error(errMsg)
+      if (parsed?.error?.status) err.code = parsed.error.status
+      err.httpStatus = res.status
+      throw err
+    }
+    return parsed?.result !== undefined ? parsed.result : parsed || {}
   }
 
   /**
@@ -441,7 +594,7 @@ export class PublicShopsMethods {
       const doc = await db.collection(COLLECTIONS.SHOP_PUBLIC).doc(cleanId).get()
       if (doc && doc.exists) {
         const data = doc.data() || {}
-        return { shopId: cleanId, ...data }
+        return await this.hydratePublicShopBundle({ shopId: cleanId, ...data }, db)
       }
     } catch {
       // Offline or Firestore unavailable
@@ -982,6 +1135,11 @@ export class PublicShopsMethods {
           String(ss.lanServerUrl || '').trim() ||
           (Array.isArray(ss.enabledTargets) && ss.enabledTargets.length > 0))
     )
+    const kp =
+      payload.shopOwnerKeypair && typeof payload.shopOwnerKeypair === 'object'
+        ? payload.shopOwnerKeypair
+        : null
+    const hasSigningKey = Boolean(kp && kp.privateKeyJwk && kp.publicKeySpki)
     return {
       exportedFromCache: Boolean(payload.exportedFromCache),
       shopName: String(p.shopName || '').trim(),
@@ -994,6 +1152,7 @@ export class PublicShopsMethods {
       jobsCount,
       hasSettings,
       hasSyncSettings,
+      hasSigningKey,
       syncCode: String(ss?.syncCode || '').trim()
     }
   }
@@ -1014,7 +1173,10 @@ export class PublicShopsMethods {
       bikes: sections ? Boolean(sections.bikes) : true,
       jobs: sections ? Boolean(sections.jobs) : true,
       settings: sections ? Boolean(sections.settings) : true,
-      syncSettings: sections ? Boolean(sections.syncSettings) : Boolean(importedPayload.syncSettings)
+      syncSettings: sections ? Boolean(sections.syncSettings) : Boolean(importedPayload.syncSettings),
+      signingKey: sections
+        ? Boolean(sections.signingKey)
+        : Boolean(importedPayload.shopOwnerKeypair?.privateKeyJwk)
     }
 
     const localPayload = this.getPayloadFromState()
@@ -1259,6 +1421,26 @@ export class PublicShopsMethods {
       }
     }
 
+    let signingKeyPromise = Promise.resolve(false)
+    const hasValidKey = Boolean(
+      sel.signingKey &&
+        importedPayload.shopOwnerKeypair &&
+        importedPayload.shopOwnerKeypair.privateKeyJwk &&
+        importedPayload.shopOwnerKeypair.publicKeySpki
+    )
+    if (hasValidKey && typeof CryptoKeys.importStoredKeyPair === 'function') {
+      signingKeyPromise = CryptoKeys.importStoredKeyPair(importedPayload.shopOwnerKeypair)
+        .then((restored) => {
+          if (restored && restored.publicKeyBase64) {
+            this.CLIENT_ID = restored.publicKeyBase64
+            this.emitChange('signing_key_restored', { publicKey: restored.publicKeyBase64 })
+            return true
+          }
+          return false
+        })
+        .catch(() => false)
+    }
+
     return {
       merged,
       adoptedFromCache,
@@ -1267,7 +1449,9 @@ export class PublicShopsMethods {
       pagesCount: incomingPages.length,
       bikesCount: filteredIncoming.bikes.length,
       jobsCount: filteredIncoming.jobs.length,
-      syncSettingsApplied
+      syncSettingsApplied,
+      signingKeyQueued: hasValidKey,
+      signingKeyPromise
     }
   }
 

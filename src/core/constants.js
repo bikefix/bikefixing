@@ -22,6 +22,8 @@ export const STORAGE_KEYS = Object.freeze({
   LAN_SYNC_URL: 'bikefix_lan_sync_url',
   LAN_PAIR_PROOF_PREFIX: 'bikefix_lan_pair_proof_',
   LAST_BACKUP_AT: 'bikefix_last_backup_at',
+  OFFLINE_CHAT_OUTBOX: 'bikefix_offline_chat_outbox',
+  DIRTY_SHARED_JOBS: 'bikefix_dirty_shared_jobs',
   USE_EMULATOR: 'bikefix_use_firestore_emulator',
   LEGACY_USE_EMULATOR: 'habitual_use_firestore_emulator'
 })
@@ -46,6 +48,27 @@ export const SIGNING_CONTRACTS = Object.freeze({
   },
   shareInvite(docId, token) {
     return `invite:${docId}:${token}`
+  },
+  sharedJobChatAuthInput(docId, passphrase) {
+    return `bikefix_chat_auth:${docId}:${passphrase}`
+  },
+  sharedJobEditorAuthInput(docId, editorSecret) {
+    return `bikefix_editor_auth:${docId}:${editorSecret}`
+  },
+  registerSharedJobParticipant(docId, mode, authProof) {
+    return `${docId}:register_${mode}:${authProof}`
+  },
+  workshopSyncAuthInput(syncCode, passphrase) {
+    return `bikefix_workshop_sync:${String(syncCode || '').trim().toUpperCase()}:${passphrase}`
+  },
+  authorizeWorkshopSyncDevice(syncCode, authProof) {
+    return `${String(syncCode || '').trim().toUpperCase()}:authorize_sync:${authProof}`
+  },
+  workshopSyncWrite(syncCode, ciphertext, dataHash = '') {
+    return `workshop_sync:${String(syncCode || '').trim().toUpperCase()}:${ciphertext}:${dataHash}`
+  },
+  workshopSyncChunk(syncCode, chunkId, chunkCiphertext) {
+    return `workshop_sync:${String(syncCode || '').trim().toUpperCase()}:chunk:${chunkId}:${chunkCiphertext}`
   },
   lanBucket(syncCode, bucketName, ciphertext) {
     return `${syncCode}:${bucketName}:${ciphertext}`

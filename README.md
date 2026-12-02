@@ -39,7 +39,7 @@ A local-first, offline-capable workshop management web app and CMS for **Bikefix
 - **Public Storefront, Customer Menu & Map Listing**: Bike shop owners publish signed-only public data (`shop_public/{shopId}`) containing location, opening hours, Markdown pages, and **Customer Menu** items — while internal jobs, bikes, customer PII, and wholesale costs stay strictly encrypted. See [DATA.md](./DATA.md) for full details.
 
 ### Content & Page Management (CMS)
-- **Dynamic CMS Pages (`/`, `/:slug`, `/create`, `/edit/:id`)**: Loads published pages from Firestore (`anywhere`), with in-place editing, live HTML preview, native `<dialog>` image uploads to Firebase Storage, and Typesense instant search.
+- **Dynamic CMS Pages (`/`, `/:slug`, `/create`, `/edit/:id`)**: Loads published pages from Firestore (`anywhere`), with in-place editing, live HTML preview, and native `<dialog>` image uploads to Firebase Storage.
 
 ---
 

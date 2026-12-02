@@ -272,8 +272,10 @@ export function bindShopPagesEvents(
     localFirst.publishPublicShopShare().then((res) => {
       if (!res.syncedToCloud) {
         setBanner(
-          `Signed public bundle built locally, but could not sync to the cloud right now. Your shop will appear on the map once synced to the cloud.`,
-          'info'
+          res.syncError
+            ? `Could not publish public shop listing: ${res.syncError}`
+            : `Signed public bundle built locally, but could not sync to the cloud right now. Your shop will appear on the map once synced to the cloud.`,
+          res.syncError ? 'error' : 'info'
         )
         return
       }

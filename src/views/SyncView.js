@@ -41,12 +41,25 @@ export function renderSyncView(container, app) {
   let pendingImportBackup = null
   let pairingInProgress = false
   let pairedSummary = null
+  let storageStatus = null
   let destroyed = false
 
   function setFeedback(msg, type = 'info') {
     feedbackMsg = msg
     feedbackType = type
   }
+
+  function loadStorageStatus() {
+    if (typeof localFirst.getStorageStatus !== 'function') return Promise.resolve()
+    return localFirst
+      .getStorageStatus()
+      .then((st) => {
+        storageStatus = st
+        if (!destroyed) render()
+      })
+      .catch(() => {})
+  }
+  loadStorageStatus()
 
   function loadIdbCachedShops() {
     if (!app || !app.SimpleIDB || typeof app.SimpleIDB.get !== 'function') return Promise.resolve()
@@ -132,8 +145,12 @@ export function renderSyncView(container, app) {
         detail.type === 'profile_conflict_resolved' ||
         detail.type === 'selected_shop' ||
         detail.type === 'local_shops_downloaded' ||
-        detail.type === 'cached_shops_changed')
+        detail.type === 'cached_shops_changed' ||
+        detail.type === 'signing_key_restored')
     ) {
+      if (detail.type === 'signing_key_restored' && detail.publicKey) {
+        publicKeyStr = detail.publicKey
+      }
       const activeTag = document.activeElement?.tagName?.toUpperCase()
       if (
         activeTag !== 'INPUT' &&
@@ -742,12 +759,56 @@ export function renderSyncView(container, app) {
             <input type="text" id="device-public-key" readonly value="${publicKeyStr}" />
           </label>
 
+          ${(() => {
+            const engineLabel =
+              localFirst.activeStorageEngine === 'indexedDB' ? 'IndexedDB' : 'localStorage'
+            const pendingChatCount =
+              typeof localFirst.SyncTargets?.Firestore?.getOfflineChatOutbox === 'function'
+                ? localFirst.SyncTargets.Firestore.getOfflineChatOutbox().length
+                : 0
+            const pendingJobsCount =
+              typeof localFirst.SyncTargets?.Firestore?.getDirtySharedJobIds === 'function'
+                ? localFirst.SyncTargets.Firestore.getDirtySharedJobIds().length
+                : 0
+            const pendingTotal = pendingChatCount + pendingJobsCount
+            const persisted = Boolean(storageStatus?.persisted)
+            const usageStr =
+              storageStatus && Number.isFinite(storageStatus.usageBytes)
+                ? ` · ${formatApproxSize(storageStatus.usageBytes)} used`
+                : ''
+            return `
+              <div class="storage-persistence-status" data-testid="storage-persistence-status" style="margin-top: 10px; padding: 10px; border-radius: 6px; background: rgba(127, 127, 127, 0.08); font-size: 0.85rem;">
+                <div>
+                  <strong>Local Storage:</strong> <code>${engineLabel}</code>${usageStr} &bull;
+                  ${
+                    persisted
+                      ? '<span style="color: var(--success, #2ea043);">Protected against browser eviction</span>'
+                      : '<span>Best-effort browser storage</span>'
+                  }
+                </div>
+                ${
+                  !persisted && storageStatus?.supported
+                    ? `<button type="button" id="btn-request-persistent-storage" class="btn btn-secondary btn-sm" style="margin-top: 6px;">Request Persistent Storage</button>`
+                    : ''
+                }
+                ${
+                  pendingTotal > 0
+                    ? `<div style="margin-top: 6px;">
+                        <span>${pendingTotal} offline update(s) queued for automatic sync on reconnect.</span>
+                        <button type="button" id="btn-flush-offline-queues" class="btn btn-secondary btn-sm" style="margin-left: 6px;">Retry Now</button>
+                      </div>`
+                    : ''
+                }
+              </div>
+            `
+          })()}
+
           <hr class="section-divider" />
 
           <div class="backup-section">
             <h3>Encrypted Local JSON Backup</h3>
             <label class="form-field">
-              <span>Backup Passphrase (optional &mdash; leave blank for plain JSON, or set for AES-256-GCM <code>ENC:...</code>)</span>
+              <span>Backup Passphrase (recommended &mdash; encrypts with AES-256-GCM <code>ENC:...</code> and also backs up your Shop Signing Key so you can manage your public map listing after restoring)</span>
               <input type="password" id="backup-passphrase" placeholder="Optional E2EE passphrase" />
             </label>
             <div class="role-toggle-row">
@@ -824,7 +885,17 @@ export function renderSyncView(container, app) {
                             ? `Channel ${s.syncCode}, Cloud/LAN targets`
                             : 'Cloud/LAN sync targets & LAN URL'
                           : 'None in file'
-                      }
+                      },
+                      ...(s.hasSigningKey
+                        ? [
+                            {
+                              key: 'signingKey',
+                              label: 'Shop Signing Key (ECDSA P-256)',
+                              available: true,
+                              detail: 'Restores cryptographic ownership of your public shop listing & shared jobs'
+                            }
+                          ]
+                        : [])
                     ]
                     const selectedCount = items.filter((it) => it.available && sel[it.key]).length
                     return `
@@ -988,7 +1059,9 @@ export function renderSyncView(container, app) {
       localFirst.publishPublicShopShare().then((res) => {
         if (!res.syncedToCloud) {
           setFeedback(
-            'Could not reach cloud Firestore right now. Connect to the internet to sync your Customer Menu & opening hours to the map.',
+            res.syncError
+              ? `Could not publish public shop listing: ${res.syncError}`
+              : 'Could not reach cloud Firestore right now. Connect to the internet to sync your Customer Menu & opening hours to the map.',
             'error'
           )
         } else if (res.readiness?.listedOnMap) {
@@ -1542,9 +1615,40 @@ export function renderSyncView(container, app) {
       })
     })
 
+    wrapper.querySelector('#btn-request-persistent-storage')?.addEventListener('click', () => {
+      localFirst
+        .requestPersistentStorage()
+        .then((st) => {
+          storageStatus = st
+          setFeedback(
+            st.persisted
+              ? 'Browser granted persistent storage — local workshop data is protected from automatic eviction.'
+              : 'Browser kept best-effort storage (installing as a PWA or enabling Cloud/LAN Sync ensures durability).',
+            st.persisted ? 'success' : 'info'
+          )
+          render()
+        })
+        .catch(() => {})
+    })
+
+    wrapper.querySelector('#btn-flush-offline-queues')?.addEventListener('click', () => {
+      localFirst
+        .flushOfflineQueues()
+        .then((res) => {
+          setFeedback(
+            res.offline
+              ? 'Still offline — queued updates will sync automatically once back online.'
+              : `Synced ${res.chatFlushed} queued chat message(s) and ${res.jobsFlushed} shared job(s).`,
+            res.offline ? 'info' : 'success'
+          )
+          render()
+        })
+        .catch(() => {})
+    })
+
     wrapper.querySelector('#btn-export-backup')?.addEventListener('click', () => {
       const pwd = wrapper.querySelector('#backup-passphrase')?.value.trim() || ''
-      const payload = {
+      const basePayload = {
         ...localFirst.getPayloadFromState(),
         syncSettings: {
           syncCode: localFirst.SyncTargets.Firestore.getExistingSyncCode() || '',
@@ -1555,17 +1659,31 @@ export function renderSyncView(container, app) {
           shareMode: isFirestoreShareMode()
         }
       }
+      // Only include the Shop Owner's private ECDSA signing key when the backup IS encrypted!
       const exportPromise = pwd
-        ? localFirst.E2EE.encrypt(payload, pwd)
-        : Promise.resolve(JSON.stringify(payload, null, 2))
+        ? (localFirst.state?.role === 'shop' &&
+          localFirst.CryptoKeys &&
+          typeof localFirst.CryptoKeys.exportStoredKeyPair === 'function'
+            ? localFirst.CryptoKeys.exportStoredKeyPair()
+                .then((kp) =>
+                  kp && kp.privateKeyJwk && kp.publicKeySpki
+                    ? { ...basePayload, shopOwnerKeypair: kp }
+                    : basePayload
+                )
+                .catch(() => basePayload)
+            : Promise.resolve(basePayload)
+          ).then((enriched) => localFirst.E2EE.encrypt(enriched, pwd))
+        : Promise.resolve(JSON.stringify(basePayload, null, 2))
 
       exportPromise
         .then((contentStr) => {
           triggerFileDownload(contentStr, `bikefix_backup_${localFirst.getTodayKey()}.json`)
           setFeedback(
             pwd
-              ? 'Exported AES-256-GCM encrypted backup!'
-              : 'Exported local JSON backup!',
+              ? localFirst.state?.role === 'shop'
+                ? 'Exported AES-256-GCM encrypted backup (including Shop Signing Key)!'
+                : 'Exported AES-256-GCM encrypted backup!'
+              : 'Exported local JSON backup (unencrypted — Shop Signing Key omitted for safety).',
             'success'
           )
           render()
@@ -1625,7 +1743,8 @@ export function renderSyncView(container, app) {
                   summary.bikesCount > 0 ||
                   summary.jobsCount > 0 ||
                   summary.hasSettings ||
-                  summary.hasSyncSettings)
+                  summary.hasSyncSettings ||
+                  summary.hasSigningKey)
             )
             if (!hasAnySection) {
               throw new Error(
@@ -1646,7 +1765,8 @@ export function renderSyncView(container, app) {
                 bikes: summary.bikesCount > 0,
                 jobs: summary.jobsCount > 0,
                 settings: summary.hasSettings && !summary.exportedFromCache,
-                syncSettings: summary.hasSyncSettings
+                syncSettings: summary.hasSyncSettings,
+                signingKey: summary.hasSigningKey
               }
             }
             setFeedback(
@@ -1684,7 +1804,8 @@ export function renderSyncView(container, app) {
         bikes: s.bikesCount > 0,
         jobs: s.jobsCount > 0,
         settings: s.hasSettings,
-        syncSettings: s.hasSyncSettings
+        syncSettings: s.hasSyncSettings,
+        signingKey: s.hasSigningKey
       }
       render()
     })
@@ -1698,7 +1819,8 @@ export function renderSyncView(container, app) {
         bikes: false,
         jobs: false,
         settings: false,
-        syncSettings: false
+        syncSettings: false,
+        signingKey: false
       }
       render()
     })
@@ -1729,7 +1851,8 @@ export function renderSyncView(container, app) {
           sel.bikes ? `${res.bikesCount} bike(s)` : '',
           sel.jobs ? `${res.jobsCount} job(s)` : '',
           sel.settings ? 'preferences' : '',
-          sel.syncSettings && res.syncSettingsApplied ? 'sync settings' : ''
+          sel.syncSettings && res.syncSettingsApplied ? 'sync settings' : '',
+          sel.signingKey && res.signingKeyQueued ? 'shop signing key' : ''
         ]
           .filter(Boolean)
           .join(', ')
@@ -1739,6 +1862,15 @@ export function renderSyncView(container, app) {
             : `Imported selected backup data (${importedSummary})!`,
           'success'
         )
+        if (res.signingKeyQueued && res.signingKeyPromise) {
+          res.signingKeyPromise.then((restored) => {
+            if (restored && !destroyed) {
+              publicKeyStr = localFirst.CLIENT_ID || publicKeyStr
+              updateAppUser()
+              render()
+            }
+          })
+        }
         render()
       } catch (err) {
         setFeedback(formatUserError(err, { kind: 'backup' }), 'error')

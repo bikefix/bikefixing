@@ -1,4 +1,4 @@
-const CACHE_NAME = 'bikefix-v1.6.2'
+const CACHE_NAME = 'bikefix-v1.6.3'
 const PRECACHE_URLS = [
   '/',
   '/index.html',
@@ -53,7 +53,7 @@ self.addEventListener('fetch', (event) => {
   if (req.method !== 'GET') return
 
   const url = new URL(req.url)
-  // Bypass cross-origin requests (Firestore, OSM tiles, Typesense, etc.), local emulators, and MCP API
+  // Bypass cross-origin requests (Firestore, OSM tiles, etc.), local emulators, and MCP API
   if (url.origin !== self.location.origin) return
   if (url.pathname === '/mcp' || url.pathname.startsWith('/mcp/')) return
 

@@ -327,6 +327,7 @@ export function createSyncManager(core) {
       return this.pullAndMergeAll({
         detectConflicts: true,
         skipEmptyUpload: !hadLocalRole,
+        skipKeyAdoption: Boolean(hintRole && hintRole !== 'shop'),
         throwOnTargetError: true
       }).then((res) => {
         // When a brand-new device scans a QR code, mirror the exact role & name of the device
@@ -391,6 +392,74 @@ export function createSyncManager(core) {
       })
     },
 
+    _attachEncryptedOwnerKeyIfShop(payload) {
+      if (!payload) return Promise.resolve(payload)
+      if (
+        core.state?.role === 'shop' &&
+        core.CryptoKeys &&
+        typeof core.CryptoKeys.exportStoredKeyPair === 'function'
+      ) {
+        return core.CryptoKeys.exportStoredKeyPair()
+          .then((kp) =>
+            kp && kp.privateKeyJwk && kp.publicKeySpki
+              ? { ...payload, shopOwnerKeypair: kp }
+              : payload
+          )
+          .catch(() => payload)
+      }
+      // Preserve an existing owner signing key on the encrypted channel so Mechanic/Receptionist
+      // edits never wipe out the Owner's backed-up signing key (without adopting it locally).
+      if (
+        this._syncedShopOwnerKeypair &&
+        this._syncedShopOwnerKeypair.privateKeyJwk &&
+        this._syncedShopOwnerKeypair.publicKeySpki
+      ) {
+        return Promise.resolve({
+          ...payload,
+          shopOwnerKeypair: this._syncedShopOwnerKeypair
+        })
+      }
+      return Promise.resolve(payload)
+    },
+
+    _maybeAdoptSyncedShopOwnerKey(remotePayload, initialLocal) {
+      const incomingKp = remotePayload?.shopOwnerKeypair
+      if (incomingKp && incomingKp.privateKeyJwk && incomingKp.publicKeySpki) {
+        this._syncedShopOwnerKeypair = incomingKp
+      }
+      if (
+        !incomingKp ||
+        !incomingKp.privateKeyJwk ||
+        !incomingKp.publicKeySpki ||
+        core.state?.role !== 'shop' ||
+        !core.CryptoKeys ||
+        typeof core.CryptoKeys.importStoredKeyPair !== 'function'
+      ) {
+        return Promise.resolve(false)
+      }
+      // Never overwrite an already-published shop's own distinct signing keypair
+      if (
+        initialLocal?.profile?.lastPublicPublishAt &&
+        core.CLIENT_ID &&
+        core.CLIENT_ID !== incomingKp.publicKeySpki
+      ) {
+        return Promise.resolve(false)
+      }
+      if (core.CLIENT_ID === incomingKp.publicKeySpki) {
+        return Promise.resolve(false)
+      }
+      return core.CryptoKeys.importStoredKeyPair(incomingKp)
+        .then((restored) => {
+          if (restored && restored.publicKeyBase64) {
+            core.CLIENT_ID = restored.publicKeyBase64
+            core.emitChange('signing_key_restored', { publicKey: restored.publicKeyBase64 })
+            return true
+          }
+          return false
+        })
+        .catch(() => false)
+    },
+
     broadcastWrite(payload, options = {}) {
       const self = this
       const targets = self.settings.enabledTargets || []
@@ -411,7 +480,9 @@ export function createSyncManager(core) {
         core.state.remoteHashHistory.includes(currentHash)
 
       const prepareDataPromise = passphrase
-        ? core.E2EE.encrypt(targetPayload, passphrase)
+        ? self
+            ._attachEncryptedOwnerKeyIfShop(targetPayload)
+            .then((enrichedPayload) => core.E2EE.encrypt(enrichedPayload, passphrase))
         : Promise.resolve(JSON.stringify(targetPayload))
 
       return prepareDataPromise.then((encryptedOrPlainText) => {
@@ -600,6 +671,16 @@ export function createSyncManager(core) {
             core.saveState(true)
             core.emitChange('multi_device_sync', { hasChanges: true })
           }
+          const remoteWithKey = decodedPayloads.find(
+            (p) => p && p.shopOwnerKeypair && p.shopOwnerKeypair.privateKeyJwk
+          )
+          if (remoteWithKey?.shopOwnerKeypair) {
+            self._syncedShopOwnerKeypair = remoteWithKey.shopOwnerKeypair
+          }
+          const adoptKeyPromise =
+            !options.skipKeyAdoption && remoteWithKey
+              ? self._maybeAdoptSyncedShopOwnerKey(remoteWithKey, initialLocal)
+              : Promise.resolve(false)
           if (detectedConflicts) {
             core.pendingProfileConflicts = detectedConflicts
             core.emitChange('profile_conflict', { conflicts: detectedConflicts })
@@ -613,25 +694,27 @@ export function createSyncManager(core) {
 
           // Defer overwriting remote shop profile / items while the user chooses in "Ask Me" mode;
           // resolveProfileConflicts() will broadcast the winner!
-          if (!allRemotesHaveFinalHash && !detectedConflicts) {
-            return self
-              .broadcastWrite(currentMerged, {
-                force: true,
-                throwOnError: Boolean(options.throwOnTargetError)
-              })
-              .then(() => ({
-                merged: true,
-                hasChanges,
-                conflicts: null,
-                conflictStrategy: mergeOpts.conflictStrategy
-              }))
-          }
-          return {
-            merged: true,
-            hasChanges,
-            conflicts: detectedConflicts,
-            conflictStrategy: mergeOpts.conflictStrategy
-          }
+          return adoptKeyPromise.then(() => {
+            if (!allRemotesHaveFinalHash && !detectedConflicts) {
+              return self
+                .broadcastWrite(currentMerged, {
+                  force: true,
+                  throwOnError: Boolean(options.throwOnTargetError)
+                })
+                .then(() => ({
+                  merged: true,
+                  hasChanges,
+                  conflicts: null,
+                  conflictStrategy: mergeOpts.conflictStrategy
+                }))
+            }
+            return {
+              merged: true,
+              hasChanges,
+              conflicts: detectedConflicts,
+              conflictStrategy: mergeOpts.conflictStrategy
+            }
+          })
         })
       })
     }

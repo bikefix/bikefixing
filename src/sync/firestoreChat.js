@@ -1,31 +1,148 @@
-import { COLLECTIONS } from '../core/constants.js'
+import { COLLECTIONS, STORAGE_KEYS, SIGNING_CONTRACTS } from '../core/constants.js'
+
+function readOfflineChatOutbox() {
+  if (typeof localStorage === 'undefined') return []
+  try {
+    const parsed = JSON.parse(localStorage.getItem(STORAGE_KEYS.OFFLINE_CHAT_OUTBOX) || '[]')
+    return Array.isArray(parsed)
+      ? parsed.filter((m) => m && m.docId && m.msgId && m.ciphertext && m.signature)
+      : []
+  } catch {
+    return []
+  }
+}
+
+function writeOfflineChatOutbox(items) {
+  if (typeof localStorage === 'undefined') return
+  try {
+    if (!items || items.length === 0) {
+      localStorage.removeItem(STORAGE_KEYS.OFFLINE_CHAT_OUTBOX)
+    } else {
+      localStorage.setItem(STORAGE_KEYS.OFFLINE_CHAT_OUTBOX, JSON.stringify(items))
+    }
+  } catch {
+    // ignore storage errors
+  }
+}
+
+function enqueueOfflineChatEnvelope(envelope) {
+  const list = readOfflineChatOutbox()
+  if (!list.some((m) => m.docId === envelope.docId && m.msgId === envelope.msgId)) {
+    list.push(envelope)
+    writeOfflineChatOutbox(list)
+  }
+}
+
+function isTransientNetworkError(err) {
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) return true
+  const code = String(err?.code || '').toLowerCase()
+  if (code === 'permission-denied' || code === 'unauthenticated' || code === 'invalid-argument') {
+    return false
+  }
+  const msg = String(err?.message || err || '').toLowerCase()
+  if (msg.includes('permission') || msg.includes('unauthorized') || msg.includes('unit test')) {
+    return false
+  }
+  return (
+    code === 'unavailable' ||
+    code === 'deadline-exceeded' ||
+    msg.includes('offline') ||
+    msg.includes('network') ||
+    msg.includes('failed to fetch') ||
+    msg.includes('could not reach') ||
+    msg.includes('unavailable')
+  )
+}
 
 export function createFirestoreChatMethods(core) {
   return {
-  registerUserPublicKeyForChat(docId) {
-    if (!docId) return Promise.resolve(null)
+  getOfflineChatOutbox() {
+    return readOfflineChatOutbox()
+  },
+
+  flushOfflineChatOutbox() {
+    const queued = readOfflineChatOutbox()
+    if (queued.length === 0) {
+      return Promise.resolve({ attempted: 0, flushed: 0, remaining: 0 })
+    }
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      return Promise.resolve({ attempted: 0, flushed: 0, remaining: queued.length })
+    }
     const self = this
-    return core.CryptoKeys.getOrCreateUserKeyPair()
-      .then((userKey) =>
-        self.init().then(() => {
-          const pubKey = userKey.publicKeyBase64
-          const docRef = self.db.collection(COLLECTIONS.SHARED_JOBS).doc(docId)
-          return docRef.get().then((snap) => {
-            if (snap && snap.exists) {
-              const data = snap.data() || {}
-              const allowed = Array.isArray(data.allowedPublicKeys)
-                ? data.allowedPublicKeys
-                : []
-              if (!allowed.includes(pubKey)) {
-                const updated = Array.from(new Set([...allowed, pubKey]))
-                return docRef.set({ allowedPublicKeys: updated }, { merge: true })
-              }
+    return self
+      .init()
+      .then(async () => {
+        const remaining = []
+        let flushed = 0
+        for (const item of queued) {
+          try {
+            await self.db
+              .collection(COLLECTIONS.JOB_CHATS)
+              .doc(item.docId)
+              .collection(COLLECTIONS.JOB_CHAT_MESSAGES)
+              .doc(item.msgId)
+              .set({
+                docId: item.docId,
+                msgId: item.msgId,
+                ciphertext: item.ciphertext,
+                writerPublicKey: item.writerPublicKey,
+                signature: item.signature,
+                timestamp: item.timestamp || Date.now()
+              })
+            flushed += 1
+          } catch (err) {
+            if (isTransientNetworkError(err)) {
+              remaining.push(item)
             }
-          })
-        })
-      )
+          }
+        }
+        writeOfflineChatOutbox(remaining)
+        return { attempted: queued.length, flushed, remaining: remaining.length }
+      })
+      .catch(() => ({ attempted: queued.length, flushed: 0, remaining: queued.length }))
+  },
+
+  registerUserPublicKeyForChat(docId, passphrase = '', options = {}) {
+    if (!docId) return Promise.resolve(null)
+    const cleanMode = options.mode === 'editor' && options.editorSecret ? 'editor' : 'chat'
+    const secretForProof =
+      cleanMode === 'editor' ? String(options.editorSecret || '').trim() : String(passphrase || '').trim()
+    if (!secretForProof) {
+      return Promise.resolve(null)
+    }
+
+    const authInput =
+      cleanMode === 'editor'
+        ? SIGNING_CONTRACTS.sharedJobEditorAuthInput(docId, secretForProof)
+        : SIGNING_CONTRACTS.sharedJobChatAuthInput(docId, secretForProof)
+
+    return Promise.all([
+      core.CryptoKeys.getOrCreateUserKeyPair(),
+      core.CryptoKeys.sha256Hex(authInput)
+    ])
+      .then(([userKey, authProof]) => {
+        const payloadToSign = SIGNING_CONTRACTS.registerSharedJobParticipant(
+          docId,
+          cleanMode,
+          authProof
+        )
+        return core.CryptoKeys.signPayload(userKey.privateKey, payloadToSign).then((signature) =>
+          core.callCloudFunction(
+            'registerSharedJobParticipant',
+            {
+              docId,
+              mode: cleanMode,
+              authProof,
+              participantPublicKey: userKey.publicKeyBase64,
+              signature
+            },
+            options
+          )
+        )
+      })
       .catch((err) => {
         console.warn('registerUserPublicKeyForChat warning:', err)
+        return null
       })
   },
 
@@ -180,24 +297,38 @@ export function createFirestoreChatMethods(core) {
 
       return core.CryptoKeys.encryptChatMessage(payloadObj, secretKey).then((ciphertext) => {
         const payloadToSign = `${docId}:${msgId}:${ciphertext}`
-        return core.CryptoKeys.signPayload(userKey.privateKey, payloadToSign).then((sig) =>
-          self.init().then(() =>
-            self.db
-              .collection(COLLECTIONS.JOB_CHATS)
-              .doc(docId)
-              .collection(COLLECTIONS.JOB_CHAT_MESSAGES)
-              .doc(msgId)
-              .set({
-                docId,
-                msgId,
-                ciphertext,
-                writerPublicKey: userKey.publicKeyBase64,
-                signature: sig,
-                timestamp: Date.now()
-              })
-              .then(() => payloadObj)
-          )
-        )
+        return core.CryptoKeys.signPayload(userKey.privateKey, payloadToSign).then((sig) => {
+          const envelope = {
+            docId,
+            msgId,
+            ciphertext,
+            writerPublicKey: userKey.publicKeyBase64,
+            signature: sig,
+            timestamp: Date.now()
+          }
+          if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+            enqueueOfflineChatEnvelope(envelope)
+            return { ...payloadObj, queuedOffline: true }
+          }
+          return self
+            .init()
+            .then(() =>
+              self.db
+                .collection(COLLECTIONS.JOB_CHATS)
+                .doc(docId)
+                .collection(COLLECTIONS.JOB_CHAT_MESSAGES)
+                .doc(msgId)
+                .set(envelope)
+                .then(() => payloadObj)
+            )
+            .catch((err) => {
+              if (isTransientNetworkError(err)) {
+                enqueueOfflineChatEnvelope(envelope)
+                return { ...payloadObj, queuedOffline: true }
+              }
+              throw err
+            })
+        })
       })
     })
   },

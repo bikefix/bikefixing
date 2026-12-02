@@ -1,12 +1,30 @@
 import { getServerTimestamp } from './firebaseClient.js'
-import { STORAGE_KEYS, COLLECTIONS } from '../core/constants.js'
+import { STORAGE_KEYS, COLLECTIONS, SIGNING_CONTRACTS } from '../core/constants.js'
 import { formatUserError, isWrongPassphraseError } from '../core/errorMessages.js'
 import {
   isChunkedManifest,
   prepareFirestoreCiphertext,
-  resolveFirestoreCiphertext,
-  cleanupPreviousChunks
+  resolveFirestoreCiphertext
 } from './firestoreChunking.js'
+
+function generateRandomSyncCode() {
+  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
+  const bytes = new Uint8Array(8)
+  if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') {
+    crypto.getRandomValues(bytes)
+  } else {
+    for (let i = 0; i < bytes.length; i++) {
+      bytes[i] = Math.floor(Math.random() * 256)
+    }
+  }
+  let part1 = ''
+  let part2 = ''
+  for (let i = 0; i < 4; i++) {
+    part1 += chars.charAt(bytes[i] % chars.length)
+    part2 += chars.charAt(bytes[i + 4] % chars.length)
+  }
+  return `HAB-${part1}-${part2}`
+}
 
 export function createFirestoreBackupMethods(core) {
   return {
@@ -14,12 +32,7 @@ export function createFirestoreBackupMethods(core) {
     if (typeof localStorage === 'undefined') return 'HAB-DEFAULT'
     let code = localStorage.getItem(STORAGE_KEYS.SYNC_CODE)
     if (!code) {
-      const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
-      let rand = 'HAB-'
-      for (let i = 0; i < 6; i++) {
-        rand += chars.charAt(Math.floor(Math.random() * chars.length))
-      }
-      code = rand
+      code = generateRandomSyncCode()
       try {
         localStorage.setItem(STORAGE_KEYS.SYNC_CODE, code)
       } catch (e) {
@@ -64,12 +77,7 @@ export function createFirestoreBackupMethods(core) {
   },
 
   generateNewSyncCode() {
-    const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
-    let rand = 'HAB-'
-    for (let i = 0; i < 6; i++) {
-      rand += chars.charAt(Math.floor(Math.random() * chars.length))
-    }
-    return this.setSyncCode(rand)
+    return this.setSyncCode(generateRandomSyncCode())
   },
 
   validateChannelAccess(syncCode, passphrase) {
@@ -110,7 +118,7 @@ export function createFirestoreBackupMethods(core) {
 
   uploadBackup(encryptedText, options = {}) {
     const self = this
-    const syncCode = self.getSyncCode()
+    const syncCode = String(self.getSyncCode() || '').trim().toUpperCase()
     if (!encryptedText || !encryptedText.startsWith('ENC:')) {
       return Promise.reject(
         new Error(
@@ -132,54 +140,74 @@ export function createFirestoreBackupMethods(core) {
         return Promise.reject(new Error('Master Passphrase is required for cloud upload.'))
       }
 
-      const performUpload = (prevManifest = null) => {
-        const serverTs = getServerTimestamp()
-        return prepareFirestoreCiphertext({
-          docRef,
-          fullCiphertext: encryptedText,
-          passphrase,
-          dataHash: currentDataHash,
-          E2EE: core.E2EE,
-          serverTs,
-          ...(options.maxInlineChars ? { maxInlineChars: options.maxInlineChars } : {}),
-          ...(options.chunkSize ? { chunkSize: options.chunkSize } : {})
-        }).then((prepared) => {
-          if (self.getSyncCode() === syncCode) {
-            self.lastSentCiphertext = prepared.parentCiphertext
-            if (!core.state.remoteHashHistory) core.state.remoteHashHistory = []
-            if (currentDataHash && !core.state.remoteHashHistory.includes(currentDataHash)) {
-              core.state.remoteHashHistory.push(currentDataHash)
-              if (core.state.remoteHashHistory.length > 50) {
-                core.state.remoteHashHistory.shift()
+      return Promise.all([
+        docRef.get(),
+        core.CryptoKeys.getOrCreateUserKeyPair(),
+        core.CryptoKeys.sha256Hex(SIGNING_CONTRACTS.workshopSyncAuthInput(syncCode, passphrase))
+      ]).then(([doc, userKey, channelAuthHash]) => {
+        core.CLIENT_ID = userKey.publicKeyBase64
+        const remoteData = doc && doc.exists && doc.data() ? doc.data() : null
+
+        const performUpload = ({ isOwnerWrite, existingOwner, existingAllowed }) => {
+          const serverTs = getServerTimestamp()
+          return prepareFirestoreCiphertext({
+            docRef,
+            fullCiphertext: encryptedText,
+            passphrase,
+            dataHash: currentDataHash,
+            E2EE: core.E2EE,
+            serverTs,
+            signChunk: (chunkId, chunkCipher) =>
+              core.CryptoKeys.signPayload(
+                userKey.privateKey,
+                SIGNING_CONTRACTS.workshopSyncChunk(syncCode, chunkId, chunkCipher)
+              ).then((chunkSig) => ({
+                writerPublicKey: userKey.publicKeyBase64,
+                signature: chunkSig
+              })),
+            ...(options.maxInlineChars ? { maxInlineChars: options.maxInlineChars } : {}),
+            ...(options.chunkSize ? { chunkSize: options.chunkSize } : {})
+          }).then((prepared) => {
+            if (self.getSyncCode() === syncCode) {
+              self.lastSentCiphertext = prepared.parentCiphertext
+              if (!core.state.remoteHashHistory) core.state.remoteHashHistory = []
+              if (currentDataHash && !core.state.remoteHashHistory.includes(currentDataHash)) {
+                core.state.remoteHashHistory.push(currentDataHash)
+                if (core.state.remoteHashHistory.length > 50) {
+                  core.state.remoteHashHistory.shift()
+                }
               }
             }
-          }
-          return docRef
-            .set(
-              {
+            const sigPayload = SIGNING_CONTRACTS.workshopSyncWrite(
+              syncCode,
+              prepared.parentCiphertext,
+              currentDataHash
+            )
+            return core.CryptoKeys.signPayload(userKey.privateKey, sigPayload).then((signature) => {
+              const ownerPublicKey = isOwnerWrite ? userKey.publicKeyBase64 : existingOwner
+              const writeDoc = {
                 ciphertext: prepared.parentCiphertext,
                 chunked: prepared.chunked,
+                chunkPrefix: prepared.chunkPrefix || '',
                 chunkCount: prepared.chunkCount,
                 updatedAt: serverTs,
-                hashOfdata: currentDataHash
-              },
-              { merge: true }
-            )
-            .then(() => {
-              if (prevManifest) {
-                cleanupPreviousChunks({
-                  docRef,
-                  prevManifest,
-                  currentPrefix: prepared.chunkPrefix
-                }).catch(() => {})
+                hashOfdata: currentDataHash,
+                writerPublicKey: userKey.publicKeyBase64,
+                signature,
+                ownerPublicKey
               }
+              if (isOwnerWrite) {
+                writeDoc.channelAuthHash = channelAuthHash
+                writeDoc.allowedPublicKeys = Array.from(
+                  new Set([...(existingAllowed || []), userKey.publicKeyBase64])
+                )
+              }
+              return docRef.set(writeDoc, { merge: true })
             })
-        })
-      }
+          })
+        }
 
-      return docRef.get().then((doc) => {
-        if (doc && doc.exists && doc.data() && doc.data().ciphertext) {
-          const remoteData = doc.data()
+        if (remoteData && remoteData.ciphertext) {
           if (!remoteData.ciphertext.startsWith('ENC:')) {
             return Promise.reject(new Error('Unencrypted cloud payload rejected.'))
           }
@@ -199,10 +227,38 @@ export function createFirestoreBackupMethods(core) {
               if (remoteHash && remoteHash === currentDataHash) {
                 return Promise.resolve()
               }
-              return performUpload(prevManifest)
+              const existingOwner = String(remoteData.ownerPublicKey || '').trim()
+              const existingAllowed = Array.isArray(remoteData.allowedPublicKeys)
+                ? [...remoteData.allowedPublicKeys]
+                : []
+              const isOwnerWrite = !existingOwner || existingOwner === userKey.publicKeyBase64
+              const isAlreadyAuthorized =
+                isOwnerWrite || existingAllowed.includes(userKey.publicKeyBase64)
+
+              const authStep = isAlreadyAuthorized
+                ? Promise.resolve()
+                : core.CryptoKeys.signPayload(
+                    userKey.privateKey,
+                    SIGNING_CONTRACTS.authorizeWorkshopSyncDevice(syncCode, channelAuthHash)
+                  ).then((authSig) =>
+                    core.callCloudFunction(
+                      'authorizeWorkshopSyncDevice',
+                      {
+                        syncCode,
+                        authProof: channelAuthHash,
+                        participantPublicKey: userKey.publicKeyBase64,
+                        signature: authSig
+                      },
+                      options
+                    )
+                  )
+
+              return authStep.then(() =>
+                performUpload({ isOwnerWrite, existingOwner, existingAllowed })
+              )
             })
         }
-        return performUpload(null)
+        return performUpload({ isOwnerWrite: true, existingOwner: '', existingAllowed: [] })
       })
     })
   },
@@ -345,6 +401,15 @@ export function createFirestoreBackupMethods(core) {
                       core.applyPayloadToState(merged)
                       core.saveState(true)
                       core.emitChange('multi_device_sync', { syncCode, remoteHash })
+                    }
+                    if (
+                      remotePayload.shopOwnerKeypair &&
+                      core.SyncManager?._maybeAdoptSyncedShopOwnerKey
+                    ) {
+                      core.SyncManager._maybeAdoptSyncedShopOwnerKey(
+                        remotePayload,
+                        currentLocal
+                      ).catch(() => {})
                     }
                     if (detectedConflicts) {
                       core.pendingProfileConflicts = detectedConflicts

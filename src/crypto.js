@@ -326,6 +326,19 @@ export const CryptoKeys = {
   base64ToArrayBuffer,
   _cachedKeyPair: null,
 
+  sha256Hex(input) {
+    const subtle = getSubtleCrypto()
+    if (!subtle) {
+      return Promise.reject(new Error('Web Crypto API is required'))
+    }
+    const bytes = new TextEncoder().encode(String(input || ''))
+    return subtle.digest('SHA-256', bytes).then((buf) =>
+      Array.from(new Uint8Array(buf))
+        .map((b) => b.toString(16).padStart(2, '0'))
+        .join('')
+    )
+  },
+
   generateKeyPair() {
     const subtle = getSubtleCrypto()
     if (!subtle) {
@@ -462,6 +475,90 @@ export const CryptoKeys = {
         const result = {
           privateKey: generatedKeys.privateKey,
           publicKey: generatedKeys.publicKey,
+          publicKeyBase64: pubSpki
+        }
+        this._cachedKeyPair = result
+        return result
+      })
+  },
+
+  exportStoredKeyPair() {
+    return this.getOrCreateUserKeyPair().then((kp) => {
+      if (typeof localStorage !== 'undefined') {
+        try {
+          const raw =
+            localStorage.getItem('bikefix_ec_keypair') ||
+            localStorage.getItem('habitual_ec_keypair')
+          if (raw) {
+            const parsed = JSON.parse(raw)
+            if (
+              parsed &&
+              parsed.privateKeyJwk &&
+              parsed.publicKeySpki &&
+              parsed.publicKeySpki === kp.publicKeyBase64
+            ) {
+              return {
+                privateKeyJwk: parsed.privateKeyJwk,
+                publicKeySpki: parsed.publicKeySpki
+              }
+            }
+          }
+        } catch {
+          // fall through to live Web Crypto export
+        }
+      }
+      return this.exportPrivateKey(kp.privateKey).then((privateKeyJwk) => ({
+        privateKeyJwk,
+        publicKeySpki: kp.publicKeyBase64
+      }))
+    })
+  },
+
+  importStoredKeyPair(keyData) {
+    if (
+      !keyData ||
+      typeof keyData !== 'object' ||
+      !keyData.privateKeyJwk ||
+      !keyData.publicKeySpki
+    ) {
+      return Promise.reject(new Error('Invalid ECDSA signing keypair payload.'))
+    }
+    const pubSpki = String(keyData.publicKeySpki).trim()
+    const privJwk =
+      typeof keyData.privateKeyJwk === 'string'
+        ? keyData.privateKeyJwk
+        : JSON.stringify(keyData.privateKeyJwk)
+    let importedPrivate = null
+    let importedPublic = null
+    return Promise.all([this.importPrivateKey(privJwk), this.importPublicKey(pubSpki)])
+      .then(([priv, pub]) => {
+        importedPrivate = priv
+        importedPublic = pub
+        const probe = 'bikefix_keypair_verify_' + Date.now()
+        return this.signPayload(importedPrivate, probe).then((sig) =>
+          this.verifySignature(pubSpki, sig, probe).then((ok) => {
+            if (!ok) {
+              throw new Error('ECDSA private key does not match public key.')
+            }
+          })
+        )
+      })
+      .then(() => {
+        if (typeof localStorage !== 'undefined') {
+          try {
+            const serialized = JSON.stringify({
+              privateKeyJwk: privJwk,
+              publicKeySpki: pubSpki
+            })
+            localStorage.setItem('habitual_ec_keypair', serialized)
+            localStorage.setItem('bikefix_ec_keypair', serialized)
+          } catch (e) {
+            console.warn('Unable to store imported keypair in localStorage:', e)
+          }
+        }
+        const result = {
+          privateKey: importedPrivate,
+          publicKey: importedPublic,
           publicKeyBase64: pubSpki
         }
         this._cachedKeyPair = result

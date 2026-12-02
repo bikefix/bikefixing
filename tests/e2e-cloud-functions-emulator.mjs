@@ -23,9 +23,10 @@
  *    - Keeps valid authorized participant-signed messages.
  */
 import assert from 'node:assert/strict'
-import { webcrypto } from 'node:crypto'
+import { createHash, webcrypto } from 'node:crypto'
 
 const subtle = webcrypto.subtle
+const sha256Hex = (str) => createHash('sha256').update(String(str)).digest('hex')
 const PROJECT_ID = 'bikefix-248611'
 const REGION = 'europe-west2'
 const FUNCTIONS_BASE = `http://127.0.0.1:5001/${PROJECT_ID}/${REGION}`
@@ -1015,8 +1016,9 @@ async function run() {
   })
   assert.equal(oversizedRes.ok, false, 'Unchunked >1 MiB ciphertext must be rejected by Firestore')
 
-  // 9b. Chunked workshop_sync write + read succeeds through real Firestore Rules!
+  // 9b. Chunked ECDSA-signed workshop_sync write + read + device authorization + server chunk cleanup!
   const bigSyncCode = 'CHUNK_' + Math.random().toString(36).slice(2, 7).toUpperCase()
+  const wsAuthHash = sha256Hex(`bikefix_workshop_sync:${bigSyncCode}:${bigPass}`)
   const wsDocRef = makeRestDocRef(`workshop_sync/${bigSyncCode}`)
   const wsPrepared = await prepareFirestoreCiphertext({
     docRef: wsDocRef,
@@ -1024,17 +1026,39 @@ async function run() {
     passphrase: bigPass,
     dataHash: 'bighash123',
     E2EE,
-    serverTs: Date.now()
+    serverTs: Date.now(),
+    signChunk: async (chunkId, chunkCipher) => ({
+      writerPublicKey: owner.publicKeyBase64,
+      signature: await signPayload(
+        owner.privateKey,
+        `workshop_sync:${bigSyncCode}:chunk:${chunkId}:${chunkCipher}`
+      )
+    })
   })
   assert.equal(wsPrepared.chunked, true)
   assert.ok(wsPrepared.chunkCount >= 3, 'Expected >= 3 chunks for >1.6 MB ciphertext')
+  const wsParentSig = await signPayload(
+    owner.privateKey,
+    `workshop_sync:${bigSyncCode}:${wsPrepared.parentCiphertext}:bighash123`
+  )
   await wsDocRef.set({
     ciphertext: wsPrepared.parentCiphertext,
     chunked: true,
+    chunkPrefix: wsPrepared.chunkPrefix,
     chunkCount: wsPrepared.chunkCount,
     hashOfdata: 'bighash123',
+    writerPublicKey: owner.publicKeyBase64,
+    ownerPublicKey: owner.publicKeyBase64,
+    allowedPublicKeys: [owner.publicKeyBase64],
+    channelAuthHash: wsAuthHash,
+    signature: wsParentSig,
     updatedAt: Date.now()
   })
+
+  // Wait briefly so onWorkshopSyncCreate verifies the signed manifest (must NOT delete it!)
+  await new Promise((r) => setTimeout(r, 700))
+  const wsSnap = await wsDocRef.get()
+  assert.equal(wsSnap.exists, true, 'onWorkshopSyncCreate must accept valid signed workshop_sync doc')
 
   // Plaintext chunk under workshop_sync/{code}/chunks MUST be blocked by firestore.rules (403)
   const badWsChunkRes = await fetch(
@@ -1047,7 +1071,33 @@ async function run() {
   )
   assert.equal(badWsChunkRes.status, 403, 'Plaintext chunk write must be blocked by firestore.rules')
 
-  const wsSnap = await wsDocRef.get()
+  // Unauthorized attacker cannot overwrite workshop_sync/{code}, write chunks, OR delete chunks (403)!
+  const atkWsSig = await signPayload(attacker.privateKey, `workshop_sync:${bigSyncCode}:ENC:evil:bad`)
+  const atkWsWriteRes = await fetch(`${FIRESTORE_BASE}/workshop_sync/${bigSyncCode}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      fields: {
+        ciphertext: { stringValue: 'ENC:evil' },
+        hashOfdata: { stringValue: 'bad' },
+        writerPublicKey: { stringValue: attacker.publicKeyBase64 },
+        ownerPublicKey: { stringValue: owner.publicKeyBase64 },
+        signature: { stringValue: atkWsSig }
+      }
+    })
+  })
+  assert.equal(atkWsWriteRes.status, 403, 'Unauthorized attacker must be blocked (403) from overwriting workshop_sync')
+
+  const atkWsDeleteChunkRes = await fetch(
+    `${FIRESTORE_BASE}/workshop_sync/${bigSyncCode}/chunks/${wsPrepared.chunkPrefix}_0`,
+    { method: 'DELETE' }
+  )
+  assert.equal(
+    atkWsDeleteChunkRes.status,
+    403,
+    'Unauthenticated client DELETE on workshop_sync chunks must be blocked (403)'
+  )
+
   const wsResolved = await resolveFirestoreCiphertext({
     docRef: wsDocRef,
     parentCiphertext: wsSnap.data().ciphertext,
@@ -1059,8 +1109,69 @@ async function run() {
   assert.equal(wsResolved.payload.photo1, hugePayload.photo1)
   assert.equal(wsResolved.payload.photo2, hugePayload.photo2)
 
-  // 9c. Chunked signed shared_jobs write succeeds through real Firestore Rules + onShareDocumentCreate!
+  // authorizeWorkshopSyncDevice rejects wrong passphrase proof and accepts valid proof for coEditor!
+  const wrongWsProof = sha256Hex(`bikefix_workshop_sync:${bigSyncCode}:WRONG_PASS`)
+  const wrongWsAuthSig = await signPayload(
+    coEditor.privateKey,
+    `${bigSyncCode}:authorize_sync:${wrongWsProof}`
+  )
+  const wrongWsAuthRes = await callFunction('authorizeWorkshopSyncDevice', {
+    syncCode: bigSyncCode,
+    authProof: wrongWsProof,
+    participantPublicKey: coEditor.publicKeyBase64,
+    signature: wrongWsAuthSig
+  })
+  assert.equal(wrongWsAuthRes.ok, false, 'authorizeWorkshopSyncDevice must reject wrong passphrase proof')
+
+  const validWsAuthSig = await signPayload(
+    coEditor.privateKey,
+    `${bigSyncCode}:authorize_sync:${wsAuthHash}`
+  )
+  const validWsAuthRes = await callFunction('authorizeWorkshopSyncDevice', {
+    syncCode: bigSyncCode,
+    authProof: wsAuthHash,
+    participantPublicKey: coEditor.publicKeyBase64,
+    signature: validWsAuthSig
+  })
+  assert.equal(validWsAuthRes.ok, true, 'authorizeWorkshopSyncDevice should authorize paired device')
+
+  // Authorized coEditor updates workshop_sync back to inline -> onWorkshopSyncWrite cleans up superseded chunks!
+  const smallWsCipher = await E2EE.encrypt({ profile: { shopName: 'Inline After Chunked' } }, bigPass)
+  const smallWsSig = await signPayload(
+    coEditor.privateKey,
+    `workshop_sync:${bigSyncCode}:${smallWsCipher}:smallhash1`
+  )
+  const coEditorWsPatch = await fetch(
+    `${FIRESTORE_BASE}/workshop_sync/${bigSyncCode}?updateMask.fieldPaths=ciphertext&updateMask.fieldPaths=chunked&updateMask.fieldPaths=chunkPrefix&updateMask.fieldPaths=chunkCount&updateMask.fieldPaths=hashOfdata&updateMask.fieldPaths=writerPublicKey&updateMask.fieldPaths=signature`,
+    {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        fields: {
+          ciphertext: { stringValue: smallWsCipher },
+          chunked: { booleanValue: false },
+          chunkPrefix: { stringValue: '' },
+          chunkCount: { integerValue: '0' },
+          hashOfdata: { stringValue: 'smallhash1' },
+          writerPublicKey: { stringValue: coEditor.publicKeyBase64 },
+          signature: { stringValue: smallWsSig }
+        }
+      })
+    }
+  )
+  assert.equal(coEditorWsPatch.ok, true, `Authorized paired device should update workshop_sync: ${await coEditorWsPatch.text()}`)
+  await waitForCondition(async () => {
+    const oldChunk = await getFirestoreDoc(
+      `workshop_sync/${bigSyncCode}/chunks/${wsPrepared.chunkPrefix}_0`
+    )
+    return oldChunk === null
+  }, 'onWorkshopSyncWrite to clean up superseded workshop_sync chunks server-side')
+
+  // 9c. Chunked signed shared_jobs + allowedPublicKeys lock + chatPublicKeys separation + server chunk cleanup!
   const bigShareId = 'big_share_' + Math.random().toString(36).slice(2, 8)
+  const bigEditorSecret = 'EditorOnlySecret999!'
+  const bigChatAuthHash = sha256Hex(`bikefix_chat_auth:${bigShareId}:${bigPass}`)
+  const bigEditorAuthHash = sha256Hex(`bikefix_editor_auth:${bigShareId}:${bigEditorSecret}`)
   const sjDocRef = makeRestDocRef(`shared_jobs/${bigShareId}`)
   const sjPrepared = await prepareFirestoreCiphertext({
     docRef: sjDocRef,
@@ -1081,11 +1192,14 @@ async function run() {
   await sjDocRef.set({
     ciphertext: sjPrepared.parentCiphertext,
     chunked: true,
+    chunkPrefix: sjPrepared.chunkPrefix,
     chunkCount: sjPrepared.chunkCount,
     hashOfdata: 'bigsharehash',
     writerPublicKey: owner.publicKeyBase64,
     ownerPublicKey: owner.publicKeyBase64,
     allowedPublicKeys: [owner.publicKeyBase64],
+    chatAuthHash: bigChatAuthHash,
+    editorAuthHash: bigEditorAuthHash,
     signature: sjSig,
     updatedAt: Date.now()
   })
@@ -1094,6 +1208,114 @@ async function run() {
   await new Promise((r) => setTimeout(r, 800))
   const sjSnap = await sjDocRef.get()
   assert.equal(sjSnap.exists, true, 'onShareDocumentCreate must accept valid signed chunked shared_jobs manifest')
+
+  // Attacker trying to self-append their key to allowedPublicKeys via merge PATCH MUST be blocked (403)!
+  const selfAppendAllowedRes = await fetch(
+    `${FIRESTORE_BASE}/shared_jobs/${bigShareId}?updateMask.fieldPaths=allowedPublicKeys`,
+    {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        fields: {
+          allowedPublicKeys: {
+            arrayValue: {
+              values: [
+                { stringValue: owner.publicKeyBase64 },
+                { stringValue: attacker.publicKeyBase64 }
+              ]
+            }
+          }
+        }
+      })
+    }
+  )
+  assert.equal(
+    selfAppendAllowedRes.status,
+    403,
+    'Self-appending to shared_jobs allowedPublicKeys via merge PATCH must be blocked (403)'
+  )
+
+  // Attacker trying to mutate chatPublicKeys directly MUST be blocked (403)!
+  const selfAppendChatRes = await fetch(
+    `${FIRESTORE_BASE}/shared_jobs/${bigShareId}?updateMask.fieldPaths=chatPublicKeys`,
+    {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        fields: {
+          chatPublicKeys: {
+            arrayValue: { values: [{ stringValue: attacker.publicKeyBase64 }] }
+          }
+        }
+      })
+    }
+  )
+  assert.equal(
+    selfAppendChatRes.status,
+    403,
+    'Direct client write to shared_jobs chatPublicKeys must be blocked (403)'
+  )
+
+  // Read-only customer joins chat via registerSharedJobParticipant(mode: 'chat') with share password proof:
+  // Customer CAN send verified chat messages, CANNOT escalate to editor with chat proof, and CANNOT edit shared_jobs!
+  const roCustomer = await generateEcdsaKeyPair()
+  const wrongEditorEscSig = await signPayload(
+    roCustomer.privateKey,
+    `${bigShareId}:register_editor:${bigChatAuthHash}`
+  )
+  const escRes = await callFunction('registerSharedJobParticipant', {
+    docId: bigShareId,
+    mode: 'editor',
+    authProof: bigChatAuthHash,
+    participantPublicKey: roCustomer.publicKeyBase64,
+    signature: wrongEditorEscSig
+  })
+  assert.equal(escRes.ok, false, 'Chat password proof must NOT grant editor privileges')
+
+  const validChatRegSig = await signPayload(
+    roCustomer.privateKey,
+    `${bigShareId}:register_chat:${bigChatAuthHash}`
+  )
+  const chatRegRes = await callFunction('registerSharedJobParticipant', {
+    docId: bigShareId,
+    mode: 'chat',
+    authProof: bigChatAuthHash,
+    participantPublicKey: roCustomer.publicKeyBase64,
+    signature: validChatRegSig
+  })
+  assert.equal(chatRegRes.ok, true, 'Valid chat password proof should register customer in chatPublicKeys')
+
+  // Customer sends a verified chat message -> kept by onHabitChatMessageWrite!
+  const roMsgId = 'msg_ro_cust_' + Date.now()
+  const roMsgCipher = 'ENC:customer_chat_hello'
+  const roMsgSig = await signPayload(roCustomer.privateKey, `${bigShareId}:${roMsgId}:${roMsgCipher}`)
+  const roMsgRes = await callFunction('verifyAndWriteChatMessage', {
+    docId: bigShareId,
+    msgId: roMsgId,
+    ciphertext: roMsgCipher,
+    writerPublicKey: roCustomer.publicKeyBase64,
+    signature: roMsgSig
+  })
+  assert.equal(roMsgRes.ok, true, 'Chat-registered customer should be able to send encrypted chat messages')
+
+  // Customer STILL cannot modify shared_jobs/{bigShareId} (403 — only in chatPublicKeys, not allowedPublicKeys!)
+  const roEditSig = await signPayload(roCustomer.privateKey, `${bigShareId}:ENC:zero_price:h0`)
+  const roEditRes = await fetch(
+    `${FIRESTORE_BASE}/shared_jobs/${bigShareId}?updateMask.fieldPaths=ciphertext&updateMask.fieldPaths=hashOfdata&updateMask.fieldPaths=writerPublicKey&updateMask.fieldPaths=signature`,
+    {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        fields: {
+          ciphertext: { stringValue: 'ENC:zero_price' },
+          hashOfdata: { stringValue: 'h0' },
+          writerPublicKey: { stringValue: roCustomer.publicKeyBase64 },
+          signature: { stringValue: roEditSig }
+        }
+      })
+    }
+  )
+  assert.equal(roEditRes.status, 403, 'Read-only chat customer must be blocked (403) from editing shared_jobs')
 
   // Unauthorized attacker cannot write chunks under shared_jobs/{docId}/chunks/* (403)
   const atkChunkSig = await signPayload(attacker.privateKey, `${bigShareId}:chunk:evil:ENC:bad`)
@@ -1124,8 +1346,170 @@ async function run() {
   assert.equal(sjResolved.payload.photo1, hugePayload.photo1)
   assert.equal(sjResolved.payload.photo2, hugePayload.photo2)
 
+  // Editor joins via registerSharedJobParticipant(mode: 'editor') with separate editorAuthHash,
+  // updates shared_jobs back to inline -> onShareDocumentWrite cleans up superseded shared_jobs chunks!
+  const editorRegSig = await signPayload(
+    coEditor.privateKey,
+    `${bigShareId}:register_editor:${bigEditorAuthHash}`
+  )
+  const editorRegRes = await callFunction('registerSharedJobParticipant', {
+    docId: bigShareId,
+    mode: 'editor',
+    authProof: bigEditorAuthHash,
+    participantPublicKey: coEditor.publicKeyBase64,
+    signature: editorRegSig
+  })
+  assert.equal(editorRegRes.ok, true, 'Valid editor secret proof should register editor in allowedPublicKeys')
+
+  const smallSjCipher = await E2EE.encrypt({ name: 'Inline Shared Job v2' }, bigPass)
+  const smallSjSig = await signPayload(
+    coEditor.privateKey,
+    `${bigShareId}:${smallSjCipher}:smallsjhash`
+  )
+  const editorSjPatch = await fetch(
+    `${FIRESTORE_BASE}/shared_jobs/${bigShareId}?updateMask.fieldPaths=ciphertext&updateMask.fieldPaths=chunked&updateMask.fieldPaths=chunkPrefix&updateMask.fieldPaths=chunkCount&updateMask.fieldPaths=hashOfdata&updateMask.fieldPaths=writerPublicKey&updateMask.fieldPaths=signature`,
+    {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        fields: {
+          ciphertext: { stringValue: smallSjCipher },
+          chunked: { booleanValue: false },
+          chunkPrefix: { stringValue: '' },
+          chunkCount: { integerValue: '0' },
+          hashOfdata: { stringValue: 'smallsjhash' },
+          writerPublicKey: { stringValue: coEditor.publicKeyBase64 },
+          signature: { stringValue: smallSjSig }
+        }
+      })
+    }
+  )
+  assert.equal(editorSjPatch.ok, true, `Registered editor should update shared_jobs: ${await editorSjPatch.text()}`)
+  await waitForCondition(async () => {
+    const oldSjChunk = await getFirestoreDoc(
+      `shared_jobs/${bigShareId}/chunks/${sjPrepared.chunkPrefix}_0`
+    )
+    return oldSjChunk === null
+  }, 'onShareDocumentWrite to clean up superseded shared_jobs chunks server-side')
+
+  // 9d. Chunked shop_public/{shopId}/chunks rules, onPublicShopWrite cleanup, & deletePublicShopShare cleanup!
+  const chunkedPubShopId = 'shop_chunked_pub_' + Math.random().toString(36).slice(2, 7)
+  const chunkedPubOwner = await generateEcdsaKeyPair()
+  const pubChunkSig = await signPayload(
+    chunkedPubOwner.privateKey,
+    `shop_public_chunk:${chunkedPubShopId}:pub_1:0:{}`
+  )
+  const pubChunkDocRef = makeRestDocRef(`shop_public/${chunkedPubShopId}/chunks/pub_1_0`)
+  await pubChunkDocRef.set({
+    shopId: chunkedPubShopId,
+    ownerPublicKey: chunkedPubOwner.publicKeyBase64,
+    chunkPrefix: 'pub_1',
+    index: 0,
+    total: 1,
+    data: JSON.stringify({ pages: [], publicParts: [] }),
+    signature: pubChunkSig,
+    updatedAt: Date.now()
+  })
+  const pubParentSig = await signPayload(
+    chunkedPubOwner.privateKey,
+    `shop_public_parent:${chunkedPubShopId}`
+  )
+  const pubParentRef = makeRestDocRef(`shop_public/${chunkedPubShopId}`)
+  await pubParentRef.set({
+    shopId: chunkedPubShopId,
+    shopName: 'Chunked Public Shop',
+    ownerPublicKey: chunkedPubOwner.publicKeyBase64,
+    signature: pubParentSig,
+    chunked: true,
+    chunkPrefix: 'pub_1',
+    chunkCount: 1,
+    updatedAt: Date.now()
+  })
+
+  // Unauthorized attacker cannot write a chunk under another shop's shop_public/{shopId}/chunks
+  const evilPubChunkSig = await signPayload(attacker.privateKey, 'evil_chunk')
+  const evilPubChunkRes = await fetch(
+    `${FIRESTORE_BASE}/shop_public/${chunkedPubShopId}/chunks/evil_0`,
+    {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        fields: {
+          shopId: { stringValue: chunkedPubShopId },
+          ownerPublicKey: { stringValue: attacker.publicKeyBase64 },
+          signature: { stringValue: evilPubChunkSig },
+          data: { stringValue: '{}' }
+        }
+      })
+    }
+  )
+  assert.equal(
+    evilPubChunkRes.status,
+    403,
+    'Unauthorized attacker must be blocked (403) from writing shop_public chunks'
+  )
+
+  // Republishing shop_public with a new chunkPrefix (pub_2) triggers onPublicShopWrite to delete pub_1_0!
+  const pubChunk2Sig = await signPayload(
+    chunkedPubOwner.privateKey,
+    `shop_public_chunk:${chunkedPubShopId}:pub_2:0:{}`
+  )
+  await makeRestDocRef(`shop_public/${chunkedPubShopId}/chunks/pub_2_0`).set({
+    shopId: chunkedPubShopId,
+    ownerPublicKey: chunkedPubOwner.publicKeyBase64,
+    chunkPrefix: 'pub_2',
+    index: 0,
+    total: 1,
+    data: JSON.stringify({ pages: [], publicParts: [] }),
+    signature: pubChunk2Sig,
+    updatedAt: Date.now()
+  })
+  const pubParentSig2 = await signPayload(
+    chunkedPubOwner.privateKey,
+    `shop_public_parent:${chunkedPubShopId}:v2`
+  )
+  await pubParentRef.set({
+    shopId: chunkedPubShopId,
+    shopName: 'Chunked Public Shop v2',
+    ownerPublicKey: chunkedPubOwner.publicKeyBase64,
+    signature: pubParentSig2,
+    chunked: true,
+    chunkPrefix: 'pub_2',
+    chunkCount: 1,
+    updatedAt: Date.now()
+  })
+  await waitForCondition(async () => {
+    const oldPubChunk = await getFirestoreDoc(`shop_public/${chunkedPubShopId}/chunks/pub_1_0`)
+    return oldPubChunk === null
+  }, 'onPublicShopWrite to clean up superseded shop_public chunks server-side')
+  assert.notEqual(
+    await getFirestoreDoc(`shop_public/${chunkedPubShopId}/chunks/pub_2_0`),
+    null,
+    'Active shop_public chunk pub_2_0 must remain intact after cleanup'
+  )
+
+  // Private-key deletePublicShopShare removes BOTH parent shop_public doc AND active pub_2_0 chunk!
+  const delChunkedTs = Date.now()
+  const delChunkedSig = await signPayload(
+    chunkedPubOwner.privateKey,
+    `delete_shop_public:${chunkedPubShopId}:${delChunkedTs}`
+  )
+  const delChunkedRes = await callFunction('deletePublicShopShare', {
+    shopId: chunkedPubShopId,
+    ownerPublicKey: chunkedPubOwner.publicKeyBase64,
+    timestamp: delChunkedTs,
+    signature: delChunkedSig
+  })
+  assert.equal(delChunkedRes.ok, true, 'deletePublicShopShare should delete chunked shop_public')
+  assert.equal(await getFirestoreDoc(`shop_public/${chunkedPubShopId}`), null)
+  assert.equal(
+    await getFirestoreDoc(`shop_public/${chunkedPubShopId}/chunks/pub_2_0`),
+    null,
+    'deletePublicShopShare must also clean up active shop_public/{shopId}/chunks/* subcollection'
+  )
+
   console.log(
-    'PASS: e2e-cloud-functions-emulator (All 7 ECDSA/Zero-Knowledge Cloud Functions + Anti-Loop Guards + 3-Customer Verification + Private-Key Shop Delete + >1 MiB Chunked Firestore verified locally!)'
+    'PASS: e2e-cloud-functions-emulator (All ECDSA/Zero-Knowledge Cloud Functions + Anti-Loop Guards + 3-Customer Verification + Locked shared_jobs/workshop_sync Rules + Server Chunk Cleanup + Private-Key Shop Delete verified locally!)'
   )
 }
 

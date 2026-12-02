@@ -8,6 +8,7 @@ import { renderJobView } from '../views/JobView.js'
 import { renderSyncView } from '../views/SyncView.js'
 import { renderHomeView } from '../views/HomeView.js'
 import { computeTargetDimensions } from '../imageProcessor.js'
+import { getFreewheelPlayCount, resetFreewheelPlayState } from '../core/freewheelSound.js'
 
 describe('Public Shops, Map & Verification', () => {
   beforeEach(() => {
@@ -15,6 +16,7 @@ describe('Public Shops, Map & Verification', () => {
   })
 
   it('notifies job participants (and dispatches to pluggable MMS/SMS transport adapters) only when a message from a DIFFERENT public key is posted', async () => {
+    resetFreewheelPlayState()
     localFirst.setRole('shop', { displayName: 'Camden Bikefix', shopName: 'Camden Bikefix' })
 
     // Generate two distinct ECDSA P-256 keypairs: Shop Keypair (local device) & Customer Keypair (remote sender)
@@ -166,12 +168,20 @@ describe('Public Shops, Map & Verification', () => {
 
       await new Promise((r) => setTimeout(r, 120))
 
-      // Only the message from the DIFFERENT public key triggered a notification
+      // Only the message from the DIFFERENT public key triggered a notification + freewheel sound
       expect(inAppEvents.length).toBe(1)
       expect(inAppEvents[0].msgId).toBe(remoteMsgId)
       expect(inAppEvents[0].writerPublicKey).toBe(customerPubKeyBase64)
       expect(inAppEvents[0].senderName).toBe('Sarah Connor')
       expect(inAppEvents[0].text).toContain('fit new mudguards')
+      expect(getFreewheelPlayCount()).toBe(1)
+
+      // Muting freewheel sound suppresses playback while keeping notifications active
+      localFirst.NotificationService.setSoundEnabled(false)
+      expect(localFirst.NotificationService.isSoundEnabled()).toBe(false)
+      expect(localFirst.NotificationService.playIncomingSound().played).toBe(false)
+      expect(getFreewheelPlayCount()).toBe(1)
+      localFirst.NotificationService.setSoundEnabled(true)
 
       // Verify pluggable MMS gateway adapter received the pre-formatted phone payload
       expect(mmsDeliveries.length).toBe(1)

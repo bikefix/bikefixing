@@ -154,8 +154,14 @@ export function loadPlaywright() {
       get(target, prop, receiver) {
         if (prop === 'launch') {
           return async (options = {}) => {
+            const existingArgs = Array.isArray(options.args) ? options.args : []
+            const headedArgs =
+              cfg.headed && name === 'chromium' && !existingArgs.includes('--autoplay-policy=no-user-gesture-required')
+                ? [...existingArgs, '--autoplay-policy=no-user-gesture-required']
+                : existingArgs
             const launchOpts = {
               ...options,
+              ...(headedArgs.length > 0 ? { args: headedArgs } : {}),
               ...(cfg.headed ? { headless: false } : {}),
               ...(cfg.slowMo > 0 && options.slowMo === undefined ? { slowMo: cfg.slowMo } : {})
             }

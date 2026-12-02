@@ -159,7 +159,17 @@ async function run() {
       )
     }
 
-    // 3. Device B (Customer) imports the shared job, sees prices & chat, and replies
+    // Verify Device A did NOT trigger the incoming freewheel sound for its own sent messages
+    const shopSoundsBeforeCustomer = await pageA.evaluate(
+      () => window.__BIKEFIX_FREEWHEEL_PLAYS__ || 0
+    )
+    assert.equal(
+      shopSoundsBeforeCustomer,
+      0,
+      'Device A must not play incoming freewheel sound for its own sent messages'
+    )
+
+    // 3. Device B (Customer) imports the shared job, sees prices & chat, and replies back and forth
     await watchBeat('Device B (Customer Jamie): Opening second window and importing shared job link...')
     const { context: ctxB, page: pageB } = await createEmulatorPage(browser)
     await onboardRole(pageB, server.baseUrl, 'customer', 'Jamie')
@@ -189,8 +199,8 @@ async function run() {
       )
     })
 
-    // Customer replies in the conversation
-    await watchBeat('Device B (Customer Jamie): Decrypted shop prices & chat — sending reply...')
+    // Customer replies in the conversation (Turn 3)
+    await watchBeat('Device B (Customer Jamie): Decrypted shop prices & chat — approving quote...')
     await pageB.fill('#chat-msg-input', 'Approved! 104.50 is fine, I will collect at 5pm.')
     await pageB.click('#btn-send-chat')
 
@@ -198,23 +208,124 @@ async function run() {
       document.querySelector('#job-chat-messages')?.textContent.includes('I will collect at 5pm.')
     )
 
-    // Bike Shop Owner (Device A) also receives Customer's encrypted reply live in their chat window
+    // Bike Shop Owner (Device A) receives Customer's encrypted reply live (and hears freewheel ratchet!)
     await pageA.waitForFunction(() =>
       document.querySelector('#job-chat-messages')?.textContent.includes('I will collect at 5pm.')
     )
-    await watchBeat('Device A (Bike Shop) received Customer Jamie\'s encrypted reply live!')
+    await watchBeat('Device A (Bike Shop): Freewheel sound! Received Jamie\'s approval — sending progress update...')
 
-    // Verify Customer's reply is also encrypted on the Firestore Emulator server
+    // Shop replies live (Turn 4)
+    await pageA.fill(
+      '#chat-msg-input',
+      'Great, bleeding the rear caliper now and bedding in the new pads.'
+    )
+    await pageA.click('#btn-send-chat')
+    await pageB.waitForFunction(() =>
+      document.querySelector('#job-chat-messages')?.textContent.includes('bedding in the new pads.')
+    )
+    await watchBeat('Device B (Customer Jamie): Freewheel sound! Asking shop to check rear tyre pressure...')
+
+    // Customer asks a follow-up question live (Turn 5)
+    await pageB.fill(
+      '#chat-msg-input',
+      'Brilliant, thanks! Could you also check the rear tyre pressure?'
+    )
+    await pageB.click('#btn-send-chat')
+    await pageA.waitForFunction(() =>
+      document
+        .querySelector('#job-chat-messages')
+        ?.textContent.includes('check the rear tyre pressure?')
+    )
+    await watchBeat('Device A (Bike Shop): Freewheel sound! Confirming tyre pressure & ready for collection...')
+
+    // Shop confirms completion live (Turn 6)
+    await pageA.fill(
+      '#chat-msg-input',
+      'All done! Rear tyre topped up to 55 psi — bike is ready for collection.'
+    )
+    await pageA.click('#btn-send-chat')
+    await pageB.waitForFunction(() =>
+      document.querySelector('#job-chat-messages')?.textContent.includes('topped up to 55 psi')
+    )
+
+    // Verify BOTH devices triggered the bicycle freewheel sound for incoming messages
+    const shopSoundPlays = await pageA.evaluate(() => window.__BIKEFIX_FREEWHEEL_PLAYS__ || 0)
+    const customerSoundPlays = await pageB.evaluate(() => window.__BIKEFIX_FREEWHEEL_PLAYS__ || 0)
+    assert.ok(
+      shopSoundPlays >= 1,
+      `Expected Device A to play incoming freewheel sound for Jamie's replies (got ${shopSoundPlays})`
+    )
+    assert.ok(
+      customerSoundPlays >= 1,
+      `Expected Device B to play incoming freewheel sound for Soho Cycles' messages (got ${customerSoundPlays})`
+    )
+
+    // Verify visual chat alignment on BOTH devices: own messages on the right, other participant on the left
+    const inspectChatLayout = (page) =>
+      page.evaluate(() => {
+        const items = Array.from(document.querySelectorAll('#job-chat-messages .chat-msg-item'))
+        return items.map((el) => {
+          const rect = el.getBoundingClientRect()
+          return {
+            text: el.querySelector('.chat-msg-text')?.textContent || '',
+            side: el.getAttribute('data-chat-side'),
+            isSelfClass: el.classList.contains('chat-msg-self'),
+            isOtherClass: el.classList.contains('chat-msg-other'),
+            left: Math.round(rect.left),
+            right: Math.round(rect.right)
+          }
+        })
+      })
+
+    const layoutA = await inspectChatLayout(pageA)
+    assert.equal(layoutA.length, 6, `Expected all 6 chat messages on Device A (got ${layoutA.length})`)
+    const shopOwnOnA = layoutA.find((m) => m.text.includes('topped up to 55 psi'))
+    const customerOtherOnA = layoutA.find((m) => m.text.includes('check the rear tyre pressure?'))
+    assert.equal(shopOwnOnA?.side, 'self', 'Device A must mark its own message as self')
+    assert.equal(shopOwnOnA?.isSelfClass, true)
+    assert.equal(customerOtherOnA?.side, 'other', 'Device A must mark Customer message as other')
+    assert.equal(customerOtherOnA?.isOtherClass, true)
+    assert.ok(
+      shopOwnOnA.left > customerOtherOnA.left && shopOwnOnA.right > customerOtherOnA.right,
+      `Device A own bubble (${shopOwnOnA.left}-${shopOwnOnA.right}) must appear to the right of other participant (${customerOtherOnA.left}-${customerOtherOnA.right})`
+    )
+
+    const layoutB = await inspectChatLayout(pageB)
+    assert.equal(layoutB.length, 6, `Expected all 6 chat messages on Device B (got ${layoutB.length})`)
+    const shopOtherOnB = layoutB.find((m) => m.text.includes('topped up to 55 psi'))
+    const customerOwnOnB = layoutB.find((m) => m.text.includes('check the rear tyre pressure?'))
+    assert.equal(shopOtherOnB?.side, 'other', 'Device B must mark Bike Shop message as other')
+    assert.equal(shopOtherOnB?.isOtherClass, true)
+    assert.equal(customerOwnOnB?.side, 'self', 'Device B must mark its own reply as self')
+    assert.equal(customerOwnOnB?.isSelfClass, true)
+    assert.ok(
+      customerOwnOnB.left > shopOtherOnB.left && customerOwnOnB.right > shopOtherOnB.right,
+      `Device B own bubble (${customerOwnOnB.left}-${customerOwnOnB.right}) must appear to the right of other participant (${shopOtherOnB.left}-${shopOtherOnB.right})`
+    )
+
+    await watchBeat('All 6 encrypted back-and-forth messages delivered with live freewheel sound & left/right bubbles!')
+
+    // Verify ALL 6 back-and-forth messages are encrypted on the Firestore Emulator server
     await new Promise((r) => setTimeout(r, 500))
     const finalServerDoc = await waitForEmulatorDoc('shared_jobs', docId)
     const finalChatDocs = await fetchSubcollection(`job_chats/${docId}/messages`)
-    assert.ok(finalChatDocs.length >= 3, 'Expected Customer reply to be stored encrypted in /habit_chats')
-    const combinedServerRaw = JSON.stringify(finalServerDoc) + JSON.stringify(finalChatDocs)
     assert.ok(
-      !combinedServerRaw.includes('I will collect at 5pm') &&
-        !combinedServerRaw.includes('Approved!'),
-      'Customer chat reply must never appear in plaintext on the server!'
+      finalChatDocs.length >= 6,
+      `Expected all 6 encrypted messages in /job_chats (got ${finalChatDocs.length})`
     )
+    const combinedServerRaw = JSON.stringify(finalServerDoc) + JSON.stringify(finalChatDocs)
+    for (const secretReply of [
+      'I will collect at 5pm',
+      'Approved!',
+      'bedding in the new pads',
+      'rear tyre pressure',
+      '55 psi'
+    ]) {
+      assert.ok(
+        !combinedServerRaw.includes(secretReply),
+        `Chat message "${secretReply}" must never appear in plaintext on the server!`
+      )
+    }
 
     // 4. Device C (Uninvited third device with wrong password) tries to import docId -> rejected
     await watchBeat('Device C (Uninvited Mallory): Attempting import with wrong password...')

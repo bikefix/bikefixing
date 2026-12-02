@@ -62,6 +62,7 @@ const emulatorSuites = [
   'tests/e2e-firefox-role-switch-emulator.mjs',
   'tests/e2e-csv-customer-menu-cross-browser-emulator.mjs',
   'tests/e2e-encrypted-chat-emulator.mjs',
+  'tests/e2e-job-lifecycle-chat-emulator.mjs',
   'tests/e2e-security-privacy-emulator.mjs',
   'tests/e2e-booking-accept-emulator.mjs',
   'tests/e2e-booking-reject-emulator.mjs',

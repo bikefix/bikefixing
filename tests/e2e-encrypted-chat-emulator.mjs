@@ -19,7 +19,9 @@ import {
   startPreviewServer,
   createEmulatorPage,
   onboardRole,
-  waitForEmulatorDoc
+  waitForEmulatorDoc,
+  pauseIfWatching,
+  watchBeat
 } from './e2e-helpers.mjs'
 
 const { chromium } = loadPlaywright()
@@ -75,11 +77,13 @@ async function run() {
     await pageA.waitForSelector('#chat-msg-input')
 
     // Shop person sends initial message
+    await watchBeat('Device A (Bike Shop): Sending initial encrypted chat message...')
     await pageA.fill('#chat-msg-input', 'Hi Jamie, inspecting your brakes now.')
     await pageA.click('#btn-send-chat')
     await pageA.waitForFunction(() =>
       document.querySelector('#job-chat-messages')?.textContent.includes('inspecting your brakes now.')
     )
+    await watchBeat('Device A (Bike Shop): Adding Shimano Ceramic Pads + Rear Caliper Alignment...')
 
     // Shop person adds a custom part with item price + fitting labour
     await pageA.fill('#add-part-title', 'Shimano Ceramic Pads')
@@ -108,6 +112,7 @@ async function run() {
     await pageA.waitForFunction(() =>
       document.querySelector('#job-chat-messages')?.textContent.includes('new total 104.50.')
     )
+    await watchBeat('Device A (Bike Shop): Updated total £104.50 posted in encrypted chat.')
 
     // Wait for updated encrypted job document on Firestore Emulator
     const updatedServerDoc = await waitForEmulatorDoc(
@@ -155,6 +160,7 @@ async function run() {
     }
 
     // 3. Device B (Customer) imports the shared job, sees prices & chat, and replies
+    await watchBeat('Device B (Customer Jamie): Opening second window and importing shared job link...')
     const { context: ctxB, page: pageB } = await createEmulatorPage(browser)
     await onboardRole(pageB, server.baseUrl, 'customer', 'Jamie')
 
@@ -184,12 +190,19 @@ async function run() {
     })
 
     // Customer replies in the conversation
+    await watchBeat('Device B (Customer Jamie): Decrypted shop prices & chat — sending reply...')
     await pageB.fill('#chat-msg-input', 'Approved! 104.50 is fine, I will collect at 5pm.')
     await pageB.click('#btn-send-chat')
 
     await pageB.waitForFunction(() =>
       document.querySelector('#job-chat-messages')?.textContent.includes('I will collect at 5pm.')
     )
+
+    // Bike Shop Owner (Device A) also receives Customer's encrypted reply live in their chat window
+    await pageA.waitForFunction(() =>
+      document.querySelector('#job-chat-messages')?.textContent.includes('I will collect at 5pm.')
+    )
+    await watchBeat('Device A (Bike Shop) received Customer Jamie\'s encrypted reply live!')
 
     // Verify Customer's reply is also encrypted on the Firestore Emulator server
     await new Promise((r) => setTimeout(r, 500))
@@ -204,6 +217,7 @@ async function run() {
     )
 
     // 4. Device C (Uninvited third device with wrong password) tries to import docId -> rejected
+    await watchBeat('Device C (Uninvited Mallory): Attempting import with wrong password...')
     const { context: ctxC, page: pageC } = await createEmulatorPage(browser)
     await onboardRole(pageC, server.baseUrl, 'customer', 'Mallory')
 
@@ -229,6 +243,7 @@ async function run() {
     console.log(
       'PASS: e2e-encrypted-chat-emulator (shared job chat + shop price updates + server-side E2EE audit + wrong-key rejection)'
     )
+    await pauseIfWatching()
     await ctxA.close()
     await ctxB.close()
     await ctxC.close()

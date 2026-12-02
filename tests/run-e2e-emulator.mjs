@@ -2,10 +2,15 @@
  * Unified Production E2E Test Runner:
  * - Auto-detects a Java 21+ runtime for Firebase Firestore + Functions Emulators.
  * - Ensures functions/ TypeScript is compiled before starting the Functions Emulator.
- * - Runs all 15 Firestore + Functions Emulator E2E suites inside one emulator session
- *   (or only the Cloud Functions suite when passed --functions-only).
- * - Runs the 3 standalone Playwright E2E suites (Local LAN Wi-Fi Sync Server, Workshop Roles/PWA,
- *   and Dedicated Routes / 100% Offline PWA Navigation).
+ * - Headless & fast by default (used by `npm run test:production` and `node deploy.js`).
+ * - Optional watch / headed flags so you can visibly follow any test in real browser windows:
+ *     --watch           Open visible tiled browser window(s) with followable slow-motion (~600ms/step)
+ *     --headed          Open visible browser window(s) at normal speed (add --slowmo=<ms> to slow down)
+ *     --slowmo=<ms>     Custom delay in ms between every Playwright action (e.g. --slowmo=800)
+ *     --pause=<ms>      Pause at the end of a suite before closing windows (default 3000ms in --watch)
+ *     --only=<filter>   Run only suite(s) matching <filter> (or pass filter names directly, e.g. `chat`)
+ *     --functions-only  Run only the Cloud Functions emulator suite
+ *     --list            Print all available E2E suites and exit
  */
 import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
@@ -70,11 +75,84 @@ const standaloneSuites = [
   'tests/e2e-routes-offline.mjs'
 ]
 
-const java21Home = findJava21Home()
-if (java21Home === null) {
-  console.error(
-    'ERROR: Firebase Firestore Emulator requires Java 21+, but no Java 21+ JDK was found.'
-  )
+const rawArgs = process.argv.slice(2)
+const filters = []
+let functionsOnly = false
+let listOnly = false
+let watchMode = false
+let headedMode = false
+let slowMoOverride = ''
+let pauseOverride = ''
+
+for (let i = 0; i < rawArgs.length; i++) {
+  const arg = rawArgs[i]
+  if (arg === '--functions-only') {
+    functionsOnly = true
+  } else if (arg === '--list') {
+    listOnly = true
+  } else if (arg === '--watch') {
+    watchMode = true
+    headedMode = true
+  } else if (arg === '--headed') {
+    headedMode = true
+  } else if (arg.startsWith('--slowmo=')) {
+    slowMoOverride = arg.slice('--slowmo='.length)
+    headedMode = true
+  } else if (arg === '--slowmo' && rawArgs[i + 1]) {
+    slowMoOverride = rawArgs[++i]
+    headedMode = true
+  } else if (arg.startsWith('--pause=')) {
+    pauseOverride = arg.slice('--pause='.length)
+  } else if (arg === '--pause' && rawArgs[i + 1]) {
+    pauseOverride = rawArgs[++i]
+  } else if (arg.startsWith('--only=')) {
+    filters.push(
+      ...arg
+        .slice('--only='.length)
+        .split(',')
+        .map((s) => s.trim())
+        .filter(Boolean)
+    )
+  } else if (arg === '--only' && rawArgs[i + 1]) {
+    filters.push(
+      ...rawArgs[++i]
+        .split(',')
+        .map((s) => s.trim())
+        .filter(Boolean)
+    )
+  } else if (!arg.startsWith('-')) {
+    filters.push(arg.trim())
+  }
+}
+
+if (listOnly) {
+  console.log('\nFirestore + Functions Emulator Suites:')
+  emulatorSuites.forEach((s) => console.log(`  - ${s}`))
+  console.log('\nStandalone Browser Suites:')
+  standaloneSuites.forEach((s) => console.log(`  - ${s}`))
+  console.log('\nExamples:')
+  console.log('  npm run test:e2e:chat                              # Watch the encrypted chat test')
+  console.log('  npm run test:e2e:watch -- conflict                 # Watch merge-conflicts test')
+  console.log('  npm run test:e2e:watch -- chat --slowmo=900        # Slower step-by-step chat watch')
+  console.log('  npm run test:e2e:emulator -- --headed --only=lan   # Visible full-speed LAN test\n')
+  process.exit(0)
+}
+
+const matchesFilter = (suitePath) => {
+  if (filters.length === 0) return true
+  const lower = suitePath.toLowerCase()
+  return filters.some((f) => lower.includes(f.toLowerCase()))
+}
+
+const activeEmulatorSuites = functionsOnly
+  ? ['tests/e2e-cloud-functions-emulator.mjs']
+  : emulatorSuites.filter(matchesFilter)
+
+const activeStandaloneSuites = functionsOnly ? [] : standaloneSuites.filter(matchesFilter)
+
+if (activeEmulatorSuites.length === 0 && activeStandaloneSuites.length === 0) {
+  console.error(`ERROR: No E2E suites matched filter(s): ${filters.join(', ')}`)
+  console.error('Run `node tests/run-e2e-emulator.mjs --list` to see all available suites.')
   process.exit(1)
 }
 
@@ -82,41 +160,68 @@ const env = {
   ...process.env,
   METADATA_SERVER_DETECTION: process.env.METADATA_SERVER_DETECTION || 'none'
 }
-if (java21Home) {
-  env.JAVA_HOME = java21Home
-  env.PATH = `${path.join(java21Home, 'bin')}:${env.PATH || ''}`
-  console.log(`[e2e-runner] Using Java 21+ at ${java21Home}`)
+if (headedMode) env.PW_HEADED = '1'
+if (watchMode) env.PW_WATCH = '1'
+if (slowMoOverride !== '') env.PW_SLOWMO = String(slowMoOverride)
+if (pauseOverride !== '') env.PW_END_PAUSE = String(pauseOverride)
+
+if (headedMode) {
+  const effectiveSlowMo = slowMoOverride !== '' ? Number(slowMoOverride) : watchMode ? 600 : 0
+  const effectivePause = pauseOverride !== '' ? Number(pauseOverride) : watchMode ? 3000 : 0
+  console.log(
+    `[e2e-runner] Watch/Headed mode enabled (headless=false, slowMo=${effectiveSlowMo}ms, endPause=${effectivePause}ms)`
+  )
 }
 
-const functionsOnly = process.argv.includes('--functions-only')
-const activeEmulatorSuites = functionsOnly
-  ? ['tests/e2e-cloud-functions-emulator.mjs']
-  : emulatorSuites
-
-console.log('\n[e2e-runner] Compiling Cloud Functions TypeScript (functions/)...')
-const fnBuild = spawnSync('npm', ['--prefix', 'functions', 'run', 'build'], {
-  stdio: 'inherit',
-  env
-})
-if (fnBuild.status !== 0) {
-  process.exit(fnBuild.status || 1)
+// Ensure dist/ exists for preview-based Playwright suites
+if (!fs.existsSync(path.resolve('dist/index.html'))) {
+  console.log('\n[e2e-runner] dist/index.html not found; building production bundle first...')
+  const buildRes = spawnSync('npm', ['run', 'build'], { stdio: 'inherit', env })
+  if (buildRes.status !== 0) {
+    process.exit(buildRes.status || 1)
+  }
 }
 
-const clearDbSnippet =
-  "fetch('http://127.0.0.1:8080/emulator/v1/projects/bikefix-248611/databases/(default)/documents',{method:'DELETE'}).catch(()=>{})"
-const emulatorCmd = activeEmulatorSuites
-  .map((s) => `node -e "${clearDbSnippet}" && node ${s}`)
-  .join(' && ')
-console.log(
-  `\n[e2e-runner] Running ${activeEmulatorSuites.length} Firestore + Functions Emulator E2E suite(s)...\n`
-)
-const emuRes = spawnSync(
-  'firebase',
-  ['emulators:exec', '--only', 'firestore,functions', emulatorCmd],
-  { stdio: 'inherit', env }
-)
-if (emuRes.status !== 0) {
-  process.exit(emuRes.status || 1)
+if (activeEmulatorSuites.length > 0) {
+  const java21Home = findJava21Home()
+  if (java21Home === null) {
+    console.error(
+      'ERROR: Firebase Firestore Emulator requires Java 21+, but no Java 21+ JDK was found.'
+    )
+    process.exit(1)
+  }
+
+  if (java21Home) {
+    env.JAVA_HOME = java21Home
+    env.PATH = `${path.join(java21Home, 'bin')}:${env.PATH || ''}`
+    console.log(`[e2e-runner] Using Java 21+ at ${java21Home}`)
+  }
+
+  console.log('\n[e2e-runner] Compiling Cloud Functions TypeScript (functions/)...')
+  const fnBuild = spawnSync('npm', ['--prefix', 'functions', 'run', 'build'], {
+    stdio: 'inherit',
+    env
+  })
+  if (fnBuild.status !== 0) {
+    process.exit(fnBuild.status || 1)
+  }
+
+  const clearDbSnippet =
+    "fetch('http://127.0.0.1:8080/emulator/v1/projects/bikefix-248611/databases/(default)/documents',{method:'DELETE'}).catch(()=>{})"
+  const emulatorCmd = activeEmulatorSuites
+    .map((s) => `node -e "${clearDbSnippet}" && node ${s}`)
+    .join(' && ')
+  console.log(
+    `\n[e2e-runner] Running ${activeEmulatorSuites.length} Firestore + Functions Emulator E2E suite(s)...\n`
+  )
+  const emuRes = spawnSync(
+    'firebase',
+    ['emulators:exec', '--only', 'firestore,functions', emulatorCmd],
+    { stdio: 'inherit', env }
+  )
+  if (emuRes.status !== 0) {
+    process.exit(emuRes.status || 1)
+  }
 }
 
 if (functionsOnly) {
@@ -124,7 +229,7 @@ if (functionsOnly) {
   process.exit(0)
 }
 
-for (const suite of standaloneSuites) {
+for (const suite of activeStandaloneSuites) {
   console.log(`\n[e2e-runner] Running standalone E2E suite: ${suite}\n`)
   const res = spawnSync('node', [suite], { stdio: 'inherit', env })
   if (res.status !== 0) {
@@ -132,6 +237,7 @@ for (const suite of standaloneSuites) {
   }
 }
 
+const totalSuites = activeEmulatorSuites.length + activeStandaloneSuites.length
 console.log(
-  `\nALL ${activeEmulatorSuites.length + standaloneSuites.length} PRODUCTION E2E SUITES PASSED!\n`
+  `\nALL ${totalSuites} E2E SUITE${totalSuites === 1 ? '' : 'S'} PASSED!\n`
 )

@@ -104,6 +104,26 @@ service cloud.firestore {
         allow read: if true;
         allow write: if false;
       }
+
+      match /chunks/{chunkId} {
+        allow read: if true;
+        allow create, update: if request.resource.data.ciphertext is string
+          && request.resource.data.ciphertext.matches('^ENC:.*')
+          && request.resource.data.writerPublicKey is string
+          && request.resource.data.writerPublicKey.size() > 0
+          && request.resource.data.signature is string
+          && request.resource.data.signature.size() > 0
+          && (
+            !exists(/databases/$(database)/documents/shared_jobs/$(docId))
+            || get(/databases/$(database)/documents/shared_jobs/$(docId)).data.ownerPublicKey == null
+            || request.resource.data.writerPublicKey == get(/databases/$(database)/documents/shared_jobs/$(docId)).data.ownerPublicKey
+            || (
+              get(/databases/$(database)/documents/shared_jobs/$(docId)).data.allowedPublicKeys is list
+              && request.resource.data.writerPublicKey in get(/databases/$(database)/documents/shared_jobs/$(docId)).data.allowedPublicKeys
+            )
+          );
+        allow delete: if false;
+      }
     }
     match /job_invites/{tokenId} {
       allow read: if true;
@@ -140,6 +160,13 @@ service cloud.firestore {
           && request.resource.data.ciphertext is string
           && request.resource.data.ciphertext.matches('^ENC:.*');
         allow delete: if false;
+      }
+
+      match /chunks/{chunkId} {
+        allow read: if true;
+        allow create, update: if request.resource.data.ciphertext is string
+          && request.resource.data.ciphertext.matches('^ENC:.*');
+        allow delete: if true;
       }
     }
     match /shop_pages/{pageId} {

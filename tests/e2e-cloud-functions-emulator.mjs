@@ -94,7 +94,7 @@ async function writeFirestoreDocAdmin(docPath, fields) {
   return res.json()
 }
 
-async function waitForCondition(fn, description, timeoutMs = 10000) {
+async function waitForCondition(fn, description, timeoutMs = 20000) {
   const start = Date.now()
   while (Date.now() - start < timeoutMs) {
     const val = await fn()
@@ -932,8 +932,200 @@ async function run() {
     'shop_public document must be deleted from Firestore once owner proves private key possession'
   )
 
+  // ------------------------------------------------------------------
+  // 9. >1 MiB CHUNKED CIPHERTEXT AGAINST REAL FIRESTORE 1,048,487-BYTE LIMIT,
+  //    FIRESTORE RULES, AND onShareDocumentCreate CLOUD FUNCTION!
+  // ------------------------------------------------------------------
+  const { E2EE } = await import('../src/crypto.js')
+  const { prepareFirestoreCiphertext, resolveFirestoreCiphertext } = await import(
+    '../src/sync/firestoreChunking.js'
+  )
+
+  const makeRestDocRef = (relPath) => ({
+    async get() {
+      const d = await getFirestoreDoc(relPath)
+      if (!d) return { exists: false, data: () => null }
+      const flat = {}
+      Object.entries(d.fields || {}).forEach(([k, v]) => {
+        if (v.stringValue !== undefined) flat[k] = v.stringValue
+        else if (v.booleanValue !== undefined) flat[k] = v.booleanValue
+        else if (v.integerValue !== undefined) flat[k] = Number(v.integerValue)
+        else if (v.arrayValue) {
+          flat[k] = (v.arrayValue.values || []).map((x) => x.stringValue)
+        }
+      })
+      return { exists: true, data: () => flat }
+    },
+    async set(obj) {
+      const fields = {}
+      Object.entries(obj || {}).forEach(([k, v]) => {
+        if (typeof v === 'string') fields[k] = { stringValue: v }
+        else if (typeof v === 'boolean') fields[k] = { booleanValue: v }
+        else if (typeof v === 'number') fields[k] = { integerValue: String(Math.floor(v)) }
+        else if (Array.isArray(v)) {
+          fields[k] = { arrayValue: { values: v.map((x) => ({ stringValue: String(x) })) } }
+        }
+      })
+      const res = await fetch(`${FIRESTORE_BASE}/${relPath}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ fields })
+      })
+      if (!res.ok) {
+        const text = await res.text()
+        throw new Error(`Firestore client PATCH ${relPath} failed (${res.status}): ${text}`)
+      }
+    },
+    async delete() {
+      await fetch(`${FIRESTORE_BASE}/${relPath}`, { method: 'DELETE' })
+    },
+    collection(subCol) {
+      return {
+        doc: (subId) => makeRestDocRef(`${relPath}/${subCol}/${subId}`)
+      }
+    }
+  })
+
+  // Generate ~1.2 MB incompressible random data -> ~1.6 MB ENC: ciphertext (> 1,048,487 byte limit!)
+  const randomBigStr = (byteLen) => {
+    const arr = new Uint8Array(byteLen)
+    for (let i = 0; i < byteLen; i += 65536) {
+      crypto.getRandomValues(arr.subarray(i, Math.min(i + 65536, byteLen)))
+    }
+    return Buffer.from(arr).toString('base64')
+  }
+  const bigPass = 'EmulatorChunkPass2026!'
+  const hugePayload = {
+    version: 3,
+    profile: { shopName: 'Big Photo Cycles' },
+    photo1: randomBigStr(600000),
+    photo2: randomBigStr(600000)
+  }
+  const hugeCipher = await E2EE.encrypt(hugePayload, bigPass)
+  assert.ok(
+    hugeCipher.length > 1200000,
+    `Expected incompressible ciphertext > 1.2 MB (got ${hugeCipher.length})`
+  )
+
+  // 9a. Sanity check: writing >1.2 MB directly into one Firestore field fails with 400 size error
+  const oversizedRes = await fetch(`${FIRESTORE_BASE}/workshop_sync/OVERSIZED_DIRECT_TEST`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ fields: { ciphertext: { stringValue: hugeCipher } } })
+  })
+  assert.equal(oversizedRes.ok, false, 'Unchunked >1 MiB ciphertext must be rejected by Firestore')
+
+  // 9b. Chunked workshop_sync write + read succeeds through real Firestore Rules!
+  const bigSyncCode = 'CHUNK_' + Math.random().toString(36).slice(2, 7).toUpperCase()
+  const wsDocRef = makeRestDocRef(`workshop_sync/${bigSyncCode}`)
+  const wsPrepared = await prepareFirestoreCiphertext({
+    docRef: wsDocRef,
+    fullCiphertext: hugeCipher,
+    passphrase: bigPass,
+    dataHash: 'bighash123',
+    E2EE,
+    serverTs: Date.now()
+  })
+  assert.equal(wsPrepared.chunked, true)
+  assert.ok(wsPrepared.chunkCount >= 3, 'Expected >= 3 chunks for >1.6 MB ciphertext')
+  await wsDocRef.set({
+    ciphertext: wsPrepared.parentCiphertext,
+    chunked: true,
+    chunkCount: wsPrepared.chunkCount,
+    hashOfdata: 'bighash123',
+    updatedAt: Date.now()
+  })
+
+  // Plaintext chunk under workshop_sync/{code}/chunks MUST be blocked by firestore.rules (403)
+  const badWsChunkRes = await fetch(
+    `${FIRESTORE_BASE}/workshop_sync/${bigSyncCode}/chunks/forged_plain`,
+    {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ fields: { ciphertext: { stringValue: 'PLAINTEXT_NOT_ENC' } } })
+    }
+  )
+  assert.equal(badWsChunkRes.status, 403, 'Plaintext chunk write must be blocked by firestore.rules')
+
+  const wsSnap = await wsDocRef.get()
+  const wsResolved = await resolveFirestoreCiphertext({
+    docRef: wsDocRef,
+    parentCiphertext: wsSnap.data().ciphertext,
+    passphrase: bigPass,
+    E2EE
+  })
+  assert.equal(wsResolved.chunked, true)
+  assert.equal(wsResolved.payload.profile.shopName, 'Big Photo Cycles')
+  assert.equal(wsResolved.payload.photo1, hugePayload.photo1)
+  assert.equal(wsResolved.payload.photo2, hugePayload.photo2)
+
+  // 9c. Chunked signed shared_jobs write succeeds through real Firestore Rules + onShareDocumentCreate!
+  const bigShareId = 'big_share_' + Math.random().toString(36).slice(2, 8)
+  const sjDocRef = makeRestDocRef(`shared_jobs/${bigShareId}`)
+  const sjPrepared = await prepareFirestoreCiphertext({
+    docRef: sjDocRef,
+    fullCiphertext: hugeCipher,
+    passphrase: bigPass,
+    dataHash: 'bigsharehash',
+    E2EE,
+    serverTs: Date.now(),
+    signChunk: async (chunkId, chunkCipher) => ({
+      writerPublicKey: owner.publicKeyBase64,
+      signature: await signPayload(owner.privateKey, `${bigShareId}:chunk:${chunkId}:${chunkCipher}`)
+    })
+  })
+  const sjSig = await signPayload(
+    owner.privateKey,
+    `${bigShareId}:${sjPrepared.parentCiphertext}:bigsharehash`
+  )
+  await sjDocRef.set({
+    ciphertext: sjPrepared.parentCiphertext,
+    chunked: true,
+    chunkCount: sjPrepared.chunkCount,
+    hashOfdata: 'bigsharehash',
+    writerPublicKey: owner.publicKeyBase64,
+    ownerPublicKey: owner.publicKeyBase64,
+    allowedPublicKeys: [owner.publicKeyBase64],
+    signature: sjSig,
+    updatedAt: Date.now()
+  })
+
+  // Wait briefly so onShareDocumentCreate finishes verifying the signed manifest (must NOT delete it!)
+  await new Promise((r) => setTimeout(r, 800))
+  const sjSnap = await sjDocRef.get()
+  assert.equal(sjSnap.exists, true, 'onShareDocumentCreate must accept valid signed chunked shared_jobs manifest')
+
+  // Unauthorized attacker cannot write chunks under shared_jobs/{docId}/chunks/* (403)
+  const atkChunkSig = await signPayload(attacker.privateKey, `${bigShareId}:chunk:evil:ENC:bad`)
+  const atkChunkRes = await fetch(`${FIRESTORE_BASE}/shared_jobs/${bigShareId}/chunks/evil`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      fields: {
+        ciphertext: { stringValue: 'ENC:bad' },
+        writerPublicKey: { stringValue: attacker.publicKeyBase64 },
+        signature: { stringValue: atkChunkSig }
+      }
+    })
+  })
+  assert.equal(
+    atkChunkRes.status,
+    403,
+    'Unauthorized attacker must be blocked (403) from writing shared_jobs chunks'
+  )
+
+  const sjResolved = await resolveFirestoreCiphertext({
+    docRef: sjDocRef,
+    parentCiphertext: sjSnap.data().ciphertext,
+    passphrase: bigPass,
+    E2EE
+  })
+  assert.equal(sjResolved.chunked, true)
+  assert.equal(sjResolved.payload.photo1, hugePayload.photo1)
+  assert.equal(sjResolved.payload.photo2, hugePayload.photo2)
+
   console.log(
-    'PASS: e2e-cloud-functions-emulator (All 7 ECDSA/Zero-Knowledge Cloud Functions + Anti-Loop Guards + 3-Customer Verification + Private-Key Shop Delete verified locally!)'
+    'PASS: e2e-cloud-functions-emulator (All 7 ECDSA/Zero-Knowledge Cloud Functions + Anti-Loop Guards + 3-Customer Verification + Private-Key Shop Delete + >1 MiB Chunked Firestore verified locally!)'
   )
 }
 

@@ -1,6 +1,10 @@
 import { getServerTimestamp } from './firebaseClient.js'
 import { STATUSES, getStatus } from '../core/geoPricing.js'
 import { COLLECTIONS } from '../core/constants.js'
+import {
+  prepareFirestoreCiphertext,
+  resolveFirestoreCiphertext
+} from './firestoreChunking.js'
 
 export function createFirestoreSharedJobMethods(core) {
   return {
@@ -83,67 +87,80 @@ export function createFirestoreSharedJobMethods(core) {
       .then((keyPairResult) => {
         userKey = keyPairResult
         core.CLIENT_ID = userKey.publicKeyBase64
-        const payloadString = `${docId}:${cipher}:${dataHash}`
-        return core.CryptoKeys.signPayload(userKey.privateKey, payloadString).then(
-          (signature) =>
-            self.db
-              .collection(COLLECTIONS.SHARED_JOBS)
-              .doc(docId)
-              .get()
-              .then((snap) => {
-                const existingData = snap && snap.exists ? snap.data() : null
-                if (
-                  !forceUpload &&
-                  existingData &&
-                  existingData.hashOfdata &&
-                  existingData.hashOfdata === dataHash
-                ) {
-                  habit._lastUploadedDataHash = dataHash
-                  return null
-                }
-                const ownerKey =
-                  existingData && existingData.ownerPublicKey
-                    ? existingData.ownerPublicKey
-                    : habit.sharing.ownerPublicKey || userKey.publicKeyBase64
-                const allowed =
-                  existingData && Array.isArray(existingData.allowedPublicKeys)
-                    ? [...existingData.allowedPublicKeys]
-                    : Array.isArray(habit.sharing.allowedPublicKeys)
-                      ? [...habit.sharing.allowedPublicKeys]
-                      : []
+        const docRef = self.db.collection(COLLECTIONS.SHARED_JOBS).doc(docId)
+        return docRef.get().then((snap) => {
+          const existingData = snap && snap.exists ? snap.data() : null
+          if (
+            !forceUpload &&
+            existingData &&
+            existingData.hashOfdata &&
+            existingData.hashOfdata === dataHash
+          ) {
+            habit._lastUploadedDataHash = dataHash
+            return null
+          }
+          const ownerKey =
+            existingData && existingData.ownerPublicKey
+              ? existingData.ownerPublicKey
+              : habit.sharing.ownerPublicKey || userKey.publicKeyBase64
+          const allowed =
+            existingData && Array.isArray(existingData.allowedPublicKeys)
+              ? [...existingData.allowedPublicKeys]
+              : Array.isArray(habit.sharing.allowedPublicKeys)
+                ? [...habit.sharing.allowedPublicKeys]
+                : []
 
-                if (
-                  allowed.length > 0 &&
-                  !allowed.includes(userKey.publicKeyBase64) &&
-                  ownerKey !== userKey.publicKeyBase64
-                ) {
-                  return Promise.reject(
-                    new Error(
-                      'Cannot update shared job: Your device key is not an authorized editor.'
-                    )
-                  )
-                }
+          if (
+            allowed.length > 0 &&
+            !allowed.includes(userKey.publicKeyBase64) &&
+            ownerKey !== userKey.publicKeyBase64
+          ) {
+            return Promise.reject(
+              new Error(
+                'Cannot update shared job: Your device key is not an authorized editor.'
+              )
+            )
+          }
 
-                if (ownerKey && !allowed.includes(ownerKey)) allowed.push(ownerKey)
-                if (userKey.publicKeyBase64 && !allowed.includes(userKey.publicKeyBase64)) {
-                  allowed.push(userKey.publicKeyBase64)
-                }
-                const targetShopPk = String(habit.shopPublicKey || '').trim()
-                if (targetShopPk && !allowed.includes(targetShopPk)) {
-                  allowed.push(targetShopPk)
-                }
+          if (ownerKey && !allowed.includes(ownerKey)) allowed.push(ownerKey)
+          if (userKey.publicKeyBase64 && !allowed.includes(userKey.publicKeyBase64)) {
+            allowed.push(userKey.publicKeyBase64)
+          }
+          const targetShopPk = String(habit.shopPublicKey || '').trim()
+          if (targetShopPk && !allowed.includes(targetShopPk)) {
+            allowed.push(targetShopPk)
+          }
 
-                const updatedAllowed = Array.from(
-                  new Set([...allowed, userKey.publicKeyBase64, ownerKey])
-                )
-                const serverTs = getServerTimestamp()
+          const updatedAllowed = Array.from(
+            new Set([...allowed, userKey.publicKeyBase64, ownerKey])
+          )
+          const serverTs = getServerTimestamp()
 
-                return self.db
-                  .collection(COLLECTIONS.SHARED_JOBS)
-                  .doc(docId)
+          return prepareFirestoreCiphertext({
+            docRef,
+            fullCiphertext: cipher,
+            passphrase,
+            dataHash,
+            E2EE: core.E2EE,
+            serverTs,
+            signChunk: (chunkId, chunkCipher) =>
+              core.CryptoKeys.signPayload(
+                userKey.privateKey,
+                `${docId}:chunk:${chunkId}:${chunkCipher}`
+              ).then((chunkSig) => ({
+                writerPublicKey: userKey.publicKeyBase64,
+                signature: chunkSig
+              }))
+          }).then((prepared) => {
+            const payloadString = `${docId}:${prepared.parentCiphertext}:${dataHash}`
+            return core.CryptoKeys.signPayload(userKey.privateKey, payloadString).then(
+              (signature) =>
+                docRef
                   .set(
                     {
-                      ciphertext: cipher,
+                      ciphertext: prepared.parentCiphertext,
+                      chunked: prepared.chunked,
+                      chunkCount: prepared.chunkCount,
                       updatedAt: serverTs,
                       hashOfdata: dataHash,
                       writerPublicKey: userKey.publicKeyBase64,
@@ -158,8 +175,9 @@ export function createFirestoreSharedJobMethods(core) {
                     habit.sharing.allowedPublicKeys = updatedAllowed
                     habit._lastUploadedDataHash = dataHash
                   })
-              })
-        )
+            )
+          })
+        })
       })
       .finally(() => {
         delete self._inFlightUploadPromises[docId]
@@ -174,6 +192,19 @@ export function createFirestoreSharedJobMethods(core) {
       return Promise.reject(
         new Error('Unencrypted cloud payload rejected. Zero-knowledge encryption required.')
       )
+    }
+
+    const decryptDoc = () => {
+      const docRef =
+        this.db && typeof this.db.collection === 'function'
+          ? this.db.collection(COLLECTIONS.SHARED_JOBS).doc(docId)
+          : null
+      return resolveFirestoreCiphertext({
+        docRef,
+        parentCiphertext: data.ciphertext,
+        passphrase,
+        E2EE: core.E2EE
+      }).then((resolved) => resolved.payload)
     }
 
     if (data.signature && data.writerPublicKey) {
@@ -195,13 +226,13 @@ export function createFirestoreSharedJobMethods(core) {
         if (!isValid) {
           throw new Error('Invalid signature on shared job document')
         }
-        return core.E2EE.decrypt(data.ciphertext, passphrase)
+        return decryptDoc()
       })
     } else if (data.ownerPublicKey || data.signature) {
       return Promise.reject(new Error('Unsigned update rejected on signed shared document'))
     }
 
-    return core.E2EE.decrypt(data.ciphertext, passphrase)
+    return decryptDoc()
   },
 
   downloadPerHabitBackup(docIdParam, passphrase, options = {}) {

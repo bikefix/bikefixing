@@ -133,6 +133,9 @@ function getStatus(job: Job) {
 exports.updateTypesenceJobs = functions.region("europe-west2").
     firestore.document("users/{uID}/jobs/{id}").
     onWrite(async (change, context) => {
+      if (process.env.FUNCTIONS_EMULATOR === "true") {
+        return null;
+      }
       const {uID, id} = context.params;
       if (
         change.before.exists &&

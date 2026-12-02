@@ -16,6 +16,8 @@ export const STORAGE_KEYS = Object.freeze({
   SYNC_SHARE_MODE: 'habitual_firestore_share_mode',
   SYNC_TARGETS: 'habitual_sync_targets',
   SYNC_PASSPHRASE: 'habitual_sync_passphrase',
+  CONFLICT_STRATEGY: 'bikefix_conflict_strategy',
+  LAST_SYNCED_AT: 'bikefix_last_synced_at',
   LAN_SYNC_URL: 'bikefix_lan_sync_url',
   LAN_PAIR_PROOF_PREFIX: 'bikefix_lan_pair_proof_',
   LAST_BACKUP_AT: 'bikefix_last_backup_at',

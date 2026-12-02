@@ -2243,17 +2243,20 @@ class LocalFirstCore extends EventTarget {
   }
 
   // --- SMART PAYLOAD MERGER (Ported from Habitual, extended with Reusable Bikes & Parts) ---
-  mergeStatePayloads(localPayload, remotePayload) {
-    return mergeStatePayloadsCore(localPayload, remotePayload, this.CURRENT_YEAR)
+  mergeStatePayloads(localPayload, remotePayload, options = {}) {
+    return mergeStatePayloadsCore(localPayload, remotePayload, this.CURRENT_YEAR, options)
   }
 
-  detectSyncProfileConflicts(localPayload, remotePayload, mergedPayload = null) {
-    return detectSyncProfileConflictsCore(localPayload, remotePayload, mergedPayload)
+  detectSyncProfileConflicts(localPayload, remotePayload, mergedPayload = null, options = {}) {
+    return detectSyncProfileConflictsCore(localPayload, remotePayload, mergedPayload, options)
   }
 
   resolveProfileConflicts(choices = {}) {
     if (!this.state) this.state = createInitialState()
     if (!this.state.profile) this.state.profile = {}
+    const pendingItems = Array.isArray(this.pendingProfileConflicts?.items)
+      ? this.pendingProfileConflicts.items
+      : []
 
     if (typeof choices.shopName === 'string' && choices.shopName.trim()) {
       const chosenName = choices.shopName.trim()
@@ -2285,18 +2288,96 @@ class LocalFirstCore extends EventTarget {
     if (typeof choices.openingHours === 'string' && choices.openingHours.trim()) {
       this.state.profile.openingHours = choices.openingHours.trim()
     }
+    if (typeof choices.phone === 'string' && choices.phone.trim()) {
+      this.state.profile.phone = choices.phone.trim()
+    }
+    if (typeof choices.email === 'string' && choices.email.trim()) {
+      this.state.profile.email = choices.email.trim()
+    }
+    if (typeof choices.geohash === 'string' && choices.geohash.trim()) {
+      this.state.profile.geohash = normalizeGeohash(choices.geohash.trim(), 8)
+    }
+
+    if (choices.items && typeof choices.items === 'object' && pendingItems.length > 0) {
+      const activeShopId = this.getActiveShopId()
+      const activeShopName = String(this.state.profile.shopName || '').trim()
+      const now = Date.now()
+      pendingItems.forEach((entry) => {
+        const side = choices.items[entry.key]
+        if (side !== 'local' && side !== 'remote') return
+        const winner = side === 'remote' ? entry.remoteItem : entry.localItem
+        if (!winner) return
+        const nextTs = Math.max(now, (entry.localItem?.updatedAt || 0) + 1, (entry.remoteItem?.updatedAt || 0) + 1)
+
+        if (entry.kind === 'part' && Array.isArray(this.state.parts)) {
+          const idx = this.state.parts.findIndex((p) => p && p.id === entry.id)
+          const nextPart = {
+            ...winner,
+            ...(activeShopId ? { shopId: activeShopId } : {}),
+            updatedAt: nextTs
+          }
+          if (idx >= 0) this.state.parts[idx] = nextPart
+          else this.state.parts.push(nextPart)
+        } else if (entry.kind === 'page' && Array.isArray(this.state.shopPages)) {
+          const idx = this.state.shopPages.findIndex((sp) => sp && sp.id === entry.id)
+          const nextPage = {
+            ...winner,
+            ...(activeShopId ? { shopId: activeShopId } : {}),
+            ...(activeShopName ? { shopName: activeShopName } : {}),
+            updatedAt: nextTs
+          }
+          if (idx >= 0) this.state.shopPages[idx] = nextPage
+          else this.state.shopPages.push(nextPage)
+        } else if (entry.kind === 'bike' && Array.isArray(this.state.bikes)) {
+          const idx = this.state.bikes.findIndex((b) => b && b.id === entry.id)
+          const existing = idx >= 0 ? this.state.bikes[idx] : null
+          const nextBike = {
+            ...winner,
+            ...(existing && Array.isArray(existing.history) ? { history: existing.history } : {}),
+            updatedAt: nextTs
+          }
+          if (idx >= 0) this.state.bikes[idx] = nextBike
+          else this.state.bikes.push(nextBike)
+        } else if (entry.kind === 'job' && Array.isArray(this.state.jobs)) {
+          const idx = this.state.jobs.findIndex((j) => j && j.id === entry.id)
+          const existing = idx >= 0 ? this.state.jobs[idx] : null
+          const nextJob = {
+            ...winner,
+            ...(existing && existing.chat ? { chat: existing.chat } : {}),
+            ...(existing && existing.logs ? { logs: existing.logs } : {}),
+            ...(existing && Array.isArray(existing.services) ? { services: existing.services } : {}),
+            updatedAt: nextTs
+          }
+          if (idx >= 0) this.state.jobs[idx] = nextJob
+          else this.state.jobs.push(nextJob)
+        }
+      })
+    }
 
     this.pendingProfileConflicts = null
-    this.saveState()
-    if (
+    this.state.updatedAt = Date.now()
+    this.saveState(true)
+    const shouldBroadcast = Boolean(
       this.SyncManager &&
-      typeof this.SyncManager.broadcastWrite === 'function' &&
-      (this.SyncManager.isTargetEnabled('firestore') ||
-        this.SyncManager.isTargetEnabled('localLan'))
-    ) {
-      this.SyncManager.broadcastWrite(this.getPayloadFromState()).catch(() => {})
+        typeof this.SyncManager.broadcastWrite === 'function' &&
+        this.SyncManager.settings?.passphrase &&
+        (this.SyncManager.isTargetEnabled('firestore') ||
+          this.SyncManager.isTargetEnabled('localLan'))
+    )
+    if (shouldBroadcast) {
+      const resolvedPayload = this.getPayloadFromState()
+      this.lastConflictBroadcastPromise = this.SyncManager.broadcastWrite(resolvedPayload, {
+        force: true
+      })
+        .catch(() => {})
+        .finally(() => {
+          this.lastConflictBroadcastPromise = null
+          this.emitChange('profile_conflict_resolved', { profile: { ...this.state.profile } })
+        })
+    } else {
+      this.lastConflictBroadcastPromise = null
+      this.emitChange('profile_conflict_resolved', { profile: { ...this.state.profile } })
     }
-    this.emitChange('profile_conflict_resolved', { profile: { ...this.state.profile } })
     return { ...this.state.profile }
   }
 

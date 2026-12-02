@@ -41,6 +41,79 @@ export function createSyncManager(core) {
         : false
     },
 
+    getConflictStrategy() {
+      if (typeof localStorage !== 'undefined') {
+        try {
+          const raw = (localStorage.getItem(STORAGE_KEYS.CONFLICT_STRATEGY) || '').trim()
+          if (raw === 'local' || raw === 'cloud' || raw === 'ask') {
+            return raw
+          }
+        } catch {
+          // ignore
+        }
+      }
+      return 'local'
+    },
+
+    setConflictStrategy(strategy) {
+      const normalized =
+        strategy === 'cloud' || strategy === 'ask' || strategy === 'local' ? strategy : 'local'
+      if (typeof localStorage !== 'undefined') {
+        try {
+          localStorage.setItem(STORAGE_KEYS.CONFLICT_STRATEGY, normalized)
+        } catch {
+          // ignore
+        }
+      }
+      core.emitChange('sync_settings', { conflictStrategy: normalized })
+      return normalized
+    },
+
+    getLastSyncMeta() {
+      if (typeof localStorage === 'undefined') return { syncedAt: 0, syncedHash: '' }
+      try {
+        const raw = localStorage.getItem(STORAGE_KEYS.LAST_SYNCED_AT)
+        if (!raw) return { syncedAt: 0, syncedHash: '' }
+        const parsed = JSON.parse(raw)
+        if (parsed && typeof parsed === 'object') {
+          return {
+            syncedAt: Number(parsed.syncedAt || 0) || 0,
+            syncedHash: String(parsed.syncedHash || '')
+          }
+        }
+      } catch {
+        // ignore
+      }
+      return { syncedAt: 0, syncedHash: '' }
+    },
+
+    markSyncedNow(payload = null) {
+      if (typeof localStorage === 'undefined') return
+      try {
+        const target = payload || core.getPayloadFromState()
+        const syncedHash = core.computeDataHash(target) || ''
+        const syncedAt = Math.max(Date.now(), Number(target?.updatedAt || 0) || 0)
+        localStorage.setItem(
+          STORAGE_KEYS.LAST_SYNCED_AT,
+          JSON.stringify({ syncedAt, syncedHash })
+        )
+      } catch {
+        // ignore
+      }
+    },
+
+    buildMergeOptions(localPayload) {
+      const conflictStrategy = this.getConflictStrategy()
+      const meta = this.getLastSyncMeta()
+      const localHash = core.computeDataHash(localPayload) || ''
+      const localDirty = !meta.syncedHash || localHash !== meta.syncedHash
+      return {
+        conflictStrategy,
+        lastSyncedAt: meta.syncedAt,
+        localDirty
+      }
+    },
+
     postToFirestoreIfReady() {
       const self = this
       const passphrase = self.settings.passphrase
@@ -343,6 +416,7 @@ export function createSyncManager(core) {
 
       return prepareDataPromise.then((encryptedOrPlainText) => {
         const promises = []
+        let anyFailed = false
         if (targets.includes('firestore') && !isDuplicateInHistory) {
           if (!passphrase || !encryptedOrPlainText.startsWith('ENC:')) {
             return Promise.reject(
@@ -353,6 +427,7 @@ export function createSyncManager(core) {
           }
           promises.push(
             core.SyncTargets.Firestore.uploadBackup(encryptedOrPlainText).catch((e) => {
+              anyFailed = true
               if (options.throwOnError) throw e
               console.warn('Firestore Sync Write Warning:', e)
             })
@@ -369,13 +444,19 @@ export function createSyncManager(core) {
           promises.push(
             core.SyncTargets.LocalLAN.uploadShardedBuckets(targetPayload, passphrase).catch(
               (e) => {
+                anyFailed = true
                 if (options.throwOnError) throw e
                 console.warn('Local LAN Sync Write Warning:', e)
               }
             )
           )
         }
-        return Promise.all(promises)
+        return Promise.all(promises).then((results) => {
+          if (promises.length > 0 && !anyFailed) {
+            self.markSyncedNow(targetPayload)
+          }
+          return results
+        })
       })
     },
 
@@ -474,6 +555,9 @@ export function createSyncManager(core) {
           const initialLocal = core.getPayloadFromState()
           let currentMerged = initialLocal
           const initialHash = core.computeDataHash(currentMerged)
+          const mergeOpts = self.buildMergeOptions(initialLocal)
+          const shouldAskOnConflict =
+            mergeOpts.conflictStrategy === 'ask' && options.detectConflicts !== false
           let detectedConflicts = null
 
           decodedPayloads.forEach((remotePayload) => {
@@ -488,12 +572,18 @@ export function createSyncManager(core) {
                   }
                 }
               }
-              const nextMerged = core.mergeStatePayloads(currentMerged, remotePayload)
-              if (options.detectConflicts && !detectedConflicts) {
+              const nextMerged = core.mergeStatePayloads(currentMerged, remotePayload, mergeOpts)
+              if (shouldAskOnConflict && !detectedConflicts) {
                 detectedConflicts = core.detectSyncProfileConflicts(
                   initialLocal,
                   remotePayload,
-                  nextMerged
+                  nextMerged,
+                  {
+                    lastSyncedAt: mergeOpts.lastSyncedAt,
+                    localDirty: mergeOpts.localDirty,
+                    includeAllFields: true,
+                    includeItems: true
+                  }
                 )
               }
               currentMerged = nextMerged
@@ -510,14 +600,16 @@ export function createSyncManager(core) {
           if (detectedConflicts) {
             core.pendingProfileConflicts = detectedConflicts
             core.emitChange('profile_conflict', { conflicts: detectedConflicts })
+          } else {
+            self.markSyncedNow()
           }
 
           const allRemotesHaveFinalHash =
             decodedPayloads.length > 0 &&
             decodedPayloads.every((p) => core.computeDataHash(p) === finalHash)
 
-          // Defer overwriting remote shop profile while the user chooses between conflicting
-          // shopName / openingHours values; resolveProfileConflicts() will broadcast the winner!
+          // Defer overwriting remote shop profile / items while the user chooses in "Ask Me" mode;
+          // resolveProfileConflicts() will broadcast the winner!
           if (!allRemotesHaveFinalHash && !detectedConflicts) {
             return self
               .broadcastWrite(currentMerged, {
@@ -527,10 +619,16 @@ export function createSyncManager(core) {
               .then(() => ({
                 merged: true,
                 hasChanges,
-                conflicts: null
+                conflicts: null,
+                conflictStrategy: mergeOpts.conflictStrategy
               }))
           }
-          return { merged: true, hasChanges, conflicts: detectedConflicts }
+          return {
+            merged: true,
+            hasChanges,
+            conflicts: detectedConflicts,
+            conflictStrategy: mergeOpts.conflictStrategy
+          }
         })
       })
     }

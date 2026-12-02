@@ -24,7 +24,9 @@ export function createFirestoreSharedJobMethods(core) {
           .uploadPerHabitBackup(freshHabit)
           .then(resolve)
           .catch((err) => {
-            console.warn('[uploadPerHabitBackupDebounced] error:', err)
+            if (err?.message !== 'Firestore not available in unit test environment') {
+              console.warn('[uploadPerHabitBackupDebounced] error:', err)
+            }
             resolve(null)
           })
       }, delayMs)
@@ -467,6 +469,10 @@ export function createFirestoreSharedJobMethods(core) {
   },
 
   stopPerHabitLiveSync(habitId) {
+    if (this.perHabitDebounceTimers && this.perHabitDebounceTimers[habitId]) {
+      clearTimeout(this.perHabitDebounceTimers[habitId])
+      delete this.perHabitDebounceTimers[habitId]
+    }
     if (this.perHabitListeners && this.perHabitListeners[habitId]) {
       this.perHabitListeners[habitId]()
       delete this.perHabitListeners[habitId]
@@ -478,6 +484,10 @@ export function createFirestoreSharedJobMethods(core) {
   },
 
   stopAllPerHabitLiveSyncs() {
+    Object.keys(this.perHabitDebounceTimers || {}).forEach((id) => {
+      clearTimeout(this.perHabitDebounceTimers[id])
+      delete this.perHabitDebounceTimers[id]
+    })
     Object.keys(this.perHabitListeners || {}).forEach((id) => {
       this.stopPerHabitLiveSync(id)
     })

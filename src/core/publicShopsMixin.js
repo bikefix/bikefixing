@@ -4,7 +4,7 @@ import {
   encodeGeohash,
   getDistanceBetweenGeohashesKm
 } from './geoPricing.js'
-import { COLLECTIONS, SIGNING_CONTRACTS } from './constants.js'
+import { COLLECTIONS, SIGNING_CONTRACTS, STORAGE_KEYS } from './constants.js'
 import { createInitialState } from './stateSchema.js'
 
 export class PublicShopsMethods {
@@ -458,6 +458,7 @@ export class PublicShopsMethods {
     if (!res.valid || res.publicParts.length === 0) return false
     if (!this.state) this.state = createInitialState()
     if (!Array.isArray(this.state.parts)) this.state.parts = []
+    if (!Array.isArray(this.state.shopPages)) this.state.shopPages = []
     if (!this._verifiedShopItemCache) this._verifiedShopItemCache = new Map()
 
     res.publicParts.forEach((p) => {
@@ -470,6 +471,9 @@ export class PublicShopsMethods {
     res.pages.forEach((sp) => {
       const cacheKey = `page|${sp.id}|${sp.updatedAt || 0}|${sp.signature || ''}|${bundle.ownerPublicKey}`
       this._verifiedShopItemCache.set(cacheKey, 'valid')
+      const idx = this.state.shopPages.findIndex((existing) => existing && existing.id === sp.id)
+      if (idx >= 0) this.state.shopPages[idx] = sp
+      else this.state.shopPages.push(sp)
     })
 
     this.setSelectedShop(bundle.shopId, bundle.ownerPublicKey, res.pages, {
@@ -674,6 +678,7 @@ export class PublicShopsMethods {
           geohash: '',
           openingHours: '',
           phone: '',
+          email: '',
           publicKey: '',
           verifiedShop: false,
           verifiedCustomerCount: 0,
@@ -700,6 +705,7 @@ export class PublicShopsMethods {
       if (b.geohash) entry.geohash = normalizeGeohash(b.geohash, 8)
       if (b.openingHours) entry.openingHours = String(b.openingHours)
       if (b.phone) entry.phone = String(b.phone)
+      if (b.email) entry.email = String(b.email)
       if (b.ownerPublicKey) entry.publicKey = String(b.ownerPublicKey)
       entry.verifiedCustomerCount = Math.max(
         entry.verifiedCustomerCount,
@@ -711,6 +717,12 @@ export class PublicShopsMethods {
         ? b.publicParts.filter((p) => p && p.customerSelectable !== false)
         : []
       entry.publicPartCount = Math.max(entry.publicPartCount, bundleParts.length)
+      const bundlePages = Array.isArray(b.pages)
+        ? b.pages
+        : Array.isArray(b.publicPages)
+          ? b.publicPages
+          : []
+      entry.cachedPagesCount = Math.max(entry.cachedPagesCount, bundlePages.length)
       if (typeof b.updatedAt === 'number' && b.updatedAt > entry.updatedAt) {
         entry.updatedAt = b.updatedAt
       }
@@ -779,6 +791,484 @@ export class PublicShopsMethods {
       if (a.isSelected !== b.isSelected) return a.isSelected ? -1 : 1
       return String(a.shopName || a.shopId).localeCompare(String(b.shopName || b.shopId))
     })
+  }
+
+  /**
+   * Build a standard Bikefix v3 JSON backup payload from one or all cached bike shops,
+   * in the exact same format as `getPayloadFromState()` so it can be imported directly
+   * via "Import Backup File" as your own workshop data.
+   */
+  exportCachedShopsAsBackupPayload(shopIds = null, idbPublicShops = []) {
+    const allCached = this.getCachedShops(idbPublicShops)
+    const wantedSet =
+      typeof shopIds === 'string' && shopIds.trim()
+        ? new Set([shopIds.trim()])
+        : Array.isArray(shopIds) && shopIds.length > 0
+          ? new Set(shopIds.map((s) => String(s || '').trim()).filter(Boolean))
+          : null
+
+    const targetShops = wantedSet
+      ? allCached.filter((s) => wantedSet.has(s.shopId))
+      : allCached
+
+    if (targetShops.length === 0) return null
+
+    const targetIds = new Set(targetShops.map((s) => s.shopId))
+    const primaryShop = targetShops[0]
+    const now = Date.now()
+
+    const partsById = new Map()
+    const addCleanPart = (rawPart, fallbackShopId) => {
+      if (!rawPart || typeof rawPart !== 'object') return
+      const shopId = String(rawPart.shopId || fallbackShopId || primaryShop.shopId).trim()
+      if (!targetIds.has(shopId)) return
+      const cleanRaw = { ...rawPart, shopId }
+      delete cleanRaw.ownerPublicKey
+      delete cleanRaw.signature
+      const serialized = this._serializePart(cleanRaw)
+      if (!serialized) return
+      delete serialized.ownerPublicKey
+      delete serialized.signature
+      const prev = partsById.get(serialized.id)
+      if (!prev || (serialized.updatedAt || 0) >= (prev.updatedAt || 0)) {
+        partsById.set(serialized.id, serialized)
+      }
+    }
+
+    const pagesById = new Map()
+    const addCleanPage = (rawPage, fallbackShopId, fallbackShopName) => {
+      if (!rawPage || typeof rawPage !== 'object') return
+      const shopId = String(rawPage.shopId || fallbackShopId || primaryShop.shopId).trim()
+      if (!targetIds.has(shopId)) return
+      const cleanRaw = {
+        ...rawPage,
+        shopId,
+        shopName: rawPage.shopName || fallbackShopName || primaryShop.shopName || '',
+        published: rawPage.published !== false
+      }
+      delete cleanRaw.ownerPublicKey
+      delete cleanRaw.signature
+      const serialized = this._serializeShopPage(cleanRaw)
+      if (!serialized) return
+      delete serialized.ownerPublicKey
+      delete serialized.signature
+      const prev = pagesById.get(serialized.id)
+      if (!prev || (serialized.updatedAt || 0) >= (prev.updatedAt || 0)) {
+        pagesById.set(serialized.id, serialized)
+      }
+    }
+
+    targetShops.forEach((shop) => {
+      const b = shop._bundle
+      if (b && Array.isArray(b.publicParts)) {
+        b.publicParts.forEach((p) => addCleanPart(p, shop.shopId))
+      }
+      const bundlePages =
+        b && Array.isArray(b.pages)
+          ? b.pages
+          : b && Array.isArray(b.publicPages)
+            ? b.publicPages
+            : []
+      bundlePages.forEach((sp) => addCleanPage(sp, shop.shopId, shop.shopName))
+    })
+
+    ;(this.state?.parts || []).forEach((p) => {
+      if (p && targetIds.has(p.shopId)) addCleanPart(p, p.shopId)
+    })
+    ;(this.state?.shopPages || []).forEach((sp) => {
+      if (sp && targetIds.has(sp.shopId)) addCleanPage(sp, sp.shopId, primaryShop.shopName)
+    })
+
+    return {
+      version: 3,
+      updatedAt: now,
+      exportedFromCache: true,
+      role: 'shop',
+      profile: {
+        displayName: '',
+        ownerName: '',
+        staffNames: { mechanic: [], receptionist: [] },
+        roleNames: {},
+        shopName: primaryShop.shopName || '',
+        shopId: primaryShop.shopId || '',
+        phone: primaryShop.phone || '',
+        email: primaryShop.email || '',
+        openingHours: primaryShop.openingHours || '',
+        geohash: normalizeGeohash(primaryShop.geohash || '', 8)
+      },
+      selectedShopId: '',
+      selectedShopPublicKey: '',
+      customerLocation: {
+        geohash: '',
+        autoUpdateOnVisit: false,
+        autoDownloadNearby: false,
+        radiusKm: 15,
+        updatedAt: 0
+      },
+      bikes: [],
+      deletedBikeIds: [],
+      parts: Array.from(partsById.values()),
+      privateParts: {},
+      deletedPartIds: [],
+      shopPages: Array.from(pagesById.values()),
+      deletedShopPageIds: [],
+      jobs: [],
+      deletedJobIds: [],
+      updateLog: [],
+      remoteHashHistory: [],
+      selectedJobId: 'all',
+      selectedYear: this.CURRENT_YEAR,
+      showQuickLogOnStartup: false,
+      backgroundSync: false,
+      dayBoundaryMode: 'midnight',
+      allPreferences: {
+        sortOrder: 'manual',
+        sortReverse: false,
+        showStreak: false,
+        showCount: true,
+        showDuration: false,
+        description: ''
+      }
+    }
+  }
+
+  /**
+   * Inspect a decoded Bikefix backup payload and return item counts / presence flags
+   * for each importable category so the user can choose which sections to import.
+   */
+  summarizeBackupPayload(payload) {
+    if (!payload || typeof payload !== 'object') return null
+    const p = payload.profile && typeof payload.profile === 'object' ? payload.profile : {}
+    const staffCount =
+      (Array.isArray(p.staffNames?.mechanic) ? p.staffNames.mechanic.length : 0) +
+      (Array.isArray(p.staffNames?.receptionist) ? p.staffNames.receptionist.length : 0)
+    const hasProfile = Boolean(
+      String(p.shopName || '').trim() ||
+        String(p.displayName || '').trim() ||
+        String(p.ownerName || '').trim() ||
+        String(p.phone || '').trim() ||
+        String(p.email || '').trim() ||
+        String(p.openingHours || '').trim() ||
+        String(p.geohash || '').trim() ||
+        staffCount > 0 ||
+        (p.roleNames && typeof p.roleNames === 'object' && Object.keys(p.roleNames).length > 0)
+    )
+    const partsCount = Array.isArray(payload.parts) ? payload.parts.filter(Boolean).length : 0
+    const pagesCount = Array.isArray(payload.shopPages)
+      ? payload.shopPages.filter(Boolean).length
+      : 0
+    const bikesCount = Array.isArray(payload.bikes) ? payload.bikes.filter(Boolean).length : 0
+    const rawJobs = Array.isArray(payload.jobs)
+      ? payload.jobs
+      : Array.isArray(payload.habits)
+        ? payload.habits
+        : []
+    const jobsCount = rawJobs.filter(Boolean).length
+    const hasSettings = Boolean(
+      payload.selectedShopId ||
+        payload.customerLocation?.geohash ||
+        payload.allPreferences ||
+        payload.dayBoundaryMode ||
+        payload.showQuickLogOnStartup !== undefined ||
+        payload.backgroundSync !== undefined
+    )
+    const ss =
+      payload.syncSettings && typeof payload.syncSettings === 'object'
+        ? payload.syncSettings
+        : null
+    const hasSyncSettings = Boolean(
+      ss &&
+        (String(ss.syncCode || '').trim() ||
+          String(ss.lanServerUrl || '').trim() ||
+          (Array.isArray(ss.enabledTargets) && ss.enabledTargets.length > 0))
+    )
+    return {
+      exportedFromCache: Boolean(payload.exportedFromCache),
+      shopName: String(p.shopName || '').trim(),
+      ownerName: String(p.ownerName || p.displayName || '').trim(),
+      hasProfile,
+      staffCount,
+      partsCount,
+      pagesCount,
+      bikesCount,
+      jobsCount,
+      hasSettings,
+      hasSyncSettings,
+      syncCode: String(ss?.syncCode || '').trim()
+    }
+  }
+
+  /**
+   * Import a Bikefix JSON backup payload (either a personal backup or a downloaded cached-shop
+   * backup) with optional per-section selection:
+   * `{ profile, parts, pages, bikes, jobs, settings, syncSettings }`.
+   */
+  importBackupPayload(importedPayload, sections = null) {
+    if (!importedPayload || typeof importedPayload !== 'object') {
+      throw new Error('Invalid backup payload.')
+    }
+    const sel = {
+      profile: sections ? Boolean(sections.profile) : true,
+      parts: sections ? Boolean(sections.parts) : true,
+      pages: sections ? Boolean(sections.pages) : true,
+      bikes: sections ? Boolean(sections.bikes) : true,
+      jobs: sections ? Boolean(sections.jobs) : true,
+      settings: sections ? Boolean(sections.settings) : true,
+      syncSettings: sections ? Boolean(sections.syncSettings) : Boolean(importedPayload.syncSettings)
+    }
+
+    const localPayload = this.getPayloadFromState()
+    const adoptedFromCache = Boolean(importedPayload.exportedFromCache)
+    const hasOwnShop =
+      this.state?.role === 'shop' &&
+      Boolean(String(this.state?.profile?.shopName || '').trim())
+    const importedShopId = String(importedPayload.profile?.shopId || '').trim()
+    const targetShopId = hasOwnShop
+      ? this.getActiveShopId()
+      : importedShopId || this.getActiveShopId()
+    const targetShopName = hasOwnShop
+      ? String(this.state.profile.shopName || '').trim()
+      : String(importedPayload.profile?.shopName || '').trim()
+    const adoptForeignShopItems =
+      adoptedFromCache ||
+      (hasOwnShop && !sel.profile && Boolean(importedShopId) && importedShopId !== targetShopId)
+
+    let incomingParts = sel.parts && Array.isArray(importedPayload.parts) ? importedPayload.parts : []
+    let incomingPrivateParts =
+      sel.parts &&
+      importedPayload.privateParts &&
+      typeof importedPayload.privateParts === 'object'
+        ? { ...importedPayload.privateParts }
+        : {}
+    let incomingPages =
+      sel.pages && Array.isArray(importedPayload.shopPages) ? importedPayload.shopPages : []
+
+    if (adoptForeignShopItems) {
+      incomingParts = incomingParts.filter(Boolean).map((p) => {
+        if (!adoptedFromCache && p.shopId && p.shopId !== importedShopId) return p
+        const next = { ...p, shopId: targetShopId }
+        delete next.ownerPublicKey
+        delete next.signature
+        return next
+      })
+      if (Object.keys(incomingPrivateParts).length > 0) {
+        const remappedPrivate = {}
+        Object.entries(incomingPrivateParts).forEach(([partId, rec]) => {
+          if (!rec || typeof rec !== 'object') return
+          remappedPrivate[partId] =
+            adoptedFromCache || !rec.shopId || rec.shopId === importedShopId
+              ? { ...rec, shopId: targetShopId }
+              : rec
+        })
+        incomingPrivateParts = remappedPrivate
+      }
+      incomingPages = incomingPages.filter(Boolean).map((sp) => {
+        if (!adoptedFromCache && sp.shopId && sp.shopId !== importedShopId) return sp
+        const next = {
+          ...sp,
+          shopId: targetShopId,
+          shopName: targetShopName || sp.shopName || ''
+        }
+        delete next.ownerPublicKey
+        delete next.signature
+        return next
+      })
+    }
+
+    let incomingProfile = localPayload.profile
+    let incomingRole = localPayload.role
+    if (sel.profile && importedPayload.profile && typeof importedPayload.profile === 'object') {
+      if (adoptedFromCache && hasOwnShop && !sections) {
+        // Default cache import into an existing shop preserves existing identity & fills blank fields
+        incomingProfile = {
+          ...importedPayload.profile,
+          shopName: localPayload.profile?.shopName || importedPayload.profile?.shopName || '',
+          shopId: targetShopId,
+          phone: localPayload.profile?.phone || importedPayload.profile?.phone || '',
+          email: localPayload.profile?.email || importedPayload.profile?.email || '',
+          openingHours:
+            localPayload.profile?.openingHours || importedPayload.profile?.openingHours || '',
+          geohash: localPayload.profile?.geohash || importedPayload.profile?.geohash || ''
+        }
+        incomingRole = localPayload.role
+      } else {
+        incomingProfile = {
+          ...importedPayload.profile,
+          ...(adoptedFromCache ? { shopId: targetShopId } : {})
+        }
+        incomingRole =
+          adoptedFromCache && !hasOwnShop
+            ? 'shop'
+            : importedPayload.role !== undefined
+              ? importedPayload.role
+              : localPayload.role
+      }
+    }
+
+    const filteredIncoming = {
+      version: importedPayload.version || 3,
+      updatedAt: Math.max(Number(importedPayload.updatedAt || 0) || 0, (localPayload.updatedAt || 0) + 1),
+      role: incomingRole,
+      profile: incomingProfile,
+      parts: incomingParts,
+      privateParts: incomingPrivateParts,
+      deletedPartIds:
+        sel.parts && Array.isArray(importedPayload.deletedPartIds)
+          ? importedPayload.deletedPartIds
+          : [],
+      shopPages: incomingPages,
+      deletedShopPageIds:
+        sel.pages && Array.isArray(importedPayload.deletedShopPageIds)
+          ? importedPayload.deletedShopPageIds
+          : [],
+      bikes: sel.bikes && Array.isArray(importedPayload.bikes) ? importedPayload.bikes : [],
+      deletedBikeIds:
+        sel.bikes && Array.isArray(importedPayload.deletedBikeIds)
+          ? importedPayload.deletedBikeIds
+          : [],
+      jobs:
+        sel.jobs && Array.isArray(importedPayload.jobs)
+          ? importedPayload.jobs
+          : sel.jobs && Array.isArray(importedPayload.habits)
+            ? importedPayload.habits
+            : [],
+      deletedJobIds:
+        sel.jobs && Array.isArray(importedPayload.deletedJobIds)
+          ? importedPayload.deletedJobIds
+          : sel.jobs && Array.isArray(importedPayload.deletedHabitIds)
+            ? importedPayload.deletedHabitIds
+            : [],
+      ...(sel.settings
+        ? {
+            selectedShopId: importedPayload.selectedShopId,
+            selectedShopPublicKey: importedPayload.selectedShopPublicKey,
+            ...(importedPayload.selectedShopInfo
+              ? { selectedShopInfo: importedPayload.selectedShopInfo }
+              : {}),
+            ...(importedPayload.customerLocation
+              ? { customerLocation: importedPayload.customerLocation }
+              : {}),
+            selectedJobId: importedPayload.selectedJobId,
+            selectedYear: importedPayload.selectedYear,
+            showQuickLogOnStartup: importedPayload.showQuickLogOnStartup,
+            backgroundSync: importedPayload.backgroundSync,
+            dayBoundaryMode: importedPayload.dayBoundaryMode,
+            ...(importedPayload.allPreferences
+              ? { allPreferences: importedPayload.allPreferences }
+              : {})
+          }
+        : {})
+    }
+
+    const localForMerge = { ...localPayload }
+    if (sel.profile && adoptedFromCache && !hasOwnShop && localForMerge.role === 'customer') {
+      localForMerge.role = 'shop'
+    }
+
+    const merged = this.mergeStatePayloads(localForMerge, filteredIncoming)
+
+    // Strictly guarantee unselected sections remain 100% untouched
+    if (!sel.profile) {
+      merged.role = localPayload.role
+      merged.profile = { ...localPayload.profile }
+    } else if (sections && sel.profile && importedPayload.profile) {
+      // User explicitly chose to import profile -> allow imported role/profile/roleNames through
+      const impP = importedPayload.profile
+      if (importedPayload.role && !adoptedFromCache) {
+        merged.role = importedPayload.role
+      }
+      const nextRoleNames =
+        impP.roleNames && typeof impP.roleNames === 'object'
+          ? { ...(merged.profile.roleNames || {}), ...impP.roleNames }
+          : merged.profile.roleNames
+      merged.profile = {
+        ...merged.profile,
+        ...(nextRoleNames ? { roleNames: nextRoleNames } : {}),
+        ...(String(impP.shopName || '').trim() ? { shopName: impP.shopName } : {}),
+        ...(String(impP.shopId || '').trim() && !adoptedFromCache ? { shopId: impP.shopId } : {}),
+        ...(String(impP.phone || '').trim() ? { phone: impP.phone } : {}),
+        ...(String(impP.email || '').trim() ? { email: impP.email } : {}),
+        ...(String(impP.openingHours || '').trim() ? { openingHours: impP.openingHours } : {}),
+        ...(String(impP.geohash || '').trim() ? { geohash: impP.geohash } : {}),
+        ...(String(impP.ownerName || '').trim() ? { ownerName: impP.ownerName } : {}),
+        ...(String(impP.displayName || '').trim() ? { displayName: impP.displayName } : {})
+      }
+    }
+    if (!sel.parts) {
+      merged.parts = localPayload.parts
+      merged.privateParts = localPayload.privateParts
+      merged.deletedPartIds = localPayload.deletedPartIds
+    }
+    if (!sel.pages) {
+      merged.shopPages = localPayload.shopPages
+      merged.deletedShopPageIds = localPayload.deletedShopPageIds
+    }
+    if (!sel.bikes) {
+      merged.bikes = localPayload.bikes
+      merged.deletedBikeIds = localPayload.deletedBikeIds
+    }
+    if (!sel.jobs) {
+      merged.jobs = localPayload.jobs
+      merged.deletedJobIds = localPayload.deletedJobIds
+    }
+    if (!sel.settings) {
+      merged.selectedShopId = localPayload.selectedShopId
+      merged.selectedShopPublicKey = localPayload.selectedShopPublicKey
+      if (localPayload.selectedShopInfo !== undefined) {
+        merged.selectedShopInfo = localPayload.selectedShopInfo
+      } else {
+        delete merged.selectedShopInfo
+      }
+      merged.customerLocation = localPayload.customerLocation
+      merged.selectedJobId = localPayload.selectedJobId
+      merged.selectedYear = localPayload.selectedYear
+      merged.showQuickLogOnStartup = localPayload.showQuickLogOnStartup
+      merged.backgroundSync = localPayload.backgroundSync
+      merged.dayBoundaryMode = localPayload.dayBoundaryMode
+      merged.allPreferences = localPayload.allPreferences
+    }
+
+    this.applyPayloadToState(merged)
+    this.saveState()
+
+    let syncSettingsApplied = false
+    if (sel.syncSettings && importedPayload.syncSettings && typeof importedPayload.syncSettings === 'object') {
+      const ss = importedPayload.syncSettings
+      if (ss.syncCode && this.SyncTargets?.Firestore?.setSyncCode) {
+        this.SyncTargets.Firestore.setSyncCode(ss.syncCode)
+        syncSettingsApplied = true
+      }
+      if (ss.lanServerUrl !== undefined && this.SyncTargets?.LocalLAN?.setServerUrl) {
+        this.SyncTargets.LocalLAN.setServerUrl(ss.lanServerUrl)
+        syncSettingsApplied = true
+      }
+      if (typeof ss.shareMode === 'boolean' && typeof localStorage !== 'undefined') {
+        try {
+          localStorage.setItem(STORAGE_KEYS.SYNC_SHARE_MODE, ss.shareMode ? 'true' : 'false')
+          syncSettingsApplied = true
+        } catch {
+          // ignore
+        }
+      }
+      if (Array.isArray(ss.enabledTargets) && this.SyncManager) {
+        this.SyncManager.settings.enabledTargets = Array.from(
+          new Set(ss.enabledTargets.filter((t) => t === 'firestore' || t === 'localLan'))
+        )
+        this.SyncManager.saveSyncSettings()
+        syncSettingsApplied = true
+      }
+    }
+
+    return {
+      merged,
+      adoptedFromCache,
+      sections: sel,
+      partsCount: incomingParts.length,
+      pagesCount: incomingPages.length,
+      bikesCount: filteredIncoming.bikes.length,
+      jobsCount: filteredIncoming.jobs.length,
+      syncSettingsApplied
+    }
   }
 
   /**

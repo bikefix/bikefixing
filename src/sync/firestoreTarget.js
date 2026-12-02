@@ -55,8 +55,8 @@ export function createFirestoreSyncTarget(core) {
   subscribeToSharedJobMessages(docId, passphrase, onMessagesUpdatedCallback) {
     return this.subscribeToSharedHabitMessages(docId, passphrase, onMessagesUpdatedCallback)
   },
-  sendSharedJobMessage(docId, text, senderName, sharedPassword) {
-    return this.sendSharedHabitMessage(docId, text, senderName, sharedPassword)
+  sendSharedJobMessage(docId, text, senderName, sharedPassword, customMsgId = '') {
+    return this.sendSharedHabitMessage(docId, text, senderName, sharedPassword, customMsgId)
   }
   }
 }

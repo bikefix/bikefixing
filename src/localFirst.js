@@ -40,6 +40,12 @@ import { createFirestoreSyncTarget } from './sync/firestoreTarget.js'
 import { createLocalLanSyncTarget } from './sync/localLanTarget.js'
 import { createSyncManager } from './sync/syncManager.js'
 import { STORAGE_KEYS, COLLECTIONS, SIGNING_CONTRACTS } from './core/constants.js'
+import {
+  isFreewheelSoundEnabled,
+  setFreewheelSoundEnabled,
+  primeFreewheelAudio,
+  playFreewheelSound
+} from './core/freewheelSound.js'
 import { createInitialState } from './core/stateSchema.js'
 import { PartsCatalogueMethods } from './core/partsCatalogueMixin.js'
 import { PublicShopsMethods } from './core/publicShopsMixin.js'
@@ -320,10 +326,15 @@ class LocalFirstCore extends EventTarget {
       name: 'in_app',
       enabled: true,
       send(notification) {
+        if (notification && notification.type === 'job_chat_message') {
+          playFreewheelSound()
+        }
         core.emitChange('job_message_notification', { notification })
         return Promise.resolve({ adapter: 'in_app', delivered: true, id: notification.id })
       }
     }
+
+    primeFreewheelAudio()
 
     const defaultBrowserAdapter = {
       name: 'browser_notification',
@@ -362,6 +373,18 @@ class LocalFirstCore extends EventTarget {
 
     this.NotificationService = {
       history,
+
+      isSoundEnabled() {
+        return isFreewheelSoundEnabled()
+      },
+
+      setSoundEnabled(enabled) {
+        return setFreewheelSoundEnabled(enabled)
+      },
+
+      playIncomingSound(options = {}) {
+        return playFreewheelSound(options)
+      },
 
       registerAdapter(name, handlerOrAdapter) {
         if (!name || !handlerOrAdapter) return
@@ -2132,8 +2155,8 @@ class LocalFirstCore extends EventTarget {
       decidedBy,
       decidedByPublicKey: this.CLIENT_ID || ''
     }
-    job.Booked = job.Booked || now
-    job.status = 'Booked'
+    job.Booked = job.Booked || hashNow()
+    job.status = getStatus(job)
     job.updatedAt = now
     if (!job.logs) job.logs = {}
     const existingLog = job.logs[todayKey] || { count: 0, note: '' }
@@ -2174,7 +2197,15 @@ class LocalFirstCore extends EventTarget {
       decidedBy,
       decidedByPublicKey: this.CLIENT_ID || ''
     }
-    job.AwaitingCustomer = now
+    const currentMaxRejectHash = STATUSES.reduce((maxH, st) => {
+      if (job[st] && String(job[st]) >= maxH) return String(job[st])
+      return maxH
+    }, '')
+    let nextRejectHash = hashNow()
+    if (currentMaxRejectHash && nextRejectHash <= currentMaxRejectHash) {
+      nextRejectHash = (parseInt(currentMaxRejectHash, 36) + 1).toString(36)
+    }
+    job.AwaitingCustomer = nextRejectHash
     job.status = 'AwaitingCustomer'
     job.updatedAt = now
     if (!job.logs) job.logs = {}

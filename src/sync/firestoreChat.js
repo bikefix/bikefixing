@@ -95,14 +95,16 @@ export function createFirestoreChatMethods(core) {
                 const msgWriterKey = m.writerPublicKey || m.senderPublicKey || ''
                 if (targetJob && m.msgId && m.text) {
                   if (!targetJob.chat) targetJob.chat = {}
-                  if (!targetJob.chat[m.msgId]) {
+                  const existingEntry = targetJob.chat[m.msgId]
+                  if (!existingEntry || (!existingEntry.verified && m.verified)) {
                     targetJob.chat[m.msgId] = {
+                      ...(existingEntry || {}),
                       txt: m.text,
-                      senderName: m.senderName || 'Participant',
-                      senderRole: m.senderRole || '',
-                      senderPublicKey: msgWriterKey,
-                      writerPublicKey: msgWriterKey,
-                      timestamp: m.timestamp || Date.now(),
+                      senderName: m.senderName || existingEntry?.senderName || 'Participant',
+                      senderRole: m.senderRole || existingEntry?.senderRole || '',
+                      senderPublicKey: msgWriterKey || existingEntry?.senderPublicKey || '',
+                      writerPublicKey: msgWriterKey || existingEntry?.writerPublicKey || '',
+                      timestamp: m.timestamp || existingEntry?.timestamp || Date.now(),
                       verified: Boolean(m.verified)
                     }
                     localChatModified = true
@@ -148,12 +150,13 @@ export function createFirestoreChatMethods(core) {
     }
   },
 
-  sendSharedHabitMessage(docId, text, senderName, sharedPassword) {
+  sendSharedHabitMessage(docId, text, senderName, sharedPassword, customMsgId = '') {
     if (!docId || !text) {
       return Promise.reject(new Error('docId and message text are required'))
     }
     const self = this
     const msgId =
+      customMsgId ||
       'msg_' + Date.now() + '_' + Math.random().toString(36).substring(2, 8)
     const secretKey = sharedPassword || 'habitual_chat_key_' + docId
 

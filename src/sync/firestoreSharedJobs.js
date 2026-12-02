@@ -335,6 +335,9 @@ export function createFirestoreSharedJobMethods(core) {
                   const prevBookingStatus = currentTargetJob.booking?.status || ''
                   const prevBookingDecidedAt = currentTargetJob.booking?.decidedAt || 0
 
+                  const hasPendingLocalUpload = Boolean(
+                    self.perHabitDebounceTimers && self.perHabitDebounceTimers[habitId]
+                  )
                   const syncFields = [
                     'name',
                     'description',
@@ -346,17 +349,49 @@ export function createFirestoreSharedJobMethods(core) {
                     'customer',
                     'phone',
                     'email',
-                    'services',
                     'maxPrice',
                     'due',
-                    'dueAtShop',
-                    'booking',
-                    'status',
-                    ...STATUSES
+                    'dueAtShop'
                   ]
                   syncFields.forEach((f) => {
                     if (remoteJob[f] !== undefined) {
                       currentTargetJob[f] = remoteJob[f]
+                    }
+                  })
+                  if (Array.isArray(remoteJob.services)) {
+                    if (
+                      hasPendingLocalUpload &&
+                      Array.isArray(currentTargetJob.services) &&
+                      currentTargetJob.services.length > 0
+                    ) {
+                      const svcMap = new Map()
+                      remoteJob.services.forEach((s, idx) => {
+                        if (!s) return
+                        svcMap.set(s.id || `${s.title || ''}_${s.type || ''}_${idx}`, s)
+                      })
+                      currentTargetJob.services.forEach((s, idx) => {
+                        if (!s) return
+                        svcMap.set(s.id || `${s.title || ''}_${s.type || ''}_${idx}`, s)
+                      })
+                      currentTargetJob.services = Array.from(svcMap.values())
+                    } else {
+                      currentTargetJob.services = remoteJob.services
+                    }
+                  }
+                  if (remoteJob.booking && typeof remoteJob.booking === 'object') {
+                    const localDecidedAt = Number(currentTargetJob.booking?.decidedAt || 0) || 0
+                    const remoteDecidedAt = Number(remoteJob.booking.decidedAt || 0) || 0
+                    if (!currentTargetJob.booking || remoteDecidedAt >= localDecidedAt) {
+                      currentTargetJob.booking = remoteJob.booking
+                    }
+                  }
+                  STATUSES.forEach((st) => {
+                    const rVal = remoteJob[st]
+                    if (rVal !== undefined && rVal !== null && rVal !== '') {
+                      const lVal = currentTargetJob[st]
+                      if (!lVal || String(rVal) > String(lVal)) {
+                        currentTargetJob[st] = rVal
+                      }
                     }
                   })
                   core._ensureBikeForJob(currentTargetJob)
@@ -444,13 +479,20 @@ export function createFirestoreSharedJobMethods(core) {
                   const newHashAfterMerge = core.computeDataHash(
                     core.getPerHabitPayload(currentTargetJob)
                   )
+                  const remoteMatchesMerged = newHashAfterMerge === remoteHash
                   if (newHashAfterMerge === currentLocalHash) {
-                    currentTargetJob._lastUploadedDataHash = newHashAfterMerge
+                    if (remoteMatchesMerged) {
+                      currentTargetJob._lastUploadedDataHash = newHashAfterMerge
+                    }
                     return
                   }
 
                   currentTargetJob.updatedAt = remoteJob.updatedAt || Date.now()
-                  currentTargetJob._lastUploadedDataHash = newHashAfterMerge
+                  if (remoteMatchesMerged) {
+                    currentTargetJob._lastUploadedDataHash = newHashAfterMerge
+                  } else {
+                    currentTargetJob._lastUploadedDataHash = remoteHash
+                  }
                   core.saveState(true)
                 })
                 .catch((err) => {

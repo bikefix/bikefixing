@@ -105,6 +105,23 @@ export function renderJobView(container, app, params = {}) {
   let unsubChat = null
   let statusBanner = ''
   let activePrintMode = null
+  let myPublicKey = localFirst.CLIENT_ID || ''
+  const localSentMsgIds = new Set()
+
+  if (localFirst.CryptoKeys && typeof localFirst.CryptoKeys.getOrCreateUserKeyPair === 'function') {
+    localFirst.CryptoKeys.getOrCreateUserKeyPair()
+      .then((kp) => {
+        if (kp && kp.publicKeyBase64) {
+          localFirst.CLIENT_ID = kp.publicKeyBase64
+          if (kp.publicKeyBase64 !== myPublicKey) {
+            myPublicKey = kp.publicKeyBase64
+            const curr = findJob()
+            if (curr) renderChatList(curr)
+          }
+        }
+      })
+      .catch(() => {})
+  }
 
   function findJob() {
     return (localFirst.state.jobs || []).find(
@@ -129,6 +146,22 @@ export function renderJobView(container, app, params = {}) {
     }
   }
 
+  function isOwnChatMessage(m) {
+    if (m.msgId && localSentMsgIds.has(m.msgId)) return true
+    const activeKey = myPublicKey || localFirst.CLIENT_ID || ''
+    const msgKey = m.writerPublicKey || m.senderPublicKey || ''
+    if (msgKey && activeKey) {
+      return msgKey === activeKey
+    }
+    const myRole = localFirst.state.role || ''
+    const myName = String(localFirst.state.profile?.displayName || '').trim().toLowerCase()
+    const msgRole = String(m.senderRole || '').trim()
+    const msgName = String(m.senderName || '').trim().toLowerCase()
+    if (msgRole && myRole && msgRole !== myRole) return false
+    if (myName && msgName) return msgName === myName
+    return Boolean(msgRole && myRole && msgRole === myRole)
+  }
+
   function getCombinedMessages(job) {
     const localMsgs = Object.keys(job?.chat || {}).map((k) => {
       const item = job.chat[k]
@@ -138,6 +171,8 @@ export function renderJobView(container, app, params = {}) {
         text: item.txt || item.text || '',
         senderName: item.senderName || k.split('-')[1] || 'Local',
         senderRole: item.senderRole || '',
+        senderPublicKey: item.senderPublicKey || item.writerPublicKey || '',
+        writerPublicKey: item.writerPublicKey || item.senderPublicKey || '',
         timestamp: ts,
         verified: Boolean(item.verified)
       }
@@ -145,10 +180,20 @@ export function renderJobView(container, app, params = {}) {
     const map = new Map()
     ;[...localMsgs, ...remoteChatMessages].forEach((m) => {
       if (m && (m.text || m.txt)) {
-        map.set(m.msgId || `${m.timestamp}_${m.text}`, m)
+        const key = m.msgId || `${m.timestamp}_${m.text}`
+        const prev = map.get(key)
+        map.set(key, prev ? { ...prev, ...m, verified: Boolean(prev.verified || m.verified) } : m)
       }
     })
     return Array.from(map.values()).sort((a, b) => (a.timestamp || 0) - (b.timestamp || 0))
+  }
+
+  function escapeChatHtml(str) {
+    return String(str || '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
   }
 
   function renderChatList(job) {
@@ -160,19 +205,26 @@ export function renderJobView(container, app, params = {}) {
       return
     }
     listEl.innerHTML = msgs
-      .map(
-        (m) => `
-        <div class="chat-msg-item ${m.senderRole === 'shop' || m.senderRole === 'mechanic' ? 'chat-msg-shop' : 'chat-msg-customer'}">
+      .map((m) => {
+        const own = isOwnChatMessage(m)
+        const roleClass =
+          m.senderRole === 'shop' || m.senderRole === 'mechanic'
+            ? 'chat-msg-shop'
+            : 'chat-msg-customer'
+        const sideClass = own ? 'chat-msg-self' : 'chat-msg-other'
+        const sideLabel = own ? 'self' : 'other'
+        return `
+        <div class="chat-msg-item ${roleClass} ${sideClass}" data-chat-side="${sideLabel}">
           <div class="chat-msg-meta">
-            <strong>${m.senderName || 'User'}</strong>
-            ${m.verified ? '<span class="verified-sig-pill" title="ECDSA P-256 Verified">&#10003; Signed</span>' : ''}
+            <strong>${escapeChatHtml(m.senderName || 'User')}${own ? ' (You)' : ''}</strong>
             <span>${m.timestamp ? new Date(m.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : ''}</span>
           </div>
-          <div class="chat-msg-text">${(m.text || '').replace(/</g, '&lt;')}</div>
+          <div class="chat-msg-text">${escapeChatHtml(m.text || '')}</div>
         </div>
       `
-      )
+      })
       .join('')
+    listEl.scrollTop = listEl.scrollHeight
   }
 
   function render() {
@@ -683,8 +735,21 @@ export function renderJobView(container, app, params = {}) {
       </div>
 
       <div class="card edit-card">
-        <div class="card-title">
+        <div class="card-title job-card-header">
           <h3>Job Chat ${isShared ? '(&#128274; E2EE + ECDSA Signed)' : '(Local)'}</h3>
+          <button
+            type="button"
+            id="btn-toggle-chat-sound"
+            data-testid="btn-toggle-chat-sound"
+            class="btn btn-text btn-sm"
+            title="Play bicycle freewheel ratchet sound when incoming messages arrive"
+          >
+            ${
+              localFirst.NotificationService?.isSoundEnabled?.() !== false
+                ? '&#128266; Freewheel Sound: On'
+                : '&#128263; Freewheel Sound: Off'
+            }
+          </button>
         </div>
         <div class="card-text">
           <div id="job-chat-messages" class="job-chat-messages"></div>
@@ -965,46 +1030,84 @@ export function renderJobView(container, app, params = {}) {
       })
     }
 
-    const sendChatBtn = wrapper.querySelector('#btn-send-chat')
-    if (sendChatBtn) {
-      sendChatBtn.addEventListener('click', () => {
-        const inp = wrapper.querySelector('#chat-msg-input')
-        const txt = inp?.value.trim() || ''
-        if (!txt) return
-        inp.value = ''
+    const toggleSoundBtn = wrapper.querySelector('#btn-toggle-chat-sound')
+    if (toggleSoundBtn && localFirst.NotificationService) {
+      toggleSoundBtn.addEventListener('click', () => {
+        const nextOn = !localFirst.NotificationService.isSoundEnabled()
+        localFirst.NotificationService.setSoundEnabled(nextOn)
+        if (nextOn) {
+          localFirst.NotificationService.playIncomingSound({ force: true })
+        }
+        render()
+      })
+    }
 
-        const senderName =
-          localFirst.state.profile?.displayName ||
-          (localFirst.state.role === 'shop'
-            ? 'Bike Shop'
-            : localFirst.state.role === 'mechanic'
-              ? 'Mechanic'
-              : localFirst.state.role === 'receptionist'
-                ? 'Receptionist'
-                : 'Customer')
-        const currentJob = findJob() || job
-        const now = Date.now()
-        const key = `${now}-${senderName}`
-        if (!currentJob.chat) currentJob.chat = {}
-        currentJob.chat[key] = {
+    const sendChatBtn = wrapper.querySelector('#btn-send-chat')
+    const chatInputEl = wrapper.querySelector('#chat-msg-input')
+    const submitChatMessage = () => {
+      const inp = wrapper.querySelector('#chat-msg-input')
+      const txt = inp?.value.trim() || ''
+      if (!txt) return
+      inp.value = ''
+
+      const senderName =
+        localFirst.state.profile?.displayName ||
+        (localFirst.state.role === 'shop'
+          ? 'Bike Shop'
+          : localFirst.state.role === 'mechanic'
+            ? 'Mechanic'
+            : localFirst.state.role === 'receptionist'
+              ? 'Receptionist'
+              : 'Customer')
+      const currentJob = findJob() || job
+      const now = Date.now()
+      const msgId = `msg_${now}_${Math.random().toString(36).substring(2, 8)}`
+      localSentMsgIds.add(msgId)
+      const activeKey = myPublicKey || localFirst.CLIENT_ID || ''
+      if (!currentJob.chat) currentJob.chat = {}
+      currentJob.chat[msgId] = {
+        txt,
+        senderName,
+        senderRole: localFirst.state.role || 'customer',
+        senderPublicKey: activeKey,
+        writerPublicKey: activeKey,
+        timestamp: now
+      }
+      if (currentJob.sharing && currentJob.sharing.enabled && currentJob.sharing.docId) {
+        // Persist locally & to own workshop sync without firing a colliding full shared_jobs overwrite
+        // (shared chat lives in /job_chats/{docId}/messages so concurrent chat never races with part/status edits).
+        localFirst.saveState()
+        localFirst.SyncTargets.Firestore.sendSharedJobMessage(
+          currentJob.sharing.docId,
           txt,
           senderName,
-          senderRole: localFirst.state.role || 'customer',
-          timestamp: now
-        }
-        localFirst.saveJob(currentJob)
-
-        if (currentJob.sharing && currentJob.sharing.enabled && currentJob.sharing.docId) {
-          localFirst.SyncTargets.Firestore.sendSharedJobMessage(
-            currentJob.sharing.docId,
-            txt,
-            senderName,
-            currentJob.sharing.password
-          ).catch((err) => {
+          currentJob.sharing.password,
+          msgId
+        )
+          .then((sentPayload) => {
+            if (sentPayload?.senderPublicKey && currentJob.chat?.[msgId]) {
+              currentJob.chat[msgId].senderPublicKey = sentPayload.senderPublicKey
+              currentJob.chat[msgId].writerPublicKey = sentPayload.senderPublicKey
+              localFirst.saveState(true)
+            }
+          })
+          .catch((err) => {
             console.warn('Encrypted chat cloud send fallback (saved locally):', err)
           })
+      } else {
+        localFirst.saveJob(currentJob)
+      }
+      renderChatList(currentJob)
+    }
+    if (sendChatBtn) {
+      sendChatBtn.addEventListener('click', submitChatMessage)
+    }
+    if (chatInputEl) {
+      chatInputEl.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' && !e.shiftKey) {
+          e.preventDefault()
+          submitChatMessage()
         }
-        renderChatList(currentJob)
       })
     }
 

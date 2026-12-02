@@ -238,7 +238,7 @@ export function verifySignature(
 }
 
 const ROLLBACK_GUARD_COLLECTION = "_function_guards";
-const ROLLBACK_TOKEN_TTL_MS = 60_000;
+const ROLLBACK_TOKEN_TTL_MS = 300_000;
 const ROLLBACK_CIRCUIT_WINDOW_MS = 15_000;
 const MAX_ROLLBACKS_PER_WINDOW = 3;
 
@@ -250,7 +250,14 @@ function isValidSignedShareData(
   if (typeof data.ciphertext !== "string" || !data.ciphertext.startsWith("ENC:")) {
     return false;
   }
-  if (!data.writerPublicKey || !data.signature) return false;
+  if (
+    typeof data.writerPublicKey !== "string" ||
+    !data.writerPublicKey.trim() ||
+    typeof data.signature !== "string" ||
+    !data.signature.trim()
+  ) {
+    return false;
+  }
   const payloadString = `${docId}:${data.ciphertext}:${data.hashOfdata || ""}`;
   return verifySignature(data.writerPublicKey, data.signature, payloadString);
 }
@@ -274,11 +281,13 @@ function hasSameShareSecurityFields(
 }
 
 /**
- * Safely performs a single rollback on shared_jobs/{docId} with 3 loop-prevention layers:
- * 1. Never rolls back to a `beforeData` that is not itself cryptographically valid.
+ * Safely performs a single rollback or delete on shared_jobs/{docId} with 4 atomic loop-prevention layers:
+ * 0. Event-ID idempotency guard against Cloud Functions at-least-once retry deliveries.
+ * 1. Never rolls back to a `beforeData` that is not itself cryptographically valid (deletes once instead,
+ *    and deletes never fire `.onCreate` or `.onUpdate`).
  * 2. Records an unspoofable rollback token in server-only `_function_guards` so the
  *    follow-up trigger recognizes its own rollback even if an attacker hijacked ownerPublicKey.
- * 3. Trips a per-doc circuit breaker if >3 rollbacks happen within 15s.
+ * 3. Trips an atomic per-doc circuit breaker if >3 rollbacks happen within 15s.
  */
 async function performGuardedShareRollback(
   docId: string,
@@ -288,78 +297,90 @@ async function performGuardedShareRollback(
   eventId: string
 ): Promise<FirebaseFirestore.WriteResult | null> {
   const guardRef = db.collection(ROLLBACK_GUARD_COLLECTION).doc(`share_${docId}`);
-  const guardSnap = await guardRef.get();
-  const guardData = guardSnap.exists ? guardSnap.data() || {} : {};
   const now = Date.now();
+  const hasValidBefore = Boolean(beforeData && isValidSignedShareData(docId, beforeData));
 
-  // Layer 2: Recognize our own rollback write (even across owner/allowedPublicKeys hijacks)
-  const pending = guardData.pendingRollback;
-  if (
-    pending &&
-    afterData &&
-    typeof pending.expiresAt === "number" &&
-    pending.expiresAt > now &&
-    pending.expectedCiphertext === afterData.ciphertext &&
-    pending.expectedSignature === afterData.signature &&
-    pending.expectedWriterPublicKey === afterData.writerPublicKey &&
-    (pending.expectedOwnerPublicKey || "") === (afterData.ownerPublicKey || "")
-  ) {
-    await guardRef.set({
-      pendingRollback: FieldValue.delete(),
-      lastConsumedRollbackAt: now,
-    }, {merge: true});
-    return null;
-  }
+  const action = await db.runTransaction(async (tx): Promise<"noop" | "rollback" | "delete"> => {
+    const guardSnap = await tx.get(guardRef);
+    const guardData = guardSnap.exists ? guardSnap.data() || {} : {};
 
-  // Layer 1: Never restore an invalid/corrupted beforeData (prevents delete<->recreate or bounce loops)
-  if (beforeData && !isValidSignedShareData(docId, beforeData)) {
-    console.warn(
-      `[onShareDocumentWrite] Skipping rollback for ${docId}: beforeData is not validly signed (preventing loop).`
-    );
-    return null;
-  }
+    // Layer 0: Idempotency guard for Cloud Functions at-least-once event redelivery
+    if (eventId && guardData.lastHandledEventId === eventId) {
+      return "noop";
+    }
 
-  // Layer 3: Hard circuit breaker against runaway write loops
-  const windowStart = typeof guardData.rollbackWindowStart === "number" ?
-    guardData.rollbackWindowStart : 0;
-  const inWindow = now - windowStart < ROLLBACK_CIRCUIT_WINDOW_MS;
-  const nextCount = inWindow ? (Number(guardData.rollbackCount) || 0) + 1 : 1;
-  const nextWindowStart = inWindow ? windowStart : now;
+    // Layer 2: Recognize our own rollback write (even across owner/allowedPublicKeys hijacks)
+    const pending = guardData.pendingRollback;
+    if (
+      pending &&
+      afterData &&
+      typeof pending.expiresAt === "number" &&
+      pending.expiresAt > now &&
+      pending.expectedCiphertext === afterData.ciphertext &&
+      pending.expectedSignature === afterData.signature &&
+      pending.expectedWriterPublicKey === afterData.writerPublicKey &&
+      (pending.expectedOwnerPublicKey || "") === (afterData.ownerPublicKey || "")
+    ) {
+      tx.set(guardRef, {
+        pendingRollback: FieldValue.delete(),
+        lastConsumedRollbackAt: now,
+        ...(eventId ? {lastHandledEventId: eventId} : {}),
+      }, {merge: true});
+      return "noop";
+    }
 
-  if (nextCount > MAX_ROLLBACKS_PER_WINDOW) {
-    console.error(
-      `[onShareDocumentWrite] CIRCUIT BREAKER TRIPPED for ${docId} (${nextCount} rollbacks in ${ROLLBACK_CIRCUIT_WINDOW_MS}ms). Halting writes to prevent infinite loop.`
-    );
-    return null;
-  }
+    // Layer 3: Hard circuit breaker against runaway write loops
+    const windowStart = typeof guardData.rollbackWindowStart === "number" ?
+      guardData.rollbackWindowStart : 0;
+    const inWindow = now - windowStart < ROLLBACK_CIRCUIT_WINDOW_MS;
+    const nextCount = inWindow ? (Number(guardData.rollbackCount) || 0) + 1 : 1;
+    const nextWindowStart = inWindow ? windowStart : now;
 
-  if (beforeData) {
-    await guardRef.set({
-      pendingRollback: {
-        expectedCiphertext: beforeData.ciphertext,
-        expectedSignature: beforeData.signature,
-        expectedWriterPublicKey: beforeData.writerPublicKey,
-        expectedOwnerPublicKey: beforeData.ownerPublicKey || "",
-        triggeredByEventId: eventId || "",
-        expiresAt: now + ROLLBACK_TOKEN_TTL_MS,
-      },
+    if (nextCount > MAX_ROLLBACKS_PER_WINDOW) {
+      console.error(
+        `[onShareDocumentWrite] CIRCUIT BREAKER TRIPPED for ${docId} (${nextCount} rollbacks in ${ROLLBACK_CIRCUIT_WINDOW_MS}ms). Halting writes to prevent infinite loop.`
+      );
+      return "noop";
+    }
+
+    // Layer 1: Only restore a cryptographically valid `beforeData`; otherwise delete once
+    // (deletes do not trigger `.onCreate` or `.onUpdate`, preventing delete<->recreate loops).
+    if (hasValidBefore && beforeData) {
+      tx.set(guardRef, {
+        pendingRollback: {
+          expectedCiphertext: beforeData.ciphertext,
+          expectedSignature: beforeData.signature,
+          expectedWriterPublicKey: beforeData.writerPublicKey,
+          expectedOwnerPublicKey: beforeData.ownerPublicKey || "",
+          triggeredByEventId: eventId || "",
+          expiresAt: now + ROLLBACK_TOKEN_TTL_MS,
+        },
+        ...(eventId ? {lastHandledEventId: eventId} : {}),
+        rollbackWindowStart: nextWindowStart,
+        rollbackCount: nextCount,
+        totalRollbacks: (Number(guardData.totalRollbacks) || 0) + 1,
+        lastRollbackAt: now,
+      }, {merge: true});
+      return "rollback";
+    }
+
+    tx.set(guardRef, {
+      ...(eventId ? {lastHandledEventId: eventId} : {}),
       rollbackWindowStart: nextWindowStart,
       rollbackCount: nextCount,
-      totalRollbacks: (Number(guardData.totalRollbacks) || 0) + 1,
+      totalDeletes: (Number(guardData.totalDeletes) || 0) + 1,
       lastRollbackAt: now,
     }, {merge: true});
+    return "delete";
+  });
+
+  if (action === "rollback" && beforeData) {
     return ref.set(beforeData);
   }
-
-  // Invalid newly-created doc (beforeData === null): delete once; the delete event sees
-  // afterData === null && invalid beforeData, so it exits cleanly without recreating.
-  await guardRef.set({
-    rollbackWindowStart: nextWindowStart,
-    rollbackCount: nextCount,
-    totalDeletes: (Number(guardData.totalDeletes) || 0) + 1,
-    lastRollbackAt: now,
-  }, {merge: true});
-  return ref.delete();
+  if (action === "delete") {
+    return ref.delete();
+  }
+  return null;
 }
 
 exports.onShareDocumentCreate = functions.region("europe-west2").
@@ -369,16 +390,19 @@ exports.onShareDocumentCreate = functions.region("europe-west2").
       const afterData = snap.data();
       if (!afterData) return null;
 
-      if (afterData.signature && afterData.writerPublicKey) {
-        if (!isValidSignedShareData(docId, afterData)) {
-          return performGuardedShareRollback(
-            docId,
-            snap.ref,
-            null,
-            afterData,
-            context.eventId
-          );
-        }
+      // Every newly created shared_jobs doc MUST have valid ENC: ciphertext, a valid ECDSA
+      // signature, and a matching ownerPublicKey (if set); otherwise delete it immediately.
+      if (
+        !isValidSignedShareData(docId, afterData) ||
+        (afterData.ownerPublicKey && afterData.ownerPublicKey !== afterData.writerPublicKey)
+      ) {
+        return performGuardedShareRollback(
+          docId,
+          snap.ref,
+          null,
+          afterData,
+          context.eventId
+        );
       }
       // Valid creation: perform ZERO Firestore writes -> runs strictly once!
       return null;
@@ -398,32 +422,27 @@ exports.onShareDocumentWrite = functions.region("europe-west2").
         return null;
       }
 
+      // Every updated shared_jobs doc MUST remain validly ECDSA-signed with ENC: ciphertext.
+      if (!isValidSignedShareData(docId, afterData)) {
+        return performGuardedShareRollback(
+          docId,
+          change.after.ref,
+          beforeData,
+          afterData,
+          context.eventId
+        );
+      }
+
       if (beforeData && (beforeData.ownerPublicKey || beforeData.signature)) {
-        if (!afterData.signature || !afterData.writerPublicKey) {
-          return performGuardedShareRollback(
-            docId,
-            change.after.ref,
-            beforeData,
-            afterData,
-            context.eventId
-          );
-        }
+        const owner = beforeData.ownerPublicKey || beforeData.writerPublicKey;
+        const ownerChanged = Boolean(
+          beforeData.ownerPublicKey && afterData.ownerPublicKey !== beforeData.ownerPublicKey
+        );
         const allowed = Array.isArray(beforeData.allowedPublicKeys) ?
           beforeData.allowedPublicKeys : [];
-        const owner = beforeData.ownerPublicKey || beforeData.writerPublicKey;
         const isAllowed = allowed.includes(afterData.writerPublicKey) ||
           owner === afterData.writerPublicKey;
-        if (!isAllowed || !isValidSignedShareData(docId, afterData)) {
-          return performGuardedShareRollback(
-            docId,
-            change.after.ref,
-            beforeData,
-            afterData,
-            context.eventId
-          );
-        }
-      } else if (afterData.signature && afterData.writerPublicKey) {
-        if (!isValidSignedShareData(docId, afterData)) {
+        if (ownerChanged || !isAllowed) {
           return performGuardedShareRollback(
             docId,
             change.after.ref,
@@ -572,7 +591,14 @@ exports.onHabitChatMessageWrite = functions.region("europe-west2").
       if (!afterData) return null;
 
       const {ciphertext, writerPublicKey, signature} = afterData;
-      if (!ciphertext || !writerPublicKey || !signature) {
+      if (
+        typeof ciphertext !== "string" ||
+        !ciphertext.startsWith("ENC:") ||
+        typeof writerPublicKey !== "string" ||
+        !writerPublicKey.trim() ||
+        typeof signature !== "string" ||
+        !signature.trim()
+      ) {
         return snap.ref.delete();
       }
       const payloadString = `${docId}:${msgId}:${ciphertext}`;
@@ -823,6 +849,12 @@ exports.verifyAndWriteChatMessage = functions.region("europe-west2").
         throw new functions.https.HttpsError(
           "invalid-argument",
           "Missing required fields (docId, msgId, ciphertext, writerPublicKey, signature)."
+        );
+      }
+      if (typeof ciphertext !== "string" || !ciphertext.startsWith("ENC:")) {
+        throw new functions.https.HttpsError(
+          "invalid-argument",
+          "Zero-knowledge ciphertext (ENC:...) is required for chat messages."
         );
       }
 

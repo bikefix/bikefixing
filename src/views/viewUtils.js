@@ -159,6 +159,9 @@ export function checkURLHashForDeviceSync() {
     const code = params.get('code') || params.get('syncCode') || params.get('col')
     const pass = params.get('pass') || params.get('pwd') || params.get('password')
     const lan = (params.get('lan') || '').trim()
+    const role = (params.get('role') || '').trim()
+    const name = (params.get('name') || '').trim()
+    const enableFirestore = params.get('fs') === '1'
     let lanProof = null
     const rawLp = params.get('lp')
     if (rawLp) {
@@ -168,19 +171,48 @@ export function checkURLHashForDeviceSync() {
         lanProof = null
       }
     }
-    if (!code || !pass) return null
+    if (!code || !pass) {
+      const err = new Error(
+        !code && !pass
+          ? 'Incomplete pairing link — missing Sync Channel Code and Master Passphrase. Please scan the QR code again.'
+          : !code
+            ? 'Incomplete pairing link — missing Sync Channel Code. Please scan the QR code again.'
+            : 'Incomplete pairing link — missing Master Passphrase. Please scan the QR code again.'
+      )
+      err.code = 'INCOMPLETE_PAIRING_LINK'
+      return Promise.reject(err)
+    }
 
     if (window.history && window.history.replaceState) {
       const safeSearch = new URLSearchParams(window.location.search || '')
-      const keysToStrip = ['code', 'syncCode', 'col', 'pass', 'pwd', 'password', 'lan', 'lp']
+      const keysToStrip = [
+        'code',
+        'syncCode',
+        'col',
+        'pass',
+        'pwd',
+        'password',
+        'lan',
+        'lp',
+        'fs',
+        'role',
+        'name'
+      ]
       keysToStrip.forEach((k) => safeSearch.delete(k))
       const qs = safeSearch.toString()
       window.history.replaceState(null, '', `${window.location.pathname}${qs ? `?${qs}` : ''}`)
     }
 
-    return localFirst.SyncManager.pairDevice(code, pass, lan, lanProof).then((res) => ({
+    return localFirst.SyncManager.pairDevice(code, pass, lan, lanProof, {
+      role,
+      displayName: name,
+      enableFirestore
+    }).then((res) => ({
       code: res.syncCode || code,
-      merged: Boolean(res.merged)
+      merged: Boolean(res.merged),
+      hadLocalRole: Boolean(res.hadLocalRole),
+      pairedRole: res.pairedRole || null,
+      pairedDisplayName: res.pairedDisplayName || ''
     }))
   } catch {
     return null

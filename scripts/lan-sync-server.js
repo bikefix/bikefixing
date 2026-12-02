@@ -130,10 +130,17 @@ export function createLanSyncServer(options = {}) {
 
   function persistToDisk() {
     if (!dataFile) return
+    const tmpFile = `${dataFile}.${process.pid}.${Date.now()}.tmp`
     try {
       const obj = Object.fromEntries(channels.entries())
-      fs.writeFileSync(dataFile, JSON.stringify(obj, null, 2), 'utf8')
+      fs.writeFileSync(tmpFile, JSON.stringify(obj, null, 2), 'utf8')
+      fs.renameSync(tmpFile, dataFile)
     } catch (err) {
+      try {
+        if (fs.existsSync(tmpFile)) fs.unlinkSync(tmpFile)
+      } catch {
+        // ignore cleanup error
+      }
       console.warn('[lan-sync] Disk persist warning:', err.message)
     }
   }

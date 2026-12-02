@@ -10,7 +10,7 @@ import { renderJobView } from '../views/JobView.js'
 import { renderLoginView } from '../views/LoginView.js'
 import { renderSyncView } from '../views/SyncView.js'
 import { createLanSyncServer } from '../../scripts/lan-sync-server.js'
-import { renderSelectedShopFooter } from '../views/viewUtils.js'
+import { renderSelectedShopFooter, checkURLHashForDeviceSync } from '../views/viewUtils.js'
 
 describe('Sync, Encryption, LAN & Conflict Resolution', () => {
   beforeEach(() => {
@@ -1293,21 +1293,32 @@ describe('Sync, Encryption, LAN & Conflict Resolution', () => {
     expect(localFirst.state.role).toBe('shop')
     expect(container.querySelector('[data-testid="shop-jobs-filter-bar"]')).not.toBeNull()
 
-    // Switching to Bike Shop Owner setup must survive a live sync event
+    // Clicking Bike Shop Owner when shop profile is already filled skips setup and goes straight to the workshop
     container.querySelector('#btn-switch-role').click()
     container.querySelector('#btn-choose-shop').click()
-    expect(container.querySelector('[data-testid="shop-owner-setup"]')).not.toBeNull()
-    localFirst.emitChange('multi_device_sync', { syncCode: 'TEST' })
-    expect(container.querySelector('[data-testid="shop-owner-setup"]')).not.toBeNull()
+    expect(container.querySelector('[data-testid="shop-owner-setup"]')).toBeNull()
+    expect(container.querySelector('[data-testid="shop-jobs-filter-bar"]')).not.toBeNull()
+    expect(localFirst.state.role).toBe('shop')
+    expect(localFirst.state.profile.shopName).toBe('Bristol Bikefix')
+    expect(localFirst.state.profile.displayName).toBe('Marcus')
 
-    // Back -> Mechanic -> Receptionist -> Customer
-    container.querySelector('#btn-onboarding-back').click()
+    // Switch to Mechanic -> Receptionist -> Customer
+    container.querySelector('#btn-switch-role').click()
     container.querySelector('#btn-choose-mechanic').click()
     expect(localFirst.state.role).toBe('mechanic')
 
     container.querySelector('#btn-switch-role').click()
     container.querySelector('#btn-choose-receptionist').click()
     expect(localFirst.state.role).toBe('receptionist')
+
+    // Switching back to Bike Shop Owner from Receptionist also skips setup and preserves owner name & shop
+    container.querySelector('#btn-switch-role').click()
+    container.querySelector('#btn-choose-shop').click()
+    expect(container.querySelector('[data-testid="shop-owner-setup"]')).toBeNull()
+    expect(container.querySelector('[data-testid="shop-jobs-filter-bar"]')).not.toBeNull()
+    expect(localFirst.state.role).toBe('shop')
+    expect(localFirst.state.profile.displayName).toBe('Marcus')
+    expect(localFirst.state.profile.shopName).toBe('Bristol Bikefix')
 
     // Switching to Customer on LoginView must NOT wipe shopName or openingHours
     const loginContainer = document.createElement('div')
@@ -1316,6 +1327,17 @@ describe('Sync, Encryption, LAN & Conflict Resolution', () => {
     expect(localFirst.state.role).toBe('customer')
     expect(localFirst.state.profile.shopName).toBe('Bristol Bikefix')
     expect(localFirst.state.profile.openingHours).toBe('Mon-Sat 09:00-18:00')
+
+    // When a device has NOT filled out a shop profile yet, Shop Owner setup opens and survives live sync
+    localFirst.resetState()
+    localFirst.setRole('customer', { displayName: 'New User' })
+    const freshContainer = document.createElement('div')
+    renderJobsView(freshContainer, {})
+    freshContainer.querySelector('#btn-switch-role').click()
+    freshContainer.querySelector('#btn-choose-shop').click()
+    expect(freshContainer.querySelector('[data-testid="shop-owner-setup"]')).not.toBeNull()
+    localFirst.emitChange('multi_device_sync', { syncCode: 'TEST' })
+    expect(freshContainer.querySelector('[data-testid="shop-owner-setup"]')).not.toBeNull()
   })
 
   it('shows a persistent footer with the selected bike shop, preserves shop info across reload/sync, and clears cleanly', () => {
@@ -1558,6 +1580,420 @@ describe('Sync, Encryption, LAN & Conflict Resolution', () => {
       expect(mergedOnMechanic.profile.phone).toBe('+44 20 7946 9999')
       expect(mergedOnMechanic.profile.openingHours).toBe('Tue-Sun 10:00-17:00')
     } finally {
+      localFirst.SyncTargets.Firestore.stopLiveSync()
+      localFirst.SyncTargets.Firestore.init = origInit
+      localFirst.SyncTargets.Firestore.db = origDb
+    }
+  })
+
+  it('sets up a QR-paired device just like the device they were just using (zero retyping) while allowing local role and name changes', async () => {
+    const mockDocs = new Map()
+    const mockDb = {
+      collection: (colName) => ({
+        doc: (docId) => {
+          const key = `${colName}/${docId}`
+          return {
+            get: async () => ({
+              exists: mockDocs.has(key),
+              data: () => mockDocs.get(key)
+            }),
+            set: async (data) => {
+              mockDocs.set(key, data)
+            },
+            onSnapshot: () => () => {}
+          }
+        }
+      })
+    }
+
+    const origInit = localFirst.SyncTargets.Firestore.init
+    const origDb = localFirst.SyncTargets.Firestore.db
+    localFirst.SyncTargets.Firestore.init = async () => mockDb
+    localFirst.SyncTargets.Firestore.db = mockDb
+
+    const syncCode = 'QR-DELIGHT1'
+    const pass = 'delightful-qr-sync-passphrase'
+
+    try {
+      // 1. Device A: Owner sets up shop, staff list, role names, part, page, bike, job, preferences,
+      //    and is currently working in Mechanic mode as "Sam"
+      localFirst.setRole('shop', {
+        displayName: 'Marcus',
+        ownerName: 'Marcus',
+        shopName: 'Camden Bikefix',
+        phone: '+44 20 7946 0001',
+        email: 'workshop@camdenbikefix.co.uk',
+        openingHours: 'Mon-Sat 09:00-18:00',
+        geohash: 'gcpvj0du',
+        staffNames: { mechanic: ['Sam', 'Priya'], receptionist: ['Jo'] },
+        roleNames: { shop: 'Marcus', mechanic: 'Sam', receptionist: 'Jo' }
+      })
+      await localFirst.savePart({
+        id: 'p_qr_pad',
+        title: 'Shimano Resin Brake Pads',
+        itemPrice: 14,
+        labourPrice: 12,
+        customerSelectable: true
+      })
+      await localFirst.saveShopPage({
+        id: 'sp_qr_home',
+        url: '/',
+        title: 'Camden Bikefix Home',
+        content: 'Fast local bike repairs.',
+        published: true
+      })
+      await localFirst.saveBike({
+        id: 'bike_qr_1',
+        name: 'Genesis Croix de Fer',
+        make: 'Genesis',
+        model: 'Croix de Fer'
+      })
+      await localFirst.saveJob({
+        id: 'job_qr_1',
+        name: 'Brake Pad Swap',
+        bikeId: 'bike_qr_1',
+        status: 'ToDo'
+      })
+      localFirst.state.dayBoundaryMode = '4am'
+      // Switch Device A to Mechanic "Sam" before generating the QR pairing link
+      localFirst.setRole('mechanic', { displayName: 'Sam' })
+
+      localFirst.SyncTargets.Firestore.setSyncCode(syncCode)
+      await localFirst.SyncManager.updatePassphrase(pass)
+      localFirst.SyncManager.toggleTarget('firestore', true, { skipAutoSync: true })
+      await localFirst.SyncManager.broadcastWrite(localFirst.getPayloadFromState(), { force: true })
+
+      const pairingLink = localFirst.SyncManager.getDevicePairingLink()
+      expect(pairingLink).toContain(`code=${syncCode}`)
+      expect(pairingLink).toContain('role=mechanic')
+      expect(pairingLink).toContain('name=Sam')
+
+      // Verify QR code SVG builds cleanly from this pairing URL
+      const qrSvg = generateQRCodeSVG(pairingLink, 260)
+      expect(qrSvg).toContain('<svg')
+
+      // 2. Device B: Unconfigured device (even if it browsed home & bumped updatedAt with role: null!)
+      //    scans Device A's QR link -> lands on /sync
+      localFirst.SyncTargets.Firestore.stopLiveSync()
+      localStorage.clear()
+      localFirst.resetState()
+      localFirst.state.selectedShopId = 'shop_bikefix'
+      localFirst.state.updatedAt = Date.now() + 10000
+      localFirst.saveState(true)
+
+      const hashPart = pairingLink.substring(pairingLink.indexOf('#'))
+      window.history.replaceState(null, '', `/sync${hashPart}`)
+
+      const syncElB = document.createElement('div')
+      document.body.appendChild(syncElB)
+      const mockApp = { user: false }
+      const cleanupB = renderSyncView(syncElB, mockApp)
+
+      await vi.waitFor(() => {
+        expect(syncElB.querySelector('[data-testid="paired-device-welcome-card"]')).not.toBeNull()
+      })
+
+      // Device B is set up identically to Device A (the exact device they were just using) — zero retyping!
+      expect(localFirst.state.role).toBe('mechanic')
+      expect(localFirst.state.profile.displayName).toBe('Sam')
+      expect(localFirst.state.profile.ownerName).toBe('Marcus')
+      expect(localFirst.state.profile.shopName).toBe('Camden Bikefix')
+      expect(localFirst.state.profile.openingHours).toBe('Mon-Sat 09:00-18:00')
+      expect(localFirst.state.profile.phone).toBe('+44 20 7946 0001')
+      expect(localFirst.state.profile.email).toBe('workshop@camdenbikefix.co.uk')
+      expect(localFirst.state.profile.geohash).toBe('gcpvj0du')
+      expect(localFirst.state.profile.staffNames.mechanic).toEqual(['Sam', 'Priya'])
+      expect(localFirst.state.profile.staffNames.receptionist).toEqual(['Jo'])
+      expect(localFirst.state.profile.roleNames.receptionist).toBe('Jo')
+      expect(localFirst.state.dayBoundaryMode).toBe('4am')
+      expect(localFirst.state.parts.map((p) => p.id)).toContain('p_qr_pad')
+      expect(localFirst.state.shopPages.map((p) => p.id)).toContain('sp_qr_home')
+      expect(localFirst.state.bikes.map((b) => b.id)).toContain('bike_qr_1')
+      expect(localFirst.state.jobs.map((j) => j.id)).toContain('job_qr_1')
+
+      // Paired & Ready card shows active identity, shop summary, and Continue CTA
+      expect(syncElB.querySelector('[data-testid="paired-active-identity"]').textContent).toContain('Mechanic')
+      expect(syncElB.querySelector('[data-testid="paired-active-identity"]').textContent).toContain('Sam')
+      expect(syncElB.querySelector('[data-testid="paired-synced-summary"]').textContent).toContain('Camden Bikefix')
+      expect(syncElB.querySelector('[data-testid="btn-paired-continue-jobs"]').getAttribute('href')).toBe('/jobs')
+
+      // 3. On Device B, user switches role & name right from the Paired & Ready card to a new Receptionist ("Elena")
+      syncElB.querySelector('[data-testid="btn-paired-toggle-identity"]').click()
+      expect(syncElB.querySelector('[data-testid="paired-identity-editor"]')).not.toBeNull()
+
+      syncElB.querySelector('[data-testid="paired-role-receptionist"]').click()
+      // Auto-fills remembered Receptionist name ("Jo") and lists synced Receptionists in dropdown!
+      expect(syncElB.querySelector('[data-testid="paired-display-name"]').value).toBe('Jo')
+      expect(syncElB.querySelector('[data-testid="paired-staff-select"]').textContent).toContain('Jo')
+
+      const nameInput = syncElB.querySelector('[data-testid="paired-display-name"]')
+      nameInput.value = 'Elena'
+      nameInput.dispatchEvent(new Event('input'))
+      syncElB.querySelector('[data-testid="btn-paired-apply-identity"]').click()
+
+      expect(localFirst.state.role).toBe('receptionist')
+      expect(localFirst.state.profile.displayName).toBe('Elena')
+      expect(localFirst.state.profile.ownerName).toBe('Marcus')
+      expect(localFirst.state.profile.shopName).toBe('Camden Bikefix')
+      expect(localFirst.state.profile.staffNames.receptionist).toEqual(['Jo', 'Elena'])
+
+      // Switching back to Bike Shop Owner pre-fills Marcus AND keeps shopName = Camden Bikefix!
+      syncElB.querySelector('[data-testid="btn-paired-toggle-identity"]').click()
+      syncElB.querySelector('[data-testid="paired-role-shop"]').click()
+      expect(syncElB.querySelector('[data-testid="paired-display-name"]').value).toBe('Marcus')
+      syncElB.querySelector('[data-testid="btn-paired-apply-identity"]').click()
+
+      expect(localFirst.state.role).toBe('shop')
+      expect(localFirst.state.profile.displayName).toBe('Marcus')
+      expect(localFirst.state.profile.shopName).toBe('Camden Bikefix')
+      expect(localFirst.state.profile.shopId).toBe('shop_camden_bikefix')
+
+      cleanupB()
+      syncElB.remove()
+
+      // 4. Already-configured Device C (Receptionist "Front Desk") scanning the same QR link
+      //    preserves its own local role & name while receiving all synced workshop data!
+      localFirst.SyncTargets.Firestore.stopLiveSync()
+      localStorage.clear()
+      localFirst.resetState()
+      localFirst.setRole('receptionist', { displayName: 'Front Desk' })
+
+      window.history.replaceState(null, '', `/sync${hashPart}`)
+      const resC = await checkURLHashForDeviceSync()
+      expect(resC.hadLocalRole).toBe(true)
+      expect(localFirst.state.role).toBe('receptionist')
+      expect(localFirst.state.profile.displayName).toBe('Front Desk')
+      expect(localFirst.state.profile.shopName).toBe('Camden Bikefix')
+      expect(localFirst.state.profile.ownerName).toBe('Marcus')
+      expect(localFirst.state.jobs.map((j) => j.id)).toContain('job_qr_1')
+    } finally {
+      window.history.replaceState(null, '', '/')
+      localFirst.SyncTargets.Firestore.stopLiveSync()
+      localFirst.SyncTargets.Firestore.init = origInit
+      localFirst.SyncTargets.Firestore.db = origDb
+    }
+  })
+
+  it('shows clear red error messages for wrong passwords, missing passwords, bad backups, offline sync, invalid LAN URLs, incomplete QR links, and wrong shared-job keys', async () => {
+    const mockDocs = new Map()
+    let simulateOffline = false
+    const mockDb = {
+      collection: (colName) => ({
+        doc: (docId) => {
+          const key = `${colName}/${docId}`
+          return {
+            get: async () => {
+              if (simulateOffline) {
+                const err = new Error('Failed to fetch: client is offline')
+                err.code = 'unavailable'
+                throw err
+              }
+              return {
+                exists: mockDocs.has(key),
+                data: () => mockDocs.get(key)
+              }
+            },
+            set: async (data) => {
+              if (simulateOffline) {
+                const err = new Error('Failed to fetch: client is offline')
+                err.code = 'unavailable'
+                throw err
+              }
+              mockDocs.set(key, data)
+            },
+            onSnapshot: () => () => {}
+          }
+        }
+      })
+    }
+
+    const origInit = localFirst.SyncTargets.Firestore.init
+    const origDb = localFirst.SyncTargets.Firestore.db
+    localFirst.SyncTargets.Firestore.init = async () => mockDb
+    localFirst.SyncTargets.Firestore.db = mockDb
+
+    try {
+      // Seed an encrypted cloud sync channel & an encrypted backup file with the REAL passphrase
+      const realPass = 'CorrectWorkshopPass2026!'
+      const syncCode = 'ERR-TEST1'
+      const encryptedChannel = await E2EE.encrypt(
+        {
+          version: 3,
+          updatedAt: Date.now(),
+          role: 'shop',
+          profile: { shopName: 'Camden Bikefix', ownerName: 'Marcus', displayName: 'Marcus' },
+          parts: [],
+          shopPages: [],
+          bikes: [],
+          jobs: []
+        },
+        realPass
+      )
+      mockDocs.set(`workshop_sync/${syncCode}`, { ciphertext: encryptedChannel })
+
+      // 1. Backup import errors on /sync
+      const syncEl = document.createElement('div')
+      document.body.appendChild(syncEl)
+      const cleanupSync = renderSyncView(syncEl, {})
+
+      const pickBackup = async (content, name, passVal = '', expectedPattern = null) => {
+        const prevText =
+          syncEl.querySelector('[data-testid="sync-feedback-banner"]')?.textContent || ''
+        const passInput = syncEl.querySelector('#backup-passphrase')
+        if (passInput) passInput.value = passVal
+        const fileInput = syncEl.querySelector('#input-import-backup')
+        const file = new File([content], name, { type: 'application/json' })
+        Object.defineProperty(fileInput, 'files', { value: [file], configurable: true })
+        fileInput.dispatchEvent(new Event('change'))
+        await vi.waitFor(() => {
+          const banner = syncEl.querySelector('[data-testid="sync-feedback-banner"]')
+          expect(banner).not.toBeNull()
+          expect(banner.getAttribute('data-feedback-type')).toBe('error')
+          expect(banner.getAttribute('role')).toBe('alert')
+          if (expectedPattern) {
+            expect(banner.textContent).toMatch(expectedPattern)
+          } else {
+            expect(banner.textContent).not.toBe(prevText)
+          }
+        })
+        return syncEl.querySelector('[data-testid="sync-feedback-banner"]').textContent
+      }
+
+      // 1a. Encrypted backup without passphrase
+      await pickBackup(encryptedChannel, 'vault.json', '', /encrypted.*enter the backup passphrase/i)
+
+      // 1b. Encrypted backup with WRONG passphrase
+      await pickBackup(encryptedChannel, 'vault.json', 'WrongBackupPass!', /wrong backup passphrase/i)
+
+      // 1c. Corrupted ENC: backup
+      await pickBackup('ENC:not-valid-base64!!!', 'broken.json', 'anypass', /corrupted or incomplete/i)
+
+      // 1d. Plain non-JSON file (must not throw uncaught!)
+      await pickBackup('not json at all', 'notes.txt', '', /not a valid bikefix json backup/i)
+
+      // 1e. Empty file
+      await pickBackup('   ', 'empty.json', '', /empty/i)
+
+      // 1f. Valid JSON from another app
+      await pickBackup(
+        '{"hello":"world"}',
+        'other.json',
+        '',
+        /does not contain any recognizable bikefix backup/i
+      )
+
+      // 2. Cloud Sync wrong passphrase on Enable Cloud Sync (#chk-sync-firestore)
+      localFirst.SyncTargets.Firestore.setSyncCode(syncCode)
+      syncEl.querySelector('#input-sync-passphrase').value = 'WrongCloudPass!'
+      const chkFs = syncEl.querySelector('#chk-sync-firestore')
+      chkFs.checked = true
+      chkFs.dispatchEvent(new Event('change'))
+      await vi.waitFor(() => {
+        const b = syncEl.querySelector('[data-testid="sync-feedback-banner"]')
+        expect(b?.getAttribute('data-feedback-type')).toBe('error')
+        expect(b?.textContent).toMatch(/wrong master passphrase/i)
+      })
+      expect(syncEl.querySelector('#chk-sync-firestore').checked).toBe(false)
+
+      // 3. Cloud Sync wrong passphrase on Save & Sync Code (#btn-save-firestore-code)
+      const syncCode2 = 'ERR-TEST2'
+      mockDocs.set(`workshop_sync/${syncCode2}`, { ciphertext: encryptedChannel })
+      localStorage.setItem('habitual_firestore_share_mode', 'true')
+      const chkShare = syncEl.querySelector('#chk-firestore-share-mode')
+      if (chkShare && !chkShare.checked) {
+        chkShare.checked = true
+        chkShare.dispatchEvent(new Event('change'))
+      }
+      syncEl.querySelector('#input-sync-passphrase').value = 'WrongCodePass!'
+      syncEl.querySelector('#input-firestore-sync-code').value = syncCode2
+      syncEl.querySelector('#btn-save-firestore-code').click()
+      await vi.waitFor(() => {
+        const b = syncEl.querySelector('[data-testid="sync-feedback-banner"]')
+        expect(b?.getAttribute('data-feedback-type')).toBe('error')
+        expect(b?.textContent).toMatch(/wrong master passphrase.*ERR-TEST2/i)
+      })
+
+      // 4. Sync Now while offline -> reports network error instead of falsely claiming success!
+      simulateOffline = true
+      localFirst.SyncManager.settings.passphrase = realPass
+      syncEl.querySelector('#btn-trigger-sync').click()
+      await vi.waitFor(() => {
+        const b = syncEl.querySelector('[data-testid="sync-feedback-banner"]')
+        expect(b?.getAttribute('data-feedback-type')).toBe('error')
+        expect(b?.textContent).toMatch(/could not reach|internet|wi-fi/i)
+      })
+      simulateOffline = false
+
+      // 5. Invalid Local LAN URL -> clear format error
+      syncEl.querySelector('#input-lan-sync-url').value = 'not-a-valid-url'
+      syncEl.querySelector('#btn-save-lan-sync').click()
+      await vi.waitFor(() => {
+        const b = syncEl.querySelector('[data-testid="sync-feedback-banner"]')
+        expect(b?.getAttribute('data-feedback-type')).toBe('error')
+        expect(b?.textContent).toMatch(/http:\/\/ or https:\/\//i)
+      })
+
+      cleanupSync()
+      syncEl.remove()
+
+      // 6. Incomplete QR pairing link (missing passphrase) -> clear error on /sync
+      window.history.replaceState(null, '', `/sync#sync?code=${syncCode}`)
+      const syncIncompleteEl = document.createElement('div')
+      document.body.appendChild(syncIncompleteEl)
+      const cleanupIncomplete = renderSyncView(syncIncompleteEl, {})
+      await vi.waitFor(() => {
+        const b = syncIncompleteEl.querySelector('[data-testid="sync-feedback-banner"]')
+        expect(b?.getAttribute('data-feedback-type')).toBe('error')
+        expect(b?.textContent).toMatch(/incomplete pairing link.*missing master passphrase/i)
+      })
+      cleanupIncomplete()
+      syncIncompleteEl.remove()
+
+      // 7. QR pairing link with WRONG passphrase -> clear wrong-passphrase error on /sync
+      window.history.replaceState(null, '', `/sync#sync?code=${syncCode}&pass=WrongQRPass!`)
+      const syncWrongQrEl = document.createElement('div')
+      document.body.appendChild(syncWrongQrEl)
+      const cleanupWrongQr = renderSyncView(syncWrongQrEl, {})
+      await vi.waitFor(() => {
+        const b = syncWrongQrEl.querySelector('[data-testid="sync-feedback-banner"]')
+        expect(b?.getAttribute('data-feedback-type')).toBe('error')
+        expect(b?.textContent).toMatch(/wrong master passphrase/i)
+      })
+      expect(syncWrongQrEl.querySelector('[data-testid="paired-device-welcome-card"]')).toBeNull()
+      cleanupWrongQr()
+      syncWrongQrEl.remove()
+
+      // 8. Shared job unlock with empty password & wrong password on JobView
+      const sharedCipher = await E2EE.encrypt(
+        { habitId: 'shared_err_1', name: 'Surly Disc Trucker', status: 'ToDo' },
+        'RightShareKey99!'
+      )
+      mockDocs.set('shared_jobs/shared_err_1', { ciphertext: sharedCipher })
+
+      localFirst.resetState()
+      localFirst.setRole('customer', { displayName: 'Alex' })
+      const jobEl = document.createElement('div')
+      document.body.appendChild(jobEl)
+      const cleanupJob = renderJobView(jobEl, {}, { id: 'shared_err_1' })
+
+      // Empty password click shows error instead of doing nothing
+      jobEl.querySelector('#btn-download-job').click()
+      expect(jobEl.querySelector('[data-testid="job-unlock-error"]').textContent).toMatch(
+        /enter the share key/i
+      )
+
+      // Wrong share password shows clear Wrong Share Password error
+      jobEl.querySelector('#unlock-job-pwd').value = 'WrongShareKey!'
+      jobEl.querySelector('#btn-download-job').click()
+      await vi.waitFor(() => {
+        expect(jobEl.querySelector('[data-testid="job-unlock-error"]').textContent).toMatch(
+          /wrong share password/i
+        )
+      })
+      cleanupJob()
+      jobEl.remove()
+    } finally {
+      window.history.replaceState(null, '', '/')
       localFirst.SyncTargets.Firestore.stopLiveSync()
       localFirst.SyncTargets.Firestore.init = origInit
       localFirst.SyncTargets.Firestore.db = origDb

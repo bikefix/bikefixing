@@ -1,8 +1,16 @@
 import localFirst, { generateQRCodeSVG } from '../localFirst.js'
 import { renderProfileConflictCardHtml, bindProfileConflictEvents } from '../conflictPrompt.js'
+import { formatGeohashAreaHint } from '../postcodeLookup.js'
+import {
+  formatUserError,
+  isNetworkOrOfflineError,
+  isWrongPassphraseError
+} from '../core/errorMessages.js'
 import {
   escapeHtml,
   escapeAttr,
+  roleLabelFor,
+  roleIconFor,
   syncAppUser,
   checkURLHashForDeviceSync,
   triggerFileDownload,
@@ -27,10 +35,18 @@ export function renderSyncView(container, app) {
 
   let publicKeyStr = localFirst.CLIENT_ID || ''
   let feedbackMsg = ''
+  let feedbackType = 'info'
   let showMasterPassphrase = false
   let cachedIdbPublicShops = []
   let pendingImportBackup = null
+  let pairingInProgress = false
+  let pairedSummary = null
   let destroyed = false
+
+  function setFeedback(msg, type = 'info') {
+    feedbackMsg = msg
+    feedbackType = type
+  }
 
   function loadIdbCachedShops() {
     if (!app || !app.SimpleIDB || typeof app.SimpleIDB.get !== 'function') return Promise.resolve()
@@ -45,13 +61,25 @@ export function renderSyncView(container, app) {
 
   const pairPromise = checkURLHashForDeviceSync()
   if (pairPromise && typeof pairPromise.then === 'function') {
+    pairingInProgress = true
     pairPromise
       .then((res) => {
+        pairingInProgress = false
         if (res) {
           updateAppUser()
+          const syncedRole = localFirst.state.role || res.pairedRole || 'shop'
+          const syncedName =
+            localFirst.state.profile?.displayName || res.pairedDisplayName || ''
           const syncedShopName = localFirst.state.profile?.shopName || ''
           const syncedHours = localFirst.state.profile?.openingHours || ''
           const syncedPartsCount = (localFirst.state.parts || []).length
+          pairedSummary = {
+            code: res.code,
+            hadLocalRole: Boolean(res.hadLocalRole),
+            editingIdentity: false,
+            selectedRole: syncedRole,
+            draftName: syncedName
+          }
           const details = [
             syncedShopName ? `Shop: ${syncedShopName}` : '',
             syncedHours ? `Hours: ${syncedHours}` : '',
@@ -59,12 +87,23 @@ export function renderSyncView(container, app) {
           ]
             .filter(Boolean)
             .join(' • ')
-          feedbackMsg = `Device Connected! Master Passphrase & Multi-Device Sync configured (Channel ${res.code})${details ? ` — ${details}` : ''}.`
+          setFeedback(
+            `Device Connected! Master Passphrase & Multi-Device Sync configured (Channel ${res.code})${details ? ` — ${details}` : ''}.`,
+            'success'
+          )
           render()
         }
       })
       .catch((err) => {
-        feedbackMsg = `Device pairing error: ${err.message || err}`
+        pairingInProgress = false
+        pairedSummary = null
+        setFeedback(
+          formatUserError(err, {
+            kind: 'pairing',
+            syncCode: localFirst.SyncTargets.Firestore.getExistingSyncCode()
+          }),
+          'error'
+        )
         render()
       })
   }
@@ -72,6 +111,18 @@ export function renderSyncView(container, app) {
   const unsubSyncChange = localFirst.subscribe((detail) => {
     if (!wrapper.isConnected) {
       unsubSyncChange()
+      return
+    }
+    if (detail && detail.type === 'sync_error') {
+      setFeedback(
+        detail.message ||
+          formatUserError(detail.error, {
+            kind: detail.target === 'localLan' ? 'lan' : 'channel',
+            syncCode: detail.syncCode || localFirst.SyncTargets.Firestore.getExistingSyncCode()
+          }),
+        'error'
+      )
+      render()
       return
     }
     if (
@@ -84,7 +135,12 @@ export function renderSyncView(container, app) {
         detail.type === 'cached_shops_changed')
     ) {
       const activeTag = document.activeElement?.tagName?.toUpperCase()
-      if (activeTag !== 'INPUT' && activeTag !== 'TEXTAREA') {
+      if (
+        activeTag !== 'INPUT' &&
+        activeTag !== 'TEXTAREA' &&
+        activeTag !== 'SELECT' &&
+        !pairedSummary?.editingIdentity
+      ) {
         updateAppUser()
         render()
       }
@@ -142,8 +198,168 @@ export function renderSyncView(container, app) {
             Your data stays local on this device and can be synced across workshop devices with end-to-end <strong>AES-256-GCM</strong> encryption and <strong>ECDSA P-256</strong> signatures.
           </p>
 
-          ${feedbackMsg ? `<div class="status-banner status-banner-info" data-testid="sync-feedback-banner">${escapeHtml(feedbackMsg)}</div>` : ''}
+          ${
+            pairingInProgress
+              ? `<div class="status-banner status-banner-info" data-testid="sync-pairing-loading">Connecting &amp; syncing your encrypted data from your other device&hellip;</div>`
+              : ''
+          }
+          ${
+            feedbackMsg
+              ? `<div class="status-banner status-banner-${feedbackType}" data-testid="sync-feedback-banner" data-feedback-type="${feedbackType}"${feedbackType === 'error' ? ' role="alert"' : ''}>${escapeHtml(feedbackMsg)}</div>`
+              : ''
+          }
           ${renderProfileConflictCardHtml(localFirst.pendingProfileConflicts)}
+          ${
+            pairedSummary && !localFirst.pendingProfileConflicts
+              ? (() => {
+                  const activeRole = localFirst.state?.role || pairedSummary.selectedRole || 'shop'
+                  const profile = localFirst.state?.profile || {}
+                  const activeName = String(profile.displayName || '').trim()
+                  const shopName = String(profile.shopName || '').trim()
+                  const hours = String(profile.openingHours || '').trim()
+                  const areaHint = profile.geohash ? formatGeohashAreaHint(profile.geohash) : ''
+                  const partsCount = (localFirst.state?.parts || []).length
+                  const pagesCount = (localFirst.state?.shopPages || []).length
+                  const bikesCount = (localFirst.state?.bikes || []).length
+                  const jobsCount = (localFirst.state?.jobs || []).length
+                  const summaryBits = [
+                    shopName,
+                    hours,
+                    areaHint,
+                    partsCount > 0 ? `${partsCount} part(s)` : '',
+                    pagesCount > 0 ? `${pagesCount} page(s)` : '',
+                    bikesCount > 0 ? `${bikesCount} bike(s)` : '',
+                    jobsCount > 0 ? `${jobsCount} job(s)` : ''
+                  ]
+                    .filter(Boolean)
+                    .join(' · ')
+                  const editRole = pairedSummary.selectedRole || activeRole
+                  const isStaffEdit = editRole === 'mechanic' || editRole === 'receptionist'
+                  const savedStaff = isStaffEdit ? localFirst.getStaffNames(editRole) : []
+                  const staffWord = editRole === 'mechanic' ? 'mechanic' : 'receptionist'
+                  return `
+                    <div
+                      class="sync-card"
+                      data-testid="paired-device-welcome-card"
+                      style="margin-bottom: 14px; padding: 14px; border: 1px solid rgba(46, 160, 67, 0.45); border-radius: 8px; background: rgba(46, 160, 67, 0.08);"
+                    >
+                      <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px;">
+                        <h3 style="margin: 0;">&#9989; Device Paired &amp; Ready</h3>
+                        <span class="local-badge" data-testid="paired-active-identity">
+                          ${roleIconFor(activeRole)} ${escapeHtml(roleLabelFor(activeRole))}${activeName ? ` &middot; ${escapeHtml(activeName)}` : ''}
+                        </span>
+                      </div>
+                      <p class="panel-hint" style="margin: 6px 0 8px 0;">
+                        ${
+                          pairedSummary.hadLocalRole
+                            ? 'Synced with your workshop while keeping this device&rsquo;s existing role and name.'
+                            : 'Set up just like the device you were just using &mdash; no need to retype anything. You can change the role or name for this device anytime.'
+                        }
+                      </p>
+                      ${
+                        summaryBits
+                          ? `<div class="panel-hint" data-testid="paired-synced-summary" style="margin: 0 0 10px 0; font-weight: 500;">${escapeHtml(summaryBits)}</div>`
+                          : ''
+                      }
+                      <div class="role-toggle-row" style="flex-wrap: wrap; gap: 8px;">
+                        <a
+                          href="/jobs"
+                          id="btn-paired-continue-jobs"
+                          data-testid="btn-paired-continue-jobs"
+                          class="btn btn-primary btn-sm"
+                        >
+                          Continue to ${activeRole === 'customer' ? 'My Bikes' : 'Workshop'} &rarr;
+                        </a>
+                        <button
+                          type="button"
+                          id="btn-paired-toggle-identity"
+                          data-testid="btn-paired-toggle-identity"
+                          class="btn btn-secondary btn-sm"
+                        >
+                          ${pairedSummary.editingIdentity ? 'Hide Role &amp; Name Options' : 'Change Role or Name for This Device'}
+                        </button>
+                      </div>
+                      ${
+                        pairedSummary.editingIdentity
+                          ? `
+                        <div
+                          data-testid="paired-identity-editor"
+                          style="margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--border-dark);"
+                        >
+                          <div class="panel-hint" style="margin: 0 0 8px 0;">
+                            Only changes this device &mdash; your Bike Shop Owner name, shop details, and other devices stay untouched.
+                          </div>
+                          <div class="role-toggle-row" style="flex-wrap: wrap; gap: 6px; margin-bottom: 10px;">
+                            ${['shop', 'mechanic', 'receptionist', 'customer']
+                              .map(
+                                (r) => `
+                              <button
+                                type="button"
+                                class="btn ${editRole === r ? 'btn-primary' : 'btn-secondary'} btn-sm"
+                                data-paired-role="${r}"
+                                data-testid="paired-role-${r}"
+                              >
+                                ${roleIconFor(r)} ${escapeHtml(roleLabelFor(r))}
+                              </button>
+                            `
+                              )
+                              .join('')}
+                          </div>
+                          ${
+                            isStaffEdit && savedStaff.length > 0
+                              ? `
+                            <label class="form-field" style="margin-bottom: 8px;">
+                              <span>Saved ${staffWord === 'mechanic' ? 'Mechanics' : 'Receptionists'}</span>
+                              <select id="paired-staff-select" data-testid="paired-staff-select" class="form-select">
+                                <option value="">-- Choose saved ${staffWord} --</option>
+                                ${savedStaff
+                                  .map(
+                                    (n) =>
+                                      `<option value="${escapeAttr(n)}" ${n === pairedSummary.draftName ? 'selected' : ''}>${escapeHtml(n)}</option>`
+                                  )
+                                  .join('')}
+                                <option value="__new__">+ Add new ${staffWord}...</option>
+                              </select>
+                            </label>
+                          `
+                              : ''
+                          }
+                          <label class="form-field" style="margin-bottom: 10px;">
+                            <span>${editRole === 'shop' ? 'Owner Name' : editRole === 'mechanic' ? 'Mechanic Name' : editRole === 'receptionist' ? 'Receptionist Name' : 'Your Name'}</span>
+                            <input
+                              type="text"
+                              id="paired-display-name"
+                              data-testid="paired-display-name"
+                              value="${escapeAttr(pairedSummary.draftName || '')}"
+                              placeholder="${isStaffEdit ? `Enter ${staffWord} name` : 'Enter your name'}"
+                            />
+                          </label>
+                          <div class="role-toggle-row" style="gap: 8px;">
+                            <button
+                              type="button"
+                              id="btn-paired-apply-identity"
+                              data-testid="btn-paired-apply-identity"
+                              class="btn btn-primary btn-sm"
+                            >
+                              Save Role &amp; Name for This Device
+                            </button>
+                            <button
+                              type="button"
+                              id="btn-paired-cancel-identity"
+                              class="btn btn-secondary btn-sm"
+                            >
+                              Cancel
+                            </button>
+                          </div>
+                        </div>
+                      `
+                          : ''
+                      }
+                    </div>
+                  `
+                })()
+              : ''
+          }
 
           ${
             localFirst.state?.role === 'shop'
@@ -321,7 +537,17 @@ export function renderSyncView(container, app) {
                         ${qrSvgHtml}
                       </div>
                       <div class="panel-hint" style="margin-top: 4px;">
-                        Configures your Master Passphrase &amp; Sync Channel automatically on the scanned device.
+                        ${(() => {
+                          const curRole = localFirst.state?.role
+                          const curName = String(localFirst.state?.profile?.displayName || '').trim()
+                          const curShop = String(localFirst.state?.profile?.shopName || '').trim()
+                          const who = [curRole ? roleLabelFor(curRole) : '', curName, curShop]
+                            .filter(Boolean)
+                            .join(' · ')
+                          return who
+                            ? `Sets up the new device just like this one (${escapeHtml(who)}) with all your synced data ready — no retyping. They can switch role or name anytime.`
+                            : 'Configures your Master Passphrase &amp; Sync Channel automatically on the scanned device.'
+                        })()}
                       </div>
                     </div>
                   `
@@ -628,20 +854,100 @@ export function renderSyncView(container, app) {
   function bindEvents() {
     bindProfileConflictEvents(wrapper, localFirst, (resolved) => {
       updateAppUser()
-      feedbackMsg = `Saved chosen shop details (${resolved.shopName || 'Shop'}${resolved.openingHours ? ` • ${resolved.openingHours}` : ''}) and synced across devices.`
+      setFeedback(
+        `Saved chosen shop details (${resolved.shopName || 'Shop'}${resolved.openingHours ? ` • ${resolved.openingHours}` : ''}) and synced across devices.`,
+        'success'
+      )
+      render()
+    })
+
+    wrapper.querySelector('#btn-paired-toggle-identity')?.addEventListener('click', () => {
+      if (!pairedSummary) return
+      pairedSummary.editingIdentity = !pairedSummary.editingIdentity
+      if (pairedSummary.editingIdentity) {
+        pairedSummary.selectedRole = localFirst.state?.role || pairedSummary.selectedRole || 'shop'
+        pairedSummary.draftName =
+          String(localFirst.state?.profile?.displayName || '').trim() ||
+          localFirst.getNameForRole(pairedSummary.selectedRole) ||
+          ''
+      }
+      render()
+    })
+
+    wrapper.querySelectorAll('[data-paired-role]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        if (!pairedSummary) return
+        const nextRole = btn.getAttribute('data-paired-role') || ''
+        if (!nextRole) return
+        pairedSummary.selectedRole = nextRole
+        pairedSummary.draftName = localFirst.getNameForRole(nextRole) || ''
+        render()
+      })
+    })
+
+    wrapper.querySelector('#paired-staff-select')?.addEventListener('change', (e) => {
+      if (!pairedSummary) return
+      const picked = e.target.value
+      const nameInput = wrapper.querySelector('#paired-display-name')
+      if (picked === '__new__') {
+        pairedSummary.draftName = ''
+        if (nameInput) {
+          nameInput.value = ''
+          nameInput.focus()
+        }
+      } else if (picked) {
+        pairedSummary.draftName = picked
+        if (nameInput) nameInput.value = picked
+      }
+    })
+
+    wrapper.querySelector('#paired-display-name')?.addEventListener('input', (e) => {
+      if (!pairedSummary) return
+      pairedSummary.draftName = e.target.value
+    })
+
+    wrapper.querySelector('#btn-paired-cancel-identity')?.addEventListener('click', () => {
+      if (!pairedSummary) return
+      pairedSummary.editingIdentity = false
+      render()
+    })
+
+    wrapper.querySelector('#btn-paired-apply-identity')?.addEventListener('click', () => {
+      if (!pairedSummary) return
+      const targetRole = pairedSummary.selectedRole || localFirst.state?.role || 'shop'
+      const typedName = wrapper.querySelector('#paired-display-name')?.value.trim() || ''
+      const chosenName =
+        typedName || localFirst.getNameForRole(targetRole) || roleLabelFor(targetRole)
+      localFirst.setRole(targetRole, { displayName: chosenName })
+      updateAppUser()
+      pairedSummary.editingIdentity = false
+      pairedSummary.selectedRole = targetRole
+      pairedSummary.draftName = chosenName
+      setFeedback(
+        `This device is now set as ${roleLabelFor(targetRole)} (${chosenName}) — shop details and synced data unchanged.`,
+        'success'
+      )
       render()
     })
 
     wrapper.querySelector('#btn-sync-publish-public')?.addEventListener('click', () => {
       localFirst.publishPublicShopShare().then((res) => {
         if (!res.syncedToCloud) {
-          feedbackMsg =
-            'Could not reach cloud Firestore right now. Connect to the internet to sync your Customer Menu & opening hours to the map.'
+          setFeedback(
+            'Could not reach cloud Firestore right now. Connect to the internet to sync your Customer Menu & opening hours to the map.',
+            'error'
+          )
         } else if (res.readiness?.listedOnMap) {
-          feedbackMsg = `Synced "${res.shopName}" (${res.publicParts.length} Customer Menu item(s), opening hours: ${res.openingHours}) to the cloud. Eligible for public map listing!`
+          setFeedback(
+            `Synced "${res.shopName}" (${res.publicParts.length} Customer Menu item(s), opening hours: ${res.openingHours}) to the cloud. Eligible for public map listing!`,
+            'success'
+          )
         } else {
           const missing = (res.readiness?.missingItems || []).join(', ')
-          feedbackMsg = `Synced to cloud, but not yet listed on the public map. Still needed: ${missing}.`
+          setFeedback(
+            `Synced to cloud, but not yet listed on the public map. Still needed: ${missing}.`,
+            'info'
+          )
         }
         render()
       })
@@ -662,13 +968,16 @@ export function renderSyncView(container, app) {
         .removePublicShopShare({ simpleIdb: app?.SimpleIDB || null })
         .then((res) => {
           cachedIdbPublicShops = cachedIdbPublicShops.filter((b) => b && b.shopId !== res.shopId)
-          feedbackMsg = res.deleted
-            ? `Removed public cloud data for "${res.shopId}" (verified with your private key). Your local & encrypted workshop data is untouched.`
-            : `No public cloud listing was found for "${res.shopId}".`
+          setFeedback(
+            res.deleted
+              ? `Removed public cloud data for "${res.shopId}" (verified with your private key). Your local & encrypted workshop data is untouched.`
+              : `No public cloud listing was found for "${res.shopId}".`,
+            res.deleted ? 'success' : 'info'
+          )
           render()
         })
         .catch((err) => {
-          feedbackMsg = `Could not remove public data: ${err.message || err}`
+          setFeedback(`Could not remove public data: ${formatUserError(err)}`, 'error')
           render()
         })
     })
@@ -683,11 +992,17 @@ export function renderSyncView(container, app) {
       showMasterPassphrase = true
       localFirst.SyncManager.updatePassphrase(generated)
         .then(() => {
-          feedbackMsg = 'Generated and saved strong Master Encryption Passphrase!'
+          setFeedback('Generated and saved strong Master Encryption Passphrase!', 'success')
           render()
         })
         .catch((err) => {
-          feedbackMsg = `Passphrase error: ${err.message || err}`
+          setFeedback(
+            formatUserError(err, {
+              kind: 'channel',
+              syncCode: localFirst.SyncTargets.Firestore.getExistingSyncCode()
+            }),
+            'error'
+          )
           render()
         })
     })
@@ -695,17 +1010,26 @@ export function renderSyncView(container, app) {
     wrapper.querySelector('#btn-save-passphrase')?.addEventListener('click', () => {
       const val = wrapper.querySelector('#input-sync-passphrase')?.value.trim() || ''
       if (!val) {
-        feedbackMsg = 'Please enter a Master Encryption Passphrase first.'
+        setFeedback('Please enter a Master Encryption Passphrase first.', 'error')
         render()
         return
       }
       localFirst.SyncManager.updatePassphrase(val)
         .then(() => {
-          feedbackMsg = 'Master Encryption Passphrase saved and verified (AES-256-GCM)!'
+          setFeedback(
+            'Master Encryption Passphrase saved and verified (AES-256-GCM)!',
+            'success'
+          )
           render()
         })
         .catch((err) => {
-          feedbackMsg = `Passphrase update error: ${err.message || err}`
+          setFeedback(
+            formatUserError(err, {
+              kind: 'channel',
+              syncCode: localFirst.SyncTargets.Firestore.getExistingSyncCode()
+            }),
+            'error'
+          )
           render()
         })
     })
@@ -718,34 +1042,40 @@ export function renderSyncView(container, app) {
           localFirst.SyncManager.settings.passphrase
         if (!currentPass) {
           e.target.checked = false
-          feedbackMsg = 'Please enter and save a Master Encryption Passphrase first!'
+          setFeedback('Please enter and save a Master Encryption Passphrase first!', 'error')
           render()
           return
         }
+        const code = localFirst.SyncTargets.Firestore.getSyncCode()
         const ensurePass =
           currentPass !== localFirst.SyncManager.settings.passphrase
             ? localFirst.SyncManager.updatePassphrase(currentPass)
             : Promise.resolve()
 
         ensurePass
-          .then(() => {
-            const code = localFirst.SyncTargets.Firestore.getSyncCode()
-            return localFirst.SyncTargets.Firestore.validateChannelAccess(code, currentPass)
-              .catch(() => true)
+          .then(() =>
+            localFirst.SyncTargets.Firestore.validateChannelAccess(code, currentPass)
+              .catch((err) => {
+                if (isNetworkOrOfflineError(err)) return true
+                throw err
+              })
               .then(() => {
                 localFirst.SyncManager.toggleTarget('firestore', true)
-                feedbackMsg = `Encrypted Multi-Device Cloud Sync enabled on channel ${code}!`
+                setFeedback(
+                  `Encrypted Multi-Device Cloud Sync enabled on channel ${code}!`,
+                  'success'
+                )
                 render()
               })
-          })
+          )
           .catch((err) => {
             e.target.checked = false
-            feedbackMsg = `Could not enable sync: ${err.message || err}`
+            setFeedback(formatUserError(err, { kind: 'channel', syncCode: code }), 'error')
             render()
           })
       } else {
         localFirst.SyncManager.toggleTarget('firestore', false)
-        feedbackMsg = 'Multi-Device Cloud Sync disabled.'
+        setFeedback('Multi-Device Cloud Sync disabled.', 'info')
         render()
       }
     })
@@ -759,13 +1089,22 @@ export function renderSyncView(container, app) {
           // ignore
         }
       }
+      if (checked && localFirst.SyncManager.settings.passphrase) {
+        const hasFs = localFirst.SyncManager.isTargetEnabled('firestore')
+        const hasLan = localFirst.SyncManager.isTargetEnabled('localLan')
+        if (!hasFs && !hasLan && localFirst.hasRole()) {
+          localFirst.SyncManager.toggleTarget('firestore', true)
+        } else if (hasFs || hasLan) {
+          localFirst.SyncManager.broadcastWrite().catch(() => {})
+        }
+      }
       render()
     })
 
     wrapper.querySelector('#btn-save-firestore-code')?.addEventListener('click', () => {
       const rawCode = wrapper.querySelector('#input-firestore-sync-code')?.value.trim() || ''
       if (!rawCode) {
-        feedbackMsg = 'Please enter or paste a Sync Channel Code first.'
+        setFeedback('Please enter or paste a Sync Channel Code first.', 'error')
         render()
         return
       }
@@ -773,7 +1112,10 @@ export function renderSyncView(container, app) {
       const typedPass = wrapper.querySelector('#input-sync-passphrase')?.value.trim() || ''
       const currentPass = typedPass || localFirst.SyncManager.settings.passphrase
       if (!currentPass) {
-        feedbackMsg = `Sync Code set to ${formatted}. Please save a Master Passphrase to start syncing.`
+        setFeedback(
+          `Sync Code set to ${formatted}. Please save a Master Passphrase to start syncing.`,
+          'info'
+        )
         render()
         return
       }
@@ -789,16 +1131,28 @@ export function renderSyncView(container, app) {
       }
       // Pull & merge FIRST so joining an existing sync code downloads the shop details
       // (name, phone, email, opening hours, location, and owner name) before any write-back.
-      localFirst.SyncManager.pullAndMergeAll({ detectConflicts: true })
+      localFirst.SyncManager.pullAndMergeAll({ detectConflicts: true, throwOnTargetError: true })
         .then(() => {
           localFirst.SyncTargets.Firestore.startLiveSync()
           updateAppUser()
-          feedbackMsg = `Saved & synced with multi-device channel ${formatted}!`
+          setFeedback(`Saved & synced with multi-device channel ${formatted}!`, 'success')
           render()
         })
-        .catch(() => {
+        .catch((err) => {
+          if (isWrongPassphraseError(err)) {
+            setFeedback(formatUserError(err, { kind: 'channel', syncCode: formatted }), 'error')
+            render()
+            return
+          }
           localFirst.SyncTargets.Firestore.startLiveSync()
-          feedbackMsg = `Sync Code saved (${formatted}).`
+          if (isNetworkOrOfflineError(err)) {
+            setFeedback(
+              `Sync Code saved (${formatted}), but could not reach Cloud Sync right now — check your internet connection. Your local data is safe and will sync once online.`,
+              'error'
+            )
+          } else {
+            setFeedback(formatUserError(err, { kind: 'channel', syncCode: formatted }), 'error')
+          }
           render()
         })
     })
@@ -811,7 +1165,7 @@ export function renderSyncView(container, app) {
         }
         localFirst.SyncManager.postToFirestoreIfReady()
       }
-      feedbackMsg = `Generated new Sync Channel Code: ${newCode}`
+      setFeedback(`Generated new Sync Channel Code: ${newCode}`, 'success')
       render()
     })
 
@@ -820,16 +1174,25 @@ export function renderSyncView(container, app) {
       if (navigator.clipboard && navigator.clipboard.writeText) {
         navigator.clipboard.writeText(code).catch(() => {})
       }
-      feedbackMsg = `Sync Channel Code (${code}) copied to clipboard!`
+      setFeedback(`Sync Channel Code (${code}) copied to clipboard!`, 'success')
       render()
     })
 
     wrapper.querySelector('#btn-copy-sync-link')?.addEventListener('click', () => {
+      if (localFirst.SyncManager.settings.passphrase) {
+        const hasFs = localFirst.SyncManager.isTargetEnabled('firestore')
+        const hasLan = localFirst.SyncManager.isTargetEnabled('localLan')
+        if (!hasFs && !hasLan && localFirst.hasRole()) {
+          localFirst.SyncManager.toggleTarget('firestore', true)
+        } else if (hasFs || hasLan) {
+          localFirst.SyncManager.broadcastWrite().catch(() => {})
+        }
+      }
       const link = localFirst.SyncManager.getDevicePairingLink()
       if (link && navigator.clipboard && navigator.clipboard.writeText) {
         navigator.clipboard.writeText(link).catch(() => {})
       }
-      feedbackMsg = 'Multi-Device Pairing Link copied to clipboard!'
+      setFeedback('Multi-Device Pairing Link copied to clipboard!', 'success')
       render()
     })
 
@@ -840,16 +1203,20 @@ export function renderSyncView(container, app) {
         localFirst.SyncTargets.LocalLAN.setServerUrl(urlVal)
       }
       localFirst.SyncManager.toggleTarget('localLan', enabled)
-      feedbackMsg = enabled
-        ? 'Local Wi-Fi LAN Sync enabled.'
-        : 'Local Wi-Fi LAN Sync disabled.'
+      setFeedback(
+        enabled ? 'Local Wi-Fi LAN Sync enabled.' : 'Local Wi-Fi LAN Sync disabled.',
+        enabled ? 'success' : 'info'
+      )
       render()
     })
 
     wrapper.querySelector('#btn-save-lan-sync')?.addEventListener('click', () => {
       const urlVal = wrapper.querySelector('#input-lan-sync-url')?.value.trim() || ''
       if (!urlVal) {
-        feedbackMsg = 'Please enter your Local LAN Sync Server URL (e.g. http://192.168.1.50:8787).'
+        setFeedback(
+          'Please enter your Local LAN Sync Server URL (e.g. http://192.168.1.50:8787).',
+          'error'
+        )
         render()
         return
       }
@@ -857,16 +1224,30 @@ export function renderSyncView(container, app) {
       localFirst.SyncTargets.LocalLAN.testConnection(urlVal)
         .then(() => {
           if (!localFirst.SyncManager.isTargetEnabled('localLan')) {
-            localFirst.SyncManager.toggleTarget('localLan', true)
+            localFirst.SyncManager.toggleTarget('localLan', true, { skipAutoSync: true })
           }
-          return localFirst.SyncManager.pullAndMergeAll().catch(() => {})
+          localFirst.SyncTargets.LocalLAN.startLiveSync()
+          if (!localFirst.SyncManager.settings.passphrase) {
+            return Promise.resolve()
+          }
+          return localFirst.SyncManager.pullAndMergeAll({
+            detectConflicts: true,
+            throwOnTargetError: true
+          })
         })
         .then(() => {
-          feedbackMsg = `Connected to Local LAN Sync Server (${urlVal})!`
+          setFeedback(`Connected to Local LAN Sync Server (${urlVal})!`, 'success')
           render()
         })
         .catch((err) => {
-          feedbackMsg = `Saved LAN URL, but could not reach server: ${err.message || err}`
+          setFeedback(
+            formatUserError(err, {
+              kind: 'lan',
+              syncCode: localFirst.SyncTargets.Firestore.getExistingSyncCode(),
+              lanUrl: urlVal
+            }),
+            'error'
+          )
           render()
         })
     })
@@ -874,7 +1255,10 @@ export function renderSyncView(container, app) {
     wrapper.querySelector('#btn-trigger-sync')?.addEventListener('click', () => {
       const currentPass = localFirst.SyncManager.settings.passphrase
       if (!currentPass) {
-        feedbackMsg = 'Please enter and save a Master Encryption Passphrase before syncing.'
+        setFeedback(
+          'Please enter and save a Master Encryption Passphrase before syncing.',
+          'error'
+        )
         render()
         return
       }
@@ -882,18 +1266,32 @@ export function renderSyncView(container, app) {
         !localFirst.SyncManager.isTargetEnabled('firestore') &&
         !localFirst.SyncManager.isTargetEnabled('localLan')
       ) {
-        localFirst.SyncManager.toggleTarget('firestore', true)
+        localFirst.SyncManager.toggleTarget('firestore', true, { skipAutoSync: true })
       }
-      localFirst.SyncManager.pullAndMergeAll({ detectConflicts: true })
+      const syncCode = localFirst.SyncTargets.Firestore.getSyncCode()
+      const lanOnly =
+        localFirst.SyncManager.isTargetEnabled('localLan') &&
+        !localFirst.SyncManager.isTargetEnabled('firestore')
+      localFirst.SyncManager.pullAndMergeAll({ detectConflicts: true, throwOnTargetError: true })
         .then((res) => {
           updateAppUser()
-          feedbackMsg = res?.conflicts
-            ? `Pages and parts merged on channel ${localFirst.SyncTargets.Firestore.getSyncCode()}. Please choose your preferred Shop Name / Opening Hours below.`
-            : `Multi-device sync complete on channel ${localFirst.SyncTargets.Firestore.getSyncCode()}!`
+          setFeedback(
+            res?.conflicts
+              ? `Pages and parts merged on channel ${syncCode}. Please choose your preferred Shop Name / Opening Hours below.`
+              : `Multi-device sync complete on channel ${syncCode}!`,
+            res?.conflicts ? 'info' : 'success'
+          )
           render()
         })
         .catch((err) => {
-          feedbackMsg = `Sync warning: ${err.message || err}`
+          setFeedback(
+            formatUserError(err, {
+              kind: lanOnly ? 'lan' : 'channel',
+              syncCode,
+              lanUrl: localFirst.SyncTargets.LocalLAN?.getServerUrl() || ''
+            }),
+            'error'
+          )
           render()
         })
     })
@@ -901,7 +1299,7 @@ export function renderSyncView(container, app) {
     const exportCacheBackup = (shopId = null) => {
       const payload = localFirst.exportCachedShopsAsBackupPayload(shopId, cachedIdbPublicShops)
       if (!payload) {
-        feedbackMsg = 'No cached bike shop data available to download.'
+        setFeedback('No cached bike shop data available to download.', 'error')
         render()
         return
       }
@@ -915,14 +1313,22 @@ export function renderSyncView(container, app) {
             .replace(/[^a-z0-9_-]+/gi, '_')
         : 'all'
       const filename = `bikefix_cache_${slug}_${localFirst.getTodayKey()}.json`
-      exportPromise.then((contentStr) => {
-        triggerFileDownload(contentStr, filename)
-        const label = shopId ? payload.profile?.shopName || shopId : 'all cached bike shops'
-        feedbackMsg = pwd
-          ? `Downloaded encrypted backup for ${label} (${payload.parts.length} menu item(s), ${payload.shopPages.length} page(s)) — importable as your own data!`
-          : `Downloaded backup JSON for ${label} (${payload.parts.length} menu item(s), ${payload.shopPages.length} page(s)) — importable as your own data!`
-        render()
-      })
+      exportPromise
+        .then((contentStr) => {
+          triggerFileDownload(contentStr, filename)
+          const label = shopId ? payload.profile?.shopName || shopId : 'all cached bike shops'
+          setFeedback(
+            pwd
+              ? `Downloaded encrypted backup for ${label} (${payload.parts.length} menu item(s), ${payload.shopPages.length} page(s)) — importable as your own data!`
+              : `Downloaded backup JSON for ${label} (${payload.parts.length} menu item(s), ${payload.shopPages.length} page(s)) — importable as your own data!`,
+            'success'
+          )
+          render()
+        })
+        .catch((err) => {
+          setFeedback(`Backup export failed: ${formatUserError(err)}`, 'error')
+          render()
+        })
     }
 
     wrapper.querySelector('#btn-download-all-cached-shops')?.addEventListener('click', () => {
@@ -945,11 +1351,14 @@ export function renderSyncView(container, app) {
             localFirst.state?.role === 'shop'
               ? cachedIdbPublicShops.filter((b) => b && b.shopId === localFirst.getActiveShopId())
               : []
-          feedbackMsg = `Cleared ${res.removedShopsCount} cached bike shop(s) (${res.removedPartsCount} menu item(s), ${res.removedPagesCount} page(s)).`
+          setFeedback(
+            `Cleared ${res.removedShopsCount} cached bike shop(s) (${res.removedPartsCount} menu item(s), ${res.removedPagesCount} page(s)).`,
+            'success'
+          )
           render()
         })
         .catch((err) => {
-          feedbackMsg = `Could not clear cached shops: ${err.message || err}`
+          setFeedback(`Could not clear cached shops: ${formatUserError(err)}`, 'error')
           render()
         })
     })
@@ -966,10 +1375,12 @@ export function renderSyncView(container, app) {
         }
       }
       await loadIdbCachedShops()
-      feedbackMsg =
+      setFeedback(
         refreshedCount > 0
           ? `Refreshed ${refreshedCount} of ${shops.length} cached bike shop(s) from the cloud.`
-          : 'Could not reach the cloud to refresh cached shops right now.'
+          : 'Could not reach the cloud to refresh cached shops right now.',
+        refreshedCount > 0 ? 'success' : 'error'
+      )
       render()
     })
 
@@ -985,12 +1396,18 @@ export function renderSyncView(container, app) {
           localFirst
             .applyPublicShopBundleForCustomer(cached._bundle)
             .then((ok) => {
-              feedbackMsg = ok
-                ? `Selected "${cached.shopName}" from cached shops.`
-                : `Could not verify cached bundle for "${cached.shopName}".`
+              setFeedback(
+                ok
+                  ? `Selected "${cached.shopName}" from cached shops.`
+                  : `Could not verify cached bundle for "${cached.shopName}" — signature check failed.`,
+                ok ? 'success' : 'error'
+              )
               render()
             })
-            .catch(() => {})
+            .catch((err) => {
+              setFeedback(`Could not select "${cached.shopName}": ${formatUserError(err)}`, 'error')
+              render()
+            })
         } else {
           localFirst.setSelectedShop(cached.shopId, cached.publicKey || '', [], {
             shopId: cached.shopId,
@@ -1001,7 +1418,7 @@ export function renderSyncView(container, app) {
             verifiedShop: cached.verifiedShop,
             verifiedCustomerCount: cached.verifiedCustomerCount
           })
-          feedbackMsg = `Selected "${cached.shopName}" from cached shops.`
+          setFeedback(`Selected "${cached.shopName}" from cached shops.`, 'success')
           render()
         }
       })
@@ -1015,16 +1432,19 @@ export function renderSyncView(container, app) {
           .refreshCachedShop(shopId, app?.SimpleIDB || null)
           .then((res) =>
             loadIdbCachedShops().then(() => {
-              feedbackMsg = res.refreshed
-                ? `Refreshed "${res.shopName}" (${res.partsCount} menu item(s), ${res.pagesCount} page(s)).`
-                : res.invalidSignature
-                  ? `Rejected update for "${shopId}" because ECDSA signature verification failed.`
-                  : `Could not refresh "${shopId}" from the cloud right now.`
+              setFeedback(
+                res.refreshed
+                  ? `Refreshed "${res.shopName}" (${res.partsCount} menu item(s), ${res.pagesCount} page(s)).`
+                  : res.invalidSignature
+                    ? `Rejected update for "${shopId}" because ECDSA signature verification failed.`
+                    : `Could not refresh "${shopId}" from the cloud right now.`,
+                res.refreshed ? 'success' : 'error'
+              )
               render()
             })
           )
           .catch((err) => {
-            feedbackMsg = `Refresh error: ${err.message || err}`
+            setFeedback(`Refresh error: ${formatUserError(err)}`, 'error')
             render()
           })
       })
@@ -1038,11 +1458,14 @@ export function renderSyncView(container, app) {
           .removeCachedShop(shopId, app?.SimpleIDB || null)
           .then((res) => {
             cachedIdbPublicShops = cachedIdbPublicShops.filter((b) => b && b.shopId !== shopId)
-            feedbackMsg = `Removed cached shop (${res.removedPartsCount} menu item(s), ${res.removedPagesCount} page(s) cleared).`
+            setFeedback(
+              `Removed cached shop (${res.removedPartsCount} menu item(s), ${res.removedPagesCount} page(s) cleared).`,
+              'info'
+            )
             render()
           })
           .catch((err) => {
-            feedbackMsg = `Remove error: ${err.message || err}`
+            setFeedback(`Remove error: ${formatUserError(err)}`, 'error')
             render()
           })
       })
@@ -1065,37 +1488,84 @@ export function renderSyncView(container, app) {
         ? localFirst.E2EE.encrypt(payload, pwd)
         : Promise.resolve(JSON.stringify(payload, null, 2))
 
-      exportPromise.then((contentStr) => {
-        triggerFileDownload(contentStr, `bikefix_backup_${localFirst.getTodayKey()}.json`)
-        feedbackMsg = pwd
-          ? 'Exported AES-256-GCM encrypted backup!'
-          : 'Exported local JSON backup!'
-        render()
-      })
+      exportPromise
+        .then((contentStr) => {
+          triggerFileDownload(contentStr, `bikefix_backup_${localFirst.getTodayKey()}.json`)
+          setFeedback(
+            pwd
+              ? 'Exported AES-256-GCM encrypted backup!'
+              : 'Exported local JSON backup!',
+            'success'
+          )
+          render()
+        })
+        .catch((err) => {
+          setFeedback(`Backup export failed: ${formatUserError(err)}`, 'error')
+          render()
+        })
     })
 
     wrapper.querySelector('#input-import-backup')?.addEventListener('change', (e) => {
       const file = e.target.files?.[0]
       if (!file) return
+      const fileName = file.name || 'backup.json'
       const pwd = wrapper.querySelector('#backup-passphrase')?.value.trim() || ''
       const reader = new FileReader()
+      reader.onerror = () => {
+        try {
+          e.target.value = ''
+        } catch {
+          // ignore
+        }
+        pendingImportBackup = null
+        setFeedback(`Could not read "${fileName}". Please try selecting the file again.`, 'error')
+        render()
+      }
       reader.onload = (ev) => {
+        try {
+          e.target.value = ''
+        } catch {
+          // ignore
+        }
         const rawText = String(ev.target?.result || '').trim()
+        if (!rawText) {
+          pendingImportBackup = null
+          setFeedback(`"${fileName}" is empty — nothing to import.`, 'error')
+          render()
+          return
+        }
         const parsePromise = rawText.startsWith('ENC:')
           ? localFirst.E2EE.decrypt(rawText, pwd)
-          : Promise.resolve(JSON.parse(rawText))
+          : Promise.resolve().then(() => JSON.parse(rawText))
 
         parsePromise
           .then((imported) => {
+            if (!imported || typeof imported !== 'object' || Array.isArray(imported)) {
+              throw new Error(
+                `"${fileName}" does not appear to be a valid Bikefix backup file.`
+              )
+            }
             const summary = localFirst.summarizeBackupPayload(imported)
-            if (!summary) {
-              throw new Error('Unrecognized backup file format.')
+            const hasAnySection = Boolean(
+              summary &&
+                (summary.hasProfile ||
+                  summary.partsCount > 0 ||
+                  summary.pagesCount > 0 ||
+                  summary.bikesCount > 0 ||
+                  summary.jobsCount > 0 ||
+                  summary.hasSettings ||
+                  summary.hasSyncSettings)
+            )
+            if (!hasAnySection) {
+              throw new Error(
+                `"${fileName}" does not contain any recognizable Bikefix backup data (no profile, parts, pages, bikes, jobs, or settings found).`
+              )
             }
             const hasOwnShop =
               localFirst.state?.role === 'shop' &&
               Boolean(String(localFirst.state?.profile?.shopName || '').trim())
             pendingImportBackup = {
-              fileName: file.name || 'backup.json',
+              fileName,
               payload: imported,
               summary,
               selection: {
@@ -1108,12 +1578,15 @@ export function renderSyncView(container, app) {
                 syncSettings: summary.hasSyncSettings
               }
             }
-            feedbackMsg = `Loaded "${pendingImportBackup.fileName}". Select which data to import below.`
+            setFeedback(
+              `Loaded "${pendingImportBackup.fileName}". Select which data to import below.`,
+              'info'
+            )
             render()
           })
           .catch((err) => {
             pendingImportBackup = null
-            feedbackMsg = `Backup restore failed: ${err.message || err}`
+            setFeedback(formatUserError(err, { kind: 'backup', fileName }), 'error')
             render()
           })
       }
@@ -1161,7 +1634,7 @@ export function renderSyncView(container, app) {
 
     wrapper.querySelector('#btn-cancel-import-backup')?.addEventListener('click', () => {
       pendingImportBackup = null
-      feedbackMsg = 'Import cancelled.'
+      setFeedback('Import cancelled.', 'info')
       render()
     })
 
@@ -1170,7 +1643,7 @@ export function renderSyncView(container, app) {
       const sel = pendingImportBackup.selection
       const anySelected = Object.values(sel).some(Boolean)
       if (!anySelected) {
-        feedbackMsg = 'Please select at least one section to import.'
+        setFeedback('Please select at least one section to import.', 'error')
         render()
         return
       }
@@ -1189,12 +1662,15 @@ export function renderSyncView(container, app) {
         ]
           .filter(Boolean)
           .join(', ')
-        feedbackMsg = res.adoptedFromCache
-          ? `Imported cached shop data (${importedSummary}) as your own!`
-          : `Imported selected backup data (${importedSummary})!`
+        setFeedback(
+          res.adoptedFromCache
+            ? `Imported cached shop data (${importedSummary}) as your own!`
+            : `Imported selected backup data (${importedSummary})!`,
+          'success'
+        )
         render()
       } catch (err) {
-        feedbackMsg = `Backup restore failed: ${err.message || err}`
+        setFeedback(formatUserError(err, { kind: 'backup' }), 'error')
         render()
       }
     })

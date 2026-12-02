@@ -1,4 +1,5 @@
 import { STORAGE_KEYS } from '../core/constants.js'
+import { ROLES, isBlankOrGenericDisplayName, normalizeRoleNames } from '../core/geoPricing.js'
 
 export function createSyncManager(core) {
   let initialEnabledTargets = []
@@ -193,19 +194,38 @@ export function createSyncManager(core) {
           ? core.SyncTargets.LocalLAN.getPairingProof(code)
           : null
       const lanPart = lanUrl ? `&lan=${encodeURIComponent(lanUrl)}` : ''
+      const fsPart = lanUrl && this.isTargetEnabled('firestore') ? '&fs=1' : ''
       const proofPart = lanProof
         ? `&lp=${encodeURIComponent(JSON.stringify(lanProof))}`
         : ''
-      return `${origin}/sync#sync?code=${encodeURIComponent(code)}&pass=${encodeURIComponent(pass)}${lanPart}${proofPart}`
+      const activeRole =
+        core.state && ROLES.includes(core.state.role) ? core.state.role : ''
+      const activeName = String(core.state?.profile?.displayName || '')
+        .trim()
+        .slice(0, 60)
+      const rolePart = activeRole ? `&role=${encodeURIComponent(activeRole)}` : ''
+      const namePart =
+        activeName && !isBlankOrGenericDisplayName(activeName)
+          ? `&name=${encodeURIComponent(activeName)}`
+          : ''
+      return `${origin}/sync#sync?code=${encodeURIComponent(code)}&pass=${encodeURIComponent(pass)}${lanPart}${fsPart}${proofPart}${rolePart}${namePart}`
     },
 
-    pairDevice(syncCode, passphrase, lanServerUrl = '', lanPairingProof = null) {
+    pairDevice(syncCode, passphrase, lanServerUrl = '', lanPairingProof = null, pairingHints = null) {
       const cleanCode = String(syncCode || '').trim().toUpperCase()
       const cleanPass = String(passphrase || '').trim()
       const cleanLan = String(lanServerUrl || '').trim()
       if (!cleanCode || !cleanPass) {
         return Promise.reject(new Error('Both Sync Code and Master Passphrase are required'))
       }
+      const hadLocalRole = Boolean(core.hasRole())
+      const hadLocalName = !isBlankOrGenericDisplayName(core.state?.profile?.displayName)
+      const hints = pairingHints && typeof pairingHints === 'object' ? pairingHints : {}
+      const hintRole = ROLES.includes(hints.role) ? hints.role : ''
+      const hintName = String(hints.displayName || '')
+        .trim()
+        .slice(0, 60)
+
       this.settings.passphrase = cleanPass
       if (core.E2EE && core.E2EE._keyCache) {
         core.E2EE._keyCache.clear()
@@ -217,6 +237,9 @@ export function createSyncManager(core) {
           core.SyncTargets.LocalLAN.setPairingProof(lanPairingProof, formattedCode)
         }
         this.toggleTarget('localLan', true, { skipAutoSync: true })
+        if (hints.enableFirestore) {
+          this.setFirestoreEnabled(true, { skipAutoSync: true })
+        }
       } else {
         if (typeof localStorage !== 'undefined') {
           try {
@@ -228,7 +251,44 @@ export function createSyncManager(core) {
         this.setFirestoreEnabled(true, { skipAutoSync: true })
       }
       this.saveSyncSettings()
-      return this.pullAndMergeAll({ detectConflicts: true }).then((res) => {
+      return this.pullAndMergeAll({
+        detectConflicts: true,
+        skipEmptyUpload: !hadLocalRole,
+        throwOnTargetError: true
+      }).then((res) => {
+        // When a brand-new device scans a QR code, mirror the exact role & name of the device
+        // they were just using (while keeping already-configured devices' local role & name intact).
+        if (!hadLocalRole && (hintRole || hintName)) {
+          let identityUpdated = false
+          const targetRole = hintRole || core.state.role || null
+          if (targetRole && core.state.role !== targetRole) {
+            core.state.role = targetRole
+            identityUpdated = true
+          }
+          if (!hadLocalName && hintName && !isBlankOrGenericDisplayName(hintName)) {
+            if (!core.state.profile || typeof core.state.profile !== 'object') {
+              core.state.profile = {}
+            }
+            if (core.state.profile.displayName !== hintName) {
+              core.state.profile.displayName = hintName
+              identityUpdated = true
+            }
+            const nextRoleNames = normalizeRoleNames(core.state.profile.roleNames)
+            if (targetRole && nextRoleNames[targetRole] !== hintName) {
+              nextRoleNames[targetRole] = hintName
+              core.state.profile.roleNames = nextRoleNames
+              identityUpdated = true
+            }
+            if (targetRole === 'shop' && !String(core.state.profile.ownerName || '').trim()) {
+              core.state.profile.ownerName = hintName
+              identityUpdated = true
+            }
+          }
+          if (identityUpdated) {
+            core.saveState(true)
+            core.emitChange('multi_device_sync', { hasChanges: true, paired: true })
+          }
+        }
         if (this.isTargetEnabled('firestore') && core.SyncTargets?.Firestore?.startLiveSync) {
           core.SyncTargets.Firestore.startLiveSync()
         }
@@ -237,7 +297,10 @@ export function createSyncManager(core) {
         }
         return {
           ...res,
-          syncCode: formattedCode
+          syncCode: formattedCode,
+          hadLocalRole,
+          pairedRole: core.state?.role || null,
+          pairedDisplayName: core.state?.profile?.displayName || ''
         }
       })
     },
@@ -290,6 +353,7 @@ export function createSyncManager(core) {
           }
           promises.push(
             core.SyncTargets.Firestore.uploadBackup(encryptedOrPlainText).catch((e) => {
+              if (options.throwOnError) throw e
               console.warn('Firestore Sync Write Warning:', e)
             })
           )
@@ -305,6 +369,7 @@ export function createSyncManager(core) {
           promises.push(
             core.SyncTargets.LocalLAN.uploadShardedBuckets(targetPayload, passphrase).catch(
               (e) => {
+                if (options.throwOnError) throw e
                 console.warn('Local LAN Sync Write Warning:', e)
               }
             )
@@ -321,20 +386,49 @@ export function createSyncManager(core) {
       if (targets.length === 0) return Promise.resolve({ merged: false })
 
       const pullPromises = []
+      const targetErrors = []
       if (targets.includes('firestore')) {
-        pullPromises.push(core.SyncTargets.Firestore.downloadBackup().catch(() => null))
+        pullPromises.push(
+          core.SyncTargets.Firestore.downloadBackup().catch((err) => {
+            targetErrors.push({ target: 'firestore', error: err })
+            return null
+          })
+        )
       }
       if (targets.includes('localLan') && core.SyncTargets?.LocalLAN) {
-        pullPromises.push(core.SyncTargets.LocalLAN.downloadShardedBuckets().catch(() => null))
+        pullPromises.push(
+          core.SyncTargets.LocalLAN.downloadShardedBuckets().catch((err) => {
+            targetErrors.push({ target: 'localLan', error: err })
+            return null
+          })
+        )
       }
 
       return Promise.all(pullPromises).then((results) => {
         const validSnapshots = results.filter((r) => r !== null && r !== undefined)
         if (validSnapshots.length === 0) {
-          return self.broadcastWrite(core.getPayloadFromState(), { force: true }).then(() => ({
-            merged: false,
-            uploadedLocal: true
-          }))
+          if (targetErrors.length > 0 && targetErrors.length === pullPromises.length) {
+            if (options.throwOnTargetError) {
+              return Promise.reject(targetErrors[0].error)
+            }
+          }
+          if (options.skipEmptyUpload) {
+            return {
+              merged: false,
+              uploadedLocal: false,
+              ...(targetErrors.length > 0 ? { targetErrors } : {})
+            }
+          }
+          return self
+            .broadcastWrite(core.getPayloadFromState(), {
+              force: true,
+              throwOnError: Boolean(options.throwOnTargetError)
+            })
+            .then(() => ({
+              merged: false,
+              uploadedLocal: true,
+              ...(targetErrors.length > 0 ? { targetErrors } : {})
+            }))
         }
 
         const decodePromises = validSnapshots.map((raw) => {
@@ -425,11 +519,16 @@ export function createSyncManager(core) {
           // Defer overwriting remote shop profile while the user chooses between conflicting
           // shopName / openingHours values; resolveProfileConflicts() will broadcast the winner!
           if (!allRemotesHaveFinalHash && !detectedConflicts) {
-            return self.broadcastWrite(currentMerged, { force: true }).then(() => ({
-              merged: true,
-              hasChanges,
-              conflicts: null
-            }))
+            return self
+              .broadcastWrite(currentMerged, {
+                force: true,
+                throwOnError: Boolean(options.throwOnTargetError)
+              })
+              .then(() => ({
+                merged: true,
+                hasChanges,
+                conflicts: null
+              }))
           }
           return { merged: true, hasChanges, conflicts: detectedConflicts }
         })

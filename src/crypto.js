@@ -156,32 +156,73 @@ export const E2EE = {
   },
 
   decrypt(cipherTextString, passphrase) {
-    if (!cipherTextString) return Promise.reject(new Error('Empty ciphertext'))
+    if (!cipherTextString) {
+      const err = new Error('Encrypted data is empty.')
+      err.code = 'EMPTY_CIPHERTEXT'
+      return Promise.reject(err)
+    }
     if (!cipherTextString.startsWith('ENC:')) {
       try {
         return Promise.resolve(JSON.parse(cipherTextString))
-      } catch (e) {
-        return Promise.reject(new Error('Invalid unencrypted JSON format'))
+      } catch {
+        const err = new Error('Invalid unencrypted JSON format.')
+        err.code = 'INVALID_JSON'
+        return Promise.reject(err)
       }
     }
 
     if (!passphrase || passphrase.trim() === '') {
-      return Promise.reject(new Error('Passphrase required for encrypted sync file.'))
+      const err = new Error('Passphrase required for encrypted data.')
+      err.code = 'MISSING_PASSPHRASE'
+      return Promise.reject(err)
     }
 
     const subtle = getSubtleCrypto()
-    if (!subtle) return Promise.reject(new Error('Web Crypto API is required'))
+    if (!subtle) {
+      const err = new Error('Web Crypto API is required')
+      err.code = 'CRYPTO_UNAVAILABLE'
+      return Promise.reject(err)
+    }
 
-    const bytes = new Uint8Array(base64ToArrayBuffer(cipherTextString.slice(4)))
+    let bytes
+    try {
+      bytes = new Uint8Array(base64ToArrayBuffer(cipherTextString.slice(4)))
+    } catch {
+      const err = new Error('Encrypted data appears corrupted or incomplete.')
+      err.code = 'CORRUPTED_CIPHERTEXT'
+      return Promise.reject(err)
+    }
+    if (bytes.length <= 28) {
+      const err = new Error('Encrypted data appears corrupted or incomplete.')
+      err.code = 'CORRUPTED_CIPHERTEXT'
+      return Promise.reject(err)
+    }
     const salt = bytes.slice(0, 16)
     const iv = bytes.slice(16, 28)
     const ciphertext = bytes.slice(28)
 
     return this.getKey(passphrase, salt)
-      .then((key) => subtle.decrypt({ name: 'AES-GCM', iv }, key, ciphertext))
+      .then((key) =>
+        subtle.decrypt({ name: 'AES-GCM', iv }, key, ciphertext).catch((e) => {
+          if (e && e.name === 'OperationError') {
+            const err = new Error(
+              'Wrong password or passphrase — could not decrypt this data. Check for typos (passwords are case-sensitive) and try again.'
+            )
+            err.code = 'WRONG_PASSPHRASE'
+            throw err
+          }
+          throw e
+        })
+      )
       .then((decryptedBuffer) => {
         const dec = new TextDecoder()
-        return JSON.parse(dec.decode(decryptedBuffer))
+        try {
+          return JSON.parse(dec.decode(decryptedBuffer))
+        } catch {
+          const err = new Error('Decrypted data was not valid JSON and may be corrupted.')
+          err.code = 'CORRUPTED_PAYLOAD'
+          throw err
+        }
       })
   }
 }

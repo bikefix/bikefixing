@@ -729,13 +729,15 @@ class LocalFirstCore extends EventTarget {
     if (role === 'shop') {
       const shopLabel =
         profileUpdates.shopName ||
+        prevProfile.shopName ||
         profileUpdates.displayName ||
-        mergedProfile.shopName ||
         mergedProfile.displayName ||
         this.CLIENT_ID ||
         'shop'
       mergedProfile.shopName = shopLabel
-      mergedProfile.shopId = profileUpdates.shopId || slugifyShopId(shopLabel)
+      mergedProfile.shopId =
+        profileUpdates.shopId ||
+        (profileUpdates.shopName ? slugifyShopId(shopLabel) : prevProfile.shopId || slugifyShopId(shopLabel))
       if (profileUpdates.ownerName !== undefined) {
         mergedProfile.ownerName = String(profileUpdates.ownerName || '').trim()
       } else if (!isBlankOrGenericDisplayName(mergedProfile.displayName)) {
@@ -1913,7 +1915,10 @@ class LocalFirstCore extends EventTarget {
 
     if (!skipRemoteSync) {
       if (this.SyncManager && typeof this.SyncManager.isTargetEnabled === 'function') {
-        if (this.SyncManager.isTargetEnabled('firestore')) {
+        if (
+          this.SyncManager.isTargetEnabled('firestore') ||
+          this.SyncManager.isTargetEnabled('localLan')
+        ) {
           this.SyncManager.broadcastWriteDebounced(payload, 300)
         }
       }

@@ -190,7 +190,24 @@ export function mergeStatePayloads(localPayload, remotePayload, currentYear = CU
   const deletedShopPageSet =
     mergedDeletedShopPageIds.length > 0 ? new Set(mergedDeletedShopPageIds) : null
 
-  const remoteIsNewer = (remotePayload.updatedAt || 0) >= (localPayload.updatedAt || 0)
+  const localJobs = localPayload.jobs || localPayload.habits || []
+  const remoteJobs = remotePayload.jobs || remotePayload.habits || []
+  const localIsUnconfigured =
+    !localPayload.role &&
+    localJobs.length === 0 &&
+    (!Array.isArray(localPayload.bikes) || localPayload.bikes.length === 0) &&
+    !String(localPayload.profile?.shopName || '').trim() &&
+    isBlankOrGenericDisplayName(localPayload.profile?.displayName)
+  const remoteHasData = Boolean(
+    remotePayload.role ||
+      remoteJobs.length > 0 ||
+      (Array.isArray(remotePayload.bikes) && remotePayload.bikes.length > 0) ||
+      (Array.isArray(remotePayload.parts) && remotePayload.parts.length > 0) ||
+      String(remotePayload.profile?.shopName || '').trim()
+  )
+  const remoteIsNewer =
+    (localIsUnconfigured && remoteHasData) ||
+    (remotePayload.updatedAt || 0) >= (localPayload.updatedAt || 0)
 
   const primaryProfile = remoteIsNewer ? remotePayload.profile || {} : localPayload.profile || {}
   const secondaryProfile = remoteIsNewer ? localPayload.profile || {} : remotePayload.profile || {}
@@ -221,16 +238,25 @@ export function mergeStatePayloads(localPayload, remotePayload, currentYear = CU
     ? remoteOwnerName || localOwnerName
     : localOwnerName || remoteOwnerName
 
-  // Device-local user name:
-  // - If this device already has a custom user name (e.g. a Mechanic or Receptionist), preserve it.
-  // - If this device's name is blank (or a generic role placeholder), fill in the shop owner's name
-  //   assuming it's the same person syncing a new device; they can change it locally afterwards.
+  // Device-local role & user name:
+  // - If this device already has a role/custom user name (e.g. a Mechanic or Receptionist), preserve it.
+  // - If this device is fresh/blank, match the synced role's displayName (owner name for shop role,
+  //   or remote displayName for mechanic/receptionist/customer); they can change it locally afterwards.
+  const mergedRole = localPayload.role || remotePayload.role || null
+  const matchRemoteDisplay =
+    !localPayload.role &&
+    mergedRole &&
+    mergedRole === remotePayload.role &&
+    mergedRole !== 'shop' &&
+    !isBlankOrGenericDisplayName(remoteDisplayName)
   const mergedDisplayName = !isBlankOrGenericDisplayName(localDisplayName)
     ? localDisplayName
-    : mergedOwnerName ||
-      (!isBlankOrGenericDisplayName(remoteDisplayName)
-        ? remoteDisplayName
-        : localDisplayName || remoteDisplayName)
+    : matchRemoteDisplay
+      ? remoteDisplayName
+      : mergedOwnerName ||
+        (!isBlankOrGenericDisplayName(remoteDisplayName)
+          ? remoteDisplayName
+          : localDisplayName || remoteDisplayName)
 
   const mergedPublishAt = Math.max(
     Number(localPayload.profile?.lastPublicPublishAt || 0) || 0,
@@ -240,7 +266,9 @@ export function mergeStatePayloads(localPayload, remotePayload, currentYear = CU
     localPayload.profile?.staffNames,
     remotePayload.profile?.staffNames
   )
-  const mergedRoleNames = normalizeRoleNames(localPayload.profile?.roleNames)
+  const localRoleNames = normalizeRoleNames(localPayload.profile?.roleNames)
+  const remoteRoleNames = normalizeRoleNames(remotePayload.profile?.roleNames)
+  const mergedRoleNames = { ...remoteRoleNames, ...localRoleNames }
   if (mergedOwnerName) {
     mergedRoleNames.shop = mergedOwnerName
   }
@@ -328,7 +356,7 @@ export function mergeStatePayloads(localPayload, remotePayload, currentYear = CU
     version: 3,
     updatedAt: Math.max(localPayload.updatedAt || 0, remotePayload.updatedAt || 0),
     // Device-local role: preserve each device's own local role (e.g. Mechanic tablet vs Receptionist desktop)
-    role: localPayload.role || remotePayload.role || null,
+    role: mergedRole,
     profile: mergedProfile,
     selectedJobId: remoteIsNewer
       ? remotePayload.selectedJobId ||

@@ -2,6 +2,7 @@ import localFirst, { STATUSES, getStatus, getJobPricingBreakdown } from '../loca
 import { renderRoleOnboarding } from './RoleOnboarding.js'
 import { filterPartsList, renderGroupedPartResultsHtml } from '../partPicker.js'
 import { renderSafeMarkdown } from '../markdown.js'
+import { formatUserError } from '../core/errorMessages.js'
 import {
   formatMoney,
   calcPrice,
@@ -217,7 +218,7 @@ export function renderJobView(container, app, params = {}) {
               <span>Encryption Key for Shared Job <code>${jobId}</code></span>
               <input type="text" id="unlock-job-pwd" placeholder="Enter 16-character share key" />
             </label>
-            ${statusBanner ? `<div class="status-banner status-banner-error">${statusBanner}</div>` : ''}
+            ${statusBanner ? `<div class="status-banner status-banner-error" data-testid="job-unlock-error" role="alert">${escapeHtml(statusBanner)}</div>` : ''}
           </div>
           <div class="card-actions">
             <a href="/jobs" class="btn btn-secondary">Back to Jobs</a>
@@ -229,19 +230,23 @@ export function renderJobView(container, app, params = {}) {
       if (dlBtn) {
         dlBtn.addEventListener('click', () => {
           const pwd = wrapper.querySelector('#unlock-job-pwd')?.value.trim() || ''
-          if (!pwd) return
+          if (!pwd) {
+            statusBanner = 'Please enter the Share Key / Password from your bike shop first.'
+            render()
+            return
+          }
           localFirst.SyncTargets.Firestore.downloadSharedJobBackup(jobId, pwd, {
             readOnly: localFirst.state.role === 'customer'
           })
             .then((decryptedJob) => {
-              if (!decryptedJob) throw new Error('Job not found')
+              if (!decryptedJob) throw new Error('Shared job not found.')
               return localFirst.saveJob(decryptedJob).then(() => {
                 localFirst.SyncTargets.Firestore.startSharedJobLiveSync(decryptedJob)
                 render()
               })
             })
             .catch((err) => {
-              statusBanner = err.message || 'Failed to download shared job'
+              statusBanner = formatUserError(err, { kind: 'shared_job' })
               render()
             })
         })

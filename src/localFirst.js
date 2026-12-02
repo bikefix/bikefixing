@@ -273,6 +273,14 @@ class LocalFirstCore extends EventTarget {
 
   resetState() {
     this.pendingProfileConflicts = null
+    if (this._saveStateDebounceTimer) {
+      clearTimeout(this._saveStateDebounceTimer)
+      this._saveStateDebounceTimer = null
+    }
+    if (this.SyncManager && this.SyncManager.writeDebounceTimer) {
+      clearTimeout(this.SyncManager.writeDebounceTimer)
+      this.SyncManager.writeDebounceTimer = null
+    }
     this.localStorageQuotaThresholdBytes = 4 * 1024 * 1024
     this.activeStorageEngine =
       (typeof localStorage !== 'undefined' && localStorage.getItem('habitual_storage_engine')) ||

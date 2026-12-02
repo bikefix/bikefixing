@@ -1096,7 +1096,7 @@ describe('Public Shops, Map & Verification', () => {
     )
     const verifiedSpki = await CryptoKeys.verifySignature(
       DEFAULT_SHOP_PUBLIC_KEY,
-      'invalid-sig',
+      'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA==',
       'test'
     )
     expect(verifiedSpki).toBe(false)

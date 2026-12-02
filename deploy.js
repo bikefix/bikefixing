@@ -191,7 +191,7 @@ async function deploy() {
   console.log(`\n========================================`)
   console.log(`🎉 BIKEFIX DEPLOYMENT PIPELINE COMPLETE!`)
   console.log(`   Version:    v${newVersion}`)
-  console.log(`   Playwright: ${skipPlaywright ? (hostingOnly || skipDeploy ? 'Skipped' : 'Skipped (Cloud Functions + Anti-Loop passed)') : 'All 16 E2E suites passed (incl. Cloud Functions, Anti-Loop, Field-Level Backup, Cross-Browser & MCP)'}`)
+  console.log(`   Playwright: ${skipPlaywright ? (hostingOnly || skipDeploy ? 'Skipped' : 'Skipped (Cloud Functions + Anti-Loop passed)') : 'All 18 E2E suites passed (incl. Cloud Functions, Anti-Loop, Field-Level Backup, Cross-Browser & MCP)'}`)
   console.log(`   Git Push:   ${skipPush ? 'Skipped' : 'Pushed to GitHub'}`)
   console.log(`   Firebase:   ${skipDeploy ? 'Skipped' : hostingOnly ? 'Deployed Hosting' : 'Deployed Hosting, Functions & Rules'}`)
   console.log(`========================================\n`)

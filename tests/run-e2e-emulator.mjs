@@ -78,7 +78,10 @@ if (java21Home === null) {
   process.exit(1)
 }
 
-const env = { ...process.env }
+const env = {
+  ...process.env,
+  METADATA_SERVER_DETECTION: process.env.METADATA_SERVER_DETECTION || 'none'
+}
 if (java21Home) {
   env.JAVA_HOME = java21Home
   env.PATH = `${path.join(java21Home, 'bin')}:${env.PATH || ''}`

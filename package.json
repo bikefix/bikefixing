@@ -11,6 +11,8 @@
     "mcp:public": "node scripts/mcp-public-server.mjs",
     "test:unit": "vitest",
     "test:e2e:emulator": "node tests/run-e2e-emulator.mjs",
+    "test:e2e:watch": "node tests/run-e2e-emulator.mjs --watch",
+    "test:e2e:chat": "node tests/run-e2e-emulator.mjs --watch --only=encrypted-chat",
     "test:functions:emulator": "node tests/run-e2e-emulator.mjs --functions-only",
     "test:production": "npm run build && (cd functions && npm run build) && npx vitest run && npm run test:e2e:emulator",
     "build-only": "vite build",

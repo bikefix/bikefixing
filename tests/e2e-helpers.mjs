@@ -4,6 +4,114 @@ import net from 'node:net'
 
 const require = createRequire(import.meta.url)
 
+function parseTruthyEnv(val) {
+  return ['1', 'true', 'yes', 'on'].includes(String(val || '').trim().toLowerCase())
+}
+
+export function getWatchConfig() {
+  const watch = parseTruthyEnv(process.env.PW_WATCH)
+  const headed = watch || parseTruthyEnv(process.env.PW_HEADED) || parseTruthyEnv(process.env.HEADED)
+  const rawSlowMo = process.env.PW_SLOWMO
+  const slowMo =
+    rawSlowMo !== undefined && rawSlowMo !== ''
+      ? Math.max(0, Number(rawSlowMo) || 0)
+      : watch
+        ? 600
+        : 0
+  const rawPause = process.env.PW_END_PAUSE
+  const endPauseMs =
+    rawPause !== undefined && rawPause !== ''
+      ? Math.max(0, Number(rawPause) || 0)
+      : watch
+        ? 3000
+        : 0
+  return { headed, watch, slowMo, endPauseMs }
+}
+
+export async function watchBeat(label = '', customMs) {
+  const { watch, slowMo } = getWatchConfig()
+  if (!watch) return
+  if (label) {
+    console.log(`[e2e-watch] ${label}`)
+  }
+  const delay = typeof customMs === 'number' ? customMs : Math.min(1400, Math.max(400, slowMo * 1.5))
+  if (delay > 0) {
+    await new Promise((r) => setTimeout(r, delay))
+  }
+}
+
+let didEndPause = false
+
+export async function pauseIfWatching(customMs) {
+  const { headed, endPauseMs } = getWatchConfig()
+  if (!headed) return
+  const ms = typeof customMs === 'number' ? customMs : endPauseMs
+  if (ms > 0 && !didEndPause) {
+    didEndPause = true
+    console.log(`[e2e-watch] Pausing ${(ms / 1000).toFixed(1)}s so you can inspect the browsers...`)
+    await new Promise((r) => setTimeout(r, ms))
+  }
+}
+
+let nextWindowSlot = 0
+
+async function positionHeadedWindow(context, page, slot) {
+  try {
+    if (typeof context.newCDPSession !== 'function') return
+    const cdp = await context.newCDPSession(page)
+    const { windowId } = await cdp.send('Browser.getWindowForTarget')
+    const width = 620
+    const height = 860
+    const col = slot % 3
+    const row = Math.floor(slot / 3)
+    await cdp.send('Browser.setWindowBounds', {
+      windowId,
+      bounds: {
+        left: 16 + col * (width + 12),
+        top: 28 + row * 60,
+        width,
+        height
+      }
+    })
+    await cdp.detach().catch(() => {})
+  } catch {
+    // Non-Chromium engines or window managers without CDP bounds support simply ignore tiling
+  }
+}
+
+function wrapBrowserForWatch(browser, browserName, cfg) {
+  const origNewContext = browser.newContext.bind(browser)
+  const origClose = browser.close.bind(browser)
+
+  browser.newContext = async (contextOpts = {}) => {
+    const mergedCtxOpts =
+      cfg.headed && !contextOpts.viewport
+        ? { ...contextOpts, viewport: { width: 600, height: 760 } }
+        : contextOpts
+    const context = await origNewContext(mergedCtxOpts)
+    const origNewPage = context.newPage.bind(context)
+    context.newPage = async (...args) => {
+      const page = await origNewPage(...args)
+      if (cfg.slowMo > 0) {
+        page.setDefaultTimeout(Math.max(15000, cfg.slowMo * 60))
+      }
+      if (cfg.headed && browserName === 'chromium') {
+        const slot = nextWindowSlot++
+        await positionHeadedWindow(context, page, slot)
+      }
+      return page
+    }
+    return context
+  }
+
+  browser.close = async (...args) => {
+    await pauseIfWatching()
+    return origClose(...args)
+  }
+
+  return browser
+}
+
 function findFreePort() {
   return new Promise((resolve, reject) => {
     const srv = net.createServer()
@@ -28,10 +136,44 @@ export async function clearEmulatorData() {
 }
 
 export function loadPlaywright() {
+  let pw
   try {
-    return require('playwright')
+    pw = require('playwright')
   } catch {
-    return require('/home/marcus/habitual/node_modules/playwright')
+    pw = require('/home/marcus/habitual/node_modules/playwright')
+  }
+
+  const cfg = getWatchConfig()
+  if (!cfg.headed && cfg.slowMo === 0) {
+    return pw
+  }
+
+  const wrapBrowserType = (browserType, name) => {
+    if (!browserType || typeof browserType.launch !== 'function') return browserType
+    return new Proxy(browserType, {
+      get(target, prop, receiver) {
+        if (prop === 'launch') {
+          return async (options = {}) => {
+            const launchOpts = {
+              ...options,
+              ...(cfg.headed ? { headless: false } : {}),
+              ...(cfg.slowMo > 0 && options.slowMo === undefined ? { slowMo: cfg.slowMo } : {})
+            }
+            const browser = await target.launch(launchOpts)
+            return wrapBrowserForWatch(browser, name, cfg)
+          }
+        }
+        const val = Reflect.get(target, prop, receiver)
+        return typeof val === 'function' ? val.bind(target) : val
+      }
+    })
+  }
+
+  return {
+    ...pw,
+    chromium: wrapBrowserType(pw.chromium, 'chromium'),
+    firefox: wrapBrowserType(pw.firefox, 'firefox'),
+    webkit: wrapBrowserType(pw.webkit, 'webkit')
   }
 }
 
@@ -72,9 +214,10 @@ export async function startPreviewServer() {
 }
 
 export async function createEmulatorPage(browser) {
+  const { slowMo } = getWatchConfig()
   const context = await browser.newContext()
   const page = await context.newPage()
-  page.setDefaultTimeout(15000)
+  page.setDefaultTimeout(Math.max(15000, slowMo * 60))
   await page.addInitScript(() => {
     window.__USE_FIRESTORE_EMULATOR__ = true
     localStorage.setItem('bikefix_use_firestore_emulator', 'true')

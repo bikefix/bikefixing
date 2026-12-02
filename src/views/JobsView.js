@@ -8,6 +8,7 @@ import { renderRoleOnboarding } from './RoleOnboarding.js'
 import { filterPartsList, renderGroupedPartResultsHtml } from '../partPicker.js'
 import { renderSafeMarkdown } from '../markdown.js'
 import { renderProfileConflictCardHtml, bindProfileConflictEvents } from '../conflictPrompt.js'
+import { formatUserError } from '../core/errorMessages.js'
 import {
   formatMoney,
   escapeAttr,
@@ -261,7 +262,7 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
           }
         })
         .catch((err) => {
-          setBanner(`Device pairing error: ${err.message || err}`, 'error')
+          setBanner(formatUserError(err, { kind: 'pairing' }), 'error')
         })
       return
     }
@@ -305,7 +306,7 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
           })
         })
         .catch((err) => {
-          setBanner(`Failed to import shared job: ${err.message || err}`, 'error')
+          setBanner(formatUserError(err, { kind: 'shared_job' }), 'error')
         })
     }
 
@@ -367,7 +368,7 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
         })
       })
       .catch((err) => {
-        setBanner(`Verification or decryption failed: ${err.message || err}`, 'error')
+        setBanner(formatUserError(err, { kind: 'shared_job' }), 'error')
       })
   }
 
@@ -2356,6 +2357,13 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
           syncCreateFormShopPicker()
         }
       }
+    }
+    if (detail && detail.type === 'sync_error') {
+      setBanner(
+        detail.message || formatUserError(detail.error, { kind: 'channel' }),
+        'error'
+      )
+      return
     }
     if (detail && detail.type === 'shop_verification' && showCreateForm) {
       const searchEl = wrapper.querySelector('#new-job-part-search')

@@ -77,12 +77,16 @@ service cloud.firestore {
       allow create: if request.resource.data.ciphertext is string
         && request.resource.data.ciphertext.matches('^ENC:.*')
         && request.resource.data.writerPublicKey is string
+        && request.resource.data.writerPublicKey.size() > 0
         && request.resource.data.signature is string
+        && request.resource.data.signature.size() > 0
         && request.resource.data.ownerPublicKey == request.resource.data.writerPublicKey;
       allow update: if request.resource.data.ciphertext is string
         && request.resource.data.ciphertext.matches('^ENC:.*')
         && request.resource.data.writerPublicKey is string
+        && request.resource.data.writerPublicKey.size() > 0
         && request.resource.data.signature is string
+        && request.resource.data.signature.size() > 0
         && (
           resource.data.ownerPublicKey == null
           || (
@@ -104,7 +108,9 @@ service cloud.firestore {
     match /job_invites/{tokenId} {
       allow read: if true;
       allow create: if request.resource.data.docId is string
+        && request.resource.data.docId.size() > 0
         && request.resource.data.ownerPublicKey is string
+        && request.resource.data.ownerPublicKey.size() > 0
         && request.resource.data.used == false;
       allow update: if resource.data.used == false
         && request.resource.data.used == true
@@ -115,8 +121,11 @@ service cloud.firestore {
     match /job_chats/{docId}/messages/{msgId} {
       allow read: if true;
       allow create: if request.resource.data.ciphertext is string
+        && request.resource.data.ciphertext.matches('^ENC:.*')
         && request.resource.data.writerPublicKey is string
-        && request.resource.data.signature is string;
+        && request.resource.data.writerPublicKey.size() > 0
+        && request.resource.data.signature is string
+        && request.resource.data.signature.size() > 0;
       allow update, delete: if false;
     }
     match /workshop_sync/{syncCode} {
@@ -136,22 +145,29 @@ service cloud.firestore {
     match /shop_pages/{pageId} {
       allow read: if true;
       allow create: if request.resource.data.shopId is string
+        && request.resource.data.shopId.size() > 0
         && request.resource.data.ownerPublicKey is string
-        && request.resource.data.signature is string;
+        && request.resource.data.ownerPublicKey.size() > 0
+        && request.resource.data.signature is string
+        && request.resource.data.signature.size() > 0;
       allow update: if request.resource.data.shopId == resource.data.shopId
         && request.resource.data.ownerPublicKey == resource.data.ownerPublicKey
-        && request.resource.data.signature is string;
+        && request.resource.data.signature is string
+        && request.resource.data.signature.size() > 0;
       allow delete: if false;
     }
     match /shop_public/{shopId} {
       allow read: if true;
       allow create: if request.resource.data.shopId == shopId
         && request.resource.data.ownerPublicKey is string
+        && request.resource.data.ownerPublicKey.size() > 0
         && request.resource.data.signature is string
+        && request.resource.data.signature.size() > 0
         && !request.resource.data.keys().hasAny(['verifiedShop', 'verifiedCustomerCount']);
       allow update: if request.resource.data.shopId == resource.data.shopId
         && request.resource.data.ownerPublicKey == resource.data.ownerPublicKey
         && request.resource.data.signature is string
+        && request.resource.data.signature.size() > 0
         && (!('verifiedShop' in request.resource.data)
           || request.resource.data.verifiedShop == resource.data.get('verifiedShop', false))
         && (!('verifiedCustomerCount' in request.resource.data)

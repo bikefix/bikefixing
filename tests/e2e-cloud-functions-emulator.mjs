@@ -497,6 +497,139 @@ async function run() {
     'Invalid new document must never trigger a rollback recreation'
   )
 
+  // 6d. Unsigned newly-created shared_jobs doc (empty/missing signature & writerPublicKey):
+  //     1) Blocked at rules layer (403) for empty strings
+  //     2) Deleted strictly once by onShareDocumentCreate if written via admin (zero loop)
+  const unsignedDocId = 'fn_unsigned_' + Math.random().toString(36).slice(2, 8)
+  const emptySigCreateRes = await fetch(`${FIRESTORE_BASE}/shared_jobs/${unsignedDocId}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      fields: {
+        ciphertext: { stringValue: 'ENC:unsigned_empty_sig_bypass' },
+        writerPublicKey: { stringValue: '' },
+        ownerPublicKey: { stringValue: '' },
+        signature: { stringValue: '' }
+      }
+    })
+  })
+  assert.equal(
+    emptySigCreateRes.status,
+    403,
+    'firestore.rules must reject empty-string signature/writerPublicKey on shared_jobs create'
+  )
+
+  await writeFirestoreDocAdmin(`shared_jobs/${unsignedDocId}`, {
+    ciphertext: { stringValue: 'ENC:admin_unsigned_doc' }
+  })
+  await waitForCondition(async () => {
+    const d = await getFirestoreDoc(`shared_jobs/${unsignedDocId}`)
+    return d === null
+  }, 'onShareDocumentCreate to delete completely unsigned shared_jobs document')
+  await new Promise((r) => setTimeout(r, 1200))
+  assert.equal(
+    await getFirestoreDoc(`shared_jobs/${unsignedDocId}`),
+    null,
+    'Deleted unsigned shared_jobs document must stay deleted (no recursion)'
+  )
+  const unsignedGuard = await getFirestoreDoc(`_function_guards/share_${unsignedDocId}`)
+  assert.equal(
+    Number(unsignedGuard?.fields?.totalDeletes?.integerValue || 0),
+    1,
+    'Unsigned shared_jobs create must be deleted exactly once'
+  )
+
+  // 6e. Authorized co-editor trying to hijack ownerPublicKey with a valid co-editor signature
+  //     must be rolled back strictly once with zero ping-pong loop!
+  const coHijackCipher = 'ENC:coeditor_owner_hijack'
+  const coHijackHash = 'hash_cohijack'
+  const coHijackSig = await signPayload(
+    coEditor.privateKey,
+    `${docId}:${coHijackCipher}:${coHijackHash}`
+  )
+  await writeFirestoreDocAdmin(`shared_jobs/${docId}`, {
+    ciphertext: { stringValue: coHijackCipher },
+    hashOfdata: { stringValue: coHijackHash },
+    writerPublicKey: { stringValue: coEditor.publicKeyBase64 },
+    ownerPublicKey: { stringValue: coEditor.publicKeyBase64 },
+    signature: { stringValue: coHijackSig },
+    allowedPublicKeys: {
+      arrayValue: {
+        values: [
+          { stringValue: owner.publicKeyBase64 },
+          { stringValue: coEditor.publicKeyBase64 }
+        ]
+      }
+    }
+  })
+  await waitForCondition(async () => {
+    const d = await getFirestoreDoc(`shared_jobs/${docId}`)
+    return (
+      d?.fields?.ownerPublicKey?.stringValue === owner.publicKeyBase64 &&
+      d?.fields?.ciphertext?.stringValue === cipherV3
+    )
+  }, 'onShareDocumentWrite to revert co-editor ownerPublicKey hijack back to owner')
+  await new Promise((r) => setTimeout(r, 1200))
+  const settledCoHijack = await getFirestoreDoc(`shared_jobs/${docId}`)
+  assert.equal(
+    settledCoHijack?.fields?.ownerPublicKey?.stringValue,
+    owner.publicKeyBase64,
+    'Owner public key must remain unchanged after co-editor hijack rollback'
+  )
+
+  // 6f. Plaintext (non-ENC:) chat message rejected by rules, callable, and onCreate trigger
+  const plainChatMsgId = 'msg_plaintext_reject'
+  const plainChatSig = await signPayload(
+    owner.privateKey,
+    `${docId}:${plainChatMsgId}:plaintext_not_encrypted`
+  )
+  const plainRuleRes = await fetch(
+    `${FIRESTORE_BASE}/job_chats/${docId}/messages/${plainChatMsgId}`,
+    {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        fields: {
+          docId: { stringValue: docId },
+          msgId: { stringValue: plainChatMsgId },
+          ciphertext: { stringValue: 'plaintext_not_encrypted' },
+          writerPublicKey: { stringValue: owner.publicKeyBase64 },
+          signature: { stringValue: plainChatSig }
+        }
+      })
+    }
+  )
+  assert.equal(
+    plainRuleRes.status,
+    403,
+    'firestore.rules must block non-ENC: plaintext chat message writes'
+  )
+
+  const plainCallableRes = await callFunction('verifyAndWriteChatMessage', {
+    docId,
+    msgId: plainChatMsgId,
+    ciphertext: 'plaintext_not_encrypted',
+    writerPublicKey: owner.publicKeyBase64,
+    signature: plainChatSig
+  })
+  assert.equal(
+    plainCallableRes.ok,
+    false,
+    'verifyAndWriteChatMessage must reject non-ENC: plaintext chat payloads'
+  )
+
+  await writeFirestoreDocAdmin(`job_chats/${docId}/messages/${plainChatMsgId}`, {
+    docId: { stringValue: docId },
+    msgId: { stringValue: plainChatMsgId },
+    ciphertext: { stringValue: 'plaintext_not_encrypted' },
+    writerPublicKey: { stringValue: owner.publicKeyBase64 },
+    signature: { stringValue: plainChatSig }
+  })
+  await waitForCondition(async () => {
+    const d = await getFirestoreDoc(`job_chats/${docId}/messages/${plainChatMsgId}`)
+    return d === null
+  }, 'onHabitChatMessageWrite to delete non-ENC: plaintext chat message')
+
   // ------------------------------------------------------------------
   // 7. ZERO-KNOWLEDGE 3-CUSTOMER BACK-AND-FORTH SHOP VERIFICATION
   // ------------------------------------------------------------------

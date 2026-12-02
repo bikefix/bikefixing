@@ -154,6 +154,24 @@ export function renderRoleOnboarding(wrapper, onSelected, options = {}) {
   })
 
   wrapper.querySelector('#btn-choose-shop').addEventListener('click', () => {
+    const existingProfile = localFirst.state.profile || {}
+    const hasFilledShopProfile = Boolean(String(existingProfile.shopName || '').trim())
+    if (hasFilledShopProfile) {
+      const typedOwner = nameInput.value.trim()
+      const ownerDisplayName =
+        typedOwner ||
+        localFirst.getNameForRole('shop') ||
+        existingProfile.ownerName ||
+        existingProfile.shopName ||
+        'Bike Shop Owner'
+      localFirst.setRole('shop', {
+        displayName: ownerDisplayName,
+        ownerName: typedOwner || existingProfile.ownerName || ownerDisplayName,
+        shopName: existingProfile.shopName
+      })
+      if (onSelected) onSelected('shop')
+      return
+    }
     renderShopOwnerSetup(wrapper, nameInput.value.trim(), onSelected, options)
   })
 

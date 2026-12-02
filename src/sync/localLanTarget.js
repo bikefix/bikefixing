@@ -1,5 +1,6 @@
 import { SYNC_BUCKETS } from '../core/geoPricing.js'
 import { STORAGE_KEYS } from '../core/constants.js'
+import { formatUserError, isWrongPassphraseError } from '../core/errorMessages.js'
 
 export function createLocalLanSyncTarget(core) {
   return {
@@ -79,11 +80,28 @@ export function createLocalLanSyncTarget(core) {
     const base = String(urlOverride || this.getServerUrl() || '')
       .trim()
       .replace(/\/+$/, '')
-    if (!base) return Promise.reject(new Error('LAN sync server URL is required'))
-    return fetch(`${base}/health`).then((res) => {
-      if (!res.ok) throw new Error(`LAN server responded with HTTP ${res.status}`)
-      return res.json()
-    })
+    if (!base) return Promise.reject(new Error('LAN sync server URL is required.'))
+    if (!/^https?:\/\/[^/\s]+/i.test(base)) {
+      return Promise.reject(
+        new Error('Invalid LAN server URL — it should start with http:// or https:// (e.g. http://192.168.1.50:8787).')
+      )
+    }
+    return fetch(`${base}/health`)
+      .catch((fetchErr) => {
+        const err = new Error(
+          `Could not reach LAN sync server at ${base} (${fetchErr?.message || 'network error'}).`
+        )
+        err.code = 'NETWORK_ERROR'
+        throw err
+      })
+      .then((res) => {
+        if (!res.ok) {
+          const err = new Error(`LAN server responded with HTTP ${res.status}`)
+          if (res.status === 401 || res.status === 403) err.code = 'UNAUTHORIZED'
+          throw err
+        }
+        return res.json()
+      })
   },
 
   uploadBackup(encryptedData, bucket = '') {
@@ -123,7 +141,11 @@ export function createLocalLanSyncTarget(core) {
             ...(pairingProof ? { pairingProof } : {})
           })
         }).then((res) => {
-          if (!res.ok) throw new Error(`LAN sync upload failed (HTTP ${res.status})`)
+          if (!res.ok) {
+            const err = new Error(`LAN sync upload failed (HTTP ${res.status})`)
+            if (res.status === 401 || res.status === 403) err.code = 'UNAUTHORIZED'
+            throw err
+          }
           return res.json()
         })
       )
@@ -168,7 +190,11 @@ export function createLocalLanSyncTarget(core) {
     const code = String(this.getSyncCode() || '').toUpperCase()
     return fetch(`${base}/workshop_sync/${encodeURIComponent(code)}/buckets`).then((res) => {
       if (res.status === 404) return null
-      if (!res.ok) throw new Error(`LAN sharded download failed (HTTP ${res.status})`)
+      if (!res.ok) {
+        const err = new Error(`LAN sharded download failed (HTTP ${res.status})`)
+        if (res.status === 401 || res.status === 403) err.code = 'UNAUTHORIZED'
+        throw err
+      }
       return res.json().then((data) => {
         if (!data) return null
         const out = {}
@@ -227,7 +253,17 @@ export function createLocalLanSyncTarget(core) {
         }
         return false
       })
-      .catch(() => false)
+      .catch((err) => {
+        if (isWrongPassphraseError(err)) {
+          core.emitChange('sync_error', {
+            target: 'localLan',
+            syncCode: this.getSyncCode(),
+            code: 'WRONG_PASSPHRASE',
+            message: formatUserError(err, { kind: 'lan', syncCode: this.getSyncCode() })
+          })
+        }
+        return false
+      })
   },
 
   startLiveSync() {

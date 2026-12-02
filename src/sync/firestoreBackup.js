@@ -1,5 +1,6 @@
 import { getServerTimestamp } from './firebaseClient.js'
 import { STORAGE_KEYS, COLLECTIONS } from '../core/constants.js'
+import { formatUserError, isWrongPassphraseError } from '../core/errorMessages.js'
 
 export function createFirestoreBackupMethods(core) {
   return {
@@ -91,13 +92,13 @@ export function createFirestoreBackupMethods(core) {
         }
         return core.E2EE.decrypt(data.ciphertext, passphrase)
           .then(() => true)
-          .catch(() =>
-            Promise.reject(
-              new Error(
-                `Sync Code "${syncCode}" already exists in Firestore with a different Master Passphrase!`
-              )
+          .catch(() => {
+            const err = new Error(
+              `Sync Code "${syncCode}" already exists in Firestore with a different Master Passphrase!`
             )
-          )
+            err.code = 'WRONG_PASSPHRASE'
+            return Promise.reject(err)
+          })
       })
   },
 
@@ -154,13 +155,13 @@ export function createFirestoreBackupMethods(core) {
             return Promise.reject(new Error('Unencrypted cloud payload rejected.'))
           }
           return core.E2EE.decrypt(remoteData.ciphertext, passphrase)
-            .catch(() =>
-              Promise.reject(
-                new Error(
-                  `Cannot overwrite channel ${syncCode}: Existing cloud data is encrypted with a different Master Passphrase.`
-                )
+            .catch(() => {
+              const err = new Error(
+                `Cannot overwrite channel ${syncCode}: Existing cloud data is encrypted with a different Master Passphrase.`
               )
-            )
+              err.code = 'WRONG_PASSPHRASE'
+              return Promise.reject(err)
+            })
             .then((remoteDecoded) => {
               const remoteHash =
                 remoteData.hashOfdata || core.computeDataHash(remoteDecoded)
@@ -282,6 +283,14 @@ export function createFirestoreBackupMethods(core) {
                 })
                 .catch((err) => {
                   console.warn('Firestore live sync decrypt error:', err)
+                  if (isWrongPassphraseError(err)) {
+                    core.emitChange('sync_error', {
+                      target: 'firestore',
+                      syncCode,
+                      code: 'WRONG_PASSPHRASE',
+                      message: formatUserError(err, { kind: 'channel', syncCode })
+                    })
+                  }
                 })
             },
             (err) => {

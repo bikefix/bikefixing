@@ -139,14 +139,28 @@ async function run() {
     assert.equal(ffState.role, 'customer', 'Firefox should be in customer role')
     assert.equal(ffState.heading, 'My Bikes', 'Customer heading should be My Bikes')
 
-    // 2e. Switch back to Bike Shop Owner & verify Shop Owner Setup stays open even while
-    // Chromium pushes a live Cloud Sync update!
+    // 2e. Switch back to Bike Shop Owner when shop profile is ALREADY filled -> skips
+    // Shop Owner Setup and goes straight into the workshop, receiving live Cloud Sync updates!
     await ffPage.click('#btn-switch-role')
     await ffPage.waitForSelector('[data-testid="role-onboarding"]')
     await ffPage.click('#btn-choose-shop')
-    await ffPage.waitForSelector('[data-testid="shop-owner-setup"]')
+    await ffPage.waitForSelector('[data-testid="shop-jobs-filter-bar"]')
+    const setupShown = await ffPage.isVisible('[data-testid="shop-owner-setup"]')
+    assert.equal(
+      setupShown,
+      false,
+      'Clicking Bike Shop Owner with an already-filled profile must skip shop setup and go straight to workshop'
+    )
+    const ownerReturnState = await ffPage.evaluate(() => ({
+      role: window.HabitualCore.state.role,
+      shopName: window.HabitualCore.state.profile?.shopName,
+      displayName: window.HabitualCore.state.profile?.displayName
+    }))
+    assert.equal(ownerReturnState.role, 'shop')
+    assert.equal(ownerReturnState.shopName, 'Bristol Bikefix')
+    assert.equal(ownerReturnState.displayName, 'Marcus')
 
-    // Trigger a live sync update from Chromium while Firefox is on Shop Owner Setup
+    // Trigger a live sync update from Chromium while Firefox is in the workshop
     await chromePage.evaluate(() => {
       return window.HabitualCore.savePart({
         id: 'part_live_during_switch',
@@ -159,16 +173,10 @@ async function run() {
     await chromePage.goto(`${server.baseUrl}/sync?emulator=1`, { waitUntil: 'domcontentloaded' })
     await chromePage.waitForSelector('[data-testid="btn-trigger-sync"]')
     await chromePage.click('[data-testid="btn-trigger-sync"]')
-    await ffPage.waitForTimeout(1000)
-
-    const setupStillVisible = await ffPage.isVisible('[data-testid="shop-owner-setup"]')
-    assert.equal(
-      setupStillVisible,
-      true,
-      'Firefox Shop Owner setup form was wiped out by live Cloud Sync!'
+    await ffPage.waitForFunction(
+      () => (window.HabitualCore?.state?.parts || []).some((p) => p.id === 'part_live_during_switch'),
+      { timeout: 15000 }
     )
-    await ffPage.click('[data-testid="btn-complete-shop-setup"]')
-    await ffPage.waitForSelector('[data-testid="shop-jobs-filter-bar"]')
 
     // 2f. Open role switcher and click Cancel -> should stay in 'shop' without losing role
     await ffPage.click('#btn-switch-role')

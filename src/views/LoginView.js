@@ -6,7 +6,9 @@ import {
   formatGeohashAreaHint
 } from '../postcodeLookup.js'
 import { renderProfileConflictCardHtml, bindProfileConflictEvents } from '../conflictPrompt.js'
+import { formatUserError } from '../core/errorMessages.js'
 import {
+  escapeHtml,
   escapeAttr,
   roleLabelFor,
   syncAppUser,
@@ -25,8 +27,14 @@ export function renderLoginView(container, app) {
 
   let publicKeyStr = localFirst.CLIENT_ID || ''
   let feedbackMsg = ''
+  let feedbackType = 'info'
   let showGeohashMap = false
   let mapController = null
+
+  function setFeedback(msg, type = 'info') {
+    feedbackMsg = msg
+    feedbackType = type
+  }
 
   function destroyLeafletMap() {
     if (mapController) {
@@ -45,12 +53,15 @@ export function renderLoginView(container, app) {
       .then((res) => {
         if (res) {
           updateAppUser()
-          feedbackMsg = `Personal Device Connected! Master Passphrase & Multi-Device Sync configured (Channel ${res.code}).`
+          setFeedback(
+            `Personal Device Connected! Master Passphrase & Multi-Device Sync configured (Channel ${res.code}).`,
+            'success'
+          )
           render()
         }
       })
       .catch((err) => {
-        feedbackMsg = `Device pairing error: ${err.message || err}`
+        setFeedback(formatUserError(err, { kind: 'pairing' }), 'error')
         render()
       })
   }
@@ -58,6 +69,14 @@ export function renderLoginView(container, app) {
   const unsubSyncChange = localFirst.subscribe((detail) => {
     if (!wrapper.isConnected) {
       unsubSyncChange()
+      return
+    }
+    if (detail && detail.type === 'sync_error') {
+      setFeedback(
+        detail.message || formatUserError(detail.error, { kind: 'channel' }),
+        'error'
+      )
+      render()
       return
     }
     if (
@@ -99,7 +118,11 @@ export function renderLoginView(container, app) {
             Configure your local workshop role, contact info, and shop map location. To sync or back up your data, open <a href="/sync">Data Sync</a>.
           </p>
 
-          ${feedbackMsg ? `<div class="status-banner status-banner-info" data-testid="sync-feedback-banner">${feedbackMsg}</div>` : ''}
+          ${
+            feedbackMsg
+              ? `<div class="status-banner status-banner-${feedbackType}" data-testid="sync-feedback-banner" data-feedback-type="${feedbackType}"${feedbackType === 'error' ? ' role="alert"' : ''}>${escapeHtml(feedbackMsg)}</div>`
+              : ''
+          }
           ${renderProfileConflictCardHtml(localFirst.pendingProfileConflicts)}
 
           <div class="form-field">
@@ -364,7 +387,7 @@ export function renderLoginView(container, app) {
         geohash: resolvedGeohash
       })
       updateAppUser()
-      feedbackMsg = `Saved profile as ${roleLabelFor(targetRole)} (${displayName}).`
+      setFeedback(`Saved profile as ${roleLabelFor(targetRole)} (${displayName}).`, 'success')
       render()
     }
 
@@ -388,7 +411,10 @@ export function renderLoginView(container, app) {
   function bindEvents() {
     bindProfileConflictEvents(wrapper, localFirst, (resolved) => {
       updateAppUser()
-      feedbackMsg = `Saved chosen shop details (${resolved.shopName || 'Shop'}${resolved.openingHours ? ` • ${resolved.openingHours}` : ''}) and synced across devices.`
+      setFeedback(
+        `Saved chosen shop details (${resolved.shopName || 'Shop'}${resolved.openingHours ? ` • ${resolved.openingHours}` : ''}) and synced across devices.`,
+        'success'
+      )
       render()
     })
 
@@ -525,7 +551,10 @@ export function renderLoginView(container, app) {
             if (mapController) mapController.updateOverlay(hash)
           },
           () => {
-            feedbackMsg = 'Could not read GPS location.'
+            setFeedback(
+              'Could not read GPS location — check browser location permissions or enter a postcode/area instead.',
+              'error'
+            )
             render()
           }
         )

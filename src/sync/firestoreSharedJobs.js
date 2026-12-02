@@ -1,15 +1,85 @@
 import { getServerTimestamp } from './firebaseClient.js'
 import { STATUSES, getStatus } from '../core/geoPricing.js'
-import { COLLECTIONS } from '../core/constants.js'
+import { COLLECTIONS, STORAGE_KEYS, SIGNING_CONTRACTS } from '../core/constants.js'
 import {
   prepareFirestoreCiphertext,
   resolveFirestoreCiphertext
 } from './firestoreChunking.js'
 
+function readDirtySharedJobIds() {
+  if (typeof localStorage === 'undefined') return []
+  try {
+    const parsed = JSON.parse(localStorage.getItem(STORAGE_KEYS.DIRTY_SHARED_JOBS) || '[]')
+    return Array.isArray(parsed) ? parsed.filter((id) => typeof id === 'string' && id) : []
+  } catch {
+    return []
+  }
+}
+
+function writeDirtySharedJobIds(ids) {
+  if (typeof localStorage === 'undefined') return
+  try {
+    const unique = Array.from(new Set((ids || []).filter((id) => typeof id === 'string' && id)))
+    if (unique.length === 0) {
+      localStorage.removeItem(STORAGE_KEYS.DIRTY_SHARED_JOBS)
+    } else {
+      localStorage.setItem(STORAGE_KEYS.DIRTY_SHARED_JOBS, JSON.stringify(unique))
+    }
+  } catch {
+    // ignore storage errors
+  }
+}
+
+function markSharedJobDirty(habitId) {
+  if (!habitId) return
+  const list = readDirtySharedJobIds()
+  if (!list.includes(habitId)) {
+    list.push(habitId)
+    writeDirtySharedJobIds(list)
+  }
+}
+
+function clearSharedJobDirty(habitId) {
+  if (!habitId) return
+  const list = readDirtySharedJobIds()
+  if (list.includes(habitId)) {
+    writeDirtySharedJobIds(list.filter((id) => id !== habitId))
+  }
+}
+
 export function createFirestoreSharedJobMethods(core) {
   return {
+  getDirtySharedJobIds() {
+    return readDirtySharedJobIds()
+  },
+
+  flushDirtySharedJobs() {
+    const dirtyIds = readDirtySharedJobIds()
+    if (dirtyIds.length === 0 || !core.state || !Array.isArray(core.state.jobs)) {
+      return Promise.resolve({ attempted: 0, flushed: 0 })
+    }
+    const self = this
+    let flushed = 0
+    const jobsToSync = dirtyIds
+      .map((id) => core.state.jobs.find((h) => h.id === id))
+      .filter((h) => h && h.sharing && h.sharing.enabled && !h.sharing.readOnly)
+    return Promise.all(
+      jobsToSync.map((job) =>
+        self
+          .uploadPerHabitBackup(job, true)
+          .then(() => {
+            flushed += 1
+          })
+          .catch(() => {})
+      )
+    ).then(() => ({ attempted: jobsToSync.length, flushed }))
+  },
+
   uploadPerHabitBackupDebounced(habit, delayMs = 600) {
     if (!habit || !habit.id) return Promise.resolve(null)
+    if (habit.sharing && habit.sharing.enabled && !habit.sharing.readOnly) {
+      markSharedJobDirty(habit.id)
+    }
     const self = this
     const habitId = habit.id
 
@@ -66,7 +136,13 @@ export function createFirestoreSharedJobMethods(core) {
       habit._lastUploadedDataHash &&
       habit._lastUploadedDataHash === dataHash
     ) {
+      clearSharedJobDirty(habit.id)
       return Promise.resolve(null)
+    }
+
+    markSharedJobDirty(habit.id)
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      return Promise.resolve({ queuedOffline: true, docId })
     }
 
     let cipher = ''
@@ -97,12 +173,14 @@ export function createFirestoreSharedJobMethods(core) {
             existingData.hashOfdata === dataHash
           ) {
             habit._lastUploadedDataHash = dataHash
+            clearSharedJobDirty(habit.id)
             return null
           }
           const ownerKey =
             existingData && existingData.ownerPublicKey
               ? existingData.ownerPublicKey
               : habit.sharing.ownerPublicKey || userKey.publicKeyBase64
+          const isOwnerWrite = !existingData || ownerKey === userKey.publicKeyBase64
           const allowed =
             existingData && Array.isArray(existingData.allowedPublicKeys)
               ? [...existingData.allowedPublicKeys]
@@ -115,6 +193,7 @@ export function createFirestoreSharedJobMethods(core) {
             !allowed.includes(userKey.publicKeyBase64) &&
             ownerKey !== userKey.publicKeyBase64
           ) {
+            clearSharedJobDirty(habit.id)
             return Promise.reject(
               new Error(
                 'Cannot update shared job: Your device key is not an authorized editor.'
@@ -122,61 +201,82 @@ export function createFirestoreSharedJobMethods(core) {
             )
           }
 
-          if (ownerKey && !allowed.includes(ownerKey)) allowed.push(ownerKey)
-          if (userKey.publicKeyBase64 && !allowed.includes(userKey.publicKeyBase64)) {
-            allowed.push(userKey.publicKeyBase64)
-          }
-          const targetShopPk = String(habit.shopPublicKey || '').trim()
-          if (targetShopPk && !allowed.includes(targetShopPk)) {
-            allowed.push(targetShopPk)
+          if (isOwnerWrite && !habit.sharing.editorSecret) {
+            habit.sharing.editorSecret = core.generateRandomPassword(16)
           }
 
-          const updatedAllowed = Array.from(
-            new Set([...allowed, userKey.publicKeyBase64, ownerKey])
-          )
+          const updatedAllowed = [...allowed]
+          if (isOwnerWrite) {
+            if (ownerKey && !updatedAllowed.includes(ownerKey)) updatedAllowed.push(ownerKey)
+            if (userKey.publicKeyBase64 && !updatedAllowed.includes(userKey.publicKeyBase64)) {
+              updatedAllowed.push(userKey.publicKeyBase64)
+            }
+            const targetShopPk = String(habit.shopPublicKey || '').trim()
+            if (targetShopPk && !updatedAllowed.includes(targetShopPk)) {
+              updatedAllowed.push(targetShopPk)
+            }
+          }
+
           const serverTs = getServerTimestamp()
+          const authHashPromise = isOwnerWrite
+            ? Promise.all([
+                core.CryptoKeys.sha256Hex(
+                  SIGNING_CONTRACTS.sharedJobChatAuthInput(docId, passphrase)
+                ),
+                habit.sharing.editorSecret
+                  ? core.CryptoKeys.sha256Hex(
+                      SIGNING_CONTRACTS.sharedJobEditorAuthInput(docId, habit.sharing.editorSecret)
+                    )
+                  : Promise.resolve('')
+              ])
+            : Promise.resolve(['', ''])
 
-          return prepareFirestoreCiphertext({
-            docRef,
-            fullCiphertext: cipher,
-            passphrase,
-            dataHash,
-            E2EE: core.E2EE,
-            serverTs,
-            signChunk: (chunkId, chunkCipher) =>
-              core.CryptoKeys.signPayload(
-                userKey.privateKey,
-                `${docId}:chunk:${chunkId}:${chunkCipher}`
-              ).then((chunkSig) => ({
-                writerPublicKey: userKey.publicKeyBase64,
-                signature: chunkSig
-              }))
-          }).then((prepared) => {
-            const payloadString = `${docId}:${prepared.parentCiphertext}:${dataHash}`
-            return core.CryptoKeys.signPayload(userKey.privateKey, payloadString).then(
-              (signature) =>
-                docRef
-                  .set(
-                    {
-                      ciphertext: prepared.parentCiphertext,
-                      chunked: prepared.chunked,
-                      chunkCount: prepared.chunkCount,
-                      updatedAt: serverTs,
-                      hashOfdata: dataHash,
-                      writerPublicKey: userKey.publicKeyBase64,
-                      signature,
-                      ownerPublicKey: ownerKey,
-                      allowedPublicKeys: updatedAllowed
-                    },
-                    { merge: true }
-                  )
-                  .then(() => {
+          return authHashPromise.then(([chatAuthHash, editorAuthHash]) =>
+            prepareFirestoreCiphertext({
+              docRef,
+              fullCiphertext: cipher,
+              passphrase,
+              dataHash,
+              E2EE: core.E2EE,
+              serverTs,
+              signChunk: (chunkId, chunkCipher) =>
+                core.CryptoKeys.signPayload(
+                  userKey.privateKey,
+                  `${docId}:chunk:${chunkId}:${chunkCipher}`
+                ).then((chunkSig) => ({
+                  writerPublicKey: userKey.publicKeyBase64,
+                  signature: chunkSig
+                }))
+            }).then((prepared) => {
+              const payloadString = `${docId}:${prepared.parentCiphertext}:${dataHash}`
+              return core.CryptoKeys.signPayload(userKey.privateKey, payloadString).then(
+                (signature) => {
+                  const writeDoc = {
+                    ciphertext: prepared.parentCiphertext,
+                    chunked: prepared.chunked,
+                    chunkPrefix: prepared.chunkPrefix || '',
+                    chunkCount: prepared.chunkCount,
+                    updatedAt: serverTs,
+                    hashOfdata: dataHash,
+                    writerPublicKey: userKey.publicKeyBase64,
+                    signature,
+                    ownerPublicKey: ownerKey
+                  }
+                  if (isOwnerWrite) {
+                    writeDoc.allowedPublicKeys = updatedAllowed
+                    if (chatAuthHash) writeDoc.chatAuthHash = chatAuthHash
+                    if (editorAuthHash) writeDoc.editorAuthHash = editorAuthHash
+                  }
+                  return docRef.set(writeDoc, { merge: true }).then(() => {
                     habit.sharing.ownerPublicKey = ownerKey
-                    habit.sharing.allowedPublicKeys = updatedAllowed
+                    habit.sharing.allowedPublicKeys = isOwnerWrite ? updatedAllowed : allowed
                     habit._lastUploadedDataHash = dataHash
+                    clearSharedJobDirty(habit.id)
                   })
-            )
-          })
+                }
+              )
+            })
+          )
         })
       })
       .finally(() => {
@@ -587,32 +687,29 @@ export function createFirestoreSharedJobMethods(core) {
     })
   },
 
-  createShareInviteToken(docId, password = '') {
-    const self = this
+  createShareInviteToken(docId, password = '', options = {}) {
     let userKey = null
-    const token =
-      'inv_' +
-      Math.random().toString(36).substring(2, 12) +
-      Math.random().toString(36).substring(2, 12)
-
     return core.CryptoKeys.getOrCreateUserKeyPair()
       .then((kp) => {
         userKey = kp
         return core.CryptoKeys.signPayload(userKey.privateKey, `${docId}:create_invite`)
       })
       .then((signature) =>
-        self.init().then(() => {
-          const serverTs = getServerTimestamp()
-          return self.db.collection(COLLECTIONS.JOB_INVITES).doc(token).set({
+        core.callCloudFunction(
+          'createInviteToken',
+          {
             docId,
             ownerPublicKey: userKey.publicKeyBase64,
-            signature,
-            used: false,
-            createdAt: serverTs
-          })
-        })
+            signature
+          },
+          options
+        )
       )
-      .then(() => {
+      .then((res) => {
+        const token = String(res?.token || '').trim()
+        if (!token) {
+          throw new Error('Failed to create single-use invite token.')
+        }
         const baseUrl =
           typeof window !== 'undefined' && window.location
             ? `${window.location.origin}/jobs`
@@ -623,83 +720,40 @@ export function createFirestoreSharedJobMethods(core) {
       })
   },
 
-  redeemShareInviteToken(docId, token) {
-    const self = this
+  redeemShareInviteToken(docId, token, options = {}) {
     let userKey = null
 
     return core.CryptoKeys.getOrCreateUserKeyPair()
       .then((kp) => {
         userKey = kp
-        return self.init()
+        return core.callCloudFunction(
+          'redeemInviteToken',
+          {
+            docId,
+            token,
+            recipientPublicKey: userKey.publicKeyBase64
+          },
+          options
+        )
       })
-      .then(() => self.db.collection(COLLECTIONS.JOB_INVITES).doc(token).get())
-      .then((inviteSnap) => {
-        if (!inviteSnap || !inviteSnap.exists) {
-          throw new Error('Invite link is invalid or expired.')
+      .then(() => {
+        const localJob = (core.state.jobs || []).find(
+          (h) =>
+            h.id === docId ||
+            (h.sharing &&
+              (h.sharing.docId === docId || h.sharing.collection === docId))
+        )
+        if (localJob && localJob.sharing) {
+          localJob.sharing.readOnly = false
+          const prevAllowed = Array.isArray(localJob.sharing.allowedPublicKeys)
+            ? localJob.sharing.allowedPublicKeys
+            : []
+          if (!prevAllowed.includes(userKey.publicKeyBase64)) {
+            localJob.sharing.allowedPublicKeys = [...prevAllowed, userKey.publicKeyBase64]
+          }
+          core.saveState(true)
         }
-        const invData = inviteSnap.data()
-        if (invData.docId !== docId) {
-          throw new Error('Invite link does not match this job.')
-        }
-        if (invData.used === true) {
-          throw new Error('This invite link has already been used.')
-        }
-
-        return self.db
-          .collection(COLLECTIONS.SHARED_JOBS)
-          .doc(docId)
-          .get()
-          .then((shareSnap) => {
-            if (!shareSnap || !shareSnap.exists) {
-              throw new Error('Shared job document not found.')
-            }
-            const shareData = shareSnap.data() || {}
-            const allowed = Array.isArray(shareData.allowedPublicKeys)
-              ? shareData.allowedPublicKeys
-              : []
-            const updatedAllowed = Array.from(
-              new Set([...allowed, userKey.publicKeyBase64])
-            )
-            const serverTs = getServerTimestamp()
-
-            return self.db
-              .collection(COLLECTIONS.SHARED_JOBS)
-              .doc(docId)
-              .set(
-                {
-                  allowedPublicKeys: updatedAllowed,
-                  updatedAt: serverTs
-                },
-                { merge: true }
-              )
-              .then(() =>
-                self.db
-                  .collection(COLLECTIONS.JOB_INVITES)
-                  .doc(token)
-                  .set(
-                    {
-                      used: true,
-                      usedAt: serverTs,
-                      usedBy: userKey.publicKeyBase64
-                    },
-                    { merge: true }
-                  )
-              )
-              .then(() => {
-                const localJob = (core.state.jobs || []).find(
-                  (h) =>
-                    h.id === docId ||
-                    (h.sharing &&
-                      (h.sharing.docId === docId || h.sharing.collection === docId))
-                )
-                if (localJob && localJob.sharing) {
-                  localJob.sharing.readOnly = false
-                  localJob.sharing.allowedPublicKeys = updatedAllowed
-                  core.saveState(true)
-                }
-                return { success: true, docId }
-              })
-          })
+        return { success: true, docId }
       })
   },
   }

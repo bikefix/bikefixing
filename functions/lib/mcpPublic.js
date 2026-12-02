@@ -284,14 +284,43 @@ function verifyAndSanitizeShopBundle(docId, raw) {
         pages: verifiedPages,
     };
 }
+async function hydrateChunkedPublicBundle(db, docId, raw) {
+    if (!raw || !raw.chunked || !raw.chunkPrefix || !raw.chunkCount || raw.chunkCount <= 0) {
+        return raw;
+    }
+    const chunksCol = db.collection("shop_public").doc(docId).collection("chunks");
+    const snaps = await Promise.all(Array.from({ length: raw.chunkCount }, (_, i) => chunksCol.doc(`${raw.chunkPrefix}_${i}`).get()));
+    const parts = [];
+    for (const snap of snaps) {
+        if (!snap.exists)
+            return raw;
+        const cData = snap.data() || {};
+        if (typeof cData.data !== "string" ||
+            (raw.ownerPublicKey && cData.ownerPublicKey !== raw.ownerPublicKey)) {
+            return raw;
+        }
+        parts.push(cData.data);
+    }
+    try {
+        const parsed = JSON.parse(parts.join(""));
+        return Object.assign(Object.assign({}, raw), { pages: Array.isArray(parsed.pages) ? parsed.pages : [], publicParts: Array.isArray(parsed.publicParts) ? parsed.publicParts : [] });
+    }
+    catch (_a) {
+        return raw;
+    }
+}
 async function loadAllVerifiedPublicShops(db) {
     const snap = await db.collection("shop_public").get();
+    const hydrated = await Promise.all(snap.docs.map(async (doc) => ({
+        id: doc.id,
+        data: await hydrateChunkedPublicBundle(db, doc.id, doc.data()),
+    })));
     const verified = [];
-    snap.forEach((doc) => {
-        const shop = verifyAndSanitizeShopBundle(doc.id, doc.data());
+    for (const entry of hydrated) {
+        const shop = verifyAndSanitizeShopBundle(entry.id, entry.data);
         if (shop)
             verified.push(shop);
-    });
+    }
     verified.sort((a, b) => a.shopName.localeCompare(b.shopName));
     return verified;
 }
@@ -302,7 +331,8 @@ async function loadVerifiedPublicShopById(db, shopId) {
     const doc = await db.collection("shop_public").doc(cleanId).get();
     if (!doc.exists)
         return null;
-    return verifyAndSanitizeShopBundle(doc.id, doc.data());
+    const hydrated = await hydrateChunkedPublicBundle(db, doc.id, doc.data());
+    return verifyAndSanitizeShopBundle(doc.id, hydrated);
 }
 function resolveOriginCoords(args) {
     if (typeof args.lat === "number" &&

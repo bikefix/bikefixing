@@ -598,38 +598,41 @@ describe('Sync, Encryption, LAN & Conflict Resolution', () => {
       allowedPublicKeys: [ownerKp.publicKeyBase64]
     }
 
-    const initSpy = vi.spyOn(localFirst.SyncTargets.Firestore, 'init').mockImplementation(() => {
-      localFirst.SyncTargets.Firestore.db = {
-        collection: (colName) => ({
-          doc: () => ({
-            get: () => {
-              if (colName === 'job_invites') {
-                return Promise.resolve({
-                  exists: Boolean(inviteDoc),
-                  data: () => inviteDoc
-                })
-              }
-              return Promise.resolve({
-                exists: true,
-                data: () => shareDoc
-              })
-            },
-            set: (data, opts) => {
-              if (colName === 'job_invites') {
-                inviteDoc = opts && opts.merge ? { ...(inviteDoc || {}), ...data } : { ...data }
-              } else if (colName === 'shared_jobs') {
-                shareDoc = opts && opts.merge ? { ...(shareDoc || {}), ...data } : { ...data }
-              }
-              return Promise.resolve()
-            }
-          })
-        })
+    const fnSpy = vi.spyOn(localFirst, 'callCloudFunction').mockImplementation(async (name, data) => {
+      if (name === 'createInviteToken') {
+        const sigOk = await CryptoKeys.verifySignature(
+          data.ownerPublicKey,
+          data.signature,
+          `${data.docId}:create_invite`
+        )
+        if (!sigOk) throw new Error('Invalid signature for invite creation.')
+        const token = 'inv_mock_' + Math.random().toString(36).slice(2, 10)
+        inviteDoc = {
+          docId: data.docId,
+          ownerPublicKey: data.ownerPublicKey,
+          used: false
+        }
+        return { success: true, token, docId: data.docId }
       }
-      return Promise.resolve(localFirst.SyncTargets.Firestore.db)
+      if (name === 'redeemInviteToken') {
+        if (!inviteDoc || inviteDoc.docId !== data.docId) {
+          throw new Error('Invite token not found.')
+        }
+        if (inviteDoc.used === true) {
+          throw new Error('This invite link has already been used.')
+        }
+        inviteDoc.used = true
+        inviteDoc.usedBy = data.recipientPublicKey
+        shareDoc.allowedPublicKeys = Array.from(
+          new Set([...(shareDoc.allowedPublicKeys || []), data.recipientPublicKey])
+        )
+        return { success: true, docId: data.docId }
+      }
+      throw new Error(`Unexpected function ${name}`)
     })
 
     try {
-      // 1. Owner creates a signed single-use invite token
+      // 1. Owner creates a signed single-use invite token via server-side Cloud Function
       const inviteRes = await localFirst.SyncTargets.Firestore.createShareInviteToken(
         docId,
         'InvitePass123'
@@ -660,7 +663,7 @@ describe('Sync, Encryption, LAN & Conflict Resolution', () => {
         localFirst.SyncTargets.Firestore.redeemShareInviteToken(docId, inviteRes.token)
       ).rejects.toThrow(/already been used/)
     } finally {
-      initSpy.mockRestore()
+      fnSpy.mockRestore()
     }
   })
 
@@ -2577,18 +2580,36 @@ describe('Sync, Encryption, LAN & Conflict Resolution', () => {
       })
       mockDocs.set(tamperedKey, origChunk)
 
-      // Updating the chunked backup writes new chunks and cleans up superseded old chunks
+      // Updating the chunked backup rotates chunkPrefix (and signs every new chunk + parent doc)
+      // so server-side `onWorkshopSyncWrite` can safely delete superseded chunks while client delete stays locked.
+      const prevChunkPrefix = parentDoc.chunkPrefix
+      expect(prevChunkPrefix).toBeTruthy()
+      expect(parentDoc.signature).toBeTruthy()
+      expect(parentDoc.channelAuthHash).toBeTruthy()
       localFirst.state.profile.shopName = 'Mega Photo Workshop v2'
       localFirst.saveState(true)
       await localFirst.SyncManager.broadcastWrite(localFirst.getPayloadFromState(), {
         force: true,
         throwOnError: true
       })
-      await new Promise((r) => setTimeout(r, 30))
-      const remainingOldChunks = firstChunkKeys.filter((k) => mockDocs.has(k))
-      expect(remainingOldChunks.length).toBe(0)
+      const parentDocV2 = mockDocs.get(`workshop_sync/${syncCode}`)
+      expect(parentDocV2.chunked).toBe(true)
+      expect(parentDocV2.chunkPrefix).toBeTruthy()
+      expect(parentDocV2.chunkPrefix).not.toBe(prevChunkPrefix)
+      expect(parentDocV2.signature).toBeTruthy()
 
-      // 4. Shared job >1.5 MB ALSO chunks transparently with signed chunks & signed parent manifest!
+      // 4. Shared job catalogue trims heavy unrelated Base64 thumbnails while preserving
+      //    thumbnails for parts used on the job AND chunking >1 MiB shared jobs cleanly!
+      const unrelatedPhoto = 'data:image/jpeg;base64,' + makeRandomBase64(120000)
+      localFirst.state.parts.push({
+        id: 'part_unrelated_heavy',
+        shopId: localFirst.getActiveShopId(),
+        title: 'Unrelated Suspension Fork',
+        itemPrice: 450,
+        labourPrice: 50,
+        image: unrelatedPhoto,
+        updatedAt: Date.now()
+      })
       const sharedDocId = 'shared_big_chunk_1'
       const sharedPwd = 'BigSharedJobPwd2026!'
       const bigJob = {
@@ -2596,6 +2617,10 @@ describe('Sync, Encryption, LAN & Conflict Resolution', () => {
         name: 'Custom Tandem Rebuild',
         status: 'ToDo',
         notes: 'Huge photo catalogue attached',
+        services: [
+          { partId: 'part_big_photo_1', title: 'Carbon Wheelset Photo A', price: 690, num: 1 },
+          { partId: 'part_big_photo_2', title: 'Carbon Wheelset Photo B', price: 760, num: 1 }
+        ],
         sharing: {
           enabled: true,
           docId: sharedDocId,
@@ -2627,12 +2652,424 @@ describe('Sync, Encryption, LAN & Conflict Resolution', () => {
         sharedPwd
       )
       expect(restoredSharedJob.name).toBe('Custom Tandem Rebuild')
-      expect(restoredSharedJob.shopPartsCatalogue.length).toBe(2)
-      expect(restoredSharedJob.shopPartsCatalogue[0].image).toBe(fakePhotoA)
+      expect(restoredSharedJob.shopPartsCatalogue.length).toBe(3)
+      // Used job parts retain their images, while unrelated heavy catalogue part image is stripped!
+      expect(
+        restoredSharedJob.shopPartsCatalogue.find((p) => p.id === 'part_big_photo_1').image
+      ).toBe(fakePhotoA)
+      expect(
+        restoredSharedJob.shopPartsCatalogue.find((p) => p.id === 'part_unrelated_heavy').image
+      ).toBeUndefined()
+      expect(
+        restoredSharedJob.shopPartsCatalogue.find((p) => p.id === 'part_unrelated_heavy').title
+      ).toBe('Unrelated Suspension Fork')
     } finally {
       localFirst.SyncTargets.Firestore.stopLiveSync()
       localFirst.SyncTargets.Firestore.init = origInit
       localFirst.SyncTargets.Firestore.db = origDb
+    }
+  })
+
+  it('backs up and syncs Shop Owner ECDSA signing key ONLY inside encrypted backups/sync (keeping mechanic keys separate) and hydrates IndexedDB cleanly without onboarding flash', async () => {
+    const mockDocs = new Map()
+    const mockDb = {
+      collection: (colName) => ({
+        doc: (docId) => ({
+          get: async () => ({
+            exists: mockDocs.has(`${colName}/${docId}`),
+            data: () => mockDocs.get(`${colName}/${docId}`)
+          }),
+          set: async (data, opts) => {
+            const key = `${colName}/${docId}`
+            mockDocs.set(key, opts?.merge && mockDocs.has(key) ? { ...mockDocs.get(key), ...data } : { ...data })
+          },
+          onSnapshot: () => () => {}
+        })
+      })
+    }
+    const origInit = localFirst.SyncTargets.Firestore.init
+    const origDb = localFirst.SyncTargets.Firestore.db
+    localFirst.SyncTargets.Firestore.init = async () => mockDb
+    localFirst.SyncTargets.Firestore.db = mockDb
+
+    // Intercept downloaded backup contents from SyncView (jsdom Blob lacks .text(), use FileReader)
+    const readBlobAsText = (blob) =>
+      new Promise((resolve, reject) => {
+        const reader = new FileReader()
+        reader.onload = () => resolve(String(reader.result || ''))
+        reader.onerror = reject
+        reader.readAsText(blob)
+      })
+    const origCreateObjectURL = URL.createObjectURL
+    const origRevokeObjectURL = URL.revokeObjectURL
+    let lastDownloadedBlob = null
+    URL.createObjectURL = (blob) => {
+      lastDownloadedBlob = blob
+      return 'blob:mock-backup'
+    }
+    URL.revokeObjectURL = () => {}
+
+    try {
+      // 1. Shop Owner sets up workshop and generates original ECDSA signing keypair
+      localStorage.clear()
+      CryptoKeys._cachedKeyPair = null
+      localFirst.resetState()
+      localFirst.setRole('shop', {
+        displayName: 'Marcus',
+        ownerName: 'Marcus',
+        shopName: 'Camden Cycles',
+        openingHours: 'Mon-Fri 09:00-18:00',
+        geohash: 'gcpvj0du'
+      })
+      const ownerKp = await CryptoKeys.getOrCreateUserKeyPair()
+      localFirst.CLIENT_ID = ownerKp.publicKeyBase64
+
+      // Plaintext JSON export MUST NEVER include shopOwnerKeypair!
+      const syncEl = document.createElement('div')
+      document.body.appendChild(syncEl)
+      const cleanupSync = renderSyncView(syncEl, {})
+
+      syncEl.querySelector('#backup-passphrase').value = ''
+      syncEl.querySelector('#btn-export-backup').click()
+      await vi.waitFor(() => expect(lastDownloadedBlob).not.toBeNull())
+      const plainJsonText = await readBlobAsText(lastDownloadedBlob)
+      const plainObj = JSON.parse(plainJsonText)
+      expect(plainObj.shopOwnerKeypair).toBeUndefined()
+
+      // Encrypted backup export MUST include shopOwnerKeypair inside ENC: ciphertext!
+      lastDownloadedBlob = null
+      const backupPass = 'OwnerKeyBackupPass2026!'
+      syncEl.querySelector('#backup-passphrase').value = backupPass
+      syncEl.querySelector('#btn-export-backup').click()
+      await vi.waitFor(() => expect(lastDownloadedBlob).not.toBeNull())
+      const encBackupText = await readBlobAsText(lastDownloadedBlob)
+      expect(encBackupText.startsWith('ENC:')).toBe(true)
+      const decryptedBackup = await E2EE.decrypt(encBackupText, backupPass)
+      expect(decryptedBackup.shopOwnerKeypair?.publicKeySpki).toBe(ownerKp.publicKeyBase64)
+      expect(decryptedBackup.shopOwnerKeypair?.privateKeyJwk).toBeTruthy()
+      cleanupSync()
+      syncEl.remove()
+
+      // 2. Wiped replacement device restores the encrypted backup -> recovers exact Shop Owner ECDSA key!
+      localStorage.clear()
+      CryptoKeys._cachedKeyPair = null
+      localFirst.resetState()
+      const freshKpBefore = await CryptoKeys.getOrCreateUserKeyPair()
+      expect(freshKpBefore.publicKeyBase64).not.toBe(ownerKp.publicKeyBase64)
+
+      const restoreEl = document.createElement('div')
+      document.body.appendChild(restoreEl)
+      const cleanupRestore = renderSyncView(restoreEl, {})
+      restoreEl.querySelector('#backup-passphrase').value = backupPass
+      const fileInput = restoreEl.querySelector('#input-import-backup')
+      const encFile = new File([encBackupText], 'owner-backup.json', { type: 'text/plain' })
+      Object.defineProperty(fileInput, 'files', { value: [encFile], configurable: true })
+      fileInput.dispatchEvent(new Event('change'))
+
+      await vi.waitFor(() => {
+        expect(restoreEl.querySelector('[data-testid="chk-import-signingKey"]')).not.toBeNull()
+      })
+      expect(restoreEl.querySelector('[data-testid="chk-import-signingKey"]').checked).toBe(true)
+      restoreEl.querySelector('[data-testid="btn-confirm-import-backup"]').click()
+
+      await vi.waitFor(async () => {
+        const restoredKp = await CryptoKeys.getOrCreateUserKeyPair()
+        expect(restoredKp.publicKeyBase64).toBe(ownerKp.publicKeyBase64)
+      })
+      expect(localFirst.CLIENT_ID).toBe(ownerKp.publicKeyBase64)
+      cleanupRestore()
+      restoreEl.remove()
+
+      // 3. Encrypted workshop_sync: a fresh Owner device adopts shopOwnerKeypair,
+      //    while a Mechanic device keeps its OWN distinct device keypair!
+      const syncCode = 'KEY-SYNC1'
+      const syncPass = 'KeySyncChannelPass2026!'
+      localFirst.SyncTargets.Firestore.setSyncCode(syncCode)
+      localFirst.SyncManager.settings.passphrase = syncPass
+      localFirst.SyncManager.settings.enabledTargets = ['firestore']
+      localFirst.SyncManager.saveSyncSettings()
+      await localFirst.SyncManager.broadcastWrite(localFirst.getPayloadFromState(), {
+        force: true,
+        throwOnError: true
+      })
+
+      // Mechanic device joins same channel -> MUST keep its own distinct keypair!
+      const authFnSpy = vi
+        .spyOn(localFirst, 'callCloudFunction')
+        .mockImplementation(async (name, data) => {
+          if (name === 'authorizeWorkshopSyncDevice') {
+            const wsKey = `workshop_sync/${data.syncCode}`
+            const existing = mockDocs.get(wsKey)
+            expect(existing).toBeDefined()
+            expect(data.authProof).toBe(existing.channelAuthHash)
+            const sigOk = await CryptoKeys.verifySignature(
+              data.participantPublicKey,
+              data.signature,
+              `${data.syncCode}:authorize_sync:${data.authProof}`
+            )
+            expect(sigOk).toBe(true)
+            mockDocs.set(wsKey, {
+              ...existing,
+              allowedPublicKeys: Array.from(
+                new Set([...(existing.allowedPublicKeys || []), data.participantPublicKey])
+              )
+            })
+            return { success: true, syncCode: data.syncCode }
+          }
+          throw new Error(`Unexpected function ${name}`)
+        })
+      try {
+        localStorage.clear()
+        CryptoKeys._cachedKeyPair = null
+        localFirst.resetState()
+        localFirst.setRole('mechanic', { displayName: 'Dave Bench' })
+        const mechKp = await CryptoKeys.getOrCreateUserKeyPair()
+        localFirst.CLIENT_ID = mechKp.publicKeyBase64
+        localFirst.SyncTargets.Firestore.setSyncCode(syncCode)
+        localFirst.SyncManager.settings.passphrase = syncPass
+        localFirst.SyncManager.settings.enabledTargets = ['firestore']
+        localFirst.SyncManager.saveSyncSettings()
+        await localFirst.SyncManager.pullAndMergeAll({ throwOnTargetError: true })
+        expect(authFnSpy).toHaveBeenCalledWith(
+          'authorizeWorkshopSyncDevice',
+          expect.objectContaining({
+            syncCode,
+            participantPublicKey: mechKp.publicKeyBase64
+          }),
+          expect.any(Object)
+        )
+        expect((await CryptoKeys.getOrCreateUserKeyPair()).publicKeyBase64).toBe(
+          mechKp.publicKeyBase64
+        )
+        expect(localFirst.CLIENT_ID).toBe(mechKp.publicKeyBase64)
+      } finally {
+        authFnSpy.mockRestore()
+      }
+
+      // Replacement Owner device joins even AFTER Mechanic synced -> still recovers Owner's ECDSA keypair!
+      localStorage.clear()
+      CryptoKeys._cachedKeyPair = null
+      localFirst.SyncManager._syncedShopOwnerKeypair = null
+      localFirst.resetState()
+      localFirst.state.role = 'shop'
+      localFirst.SyncTargets.Firestore.setSyncCode(syncCode)
+      localFirst.SyncManager.settings.passphrase = syncPass
+      localFirst.SyncManager.settings.enabledTargets = ['firestore']
+      localFirst.SyncManager.saveSyncSettings()
+      await localFirst.SyncManager.pullAndMergeAll({ throwOnTargetError: true })
+      expect(localFirst.state.role).toBe('shop')
+      expect((await CryptoKeys.getOrCreateUserKeyPair()).publicKeyBase64).toBe(
+        ownerKp.publicKeyBase64
+      )
+      expect(localFirst.CLIENT_ID).toBe(ownerKp.publicKeyBase64)
+
+      // 4. IndexedDB hydration guard: once migrated to IndexedDB (localStorage key removed),
+      //    needsAsyncHydration() signals boot to await loadStateAsync() before mounting UI!
+      const idbPayload = JSON.stringify(localFirst.getPayloadFromState())
+      const origIdbGet = localFirst.IndexedDBDriver.getItem
+      const origIndexedDB = globalThis.indexedDB
+      globalThis.indexedDB = globalThis.indexedDB || {}
+      localFirst.IndexedDBDriver.getItem = async (k) =>
+        k === localFirst.STORAGE_KEY ? idbPayload : null
+
+      try {
+        localFirst.resetState()
+        localStorage.removeItem(localFirst.STORAGE_KEY)
+        localStorage.setItem('habitual_v2_active_engine', 'indexedDB')
+        localFirst.activeStorageEngine = 'indexedDB'
+
+        expect(localFirst.needsAsyncHydration()).toBe(true)
+        await localFirst.loadStateAsync()
+        expect(localFirst.needsAsyncHydration()).toBe(false)
+        expect(localFirst.hasRole()).toBe(true)
+        expect(localFirst.state.profile.shopName).toBe('Camden Cycles')
+
+        // Subsequent synchronous loadState() calls preserve hydrated in-memory state cleanly
+        localFirst.loadState()
+        expect(localFirst.hasRole()).toBe(true)
+        expect(localFirst.state.profile.shopName).toBe('Camden Cycles')
+      } finally {
+        localFirst.IndexedDBDriver.getItem = origIdbGet
+        if (origIndexedDB === undefined) delete globalThis.indexedDB
+      }
+    } finally {
+      URL.createObjectURL = origCreateObjectURL
+      URL.revokeObjectURL = origRevokeObjectURL
+      localFirst.SyncTargets.Firestore.stopLiveSync()
+      localFirst.SyncTargets.Firestore.init = origInit
+      localFirst.SyncTargets.Firestore.db = origDb
+    }
+  })
+
+  it('separates shared job chat vs editor secrets, persists offline queues until reconnect, requests persistent storage, and supports configurable LAN body limits', async () => {
+    const { createLanSyncServer } = await import('../../scripts/lan-sync-server.js')
+
+    // 1. Shared job links separate customerUrl (no editorSecret) from editorUrl (has ed=),
+    //    and editorSecret NEVER leaks into the encrypted getPerHabitPayload()!
+    localFirst.resetState()
+    localFirst.setRole('shop', { displayName: 'Owner', shopName: 'Hackney Cycles' })
+    const job = {
+      id: 'job_sep_1',
+      name: 'Wheel True',
+      status: 'ToDo',
+      sharing: {
+        enabled: true,
+        docId: 'share_sep_1',
+        collection: 'share_sep_1',
+        password: 'CustomerReadableKey123!',
+        readOnly: false,
+        enableChat: true
+      }
+    }
+    localFirst.state.jobs = [job]
+    localFirst.saveState(true)
+    const links = localFirst.getShareLinks(job)
+    expect(links.customerUrl).toContain('ro=1')
+    expect(links.customerUrl).not.toContain('ed=')
+    expect(links.editorUrl).toContain('editor=1')
+    expect(links.editorUrl).toContain('ed=')
+    expect(job.sharing.editorSecret).toBeTruthy()
+
+    const perHabitPayloadStr = JSON.stringify(localFirst.getPerHabitPayload(job))
+    expect(perHabitPayloadStr).not.toContain(job.sharing.editorSecret)
+
+    // 2. registerUserPublicKeyForChat signs SHA-256 proofs for chat vs editor modes
+    const regCalls = []
+    const regSpy = vi.spyOn(localFirst, 'callCloudFunction').mockImplementation(async (name, data) => {
+      regCalls.push({ name, data })
+      const payload = `${data.docId}:register_${data.mode}:${data.authProof}`
+      const ok = await CryptoKeys.verifySignature(data.participantPublicKey, data.signature, payload)
+      expect(ok).toBe(true)
+      return { success: true, docId: data.docId, mode: data.mode }
+    })
+    try {
+      await localFirst.SyncTargets.Firestore.registerUserPublicKeyForChat(
+        'share_sep_1',
+        job.sharing.password,
+        { mode: 'chat' }
+      )
+      await localFirst.SyncTargets.Firestore.registerUserPublicKeyForChat(
+        'share_sep_1',
+        job.sharing.password,
+        { mode: 'editor', editorSecret: job.sharing.editorSecret }
+      )
+      expect(regCalls).toHaveLength(2)
+      expect(regCalls[0].name).toBe('registerSharedJobParticipant')
+      expect(regCalls[0].data.mode).toBe('chat')
+      expect(regCalls[1].data.mode).toBe('editor')
+      expect(regCalls[0].data.authProof).not.toBe(regCalls[1].data.authProof)
+    } finally {
+      regSpy.mockRestore()
+    }
+
+    // 3. Offline chat outbox & dirty shared job flush on reconnect (zero plaintext in outbox!)
+    const uploadedChats = []
+    const uploadedJobs = []
+    const origInit = localFirst.SyncTargets.Firestore.init
+    const origDb = localFirst.SyncTargets.Firestore.db
+    const mockOfflineDb = {
+      collection: (colName) => ({
+        doc: (docId) => ({
+          get: async () => ({ exists: false, data: () => null }),
+          set: async (data) => {
+            if (colName === 'shared_jobs') uploadedJobs.push({ docId, data })
+          },
+          collection: (sub) => ({
+            doc: (subId) => ({
+              set: async (data) => {
+                if (colName === 'job_chats' && sub === 'messages') {
+                  uploadedChats.push({ docId, msgId: subId, data })
+                }
+              }
+            })
+          })
+        })
+      })
+    }
+    localFirst.SyncTargets.Firestore.init = async () => {
+      localFirst.SyncTargets.Firestore.db = mockOfflineDb
+      return mockOfflineDb
+    }
+
+    const origOnLineDesc = Object.getOwnPropertyDescriptor(Navigator.prototype, 'onLine')
+    Object.defineProperty(navigator, 'onLine', { value: false, configurable: true })
+    try {
+      const chatRes = await localFirst.SyncTargets.Firestore.sendSharedHabitMessage(
+        'share_sep_1',
+        'Offline brake cable note',
+        'Owner',
+        job.sharing.password
+      )
+      expect(chatRes.queuedOffline).toBe(true)
+      const outbox = localFirst.SyncTargets.Firestore.getOfflineChatOutbox()
+      expect(outbox).toHaveLength(1)
+      expect(outbox[0].ciphertext.startsWith('ENC:')).toBe(true)
+      expect(JSON.stringify(outbox)).not.toContain('Offline brake cable note')
+
+      const jobOfflineRes = await localFirst.SyncTargets.Firestore.uploadPerHabitBackup(job, true)
+      expect(jobOfflineRes.queuedOffline).toBe(true)
+      expect(localFirst.SyncTargets.Firestore.getDirtySharedJobIds()).toContain(job.id)
+
+      // Back online -> flushOfflineQueues() delivers both queued chat and dirty shared job!
+      Object.defineProperty(navigator, 'onLine', { value: true, configurable: true })
+      const flushRes = await localFirst.flushOfflineQueues()
+      expect(flushRes.chatFlushed).toBe(1)
+      expect(flushRes.jobsFlushed).toBe(1)
+      expect(localFirst.SyncTargets.Firestore.getOfflineChatOutbox()).toHaveLength(0)
+      expect(localFirst.SyncTargets.Firestore.getDirtySharedJobIds()).toHaveLength(0)
+      expect(uploadedChats).toHaveLength(1)
+      expect(uploadedJobs).toHaveLength(1)
+      expect(uploadedJobs[0].data.chatAuthHash).toBeTruthy()
+      expect(uploadedJobs[0].data.editorAuthHash).toBeTruthy()
+    } finally {
+      if (origOnLineDesc) {
+        Object.defineProperty(navigator, 'onLine', origOnLineDesc)
+      } else {
+        Object.defineProperty(navigator, 'onLine', { value: true, configurable: true })
+      }
+      localFirst.SyncTargets.Firestore.init = origInit
+      localFirst.SyncTargets.Firestore.db = origDb
+    }
+
+    // 4. Persistent storage request + estimate helper
+    const origStorageDesc = Object.getOwnPropertyDescriptor(Navigator.prototype, 'storage')
+    const persistMock = vi.fn().mockResolvedValue(true)
+    Object.defineProperty(navigator, 'storage', {
+      value: {
+        persisted: vi.fn().mockResolvedValue(false),
+        persist: persistMock,
+        estimate: vi.fn().mockResolvedValue({ usage: 2048, quota: 1024 * 1024 * 100 })
+      },
+      configurable: true
+    })
+    try {
+      const st = await localFirst.requestPersistentStorage()
+      expect(persistMock).toHaveBeenCalledTimes(1)
+      expect(st.persisted).toBe(true)
+      expect(st.usageBytes).toBe(2048)
+    } finally {
+      if (origStorageDesc) {
+        Object.defineProperty(navigator, 'storage', origStorageDesc)
+      } else {
+        delete navigator.storage
+      }
+    }
+
+    // 5. Configurable LAN sync maxBodyBytes (default 50 MB, rejects >limit cleanly with 413)
+    const lanSrv = createLanSyncServer({ maxBodyBytes: 2048 })
+    await new Promise((resolve) => lanSrv.server.listen(0, '127.0.0.1', resolve))
+    try {
+      const port = lanSrv.server.address().port
+      const healthRes = await fetch(`http://127.0.0.1:${port}/health`).then((r) => r.json())
+      expect(healthRes.maxBodyBytes).toBe(2048)
+      const tooBigRes = await fetch(`http://127.0.0.1:${port}/workshop_sync/TEST-CAP/jobs`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ciphertext: 'ENC:' + 'A'.repeat(4000) })
+      })
+      expect(tooBigRes.status).toBe(413)
+    } finally {
+      await new Promise((resolve) => lanSrv.server.close(resolve))
     }
   })
 })

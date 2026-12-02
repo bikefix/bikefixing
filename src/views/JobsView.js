@@ -50,6 +50,7 @@ function parseShareHashOrQuery() {
         docId,
         token: params.get('token') || '',
         password: params.get('pwd') || params.get('password') || '',
+        editorSecret: params.get('ed') || '',
         readOnly: params.get('ro') === '1' && params.get('editor') !== '1',
         chat: params.get('chat') === '1'
       }
@@ -65,6 +66,7 @@ function parseShareHashOrQuery() {
         docId,
         token: params.get('token') || '',
         password: params.get('pwd') || params.get('password') || '',
+        editorSecret: params.get('ed') || '',
         readOnly: params.get('ro') === '1' && params.get('editor') !== '1',
         chat: params.get('chat') === '1'
       }
@@ -270,7 +272,7 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
     const shareInfo = parseShareHashOrQuery()
     if (!shareInfo || !shareInfo.docId) return
 
-    const { isInvite, docId, token, password, readOnly, chat } = shareInfo
+    const { isInvite, docId, token, password, editorSecret, readOnly, chat } = shareInfo
     if (typeof window !== 'undefined' && window.history && window.history.replaceState) {
       window.history.replaceState({}, '', window.location.pathname)
     }
@@ -285,9 +287,16 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
       const preStep =
         isInvite && token
           ? localFirst.SyncTargets.Firestore.redeemShareInviteToken(docId, token)
-          : chat
-            ? localFirst.SyncTargets.Firestore.registerUserPublicKeyForChat(docId)
-            : Promise.resolve()
+          : !readOnly && editorSecret
+            ? localFirst.SyncTargets.Firestore.registerUserPublicKeyForChat(docId, pwdToUse, {
+                mode: 'editor',
+                editorSecret
+              })
+            : chat
+              ? localFirst.SyncTargets.Firestore.registerUserPublicKeyForChat(docId, pwdToUse, {
+                  mode: 'chat'
+                })
+              : Promise.resolve()
 
       preStep
         .then(() =>
@@ -320,6 +329,7 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
     let docId = trimmed
     let pwd = explicitPwd.trim()
     let token = ''
+    let editorSecret = ''
     let readOnly =
       asReadOnly !== undefined ? asReadOnly : localFirst.state.role === 'customer'
     let chat = true
@@ -331,6 +341,7 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
         docId = params.get('col') || params.get('docId') || params.get('share') || docId
         pwd = params.get('pwd') || params.get('password') || pwd
         token = params.get('token') || ''
+        editorSecret = params.get('ed') || ''
         if (params.get('editor') === '1' || token) readOnly = false
         else if (params.get('ro') === '1') readOnly = true
       }
@@ -351,9 +362,16 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
     setBanner('Verifying cryptographic signature & decrypting shared job...', 'info')
     const preStep = token
       ? localFirst.SyncTargets.Firestore.redeemShareInviteToken(docId, token)
-      : chat
-        ? localFirst.SyncTargets.Firestore.registerUserPublicKeyForChat(docId)
-        : Promise.resolve()
+      : !readOnly && editorSecret
+        ? localFirst.SyncTargets.Firestore.registerUserPublicKeyForChat(docId, pwd, {
+            mode: 'editor',
+            editorSecret
+          })
+        : chat
+          ? localFirst.SyncTargets.Firestore.registerUserPublicKeyForChat(docId, pwd, {
+              mode: 'chat'
+            })
+          : Promise.resolve()
 
     preStep
       .then(() =>

@@ -36,105 +36,12 @@ Object.defineProperty(exports, "__esModule", { value: true });
 exports.verifySignature = verifySignature;
 exports.registerExternalMessageTransport = registerExternalMessageTransport;
 const functions = __importStar(require("firebase-functions/v1"));
-// const functions = require("firebase-functions/v1")
-const Typesense = __importStar(require("typesense"));
 const app_1 = require("firebase-admin/app");
 const firestore_1 = require("firebase-admin/firestore");
 const crypto = __importStar(require("crypto"));
 const mcpPublic_1 = require("./mcpPublic");
 const app = (0, app_1.initializeApp)();
 const db = (0, firestore_1.getFirestore)(app);
-const typesense = new Typesense.Client({
-    nodes: [
-        {
-            host: "ts.bikefix.co.uk",
-            port: 443,
-            protocol: "https",
-        },
-    ],
-    apiKey: "WB8FxLnGo4Jx0xiyPi39YcDGFuGzvkTn2zqcM9ppPI35epzZ",
-    connectionTimeoutSeconds: 20000,
-});
-const statuses = [
-    "Booked",
-    "ToDo",
-    "Ready",
-    "AwaitingCustomer",
-    "AwaitingParts",
-    "Collected",
-    "filed",
-];
-/**
- * @param {dateHash} dateHash
- * @return {Date} date
- */
-function dateFormHash(dateHash) {
-    return new Date(parseInt(dateHash || "11111", 36) * (15 * 60 * 1000));
-}
-/**
- * @param {Job} job
- * @return {string} status of job
- */
-function getStatus(job) {
-    return statuses.reduce((a, v) => {
-        console.log(dateFormHash(job[a]));
-        if (job[v] &&
-            ((job[a] || "11111") < (job[v] || "11112"))) {
-            return v;
-        }
-        return a;
-    }, "Booked");
-}
-/*
- * This function is triggered when a new job is created or updated
- * It will update the Typesense index
- */
-exports.updateTypesenceJobs = functions.region("europe-west2").
-    firestore.document("users/{uID}/jobs/{id}").
-    onWrite(async (change, context) => {
-    if (process.env.FUNCTIONS_EMULATOR === "true") {
-        return null;
-    }
-    const { uID, id } = context.params;
-    if (change.before.exists &&
-        change.after.exists &&
-        JSON.stringify(change.before.data()) === JSON.stringify(change.after.data())) {
-        return null;
-    }
-    console.log("Updating Typesense for user", uID, "job", id);
-    const userRef = db.doc("users/" + uID);
-    const user = await userRef.get();
-    if (!change.after.exists) { // deleted
-        return typesense.collections("jobs").documents(id).delete();
-    }
-    let job = change.after.data();
-    job.status = getStatus(job);
-    const userData = job.forCustomer || user.data() || {};
-    const n = job.forCustomer ? job.forCustomer.name : userData.displayName;
-    const e = job.forCustomer ? job.forCustomer.email : userData.email;
-    const userPhone = userData.phone || userData.phoneNumber;
-    const p = job.forCustomer ? job.forCustomer.phone : userPhone;
-    job = Object.assign(Object.assign({}, job), { name: n || "", phone: p || "", email: e || "", bike: job.bike || "", updated: job.updated || "", due: job.due || "", dueAtShop: job.dueAtShop || "", Booked: job.Booked || "", ToDo: job.ToDo || "", Ready: job.Ready || "", AwaitingCustomer: job.AwaitingCustomer || "", AwaitingParts: job.AwaitingParts || "", Collected: job.Collected || "", filed: job.filed || "", status: getStatus(job), id: change.after.id });
-    if (job.bike) {
-        const bike = await userRef.collection("bikes").doc(job.bike).get();
-        job.theBike = bike.data();
-    }
-    job.theBikeMake = (job.theBike ? job.theBike.make : "") || "";
-    job.theBikeModel = (job.theBike ? job.theBike.model : "") || "";
-    if (Array.isArray(job.services)) {
-        job.theServices = job.services.map((s) => s.title).join(", ");
-    }
-    else {
-        job.theServices = "";
-    }
-    if (job.to) {
-        return typesense.collections("jobs").documents(id).delete();
-    }
-    if (!change.before.exists) { // new
-        return typesense.collections("jobs").documents().create(job);
-    }
-    return typesense.collections("jobs").documents(id).update(job);
-});
 function spkiBase64ToPem(base64) {
     const clean = base64.replace(/[\r\n\s]/g, "");
     const lines = clean.match(/.{1,64}/g) || [clean];
@@ -172,6 +79,59 @@ const ROLLBACK_GUARD_COLLECTION = "_function_guards";
 const ROLLBACK_TOKEN_TTL_MS = 300000;
 const ROLLBACK_CIRCUIT_WINDOW_MS = 15000;
 const MAX_ROLLBACKS_PER_WINDOW = 3;
+const CHUNK_DELETE_BATCH_LIMIT = 400;
+function timingSafeEqualHex(a, b) {
+    if (typeof a !== "string" || typeof b !== "string")
+        return false;
+    const cleanA = a.trim().toLowerCase();
+    const cleanB = b.trim().toLowerCase();
+    if (!cleanA || cleanA.length !== cleanB.length)
+        return false;
+    try {
+        return crypto.timingSafeEqual(Buffer.from(cleanA, "utf8"), Buffer.from(cleanB, "utf8"));
+    }
+    catch (_a) {
+        return false;
+    }
+}
+async function deleteDocsInBatches(docs) {
+    if (!docs || docs.length === 0)
+        return 0;
+    for (let i = 0; i < docs.length; i += CHUNK_DELETE_BATCH_LIMIT) {
+        const batch = db.batch();
+        docs.slice(i, i + CHUNK_DELETE_BATCH_LIMIT).forEach((d) => batch.delete(d.ref));
+        await batch.commit();
+    }
+    return docs.length;
+}
+/**
+ * Deletes superseded chunk documents under `<doc>/chunks/*` when a parent document
+ * rotates to a new `chunkPrefix` or transitions from chunked back to inline storage.
+ * Performs ZERO reads/writes on inline documents or unchanged chunk prefixes.
+ */
+async function cleanupSupersededChunks(docRef, beforeData, afterData) {
+    const prevPrefix = typeof (beforeData === null || beforeData === void 0 ? void 0 : beforeData.chunkPrefix) === "string" ?
+        beforeData.chunkPrefix.trim() : "";
+    const nextPrefix = typeof (afterData === null || afterData === void 0 ? void 0 : afterData.chunkPrefix) === "string" ?
+        afterData.chunkPrefix.trim() : "";
+    const wasChunked = Boolean((beforeData === null || beforeData === void 0 ? void 0 : beforeData.chunked) || prevPrefix);
+    if (!wasChunked)
+        return 0;
+    if ((afterData === null || afterData === void 0 ? void 0 : afterData.chunked) && prevPrefix && prevPrefix === nextPrefix) {
+        return 0;
+    }
+    const chunksCol = docRef.collection("chunks");
+    let docsToDelete = [];
+    if (prevPrefix) {
+        const snap = await chunksCol.where("chunkPrefix", "==", prevPrefix).get();
+        docsToDelete = snap.docs.filter((d) => { var _a; return ((_a = d.data()) === null || _a === void 0 ? void 0 : _a.chunkPrefix) !== nextPrefix; });
+    }
+    else if (!(afterData === null || afterData === void 0 ? void 0 : afterData.chunked)) {
+        const snap = await chunksCol.get();
+        docsToDelete = snap.docs;
+    }
+    return deleteDocsInBatches(docsToDelete);
+}
 function isValidSignedShareData(docId, data) {
     if (!data)
         return false;
@@ -187,20 +147,58 @@ function isValidSignedShareData(docId, data) {
     const payloadString = `${docId}:${data.ciphertext}:${data.hashOfdata || ""}`;
     return verifySignature(data.writerPublicKey, data.signature, payloadString);
 }
+function isValidSignedWorkshopSyncData(syncCode, data) {
+    if (!data)
+        return false;
+    if (typeof data.ciphertext !== "string" || !data.ciphertext.startsWith("ENC:")) {
+        return false;
+    }
+    if (typeof data.writerPublicKey !== "string" ||
+        !data.writerPublicKey.trim() ||
+        typeof data.signature !== "string" ||
+        !data.signature.trim()) {
+        return false;
+    }
+    const normalizedCode = String(syncCode || "").trim().toUpperCase();
+    const payloadString = `workshop_sync:${normalizedCode}:${data.ciphertext}:${data.hashOfdata || ""}`;
+    return verifySignature(data.writerPublicKey, data.signature, payloadString);
+}
 function hasSameShareSecurityFields(beforeData, afterData) {
+    const beforeAllowed = Array.isArray(beforeData.allowedPublicKeys) ?
+        [...beforeData.allowedPublicKeys].sort() : [];
+    const afterAllowed = Array.isArray(afterData.allowedPublicKeys) ?
+        [...afterData.allowedPublicKeys].sort() : [];
+    const beforeChat = Array.isArray(beforeData.chatPublicKeys) ?
+        [...beforeData.chatPublicKeys].sort() : [];
+    const afterChat = Array.isArray(afterData.chatPublicKeys) ?
+        [...afterData.chatPublicKeys].sort() : [];
+    return (beforeData.ciphertext === afterData.ciphertext &&
+        (beforeData.hashOfdata || "") === (afterData.hashOfdata || "") &&
+        (beforeData.chunkPrefix || "") === (afterData.chunkPrefix || "") &&
+        Boolean(beforeData.chunked) === Boolean(afterData.chunked) &&
+        beforeData.writerPublicKey === afterData.writerPublicKey &&
+        beforeData.signature === afterData.signature &&
+        beforeData.ownerPublicKey === afterData.ownerPublicKey &&
+        JSON.stringify(beforeAllowed) === JSON.stringify(afterAllowed) &&
+        JSON.stringify(beforeChat) === JSON.stringify(afterChat));
+}
+function hasSameWorkshopSyncSecurityFields(beforeData, afterData) {
     const beforeAllowed = Array.isArray(beforeData.allowedPublicKeys) ?
         [...beforeData.allowedPublicKeys].sort() : [];
     const afterAllowed = Array.isArray(afterData.allowedPublicKeys) ?
         [...afterData.allowedPublicKeys].sort() : [];
     return (beforeData.ciphertext === afterData.ciphertext &&
         (beforeData.hashOfdata || "") === (afterData.hashOfdata || "") &&
+        (beforeData.chunkPrefix || "") === (afterData.chunkPrefix || "") &&
+        Boolean(beforeData.chunked) === Boolean(afterData.chunked) &&
         beforeData.writerPublicKey === afterData.writerPublicKey &&
         beforeData.signature === afterData.signature &&
         beforeData.ownerPublicKey === afterData.ownerPublicKey &&
+        (beforeData.channelAuthHash || "") === (afterData.channelAuthHash || "") &&
         JSON.stringify(beforeAllowed) === JSON.stringify(afterAllowed));
 }
 /**
- * Safely performs a single rollback or delete on shared_jobs/{docId} with 4 atomic loop-prevention layers:
+ * Safely performs a single rollback or delete with 4 atomic loop-prevention layers:
  * 0. Event-ID idempotency guard against Cloud Functions at-least-once retry deliveries.
  * 1. Never rolls back to a `beforeData` that is not itself cryptographically valid (deletes once instead,
  *    and deletes never fire `.onCreate` or `.onUpdate`).
@@ -208,10 +206,10 @@ function hasSameShareSecurityFields(beforeData, afterData) {
  *    follow-up trigger recognizes its own rollback even if an attacker hijacked ownerPublicKey.
  * 3. Trips an atomic per-doc circuit breaker if >3 rollbacks happen within 15s.
  */
-async function performGuardedShareRollback(docId, ref, beforeData, afterData, eventId) {
-    const guardRef = db.collection(ROLLBACK_GUARD_COLLECTION).doc(`share_${docId}`);
+async function performGuardedRollback(guardDocId, ref, beforeData, afterData, eventId, isValidBefore) {
+    const guardRef = db.collection(ROLLBACK_GUARD_COLLECTION).doc(guardDocId);
     const now = Date.now();
-    const hasValidBefore = Boolean(beforeData && isValidSignedShareData(docId, beforeData));
+    const hasValidBefore = Boolean(beforeData && isValidBefore);
     const action = await db.runTransaction(async (tx) => {
         const guardSnap = await tx.get(guardRef);
         const guardData = guardSnap.exists ? guardSnap.data() || {} : {};
@@ -239,7 +237,7 @@ async function performGuardedShareRollback(docId, ref, beforeData, afterData, ev
         const nextCount = inWindow ? (Number(guardData.rollbackCount) || 0) + 1 : 1;
         const nextWindowStart = inWindow ? windowStart : now;
         if (nextCount > MAX_ROLLBACKS_PER_WINDOW) {
-            console.error(`[onShareDocumentWrite] CIRCUIT BREAKER TRIPPED for ${docId} (${nextCount} rollbacks in ${ROLLBACK_CIRCUIT_WINDOW_MS}ms). Halting writes to prevent infinite loop.`);
+            console.error(`[performGuardedRollback] CIRCUIT BREAKER TRIPPED for ${guardDocId} (${nextCount} rollbacks in ${ROLLBACK_CIRCUIT_WINDOW_MS}ms). Halting writes to prevent infinite loop.`);
             return "noop";
         }
         // Layer 1: Only restore a cryptographically valid `beforeData`; otherwise delete once
@@ -265,6 +263,9 @@ async function performGuardedShareRollback(docId, ref, beforeData, afterData, ev
         return ref.delete();
     }
     return null;
+}
+function performGuardedShareRollback(docId, ref, beforeData, afterData, eventId) {
+    return performGuardedRollback(`share_${docId}`, ref, beforeData, afterData, eventId, Boolean(beforeData && isValidSignedShareData(docId, beforeData)));
 }
 exports.onShareDocumentCreate = functions.region("europe-west2").
     firestore.document("shared_jobs/{docId}").
@@ -310,7 +311,60 @@ exports.onShareDocumentWrite = functions.region("europe-west2").
             return performGuardedShareRollback(docId, change.after.ref, beforeData, afterData, context.eventId);
         }
     }
-    // Valid update: perform ZERO Firestore writes -> runs strictly once per user update!
+    // Clean up any superseded chunk generation (zero reads/writes for inline docs)
+    await cleanupSupersededChunks(change.after.ref, beforeData, afterData);
+    return null;
+});
+exports.onWorkshopSyncCreate = functions.region("europe-west2").
+    firestore.document("workshop_sync/{syncCode}").
+    onCreate(async (snap, context) => {
+    const syncCode = context.params.syncCode;
+    const afterData = snap.data();
+    if (!afterData)
+        return null;
+    if (!isValidSignedWorkshopSyncData(syncCode, afterData) ||
+        (afterData.ownerPublicKey && afterData.ownerPublicKey !== afterData.writerPublicKey)) {
+        return performGuardedRollback(`ws_${syncCode}`, snap.ref, null, afterData, context.eventId, false);
+    }
+    return null;
+});
+exports.onWorkshopSyncWrite = functions.region("europe-west2").
+    firestore.document("workshop_sync/{syncCode}").
+    onUpdate(async (change, context) => {
+    const syncCode = context.params.syncCode;
+    const beforeData = change.before.data();
+    const afterData = change.after.data();
+    if (!afterData)
+        return null;
+    if (beforeData && hasSameWorkshopSyncSecurityFields(beforeData, afterData)) {
+        return null;
+    }
+    const validBefore = Boolean(beforeData && isValidSignedWorkshopSyncData(syncCode, beforeData));
+    if (!isValidSignedWorkshopSyncData(syncCode, afterData)) {
+        return performGuardedRollback(`ws_${syncCode}`, change.after.ref, beforeData, afterData, context.eventId, validBefore);
+    }
+    if (beforeData && beforeData.ownerPublicKey) {
+        const owner = beforeData.ownerPublicKey;
+        const ownerChanged = afterData.ownerPublicKey !== owner;
+        const allowed = Array.isArray(beforeData.allowedPublicKeys) ?
+            beforeData.allowedPublicKeys : [];
+        const isAllowed = allowed.includes(afterData.writerPublicKey) ||
+            owner === afterData.writerPublicKey;
+        if (ownerChanged || !isAllowed) {
+            return performGuardedRollback(`ws_${syncCode}`, change.after.ref, beforeData, afterData, context.eventId, validBefore);
+        }
+    }
+    await cleanupSupersededChunks(change.after.ref, beforeData, afterData);
+    return null;
+});
+exports.onPublicShopWrite = functions.region("europe-west2").
+    firestore.document("shop_public/{shopId}").
+    onUpdate(async (change) => {
+    const beforeData = change.before.data();
+    const afterData = change.after.data();
+    if (!beforeData || !afterData)
+        return null;
+    await cleanupSupersededChunks(change.after.ref, beforeData, afterData);
     return null;
 });
 const externalMessageTransports = [];
@@ -437,8 +491,12 @@ exports.onHabitChatMessageWrite = functions.region("europe-west2").
     const shareData = shareSnap.data() || {};
     const allowed = Array.isArray(shareData.allowedPublicKeys) ?
         shareData.allowedPublicKeys : [];
+    const chatKeys = Array.isArray(shareData.chatPublicKeys) ?
+        shareData.chatPublicKeys : [];
     const owner = shareData.ownerPublicKey || shareData.writerPublicKey;
-    if (!allowed.includes(writerPublicKey) && owner !== writerPublicKey) {
+    if (!allowed.includes(writerPublicKey) &&
+        !chatKeys.includes(writerPublicKey) &&
+        owner !== writerPublicKey) {
         return snap.ref.delete();
     }
     // Record back-and-forth verified chat participation for shop verification (3+ distinct customers)
@@ -449,7 +507,7 @@ exports.onHabitChatMessageWrite = functions.region("europe-west2").
         console.warn(`[onHabitChatMessageWrite] Shop verification tracking note for ${docId}:`, err);
     }
     // Notify participants in the shared job whose public key differs from writerPublicKey
-    const allParticipants = Array.from(new Set([...allowed, ...(owner ? [owner] : [])]));
+    const allParticipants = Array.from(new Set([...allowed, ...chatKeys, ...(owner ? [owner] : [])]));
     const recipientPublicKeys = allParticipants.filter((pk) => pk && pk !== writerPublicKey);
     if (recipientPublicKeys.length > 0 && externalMessageTransports.length > 0) {
         const evt = {
@@ -618,8 +676,12 @@ exports.verifyAndWriteChatMessage = functions.region("europe-west2").
     const shareData = shareSnap.data() || {};
     const allowed = Array.isArray(shareData.allowedPublicKeys) ?
         shareData.allowedPublicKeys : [];
+    const chatKeys = Array.isArray(shareData.chatPublicKeys) ?
+        shareData.chatPublicKeys : [];
     const owner = shareData.ownerPublicKey || shareData.writerPublicKey;
-    if (!allowed.includes(writerPublicKey) && owner !== writerPublicKey) {
+    if (!allowed.includes(writerPublicKey) &&
+        !chatKeys.includes(writerPublicKey) &&
+        owner !== writerPublicKey) {
         throw new functions.https.HttpsError("permission-denied", "Writer public key is not authorized for this shared job chat.");
     }
     await db.collection("job_chats").doc(docId).collection("messages").doc(msgId).set({
@@ -666,6 +728,10 @@ exports.deletePublicShopShare = functions.region("europe-west2").
         if (!existingOwnerPk || existingOwnerPk !== cleanPk) {
             throw new functions.https.HttpsError("permission-denied", "Only the holder of this shop's private key can remove its public data.");
         }
+        const chunksSnap = await shopRef.collection("chunks").get();
+        if (!chunksSnap.empty) {
+            await deleteDocsInBatches(chunksSnap.docs);
+        }
         await shopRef.delete();
         deletedPublicDoc = true;
     }
@@ -677,12 +743,7 @@ exports.deletePublicShopShare = functions.region("europe-west2").
         .get();
     let deletedPagesCount = 0;
     if (!legacyPagesSnap.empty) {
-        const batch = db.batch();
-        legacyPagesSnap.docs.forEach((doc) => {
-            batch.delete(doc.ref);
-            deletedPagesCount += 1;
-        });
-        await batch.commit();
+        deletedPagesCount = await deleteDocsInBatches(legacyPagesSnap.docs);
     }
     return {
         success: true,
@@ -690,6 +751,90 @@ exports.deletePublicShopShare = functions.region("europe-west2").
         shopId: cleanShopId,
         deletedPagesCount,
     };
+});
+/**
+ * Cryptographically register a participant on a shared job (`/shared_jobs/{docId}`).
+ * - mode === "chat": verifies SHA-256 proof of the share link password against `chatAuthHash`
+ *   and adds `participantPublicKey` ONLY to `chatPublicKeys` (can send verified encrypted chat,
+ *   CANNOT modify the shared job document).
+ * - mode === "editor": verifies SHA-256 proof of the separate `editorSecret` against
+ *   `editorAuthHash` and adds `participantPublicKey` to both `allowedPublicKeys` and `chatPublicKeys`.
+ */
+exports.registerSharedJobParticipant = functions.region("europe-west2").
+    https.onCall(async (data) => {
+    const { docId, mode, authProof, participantPublicKey, signature } = data || {};
+    const cleanDocId = String(docId || "").trim();
+    const cleanMode = mode === "editor" ? "editor" : mode === "chat" ? "chat" : "";
+    const cleanProof = String(authProof || "").trim().toLowerCase();
+    const cleanPk = String(participantPublicKey || "").trim();
+    const cleanSig = String(signature || "").trim();
+    if (!cleanDocId || !cleanMode || !cleanProof || !cleanPk || !cleanSig) {
+        throw new functions.https.HttpsError("invalid-argument", "Missing required fields (docId, mode, authProof, participantPublicKey, signature).");
+    }
+    const payloadString = `${cleanDocId}:register_${cleanMode}:${cleanProof}`;
+    if (!verifySignature(cleanPk, cleanSig, payloadString)) {
+        throw new functions.https.HttpsError("unauthenticated", "Invalid ECDSA signature for shared job participant registration.");
+    }
+    const shareRef = db.collection("shared_jobs").doc(cleanDocId);
+    const shareSnap = await shareRef.get();
+    if (!shareSnap.exists) {
+        throw new functions.https.HttpsError("not-found", "Shared job document does not exist.");
+    }
+    const shareData = shareSnap.data() || {};
+    if (cleanMode === "editor") {
+        if (!timingSafeEqualHex(cleanProof, shareData.editorAuthHash)) {
+            throw new functions.https.HttpsError("permission-denied", "Invalid editor authorization proof for this shared job.");
+        }
+        await shareRef.update({
+            allowedPublicKeys: firestore_1.FieldValue.arrayUnion(cleanPk),
+            chatPublicKeys: firestore_1.FieldValue.arrayUnion(cleanPk),
+            updatedAt: firestore_1.FieldValue.serverTimestamp(),
+        });
+    }
+    else {
+        if (!timingSafeEqualHex(cleanProof, shareData.chatAuthHash)) {
+            throw new functions.https.HttpsError("permission-denied", "Invalid chat authorization proof for this shared job.");
+        }
+        await shareRef.update({
+            chatPublicKeys: firestore_1.FieldValue.arrayUnion(cleanPk),
+            updatedAt: firestore_1.FieldValue.serverTimestamp(),
+        });
+    }
+    return { success: true, docId: cleanDocId, mode: cleanMode };
+});
+/**
+ * Cryptographically authorize a paired device's ECDSA public key to write to a
+ * `/workshop_sync/{syncCode}` channel by proving possession of the Master Passphrase
+ * via a zero-knowledge SHA-256 proof (`channelAuthHash`) and an ECDSA signature.
+ */
+exports.authorizeWorkshopSyncDevice = functions.region("europe-west2").
+    https.onCall(async (data) => {
+    const { syncCode, authProof, participantPublicKey, signature } = data || {};
+    const cleanCode = String(syncCode || "").trim().toUpperCase();
+    const cleanProof = String(authProof || "").trim().toLowerCase();
+    const cleanPk = String(participantPublicKey || "").trim();
+    const cleanSig = String(signature || "").trim();
+    if (!cleanCode || !cleanProof || !cleanPk || !cleanSig) {
+        throw new functions.https.HttpsError("invalid-argument", "Missing required fields (syncCode, authProof, participantPublicKey, signature).");
+    }
+    const payloadString = `${cleanCode}:authorize_sync:${cleanProof}`;
+    if (!verifySignature(cleanPk, cleanSig, payloadString)) {
+        throw new functions.https.HttpsError("unauthenticated", "Invalid ECDSA signature for workshop sync device authorization.");
+    }
+    const wsRef = db.collection("workshop_sync").doc(cleanCode);
+    const wsSnap = await wsRef.get();
+    if (!wsSnap.exists) {
+        throw new functions.https.HttpsError("not-found", "Workshop sync channel does not exist.");
+    }
+    const wsData = wsSnap.data() || {};
+    if (!timingSafeEqualHex(cleanProof, wsData.channelAuthHash)) {
+        throw new functions.https.HttpsError("permission-denied", "Invalid Master Passphrase proof for this workshop sync channel.");
+    }
+    await wsRef.update({
+        allowedPublicKeys: firestore_1.FieldValue.arrayUnion(cleanPk),
+        updatedAt: firestore_1.FieldValue.serverTimestamp(),
+    });
+    return { success: true, syncCode: cleanCode };
 });
 /**
  * Level 1 Public Storefront MCP Server (Streamable HTTP JSON-RPC 2.0).

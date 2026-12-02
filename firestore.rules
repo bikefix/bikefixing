@@ -80,7 +80,8 @@ service cloud.firestore {
         && request.resource.data.writerPublicKey.size() > 0
         && request.resource.data.signature is string
         && request.resource.data.signature.size() > 0
-        && request.resource.data.ownerPublicKey == request.resource.data.writerPublicKey;
+        && request.resource.data.ownerPublicKey == request.resource.data.writerPublicKey
+        && request.resource.data.get('chatPublicKeys', []).size() == 0;
       allow update: if request.resource.data.ciphertext is string
         && request.resource.data.ciphertext.matches('^ENC:.*')
         && request.resource.data.writerPublicKey is string
@@ -88,13 +89,37 @@ service cloud.firestore {
         && request.resource.data.signature is string
         && request.resource.data.signature.size() > 0
         && (
-          resource.data.ownerPublicKey == null
+          resource.data.get('ownerPublicKey', null) == null
           || (
             request.resource.data.ownerPublicKey == resource.data.ownerPublicKey
             && (
               request.resource.data.writerPublicKey == resource.data.ownerPublicKey
-              || (resource.data.allowedPublicKeys is list
-                && request.resource.data.writerPublicKey in resource.data.allowedPublicKeys)
+              || (resource.data.get('allowedPublicKeys', []) is list
+                && request.resource.data.writerPublicKey in resource.data.get('allowedPublicKeys', []))
+            )
+            && (
+              request.resource.data.get('allowedPublicKeys', []) == resource.data.get('allowedPublicKeys', [])
+              || (
+                request.resource.data.writerPublicKey == resource.data.ownerPublicKey
+                && request.resource.data.signature != resource.data.signature
+              )
+            )
+            && request.resource.data.get('chatPublicKeys', []) == resource.data.get('chatPublicKeys', [])
+            && (
+              !('chatAuthHash' in resource.data)
+              || request.resource.data.get('chatAuthHash', '') == resource.data.get('chatAuthHash', '')
+              || (
+                request.resource.data.writerPublicKey == resource.data.ownerPublicKey
+                && request.resource.data.signature != resource.data.signature
+              )
+            )
+            && (
+              !('editorAuthHash' in resource.data)
+              || request.resource.data.get('editorAuthHash', '') == resource.data.get('editorAuthHash', '')
+              || (
+                request.resource.data.writerPublicKey == resource.data.ownerPublicKey
+                && request.resource.data.signature != resource.data.signature
+              )
             )
           )
         );
@@ -115,11 +140,11 @@ service cloud.firestore {
           && request.resource.data.signature.size() > 0
           && (
             !exists(/databases/$(database)/documents/shared_jobs/$(docId))
-            || get(/databases/$(database)/documents/shared_jobs/$(docId)).data.ownerPublicKey == null
+            || get(/databases/$(database)/documents/shared_jobs/$(docId)).data.get('ownerPublicKey', null) == null
             || request.resource.data.writerPublicKey == get(/databases/$(database)/documents/shared_jobs/$(docId)).data.ownerPublicKey
             || (
-              get(/databases/$(database)/documents/shared_jobs/$(docId)).data.allowedPublicKeys is list
-              && request.resource.data.writerPublicKey in get(/databases/$(database)/documents/shared_jobs/$(docId)).data.allowedPublicKeys
+              get(/databases/$(database)/documents/shared_jobs/$(docId)).data.get('allowedPublicKeys', []) is list
+              && request.resource.data.writerPublicKey in get(/databases/$(database)/documents/shared_jobs/$(docId)).data.get('allowedPublicKeys', [])
             )
           );
         allow delete: if false;
@@ -127,16 +152,7 @@ service cloud.firestore {
     }
     match /job_invites/{tokenId} {
       allow read: if true;
-      allow create: if request.resource.data.docId is string
-        && request.resource.data.docId.size() > 0
-        && request.resource.data.ownerPublicKey is string
-        && request.resource.data.ownerPublicKey.size() > 0
-        && request.resource.data.used == false;
-      allow update: if resource.data.used == false
-        && request.resource.data.used == true
-        && request.resource.data.docId == resource.data.docId
-        && request.resource.data.ownerPublicKey == resource.data.ownerPublicKey;
-      allow delete: if false;
+      allow create, update, delete: if false;
     }
     match /job_chats/{docId}/messages/{msgId} {
       allow read: if true;
@@ -150,23 +166,93 @@ service cloud.firestore {
     }
     match /workshop_sync/{syncCode} {
       allow read: if true;
-      allow create, update: if request.resource.data.ciphertext is string
-        && request.resource.data.ciphertext.matches('^ENC:.*');
+      allow create: if request.resource.data.ciphertext is string
+        && request.resource.data.ciphertext.matches('^ENC:.*')
+        && request.resource.data.writerPublicKey is string
+        && request.resource.data.writerPublicKey.size() > 0
+        && request.resource.data.signature is string
+        && request.resource.data.signature.size() > 0
+        && request.resource.data.ownerPublicKey == request.resource.data.writerPublicKey
+        && request.resource.data.channelAuthHash is string
+        && request.resource.data.channelAuthHash.size() > 0;
+      allow update: if request.resource.data.ciphertext is string
+        && request.resource.data.ciphertext.matches('^ENC:.*')
+        && request.resource.data.writerPublicKey is string
+        && request.resource.data.writerPublicKey.size() > 0
+        && request.resource.data.signature is string
+        && request.resource.data.signature.size() > 0
+        && (
+          (
+            resource.data.get('ownerPublicKey', null) == null
+            && request.resource.data.ownerPublicKey == request.resource.data.writerPublicKey
+            && request.resource.data.channelAuthHash is string
+            && request.resource.data.channelAuthHash.size() > 0
+          )
+          || (
+            request.resource.data.ownerPublicKey == resource.data.ownerPublicKey
+            && (
+              request.resource.data.writerPublicKey == resource.data.ownerPublicKey
+              || (resource.data.get('allowedPublicKeys', []) is list
+                && request.resource.data.writerPublicKey in resource.data.get('allowedPublicKeys', []))
+            )
+            && (
+              request.resource.data.get('allowedPublicKeys', []) == resource.data.get('allowedPublicKeys', [])
+              || (
+                request.resource.data.writerPublicKey == resource.data.ownerPublicKey
+                && request.resource.data.signature != resource.data.signature
+              )
+            )
+            && (
+              !('channelAuthHash' in resource.data)
+              || request.resource.data.get('channelAuthHash', '') == resource.data.get('channelAuthHash', '')
+              || (
+                request.resource.data.writerPublicKey == resource.data.ownerPublicKey
+                && request.resource.data.signature != resource.data.signature
+              )
+            )
+          )
+        );
       allow delete: if false;
 
       match /buckets/{bucket} {
         allow read: if true;
         allow create, update: if bucket in ['jobs', 'bikes', 'parts', 'pages']
           && request.resource.data.ciphertext is string
-          && request.resource.data.ciphertext.matches('^ENC:.*');
+          && request.resource.data.ciphertext.matches('^ENC:.*')
+          && request.resource.data.writerPublicKey is string
+          && request.resource.data.writerPublicKey.size() > 0
+          && request.resource.data.signature is string
+          && request.resource.data.signature.size() > 0
+          && (
+            !exists(/databases/$(database)/documents/workshop_sync/$(syncCode))
+            || get(/databases/$(database)/documents/workshop_sync/$(syncCode)).data.get('ownerPublicKey', null) == null
+            || request.resource.data.writerPublicKey == get(/databases/$(database)/documents/workshop_sync/$(syncCode)).data.ownerPublicKey
+            || (
+              get(/databases/$(database)/documents/workshop_sync/$(syncCode)).data.get('allowedPublicKeys', []) is list
+              && request.resource.data.writerPublicKey in get(/databases/$(database)/documents/workshop_sync/$(syncCode)).data.get('allowedPublicKeys', [])
+            )
+          );
         allow delete: if false;
       }
 
       match /chunks/{chunkId} {
         allow read: if true;
         allow create, update: if request.resource.data.ciphertext is string
-          && request.resource.data.ciphertext.matches('^ENC:.*');
-        allow delete: if true;
+          && request.resource.data.ciphertext.matches('^ENC:.*')
+          && request.resource.data.writerPublicKey is string
+          && request.resource.data.writerPublicKey.size() > 0
+          && request.resource.data.signature is string
+          && request.resource.data.signature.size() > 0
+          && (
+            !exists(/databases/$(database)/documents/workshop_sync/$(syncCode))
+            || get(/databases/$(database)/documents/workshop_sync/$(syncCode)).data.get('ownerPublicKey', null) == null
+            || request.resource.data.writerPublicKey == get(/databases/$(database)/documents/workshop_sync/$(syncCode)).data.ownerPublicKey
+            || (
+              get(/databases/$(database)/documents/workshop_sync/$(syncCode)).data.get('allowedPublicKeys', []) is list
+              && request.resource.data.writerPublicKey in get(/databases/$(database)/documents/workshop_sync/$(syncCode)).data.get('allowedPublicKeys', [])
+            )
+          );
+        allow delete: if false;
       }
     }
     match /shop_pages/{pageId} {
@@ -200,6 +286,20 @@ service cloud.firestore {
         && (!('verifiedCustomerCount' in request.resource.data)
           || request.resource.data.verifiedCustomerCount == resource.data.get('verifiedCustomerCount', 0));
       allow delete: if false;
+
+      match /chunks/{chunkId} {
+        allow read: if true;
+        allow create, update: if request.resource.data.shopId == shopId
+          && request.resource.data.ownerPublicKey is string
+          && request.resource.data.ownerPublicKey.size() > 0
+          && request.resource.data.signature is string
+          && request.resource.data.signature.size() > 0
+          && (
+            !exists(/databases/$(database)/documents/shop_public/$(shopId))
+            || get(/databases/$(database)/documents/shop_public/$(shopId)).data.ownerPublicKey == request.resource.data.ownerPublicKey
+          );
+        allow delete: if false;
+      }
     }
   }
 }

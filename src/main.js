@@ -80,15 +80,23 @@ export const app = {
     try {
       unsub = fs.collection('shop_public').onSnapshot(
         (snapshot) => {
-          const shops = []
+          const rawShops = []
           snapshot.forEach((doc) => {
             const d = doc.data() || {}
             if (d.shopId || doc.id) {
-              shops.push({ shopId: doc.id, ...d })
+              rawShops.push({ shopId: doc.id, ...d })
             }
           })
-          SimpleIDB.set('shop_public', shops).catch(() => {})
-          if (cb) cb(shops)
+          Promise.all(
+            rawShops.map((shop) =>
+              shop.chunked && typeof localFirst.hydratePublicShopBundle === 'function'
+                ? localFirst.hydratePublicShopBundle(shop, fs).catch(() => shop)
+                : Promise.resolve(shop)
+            )
+          ).then((shops) => {
+            SimpleIDB.set('shop_public', shops).catch(() => {})
+            if (cb) cb(shops)
+          })
         },
         () => {
           // Offline or permission fallback
@@ -200,8 +208,79 @@ if (localFirst.hasRole()) {
   }
 }
 
-// Mount immediately using local-first state (zero network dependency)
-app.mount('#app')
+// Mount immediately using local-first state when stored in localStorage,
+// or hydrate IndexedDB first (>4 MB workshops) to avoid flashing the onboarding screen.
+const startAppAndSync = () => {
+  app.mount('#app')
+  asyncUser()
+    .then((user) => {
+      if (localFirst.hasRole()) {
+        app.user = user
+      }
+      if (
+        localFirst.SyncManager &&
+        typeof localFirst.SyncManager.isTargetEnabled === 'function' &&
+        localFirst.SyncManager.settings.passphrase
+      ) {
+        const hasFs = localFirst.SyncManager.isTargetEnabled('firestore')
+        const hasLan = localFirst.SyncManager.isTargetEnabled('localLan')
+        if (hasFs) {
+          localFirst.SyncTargets.Firestore.startLiveSync()
+        }
+        if (hasLan && localFirst.SyncTargets.LocalLAN) {
+          localFirst.SyncTargets.LocalLAN.startLiveSync()
+        }
+        if (hasFs || hasLan) {
+          localFirst.SyncManager.pullAndMergeAll().catch(() => {})
+        }
+      }
+      localFirst.SyncTargets.Firestore.startAllSharedJobLiveSyncs()
+      if (typeof localFirst.requestPersistentStorage === 'function') {
+        localFirst.requestPersistentStorage().catch(() => {})
+      }
+      if (
+        typeof navigator === 'undefined' ||
+        navigator.onLine !== false
+      ) {
+        const hasPendingChat =
+          typeof localFirst.SyncTargets.Firestore.getOfflineChatOutbox === 'function' &&
+          localFirst.SyncTargets.Firestore.getOfflineChatOutbox().length > 0
+        const hasPendingJobs =
+          typeof localFirst.SyncTargets.Firestore.getDirtySharedJobIds === 'function' &&
+          localFirst.SyncTargets.Firestore.getDirtySharedJobIds().length > 0
+        if ((hasPendingChat || hasPendingJobs) && typeof localFirst.flushOfflineQueues === 'function') {
+          localFirst.flushOfflineQueues().catch(() => {})
+        }
+      }
+    })
+    .catch((e) => {
+      console.warn('Local-first startup note:', e)
+    })
+}
+
+if (typeof window !== 'undefined') {
+  window.addEventListener('online', () => {
+    if (typeof localFirst.flushOfflineQueues === 'function') {
+      localFirst.flushOfflineQueues().catch(() => {})
+    }
+  })
+}
+
+if (typeof localFirst.needsAsyncHydration === 'function' && localFirst.needsAsyncHydration()) {
+  const rootEl = document.querySelector('#app')
+  if (rootEl) {
+    rootEl.innerHTML =
+      '<div class="card edit-card" data-testid="idb-hydrating-banner" style="max-width:480px;margin:48px auto;text-align:center;"><p class="panel-hint" style="margin:0;">Loading your local workshop data&hellip;</p></div>'
+  }
+  localFirst
+    .loadStateAsync()
+    .catch(() => {})
+    .finally(() => {
+      startAppAndSync()
+    })
+} else {
+  startAppAndSync()
+}
 
 // Register PWA Service Worker & handle install prompt
 if (typeof window !== 'undefined') {
@@ -217,31 +296,3 @@ if (typeof window !== 'undefined') {
     })
   }
 }
-
-asyncUser()
-  .then((user) => {
-    if (localFirst.hasRole()) {
-      app.user = user
-    }
-    if (
-      localFirst.SyncManager &&
-      typeof localFirst.SyncManager.isTargetEnabled === 'function' &&
-      localFirst.SyncManager.settings.passphrase
-    ) {
-      const hasFs = localFirst.SyncManager.isTargetEnabled('firestore')
-      const hasLan = localFirst.SyncManager.isTargetEnabled('localLan')
-      if (hasFs) {
-        localFirst.SyncTargets.Firestore.startLiveSync()
-      }
-      if (hasLan && localFirst.SyncTargets.LocalLAN) {
-        localFirst.SyncTargets.LocalLAN.startLiveSync()
-      }
-      if (hasFs || hasLan) {
-        localFirst.SyncManager.pullAndMergeAll().catch(() => {})
-      }
-    }
-    localFirst.SyncTargets.Firestore.startAllSharedJobLiveSyncs()
-  })
-  .catch((e) => {
-    console.warn('Local-first startup note:', e)
-  })

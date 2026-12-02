@@ -1825,4 +1825,132 @@ describe('Public Shops, Map & Verification', () => {
     syncEl.querySelector('[data-testid="btn-cancel-import-backup"]').click()
     expect(syncEl.querySelector('[data-testid="import-backup-options"]')).toBeNull()
   })
+
+  it('chunks >1 MiB shop_public storefronts cleanly, hydrates & verifies ECDSA signatures, and surfaces publish errors instead of failing silently', async () => {
+    const FIRESTORE_MAX_DOC_BYTES = 1048487
+    const mockDocs = new Map()
+    let simulateOffline = false
+    const makeDocRef = (docPath) => ({
+      get: async () => ({
+        exists: mockDocs.has(docPath),
+        data: () => mockDocs.get(docPath)
+      }),
+      set: async (data, opts) => {
+        if (simulateOffline) {
+          const err = new Error('Client is offline')
+          err.code = 'unavailable'
+          throw err
+        }
+        const serialized = JSON.stringify(data || {})
+        if (Buffer.byteLength(serialized, 'utf8') > FIRESTORE_MAX_DOC_BYTES) {
+          throw new Error(
+            `Document ${docPath} exceeds maximum size of ${FIRESTORE_MAX_DOC_BYTES} bytes.`
+          )
+        }
+        const next = opts && opts.merge && mockDocs.has(docPath)
+          ? { ...mockDocs.get(docPath), ...data }
+          : { ...data }
+        mockDocs.set(docPath, next)
+      },
+      collection: (subCol) => ({
+        doc: (subId) => makeDocRef(`${docPath}/${subCol}/${subId}`)
+      })
+    })
+    const mockDb = {
+      collection: (colName) => ({
+        doc: (docId) => makeDocRef(`${colName}/${docId}`)
+      })
+    }
+
+    const origInit = localFirst.SyncTargets.Firestore.init
+    const origDb = localFirst.SyncTargets.Firestore.db
+    localFirst.SyncTargets.Firestore.init = async () => mockDb
+    localFirst.SyncTargets.Firestore.db = mockDb
+
+    try {
+      localFirst.setRole('shop', {
+        displayName: 'Alex',
+        ownerName: 'Alex',
+        shopName: 'Big Storefront Cycles',
+        openingHours: 'Mon-Sat 08:30-18:00',
+        geohash: 'gcpvj0du',
+        phone: '+44 20 7946 0888'
+      })
+      const kp = await CryptoKeys.getOrCreateUserKeyPair()
+      localFirst.CLIENT_ID = kp.publicKeyBase64
+
+      // Add a heavy public storefront (~950 KB across 25 parts with Base64 thumbnails + rich page)
+      const chunkThumb = 'data:image/jpeg;base64,' + 'A'.repeat(36000)
+      for (let i = 0; i < 25; i++) {
+        await localFirst.savePart({
+          id: `pub_big_part_${i}`,
+          title: `Service Package #${i}`,
+          category: 'Servicing',
+          itemPrice: 10 + i,
+          labourPrice: 25,
+          customerSelectable: true,
+          image: chunkThumb
+        })
+      }
+      await localFirst.saveShopPage({
+        id: 'pub_big_page_1',
+        url: '/',
+        title: 'Big Storefront Home',
+        content: '# Big Storefront Cycles\n\n' + 'Full workshop repairs. '.repeat(300),
+        published: true
+      })
+
+      // 1. Publishing succeeds via automatic chunking without hitting Firestore's 1 MiB cap!
+      const pubRes = await localFirst.publishPublicShopShare()
+      expect(pubRes.syncedToCloud).toBe(true)
+      expect(pubRes.syncError).toBe('')
+      expect(pubRes.chunked).toBe(true)
+      expect(pubRes.chunkCount).toBeGreaterThanOrEqual(2)
+
+      const parentDoc = mockDocs.get(`shop_public/${pubRes.shopId}`)
+      expect(parentDoc).toBeDefined()
+      expect(parentDoc.chunked).toBe(true)
+      expect(parentDoc.publicPartCount).toBe(25)
+      expect(parentDoc.publicParts).toEqual([])
+      expect(parentDoc.pages).toEqual([])
+      expect(localFirst.isShopEligibleForPublicMap(parentDoc)).toBe(true)
+
+      const chunkKeys = Array.from(mockDocs.keys()).filter((k) =>
+        k.startsWith(`shop_public/${pubRes.shopId}/chunks/`)
+      )
+      expect(chunkKeys.length).toBe(pubRes.chunkCount)
+
+      // 2. Customer fetches & hydrates the chunked storefront and verifies the full ECDSA signature!
+      const fetched = await localFirst.fetchPublicShopBundle(pubRes.shopId)
+      expect(fetched.publicParts.length).toBe(25)
+      expect(fetched.pages.length).toBe(1)
+      const verified = await localFirst.verifyPublicShopShareBundle(fetched, kp.publicKeyBase64)
+      expect(verified.valid).toBe(true)
+      expect(verified.publicParts.length).toBe(25)
+      expect(verified.pages[0].title).toBe('Big Storefront Home')
+
+      // 3. When Firestore is unavailable, publishPublicShopShare surfaces syncError (no silent fail)
+      //    and SyncView displays an error banner!
+      simulateOffline = true
+      const failRes = await localFirst.publishPublicShopShare()
+      expect(failRes.syncedToCloud).toBe(false)
+      expect(failRes.syncError).toMatch(/offline|reach|network/i)
+
+      const syncEl = document.createElement('div')
+      document.body.appendChild(syncEl)
+      const cleanupSync = renderSyncView(syncEl, {})
+      syncEl.querySelector('#btn-sync-publish-public').click()
+      await vi.waitFor(() => {
+        const banner = syncEl.querySelector('[data-testid="sync-feedback-banner"]')
+        expect(banner).not.toBeNull()
+        expect(banner.getAttribute('data-feedback-type')).toBe('error')
+        expect(banner.textContent).toMatch(/could not publish/i)
+      })
+      cleanupSync()
+      syncEl.remove()
+    } finally {
+      localFirst.SyncTargets.Firestore.init = origInit
+      localFirst.SyncTargets.Firestore.db = origDb
+    }
+  })
 })

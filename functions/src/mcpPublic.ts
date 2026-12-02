@@ -344,13 +344,59 @@ function verifyAndSanitizeShopBundle(
   };
 }
 
+async function hydrateChunkedPublicBundle(
+  db: Firestore,
+  docId: string,
+  raw: RawShopPublicBundle & {chunked?: boolean; chunkPrefix?: string; chunkCount?: number}
+): Promise<RawShopPublicBundle> {
+  if (!raw || !raw.chunked || !raw.chunkPrefix || !raw.chunkCount || raw.chunkCount <= 0) {
+    return raw;
+  }
+  const chunksCol = db.collection("shop_public").doc(docId).collection("chunks");
+  const snaps = await Promise.all(
+    Array.from({length: raw.chunkCount}, (_, i) => chunksCol.doc(`${raw.chunkPrefix}_${i}`).get())
+  );
+  const parts: string[] = [];
+  for (const snap of snaps) {
+    if (!snap.exists) return raw;
+    const cData = snap.data() || {};
+    if (
+      typeof cData.data !== "string" ||
+      (raw.ownerPublicKey && cData.ownerPublicKey !== raw.ownerPublicKey)
+    ) {
+      return raw;
+    }
+    parts.push(cData.data);
+  }
+  try {
+    const parsed = JSON.parse(parts.join(""));
+    return {
+      ...raw,
+      pages: Array.isArray(parsed.pages) ? parsed.pages : [],
+      publicParts: Array.isArray(parsed.publicParts) ? parsed.publicParts : [],
+    };
+  } catch {
+    return raw;
+  }
+}
+
 async function loadAllVerifiedPublicShops(db: Firestore): Promise<VerifiedPublicShop[]> {
   const snap = await db.collection("shop_public").get();
+  const hydrated = await Promise.all(
+    snap.docs.map(async (doc) => ({
+      id: doc.id,
+      data: await hydrateChunkedPublicBundle(
+        db,
+        doc.id,
+        doc.data() as RawShopPublicBundle & {chunked?: boolean; chunkPrefix?: string; chunkCount?: number}
+      ),
+    }))
+  );
   const verified: VerifiedPublicShop[] = [];
-  snap.forEach((doc) => {
-    const shop = verifyAndSanitizeShopBundle(doc.id, doc.data() as RawShopPublicBundle);
+  for (const entry of hydrated) {
+    const shop = verifyAndSanitizeShopBundle(entry.id, entry.data);
     if (shop) verified.push(shop);
-  });
+  }
   verified.sort((a, b) => a.shopName.localeCompare(b.shopName));
   return verified;
 }
@@ -363,7 +409,12 @@ async function loadVerifiedPublicShopById(
   if (!cleanId) return null;
   const doc = await db.collection("shop_public").doc(cleanId).get();
   if (!doc.exists) return null;
-  return verifyAndSanitizeShopBundle(doc.id, doc.data() as RawShopPublicBundle);
+  const hydrated = await hydrateChunkedPublicBundle(
+    db,
+    doc.id,
+    doc.data() as RawShopPublicBundle & {chunked?: boolean; chunkPrefix?: string; chunkCount?: number}
+  );
+  return verifyAndSanitizeShopBundle(doc.id, hydrated);
 }
 
 function resolveOriginCoords(args: Record<string, unknown>): {lat: number; lng: number} | null {

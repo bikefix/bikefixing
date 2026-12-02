@@ -107,8 +107,16 @@ export function buildLanPairingProofPayload(code, grantedAt) {
   })
 }
 
+export const DEFAULT_MAX_BODY_BYTES = 50 * 1024 * 1024
+
 export function createLanSyncServer(options = {}) {
   const dataFile = options.dataFile || null
+  const envLimit = Number(process.env.LAN_SYNC_MAX_BODY_BYTES)
+  const configuredLimit = Number(options.maxBodyBytes ?? envLimit)
+  const maxBodyBytes =
+    Number.isFinite(configuredLimit) && configuredLimit >= 1024
+      ? Math.floor(configuredLimit)
+      : DEFAULT_MAX_BODY_BYTES
   // Each channel stores: { ownerPublicKey, allowedPublicKeys, buckets: { jobs, bikes, parts, pages }, ciphertext?, updatedAt }
   const channels = new Map()
   const sseClients = new Map()
@@ -159,20 +167,29 @@ export function createLanSyncServer(options = {}) {
   }
 
   async function handleSignedPut(req, res, code, bucket = '') {
-    let body = ''
+    const chunks = []
+    let totalBytes = 0
     let tooLarge = false
     req.on('data', (chunk) => {
-      body += chunk
-      if (body.length > 10 * 1024 * 1024) {
+      if (tooLarge) return
+      const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk)
+      totalBytes += buf.length
+      if (totalBytes > maxBodyBytes) {
         tooLarge = true
-        req.destroy()
+        req.resume()
+        return
       }
+      chunks.push(buf)
     })
     req.on('end', async () => {
       if (tooLarge) {
-        sendJson(res, 413, { error: 'Payload too large (max 10 MB)' })
+        const limitMb = Math.round((maxBodyBytes / (1024 * 1024)) * 10) / 10
+        sendJson(res, 413, {
+          error: `Payload too large (max ${limitMb >= 1 ? `${limitMb} MB` : `${maxBodyBytes} bytes`})`
+        })
         return
       }
+      const body = Buffer.concat(chunks).toString('utf8')
       try {
         const parsed = JSON.parse(body || '{}')
         if (typeof parsed.ciphertext !== 'string' || !parsed.ciphertext.startsWith('ENC:')) {
@@ -303,6 +320,7 @@ export function createLanSyncServer(options = {}) {
         service: 'bikefix-lan-sync',
         ecdsaVerified: true,
         shardedBuckets: VALID_SYNC_BUCKETS,
+        maxBodyBytes,
         channels: channels.size
       })
       return

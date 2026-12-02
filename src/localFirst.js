@@ -92,6 +92,7 @@ class LocalFirstCore extends EventTarget {
     this.IndexedDBDriver = IndexedDBDriver
     // Default threshold: 4 MB (~80% of standard 5 MB localStorage quota)
     this.localStorageQuotaThresholdBytes = 4 * 1024 * 1024
+    this._idbHydrated = false
     this.activeStorageEngine =
       (typeof localStorage !== 'undefined' && localStorage.getItem('habitual_storage_engine')) ||
       'localStorage'
@@ -169,6 +170,7 @@ class LocalFirstCore extends EventTarget {
         console.warn('IndexedDB driver write during auto-migration note:', err)
       })
       .then(() => {
+        this.requestPersistentStorage().catch(() => {})
         this.emitChange('storage_migrated', {
           from: previousEngine,
           to: 'indexedDB',
@@ -176,6 +178,106 @@ class LocalFirstCore extends EventTarget {
         })
         return { migrated: true, engine: 'indexedDB', reason }
       })
+  }
+
+  async requestPersistentStorage() {
+    const status = {
+      supported: false,
+      persisted: false,
+      usageBytes: null,
+      quotaBytes: null
+    }
+    if (typeof navigator === 'undefined' || !navigator.storage) {
+      this.storagePersistenceStatus = status
+      return status
+    }
+    status.supported = typeof navigator.storage.persist === 'function'
+    try {
+      if (typeof navigator.storage.persisted === 'function') {
+        status.persisted = Boolean(await navigator.storage.persisted())
+      }
+      if (!status.persisted && typeof navigator.storage.persist === 'function') {
+        status.persisted = Boolean(await navigator.storage.persist())
+      }
+      if (typeof navigator.storage.estimate === 'function') {
+        const est = await navigator.storage.estimate()
+        if (est) {
+          if (Number.isFinite(est.usage)) status.usageBytes = est.usage
+          if (Number.isFinite(est.quota)) status.quotaBytes = est.quota
+        }
+      }
+    } catch {
+      // ignore unsupported/blocked storage manager environments
+    }
+    this.storagePersistenceStatus = status
+    return status
+  }
+
+  async getStorageStatus() {
+    const status = {
+      engine: this.activeStorageEngine,
+      supported: typeof navigator !== 'undefined' && Boolean(navigator.storage?.persist),
+      persisted: Boolean(this.storagePersistenceStatus?.persisted),
+      usageBytes: this.storagePersistenceStatus?.usageBytes ?? null,
+      quotaBytes: this.storagePersistenceStatus?.quotaBytes ?? null
+    }
+    if (typeof navigator !== 'undefined' && navigator.storage) {
+      try {
+        if (typeof navigator.storage.persisted === 'function') {
+          status.persisted = Boolean(await navigator.storage.persisted())
+        }
+        if (typeof navigator.storage.estimate === 'function') {
+          const est = await navigator.storage.estimate()
+          if (est) {
+            if (Number.isFinite(est.usage)) status.usageBytes = est.usage
+            if (Number.isFinite(est.quota)) status.quotaBytes = est.quota
+          }
+        }
+      } catch {
+        // ignore
+      }
+    }
+    this.storagePersistenceStatus = status
+    return status
+  }
+
+  async flushOfflineQueues() {
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      return { offline: true, chatFlushed: 0, jobsFlushed: 0, workshopSynced: false }
+    }
+    const results = {
+      offline: false,
+      chatFlushed: 0,
+      jobsFlushed: 0,
+      workshopSynced: false
+    }
+    if (this.SyncTargets?.Firestore) {
+      if (typeof this.SyncTargets.Firestore.flushOfflineChatOutbox === 'function') {
+        const chatRes = await this.SyncTargets.Firestore.flushOfflineChatOutbox().catch(() => null)
+        results.chatFlushed = Number(chatRes?.flushed || 0)
+      }
+      if (typeof this.SyncTargets.Firestore.flushDirtySharedJobs === 'function') {
+        const jobRes = await this.SyncTargets.Firestore.flushDirtySharedJobs().catch(() => null)
+        results.jobsFlushed = Number(jobRes?.flushed || 0)
+      }
+    }
+    if (
+      this.SyncManager &&
+      typeof this.SyncManager.isTargetEnabled === 'function' &&
+      this.SyncManager.settings?.passphrase &&
+      (this.SyncManager.isTargetEnabled('firestore') ||
+        this.SyncManager.isTargetEnabled('localLan'))
+    ) {
+      await this.SyncManager.pullAndMergeAll({ detectConflicts: true })
+        .then(() => {
+          results.workshopSynced = true
+        })
+        .catch(() => {})
+    }
+    if (results.chatFlushed > 0 || results.jobsFlushed > 0 || results.workshopSynced) {
+      this.emitChange('offline_queue_flushed', results)
+    }
+    return results
   }
 
   _initClientId() {
@@ -246,6 +348,9 @@ class LocalFirstCore extends EventTarget {
         const dataToMigrate = raw || JSON.stringify(this.getPayloadFromState())
         return targetDriver.setItem(this.STORAGE_KEY, dataToMigrate).then(() => {
           this.setStorageEngine(targetEngine)
+          if (targetEngine === 'indexedDB') {
+            this.requestPersistentStorage().catch(() => {})
+          }
           return { success: true, message: 'Migration successful' }
         })
       })
@@ -288,6 +393,7 @@ class LocalFirstCore extends EventTarget {
       this.SyncManager.writeDebounceTimer = null
     }
     this.localStorageQuotaThresholdBytes = 4 * 1024 * 1024
+    this._idbHydrated = false
     this.activeStorageEngine =
       (typeof localStorage !== 'undefined' && localStorage.getItem('habitual_storage_engine')) ||
       'localStorage'
@@ -1834,6 +1940,19 @@ class LocalFirstCore extends EventTarget {
     this.emitChange('apply')
   }
 
+  needsAsyncHydration() {
+    if (typeof localStorage === 'undefined' || typeof indexedDB === 'undefined') return false
+    try {
+      const savedEngine =
+        localStorage.getItem('habitual_v2_active_engine') ||
+        localStorage.getItem('habitual_storage_engine')
+      const hasLocalCopy = Boolean(localStorage.getItem(this.STORAGE_KEY))
+      return savedEngine === 'indexedDB' && !hasLocalCopy && !this._idbHydrated
+    } catch {
+      return false
+    }
+  }
+
   loadState() {
     try {
       if (typeof localStorage === 'undefined') return this.state
@@ -1846,9 +1965,14 @@ class LocalFirstCore extends EventTarget {
       const raw = localStorage.getItem(this.STORAGE_KEY)
       if (raw) {
         this.applyPayloadToState(JSON.parse(raw))
-      } else if (this.activeStorageEngine === 'indexedDB' && typeof indexedDB !== 'undefined') {
+      } else if (
+        this.activeStorageEngine === 'indexedDB' &&
+        !this._idbHydrated &&
+        typeof indexedDB !== 'undefined'
+      ) {
         this.IndexedDBDriver.getItem(this.STORAGE_KEY)
           .then((idbRaw) => {
+            this._idbHydrated = true
             if (idbRaw) {
               const parsed = typeof idbRaw === 'string' ? JSON.parse(idbRaw) : idbRaw
               this.applyPayloadToState(parsed)
@@ -1867,6 +1991,9 @@ class LocalFirstCore extends EventTarget {
     return driver
       .getItem(this.STORAGE_KEY)
       .then((raw) => {
+        if (this.activeStorageEngine === 'indexedDB') {
+          this._idbHydrated = true
+        }
         if (raw) {
           const parsed = typeof raw === 'string' ? JSON.parse(raw) : raw
           this.applyPayloadToState(parsed)
@@ -2474,10 +2601,38 @@ class LocalFirstCore extends EventTarget {
       shopId: habit.shopId || this.getActiveShopId(),
       shopName: habit.shopName || (this.state.profile && this.state.profile.shopName) || '',
       ...(habit.shopPublicKey ? { shopPublicKey: habit.shopPublicKey } : {}),
-      // Never leak private shop part costs/order info in shared customer job payloads
-      shopPartsCatalogue: this.getPartsCatalogue(habit.shopId || this.getActiveShopId())
-        .map((p) => this.toPublicPart(p))
-        .filter(Boolean),
+      // Never leak private shop part costs/order info in shared customer job payloads,
+      // and avoid bloating every shared job with megabytes of unrelated Base64 part thumbnails.
+      shopPartsCatalogue: (() => {
+        const usedPartIds = new Set(
+          (Array.isArray(habit.services) ? habit.services : [])
+            .map((s) => s && s.partId)
+            .filter(Boolean)
+        )
+        const usedTitles = new Set(
+          (Array.isArray(habit.services) ? habit.services : [])
+            .map((s) => String(s?.title || '').trim().toLowerCase())
+            .filter(Boolean)
+        )
+        const IMAGE_BUDGET_BYTES = 80000
+        let embeddedImageBytes = 0
+        return this.getPartsCatalogue(habit.shopId || this.getActiveShopId())
+          .map((p) => this.toPublicPart(p))
+          .filter(Boolean)
+          .map((pub) => {
+            if (!pub.image) return pub
+            const titleKey = String(pub.title || '').trim().toLowerCase()
+            const isUsedOnJob = usedPartIds.has(pub.id) || (titleKey && usedTitles.has(titleKey))
+            const imgLen = String(pub.image).length
+            if (isUsedOnJob || embeddedImageBytes + imgLen <= IMAGE_BUDGET_BYTES) {
+              embeddedImageBytes += imgLen
+              return pub
+            }
+            const trimmed = { ...pub }
+            delete trimmed.image
+            return trimmed
+          })
+      })(),
       theBike: habit.theBike || { make: '', model: '', color: '#33B679' },
       bike: habit.bike || (linkedBike && linkedBike.id) || '',
       bikeRecord: linkedBike ? this._serializeBike(linkedBike) : null,
@@ -2519,6 +2674,10 @@ class LocalFirstCore extends EventTarget {
     job.sharing.password =
       job.sharing.password || options.password || this.generateRandomPassword(16)
     job.sharing.readOnly = Boolean(options.readOnly)
+    if (!job.sharing.readOnly) {
+      job.sharing.editorSecret =
+        job.sharing.editorSecret || options.editorSecret || this.generateRandomPassword(16)
+    }
     job.sharing.enableChat = options.enableChat !== false
 
     this.saveState(true)
@@ -2537,11 +2696,18 @@ class LocalFirstCore extends EventTarget {
         : '/jobs'
     const docId = encodeURIComponent(job.sharing.docId)
     const pwd = encodeURIComponent(job.sharing.password)
+    if (!job.sharing.readOnly && !job.sharing.editorSecret) {
+      job.sharing.editorSecret = this.generateRandomPassword(16)
+    }
+    const edPart =
+      !job.sharing.readOnly && job.sharing.editorSecret
+        ? `&ed=${encodeURIComponent(job.sharing.editorSecret)}`
+        : ''
     return {
       docId: job.sharing.docId,
       password: job.sharing.password,
       customerUrl: `${baseUrl}#share?col=${docId}&pwd=${pwd}&ro=1&chat=1`,
-      editorUrl: `${baseUrl}#share?col=${docId}&pwd=${pwd}&editor=1&chat=1`
+      editorUrl: `${baseUrl}#share?col=${docId}&pwd=${pwd}&editor=1&chat=1${edPart}`
     }
   }
 

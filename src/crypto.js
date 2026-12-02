@@ -19,17 +19,20 @@ function getCryptoObj() {
 }
 
 export function arrayBufferToBase64(buffer) {
-  let binary = ''
-  const bytes = new Uint8Array(buffer)
-  const len = bytes.byteLength
-  for (let i = 0; i < len; i++) {
-    binary += String.fromCharCode(bytes[i])
+  const bytes = buffer instanceof Uint8Array ? buffer : new Uint8Array(buffer)
+  if (typeof Buffer !== 'undefined' && typeof window === 'undefined') {
+    return Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength).toString('base64')
   }
   if (typeof btoa !== 'undefined') {
-    return btoa(binary)
+    const chunkSize = 0x8000
+    const parts = []
+    for (let i = 0; i < bytes.byteLength; i += chunkSize) {
+      parts.push(String.fromCharCode.apply(null, bytes.subarray(i, i + chunkSize)))
+    }
+    return btoa(parts.join(''))
   }
   if (typeof Buffer !== 'undefined') {
-    return Buffer.from(bytes).toString('base64')
+    return Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength).toString('base64')
   }
   throw new Error('No Base64 encoder available')
 }
@@ -49,6 +52,93 @@ export function base64ToArrayBuffer(base64) {
     return buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength)
   }
   throw new Error('No Base64 decoder available')
+}
+
+async function runGzipStream(bytes, StreamCtor) {
+  if (typeof StreamCtor !== 'function') return null
+  try {
+    const stream = new StreamCtor('gzip')
+    const writer = stream.writable.getWriter()
+    const writePromise = writer
+      .write(bytes)
+      .then(() => writer.close())
+      .catch((err) => {
+        try {
+          writer.abort(err)
+        } catch {
+          // ignore
+        }
+        throw err
+      })
+    const reader = stream.readable.getReader()
+    const chunks = []
+    let total = 0
+    for (;;) {
+      const { value, done } = await reader.read()
+      if (done) break
+      if (value && value.byteLength) {
+        chunks.push(value)
+        total += value.byteLength
+      }
+    }
+    await writePromise
+    const out = new Uint8Array(total)
+    let offset = 0
+    for (let i = 0; i < chunks.length; i++) {
+      out.set(chunks[i], offset)
+      offset += chunks[i].byteLength
+    }
+    return out
+  } catch {
+    return null
+  }
+}
+
+function getCompressionStreamCtor() {
+  if (typeof globalThis !== 'undefined' && typeof globalThis.CompressionStream === 'function') {
+    return globalThis.CompressionStream
+  }
+  if (typeof window !== 'undefined' && typeof window.CompressionStream === 'function') {
+    return window.CompressionStream
+  }
+  return null
+}
+
+function getDecompressionStreamCtor() {
+  if (typeof globalThis !== 'undefined' && typeof globalThis.DecompressionStream === 'function') {
+    return globalThis.DecompressionStream
+  }
+  if (typeof window !== 'undefined' && typeof window.DecompressionStream === 'function') {
+    return window.DecompressionStream
+  }
+  return null
+}
+
+async function compressBeforeEncrypt(rawBytes) {
+  if (!rawBytes || rawBytes.byteLength < 512) return rawBytes
+  const gz = await runGzipStream(rawBytes, getCompressionStreamCtor())
+  if (gz && gz.byteLength > 0 && gz.byteLength < rawBytes.byteLength) {
+    return gz
+  }
+  return rawBytes
+}
+
+async function decompressAfterDecrypt(decryptedBytes) {
+  if (
+    decryptedBytes &&
+    decryptedBytes.byteLength >= 2 &&
+    decryptedBytes[0] === 0x1f &&
+    decryptedBytes[1] === 0x8b
+  ) {
+    const raw = await runGzipStream(decryptedBytes, getDecompressionStreamCtor())
+    if (!raw) {
+      const err = new Error('Could not decompress encrypted payload.')
+      err.code = 'CORRUPTED_PAYLOAD'
+      throw err
+    }
+    return raw
+  }
+  return decryptedBytes
 }
 
 // --- HABITUAL E2EE (AES-256-GCM + PBKDF2 SHA-256) ---
@@ -138,21 +228,23 @@ export const E2EE = {
     if (!subtle || !cryptoObj) return Promise.reject(new Error('Web Crypto API is required'))
 
     const enc = new TextEncoder()
-    const plaintext = enc.encode(JSON.stringify(jsonPayload))
+    const rawBytes = enc.encode(JSON.stringify(jsonPayload))
 
-    return this.getSaltForPassphrase(passphrase).then((salt) => {
-      const iv = cryptoObj.getRandomValues(new Uint8Array(12))
-      return this.getKey(passphrase, salt)
-        .then((key) => subtle.encrypt({ name: 'AES-GCM', iv }, key, plaintext))
-        .then((encryptedBuffer) => {
-          const encryptedArr = new Uint8Array(encryptedBuffer)
-          const combined = new Uint8Array(salt.length + iv.length + encryptedArr.length)
-          combined.set(salt, 0)
-          combined.set(iv, salt.length)
-          combined.set(encryptedArr, salt.length + iv.length)
-          return 'ENC:' + arrayBufferToBase64(combined.buffer)
-        })
-    })
+    return Promise.all([this.getSaltForPassphrase(passphrase), compressBeforeEncrypt(rawBytes)]).then(
+      ([salt, plaintext]) => {
+        const iv = cryptoObj.getRandomValues(new Uint8Array(12))
+        return this.getKey(passphrase, salt)
+          .then((key) => subtle.encrypt({ name: 'AES-GCM', iv }, key, plaintext))
+          .then((encryptedBuffer) => {
+            const encryptedArr = new Uint8Array(encryptedBuffer)
+            const combined = new Uint8Array(salt.length + iv.length + encryptedArr.length)
+            combined.set(salt, 0)
+            combined.set(iv, salt.length)
+            combined.set(encryptedArr, salt.length + iv.length)
+            return 'ENC:' + arrayBufferToBase64(combined.buffer)
+          })
+      }
+    )
   },
 
   decrypt(cipherTextString, passphrase) {
@@ -214,10 +306,11 @@ export const E2EE = {
           throw e
         })
       )
-      .then((decryptedBuffer) => {
+      .then((decryptedBuffer) => decompressAfterDecrypt(new Uint8Array(decryptedBuffer)))
+      .then((plainBytes) => {
         const dec = new TextDecoder()
         try {
-          return JSON.parse(dec.decode(decryptedBuffer))
+          return JSON.parse(dec.decode(plainBytes))
         } catch {
           const err = new Error('Decrypted data was not valid JSON and may be corrupted.')
           err.code = 'CORRUPTED_PAYLOAD'

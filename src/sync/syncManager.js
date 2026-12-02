@@ -533,6 +533,9 @@ export function createSyncManager(core) {
               })
             ).then((pairs) => core.assembleBucketsIntoPayload(Object.fromEntries(pairs)))
           }
+          if (raw && typeof raw === 'object' && raw.predecodedPayload) {
+            return Promise.resolve(raw.predecodedPayload)
+          }
           const rawStr = raw && typeof raw === 'object' ? raw.ciphertext : raw
           if (typeof rawStr === 'string' && rawStr.startsWith('ENC:')) {
             if (!passphrase) {

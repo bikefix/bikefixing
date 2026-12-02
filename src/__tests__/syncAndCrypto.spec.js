@@ -2389,4 +2389,250 @@ describe('Sync, Encryption, LAN & Conflict Resolution', () => {
       localFirst.SyncTargets.Firestore.db = origDb
     }
   })
+
+  it('compresses JSON with gzip before encrypting, stays backwards-compatible with uncompressed ENC: payloads, and transparently chunks >1 MiB payloads across workshop_sync and shared_jobs', async () => {
+    const passphrase = 'LargeWorkshopChunkPass2026!'
+
+    // 1. Gzip compression dramatically shrinks repetitive JSON payloads while staying ENC: prefixed
+    const repetitiveParts = Array.from({ length: 250 }, (_, i) => ({
+      id: `part_gz_${i}`,
+      title: `Shimano Deore Brake Pad Set Variant ${i}`,
+      category: 'Brakes & Rotors',
+      make: 'Shimano',
+      model: 'Deore XT M8100',
+      itemPrice: 18.5,
+      labourPrice: 15,
+      jobDescription:
+        'High-performance metallic brake pad set with cooling fins for hydraulic disc calipers.'
+    }))
+    const rawJsonLen = JSON.stringify({ parts: repetitiveParts }).length
+    expect(rawJsonLen).toBeGreaterThan(50000)
+    const compressedCipher = await E2EE.encrypt({ parts: repetitiveParts }, passphrase)
+    expect(compressedCipher.startsWith('ENC:')).toBe(true)
+    expect(compressedCipher.length).toBeLessThan(rawJsonLen * 0.25)
+    const decodedCompressed = await E2EE.decrypt(compressedCipher, passphrase)
+    expect(decodedCompressed.parts.length).toBe(250)
+    expect(decodedCompressed.parts[123].title).toBe('Shimano Deore Brake Pad Set Variant 123')
+
+    // 2. Backwards compatibility: legacy uncompressed AES-256-GCM ENC: payloads still decrypt cleanly
+    const legacyObj = { version: 3, legacyNote: 'Uncompressed backup from older Bikefix version' }
+    const legacySalt = await E2EE.getSaltForPassphrase(passphrase)
+    const legacyIv = crypto.getRandomValues(new Uint8Array(12))
+    const legacyKey = await E2EE.getKey(passphrase, legacySalt)
+    const legacyRawBytes = new TextEncoder().encode(JSON.stringify(legacyObj))
+    const legacyEncrypted = new Uint8Array(
+      await crypto.subtle.encrypt({ name: 'AES-GCM', iv: legacyIv }, legacyKey, legacyRawBytes)
+    )
+    const legacyCombined = new Uint8Array(
+      legacySalt.length + legacyIv.length + legacyEncrypted.length
+    )
+    legacyCombined.set(legacySalt, 0)
+    legacyCombined.set(legacyIv, legacySalt.length)
+    legacyCombined.set(legacyEncrypted, legacySalt.length + legacyIv.length)
+    const legacyCiphertext =
+      'ENC:' + Buffer.from(legacyCombined).toString('base64')
+    const decodedLegacy = await E2EE.decrypt(legacyCiphertext, passphrase)
+    expect(decodedLegacy).toEqual(legacyObj)
+
+    // 3. In-memory Firestore mock with full subcollection support (chunks/) AND hard 1,048,487-byte field check!
+    const FIRESTORE_MAX_FIELD_BYTES = 1048487
+    const mockDocs = new Map()
+    const makeDocRef = (docPath) => ({
+      get: async () => ({
+        exists: mockDocs.has(docPath),
+        data: () => mockDocs.get(docPath)
+      }),
+      set: async (data, opts) => {
+        Object.entries(data || {}).forEach(([k, v]) => {
+          if (typeof v === 'string' && Buffer.byteLength(v, 'utf8') > FIRESTORE_MAX_FIELD_BYTES) {
+            throw new Error(
+              `The value of property "${k}" is longer than ${FIRESTORE_MAX_FIELD_BYTES} bytes.`
+            )
+          }
+        })
+        const next = opts && opts.merge && mockDocs.has(docPath)
+          ? { ...mockDocs.get(docPath), ...data }
+          : { ...data }
+        mockDocs.set(docPath, next)
+      },
+      delete: async () => {
+        mockDocs.delete(docPath)
+      },
+      collection: (subCol) => ({
+        doc: (subId) => makeDocRef(`${docPath}/${subCol}/${subId}`)
+      }),
+      onSnapshot: () => () => {}
+    })
+    const mockDb = {
+      collection: (colName) => ({
+        doc: (docId) => makeDocRef(`${colName}/${docId}`)
+      })
+    }
+
+    const origInit = localFirst.SyncTargets.Firestore.init
+    const origDb = localFirst.SyncTargets.Firestore.db
+    localFirst.SyncTargets.Firestore.init = async () => mockDb
+    localFirst.SyncTargets.Firestore.db = mockDb
+
+    // Build ~1.15 MB of incompressible random Base64 (imitating embedded bike/part photos)
+    // so even AFTER gzip the ENC: ciphertext exceeds 1,500,000 bytes (> Firestore 1 MiB limit!)
+    const makeRandomBase64 = (byteCount) => {
+      const buf = new Uint8Array(byteCount)
+      for (let offset = 0; offset < byteCount; offset += 65536) {
+        crypto.getRandomValues(buf.subarray(offset, Math.min(offset + 65536, byteCount)))
+      }
+      return Buffer.from(buf).toString('base64')
+    }
+    const fakePhotoA = 'data:image/jpeg;base64,' + makeRandomBase64(420000)
+    const fakePhotoB = 'data:image/jpeg;base64,' + makeRandomBase64(420000)
+
+    try {
+      const syncCode = 'BIG-CHUNK1'
+      localStorage.clear()
+      localFirst.resetState()
+      localFirst.setRole('shop', {
+        displayName: 'Marcus',
+        ownerName: 'Marcus',
+        shopName: 'Mega Photo Workshop',
+        openingHours: 'Mon-Sat 08:00-18:00'
+      })
+      localFirst.state.parts = [
+        {
+          id: 'part_big_photo_1',
+          title: 'Carbon Wheelset Photo A',
+          itemPrice: 650,
+          labourPrice: 40,
+          image: fakePhotoA,
+          updatedAt: Date.now()
+        },
+        {
+          id: 'part_big_photo_2',
+          title: 'Carbon Wheelset Photo B',
+          itemPrice: 720,
+          labourPrice: 40,
+          image: fakePhotoB,
+          updatedAt: Date.now()
+        }
+      ]
+      localFirst.saveState(true)
+      localFirst.SyncTargets.Firestore.setSyncCode(syncCode)
+      localFirst.SyncManager.settings.passphrase = passphrase
+      localFirst.SyncManager.settings.enabledTargets = ['firestore']
+      localFirst.SyncManager.saveSyncSettings()
+
+      // Broadcast >1.5 MB encrypted workshop payload — succeeds without hitting Firestore's 1 MiB cap!
+      await localFirst.SyncManager.broadcastWrite(localFirst.getPayloadFromState(), {
+        force: true,
+        throwOnError: true
+      })
+
+      const parentDoc = mockDocs.get(`workshop_sync/${syncCode}`)
+      expect(parentDoc).toBeDefined()
+      expect(parentDoc.chunked).toBe(true)
+      expect(parentDoc.chunkCount).toBeGreaterThanOrEqual(2)
+      expect(parentDoc.ciphertext.startsWith('ENC:')).toBe(true)
+      expect(parentDoc.ciphertext.length).toBeLessThan(1000)
+
+      const firstChunkKeys = Array.from(mockDocs.keys()).filter((k) =>
+        k.startsWith(`workshop_sync/${syncCode}/chunks/`)
+      )
+      expect(firstChunkKeys.length).toBe(parentDoc.chunkCount)
+      firstChunkKeys.forEach((k) => {
+        const chunkData = mockDocs.get(k)
+        expect(chunkData.ciphertext.startsWith('ENC:')).toBe(true)
+        expect(chunkData.ciphertext.length).toBeLessThanOrEqual(650004)
+      })
+
+      // Wrong passphrase fails immediately with WRONG_PASSPHRASE on the encrypted manifest
+      await expect(
+        localFirst.SyncTargets.Firestore.validateChannelAccess(syncCode, 'WrongPassphrase999!')
+      ).rejects.toMatchObject({ code: 'WRONG_PASSPHRASE' })
+
+      // Fresh Device B downloads & reassembles all chunks cleanly
+      localStorage.clear()
+      localFirst.resetState()
+      localFirst.SyncTargets.Firestore.setSyncCode(syncCode)
+      localFirst.SyncManager.settings.passphrase = passphrase
+      localFirst.SyncManager.settings.enabledTargets = ['firestore']
+      localFirst.SyncManager.saveSyncSettings()
+
+      const pullRes = await localFirst.SyncManager.pullAndMergeAll({ throwOnTargetError: true })
+      expect(pullRes.merged).toBe(true)
+      expect(localFirst.state.profile.shopName).toBe('Mega Photo Workshop')
+      expect(localFirst.state.parts.find((p) => p.id === 'part_big_photo_1').image).toBe(fakePhotoA)
+      expect(localFirst.state.parts.find((p) => p.id === 'part_big_photo_2').image).toBe(fakePhotoB)
+
+      // Tampering with a single chunk fails full-payload AES-256-GCM authentication
+      const tamperedKey = firstChunkKeys[0]
+      const origChunk = mockDocs.get(tamperedKey)
+      mockDocs.set(tamperedKey, {
+        ...origChunk,
+        ciphertext:
+          origChunk.ciphertext.slice(0, 20) +
+          (origChunk.ciphertext[20] === 'A' ? 'B' : 'A') +
+          origChunk.ciphertext.slice(21)
+      })
+      await expect(localFirst.SyncTargets.Firestore.downloadBackup()).rejects.toMatchObject({
+        code: 'WRONG_PASSPHRASE'
+      })
+      mockDocs.set(tamperedKey, origChunk)
+
+      // Updating the chunked backup writes new chunks and cleans up superseded old chunks
+      localFirst.state.profile.shopName = 'Mega Photo Workshop v2'
+      localFirst.saveState(true)
+      await localFirst.SyncManager.broadcastWrite(localFirst.getPayloadFromState(), {
+        force: true,
+        throwOnError: true
+      })
+      await new Promise((r) => setTimeout(r, 30))
+      const remainingOldChunks = firstChunkKeys.filter((k) => mockDocs.has(k))
+      expect(remainingOldChunks.length).toBe(0)
+
+      // 4. Shared job >1.5 MB ALSO chunks transparently with signed chunks & signed parent manifest!
+      const sharedDocId = 'shared_big_chunk_1'
+      const sharedPwd = 'BigSharedJobPwd2026!'
+      const bigJob = {
+        id: 'job_big_1',
+        name: 'Custom Tandem Rebuild',
+        status: 'ToDo',
+        notes: 'Huge photo catalogue attached',
+        sharing: {
+          enabled: true,
+          docId: sharedDocId,
+          collection: sharedDocId,
+          password: sharedPwd
+        }
+      }
+      localFirst.state.jobs = [bigJob]
+      localFirst.saveState(true)
+
+      await localFirst.SyncTargets.Firestore.uploadPerHabitBackup(bigJob, true)
+      const sharedParent = mockDocs.get(`shared_jobs/${sharedDocId}`)
+      expect(sharedParent).toBeDefined()
+      expect(sharedParent.chunked).toBe(true)
+      expect(sharedParent.chunkCount).toBeGreaterThanOrEqual(2)
+      expect(sharedParent.ciphertext.length).toBeLessThan(1000)
+      expect(sharedParent.signature).toBeTruthy()
+      const sharedChunks = Array.from(mockDocs.keys()).filter((k) =>
+        k.startsWith(`shared_jobs/${sharedDocId}/chunks/`)
+      )
+      expect(sharedChunks.length).toBe(sharedParent.chunkCount)
+      sharedChunks.forEach((k) => {
+        expect(mockDocs.get(k).signature).toBeTruthy()
+        expect(mockDocs.get(k).writerPublicKey).toBe(sharedParent.writerPublicKey)
+      })
+
+      const restoredSharedJob = await localFirst.SyncTargets.Firestore.downloadPerHabitBackup(
+        sharedDocId,
+        sharedPwd
+      )
+      expect(restoredSharedJob.name).toBe('Custom Tandem Rebuild')
+      expect(restoredSharedJob.shopPartsCatalogue.length).toBe(2)
+      expect(restoredSharedJob.shopPartsCatalogue[0].image).toBe(fakePhotoA)
+    } finally {
+      localFirst.SyncTargets.Firestore.stopLiveSync()
+      localFirst.SyncTargets.Firestore.init = origInit
+      localFirst.SyncTargets.Firestore.db = origDb
+    }
+  })
 })

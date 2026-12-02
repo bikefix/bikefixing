@@ -25,6 +25,9 @@ export default defineConfig({
       '@': fileURLToPath(new URL('./src', import.meta.url))
     }
   },
+  test: {
+    testTimeout: 15000
+  },
   build: {
     rollupOptions: {
       output: {

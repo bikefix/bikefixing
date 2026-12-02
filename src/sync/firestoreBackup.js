@@ -1,6 +1,12 @@
 import { getServerTimestamp } from './firebaseClient.js'
 import { STORAGE_KEYS, COLLECTIONS } from '../core/constants.js'
 import { formatUserError, isWrongPassphraseError } from '../core/errorMessages.js'
+import {
+  isChunkedManifest,
+  prepareFirestoreCiphertext,
+  resolveFirestoreCiphertext,
+  cleanupPreviousChunks
+} from './firestoreChunking.js'
 
 export function createFirestoreBackupMethods(core) {
   return {
@@ -102,7 +108,7 @@ export function createFirestoreBackupMethods(core) {
       })
   },
 
-  uploadBackup(encryptedText) {
+  uploadBackup(encryptedText, options = {}) {
     const self = this
     const syncCode = self.getSyncCode()
     if (!encryptedText || !encryptedText.startsWith('ENC:')) {
@@ -118,34 +124,57 @@ export function createFirestoreBackupMethods(core) {
 
     return self.init().then(() => {
       const docRef = self.db.collection(COLLECTIONS.WORKSHOP_SYNC).doc(syncCode)
-      const performUpload = () => {
-        if (self.getSyncCode() === syncCode) {
-          self.lastSentCiphertext = encryptedText
-          if (!core.state.remoteHashHistory) core.state.remoteHashHistory = []
-          if (currentDataHash && !core.state.remoteHashHistory.includes(currentDataHash)) {
-            core.state.remoteHashHistory.push(currentDataHash)
-            if (core.state.remoteHashHistory.length > 50) {
-              core.state.remoteHashHistory.shift()
-            }
-          }
-        }
-        const serverTs = getServerTimestamp()
-        return docRef.set(
-          {
-            ciphertext: encryptedText,
-            updatedAt: serverTs,
-            hashOfdata: currentDataHash
-          },
-          { merge: true }
-        )
-      }
-
       const passphrase =
         core.SyncManager && core.SyncManager.settings
           ? core.SyncManager.settings.passphrase
           : ''
       if (!passphrase) {
         return Promise.reject(new Error('Master Passphrase is required for cloud upload.'))
+      }
+
+      const performUpload = (prevManifest = null) => {
+        const serverTs = getServerTimestamp()
+        return prepareFirestoreCiphertext({
+          docRef,
+          fullCiphertext: encryptedText,
+          passphrase,
+          dataHash: currentDataHash,
+          E2EE: core.E2EE,
+          serverTs,
+          ...(options.maxInlineChars ? { maxInlineChars: options.maxInlineChars } : {}),
+          ...(options.chunkSize ? { chunkSize: options.chunkSize } : {})
+        }).then((prepared) => {
+          if (self.getSyncCode() === syncCode) {
+            self.lastSentCiphertext = prepared.parentCiphertext
+            if (!core.state.remoteHashHistory) core.state.remoteHashHistory = []
+            if (currentDataHash && !core.state.remoteHashHistory.includes(currentDataHash)) {
+              core.state.remoteHashHistory.push(currentDataHash)
+              if (core.state.remoteHashHistory.length > 50) {
+                core.state.remoteHashHistory.shift()
+              }
+            }
+          }
+          return docRef
+            .set(
+              {
+                ciphertext: prepared.parentCiphertext,
+                chunked: prepared.chunked,
+                chunkCount: prepared.chunkCount,
+                updatedAt: serverTs,
+                hashOfdata: currentDataHash
+              },
+              { merge: true }
+            )
+            .then(() => {
+              if (prevManifest) {
+                cleanupPreviousChunks({
+                  docRef,
+                  prevManifest,
+                  currentPrefix: prepared.chunkPrefix
+                }).catch(() => {})
+              }
+            })
+        })
       }
 
       return docRef.get().then((doc) => {
@@ -163,15 +192,17 @@ export function createFirestoreBackupMethods(core) {
               return Promise.reject(err)
             })
             .then((remoteDecoded) => {
+              const prevManifest = isChunkedManifest(remoteDecoded) ? remoteDecoded : null
               const remoteHash =
-                remoteData.hashOfdata || core.computeDataHash(remoteDecoded)
+                remoteData.hashOfdata ||
+                (prevManifest ? prevManifest.hashOfdata : core.computeDataHash(remoteDecoded))
               if (remoteHash && remoteHash === currentDataHash) {
                 return Promise.resolve()
               }
-              return performUpload()
+              return performUpload(prevManifest)
             })
         }
-        return performUpload()
+        return performUpload(null)
       })
     })
   },
@@ -181,29 +212,46 @@ export function createFirestoreBackupMethods(core) {
     const syncCode = self.getSyncCode()
     return self
       .init()
-      .then(() => self.db.collection(COLLECTIONS.WORKSHOP_SYNC).doc(syncCode).get())
-      .then((doc) => {
-        if (doc && doc.exists && doc.data() && doc.data().ciphertext) {
-          const data = doc.data()
-          if (!data.ciphertext.startsWith('ENC:')) {
-            return Promise.reject(
-              new Error(
-                'Unencrypted cloud payload rejected. Zero-knowledge encryption required.'
+      .then(() => {
+        const docRef = self.db.collection(COLLECTIONS.WORKSHOP_SYNC).doc(syncCode)
+        return docRef.get().then((doc) => {
+          if (doc && doc.exists && doc.data() && doc.data().ciphertext) {
+            const data = doc.data()
+            if (!data.ciphertext.startsWith('ENC:')) {
+              return Promise.reject(
+                new Error(
+                  'Unencrypted cloud payload rejected. Zero-knowledge encryption required.'
+                )
               )
-            )
-          }
-          if (data.hashOfdata) {
-            if (!core.state.remoteHashHistory) core.state.remoteHashHistory = []
-            if (!core.state.remoteHashHistory.includes(data.hashOfdata)) {
-              core.state.remoteHashHistory.push(data.hashOfdata)
-              if (core.state.remoteHashHistory.length > 50) {
-                core.state.remoteHashHistory.shift()
+            }
+            if (data.hashOfdata) {
+              if (!core.state.remoteHashHistory) core.state.remoteHashHistory = []
+              if (!core.state.remoteHashHistory.includes(data.hashOfdata)) {
+                core.state.remoteHashHistory.push(data.hashOfdata)
+                if (core.state.remoteHashHistory.length > 50) {
+                  core.state.remoteHashHistory.shift()
+                }
               }
             }
+            const passphrase =
+              core.SyncManager && core.SyncManager.settings
+                ? core.SyncManager.settings.passphrase
+                : ''
+            if (data.chunked && passphrase) {
+              return resolveFirestoreCiphertext({
+                docRef,
+                parentCiphertext: data.ciphertext,
+                passphrase,
+                E2EE: core.E2EE
+              }).then((resolved) => ({
+                ciphertext: resolved.fullCiphertext,
+                predecodedPayload: resolved.payload
+              }))
+            }
+            return data.ciphertext
           }
-          return data.ciphertext
-        }
-        return null
+          return null
+        })
       })
   },
 
@@ -253,7 +301,14 @@ export function createFirestoreBackupMethods(core) {
                   : ''
               if (!passphrase) return
 
-              core.E2EE.decrypt(data.ciphertext, passphrase)
+              const docRef = self.db.collection(COLLECTIONS.WORKSHOP_SYNC).doc(syncCode)
+              resolveFirestoreCiphertext({
+                docRef,
+                parentCiphertext: data.ciphertext,
+                passphrase,
+                E2EE: core.E2EE
+              })
+                .then((resolved) => resolved?.payload || null)
                 .then((remotePayload) => {
                   if (!remotePayload) return
                   const currentLocal = core.getPayloadFromState()

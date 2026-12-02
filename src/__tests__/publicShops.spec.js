@@ -1443,4 +1443,376 @@ describe('Public Shops, Map & Verification', () => {
       localFirst.removePublicShopShare({ fetchImpl: mockFetchDenied })
     ).rejects.toThrow(/private key/i)
   })
+
+  it('downloads cached bike shop data on /sync in standard Bikefix backup JSON format and imports it cleanly as your own data (both on a fresh device and into an existing shop)', async () => {
+    // 1. Build signed public bundles for two shops
+    localFirst.setRole('shop', {
+      displayName: 'Marcus',
+      shopName: 'Camden Bikefix',
+      phone: '+44 20 7946 0001',
+      email: 'camden@bikefix.co.uk',
+      openingHours: 'Mon-Sat 09:00-18:00',
+      geohash: 'gcpvj0du'
+    })
+    await localFirst.savePart({
+      id: 'p_camden_brake',
+      title: 'Hydraulic Brake Bleed',
+      itemPrice: 12,
+      labourPrice: 35,
+      customerSelectable: true,
+      jobDescription: '## Included\nFresh mineral oil & pad check',
+      image: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII='
+    })
+    await localFirst.saveShopPage({
+      id: 'sp_camden_home',
+      url: '/',
+      title: 'Welcome to Camden Bikefix',
+      content: 'Same-day repairs in NW1.',
+      published: true
+    })
+    const camdenBundle = await localFirst.buildPublicShopShareBundle()
+
+    CryptoKeys._cachedKeyPair = null
+    localStorage.clear()
+    localFirst.resetState()
+    localFirst.setRole('shop', {
+      displayName: 'Hackney Owner',
+      shopName: 'Hackney Cycles',
+      openingHours: 'Tue-Sun 10:00-18:00',
+      geohash: 'gcpvn123'
+    })
+    await localFirst.savePart({
+      id: 'p_hackney_wheel',
+      title: 'Wheel Truing',
+      itemPrice: 0,
+      labourPrice: 28,
+      customerSelectable: true
+    })
+    const hackneyBundle = await localFirst.buildPublicShopShareBundle()
+
+    // 2. Customer caches both shops on their device and opens /sync
+    CryptoKeys._cachedKeyPair = null
+    localStorage.clear()
+    localFirst.resetState()
+    localFirst.setRole('customer', { displayName: 'Alex' })
+    await localFirst.applyPublicShopBundleForCustomer(camdenBundle)
+    const mockIdb = {
+      get: async (key) => (key === 'shop_public' ? [camdenBundle, hackneyBundle] : null),
+      set: async () => {}
+    }
+
+    // Intercept Blob downloads triggered by clicking Download buttons on /sync
+    const downloadedFiles = []
+    const origCreateObjectURL = URL.createObjectURL
+    const origRevokeObjectURL = URL.revokeObjectURL
+    const origAnchorClick = HTMLAnchorElement.prototype.click
+    URL.createObjectURL = vi.fn((blob) => {
+      downloadedFiles.push(blob)
+      return 'blob:mock-cache-download'
+    })
+    URL.revokeObjectURL = vi.fn()
+    HTMLAnchorElement.prototype.click = vi.fn()
+
+    try {
+      const syncEl = document.createElement('div')
+      renderSyncView(syncEl, { SimpleIDB: mockIdb })
+      await vi.waitFor(() => {
+        expect(
+          syncEl.querySelector('[data-testid="btn-download-cached-shop-shop_camden_bikefix"]')
+        ).not.toBeNull()
+        expect(
+          syncEl.querySelector('[data-testid="btn-download-cached-shop-shop_hackney_cycles"]')
+        ).not.toBeNull()
+        expect(syncEl.querySelector('[data-testid="btn-download-all-cached-shops"]')).not.toBeNull()
+      })
+
+      // Click per-shop Download button on Camden Bikefix
+      syncEl.querySelector('[data-testid="btn-download-cached-shop-shop_camden_bikefix"]').click()
+      await vi.waitFor(() => {
+        expect(downloadedFiles.length).toBe(1)
+      })
+
+      // Click header Download Cache button (exports all cached shops)
+      syncEl.querySelector('[data-testid="btn-download-all-cached-shops"]').click()
+      await vi.waitFor(() => {
+        expect(downloadedFiles.length).toBe(2)
+      })
+    } finally {
+      URL.createObjectURL = origCreateObjectURL
+      URL.revokeObjectURL = origRevokeObjectURL
+      HTMLAnchorElement.prototype.click = origAnchorClick
+    }
+
+    // Parse exported JSON payloads and verify standard Bikefix backup format + stripped foreign keys
+    const readBlobText = (blob) =>
+      typeof blob.text === 'function'
+        ? blob.text()
+        : new Promise((resolve, reject) => {
+            const r = new FileReader()
+            r.onload = () => resolve(String(r.result || ''))
+            r.onerror = () => reject(r.error)
+            r.readAsText(blob)
+          })
+
+    const singleShopBackup = JSON.parse(await readBlobText(downloadedFiles[0]))
+    expect(singleShopBackup.version).toBe(3)
+    expect(singleShopBackup.exportedFromCache).toBe(true)
+    expect(singleShopBackup.profile.shopName).toBe('Camden Bikefix')
+    expect(singleShopBackup.profile.openingHours).toBe('Mon-Sat 09:00-18:00')
+    expect(singleShopBackup.profile.geohash).toBe('gcpvj0du')
+    expect(singleShopBackup.parts.map((p) => p.id)).toEqual(['p_camden_brake'])
+    expect(singleShopBackup.parts[0].ownerPublicKey).toBeUndefined()
+    expect(singleShopBackup.parts[0].signature).toBeUndefined()
+    expect(singleShopBackup.parts[0].image).toContain('data:image/png;base64,')
+    expect(singleShopBackup.shopPages.map((p) => p.id)).toEqual(['sp_camden_home'])
+    expect(singleShopBackup.shopPages[0].ownerPublicKey).toBeUndefined()
+    expect(singleShopBackup.shopPages[0].signature).toBeUndefined()
+
+    const allCacheBackup = JSON.parse(await readBlobText(downloadedFiles[1]))
+    expect(allCacheBackup.parts.map((p) => p.id).sort()).toEqual([
+      'p_camden_brake',
+      'p_hackney_wheel'
+    ])
+
+    // 3. Scenario A: Brand-new blank device imports the downloaded cache JSON as its own data
+    CryptoKeys._cachedKeyPair = null
+    localStorage.clear()
+    localFirst.resetState()
+    const freshImportRes = localFirst.importBackupPayload(singleShopBackup)
+    expect(freshImportRes.adoptedFromCache).toBe(true)
+    expect(localFirst.state.role).toBe('shop')
+    expect(localFirst.state.profile.shopName).toBe('Camden Bikefix')
+    expect(localFirst.state.profile.openingHours).toBe('Mon-Sat 09:00-18:00')
+    expect(localFirst.getPartsCatalogue().map((p) => p.id)).toEqual(['p_camden_brake'])
+    expect(
+      localFirst.getShopPages(localFirst.getActiveShopId(), [], { includeUnpublished: true }).map((p) => p.id)
+    ).toEqual(['sp_camden_home'])
+
+    // 4. Scenario B: Existing Bike Shop Owner ("Brighton Spokes") imports the all-cache backup
+    //    -> keeps Brighton Spokes' own shop profile & adopts all parts/pages into shop_brighton_spokes!
+    localFirst.resetState()
+    localFirst.setRole('shop', {
+      displayName: 'Sam',
+      shopName: 'Brighton Spokes',
+      openingHours: 'Mon-Fri 08:30-17:30',
+      geohash: 'gcpc1234'
+    })
+    localFirst.importBackupPayload(allCacheBackup)
+    expect(localFirst.state.profile.shopName).toBe('Brighton Spokes')
+    expect(localFirst.state.profile.shopId).toBe('shop_brighton_spokes')
+    expect(localFirst.state.profile.openingHours).toBe('Mon-Fri 08:30-17:30')
+    expect(localFirst.getPartsCatalogue().map((p) => p.id).sort()).toEqual([
+      'p_camden_brake',
+      'p_hackney_wheel'
+    ])
+    expect(
+      localFirst.getShopPages(localFirst.getActiveShopId(), [], { includeUnpublished: true }).map((p) => p.id)
+    ).toEqual(['sp_camden_home'])
+  })
+
+  it('exports syncSettings (without plaintext passphrase) and lets users selectively choose which sections to import on /sync', async () => {
+    // 1. Create a rich workshop backup on Shop A ("Camden Bikefix")
+    localFirst.setRole('shop', {
+      displayName: 'Marcus',
+      ownerName: 'Marcus',
+      shopName: 'Camden Bikefix',
+      phone: '+44 20 7946 0001',
+      email: 'camden@bikefix.co.uk',
+      openingHours: 'Mon-Sat 09:00-18:00',
+      geohash: 'gcpvj0du',
+      staffNames: { mechanic: ['Tom', 'Priya'], receptionist: ['Elena'] },
+      roleNames: { shop: 'Marcus', mechanic: 'Tom' }
+    })
+    await localFirst.savePart({
+      id: 'p_camden_chain',
+      title: '11-Speed Chain Replacement',
+      itemPrice: 28,
+      labourPrice: 15,
+      customerSelectable: true
+    })
+    await localFirst.saveShopPage({
+      id: 'sp_camden_about',
+      url: '/about',
+      title: 'About Camden Bikefix',
+      content: 'Serving NW1 since 2018.',
+      published: true
+    })
+    await localFirst.saveBike({
+      id: 'bike_brompton_1',
+      name: 'Brompton M6L',
+      make: 'Brompton',
+      model: 'M6L',
+      frameNumber: 'BR-9911'
+    })
+    await localFirst.saveJob({
+      id: 'job_camden_1',
+      title: 'Full Winter Service',
+      bikeId: 'bike_brompton_1',
+      status: 'pending'
+    })
+    localFirst.setCustomerLocation({ geohash: 'gcpvj0du', radiusKm: 20 })
+    localFirst.SyncTargets.Firestore.setSyncCode('SHOP-CAMDEN1')
+    localFirst.SyncTargets.LocalLAN.setServerUrl('http://192.168.1.42:8787')
+    localFirst.SyncManager.settings.passphrase = 'super-secret-master-key'
+    localFirst.SyncManager.settings.enabledTargets = ['firestore', 'localLan']
+    localFirst.SyncManager.saveSyncSettings()
+
+    // Trigger "Export JSON Backup" on /sync and capture the Blob
+    const exportedBlobs = []
+    const origCreateObjectURL = URL.createObjectURL
+    const origRevokeObjectURL = URL.revokeObjectURL
+    const origAnchorClick = HTMLAnchorElement.prototype.click
+    URL.createObjectURL = vi.fn((blob) => {
+      exportedBlobs.push(blob)
+      return 'blob:mock-full-backup'
+    })
+    URL.revokeObjectURL = vi.fn()
+    HTMLAnchorElement.prototype.click = vi.fn()
+
+    let fullBackupJson = ''
+    try {
+      const exportEl = document.createElement('div')
+      renderSyncView(exportEl, {})
+      exportEl.querySelector('#btn-export-backup').click()
+      await vi.waitFor(() => {
+        expect(exportedBlobs.length).toBe(1)
+      })
+      fullBackupJson = await (typeof exportedBlobs[0].text === 'function'
+        ? exportedBlobs[0].text()
+        : new Promise((resolve, reject) => {
+            const r = new FileReader()
+            r.onload = () => resolve(String(r.result || ''))
+            r.onerror = () => reject(r.error)
+            r.readAsText(exportedBlobs[0])
+          }))
+    } finally {
+      URL.createObjectURL = origCreateObjectURL
+      URL.revokeObjectURL = origRevokeObjectURL
+      HTMLAnchorElement.prototype.click = origAnchorClick
+    }
+
+    const parsedExport = JSON.parse(fullBackupJson)
+    expect(parsedExport.syncSettings).toEqual({
+      syncCode: 'SHOP-CAMDEN1',
+      enabledTargets: ['firestore', 'localLan'],
+      lanServerUrl: 'http://192.168.1.42:8787',
+      shareMode: false
+    })
+    // Security: plaintext master passphrase must never leak into exported JSON
+    expect(fullBackupJson).not.toContain('super-secret-master-key')
+
+    // 2. Switch to another existing shop ("Brighton Spokes") with its own data & sync code
+    CryptoKeys._cachedKeyPair = null
+    localStorage.clear()
+    localFirst.resetState()
+    localFirst.setRole('shop', {
+      displayName: 'Sam',
+      ownerName: 'Sam',
+      shopName: 'Brighton Spokes',
+      openingHours: 'Mon-Fri 08:30-17:30',
+      geohash: 'gcpc1234'
+    })
+    await localFirst.saveShopPage({
+      id: 'sp_brighton_home',
+      url: '/',
+      title: 'Brighton Spokes Home',
+      content: 'By the seafront.',
+      published: true
+    })
+    await localFirst.saveJob({
+      id: 'job_brighton_1',
+      title: 'Puncture Repair',
+      status: 'pending'
+    })
+    localFirst.SyncTargets.Firestore.setSyncCode('SHOP-BRIGHTON')
+    localFirst.SyncTargets.LocalLAN.setServerUrl('http://10.0.0.5:8787')
+    localFirst.SyncManager.settings.enabledTargets = ['firestore']
+    localFirst.SyncManager.saveSyncSettings()
+
+    const syncEl = document.createElement('div')
+    renderSyncView(syncEl, {})
+
+    const selectBackupFile = async (jsonStr, filename = 'camden-backup.json') => {
+      const input = syncEl.querySelector('#input-import-backup')
+      const file = new File([jsonStr], filename, { type: 'application/json' })
+      Object.defineProperty(input, 'files', { value: [file], configurable: true })
+      input.dispatchEvent(new Event('change'))
+      await vi.waitFor(() => {
+        expect(syncEl.querySelector('[data-testid="import-backup-options"]')).not.toBeNull()
+      })
+    }
+
+    // 3. Load full backup -> test Select None -> pick ONLY parts + bikes
+    await selectBackupFile(fullBackupJson, 'camden-backup.json')
+    expect(syncEl.querySelector('[data-testid="chk-import-profile"]').checked).toBe(true)
+    expect(syncEl.querySelector('[data-testid="chk-import-parts"]').checked).toBe(true)
+    expect(syncEl.querySelector('[data-testid="chk-import-pages"]').checked).toBe(true)
+    expect(syncEl.querySelector('[data-testid="chk-import-bikes"]').checked).toBe(true)
+    expect(syncEl.querySelector('[data-testid="chk-import-jobs"]').checked).toBe(true)
+    expect(syncEl.querySelector('[data-testid="chk-import-settings"]').checked).toBe(true)
+    expect(syncEl.querySelector('[data-testid="chk-import-syncSettings"]').checked).toBe(true)
+
+    syncEl.querySelector('[data-testid="btn-import-select-none"]').click()
+    expect(syncEl.querySelector('[data-testid="btn-confirm-import-backup"]').disabled).toBe(true)
+
+    const toggleSection = (key, checked) => {
+      const chk = syncEl.querySelector(`[data-testid="chk-import-${key}"]`)
+      chk.checked = checked
+      chk.dispatchEvent(new Event('change'))
+    }
+    toggleSection('parts', true)
+    toggleSection('bikes', true)
+    expect(syncEl.querySelector('[data-testid="btn-confirm-import-backup"]').disabled).toBe(false)
+
+    syncEl.querySelector('[data-testid="btn-confirm-import-backup"]').click()
+    expect(syncEl.querySelector('[data-testid="import-backup-options"]')).toBeNull()
+
+    // ONLY parts (adopted into Brighton Spokes) & bikes should be imported!
+    expect(localFirst.getPartsCatalogue().map((p) => p.id)).toContain('p_camden_chain')
+    expect((localFirst.state.bikes || []).map((b) => b.id)).toEqual(['bike_brompton_1'])
+    // Everything else must remain strictly Brighton Spokes' original data
+    expect(localFirst.state.profile.shopName).toBe('Brighton Spokes')
+    expect(localFirst.state.profile.ownerName).toBe('Sam')
+    expect(
+      localFirst.getShopPages(localFirst.getActiveShopId(), [], { includeUnpublished: true }).map((p) => p.id)
+    ).toEqual(['sp_brighton_home'])
+    expect((localFirst.state.jobs || []).map((j) => j.id)).toEqual(['job_brighton_1'])
+    expect(localFirst.SyncTargets.Firestore.getExistingSyncCode()).toBe('SHOP-BRIGHTON')
+    expect(localFirst.SyncTargets.LocalLAN.getServerUrl()).toBe('http://10.0.0.5:8787')
+    expect(localFirst.SyncManager.settings.enabledTargets).toEqual(['firestore'])
+
+    // 4. Load again and import ONLY local profile & syncSettings
+    await selectBackupFile(fullBackupJson, 'camden-backup.json')
+    syncEl.querySelector('[data-testid="btn-import-select-none"]').click()
+    toggleSection('profile', true)
+    toggleSection('syncSettings', true)
+    syncEl.querySelector('[data-testid="btn-confirm-import-backup"]').click()
+
+    expect(localFirst.state.profile.shopName).toBe('Camden Bikefix')
+    expect(localFirst.state.profile.ownerName).toBe('Marcus')
+    expect(localFirst.state.profile.staffNames.mechanic).toEqual(['Tom', 'Priya'])
+    expect(localFirst.state.profile.roleNames.mechanic).toBe('Tom')
+    expect(localFirst.SyncTargets.Firestore.getExistingSyncCode()).toBe('SHOP-CAMDEN1')
+    expect(localFirst.SyncTargets.LocalLAN.getServerUrl()).toBe('http://192.168.1.42:8787')
+    expect(localFirst.SyncManager.settings.enabledTargets).toEqual(['firestore', 'localLan'])
+    // Jobs still untouched because jobs was unchecked
+    expect((localFirst.state.jobs || []).map((j) => j.id)).toEqual(['job_brighton_1'])
+
+    // 5. Verify cached-shop backup defaults profile checkbox to unchecked on an existing shop
+    const cacheExport = {
+      ...parsedExport,
+      exportedFromCache: true,
+      bikes: [],
+      jobs: [],
+      syncSettings: undefined
+    }
+    await selectBackupFile(JSON.stringify(cacheExport), 'bikefix_cache_camden.json')
+    expect(syncEl.querySelector('[data-testid="chk-import-profile"]').checked).toBe(false)
+    expect(syncEl.querySelector('[data-testid="chk-import-parts"]').checked).toBe(true)
+    expect(syncEl.querySelector('[data-testid="chk-import-pages"]').checked).toBe(true)
+    expect(syncEl.querySelector('[data-testid="chk-import-bikes"]').disabled).toBe(true)
+    expect(syncEl.querySelector('[data-testid="chk-import-syncSettings"]').disabled).toBe(true)
+    syncEl.querySelector('[data-testid="btn-cancel-import-backup"]').click()
+    expect(syncEl.querySelector('[data-testid="import-backup-options"]')).toBeNull()
+  })
 })

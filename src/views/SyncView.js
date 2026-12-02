@@ -29,6 +29,7 @@ export function renderSyncView(container, app) {
   let feedbackMsg = ''
   let showMasterPassphrase = false
   let cachedIdbPublicShops = []
+  let pendingImportBackup = null
   let destroyed = false
 
   function loadIdbCachedShops() {
@@ -141,7 +142,7 @@ export function renderSyncView(container, app) {
             Your data stays local on this device and can be synced across workshop devices with end-to-end <strong>AES-256-GCM</strong> encryption and <strong>ECDSA P-256</strong> signatures.
           </p>
 
-          ${feedbackMsg ? `<div class="status-banner status-banner-info" data-testid="sync-feedback-banner">${feedbackMsg}</div>` : ''}
+          ${feedbackMsg ? `<div class="status-banner status-banner-info" data-testid="sync-feedback-banner">${escapeHtml(feedbackMsg)}</div>` : ''}
           ${renderProfileConflictCardHtml(localFirst.pendingProfileConflicts)}
 
           ${
@@ -379,13 +380,16 @@ export function renderSyncView(container, app) {
                   <div>
                     <h3 style="margin: 0;">&#128230; Cached Bike Shops (${cachedShops.length})</h3>
                     <div class="panel-hint" style="margin: 2px 0 0 0;">
-                      Verified public menus &amp; pages saved locally on this device for fast offline browsing${cachedShops.length > 0 ? ` (&approx;${formatApproxSize(totalBytes)})` : ''}.
+                      Verified public menus &amp; pages saved locally on this device for fast offline browsing${cachedShops.length > 0 ? ` (&approx;${formatApproxSize(totalBytes)})` : ''}. Downloadable in Bikefix backup format and importable as your own data.
                     </div>
                   </div>
                   ${
                     cachedShops.length > 0
                       ? `
                     <div class="role-toggle-row" style="gap: 6px;">
+                      <button type="button" id="btn-download-all-cached-shops" data-testid="btn-download-all-cached-shops" class="btn btn-secondary btn-sm" title="Download all cached bike shops as an importable Bikefix JSON backup">
+                        &#11015; Download Cache
+                      </button>
                       <button type="button" id="btn-refresh-cached-shops" data-testid="btn-refresh-cached-shops" class="btn btn-secondary btn-sm">
                         &#128260; Refresh All
                       </button>
@@ -437,6 +441,7 @@ export function renderSyncView(container, app) {
                                       : ''
                                   }
                                   <a href="${escapeAttr(getShopStorefrontPath(shop.shopId))}" class="btn btn-secondary btn-sm">View</a>
+                                  <button type="button" class="btn btn-secondary btn-sm" data-action="download-cached-shop" data-shop-id="${escapeAttr(shop.shopId)}" data-testid="btn-download-cached-shop-${escapeAttr(shop.shopId)}" title="Download this cached shop in Bikefix backup JSON format (importable as your own data)">Download</button>
                                   <button type="button" class="btn btn-secondary btn-sm" data-action="refresh-cached-shop" data-shop-id="${escapeAttr(shop.shopId)}">Refresh</button>
                                   <button type="button" class="btn btn-text btn-sm" data-action="remove-cached-shop" data-shop-id="${escapeAttr(shop.shopId)}" title="Remove cached shop">&times; Remove</button>
                                 </div>
@@ -474,6 +479,144 @@ export function renderSyncView(container, app) {
                 <input type="file" id="input-import-backup" accept=".json,.txt" style="display: none;" />
               </label>
             </div>
+            ${
+              pendingImportBackup
+                ? (() => {
+                    const s = pendingImportBackup.summary
+                    const sel = pendingImportBackup.selection
+                    const hasOwnShop =
+                      localFirst.state?.role === 'shop' &&
+                      Boolean(String(localFirst.state?.profile?.shopName || '').trim())
+                    const profileBits = [
+                      s.shopName,
+                      s.ownerName,
+                      s.staffCount > 0 ? `${s.staffCount} staff` : ''
+                    ]
+                      .filter(Boolean)
+                      .join(' · ')
+                    const items = [
+                      {
+                        key: 'profile',
+                        label: 'Local Profile & Shop Details',
+                        available: s.hasProfile,
+                        detail: s.hasProfile
+                          ? `${profileBits || 'Saved profile'}${s.exportedFromCache && hasOwnShop ? ' (unchecked by default to keep your shop)' : ''}`
+                          : 'None in file'
+                      },
+                      {
+                        key: 'parts',
+                        label: 'Parts & Pricing Catalogue',
+                        available: s.partsCount > 0,
+                        detail: `${s.partsCount} item(s)`
+                      },
+                      {
+                        key: 'pages',
+                        label: 'Shop Pages',
+                        available: s.pagesCount > 0,
+                        detail: `${s.pagesCount} page(s)`
+                      },
+                      {
+                        key: 'bikes',
+                        label: 'Bikes & Service History',
+                        available: s.bikesCount > 0,
+                        detail: `${s.bikesCount} bike(s)`
+                      },
+                      {
+                        key: 'jobs',
+                        label: 'Repair Jobs & Logs',
+                        available: s.jobsCount > 0,
+                        detail: `${s.jobsCount} job(s)`
+                      },
+                      {
+                        key: 'settings',
+                        label: 'App Preferences & Location',
+                        available: s.hasSettings,
+                        detail: s.hasSettings
+                          ? 'Selected shop, location & UI preferences'
+                          : 'None in file'
+                      },
+                      {
+                        key: 'syncSettings',
+                        label: 'Sync Settings',
+                        available: s.hasSyncSettings,
+                        detail: s.hasSyncSettings
+                          ? s.syncCode
+                            ? `Channel ${s.syncCode}, Cloud/LAN targets`
+                            : 'Cloud/LAN sync targets & LAN URL'
+                          : 'None in file'
+                      }
+                    ]
+                    const selectedCount = items.filter((it) => it.available && sel[it.key]).length
+                    return `
+                      <div
+                        class="import-options-panel"
+                        data-testid="import-backup-options"
+                        style="margin-top: 12px; padding: 12px; border: 1px solid var(--border-dark); border-radius: 8px; background: var(--surface-raised);"
+                      >
+                        <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 8px;">
+                          <div>
+                            <strong>Choose what to import</strong>
+                            <span class="panel-hint" style="margin-left: 6px;">
+                              ${escapeHtml(pendingImportBackup.fileName)}${s.exportedFromCache ? ' · Cached shop backup' : ''}
+                            </span>
+                          </div>
+                          <div class="role-toggle-row" style="gap: 6px;">
+                            <button type="button" id="btn-import-select-all" data-testid="btn-import-select-all" class="btn btn-text btn-sm">
+                              Select All
+                            </button>
+                            <button type="button" id="btn-import-select-none" data-testid="btn-import-select-none" class="btn btn-text btn-sm">
+                              Select None
+                            </button>
+                          </div>
+                        </div>
+                        <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 8px; margin: 10px 0;">
+                          ${items
+                            .map(
+                              (it) => `
+                            <label
+                              style="display: flex; align-items: flex-start; gap: 8px; padding: 8px 10px; border: 1px solid var(--border-dark); border-radius: 6px; cursor: ${it.available ? 'pointer' : 'not-allowed'}; opacity: ${it.available ? '1' : '0.55'};"
+                            >
+                              <input
+                                type="checkbox"
+                                data-import-section="${escapeAttr(it.key)}"
+                                data-testid="chk-import-${escapeAttr(it.key)}"
+                                ${it.available && sel[it.key] ? 'checked' : ''}
+                                ${it.available ? '' : 'disabled'}
+                                style="margin-top: 2px;"
+                              />
+                              <span style="min-width: 0;">
+                                <span style="display: block; font-weight: 600; font-size: 0.9rem;">${escapeHtml(it.label)}</span>
+                                <span class="panel-hint" style="display: block; margin: 2px 0 0 0;">${escapeHtml(it.detail)}</span>
+                              </span>
+                            </label>
+                          `
+                            )
+                            .join('')}
+                        </div>
+                        <div class="role-toggle-row" style="gap: 8px; margin-top: 10px;">
+                          <button
+                            type="button"
+                            id="btn-confirm-import-backup"
+                            data-testid="btn-confirm-import-backup"
+                            class="btn btn-primary btn-sm"
+                            ${selectedCount === 0 ? 'disabled' : ''}
+                          >
+                            Import Selected (${selectedCount})
+                          </button>
+                          <button
+                            type="button"
+                            id="btn-cancel-import-backup"
+                            data-testid="btn-cancel-import-backup"
+                            class="btn btn-secondary btn-sm"
+                          >
+                            Cancel
+                          </button>
+                        </div>
+                      </div>
+                    `
+                  })()
+                : ''
+            }
           </div>
         </div>
       </div>
@@ -755,6 +898,45 @@ export function renderSyncView(container, app) {
         })
     })
 
+    const exportCacheBackup = (shopId = null) => {
+      const payload = localFirst.exportCachedShopsAsBackupPayload(shopId, cachedIdbPublicShops)
+      if (!payload) {
+        feedbackMsg = 'No cached bike shop data available to download.'
+        render()
+        return
+      }
+      const pwd = wrapper.querySelector('#backup-passphrase')?.value.trim() || ''
+      const exportPromise = pwd
+        ? localFirst.E2EE.encrypt(payload, pwd)
+        : Promise.resolve(JSON.stringify(payload, null, 2))
+      const slug = shopId
+        ? String(shopId)
+            .replace(/^shop_/, '')
+            .replace(/[^a-z0-9_-]+/gi, '_')
+        : 'all'
+      const filename = `bikefix_cache_${slug}_${localFirst.getTodayKey()}.json`
+      exportPromise.then((contentStr) => {
+        triggerFileDownload(contentStr, filename)
+        const label = shopId ? payload.profile?.shopName || shopId : 'all cached bike shops'
+        feedbackMsg = pwd
+          ? `Downloaded encrypted backup for ${label} (${payload.parts.length} menu item(s), ${payload.shopPages.length} page(s)) — importable as your own data!`
+          : `Downloaded backup JSON for ${label} (${payload.parts.length} menu item(s), ${payload.shopPages.length} page(s)) — importable as your own data!`
+        render()
+      })
+    }
+
+    wrapper.querySelector('#btn-download-all-cached-shops')?.addEventListener('click', () => {
+      exportCacheBackup(null)
+    })
+
+    wrapper.querySelectorAll('[data-action="download-cached-shop"]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const shopId = btn.getAttribute('data-shop-id') || ''
+        if (!shopId) return
+        exportCacheBackup(shopId)
+      })
+    })
+
     wrapper.querySelector('#btn-clear-all-cached-shops')?.addEventListener('click', () => {
       localFirst
         .clearAllCachedShops(app?.SimpleIDB || null)
@@ -868,7 +1050,17 @@ export function renderSyncView(container, app) {
 
     wrapper.querySelector('#btn-export-backup')?.addEventListener('click', () => {
       const pwd = wrapper.querySelector('#backup-passphrase')?.value.trim() || ''
-      const payload = localFirst.getPayloadFromState()
+      const payload = {
+        ...localFirst.getPayloadFromState(),
+        syncSettings: {
+          syncCode: localFirst.SyncTargets.Firestore.getExistingSyncCode() || '',
+          enabledTargets: Array.isArray(localFirst.SyncManager.settings.enabledTargets)
+            ? [...localFirst.SyncManager.settings.enabledTargets]
+            : [],
+          lanServerUrl: localFirst.SyncTargets.LocalLAN?.getServerUrl() || '',
+          shareMode: isFirestoreShareMode()
+        }
+      }
       const exportPromise = pwd
         ? localFirst.E2EE.encrypt(payload, pwd)
         : Promise.resolve(JSON.stringify(payload, null, 2))
@@ -895,22 +1087,116 @@ export function renderSyncView(container, app) {
 
         parsePromise
           .then((imported) => {
-            const merged = localFirst.mergeStatePayloads(
-              localFirst.getPayloadFromState(),
-              imported
-            )
-            localFirst.applyPayloadToState(merged)
-            localFirst.saveState()
-            updateAppUser()
-            feedbackMsg = 'Backup restored and merged into local storage!'
+            const summary = localFirst.summarizeBackupPayload(imported)
+            if (!summary) {
+              throw new Error('Unrecognized backup file format.')
+            }
+            const hasOwnShop =
+              localFirst.state?.role === 'shop' &&
+              Boolean(String(localFirst.state?.profile?.shopName || '').trim())
+            pendingImportBackup = {
+              fileName: file.name || 'backup.json',
+              payload: imported,
+              summary,
+              selection: {
+                profile: summary.hasProfile && !(summary.exportedFromCache && hasOwnShop),
+                parts: summary.partsCount > 0,
+                pages: summary.pagesCount > 0,
+                bikes: summary.bikesCount > 0,
+                jobs: summary.jobsCount > 0,
+                settings: summary.hasSettings && !summary.exportedFromCache,
+                syncSettings: summary.hasSyncSettings
+              }
+            }
+            feedbackMsg = `Loaded "${pendingImportBackup.fileName}". Select which data to import below.`
             render()
           })
           .catch((err) => {
+            pendingImportBackup = null
             feedbackMsg = `Backup restore failed: ${err.message || err}`
             render()
           })
       }
       reader.readAsText(file)
+    })
+
+    wrapper.querySelectorAll('[data-import-section]').forEach((chk) => {
+      chk.addEventListener('change', (e) => {
+        if (!pendingImportBackup) return
+        const key = chk.getAttribute('data-import-section')
+        if (!key) return
+        pendingImportBackup.selection[key] = Boolean(e.target.checked)
+        render()
+      })
+    })
+
+    wrapper.querySelector('#btn-import-select-all')?.addEventListener('click', () => {
+      if (!pendingImportBackup) return
+      const s = pendingImportBackup.summary
+      pendingImportBackup.selection = {
+        profile: s.hasProfile,
+        parts: s.partsCount > 0,
+        pages: s.pagesCount > 0,
+        bikes: s.bikesCount > 0,
+        jobs: s.jobsCount > 0,
+        settings: s.hasSettings,
+        syncSettings: s.hasSyncSettings
+      }
+      render()
+    })
+
+    wrapper.querySelector('#btn-import-select-none')?.addEventListener('click', () => {
+      if (!pendingImportBackup) return
+      pendingImportBackup.selection = {
+        profile: false,
+        parts: false,
+        pages: false,
+        bikes: false,
+        jobs: false,
+        settings: false,
+        syncSettings: false
+      }
+      render()
+    })
+
+    wrapper.querySelector('#btn-cancel-import-backup')?.addEventListener('click', () => {
+      pendingImportBackup = null
+      feedbackMsg = 'Import cancelled.'
+      render()
+    })
+
+    wrapper.querySelector('#btn-confirm-import-backup')?.addEventListener('click', () => {
+      if (!pendingImportBackup) return
+      const sel = pendingImportBackup.selection
+      const anySelected = Object.values(sel).some(Boolean)
+      if (!anySelected) {
+        feedbackMsg = 'Please select at least one section to import.'
+        render()
+        return
+      }
+      try {
+        const res = localFirst.importBackupPayload(pendingImportBackup.payload, sel)
+        pendingImportBackup = null
+        updateAppUser()
+        const importedSummary = [
+          sel.profile ? 'profile' : '',
+          sel.parts ? `${res.partsCount} part(s)` : '',
+          sel.pages ? `${res.pagesCount} page(s)` : '',
+          sel.bikes ? `${res.bikesCount} bike(s)` : '',
+          sel.jobs ? `${res.jobsCount} job(s)` : '',
+          sel.settings ? 'preferences' : '',
+          sel.syncSettings && res.syncSettingsApplied ? 'sync settings' : ''
+        ]
+          .filter(Boolean)
+          .join(', ')
+        feedbackMsg = res.adoptedFromCache
+          ? `Imported cached shop data (${importedSummary}) as your own!`
+          : `Imported selected backup data (${importedSummary})!`
+        render()
+      } catch (err) {
+        feedbackMsg = `Backup restore failed: ${err.message || err}`
+        render()
+      }
     })
   }
 

@@ -272,12 +272,30 @@ export function createFirestoreBackupMethods(core) {
                   }
 
                   if (currentHash !== remoteHash) {
-                    const merged = core.mergeStatePayloads(currentLocal, remotePayload)
+                    const mergeOpts = core.SyncManager?.buildMergeOptions
+                      ? core.SyncManager.buildMergeOptions(currentLocal)
+                      : {}
+                    const merged = core.mergeStatePayloads(currentLocal, remotePayload, mergeOpts)
+                    const detectedConflicts =
+                      mergeOpts.conflictStrategy === 'ask'
+                        ? core.detectSyncProfileConflicts(currentLocal, remotePayload, merged, {
+                            lastSyncedAt: mergeOpts.lastSyncedAt,
+                            localDirty: mergeOpts.localDirty,
+                            includeAllFields: true,
+                            includeItems: true
+                          })
+                        : null
                     const mergedHash = core.computeDataHash(merged)
                     if (mergedHash !== currentHash) {
                       core.applyPayloadToState(merged)
                       core.saveState(true)
                       core.emitChange('multi_device_sync', { syncCode, remoteHash })
+                    }
+                    if (detectedConflicts) {
+                      core.pendingProfileConflicts = detectedConflicts
+                      core.emitChange('profile_conflict', { conflicts: detectedConflicts })
+                    } else if (core.SyncManager?.markSyncedNow) {
+                      core.SyncManager.markSyncedNow()
                     }
                   }
                 })

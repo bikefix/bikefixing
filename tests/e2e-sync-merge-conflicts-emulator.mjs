@@ -161,8 +161,22 @@ async function run() {
     await ffPage.click('#btn-close-shop-pages')
 
     // ------------------------------------------------------------------
-    // 3. FIREFOX scans Chromium's QR Pairing Link -> Conflict Prompt appears!
+    // 3. FIREFOX switches its per-device Merge Conflict setting from default
+    //    "Prefer Local" -> "Ask Me", then scans Chromium's QR Pairing Link ->
+    //    Conflict Prompt appears!
     // ------------------------------------------------------------------
+    await ffPage.goto(`${server.baseUrl}/sync?emulator=1`, { waitUntil: 'domcontentloaded' })
+    await ffPage.waitForSelector('[data-testid="conflict-strategy-section"]')
+    assert.equal(
+      await ffPage.locator('[data-testid="conflict-strategy-local"]').isChecked(),
+      true,
+      'Per-device merge conflict strategy must default to Prefer Local'
+    )
+    await ffPage.check('[data-testid="conflict-strategy-ask"]')
+    await ffPage.waitForFunction(
+      () => document.querySelector('[data-testid="conflict-strategy-ask"]')?.checked === true
+    )
+
     await ffPage.goto(firefoxPairingUrl, { waitUntil: 'domcontentloaded' })
     await ffPage.waitForSelector('[data-testid="profile-conflict-card"]', { timeout: 15000 })
 
@@ -210,11 +224,13 @@ async function run() {
     const ffFinal = await ffPage.evaluate(() => ({
       displayName: window.HabitualCore.state.profile?.displayName,
       shopName: window.HabitualCore.state.profile?.shopName,
-      openingHours: window.HabitualCore.state.profile?.openingHours
+      openingHours: window.HabitualCore.state.profile?.openingHours,
+      conflictStrategy: window.HabitualCore.SyncManager.getConflictStrategy()
     }))
     assert.equal(ffFinal.displayName, 'Bob North', 'Firefox must keep its local user displayName')
     assert.equal(ffFinal.shopName, 'Bikefix North')
     assert.equal(ffFinal.openingHours, 'Mon-Fri 09:00-18:00')
+    assert.equal(ffFinal.conflictStrategy, 'ask', 'Firefox must retain its per-device Ask Me strategy')
 
     // Verify Chromium ALSO receives the resolved Shop Name, Opening Hours, Part B, and Page B live!
     await chromePage.goto(`${server.baseUrl}/jobs?emulator=1`, { waitUntil: 'domcontentloaded' })
@@ -247,7 +263,8 @@ async function run() {
     const chromeFinal = await chromePage.evaluate(() => ({
       displayName: window.HabitualCore.state.profile?.displayName,
       shopName: window.HabitualCore.state.profile?.shopName,
-      openingHours: window.HabitualCore.state.profile?.openingHours
+      openingHours: window.HabitualCore.state.profile?.openingHours,
+      conflictStrategy: window.HabitualCore.SyncManager.getConflictStrategy()
     }))
     assert.equal(
       chromeFinal.displayName,
@@ -256,6 +273,11 @@ async function run() {
     )
     assert.equal(chromeFinal.shopName, 'Bikefix North')
     assert.equal(chromeFinal.openingHours, 'Mon-Fri 09:00-18:00')
+    assert.equal(
+      chromeFinal.conflictStrategy,
+      'local',
+      'Chromium must keep its own per-device Prefer Local strategy (never overwritten by Firefox)'
+    )
 
     await chromeCtx.close()
     await ffCtx.close()

@@ -170,7 +170,9 @@ export function renderSyncView(container, app) {
     const syncCode = localFirst.SyncTargets.Firestore.getSyncCode()
     const firestoreEnabled = localFirst.SyncManager.isTargetEnabled('firestore')
     const lanEnabled = localFirst.SyncManager.isTargetEnabled('localLan')
-    const lanUrl = localFirst.SyncTargets.LocalLAN?.getServerUrl() || ''
+    const conflictStrategy = localFirst.SyncManager.getConflictStrategy()
+    const existingLanUrlInput = wrapper.querySelector('#input-lan-sync-url')?.value || ''
+    const lanUrl = existingLanUrlInput || localFirst.SyncTargets.LocalLAN?.getServerUrl() || ''
     const savedPassphrase = localFirst.SyncManager.settings.passphrase || ''
     const existingPassInput = wrapper.querySelector('#input-sync-passphrase')?.value || ''
     const displayedPassphrase = savedPassphrase || existingPassInput
@@ -591,6 +593,58 @@ export function renderSyncView(container, app) {
                 <button type="button" id="btn-save-lan-sync" data-testid="btn-save-lan-sync" class="btn btn-secondary btn-sm">
                   Save &amp; Test LAN
                 </button>
+              </div>
+            </div>
+
+            <div
+              class="form-field"
+              data-testid="conflict-strategy-section"
+              style="margin-top: 14px; padding: 12px; border-radius: 8px; border: 1px solid var(--border-dark);"
+            >
+              <strong>&#9878;&#65039; Merge Conflict Handling (This Device Only)</strong>
+              <p class="panel-hint" style="margin: 4px 0 10px 0;">
+                New items added on different devices are always merged together. Choose what happens on <strong>this device</strong> if the same shop detail, part, page, bike, or job was edited on two devices before syncing (saved only on this device):
+              </p>
+              <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 8px;">
+                ${[
+                  {
+                    value: 'local',
+                    label: 'Prefer Local (Default)',
+                    desc: 'Keep this device’s edits on conflicts. Non-conflicting cloud updates still sync automatically.'
+                  },
+                  {
+                    value: 'cloud',
+                    label: 'Prefer Cloud',
+                    desc: 'Let the synced cloud/other device version win when conflicting edits occur.'
+                  },
+                  {
+                    value: 'ask',
+                    label: 'Ask Me',
+                    desc: 'Pause and ask me to pick between this device and the cloud for each conflict.'
+                  }
+                ]
+                  .map(
+                    (opt) => `
+                  <label
+                    style="display: flex; align-items: flex-start; gap: 8px; padding: 8px 10px; border: 1px solid ${conflictStrategy === opt.value ? 'var(--accent, #ed6803)' : 'var(--border-dark)'}; border-radius: 6px; cursor: pointer;"
+                  >
+                    <input
+                      type="radio"
+                      name="sync-conflict-strategy"
+                      value="${opt.value}"
+                      data-conflict-strategy="${opt.value}"
+                      data-testid="conflict-strategy-${opt.value}"
+                      ${conflictStrategy === opt.value ? 'checked' : ''}
+                      style="margin-top: 2px;"
+                    />
+                    <span>
+                      <span style="display: block; font-weight: 600; font-size: 0.9rem;">${opt.label}</span>
+                      <span class="panel-hint" style="display: block; margin: 2px 0 0 0;">${opt.desc}</span>
+                    </span>
+                  </label>
+                `
+                  )
+                  .join('')}
               </div>
             </div>
           </div>
@@ -1194,6 +1248,23 @@ export function renderSyncView(container, app) {
       }
       setFeedback('Multi-Device Pairing Link copied to clipboard!', 'success')
       render()
+    })
+
+    wrapper.querySelectorAll('[data-conflict-strategy]').forEach((radio) => {
+      radio.addEventListener('change', (e) => {
+        if (!e.target.checked) return
+        const nextStrategy = localFirst.SyncManager.setConflictStrategy(e.target.value)
+        const labels = {
+          local: 'Prefer Local',
+          cloud: 'Prefer Cloud',
+          ask: 'Ask Me'
+        }
+        setFeedback(
+          `Saved per-device conflict preference: ${labels[nextStrategy] || nextStrategy} (only applies to this device).`,
+          'success'
+        )
+        render()
+      })
     })
 
     wrapper.querySelector('#toggle-lan-sync')?.addEventListener('change', (e) => {

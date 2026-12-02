@@ -1999,4 +1999,394 @@ describe('Sync, Encryption, LAN & Conflict Resolution', () => {
       localFirst.SyncTargets.Firestore.db = origDb
     }
   })
+
+  it('supports per-device merge conflict strategy (default Prefer Local, Prefer Cloud, Ask Me) across profile fields and conflicting items while keeping fast-forward sync working', async () => {
+    const mockDocs = new Map()
+    const mockDb = {
+      collection: (colName) => ({
+        doc: (docId) => {
+          const key = `${colName}/${docId}`
+          return {
+            get: async () => ({
+              exists: mockDocs.has(key),
+              data: () => mockDocs.get(key)
+            }),
+            set: async (data) => {
+              mockDocs.set(key, data)
+            },
+            onSnapshot: () => () => {}
+          }
+        }
+      })
+    }
+
+    const origInit = localFirst.SyncTargets.Firestore.init
+    const origDb = localFirst.SyncTargets.Firestore.db
+    localFirst.SyncTargets.Firestore.init = async () => mockDb
+    localFirst.SyncTargets.Firestore.db = mockDb
+
+    const syncCode = 'CFL-STRAT1'
+    const passphrase = 'ConflictStrategyTestPass2026!'
+
+    const seedBaseState = (baseTs) => {
+      localStorage.clear()
+      localFirst.resetState()
+      localFirst.setRole('shop', {
+        displayName: 'Marcus',
+        ownerName: 'Marcus',
+        shopName: 'Base Workshop',
+        openingHours: 'Mon-Fri 09:00-17:00',
+        phone: '020 7946 0000'
+      })
+      localFirst.state.parts = [
+        {
+          id: 'part_shared',
+          title: 'Shimano Chain',
+          itemPrice: 20,
+          labourPrice: 15,
+          stockQty: 5,
+          updatedAt: baseTs
+        }
+      ]
+      localFirst.state.shopPages = [
+        {
+          id: 'page_shared',
+          url: '/pricing',
+          title: 'Pricing',
+          content: 'Base pricing',
+          updatedAt: baseTs
+        }
+      ]
+      localFirst.state.bikes = [
+        {
+          id: 'bike_shared',
+          make: 'Brompton',
+          model: 'C Line',
+          displayName: 'Brompton C Line',
+          frameNumber: 'BR-001',
+          updatedAt: baseTs
+        }
+      ]
+      localFirst.state.jobs = [
+        {
+          id: 'job_shared',
+          name: 'Annual Service',
+          status: 'ToDo',
+          notes: 'Initial notes',
+          updatedAt: baseTs,
+          chat: {
+            c_base: { sender: 'Marcus', text: 'Checked in', createdAt: baseTs }
+          }
+        }
+      ]
+      localFirst.state.updatedAt = baseTs
+      localFirst.saveState(true)
+      localFirst.SyncTargets.Firestore.setSyncCode(syncCode)
+      localFirst.SyncManager.settings.passphrase = passphrase
+      localFirst.SyncManager.settings.enabledTargets = ['firestore']
+      localFirst.SyncManager.saveSyncSettings()
+      localFirst.SyncManager.markSyncedNow(localFirst.getPayloadFromState())
+    }
+
+    const buildRemotePayload = (remoteTs) => ({
+      version: 3,
+      updatedAt: remoteTs,
+      role: 'shop',
+      profile: {
+        displayName: 'Remote Bench',
+        ownerName: 'Marcus',
+        shopName: 'Cloud Workshop',
+        openingHours: 'Mon-Sat 08:00-19:00',
+        phone: '020 7946 9999'
+      },
+      parts: [
+        {
+          id: 'part_shared',
+          title: 'Shimano Chain',
+          itemPrice: 28,
+          labourPrice: 15,
+          stockQty: 3,
+          updatedAt: remoteTs
+        },
+        {
+          id: 'part_remote_only',
+          title: 'Cloud Brake Pads',
+          itemPrice: 12,
+          labourPrice: 10,
+          stockQty: 8,
+          updatedAt: remoteTs
+        }
+      ],
+      shopPages: [
+        {
+          id: 'page_shared',
+          url: '/pricing',
+          title: 'Cloud Pricing',
+          content: 'Cloud updated pricing',
+          updatedAt: remoteTs
+        }
+      ],
+      bikes: [
+        {
+          id: 'bike_shared',
+          make: 'Brompton',
+          model: 'P Line',
+          displayName: 'Brompton P Line',
+          frameNumber: 'BR-CLOUD',
+          updatedAt: remoteTs
+        }
+      ],
+      jobs: [
+        {
+          id: 'job_shared',
+          name: 'Annual Service',
+          status: 'Ready',
+          notes: 'Cloud mechanic completed service',
+          updatedAt: remoteTs,
+          chat: {
+            c_base: { sender: 'Marcus', text: 'Checked in', createdAt: remoteTs - 5000 },
+            c_remote: { sender: 'Sam', text: 'All done on cloud', createdAt: remoteTs }
+          }
+        }
+      ],
+      deletedJobIds: [],
+      deletedBikeIds: [],
+      deletedPartIds: [],
+      deletedShopPageIds: [],
+      updateLog: []
+    })
+
+    const applyLocalConcurrentEdits = (localTs) => {
+      localFirst.state.profile.shopName = 'Local Workshop'
+      localFirst.state.profile.openingHours = 'Tue-Fri 10:00-16:00'
+      localFirst.state.profile.phone = '020 7946 1111'
+      localFirst.state.parts = [
+        {
+          id: 'part_shared',
+          title: 'Shimano Chain',
+          itemPrice: 24,
+          labourPrice: 15,
+          stockQty: 7,
+          updatedAt: localTs
+        },
+        {
+          id: 'part_local_only',
+          title: 'Local Inner Tube',
+          itemPrice: 6,
+          labourPrice: 8,
+          stockQty: 20,
+          updatedAt: localTs
+        }
+      ]
+      localFirst.state.shopPages = [
+        {
+          id: 'page_shared',
+          url: '/pricing',
+          title: 'Local Pricing',
+          content: 'Local updated pricing',
+          updatedAt: localTs
+        }
+      ]
+      localFirst.state.bikes = [
+        {
+          id: 'bike_shared',
+          make: 'Brompton',
+          model: 'T Line',
+          displayName: 'Brompton T Line',
+          frameNumber: 'BR-LOCAL',
+          updatedAt: localTs
+        }
+      ]
+      localFirst.state.jobs = [
+        {
+          id: 'job_shared',
+          name: 'Annual Service',
+          status: 'AwaitingParts',
+          notes: 'Local mechanic replacing cables',
+          updatedAt: localTs,
+          chat: {
+            c_base: { sender: 'Marcus', text: 'Checked in', createdAt: localTs - 5000 },
+            c_local: { sender: 'Marcus', text: 'Swapping cables locally', createdAt: localTs }
+          }
+        }
+      ]
+      localFirst.state.updatedAt = localTs
+      localFirst.saveState(true)
+    }
+
+    try {
+      const baseTs = Date.now() - 60000
+      const localTs = Date.now() + 10000
+      const remoteTs = Date.now() + 20000 // Remote timestamp is NEWER than local!
+
+      // 1. Default preference is Prefer Local, stored strictly per-device (never in synced payload)
+      seedBaseState(baseTs)
+      expect(localFirst.SyncManager.getConflictStrategy()).toBe('local')
+
+      const syncEl = document.createElement('div')
+      document.body.appendChild(syncEl)
+      const cleanupSync = renderSyncView(syncEl, {})
+      expect(syncEl.querySelector('[data-testid="conflict-strategy-local"]').checked).toBe(true)
+      expect(syncEl.querySelector('[data-testid="conflict-strategy-cloud"]').checked).toBe(false)
+      expect(syncEl.querySelector('[data-testid="conflict-strategy-ask"]').checked).toBe(false)
+
+      // Changing via UI persists to localStorage and never enters synced payload
+      const cloudRadio = syncEl.querySelector('[data-testid="conflict-strategy-cloud"]')
+      cloudRadio.checked = true
+      cloudRadio.dispatchEvent(new Event('change'))
+      expect(localFirst.SyncManager.getConflictStrategy()).toBe('cloud')
+      expect(localFirst.getPayloadFromState().conflictStrategy).toBeUndefined()
+
+      cleanupSync()
+      syncEl.remove()
+
+      // 2. Clean fast-forward: even under default "Prefer Local", when local has NOT edited since last sync,
+      //    cloud updates fast-forward cleanly without getting blocked!
+      seedBaseState(baseTs)
+      expect(localFirst.SyncManager.getConflictStrategy()).toBe('local')
+      mockDocs.set(`workshop_sync/${syncCode}`, {
+        ciphertext: await E2EE.encrypt(buildRemotePayload(remoteTs), passphrase)
+      })
+      const ffRes = await localFirst.SyncManager.pullAndMergeAll({ detectConflicts: true })
+      expect(ffRes.conflicts).toBeNull()
+      expect(localFirst.state.profile.shopName).toBe('Cloud Workshop')
+      expect(localFirst.state.parts.find((p) => p.id === 'part_shared').itemPrice).toBe(28)
+      expect(localFirst.state.jobs.find((j) => j.id === 'job_shared').status).toBe('Ready')
+
+      // 3. True concurrent conflict under default "Prefer Local":
+      //    Local wins on conflicting fields/items even when remote timestamp is newer,
+      //    while non-conflicting new items from BOTH sides still merge together!
+      seedBaseState(baseTs)
+      applyLocalConcurrentEdits(localTs)
+      mockDocs.set(`workshop_sync/${syncCode}`, {
+        ciphertext: await E2EE.encrypt(buildRemotePayload(remoteTs), passphrase)
+      })
+      const localRes = await localFirst.SyncManager.pullAndMergeAll({ detectConflicts: true })
+      expect(localRes.conflicts).toBeNull()
+      expect(localFirst.pendingProfileConflicts).toBeNull()
+      expect(localFirst.state.profile.shopName).toBe('Local Workshop')
+      expect(localFirst.state.profile.openingHours).toBe('Tue-Fri 10:00-16:00')
+      expect(localFirst.state.profile.phone).toBe('020 7946 1111')
+      expect(localFirst.state.parts.find((p) => p.id === 'part_shared').itemPrice).toBe(24)
+      expect(localFirst.state.parts.map((p) => p.id)).toEqual(
+        expect.arrayContaining(['part_shared', 'part_local_only', 'part_remote_only'])
+      )
+      expect(localFirst.state.shopPages.find((p) => p.id === 'page_shared').title).toBe(
+        'Local Pricing'
+      )
+      expect(localFirst.state.bikes.find((b) => b.id === 'bike_shared').displayName).toBe(
+        'Brompton T Line'
+      )
+      const localJob = localFirst.state.jobs.find((j) => j.id === 'job_shared')
+      expect(localJob.status).toBe('AwaitingParts')
+      expect(Object.keys(localJob.chat || {})).toEqual(
+        expect.arrayContaining(['c_base', 'c_local', 'c_remote'])
+      )
+
+      // 4. True concurrent conflict under "Prefer Cloud":
+      //    Cloud wins on conflicting fields/items even when local timestamp is newer,
+      //    while non-conflicting local additions are still preserved!
+      seedBaseState(baseTs)
+      localFirst.SyncManager.setConflictStrategy('cloud')
+      applyLocalConcurrentEdits(remoteTs + 5000) // Local timestamp NEWER than remote!
+      mockDocs.set(`workshop_sync/${syncCode}`, {
+        ciphertext: await E2EE.encrypt(buildRemotePayload(remoteTs), passphrase)
+      })
+      const cloudRes = await localFirst.SyncManager.pullAndMergeAll({ detectConflicts: true })
+      expect(cloudRes.conflicts).toBeNull()
+      expect(localFirst.state.profile.shopName).toBe('Cloud Workshop')
+      expect(localFirst.state.profile.openingHours).toBe('Mon-Sat 08:00-19:00')
+      expect(localFirst.state.profile.phone).toBe('020 7946 9999')
+      expect(localFirst.state.parts.find((p) => p.id === 'part_shared').itemPrice).toBe(28)
+      expect(localFirst.state.parts.map((p) => p.id)).toEqual(
+        expect.arrayContaining(['part_shared', 'part_local_only', 'part_remote_only'])
+      )
+      expect(localFirst.state.shopPages.find((p) => p.id === 'page_shared').title).toBe(
+        'Cloud Pricing'
+      )
+      expect(localFirst.state.bikes.find((b) => b.id === 'bike_shared').displayName).toBe(
+        'Brompton P Line'
+      )
+      expect(localFirst.state.jobs.find((j) => j.id === 'job_shared').status).toBe('Ready')
+
+      // 5. True concurrent conflict under "Ask Me":
+      //    SyncView shows conflict card for BOTH profile fields and conflicting items,
+      //    supports Keep All Local / Use All Cloud quick buttons and mix-and-match Apply!
+      seedBaseState(baseTs)
+      localFirst.SyncManager.setConflictStrategy('ask')
+      applyLocalConcurrentEdits(localTs)
+      mockDocs.set(`workshop_sync/${syncCode}`, {
+        ciphertext: await E2EE.encrypt(buildRemotePayload(remoteTs), passphrase)
+      })
+      const askRes = await localFirst.SyncManager.pullAndMergeAll({ detectConflicts: true })
+      expect(askRes.conflicts).not.toBeNull()
+      expect(Object.keys(askRes.conflicts.fields)).toEqual(
+        expect.arrayContaining(['shopName', 'openingHours', 'phone'])
+      )
+      expect(askRes.conflicts.items.map((i) => i.key)).toEqual(
+        expect.arrayContaining([
+          'part:part_shared',
+          'page:page_shared',
+          'bike:bike_shared',
+          'job:job_shared'
+        ])
+      )
+
+      const askEl = document.createElement('div')
+      document.body.appendChild(askEl)
+      const cleanupAsk = renderSyncView(askEl, {})
+
+      const card = askEl.querySelector('[data-testid="profile-conflict-card"]')
+      expect(card).not.toBeNull()
+
+      // Quick "Use All Cloud" then "Keep All Local" toggles every conflict radio
+      askEl.querySelector('[data-testid="btn-conflict-all-remote"]').click()
+      expect(askEl.querySelector('[data-testid="conflict-choice-shopName-remote"]').checked).toBe(
+        true
+      )
+      expect(
+        askEl.querySelector('[data-testid="conflict-item-part-part_shared-remote"]').checked
+      ).toBe(true)
+      askEl.querySelector('[data-testid="btn-conflict-all-local"]').click()
+      expect(askEl.querySelector('[data-testid="conflict-choice-shopName-local"]').checked).toBe(
+        true
+      )
+      expect(
+        askEl.querySelector('[data-testid="conflict-item-part-part_shared-local"]').checked
+      ).toBe(true)
+
+      // Mix-and-match: keep local shopName/phone/page/bike, use cloud openingHours/part/job
+      askEl.querySelector('[data-testid="conflict-choice-openingHours-remote"]').checked = true
+      askEl.querySelector('[data-testid="conflict-item-part-part_shared-remote"]').checked = true
+      askEl.querySelector('[data-testid="conflict-item-job-job_shared-remote"]').checked = true
+      askEl.querySelector('[data-testid="btn-resolve-profile-conflicts"]').click()
+
+      expect(localFirst.pendingProfileConflicts).toBeNull()
+      await vi.waitFor(() => {
+        expect(askEl.querySelector('[data-testid="profile-conflict-card"]')).toBeNull()
+      })
+      expect(localFirst.state.profile.shopName).toBe('Local Workshop')
+      expect(localFirst.state.profile.openingHours).toBe('Mon-Sat 08:00-19:00')
+      expect(localFirst.state.profile.phone).toBe('020 7946 1111')
+      expect(localFirst.state.parts.find((p) => p.id === 'part_shared').itemPrice).toBe(28)
+      expect(localFirst.state.shopPages.find((p) => p.id === 'page_shared').title).toBe(
+        'Local Pricing'
+      )
+      expect(localFirst.state.bikes.find((b) => b.id === 'bike_shared').displayName).toBe(
+        'Brompton T Line'
+      )
+      const resolvedJob = localFirst.state.jobs.find((j) => j.id === 'job_shared')
+      expect(resolvedJob.status).toBe('Ready')
+      expect(Object.keys(resolvedJob.chat || {})).toEqual(
+        expect.arrayContaining(['c_base', 'c_local', 'c_remote'])
+      )
+
+      cleanupAsk()
+      askEl.remove()
+    } finally {
+      localFirst.SyncTargets.Firestore.stopLiveSync()
+      localFirst.SyncTargets.Firestore.init = origInit
+      localFirst.SyncTargets.Firestore.db = origDb
+    }
+  })
 })

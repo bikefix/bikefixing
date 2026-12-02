@@ -108,7 +108,9 @@ async function run() {
     await pageA.click('[data-testid="btn-save-lan-sync"]')
 
     await pageA.waitForFunction(() =>
-      document.querySelector('[data-testid="sync-feedback-banner"]')?.textContent.includes('LAN')
+      document
+        .querySelector('[data-testid="sync-feedback-banner"]')
+        ?.textContent.includes('Connected to Local LAN Sync Server')
     )
 
     // Push all 4 sharded encrypted buckets to the LAN server

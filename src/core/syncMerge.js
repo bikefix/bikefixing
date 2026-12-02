@@ -163,7 +163,12 @@ export function assembleBucketsIntoPayload(bucketMap = {}, currentYear = CURRENT
 }
 
 
-export function mergeStatePayloads(localPayload, remotePayload, currentYear = CURRENT_YEAR) {
+export function mergeStatePayloads(
+  localPayload,
+  remotePayload,
+  currentYear = CURRENT_YEAR,
+  options = {}
+) {
   if (!localPayload) return remotePayload
   if (!remotePayload) return localPayload
 
@@ -205,9 +210,27 @@ export function mergeStatePayloads(localPayload, remotePayload, currentYear = CU
       (Array.isArray(remotePayload.parts) && remotePayload.parts.length > 0) ||
       String(remotePayload.profile?.shopName || '').trim()
   )
-  const remoteIsNewer =
-    (localIsUnconfigured && remoteHasData) ||
-    (remotePayload.updatedAt || 0) >= (localPayload.updatedAt || 0)
+  const conflictStrategy =
+    options && ['local', 'cloud', 'ask', 'latest'].includes(options.conflictStrategy)
+      ? options.conflictStrategy
+      : 'latest'
+  const lastSyncedAt = Number(options?.lastSyncedAt || 0) || 0
+  const localDirty = options?.localDirty !== undefined ? Boolean(options.localDirty) : true
+
+  const shouldPreferRemote = (localTs, remoteTs) => {
+    if (localIsUnconfigured && remoteHasData) return true
+    if (!localDirty) return true
+    if (conflictStrategy === 'latest') {
+      return (remoteTs || 0) >= (localTs || 0)
+    }
+    const localChanged = lastSyncedAt === 0 || (localTs || 0) > lastSyncedAt
+    const remoteChanged = lastSyncedAt === 0 || (remoteTs || 0) > lastSyncedAt
+    if (!localChanged && remoteChanged) return true
+    if (localChanged && !remoteChanged) return false
+    return conflictStrategy === 'cloud'
+  }
+
+  const remoteIsNewer = shouldPreferRemote(localPayload.updatedAt, remotePayload.updatedAt)
 
   const primaryProfile = remoteIsNewer ? remotePayload.profile || {} : localPayload.profile || {}
   const secondaryProfile = remoteIsNewer ? localPayload.profile || {} : remotePayload.profile || {}
@@ -396,8 +419,14 @@ export function mergeStatePayloads(localPayload, remotePayload, currentYear = CU
     jobs: []
   }
 
+  const strategyResolved = {
+    bike: new Set(),
+    part: new Set(),
+    job: new Set()
+  }
+
   const bikeMap = new Map()
-  const processBikeList = (bikes) => {
+  const processBikeList = (bikes, isRemoteSide) => {
     if (!Array.isArray(bikes)) return
     bikes.forEach((b) => {
       if (!b || !b.id) return
@@ -413,7 +442,13 @@ export function mergeStatePayloads(localPayload, remotePayload, currentYear = CU
         const mergedHistory = Array.from(histMap.values()).sort(
           (x, y) => (y.timestamp || 0) - (x.timestamp || 0)
         )
-        if ((b.updatedAt || 0) >= (existing.updatedAt || 0)) {
+        const preferIncoming = isRemoteSide
+          ? shouldPreferRemote(existing.updatedAt, b.updatedAt)
+          : (b.updatedAt || 0) >= (existing.updatedAt || 0)
+        if (isRemoteSide && conflictStrategy !== 'latest') {
+          strategyResolved.bike.add(b.id)
+        }
+        if (preferIncoming) {
           bikeMap.set(b.id, { ...existing, ...b, history: mergedHistory })
         } else {
           bikeMap.set(b.id, { ...b, ...existing, history: mergedHistory })
@@ -421,11 +456,11 @@ export function mergeStatePayloads(localPayload, remotePayload, currentYear = CU
       }
     })
   }
-  processBikeList(localPayload.bikes)
-  processBikeList(remotePayload.bikes)
+  processBikeList(localPayload.bikes, false)
+  processBikeList(remotePayload.bikes, true)
 
   const partMap = new Map()
-  const processPartList = (parts) => {
+  const processPartList = (parts, isRemoteSide) => {
     if (!Array.isArray(parts)) return
     parts.forEach((p) => {
       if (!p || !p.id) return
@@ -433,8 +468,19 @@ export function mergeStatePayloads(localPayload, remotePayload, currentYear = CU
       const existing = partMap.get(p.id)
       const pTs = p.updatedAt || 0
       const eTs = existing?.updatedAt || 0
-      if (!existing || pTs > eTs) {
-        partMap.set(p.id, { ...(existing || {}), ...p })
+      if (!existing) {
+        partMap.set(p.id, { ...p })
+      } else if (isRemoteSide && conflictStrategy !== 'latest') {
+        strategyResolved.part.add(p.id)
+        const preferRemote = shouldPreferRemote(eTs, pTs)
+        const winner = preferRemote ? { ...existing, ...p } : { ...p, ...existing }
+        if (!winner.signature && existing.signature) winner.signature = existing.signature
+        if (!winner.ownerPublicKey && existing.ownerPublicKey) {
+          winner.ownerPublicKey = existing.ownerPublicKey
+        }
+        partMap.set(p.id, winner)
+      } else if (pTs > eTs) {
+        partMap.set(p.id, { ...existing, ...p })
       } else if (pTs === eTs) {
         const mergedPart = { ...existing, ...p }
         if (!mergedPart.signature && existing.signature) mergedPart.signature = existing.signature
@@ -445,11 +491,11 @@ export function mergeStatePayloads(localPayload, remotePayload, currentYear = CU
       }
     })
   }
-  processPartList(localPayload.parts)
-  processPartList(remotePayload.parts)
+  processPartList(localPayload.parts, false)
+  processPartList(remotePayload.parts, true)
 
   const habitMap = new Map()
-  const processHabitList = (habits) => {
+  const processHabitList = (habits, isRemoteSide) => {
     if (!Array.isArray(habits)) return
     habits.forEach((h) => {
       if (!h || !h.id) return
@@ -460,13 +506,19 @@ export function mergeStatePayloads(localPayload, remotePayload, currentYear = CU
         const existing = habitMap.get(h.id)
         const existingUpdated = existing.updatedAt || 0
         const incomingUpdated = h.updatedAt || 0
+        const preferIncoming = isRemoteSide
+          ? shouldPreferRemote(existingUpdated, incomingUpdated)
+          : incomingUpdated >= existingUpdated
+        if (isRemoteSide && conflictStrategy !== 'latest') {
+          strategyResolved.job.add(h.id)
+        }
         const mergedLogs = { ...(existing.logs || {}), ...(h.logs || {}) }
         Object.keys(mergedLogs).forEach((dateKey) => {
           const el = (existing.logs || {})[dateKey]
           const il = (h.logs || {})[dateKey]
           if (el && il) {
-            const newer = incomingUpdated >= existingUpdated ? il : el
-            const older = incomingUpdated >= existingUpdated ? el : il
+            const newer = preferIncoming ? il : el
+            const older = preferIncoming ? el : il
             mergedLogs[dateKey] = {
               count: Math.max(el.count || 0, il.count || 0),
               note: newer.note && newer.note.trim() ? newer.note : older.note || '',
@@ -490,7 +542,7 @@ export function mergeStatePayloads(localPayload, remotePayload, currentYear = CU
           return Array.from(svcMap.values())
         }
 
-        if (incomingUpdated >= existingUpdated) {
+        if (preferIncoming) {
           const updatedHabit = {
             ...existing,
             ...JSON.parse(JSON.stringify(h)),
@@ -498,30 +550,34 @@ export function mergeStatePayloads(localPayload, remotePayload, currentYear = CU
             chat: { ...(existing.chat || {}), ...(h.chat || {}) },
             logs: mergedLogs
           }
-          STATUSES.forEach((st) => {
-            if (existing[st] && (!updatedHabit[st] || existing[st] > updatedHabit[st])) {
-              updatedHabit[st] = existing[st]
-            }
-          })
-          updatedHabit.status = getStatus(updatedHabit)
+          if (conflictStrategy === 'latest' || !localDirty) {
+            STATUSES.forEach((st) => {
+              if (existing[st] && (!updatedHabit[st] || existing[st] > updatedHabit[st])) {
+                updatedHabit[st] = existing[st]
+              }
+            })
+            updatedHabit.status = getStatus(updatedHabit)
+          }
           habitMap.set(h.id, updatedHabit)
         } else {
           existing.logs = mergedLogs
           existing.services = mergeServices(existing.services, h.services)
           existing.chat = { ...(h.chat || {}), ...(existing.chat || {}) }
-          STATUSES.forEach((st) => {
-            if (h[st] && (!existing[st] || h[st] > existing[st])) {
-              existing[st] = h[st]
-            }
-          })
-          existing.status = getStatus(existing)
+          if (conflictStrategy === 'latest' || !localDirty) {
+            STATUSES.forEach((st) => {
+              if (h[st] && (!existing[st] || h[st] > existing[st])) {
+                existing[st] = h[st]
+              }
+            })
+            existing.status = getStatus(existing)
+          }
         }
       }
     })
   }
 
-  processHabitList(localPayload.jobs || localPayload.habits)
-  processHabitList(remotePayload.jobs || remotePayload.habits)
+  processHabitList(localPayload.jobs || localPayload.habits, false)
+  processHabitList(remotePayload.jobs || remotePayload.habits, true)
 
   const localLog = Array.isArray(localPayload.updateLog) ? localPayload.updateLog : []
   const remoteLog = Array.isArray(remotePayload.updateLog) ? remotePayload.updateLog : []
@@ -556,7 +612,10 @@ export function mergeStatePayloads(localPayload, remotePayload, currentYear = CU
       const mergedHistory = Array.from(histMap.values()).sort(
         (x, y) => (y.timestamp || 0) - (x.timestamp || 0)
       )
-      if (!existingBike || evt.timestamp >= (existingBike.updatedAt || 0)) {
+      if (
+        !existingBike ||
+        (!strategyResolved.bike.has(evt.bikeId) && evt.timestamp >= (existingBike.updatedAt || 0))
+      ) {
         bikeMap.set(evt.bikeId, {
           ...(existingBike || {}),
           ...evt.bikeData,
@@ -574,7 +633,9 @@ export function mergeStatePayloads(localPayload, remotePayload, currentYear = CU
       const existingPart = partMap.get(evt.partId)
       const evtUpdatedAt = evt.partData.updatedAt || evt.timestamp || 0
       const existingUpdatedAt = existingPart?.updatedAt || 0
-      if (!existingPart || evtUpdatedAt > existingUpdatedAt) {
+      if (existingPart && strategyResolved.part.has(evt.partId)) {
+        // Respect conflictStrategy winner already chosen between local and remote
+      } else if (!existingPart || evtUpdatedAt > existingUpdatedAt) {
         partMap.set(evt.partId, { ...(existingPart || {}), ...evt.partData })
       } else if (evtUpdatedAt === existingUpdatedAt) {
         const mergedPart = { ...existingPart, ...evt.partData }
@@ -615,7 +676,10 @@ export function mergeStatePayloads(localPayload, remotePayload, currentYear = CU
         })
         return Array.from(m.values())
       }
-      if (!existing || evt.timestamp >= (existing.updatedAt || 0)) {
+      if (
+        !existing ||
+        (!strategyResolved.job.has(evt.habitId) && evt.timestamp >= (existing.updatedAt || 0))
+      ) {
         const updated = {
           ...(existing || {}),
           ...evt.habitData,
@@ -652,12 +716,17 @@ export function mergeStatePayloads(localPayload, remotePayload, currentYear = CU
   merged.bikes = Array.from(bikeMap.values())
   merged.parts = Array.from(partMap.values())
   const mergedPrivateParts = {}
-  const mergePrivMap = (map) => {
+  const mergePrivMap = (map, isRemoteSide) => {
     if (!map || typeof map !== 'object') return
     Object.entries(map).forEach(([pid, pv]) => {
       if (!pv || (deletedPartSet && deletedPartSet.has(pid))) return
       const existing = mergedPrivateParts[pid]
-      if (!existing || (pv.updatedAt || 0) >= (existing.updatedAt || 0)) {
+      const preferIncoming = !existing
+        ? true
+        : isRemoteSide
+          ? shouldPreferRemote(existing.updatedAt, pv.updatedAt)
+          : (pv.updatedAt || 0) >= (existing.updatedAt || 0)
+      if (preferIncoming) {
         mergedPrivateParts[pid] = {
           ...(existing || {}),
           ...pv,
@@ -667,17 +736,22 @@ export function mergeStatePayloads(localPayload, remotePayload, currentYear = CU
       }
     })
   }
-  mergePrivMap(localPayload.privateParts)
-  mergePrivMap(remotePayload.privateParts)
+  mergePrivMap(localPayload.privateParts, false)
+  mergePrivMap(remotePayload.privateParts, true)
   merged.privateParts = mergedPrivateParts
   const shopPageMap = new Map()
-  const processShopPageList = (pages) => {
+  const processShopPageList = (pages, isRemoteSide) => {
     if (!Array.isArray(pages)) return
     pages.forEach((sp) => {
       if (!sp || !sp.id) return
       if (deletedShopPageSet && deletedShopPageSet.has(sp.id)) return
       const existing = shopPageMap.get(sp.id)
-      if (!existing || (sp.updatedAt || 0) >= (existing.updatedAt || 0)) {
+      const preferIncoming = !existing
+        ? true
+        : isRemoteSide
+          ? shouldPreferRemote(existing.updatedAt, sp.updatedAt)
+          : (sp.updatedAt || 0) >= (existing.updatedAt || 0)
+      if (preferIncoming) {
         shopPageMap.set(sp.id, {
           ...(existing || {}),
           ...sp,
@@ -687,49 +761,202 @@ export function mergeStatePayloads(localPayload, remotePayload, currentYear = CU
       }
     })
   }
-  processShopPageList(localPayload.shopPages)
-  processShopPageList(remotePayload.shopPages)
+  processShopPageList(localPayload.shopPages, false)
+  processShopPageList(remotePayload.shopPages, true)
   merged.shopPages = Array.from(shopPageMap.values())
   merged.jobs = Array.from(habitMap.values())
   return merged
 }
 
-/**
- * Detect conflicting non-empty Shop Name or Opening Hours between two devices being merged.
- * Returns null if there are no conflicts (e.g. a brand-new empty device inheriting remote data).
- */
+function summarizeConflictItem(kind, item) {
+  if (!item || typeof item !== 'object') return ''
+  if (kind === 'part') {
+    const title = item.title || item.displayName || item.id
+    const partP = Number(item.itemPrice || 0).toFixed(2)
+    const labP = Number(item.labourPrice || 0).toFixed(2)
+    return `${title} (Part £${partP}, Labour £${labP}${item.customerSelectable ? ', Customer Menu' : ''})`
+  }
+  if (kind === 'page') {
+    const title = item.title || item.url || item.id
+    const snippet = String(item.content || '')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .slice(0, 60)
+    return `${title} (${item.url || '/'})${snippet ? ` — "${snippet}${String(item.content || '').trim().length > 60 ? '…' : ''}"` : ''}`
+  }
+  if (kind === 'bike') {
+    const title =
+      `${item.make || ''} ${item.model || ''}`.trim() || item.displayName || item.name || item.id
+    const extra = [item.frameNumber ? `Frame ${item.frameNumber}` : '', item.notes || '']
+      .filter(Boolean)
+      .join(' · ')
+      .slice(0, 60)
+    return `${title}${extra ? ` (${extra})` : ''}`
+  }
+  const title = item.name || item.title || item.id
+  const st = item.status || getStatus(item) || ''
+  const notes = String(item.notes || '').trim().slice(0, 50)
+  return `${title}${st ? ` [${st}]` : ''}${notes ? ` — ${notes}` : ''}`
+}
 
-export function detectSyncProfileConflicts(localPayload, remotePayload, mergedPayload = null) {
+function itemComparableSignature(kind, item) {
+  if (!item || typeof item !== 'object') return ''
+  if (kind === 'part') {
+    return JSON.stringify({
+      title: String(item.title || '').trim(),
+      category: String(item.category || '').trim(),
+      make: String(item.make || '').trim(),
+      model: String(item.model || '').trim(),
+      itemPrice: Number(item.itemPrice || 0),
+      labourPrice: Number(item.labourPrice || 0),
+      price: Number(item.price || 0),
+      customerSelectable: Boolean(item.customerSelectable),
+      jobDescription: String(item.jobDescription || item.content || '').trim(),
+      image: String(item.image || '').trim()
+    })
+  }
+  if (kind === 'page') {
+    return JSON.stringify({
+      url: String(item.url || '/').trim(),
+      title: String(item.title || '').trim(),
+      content: String(item.content || '').trim(),
+      published: item.published !== false,
+      Weight: Number(item.Weight ?? 10)
+    })
+  }
+  if (kind === 'bike') {
+    return JSON.stringify({
+      make: String(item.make || '').trim(),
+      model: String(item.model || '').trim(),
+      displayName: String(item.displayName || item.name || '').trim(),
+      color: String(item.color || '').trim(),
+      frameNumber: String(item.frameNumber || '').trim(),
+      phone: String(item.phone || '').trim(),
+      notes: String(item.notes || '').trim()
+    })
+  }
+  return JSON.stringify({
+    name: String(item.name || '').trim(),
+    status: String(item.status || getStatus(item) || '').trim(),
+    phone: String(item.phone || '').trim(),
+    email: String(item.email || '').trim(),
+    notes: String(item.notes || '').trim(),
+    due: String(item.due || '').trim(),
+    dueAtShop: String(item.dueAtShop || '').trim()
+  })
+}
+
+/**
+ * Detect conflicting shop details (Shop Name, Opening Hours, Phone, Email, Location) and
+ * optionally conflicting same-ID records (Parts, Shop Pages, Bikes, Repair Jobs) between
+ * this device and a synced remote snapshot.
+ * Returns null when there are no conflicts (e.g. a brand-new empty device or clean fast-forward).
+ */
+export function detectSyncProfileConflicts(
+  localPayload,
+  remotePayload,
+  mergedPayload = null,
+  options = {}
+) {
   if (!localPayload || !remotePayload) return null
+  if (options && options.localDirty === false) return null
+
+  const lastSyncedAt = Number(options?.lastSyncedAt || 0) || 0
   const localProf = localPayload.profile || {}
   const remoteProf = remotePayload.profile || {}
   const mergedProf = (mergedPayload && mergedPayload.profile) || {}
   const fields = {}
 
-  const localShopName = String(localProf.shopName || '').trim()
-  const remoteShopName = String(remoteProf.shopName || '').trim()
-  if (localShopName && remoteShopName && localShopName !== remoteShopName) {
-    fields.shopName = {
-      local: localShopName,
-      remote: remoteShopName,
-      current: String(mergedProf.shopName || remoteShopName).trim()
+  const checkProfileField = (key) => {
+    const localVal = String(localProf[key] || '').trim()
+    const remoteVal = String(remoteProf[key] || '').trim()
+    if (!localVal || !remoteVal || localVal === remoteVal) return
+    if (
+      lastSyncedAt > 0 &&
+      (localPayload.updatedAt || 0) <= lastSyncedAt &&
+      (remotePayload.updatedAt || 0) > lastSyncedAt
+    ) {
+      return
+    }
+    fields[key] = {
+      local: localVal,
+      remote: remoteVal,
+      current: String(mergedProf[key] || remoteVal).trim()
     }
   }
 
-  const localHours = String(localProf.openingHours || '').trim()
-  const remoteHours = String(remoteProf.openingHours || '').trim()
-  if (localHours && remoteHours && localHours !== remoteHours) {
-    fields.openingHours = {
-      local: localHours,
-      remote: remoteHours,
-      current: String(mergedProf.openingHours || remoteHours).trim()
-    }
+  checkProfileField('shopName')
+  checkProfileField('openingHours')
+  if (options && options.includeAllFields) {
+    checkProfileField('phone')
+    checkProfileField('email')
+    checkProfileField('geohash')
   }
 
-  if (Object.keys(fields).length === 0) return null
+  const items = []
+  if (options && options.includeItems) {
+    const checkList = (kind, labelPrefix, localList, remoteList, deletedIds = []) => {
+      const delSet = new Set(deletedIds || [])
+      const localById = new Map()
+      ;(Array.isArray(localList) ? localList : []).forEach((it) => {
+        if (it && it.id && !delSet.has(it.id)) localById.set(it.id, it)
+      })
+      ;(Array.isArray(remoteList) ? remoteList : []).forEach((rem) => {
+        if (!rem || !rem.id || delSet.has(rem.id)) return
+        const loc = localById.get(rem.id)
+        if (!loc) return
+        if (itemComparableSignature(kind, loc) === itemComparableSignature(kind, rem)) return
+        const locChanged = lastSyncedAt === 0 || (loc.updatedAt || 0) > lastSyncedAt
+        const remChanged = lastSyncedAt === 0 || (rem.updatedAt || 0) > lastSyncedAt
+        if ((!locChanged && remChanged) || (locChanged && !remChanged)) return
+        items.push({
+          key: `${kind}:${rem.id}`,
+          kind,
+          id: rem.id,
+          label: `${labelPrefix}: ${loc.title || loc.name || loc.displayName || rem.title || rem.name || rem.id}`,
+          localSummary: summarizeConflictItem(kind, loc),
+          remoteSummary: summarizeConflictItem(kind, rem),
+          localItem: JSON.parse(JSON.stringify(loc)),
+          remoteItem: JSON.parse(JSON.stringify(rem)),
+          current: 'local'
+        })
+      })
+    }
+
+    const delParts = [
+      ...(localPayload.deletedPartIds || []),
+      ...(remotePayload.deletedPartIds || [])
+    ]
+    const delPages = [
+      ...(localPayload.deletedShopPageIds || []),
+      ...(remotePayload.deletedShopPageIds || [])
+    ]
+    const delBikes = [
+      ...(localPayload.deletedBikeIds || []),
+      ...(remotePayload.deletedBikeIds || [])
+    ]
+    const delJobs = [
+      ...(localPayload.deletedJobIds || localPayload.deletedHabitIds || []),
+      ...(remotePayload.deletedJobIds || remotePayload.deletedHabitIds || [])
+    ]
+
+    checkList('part', 'Part', localPayload.parts, remotePayload.parts, delParts)
+    checkList('page', 'Shop Page', localPayload.shopPages, remotePayload.shopPages, delPages)
+    checkList('bike', 'Bike', localPayload.bikes, remotePayload.bikes, delBikes)
+    checkList(
+      'job',
+      'Repair Job',
+      localPayload.jobs || localPayload.habits,
+      remotePayload.jobs || remotePayload.habits,
+      delJobs
+    )
+  }
+
+  if (Object.keys(fields).length === 0 && items.length === 0) return null
   return {
     detectedAt: Date.now(),
-    fields
+    fields,
+    ...(items.length > 0 ? { items } : {})
   }
 }
 
@@ -748,6 +975,7 @@ export function canonicalJson(
     'signature',
     'ciphertext',
     'lastSentCiphertext',
+    'remoteHashHistory',
     '_lastUploadedDataHash',
     '_notifiedChatMessageIds'
   ]

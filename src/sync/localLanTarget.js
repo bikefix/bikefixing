@@ -238,7 +238,19 @@ export function createLocalLanSyncTarget(core) {
             ? core.assembleBucketsIntoPayload({ [bucket]: decoded })
             : decoded
         const currentLocal = core.getPayloadFromState()
-        const merged = core.mergeStatePayloads(currentLocal, remotePayload)
+        const mergeOpts = core.SyncManager?.buildMergeOptions
+          ? core.SyncManager.buildMergeOptions(currentLocal)
+          : {}
+        const merged = core.mergeStatePayloads(currentLocal, remotePayload, mergeOpts)
+        const detectedConflicts =
+          mergeOpts.conflictStrategy === 'ask'
+            ? core.detectSyncProfileConflicts(currentLocal, remotePayload, merged, {
+                lastSyncedAt: mergeOpts.lastSyncedAt,
+                localDirty: mergeOpts.localDirty,
+                includeAllFields: true,
+                includeItems: true
+              })
+            : null
         const beforeHash = core.computeDataHash(currentLocal)
         const afterHash = core.computeDataHash(merged)
         if (afterHash !== beforeHash) {
@@ -249,7 +261,17 @@ export function createLocalLanSyncTarget(core) {
             bucket: bucket || 'all',
             syncCode: this.getSyncCode()
           })
+          if (detectedConflicts) {
+            core.pendingProfileConflicts = detectedConflicts
+            core.emitChange('profile_conflict', { conflicts: detectedConflicts })
+          } else if (core.SyncManager?.markSyncedNow) {
+            core.SyncManager.markSyncedNow()
+          }
           return true
+        }
+        if (detectedConflicts) {
+          core.pendingProfileConflicts = detectedConflicts
+          core.emitChange('profile_conflict', { conflicts: detectedConflicts })
         }
         return false
       })

@@ -17,10 +17,15 @@ export function createInitialState() {
       phone: '',
       email: '',
       openingHours: '',
-      geohash: ''
+      geohash: '',
+      businessAddress: '',
+      vatNumber: '',
+      paymentTerms: ''
     },
     bikes,
     deletedBikeIds: [],
+    customers: [],
+    deletedCustomerIds: [],
     parts,
     privateParts: {},
     deletedPartIds: [],

@@ -1142,6 +1142,9 @@ export class PublicShopsMethods {
       ? payload.shopPages.filter(Boolean).length
       : 0
     const bikesCount = Array.isArray(payload.bikes) ? payload.bikes.filter(Boolean).length : 0
+    const customersCount = Array.isArray(payload.customers)
+      ? payload.customers.filter(Boolean).length
+      : 0
     const rawJobs = Array.isArray(payload.jobs)
       ? payload.jobs
       : Array.isArray(payload.habits)
@@ -1180,6 +1183,7 @@ export class PublicShopsMethods {
       partsCount,
       pagesCount,
       bikesCount,
+      customersCount,
       jobsCount,
       hasSettings,
       hasSyncSettings,
@@ -1202,6 +1206,11 @@ export class PublicShopsMethods {
       parts: sections ? Boolean(sections.parts) : true,
       pages: sections ? Boolean(sections.pages) : true,
       bikes: sections ? Boolean(sections.bikes) : true,
+      customers: sections
+        ? sections.customers !== undefined
+          ? Boolean(sections.customers)
+          : Boolean(sections.bikes || sections.jobs)
+        : true,
       jobs: sections ? Boolean(sections.jobs) : true,
       settings: sections ? Boolean(sections.settings) : true,
       syncSettings: sections ? Boolean(sections.syncSettings) : Boolean(importedPayload.syncSettings),
@@ -1319,6 +1328,12 @@ export class PublicShopsMethods {
         sel.bikes && Array.isArray(importedPayload.deletedBikeIds)
           ? importedPayload.deletedBikeIds
           : [],
+      customers:
+        sel.customers && Array.isArray(importedPayload.customers) ? importedPayload.customers : [],
+      deletedCustomerIds:
+        sel.customers && Array.isArray(importedPayload.deletedCustomerIds)
+          ? importedPayload.deletedCustomerIds
+          : [],
       jobs:
         sel.jobs && Array.isArray(importedPayload.jobs)
           ? importedPayload.jobs
@@ -1383,6 +1398,11 @@ export class PublicShopsMethods {
         ...(String(impP.email || '').trim() ? { email: impP.email } : {}),
         ...(String(impP.openingHours || '').trim() ? { openingHours: impP.openingHours } : {}),
         ...(String(impP.geohash || '').trim() ? { geohash: impP.geohash } : {}),
+        ...(String(impP.businessAddress || '').trim()
+          ? { businessAddress: impP.businessAddress }
+          : {}),
+        ...(String(impP.vatNumber || '').trim() ? { vatNumber: impP.vatNumber } : {}),
+        ...(String(impP.paymentTerms || '').trim() ? { paymentTerms: impP.paymentTerms } : {}),
         ...(String(impP.ownerName || '').trim() ? { ownerName: impP.ownerName } : {}),
         ...(String(impP.displayName || '').trim() ? { displayName: impP.displayName } : {})
       }
@@ -1399,6 +1419,10 @@ export class PublicShopsMethods {
     if (!sel.bikes) {
       merged.bikes = localPayload.bikes
       merged.deletedBikeIds = localPayload.deletedBikeIds
+    }
+    if (!sel.customers) {
+      merged.customers = localPayload.customers
+      merged.deletedCustomerIds = localPayload.deletedCustomerIds
     }
     if (!sel.jobs) {
       merged.jobs = localPayload.jobs
@@ -1422,6 +1446,14 @@ export class PublicShopsMethods {
     }
 
     this.applyPayloadToState(merged)
+    if (!sel.customers) {
+      this.state.customers = Array.isArray(localPayload.customers)
+        ? localPayload.customers.map((c) => this._serializeCustomer(c)).filter(Boolean)
+        : []
+      this.state.deletedCustomerIds = Array.isArray(localPayload.deletedCustomerIds)
+        ? [...localPayload.deletedCustomerIds]
+        : []
+    }
     this.saveState()
 
     let syncSettingsApplied = false
@@ -1479,6 +1511,7 @@ export class PublicShopsMethods {
       partsCount: incomingParts.length,
       pagesCount: incomingPages.length,
       bikesCount: filteredIncoming.bikes.length,
+      customersCount: filteredIncoming.customers.length,
       jobsCount: filteredIncoming.jobs.length,
       syncSettingsApplied,
       signingKeyQueued: hasValidKey,

@@ -47,7 +47,9 @@ export function splitPayloadIntoBuckets(payload, currentYear = CURRENT_YEAR) {
       bucket: 'bikes',
       updatedAt,
       bikes: Array.isArray(src.bikes) ? src.bikes : [],
-      deletedBikeIds: Array.isArray(src.deletedBikeIds) ? src.deletedBikeIds : []
+      deletedBikeIds: Array.isArray(src.deletedBikeIds) ? src.deletedBikeIds : [],
+      customers: Array.isArray(src.customers) ? src.customers : [],
+      deletedCustomerIds: Array.isArray(src.deletedCustomerIds) ? src.deletedCustomerIds : []
     },
     parts: {
       version: 3,
@@ -63,6 +65,9 @@ export function splitPayloadIntoBuckets(payload, currentYear = CURRENT_YEAR) {
             geohash: src.profile.geohash || '',
             phone: src.profile.phone || '',
             email: src.profile.email || '',
+            businessAddress: src.profile.businessAddress || '',
+            vatNumber: src.profile.vatNumber || '',
+            paymentTerms: src.profile.paymentTerms || '',
             displayName: src.profile.displayName || ''
           }
         : {},
@@ -115,7 +120,10 @@ export function assembleBucketsIntoPayload(bucketMap = {}, currentYear = CURRENT
     phone: pickBucketProfile('phone'),
     email: pickBucketProfile('email'),
     openingHours: pickBucketProfile('openingHours'),
-    geohash: pickBucketProfile('geohash')
+    geohash: pickBucketProfile('geohash'),
+    businessAddress: pickBucketProfile('businessAddress'),
+    vatNumber: pickBucketProfile('vatNumber'),
+    paymentTerms: pickBucketProfile('paymentTerms')
   }
   const jobsList = Array.isArray(jobsB.jobs)
     ? jobsB.jobs
@@ -151,6 +159,8 @@ export function assembleBucketsIntoPayload(bucketMap = {}, currentYear = CURRENT
     ...(jobsB.allPreferences ? { allPreferences: { ...jobsB.allPreferences } } : {}),
     bikes: Array.isArray(bikesB.bikes) ? bikesB.bikes : [],
     deletedBikeIds: Array.isArray(bikesB.deletedBikeIds) ? bikesB.deletedBikeIds : [],
+    customers: Array.isArray(bikesB.customers) ? bikesB.customers : [],
+    deletedCustomerIds: Array.isArray(bikesB.deletedCustomerIds) ? bikesB.deletedCustomerIds : [],
     parts: Array.isArray(partsB.parts) ? partsB.parts : [],
     privateParts:
       partsB.privateParts && typeof partsB.privateParts === 'object'
@@ -182,6 +192,14 @@ export function mergeStatePayloads(
   const mergedDeletedBikeIds = Array.from(new Set([...localDelBikes, ...remoteDelBikes]))
   const deletedBikeSet = mergedDeletedBikeIds.length > 0 ? new Set(mergedDeletedBikeIds) : null
 
+  const localDelCustomers = localPayload.deletedCustomerIds || []
+  const remoteDelCustomers = remotePayload.deletedCustomerIds || []
+  const mergedDeletedCustomerIds = Array.from(
+    new Set([...localDelCustomers, ...remoteDelCustomers])
+  )
+  const deletedCustomerSet =
+    mergedDeletedCustomerIds.length > 0 ? new Set(mergedDeletedCustomerIds) : null
+
   const localDelParts = localPayload.deletedPartIds || []
   const remoteDelParts = remotePayload.deletedPartIds || []
   const mergedDeletedPartIds = Array.from(new Set([...localDelParts, ...remoteDelParts]))
@@ -201,12 +219,14 @@ export function mergeStatePayloads(
     !localPayload.role &&
     localJobs.length === 0 &&
     (!Array.isArray(localPayload.bikes) || localPayload.bikes.length === 0) &&
+    (!Array.isArray(localPayload.customers) || localPayload.customers.length === 0) &&
     !String(localPayload.profile?.shopName || '').trim() &&
     isBlankOrGenericDisplayName(localPayload.profile?.displayName)
   const remoteHasData = Boolean(
     remotePayload.role ||
       remoteJobs.length > 0 ||
       (Array.isArray(remotePayload.bikes) && remotePayload.bikes.length > 0) ||
+      (Array.isArray(remotePayload.customers) && remotePayload.customers.length > 0) ||
       (Array.isArray(remotePayload.parts) && remotePayload.parts.length > 0) ||
       String(remotePayload.profile?.shopName || '').trim()
   )
@@ -308,6 +328,9 @@ export function mergeStatePayloads(
     email: pickNonEmpty('email'),
     openingHours: pickNonEmpty('openingHours'),
     geohash: pickNonEmpty('geohash'),
+    businessAddress: pickNonEmpty('businessAddress'),
+    vatNumber: pickNonEmpty('vatNumber'),
+    paymentTerms: pickNonEmpty('paymentTerms'),
     ...(mergedPublishAt > 0 ? { lastPublicPublishAt: mergedPublishAt } : {})
   }
 
@@ -401,6 +424,7 @@ export function mergeStatePayloads(
     ...(mergedAllPreferences ? { allPreferences: mergedAllPreferences } : {}),
     ...(mergedCustomerLocation ? { customerLocation: mergedCustomerLocation } : {}),
     deletedBikeIds: mergedDeletedBikeIds,
+    deletedCustomerIds: mergedDeletedCustomerIds,
     deletedPartIds: mergedDeletedPartIds,
     deletedShopPageIds: mergedDeletedShopPageIds,
     deletedJobIds: mergedDeletedHabitIds,
@@ -414,6 +438,7 @@ export function mergeStatePayloads(
       ? remotePayload.selectedShopInfo || localPayload.selectedShopInfo || null
       : localPayload.selectedShopInfo || remotePayload.selectedShopInfo || null,
     bikes: [],
+    customers: [],
     parts: [],
     shopPages: [],
     jobs: []
@@ -421,6 +446,7 @@ export function mergeStatePayloads(
 
   const strategyResolved = {
     bike: new Set(),
+    customer: new Set(),
     part: new Set(),
     job: new Set()
   }
@@ -458,6 +484,33 @@ export function mergeStatePayloads(
   }
   processBikeList(localPayload.bikes, false)
   processBikeList(remotePayload.bikes, true)
+
+  const customerMap = new Map()
+  const processCustomerList = (customers, isRemoteSide) => {
+    if (!Array.isArray(customers)) return
+    customers.forEach((c) => {
+      if (!c || !c.id) return
+      if (deletedCustomerSet && deletedCustomerSet.has(c.id)) return
+      if (!customerMap.has(c.id)) {
+        customerMap.set(c.id, JSON.parse(JSON.stringify(c)))
+      } else {
+        const existing = customerMap.get(c.id)
+        const preferIncoming = isRemoteSide
+          ? shouldPreferRemote(existing.updatedAt, c.updatedAt)
+          : (c.updatedAt || 0) >= (existing.updatedAt || 0)
+        if (isRemoteSide && conflictStrategy !== 'latest') {
+          strategyResolved.customer.add(c.id)
+        }
+        if (preferIncoming) {
+          customerMap.set(c.id, { ...existing, ...c })
+        } else {
+          customerMap.set(c.id, { ...c, ...existing })
+        }
+      }
+    })
+  }
+  processCustomerList(localPayload.customers, false)
+  processCustomerList(remotePayload.customers, true)
 
   const partMap = new Map()
   const processPartList = (parts, isRemoteSide) => {
@@ -588,7 +641,7 @@ export function mergeStatePayloads(
     if (!evt || typeof evt.timestamp !== 'number' || evt.timestamp < cutoff24h) return
     const key =
       evt.id ||
-      `${evt.timestamp}_${evt.type}_${evt.habitId || evt.bikeId || evt.partId || ''}_${evt.dateKey || ''}`
+      `${evt.timestamp}_${evt.type}_${evt.habitId || evt.bikeId || evt.customerId || evt.partId || ''}_${evt.dateKey || ''}`
     if (!mergedLogMap.has(key)) mergedLogMap.set(key, evt)
   })
 
@@ -603,6 +656,22 @@ export function mergeStatePayloads(
       habitMap.delete(evt.habitId)
     } else if (evt.type === 'bike_delete' && evt.bikeId) {
       bikeMap.delete(evt.bikeId)
+    } else if (evt.type === 'customer_delete' && evt.customerId) {
+      customerMap.delete(evt.customerId)
+    } else if (evt.type === 'customer_upsert' && evt.customerId && evt.customerData) {
+      if (!deletedCustomerSet || !deletedCustomerSet.has(evt.customerId)) {
+        const existingCust = customerMap.get(evt.customerId)
+        if (
+          !existingCust ||
+          (!strategyResolved.customer.has(evt.customerId) &&
+            evt.timestamp >= (existingCust.updatedAt || 0))
+        ) {
+          customerMap.set(evt.customerId, {
+            ...(existingCust || {}),
+            ...evt.customerData
+          })
+        }
+      }
     } else if (evt.type === 'bike_upsert' && evt.bikeId && evt.bikeData) {
       const existingBike = bikeMap.get(evt.bikeId)
       const histMap = new Map()
@@ -714,6 +783,7 @@ export function mergeStatePayloads(
   }
 
   merged.bikes = Array.from(bikeMap.values())
+  merged.customers = Array.from(customerMap.values())
   merged.parts = Array.from(partMap.values())
   const mergedPrivateParts = {}
   const mergePrivMap = (map, isRemoteSide) => {

@@ -159,15 +159,35 @@ async function run() {
     await page.waitForFunction(() =>
       (document.body.textContent || '').includes('Brompton C Line')
     )
+    await page.goto(`${server.baseUrl}/jobs/${savedJobId}/invoice`, {
+      waitUntil: 'domcontentloaded'
+    })
+    await page.waitForSelector('[data-testid="invoice-sheet"]')
+    await page.waitForFunction(() =>
+      (document.querySelector('[data-testid="invoice-sheet"]')?.textContent || '').includes(
+        'Brompton C Line'
+      )
+    )
 
-    // 3g. /sync works 100% offline
+    // 3g. /customers and /sync work 100% offline
+    await page.goto(`${server.baseUrl}/customers`, { waitUntil: 'domcontentloaded' })
+    await page.waitForSelector('[data-testid="customers-page-header"]')
+    await page.waitForSelector('[data-testid="customers-panel"]')
+
     await page.goto(`${server.baseUrl}/sync`, { waitUntil: 'domcontentloaded' })
     await page.waitForSelector('[data-testid="input-sync-passphrase"]')
 
-    // 3h. Customer visiting /parts and /pages offline gets helpful role notices & working link to /jobs/new
+    // 3h. Customer visiting /parts, /pages, and /customers offline gets helpful role notices & working links
     await page.evaluate(() => {
       window.HabitualCore.setRole('customer', { displayName: 'Customer Offline' })
     })
+    await page.goto(`${server.baseUrl}/customers`, { waitUntil: 'domcontentloaded' })
+    await page.waitForSelector('[data-testid="route-role-notice"]')
+    assert.equal(
+      await page.$('[data-testid="customers-panel"]'),
+      null,
+      'Customer role must not see customers panel on /customers'
+    )
     await page.goto(`${server.baseUrl}/parts`, { waitUntil: 'domcontentloaded' })
     await page.waitForSelector('[data-testid="route-role-notice"]')
     await page.click('[data-testid="route-role-notice"] a[href="/jobs/new"]')

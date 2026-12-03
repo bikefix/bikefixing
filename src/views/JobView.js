@@ -25,6 +25,11 @@ export function buildPrintableTicketHtml(job, mode = 'receipt', app = null) {
   const st = getStatus(job)
   const pricing = getJobPricingBreakdown(job.services)
   const isTag = mode === 'tag'
+  const shareLinks = job.sharing && job.sharing.enabled ? localFirst.getShareLinks(job) : null
+  const receiptQrSvg =
+    !isTag && shareLinks && shareLinks.customerUrl
+      ? localFirst.generateQRCodeSVG(shareLinks.customerUrl, 152)
+      : ''
 
   return `
     <div class="print-ticket-sheet" data-testid="print-ticket-sheet" data-print-mode="${mode}">
@@ -82,9 +87,24 @@ export function buildPrintableTicketHtml(job, mode = 'receipt', app = null) {
       ${
         !isTag
           ? `
-        <div style="margin-top:12px; text-align:right; font-size:0.95rem;">
-          <div>Parts: ${formatMoney(pricing.partsTotal, app)} &bull; Labour: ${formatMoney(pricing.labourTotal, app)}</div>
-          <div style="font-size:1.1rem; font-weight:700; margin-top:4px;">Total: ${calcPrice(job.services, app)}</div>
+        <div style="margin-top:12px; display:flex; justify-content:space-between; align-items:flex-end; flex-wrap:wrap; gap:16px;">
+          ${
+            receiptQrSvg
+              ? `
+            <div class="receipt-qr-block" data-testid="receipt-tracking-qr">
+              <div class="receipt-qr-svg">${receiptQrSvg}</div>
+              <div style="font-size:0.82rem; color:#333; max-width:220px;">
+                <strong>Track Your Repair</strong>
+                <div>Scan with your phone camera to check live status &amp; message ${escapeHtml(shopName)}.</div>
+              </div>
+            </div>
+          `
+              : '<div></div>'
+          }
+          <div style="text-align:right; font-size:0.95rem; margin-left:auto;">
+            <div>Parts: ${formatMoney(pricing.partsTotal, app)} &bull; Labour: ${formatMoney(pricing.labourTotal, app)}</div>
+            <div style="font-size:1.1rem; font-weight:700; margin-top:4px;">Total: ${calcPrice(job.services, app)}</div>
+          </div>
         </div>
       `
           : ''
@@ -326,11 +346,22 @@ export function renderJobView(container, app, params = {}) {
     const partsCatalogue = localFirst.getSelectablePartsForRole(job.shopId)
     const pricing = getJobPricingBreakdown(job.services)
     const logDates = Object.keys(job.logs || {}).sort().reverse()
+    const isSelfBookedOwnShop =
+      Boolean(job.booking?.selfBooked) ||
+      ((!job.booking || job.booking.status !== 'pending') &&
+        (job.createdByRole === 'shop' ||
+          job.createdByRole === 'receptionist' ||
+          job.createdByRole === 'mechanic'))
+    const showBookingWorkflow =
+      !isSelfBookedOwnShop && (job.createdByRole === 'customer' || Boolean(job.booking))
+    const directDropOffTime =
+      job.booking?.shopConfirmedTime || job.booking?.customerDropOffTime || ''
 
     wrapper.innerHTML = `
       <div class="job-detail-nav">
         <a href="/jobs" class="btn btn-secondary btn-sm">&larr; Back</a>
         <div class="role-toggle-row">
+          <a href="/jobs/${encodeURIComponent(job.id)}/invoice" id="btn-open-invoice" data-testid="btn-open-invoice" class="btn btn-secondary btn-sm">Invoice</a>
           <button type="button" id="btn-print-tag" data-testid="btn-print-tag" class="btn btn-secondary btn-sm">Print Tag</button>
           <button type="button" id="btn-print-receipt" data-testid="btn-print-receipt" class="btn btn-secondary btn-sm">Receipt</button>
           <span class="role-badge">${roleLabel}</span>
@@ -342,7 +373,9 @@ export function renderJobView(container, app, params = {}) {
       ${statusBanner ? `<div class="status-banner status-banner-info" data-testid="job-status-banner">${statusBanner}</div>` : ''}
 
       ${
-        job.booking && (job.booking.status === 'accepted' || job.booking.status === 'rejected')
+        job.booking &&
+        !job.booking.selfBooked &&
+        (job.booking.status === 'accepted' || job.booking.status === 'rejected')
           ? job.booking.status === 'accepted'
             ? `
               <div class="status-banner status-banner-success" data-testid="booking-decision-alert" data-booking-status="accepted">
@@ -372,6 +405,7 @@ export function renderJobView(container, app, params = {}) {
               ${job.customer?.name ? `<span><strong>Customer:</strong> ${job.customer.name}</span>` : ''}
               ${job.phone || job.customer?.phone ? `<span><strong>Phone:</strong> ${job.phone || job.customer.phone}</span>` : ''}
               ${job.due ? `<span><strong>Due:</strong> ${job.due}</span>` : ''}
+              ${!showBookingWorkflow && directDropOffTime ? `<span><strong>Drop-off:</strong> ${escapeHtml(directDropOffTime)}</span>` : ''}
               ${Number(job.maxPrice) > 0 ? `<span data-testid="job-max-price-display"><strong>Max price before contacting:</strong> ${formatMoney(job.maxPrice, app)}</span>` : ''}
             </div>
           </div>
@@ -383,6 +417,9 @@ export function renderJobView(container, app, params = {}) {
         <div class="card-text">
           ${job.description ? `<p class="job-desc">${job.description}</p>` : ''}
 
+          ${
+            showBookingWorkflow
+              ? `
           <div class="bike-history-drawer" data-testid="booking-section" style="margin-bottom: 14px;">
             <h4 style="margin-top: 0;">Drop-off Times &amp; Booking Status</h4>
             <div class="job-meta-row" style="flex-wrap: wrap; gap: 10px; margin-bottom: 8px;">
@@ -489,6 +526,9 @@ export function renderJobView(container, app, params = {}) {
                 : ''
             }
           </div>
+          `
+              : ''
+          }
 
           <div class="status-pipeline">
             ${STATUSES.map(
@@ -769,16 +809,28 @@ export function renderJobView(container, app, params = {}) {
             isShared && links
               ? `
             <p class="panel-hint">
-              &#128274; Syncing via <code>/shared_jobs/${links.docId}</code> with <strong>AES-256-GCM</strong> encryption and <strong>ECDSA P-256</strong> digital signatures.
+              &#128274; Syncing via <code>/shared_jobs/${escapeHtml(links.docId)}</code> with <strong>AES-256-GCM</strong> encryption and <strong>ECDSA P-256</strong> digital signatures.
             </p>
+            <div class="tracking-qr-box" data-testid="job-detail-tracking-qr">
+              <div class="tracking-qr-svg">${localFirst.generateQRCodeSVG(links.customerUrl, 192)}</div>
+              <p class="tracking-qr-caption">
+                Scan to track this repair &amp; chat with the workshop
+              </p>
+            </div>
             <label class="form-field">
               <span>Customer Tracking &amp; Chat Link</span>
-              <input type="text" readonly value="${links.customerUrl}" />
+              <input type="text" readonly value="${escapeHtml(links.customerUrl)}" />
             </label>
-            <label class="form-field">
-              <span>Co-Editor Link</span>
-              <input type="text" readonly value="${links.editorUrl}" />
-            </label>
+            ${
+              !isReadOnly && !isCustomer
+                ? `
+              <label class="form-field">
+                <span>Co-Editor Link</span>
+                <input type="text" readonly value="${escapeHtml(links.editorUrl)}" />
+              </label>
+            `
+                : ''
+            }
           `
               : `
             <p class="panel-hint">
@@ -1119,9 +1171,14 @@ export function renderJobView(container, app, params = {}) {
         job.sharing.docId = job.sharing.docId || localFirst.generateShareDocId()
         job.sharing.collection = job.sharing.docId
         job.sharing.password = job.sharing.password || localFirst.generateRandomPassword(16)
+        job.sharing.editorSecret =
+          job.sharing.editorSecret || localFirst.generateRandomPassword(16)
         job.sharing.enableChat = true
         localFirst.saveState(true)
-        localFirst.enableJobSharing(job.id).catch(() => {})
+        localFirst
+          .enableJobSharing(job.id, { allowOfflineFallback: true })
+          .catch(() => {})
+          .finally(() => render())
         setupChatSubscription(job)
         render()
       })

@@ -39,6 +39,9 @@ export const LocalStorageDriver = {
   saveBike() {
     return Promise.resolve(true)
   },
+  saveCustomer() {
+    return Promise.resolve(true)
+  },
   savePart() {
     return Promise.resolve(true)
   },
@@ -61,7 +64,7 @@ export const IndexedDBDriver = {
         reject(new Error('IndexedDB not supported in this browser.'))
         return
       }
-      const req = indexedDB.open(self.dbName, 4)
+      const req = indexedDB.open(self.dbName, 5)
       req.onupgradeneeded = (e) => {
         const db = e.target.result
         if (!db.objectStoreNames.contains('settings')) {
@@ -72,6 +75,9 @@ export const IndexedDBDriver = {
         }
         if (!db.objectStoreNames.contains('bikes')) {
           db.createObjectStore('bikes', { keyPath: 'id' })
+        }
+        if (!db.objectStoreNames.contains('customers')) {
+          db.createObjectStore('customers', { keyPath: 'id' })
         }
         if (!db.objectStoreNames.contains('parts')) {
           db.createObjectStore('parts', { keyPath: 'id' })
@@ -118,6 +124,7 @@ export const IndexedDBDriver = {
       (db) =>
         new Promise((resolve, reject) => {
           const hasBikesStore = db.objectStoreNames.contains('bikes')
+          const hasCustomersStore = db.objectStoreNames.contains('customers')
           const hasPartsStore = db.objectStoreNames.contains('parts')
           if (
             !db.objectStoreNames.contains('settings') ||
@@ -133,12 +140,16 @@ export const IndexedDBDriver = {
 
           const storeNames = ['settings', 'habits', 'logs', self.storeName]
           if (hasBikesStore) storeNames.push('bikes')
+          if (hasCustomersStore) storeNames.push('customers')
           if (hasPartsStore) storeNames.push('parts')
 
           const tx = db.transaction(storeNames, 'readonly')
           const settingsReq = tx.objectStore('settings').getAll()
           const habitsReq = tx.objectStore('habits').getAll()
           const bikesReq = hasBikesStore ? tx.objectStore('bikes').getAll() : { result: [] }
+          const customersReq = hasCustomersStore
+            ? tx.objectStore('customers').getAll()
+            : { result: [] }
           const partsReq = hasPartsStore ? tx.objectStore('parts').getAll() : { result: [] }
           const logsReq = tx.objectStore('logs').getAll()
           const legacyReq = tx.objectStore(self.storeName).get(key)
@@ -147,6 +158,7 @@ export const IndexedDBDriver = {
             const settingsArr = settingsReq.result || []
             const habitsArr = habitsReq.result || []
             const bikesArr = bikesReq.result || []
+            const customersArr = customersReq.result || []
             const partsArr = partsReq.result || []
             const logsArr = logsReq.result || []
             const legacyData = legacyReq.result
@@ -155,6 +167,7 @@ export const IndexedDBDriver = {
               settingsArr.length === 0 &&
               habitsArr.length === 0 &&
               bikesArr.length === 0 &&
+              customersArr.length === 0 &&
               partsArr.length === 0 &&
               logsArr.length === 0
             ) {
@@ -186,6 +199,7 @@ export const IndexedDBDriver = {
                 })
                 if (habitsArr.length > 0) parsedLegacy.habits = habitsArr
                 if (bikesArr.length > 0) parsedLegacy.bikes = bikesArr
+                if (customersArr.length > 0) parsedLegacy.customers = customersArr
                 if (partsArr.length > 0) parsedLegacy.parts = partsArr
                 settingsArr.forEach((s) => {
                   parsedLegacy[s.key] = s.value
@@ -197,7 +211,12 @@ export const IndexedDBDriver = {
               }
             }
 
-            const payload = { habits: [], bikes: bikesArr, parts: partsArr }
+            const payload = {
+              habits: [],
+              bikes: bikesArr,
+              customers: customersArr,
+              parts: partsArr
+            }
             settingsArr.forEach((s) => {
               payload[s.key] = s.value
             })
@@ -256,6 +275,7 @@ export const IndexedDBDriver = {
 
           const rawStr = typeof value === 'string' ? value : JSON.stringify(value)
           const hasBikesStore = db.objectStoreNames.contains('bikes')
+          const hasCustomersStore = db.objectStoreNames.contains('customers')
           const hasPartsStore = db.objectStoreNames.contains('parts')
 
           if (
@@ -272,6 +292,7 @@ export const IndexedDBDriver = {
 
           const storeNames = ['settings', 'habits', 'logs', self.storeName]
           if (hasBikesStore) storeNames.push('bikes')
+          if (hasCustomersStore) storeNames.push('customers')
           if (hasPartsStore) storeNames.push('parts')
 
           const tx = db.transaction(storeNames, 'readwrite')
@@ -305,6 +326,14 @@ export const IndexedDBDriver = {
             bikesStore.clear()
             ;(payload.bikes || []).forEach((bike) => {
               if (bike && bike.id) bikesStore.put({ ...bike })
+            })
+          }
+
+          if (hasCustomersStore) {
+            const customersStore = tx.objectStore('customers')
+            customersStore.clear()
+            ;(payload.customers || []).forEach((customer) => {
+              if (customer && customer.id) customersStore.put({ ...customer })
             })
           }
 
@@ -414,6 +443,20 @@ export const IndexedDBDriver = {
           const tx = db.transaction('bikes', 'readwrite')
           const st = tx.objectStore('bikes')
           st.put({ ...bike })
+          tx.oncomplete = () => resolve(true)
+          tx.onerror = (e) => reject(e.target.error)
+        })
+    )
+  },
+
+  saveCustomer(customer) {
+    return this.getDB().then(
+      (db) =>
+        new Promise((resolve, reject) => {
+          if (!db.objectStoreNames.contains('customers')) return resolve(false)
+          const tx = db.transaction('customers', 'readwrite')
+          const st = tx.objectStore('customers')
+          st.put({ ...customer })
           tx.oncomplete = () => resolve(true)
           tx.onerror = (e) => reject(e.target.error)
         })

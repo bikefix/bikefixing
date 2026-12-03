@@ -911,7 +911,10 @@ class LocalFirstCore extends EventTarget {
       'phone',
       'email',
       'openingHours',
-      'geohash'
+      'geohash',
+      'businessAddress',
+      'vatNumber',
+      'paymentTerms'
     ]
     const staffDirectoryChanged =
       JSON.stringify(prevStaffNames) !== JSON.stringify(mergedStaffNames)
@@ -1151,6 +1154,7 @@ class LocalFirstCore extends EventTarget {
       frameNumber: bike.frameNumber || '',
       phone,
       notes: bike.notes || '',
+      ...(bike.customerId ? { customerId: bike.customerId } : {}),
       customer,
       files: Array.isArray(bike.files) ? bike.files : [],
       history: Array.isArray(bike.history)
@@ -1260,11 +1264,15 @@ class LocalFirstCore extends EventTarget {
     } else {
       this.state.bikes.push(serialized)
     }
+    this._ensureCustomerForEntity(serialized)
 
     const linkedJobs = this.state.jobs || []
     linkedJobs.forEach((job) => {
       if (job.bike === id || (job.theBike && job.theBike.id === id)) {
         job.bike = id
+        if (serialized.customerId && !job.customerId) {
+          job.customerId = serialized.customerId
+        }
         job.theBike = {
           id,
           make: serialized.make,
@@ -1353,6 +1361,538 @@ class LocalFirstCore extends EventTarget {
     this.saveState()
   }
 
+  // --- RECEPTION CUSTOMER DIRECTORY API (Strictly private to encrypted workshop sync) ---
+  _normalizeCustomerPhone(phone) {
+    return String(phone || '')
+      .replace(/[\s\-().+]/g, '')
+      .toLowerCase()
+  }
+
+  _normalizeCustomerEmail(email) {
+    return String(email || '')
+      .trim()
+      .toLowerCase()
+  }
+
+  _normalizeCustomerName(name) {
+    return String(name || '')
+      .trim()
+      .toLowerCase()
+      .replace(/\s+/g, ' ')
+  }
+
+  _deterministicLegacyCustomerId(name, phone, email) {
+    const key =
+      this._normalizeCustomerPhone(phone) ||
+      this._normalizeCustomerEmail(email) ||
+      this._normalizeCustomerName(name)
+    let h = 2166136261
+    for (let i = 0; i < key.length; i++) {
+      h ^= key.charCodeAt(i)
+      h = Math.imul(h, 16777619)
+    }
+    return `cust_legacy_${(h >>> 0).toString(36)}`
+  }
+
+  _serializeCustomer(cust) {
+    if (!cust || typeof cust !== 'object') return null
+    const name = String(cust.name || '').trim()
+    const phone = String(cust.phone || '').trim()
+    const email = String(cust.email || '').trim()
+    const notes = String(cust.notes || '').trim()
+    if (!name && !phone && !email) return null
+    const id =
+      cust.id ||
+      'cust_' + Date.now().toString(36) + '_' + Math.random().toString(36).substring(2, 7)
+    return {
+      id,
+      name,
+      phone,
+      email,
+      notes,
+      createdAt: cust.createdAt !== undefined ? cust.createdAt : Date.now(),
+      updatedAt: typeof cust.updatedAt === 'number' ? cust.updatedAt : Date.now()
+    }
+  }
+
+  getCustomers() {
+    const list = this.state && Array.isArray(this.state.customers) ? this.state.customers : []
+    return [...list].sort((a, b) => {
+      const aLabel = String(a?.name || a?.phone || a?.email || '').toLowerCase()
+      const bLabel = String(b?.name || b?.phone || b?.email || '').toLowerCase()
+      return aLabel.localeCompare(bLabel)
+    })
+  }
+
+  getCustomer(customerId) {
+    if (!customerId || !this.state || !Array.isArray(this.state.customers)) return null
+    return this.state.customers.find((c) => c && c.id === customerId) || null
+  }
+
+  findMatchingCustomer({ id = '', name = '', phone = '', email = '' } = {}) {
+    if (!this.state || !Array.isArray(this.state.customers)) return null
+    if (id) {
+      const byId = this.state.customers.find((c) => c && c.id === id)
+      if (byId) return byId
+    }
+    const normPhone = this._normalizeCustomerPhone(phone)
+    if (normPhone.length >= 5) {
+      const byPhone = this.state.customers.find(
+        (c) => c && this._normalizeCustomerPhone(c.phone) === normPhone
+      )
+      if (byPhone) return byPhone
+    }
+    const normEmail = this._normalizeCustomerEmail(email)
+    if (normEmail) {
+      const byEmail = this.state.customers.find(
+        (c) => c && this._normalizeCustomerEmail(c.email) === normEmail
+      )
+      if (byEmail) return byEmail
+    }
+    const normName = this._normalizeCustomerName(name)
+    if (normName) {
+      const byName = this.state.customers.find((c) => {
+        if (!c || this._normalizeCustomerName(c.name) !== normName) return false
+        const cPhone = this._normalizeCustomerPhone(c.phone)
+        const cEmail = this._normalizeCustomerEmail(c.email)
+        if (normPhone && cPhone && normPhone !== cPhone) return false
+        if (normEmail && cEmail && normEmail !== cEmail) return false
+        return true
+      })
+      if (byName) return byName
+    }
+    return null
+  }
+
+  saveCustomer(custData, options = {}) {
+    if (!custData || typeof custData !== 'object') return Promise.resolve(null)
+    if (!this.state) this.state = createInitialState()
+    if (!Array.isArray(this.state.customers)) this.state.customers = []
+
+    const cleanName = String(custData.name || '').trim()
+    const cleanPhone = String(custData.phone || '').trim()
+    const cleanEmail = String(custData.email || '').trim()
+    const cleanNotes = custData.notes !== undefined ? String(custData.notes || '').trim() : undefined
+    if (!cleanName && !cleanPhone && !cleanEmail) return Promise.resolve(null)
+
+    const existing = custData.id
+      ? this.getCustomer(custData.id)
+      : options.forceNew
+        ? null
+        : this.findMatchingCustomer({
+            name: cleanName,
+            phone: cleanPhone,
+            email: cleanEmail
+          })
+
+    const now = Date.now()
+    const id =
+      existing?.id ||
+      custData.id ||
+      'cust_' + now.toString(36) + '_' + Math.random().toString(36).substring(2, 7)
+
+    const mergedRaw = existing
+      ? {
+          ...existing,
+          id,
+          name: cleanName || existing.name || '',
+          phone: custData.phone !== undefined ? cleanPhone : existing.phone || '',
+          email: custData.email !== undefined ? cleanEmail : existing.email || '',
+          notes: cleanNotes !== undefined ? cleanNotes : existing.notes || '',
+          updatedAt: now
+        }
+      : {
+          id,
+          name: cleanName,
+          phone: cleanPhone,
+          email: cleanEmail,
+          notes: cleanNotes || '',
+          createdAt: custData.createdAt !== undefined ? custData.createdAt : now,
+          updatedAt: now
+        }
+
+    const serialized = this._serializeCustomer(mergedRaw)
+    if (!serialized) return Promise.resolve(null)
+
+    const existingIdx = this.state.customers.findIndex((c) => c && c.id === id)
+    if (existingIdx >= 0) {
+      this.state.customers[existingIdx] = serialized
+    } else {
+      this.state.customers.push(serialized)
+    }
+
+    if (Array.isArray(this.state.deletedCustomerIds)) {
+      this.state.deletedCustomerIds = this.state.deletedCustomerIds.filter((d) => d !== id)
+    }
+
+    if (options.propagateToBikes) {
+      const bikes = this.state.bikes || []
+      bikes.forEach((bike) => {
+        if (bike && bike.customerId === id) {
+          bike.customer = {
+            name: serialized.name,
+            phone: serialized.phone,
+            email: serialized.email
+          }
+          bike.phone = serialized.phone
+          bike.updatedAt = now
+        }
+      })
+    }
+
+    this.recordUpdateEvent({
+      type: 'customer_upsert',
+      customerId: id,
+      customerData: serialized
+    })
+
+    if (!options.skipSave) {
+      this.saveState()
+    }
+    const driver = this.getDriver()
+    if (driver && typeof driver.saveCustomer === 'function') {
+      return driver
+        .saveCustomer(serialized)
+        .catch(() => {})
+        .then(() => serialized)
+    }
+    return Promise.resolve(serialized)
+  }
+
+  deleteCustomer(customerId) {
+    if (!customerId || !this.state) return
+    this.state.customers = (this.state.customers || []).filter((c) => c && c.id !== customerId)
+    if (!Array.isArray(this.state.deletedCustomerIds)) this.state.deletedCustomerIds = []
+    if (!this.state.deletedCustomerIds.includes(customerId)) {
+      this.state.deletedCustomerIds.push(customerId)
+    }
+    this.recordUpdateEvent({
+      type: 'customer_delete',
+      customerId
+    })
+    this.saveState()
+  }
+
+  _entityMatchesCustomer(entity, customer) {
+    if (!entity || !customer) return false
+    if (entity.customerId) {
+      return entity.customerId === customer.id
+    }
+    const ePhone = this._normalizeCustomerPhone(entity.phone || entity.customer?.phone)
+    const cPhone = this._normalizeCustomerPhone(customer.phone)
+    if (ePhone.length >= 5 && cPhone.length >= 5 && ePhone === cPhone) return true
+    const eEmail = this._normalizeCustomerEmail(entity.email || entity.customer?.email)
+    const cEmail = this._normalizeCustomerEmail(customer.email)
+    if (eEmail && cEmail && eEmail === cEmail) return true
+    const eName = this._normalizeCustomerName(entity.customer?.name)
+    const cName = this._normalizeCustomerName(customer.name)
+    if (eName && cName && eName === cName) {
+      if (ePhone && cPhone && ePhone !== cPhone) return false
+      if (eEmail && cEmail && eEmail !== cEmail) return false
+      return true
+    }
+    return false
+  }
+
+  getBikesForCustomer(customerId) {
+    const customer = this.getCustomer(customerId)
+    if (!customer || !this.state || !Array.isArray(this.state.bikes)) return []
+    return this.state.bikes
+      .filter((b) => this._entityMatchesCustomer(b, customer))
+      .sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0))
+  }
+
+  getJobsForCustomer(customerId) {
+    const customer = this.getCustomer(customerId)
+    if (!customer || !this.state || !Array.isArray(this.state.jobs)) return []
+    return this.state.jobs
+      .filter((j) => this._entityMatchesCustomer(j, customer))
+      .sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0))
+  }
+
+  _ensureCustomerForEntity(entity, { deterministicId = false } = {}) {
+    if (!entity || !this.state) return null
+    if (!Array.isArray(this.state.customers)) this.state.customers = []
+    const deletedSet =
+      Array.isArray(this.state.deletedCustomerIds) && this.state.deletedCustomerIds.length > 0
+        ? new Set(this.state.deletedCustomerIds)
+        : null
+    if (entity.customerId && deletedSet && deletedSet.has(entity.customerId)) {
+      return null
+    }
+    const name = String(entity.customer?.name || entity.forCustomer?.name || '').trim()
+    const phone = String(
+      entity.phone || entity.customer?.phone || entity.forCustomer?.phone || ''
+    ).trim()
+    const email = String(
+      entity.email || entity.customer?.email || entity.forCustomer?.email || ''
+    ).trim()
+    if (!name && !phone && !email) return null
+
+    const existing = this.findMatchingCustomer({
+      id: entity.customerId || '',
+      name,
+      phone,
+      email
+    })
+    if (existing) {
+      if (!existing.name && name) existing.name = name
+      if (!existing.phone && phone) existing.phone = phone
+      if (!existing.email && email) existing.email = email
+      entity.customerId = existing.id
+      return existing
+    }
+
+    const candidateId =
+      entity.customerId ||
+      (deterministicId
+        ? this._deterministicLegacyCustomerId(name, phone, email)
+        : 'cust_' + Date.now().toString(36) + '_' + Math.random().toString(36).substring(2, 7))
+    if (deletedSet && deletedSet.has(candidateId)) {
+      return null
+    }
+
+    const ts = deterministicId
+      ? typeof entity.updatedAt === 'number'
+        ? entity.updatedAt
+        : 0
+      : Date.now()
+    const created = this._serializeCustomer({
+      id: candidateId,
+      name,
+      phone,
+      email,
+      notes: '',
+      createdAt: deterministicId ? entity.createdAt || ts : Date.now(),
+      updatedAt: ts
+    })
+    if (!created) return null
+    this.state.customers.push(created)
+    entity.customerId = created.id
+    return created
+  }
+
+  backfillCustomersFromBikesAndJobs() {
+    if (!this.state) return []
+    if (!Array.isArray(this.state.customers)) this.state.customers = []
+    const bikes = this.state.bikes || []
+    bikes.forEach((bike) => {
+      this._ensureCustomerForEntity(bike, { deterministicId: true })
+    })
+    const jobs = this.state.jobs || []
+    jobs.forEach((job) => {
+      this._ensureCustomerForEntity(job, { deterministicId: true })
+    })
+    return this.state.customers
+  }
+
+  canManageCustomers(roleOverride) {
+    const r = roleOverride !== undefined ? roleOverride : this.state?.role
+    return r === 'shop' || r === 'receptionist'
+  }
+
+  getCustomersCsvTemplate() {
+    return (
+      [
+        'Id',
+        'Name',
+        'Phone',
+        'Email',
+        'Notes',
+        'Bike Make',
+        'Bike Model',
+        'Frame Number',
+        'Bike Notes'
+      ].join(',') + '\n'
+    )
+  }
+
+  importCustomersFromCsv(csvText) {
+    if (!this.canManageCustomers()) {
+      throw new Error('Only the Bike Shop Owner or Receptionist can import customers.')
+    }
+    const rows = this.parseCsvRows(csvText)
+    if (rows.length < 2) {
+      return {
+        importedCount: 0,
+        updatedCount: 0,
+        skippedCount: 0,
+        bikesImportedCount: 0,
+        customers: []
+      }
+    }
+
+    if (!this.state) this.state = createInitialState()
+    if (!Array.isArray(this.state.customers)) this.state.customers = []
+    if (!Array.isArray(this.state.bikes)) this.state.bikes = []
+
+    const normalizeHeader = (h) =>
+      String(h || '')
+        .trim()
+        .toLowerCase()
+        .replace(/[\s_-]+/g, '')
+    const headers = rows[0].map(normalizeHeader)
+    const idxOf = (...names) => {
+      for (const n of names) {
+        const idx = headers.indexOf(n)
+        if (idx >= 0) return idx
+      }
+      return -1
+    }
+
+    const col = {
+      id: idxOf('id', 'customerid'),
+      name: idxOf('name', 'customername', 'fullname', 'customer'),
+      firstName: idxOf('firstname', 'givenname'),
+      lastName: idxOf('lastname', 'surname', 'familyname'),
+      phone: idxOf('phone', 'phonenumber', 'mobile', 'tel', 'telephone', 'contactnumber'),
+      email: idxOf('email', 'emailaddress', 'mail'),
+      notes: idxOf('notes', 'customernotes', 'receptionnotes', 'comments', 'memo'),
+      bikeMake: idxOf('bikemake', 'make', 'brand'),
+      bikeModel: idxOf('bikemodel', 'model'),
+      frameNumber: idxOf('framenumber', 'frameno', 'serialnumber', 'serial', 'serialno'),
+      bikeNotes: idxOf('bikenotes', 'bikedescription')
+    }
+
+    const cell = (r, index) => (index >= 0 && index < r.length ? String(r[index] || '').trim() : '')
+
+    let importedCount = 0
+    let updatedCount = 0
+    let skippedCount = 0
+    let bikesImportedCount = 0
+    const touchedCustomers = []
+    const now = Date.now()
+
+    for (let i = 1; i < rows.length; i++) {
+      const r = rows[i]
+      const rawId = cell(r, col.id)
+      const directName = cell(r, col.name)
+      const combinedName = [cell(r, col.firstName), cell(r, col.lastName)].filter(Boolean).join(' ')
+      const name = directName || combinedName
+      const phone = cell(r, col.phone)
+      const email = cell(r, col.email)
+      const notes = cell(r, col.notes)
+
+      if (!name && !phone && !email) {
+        skippedCount++
+        continue
+      }
+
+      const existing = rawId
+        ? this.getCustomer(rawId)
+        : this.findMatchingCustomer({ name, phone, email })
+
+      const id =
+        existing?.id ||
+        rawId ||
+        'cust_' + now.toString(36) + '_' + i + '_' + Math.random().toString(36).substring(2, 5)
+
+      const mergedRaw = existing
+        ? {
+            ...existing,
+            id,
+            name: name || existing.name || '',
+            phone: phone || existing.phone || '',
+            email: email || existing.email || '',
+            notes: notes || existing.notes || '',
+            updatedAt: now + i
+          }
+        : {
+            id,
+            name,
+            phone,
+            email,
+            notes,
+            createdAt: now + i,
+            updatedAt: now + i
+          }
+
+      const serialized = this._serializeCustomer(mergedRaw)
+      if (!serialized) {
+        skippedCount++
+        continue
+      }
+
+      const existingIdx = this.state.customers.findIndex((c) => c && c.id === id)
+      if (existingIdx >= 0) {
+        this.state.customers[existingIdx] = serialized
+        updatedCount++
+      } else {
+        this.state.customers.push(serialized)
+        importedCount++
+      }
+
+      if (Array.isArray(this.state.deletedCustomerIds)) {
+        this.state.deletedCustomerIds = this.state.deletedCustomerIds.filter((d) => d !== id)
+      }
+
+      this.recordUpdateEvent({
+        type: 'customer_upsert',
+        customerId: id,
+        customerData: serialized
+      })
+
+      const bikeMake = cell(r, col.bikeMake)
+      const bikeModel = cell(r, col.bikeModel)
+      const frameNumber = cell(r, col.frameNumber)
+      const bikeNotes = cell(r, col.bikeNotes)
+      if (bikeMake || bikeModel) {
+        const custBikes = this.getBikesForCustomer(serialized.id)
+        const matchingBike = custBikes.find(
+          (b) =>
+            String(b.make || '').trim().toLowerCase() === bikeMake.toLowerCase() &&
+            String(b.model || '').trim().toLowerCase() === bikeModel.toLowerCase() &&
+            (!frameNumber ||
+              !b.frameNumber ||
+              String(b.frameNumber).trim().toLowerCase() === frameNumber.toLowerCase())
+        )
+        if (!matchingBike) {
+          const bikeId =
+            'bike_' + now.toString(36) + '_' + i + '_' + Math.random().toString(36).substring(2, 5)
+          const serializedBike = this._serializeBike({
+            id: bikeId,
+            make: bikeMake,
+            model: bikeModel,
+            frameNumber,
+            notes: bikeNotes,
+            phone: serialized.phone,
+            customerId: serialized.id,
+            customer: {
+              name: serialized.name,
+              phone: serialized.phone,
+              email: serialized.email
+            },
+            createdAt: this.getTodayKey(),
+            updatedAt: now + i
+          })
+          if (serializedBike) {
+            this.state.bikes.push(serializedBike)
+            this.recordUpdateEvent({
+              type: 'bike_upsert',
+              bikeId: serializedBike.id,
+              bikeData: serializedBike
+            })
+            bikesImportedCount++
+          }
+        }
+      }
+
+      touchedCustomers.push(serialized)
+    }
+
+    if (importedCount > 0 || updatedCount > 0 || bikesImportedCount > 0) {
+      this.saveState()
+    }
+
+    return {
+      importedCount,
+      updatedCount,
+      skippedCount,
+      bikesImportedCount,
+      customers: touchedCustomers
+    }
+  }
+
   _ensureBikeForJob(habit) {
     if (!habit) return
     if (!Array.isArray(this.state.bikes)) this.state.bikes = []
@@ -1407,6 +1947,7 @@ class LocalFirstCore extends EventTarget {
           make: habit.theBike.make || '',
           model: habit.theBike.model || '',
           color: habit.theBike.color || habit.colorTheme || '#33B679',
+          ...(habit.customerId ? { customerId: habit.customerId } : {}),
           customer: habit.customer || {
             name: '',
             phone: habit.phone || '',
@@ -1419,6 +1960,11 @@ class LocalFirstCore extends EventTarget {
     }
 
     if (existingBike) {
+      if (habit.customerId && !existingBike.customerId) {
+        existingBike.customerId = habit.customerId
+      } else if (existingBike.customerId && !habit.customerId) {
+        habit.customerId = existingBike.customerId
+      }
       const bikePhone = (existingBike.phone || existingBike.customer?.phone || '').trim()
       const jobPhone = (habit.phone || habit.customer?.phone || '').trim()
       if (jobPhone && !bikePhone) {
@@ -1477,6 +2023,7 @@ class LocalFirstCore extends EventTarget {
     }
     if (habit.theBike) h.theBike = habit.theBike
     if (habit.bike) h.bike = habit.bike
+    if (habit.customerId) h.customerId = habit.customerId
     if (habit.customer) h.customer = habit.customer
     if (habit.phone !== undefined) h.phone = habit.phone
     if (habit.email !== undefined) h.email = habit.email
@@ -1486,6 +2033,12 @@ class LocalFirstCore extends EventTarget {
     if (habit.dueAtShop !== undefined) h.dueAtShop = habit.dueAtShop
     if (habit.booking && typeof habit.booking === 'object') {
       h.booking = { ...habit.booking }
+    }
+    if (habit.invoice && typeof habit.invoice === 'object') {
+      h.invoice = { ...habit.invoice }
+    }
+    if (habit.shopBilling && typeof habit.shopBilling === 'object') {
+      h.shopBilling = { ...habit.shopBilling }
     }
     if (habit.status !== undefined) h.status = habit.status
     STATUSES.forEach((st) => {
@@ -1543,18 +2096,23 @@ class LocalFirstCore extends EventTarget {
       this.state && this.state.deletedJobIds ? this.state.deletedJobIds : []
     const deletedBikes =
       this.state && this.state.deletedBikeIds ? this.state.deletedBikeIds : []
+    const deletedCustomers =
+      this.state && this.state.deletedCustomerIds ? this.state.deletedCustomerIds : []
     const deletedParts =
       this.state && this.state.deletedPartIds ? this.state.deletedPartIds : []
     const deletedShopPages =
       this.state && this.state.deletedShopPageIds ? this.state.deletedShopPageIds : []
     const jobs = this.state && Array.isArray(this.state.jobs) ? this.state.jobs : []
     const bikes = this.state && this.state.bikes ? this.state.bikes : []
+    const customers =
+      this.state && Array.isArray(this.state.customers) ? this.state.customers : []
     const parts = this.state && Array.isArray(this.state.parts) ? this.state.parts : []
     const shopPages =
       this.state && Array.isArray(this.state.shopPages) ? this.state.shopPages : []
     const updateLog = this.pruneUpdateLog()
     const serializedJobs = jobs.map((h) => this._serializeHabit(h))
     const serializedBikes = bikes.map((b) => this._serializeBike(b)).filter(Boolean)
+    const serializedCustomers = customers.map((c) => this._serializeCustomer(c)).filter(Boolean)
     const serializedParts = parts.map((p) => this._serializePart(p)).filter(Boolean)
     const serializedShopPages = shopPages.map((sp) => this._serializeShopPage(sp)).filter(Boolean)
     return {
@@ -1585,6 +2143,9 @@ class LocalFirstCore extends EventTarget {
       customerLocation: this.getCustomerLocation(),
       bikes: serializedBikes,
       deletedBikeIds: deletedBikes.length > 0 ? Array.from(new Set(deletedBikes)) : [],
+      customers: serializedCustomers,
+      deletedCustomerIds:
+        deletedCustomers.length > 0 ? Array.from(new Set(deletedCustomers)) : [],
       parts: serializedParts,
       privateParts:
         this.state && this.state.privateParts && typeof this.state.privateParts === 'object'
@@ -1657,6 +2218,9 @@ class LocalFirstCore extends EventTarget {
         email: parsed.profile.email || '',
         openingHours: parsed.profile.openingHours || '',
         geohash: normalizeGeohash(parsed.profile.geohash || '', 8),
+        businessAddress: parsed.profile.businessAddress || '',
+        vatNumber: parsed.profile.vatNumber || '',
+        paymentTerms: parsed.profile.paymentTerms || '',
         ...(parsed.profile.lastPublicPublishAt
           ? { lastPublicPublishAt: parsed.profile.lastPublicPublishAt }
           : {})
@@ -1696,6 +2260,23 @@ class LocalFirstCore extends EventTarget {
       rawBikes = rawBikes.filter((b) => b && b.id && !deletedBikesSet.has(b.id))
     }
     this.state.bikes = rawBikes.map((b) => this._serializeBike(b)).filter(Boolean)
+
+    const incomingDeletedCustomers = parsed.deletedCustomerIds || []
+    if (incomingDeletedCustomers.length > 0) {
+      this.state.deletedCustomerIds = Array.from(
+        new Set([...(this.state.deletedCustomerIds || []), ...incomingDeletedCustomers])
+      )
+    }
+    const deletedCustomersSet =
+      this.state.deletedCustomerIds && this.state.deletedCustomerIds.length > 0
+        ? new Set(this.state.deletedCustomerIds)
+        : null
+
+    let rawCustomers = Array.isArray(parsed.customers) ? parsed.customers : []
+    if (deletedCustomersSet) {
+      rawCustomers = rawCustomers.filter((c) => c && c.id && !deletedCustomersSet.has(c.id))
+    }
+    this.state.customers = rawCustomers.map((c) => this._serializeCustomer(c)).filter(Boolean)
 
     const incomingDeletedParts = parsed.deletedPartIds || []
     if (incomingDeletedParts.length > 0) {
@@ -1870,9 +2451,14 @@ class LocalFirstCore extends EventTarget {
         createdAt: h.createdAt || this.getTodayKey(),
         updatedAt: typeof h.updatedAt === 'number' ? h.updatedAt : Date.now(),
         ...(h.booking && typeof h.booking === 'object' ? { booking: { ...h.booking } } : {}),
+        ...(h.invoice && typeof h.invoice === 'object' ? { invoice: { ...h.invoice } } : {}),
+        ...(h.shopBilling && typeof h.shopBilling === 'object'
+          ? { shopBilling: { ...h.shopBilling } }
+          : {}),
         logs: restoredLogs,
         theBike,
         bike: h.bike || theBike.id || '',
+        ...(h.customerId ? { customerId: h.customerId } : {}),
         customer,
         phone: h.phone || customer.phone || '',
         email: h.email || customer.email || '',
@@ -1907,6 +2493,8 @@ class LocalFirstCore extends EventTarget {
       this._ensureBikeForJob(habitObj)
       return habitObj
     })
+
+    this.backfillCustomersFromBikesAndJobs()
 
     if (Array.isArray(parsed.updateLog)) {
       this.state.updateLog = parsed.updateLog
@@ -2131,6 +2719,7 @@ class LocalFirstCore extends EventTarget {
     }
     if (!habit.logs) habit.logs = {}
 
+    this._ensureCustomerForEntity(habit)
     this._ensureBikeForJob(habit)
 
     if (!STATUSES.some((st) => habit[st])) {
@@ -2163,7 +2752,8 @@ class LocalFirstCore extends EventTarget {
       this.SyncTargets &&
       this.SyncTargets.Firestore &&
       habit.sharing &&
-      habit.sharing.enabled
+      habit.sharing.enabled &&
+      !habit.sharing.readOnly
     ) {
       firestorePromise = this.SyncTargets.Firestore.uploadPerHabitBackupDebounced(habit).catch(
         (e) => {
@@ -2596,6 +3186,7 @@ class LocalFirstCore extends EventTarget {
       dailyTarget: habit.dailyTarget || 1,
       colorTheme: habit.colorTheme || (habit.theBike && habit.theBike.color) || '#33B679',
       enableChat: Boolean(habit.enableChat || (habit.sharing && habit.sharing.enableChat)),
+      ...(habit.createdByRole ? { createdByRole: habit.createdByRole } : {}),
       createdAt: habit.createdAt || todayStr,
       logs: habit.logs || {},
       shopId: habit.shopId || this.getActiveShopId(),
@@ -2648,6 +3239,23 @@ class LocalFirstCore extends EventTarget {
       ...(habit.booking && typeof habit.booking === 'object'
         ? { booking: { ...habit.booking } }
         : {}),
+      ...(habit.invoice && typeof habit.invoice === 'object'
+        ? { invoice: { ...habit.invoice } }
+        : {}),
+      ...(() => {
+        const p = this.state?.profile || {}
+        const fallback = habit.shopBilling || {}
+        const billing = {
+          shopName: habit.shopName || p.shopName || fallback.shopName || '',
+          businessAddress: p.businessAddress || fallback.businessAddress || '',
+          phone: p.phone || fallback.phone || '',
+          email: p.email || fallback.email || '',
+          openingHours: p.openingHours || fallback.openingHours || '',
+          vatNumber: p.vatNumber || fallback.vatNumber || '',
+          paymentTerms: p.paymentTerms || fallback.paymentTerms || ''
+        }
+        return Object.values(billing).some(Boolean) ? { shopBilling: billing } : {}
+      })(),
       status: getStatus(habit),
       chat: habit.chat || {}
     }
@@ -2661,6 +3269,17 @@ class LocalFirstCore extends EventTarget {
 
   getPerJobPayload(job) {
     return this.getPerHabitPayload(job)
+  }
+
+  isSharedJobQueued(jobId) {
+    if (!jobId) return false
+    try {
+      if (typeof localStorage === 'undefined') return false
+      const parsed = JSON.parse(localStorage.getItem(STORAGE_KEYS.DIRTY_SHARED_JOBS) || '[]')
+      return Array.isArray(parsed) && parsed.includes(jobId)
+    } catch {
+      return false
+    }
   }
 
   enableJobSharing(jobId, options = {}) {
@@ -2681,11 +3300,28 @@ class LocalFirstCore extends EventTarget {
     job.sharing.enableChat = options.enableChat !== false
 
     this.saveState(true)
-    return this.SyncTargets.Firestore.uploadPerHabitBackup(job, true).then(() => {
-      this.SyncTargets.Firestore.startPerHabitLiveSync(job)
-      this.saveState(true)
-      return job
-    })
+    return this.SyncTargets.Firestore.uploadPerHabitBackup(job, true)
+      .then((res) => {
+        job._shareQueuedOffline = Boolean(res && res.queuedOffline)
+        job._shareSyncError = ''
+        this.SyncTargets.Firestore.startPerHabitLiveSync(job)
+        this.saveState()
+        return job
+      })
+      .catch((err) => {
+        const msg = String(err?.message || err || '')
+        const isAuthOrRevoked =
+          /not an authorized editor|revoked|permission[-_ ]denied|missing or insufficient permissions/i.test(
+            msg
+          )
+        if (isAuthOrRevoked && !options.allowOfflineFallback) {
+          throw err
+        }
+        job._shareQueuedOffline = true
+        job._shareSyncError = msg
+        this.saveState()
+        return job
+      })
   }
 
   getShareLinks(job) {

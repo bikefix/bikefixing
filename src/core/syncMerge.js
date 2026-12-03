@@ -977,6 +977,7 @@ export function canonicalJson(
     'lastSentCiphertext',
     'remoteHashHistory',
     'shopOwnerKeypair',
+    'wrappedShopOwnerKeypair',
     '_lastUploadedDataHash',
     '_notifiedChatMessageIds'
   ]

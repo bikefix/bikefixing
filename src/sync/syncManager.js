@@ -55,6 +55,374 @@ export function createSyncManager(core) {
       return 'local'
     },
 
+    normalizeRecoveryCode(code) {
+      return String(code || '').replace(/\D/g, '')
+    },
+
+    getRecoveryCodeHash() {
+      if (typeof localStorage === 'undefined') return ''
+      try {
+        return String(localStorage.getItem(STORAGE_KEYS.RECOVERY_CODE_HASH) || '').trim()
+      } catch {
+        return ''
+      }
+    },
+
+    setRecoveryCodeHash(hash) {
+      if (typeof localStorage === 'undefined') return ''
+      const clean = String(hash || '').trim().toLowerCase()
+      if (!clean) return ''
+      try {
+        localStorage.setItem(STORAGE_KEYS.RECOVERY_CODE_HASH, clean)
+      } catch {
+        return ''
+      }
+      return clean
+    },
+
+    _generateUniformString(alphabet, length) {
+      const len = alphabet.length
+      const maxUnbiased = Math.floor(256 / len) * len
+      let out = ''
+      const buf = new Uint8Array(Math.max(32, length * 2))
+      while (out.length < length) {
+        if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') {
+          crypto.getRandomValues(buf)
+        } else {
+          for (let i = 0; i < buf.length; i++) buf[i] = Math.floor(Math.random() * 256)
+        }
+        for (let i = 0; i < buf.length && out.length < length; i++) {
+          if (buf[i] < maxUnbiased) {
+            out += alphabet[buf[i] % len]
+          }
+        }
+      }
+      return out
+    },
+
+    rotateMasterPassphrase(newPassphrase) {
+      const self = this
+      const trimmed = (newPassphrase || '').trim()
+      if (!trimmed) {
+        return Promise.reject(
+          new Error('Master Passphrase cannot be empty for zero-knowledge encryption.')
+        )
+      }
+      const previousPassphrase = String(self.settings.passphrase || '').trim()
+      const currentPayload = core.getPayloadFromState()
+      const beforeHash = core.computeDataHash(currentPayload)
+      let generatedCiphertext = null
+
+      return core.E2EE.encrypt(currentPayload, trimmed)
+        .then((ciphertext) => {
+          if (!ciphertext || !ciphertext.startsWith('ENC:')) {
+            throw new Error('Re-encryption failed: Output is not valid ENC: ciphertext.')
+          }
+          generatedCiphertext = ciphertext
+          return core.E2EE.decrypt(ciphertext, trimmed)
+        })
+        .then((decryptedPayload) => {
+          const afterHash = core.computeDataHash(decryptedPayload)
+          if (beforeHash !== afterHash) {
+            throw new Error(
+              `Hash mismatch after re-encryption (${beforeHash} !== ${afterHash})`
+            )
+          }
+          self.settings.passphrase = trimmed
+          self.saveSyncSettings()
+          if (core.E2EE && core.E2EE._keyCache) {
+            core.E2EE._keyCache.clear()
+          }
+          if (self.isTargetEnabled('firestore') || self.isTargetEnabled('localLan')) {
+            return self
+              .broadcastWrite(currentPayload, {
+                force: true,
+                throwOnError: true,
+                previousPassphrase,
+                forcePassphraseRotation: true
+              })
+              .catch((err) => {
+                // Roll back local passphrase if cloud/LAN rotation could not commit
+                self.settings.passphrase = previousPassphrase
+                self.saveSyncSettings()
+                if (core.E2EE && core.E2EE._keyCache) {
+                  core.E2EE._keyCache.clear()
+                }
+                throw err
+              })
+          }
+          return Promise.resolve()
+        })
+        .then(() => ({
+          success: true,
+          hash: beforeHash,
+          ciphertext: generatedCiphertext,
+          passphrase: trimmed
+        }))
+    },
+
+    generateAndRotateMasterPassphrase() {
+      const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789'
+      const passphrase = this._generateUniformString(alphabet, 32)
+      return this.rotateMasterPassphrase(passphrase)
+    },
+
+    syncRecoveryCodeHashToTargets(recoveryHash) {
+      const cleanHash = String(recoveryHash || this.getRecoveryCodeHash() || '').trim().toLowerCase()
+      if (!cleanHash) return Promise.resolve({ syncedTargets: [] })
+      const tasks = []
+      const syncedTargets = []
+      if (this.isTargetEnabled('firestore') && this.settings.passphrase) {
+        tasks.push(
+          this.broadcastWrite(core.getPayloadFromState(), {
+            force: true,
+            forceMetadataSync: true
+          })
+            .then(() => {
+              syncedTargets.push('firestore')
+            })
+            .catch(() => {})
+        )
+      }
+      if (
+        this.isTargetEnabled('localLan') &&
+        core.SyncTargets?.LocalLAN &&
+        typeof core.SyncTargets.LocalLAN.syncRecoveryCodeHash === 'function' &&
+        core.SyncTargets.LocalLAN.getServerUrl()
+      ) {
+        tasks.push(
+          core.SyncTargets.LocalLAN.syncRecoveryCodeHash(cleanHash)
+            .then(() => {
+              syncedTargets.push('localLan')
+            })
+            .catch(() => {})
+        )
+      }
+      return Promise.all(tasks).then(() => ({ syncedTargets }))
+    },
+
+    getWrappedOwnerKeypair() {
+      if (
+        this._wrappedShopOwnerKeypair &&
+        typeof this._wrappedShopOwnerKeypair.encryptedKeypair === 'string' &&
+        this._wrappedShopOwnerKeypair.encryptedKeypair.startsWith('ENC:') &&
+        this._wrappedShopOwnerKeypair.publicKeySpki
+      ) {
+        return this._wrappedShopOwnerKeypair
+      }
+      if (typeof localStorage === 'undefined') return null
+      try {
+        const raw = localStorage.getItem(STORAGE_KEYS.WRAPPED_OWNER_KEY)
+        if (!raw) return null
+        const parsed = JSON.parse(raw)
+        if (
+          parsed &&
+          typeof parsed.encryptedKeypair === 'string' &&
+          parsed.encryptedKeypair.startsWith('ENC:') &&
+          parsed.publicKeySpki
+        ) {
+          this._wrappedShopOwnerKeypair = parsed
+          return parsed
+        }
+      } catch {
+        // ignore
+      }
+      return null
+    },
+
+    setWrappedOwnerKeypair(envelope) {
+      if (
+        !envelope ||
+        typeof envelope.encryptedKeypair !== 'string' ||
+        !envelope.encryptedKeypair.startsWith('ENC:') ||
+        !envelope.publicKeySpki
+      ) {
+        return null
+      }
+      const clean = {
+        encryptedKeypair: envelope.encryptedKeypair,
+        publicKeySpki: String(envelope.publicKeySpki).trim(),
+        wrappedAt: Number(envelope.wrappedAt || Date.now()) || Date.now()
+      }
+      this._wrappedShopOwnerKeypair = clean
+      if (typeof localStorage !== 'undefined') {
+        try {
+          localStorage.setItem(STORAGE_KEYS.WRAPPED_OWNER_KEY, JSON.stringify(clean))
+        } catch {
+          // ignore storage quota errors
+        }
+      }
+      return clean
+    },
+
+    hasRecoverableOwnerSigningKey() {
+      if (core.state?.role !== 'shop') return false
+      const wrapped = this.getWrappedOwnerKeypair()
+      if (!wrapped || !wrapped.publicKeySpki) return false
+      return Boolean(core.CLIENT_ID && wrapped.publicKeySpki !== core.CLIENT_ID)
+    },
+
+    unlockOwnerSigningKeyWithRecoveryCode(recoveryCode) {
+      const digits = this.normalizeRecoveryCode(recoveryCode)
+      if (!digits) {
+        return Promise.reject(new Error('Please enter your offline 24-digit Recovery Code.'))
+      }
+      const wrapped = this.getWrappedOwnerKeypair()
+      if (!wrapped || !wrapped.encryptedKeypair) {
+        return Promise.reject(
+          new Error('No Recovery-Code-wrapped Shop Owner signing key is available on this channel.')
+        )
+      }
+      const wrapPass = `bikefix_owner_recovery:${digits}`
+      return core.E2EE.decrypt(wrapped.encryptedKeypair, wrapPass)
+        .catch(() => {
+          const err = new Error(
+            'Invalid Recovery Code — could not unlock the Shop Owner signing key.'
+          )
+          err.code = 'WRONG_PASSPHRASE'
+          throw err
+        })
+        .then((decryptedKp) => {
+          if (
+            !decryptedKp ||
+            !decryptedKp.privateKeyJwk ||
+            !decryptedKp.publicKeySpki ||
+            decryptedKp.publicKeySpki !== wrapped.publicKeySpki
+          ) {
+            throw new Error('Wrapped Shop Owner signing key failed integrity verification.')
+          }
+          return core.CryptoKeys.importStoredKeyPair(decryptedKp).then((restored) =>
+            core.CryptoKeys.sha256Hex(digits).then((hash) => {
+              this.setRecoveryCodeHash(hash)
+              core.CLIENT_ID = restored.publicKeyBase64
+              core.emitChange('signing_key_restored', { publicKey: restored.publicKeyBase64 })
+              return { restored: true, publicKey: restored.publicKeyBase64 }
+            })
+          )
+        })
+    },
+
+    generateRecoveryCode() {
+      const digits = this._generateUniformString('0123456789', 24)
+      const formatted = digits.match(/.{1,4}/g)?.join('-') || digits
+      const wrapOwnerKeyPromise =
+        core.CryptoKeys && typeof core.CryptoKeys.exportStoredKeyPair === 'function'
+          ? core.CryptoKeys.exportStoredKeyPair()
+              .then((kp) => {
+                if (!kp || !kp.privateKeyJwk || !kp.publicKeySpki) return null
+                return core.E2EE.encrypt(kp, `bikefix_owner_recovery:${digits}`).then(
+                  (encryptedKeypair) =>
+                    this.setWrappedOwnerKeypair({
+                      encryptedKeypair,
+                      publicKeySpki: kp.publicKeySpki,
+                      wrappedAt: Date.now()
+                    })
+                )
+              })
+              .catch(() => null)
+          : Promise.resolve(null)
+
+      return Promise.all([core.CryptoKeys.sha256Hex(digits), wrapOwnerKeyPromise]).then(
+        ([hash, wrappedOwnerKey]) => {
+          this.setRecoveryCodeHash(hash)
+          return this.syncRecoveryCodeHashToTargets(hash).then(({ syncedTargets }) => ({
+            code: formatted,
+            hash,
+            wrappedOwnerKey: Boolean(wrappedOwnerKey),
+            syncedTargets
+          }))
+        }
+      )
+    },
+
+    revokeDevice(targetPublicKey, recoveryCode) {
+      const cleanTarget = String(targetPublicKey || '').trim()
+      const hasFs = this.isTargetEnabled('firestore')
+      const hasLan =
+        this.isTargetEnabled('localLan') &&
+        core.SyncTargets?.LocalLAN &&
+        Boolean(core.SyncTargets.LocalLAN.getServerUrl())
+      if (hasFs && core.SyncTargets?.Firestore?.revokeWorkshopDevice) {
+        return core.SyncTargets.Firestore.revokeWorkshopDevice(cleanTarget, recoveryCode)
+      }
+      if (hasLan && core.SyncTargets?.LocalLAN?.revokeDevice) {
+        return core.SyncTargets.LocalLAN.revokeDevice(cleanTarget, recoveryCode)
+      }
+      return Promise.reject(
+        new Error('Enable Cloud Sync or Local LAN Sync before revoking a paired device.')
+      )
+    },
+
+    getRegisteredDevices() {
+      if (typeof localStorage === 'undefined') return []
+      try {
+        const parsed = JSON.parse(localStorage.getItem(STORAGE_KEYS.DEVICE_REGISTRY) || '[]')
+        return Array.isArray(parsed) ? parsed : []
+      } catch {
+        return []
+      }
+    },
+
+    registerCurrentDevice() {
+      return core.CryptoKeys.getOrCreateUserKeyPair().then((kp) => {
+        const devices = this.getRegisteredDevices()
+        const now = Date.now()
+        const publicKey = kp.publicKeyBase64
+        const role = core.state?.role || ''
+        const profileName =
+          String(core.state?.profile?.displayName || '').trim() ||
+          String(core.state?.profile?.shopName || '').trim() ||
+          'This device'
+        const next = devices.filter((d) => d && d.publicKey !== publicKey)
+        next.push({
+          publicKey,
+          name: profileName,
+          role,
+          pairedAt: devices.find((d) => d?.publicKey === publicKey)?.pairedAt || now,
+          lastSeenAt: now,
+          revokedAt: 0
+        })
+        if (typeof localStorage !== 'undefined') {
+          try {
+            localStorage.setItem(STORAGE_KEYS.DEVICE_REGISTRY, JSON.stringify(next))
+          } catch {
+            // Device display metadata is best-effort only.
+          }
+        }
+        return next
+      })
+    },
+
+    markDeviceRevoked(publicKey) {
+      const clean = String(publicKey || '').trim()
+      if (!clean) return []
+      const now = Date.now()
+      const devices = this.getRegisteredDevices().map((device) =>
+        device?.publicKey === clean ? { ...device, revokedAt: now } : device
+      )
+      if (typeof localStorage !== 'undefined') {
+        try {
+          localStorage.setItem(STORAGE_KEYS.DEVICE_REGISTRY, JSON.stringify(devices))
+        } catch {
+          // Registry metadata is local display data only.
+        }
+      }
+      return devices
+    },
+
+    getActiveDevicePublicKeys() {
+      return this.getRegisteredDevices()
+        .filter((device) => device && device.publicKey && !device.revokedAt)
+        .map((device) => device.publicKey)
+    },
+
+    getRevokedDevicePublicKeys() {
+      return this.getRegisteredDevices()
+        .filter((device) => device && device.publicKey && device.revokedAt)
+        .map((device) => device.publicKey)
+    },
+
+
     setConflictStrategy(strategy) {
       const normalized =
         strategy === 'cloud' || strategy === 'ask' || strategy === 'local' ? strategy : 'local'
@@ -330,6 +698,7 @@ export function createSyncManager(core) {
         skipKeyAdoption: Boolean(hintRole && hintRole !== 'shop'),
         throwOnTargetError: true
       }).then((res) => {
+        this.registerCurrentDevice().catch(() => {})
         // When a brand-new device scans a QR code, mirror the exact role & name of the device
         // they were just using (while keeping already-configured devices' local role & name intact).
         if (!hadLocalRole && (hintRole || hintName)) {
@@ -394,70 +763,31 @@ export function createSyncManager(core) {
 
     _attachEncryptedOwnerKeyIfShop(payload) {
       if (!payload) return Promise.resolve(payload)
-      if (
-        core.state?.role === 'shop' &&
-        core.CryptoKeys &&
-        typeof core.CryptoKeys.exportStoredKeyPair === 'function'
-      ) {
-        return core.CryptoKeys.exportStoredKeyPair()
-          .then((kp) =>
-            kp && kp.privateKeyJwk && kp.publicKeySpki
-              ? { ...payload, shopOwnerKeypair: kp }
-              : payload
-          )
-          .catch(() => payload)
-      }
-      // Preserve an existing owner signing key on the encrypted channel so Mechanic/Receptionist
-      // edits never wipe out the Owner's backed-up signing key (without adopting it locally).
-      if (
-        this._syncedShopOwnerKeypair &&
-        this._syncedShopOwnerKeypair.privateKeyJwk &&
-        this._syncedShopOwnerKeypair.publicKeySpki
-      ) {
+      // Strict per-device key isolation: NEVER embed raw privateKeyJwk inside shared workshop_sync.
+      // Only carry the Recovery-Code-wrapped ENC:... owner key envelope so paired Mechanic/Receptionist
+      // devices cannot extract the Owner's signing key while preserving recovery for a replacement Owner device.
+      const wrapped = this.getWrappedOwnerKeypair()
+      if (wrapped && wrapped.encryptedKeypair && wrapped.publicKeySpki) {
         return Promise.resolve({
           ...payload,
-          shopOwnerKeypair: this._syncedShopOwnerKeypair
+          wrappedShopOwnerKeypair: wrapped
         })
       }
       return Promise.resolve(payload)
     },
 
-    _maybeAdoptSyncedShopOwnerKey(remotePayload, initialLocal) {
-      const incomingKp = remotePayload?.shopOwnerKeypair
-      if (incomingKp && incomingKp.privateKeyJwk && incomingKp.publicKeySpki) {
-        this._syncedShopOwnerKeypair = incomingKp
-      }
+    _captureWrappedOwnerKey(remotePayload) {
+      const incomingWrapped = remotePayload?.wrappedShopOwnerKeypair
       if (
-        !incomingKp ||
-        !incomingKp.privateKeyJwk ||
-        !incomingKp.publicKeySpki ||
-        core.state?.role !== 'shop' ||
-        !core.CryptoKeys ||
-        typeof core.CryptoKeys.importStoredKeyPair !== 'function'
+        incomingWrapped &&
+        typeof incomingWrapped.encryptedKeypair === 'string' &&
+        incomingWrapped.encryptedKeypair.startsWith('ENC:') &&
+        incomingWrapped.publicKeySpki
       ) {
-        return Promise.resolve(false)
+        this.setWrappedOwnerKeypair(incomingWrapped)
+        return true
       }
-      // Never overwrite an already-published shop's own distinct signing keypair
-      if (
-        initialLocal?.profile?.lastPublicPublishAt &&
-        core.CLIENT_ID &&
-        core.CLIENT_ID !== incomingKp.publicKeySpki
-      ) {
-        return Promise.resolve(false)
-      }
-      if (core.CLIENT_ID === incomingKp.publicKeySpki) {
-        return Promise.resolve(false)
-      }
-      return core.CryptoKeys.importStoredKeyPair(incomingKp)
-        .then((restored) => {
-          if (restored && restored.publicKeyBase64) {
-            core.CLIENT_ID = restored.publicKeyBase64
-            core.emitChange('signing_key_restored', { publicKey: restored.publicKeyBase64 })
-            return true
-          }
-          return false
-        })
-        .catch(() => false)
+      return false
     },
 
     broadcastWrite(payload, options = {}) {
@@ -497,7 +827,13 @@ export function createSyncManager(core) {
             )
           }
           promises.push(
-            core.SyncTargets.Firestore.uploadBackup(encryptedOrPlainText).catch((e) => {
+            core.SyncTargets.Firestore.uploadBackup(encryptedOrPlainText, {
+              ...(options.previousPassphrase
+                ? { previousPassphrase: options.previousPassphrase }
+                : {}),
+              ...(options.forcePassphraseRotation ? { forcePassphraseRotation: true } : {}),
+              ...(options.forceMetadataSync ? { forceMetadataSync: true } : {})
+            }).catch((e) => {
               anyFailed = true
               if (options.throwOnError) throw e
               console.warn('Firestore Sync Write Warning:', e)
@@ -513,7 +849,11 @@ export function createSyncManager(core) {
             )
           }
           promises.push(
-            core.SyncTargets.LocalLAN.uploadShardedBuckets(targetPayload, passphrase).catch(
+            core.SyncTargets.LocalLAN.uploadShardedBuckets(
+              targetPayload,
+              passphrase,
+              Boolean(options.forcePassphraseRotation)
+            ).catch(
               (e) => {
                 anyFailed = true
                 if (options.throwOnError) throw e
@@ -671,16 +1011,11 @@ export function createSyncManager(core) {
             core.saveState(true)
             core.emitChange('multi_device_sync', { hasChanges: true })
           }
-          const remoteWithKey = decodedPayloads.find(
-            (p) => p && p.shopOwnerKeypair && p.shopOwnerKeypair.privateKeyJwk
-          )
-          if (remoteWithKey?.shopOwnerKeypair) {
-            self._syncedShopOwnerKeypair = remoteWithKey.shopOwnerKeypair
-          }
-          const adoptKeyPromise =
-            !options.skipKeyAdoption && remoteWithKey
-              ? self._maybeAdoptSyncedShopOwnerKey(remoteWithKey, initialLocal)
-              : Promise.resolve(false)
+          decodedPayloads.forEach((p) => {
+            if (p && p.wrappedShopOwnerKeypair) {
+              self._captureWrappedOwnerKey(p)
+            }
+          })
           if (detectedConflicts) {
             core.pendingProfileConflicts = detectedConflicts
             core.emitChange('profile_conflict', { conflicts: detectedConflicts })
@@ -694,27 +1029,25 @@ export function createSyncManager(core) {
 
           // Defer overwriting remote shop profile / items while the user chooses in "Ask Me" mode;
           // resolveProfileConflicts() will broadcast the winner!
-          return adoptKeyPromise.then(() => {
-            if (!allRemotesHaveFinalHash && !detectedConflicts) {
-              return self
-                .broadcastWrite(currentMerged, {
-                  force: true,
-                  throwOnError: Boolean(options.throwOnTargetError)
-                })
-                .then(() => ({
-                  merged: true,
-                  hasChanges,
-                  conflicts: null,
-                  conflictStrategy: mergeOpts.conflictStrategy
-                }))
-            }
-            return {
-              merged: true,
-              hasChanges,
-              conflicts: detectedConflicts,
-              conflictStrategy: mergeOpts.conflictStrategy
-            }
-          })
+          if (!allRemotesHaveFinalHash && !detectedConflicts) {
+            return self
+              .broadcastWrite(currentMerged, {
+                force: true,
+                throwOnError: Boolean(options.throwOnTargetError)
+              })
+              .then(() => ({
+                merged: true,
+                hasChanges,
+                conflicts: null,
+                conflictStrategy: mergeOpts.conflictStrategy
+              }))
+          }
+          return {
+            merged: true,
+            hasChanges,
+            conflicts: detectedConflicts,
+            conflictStrategy: mergeOpts.conflictStrategy
+          }
         })
       })
     }

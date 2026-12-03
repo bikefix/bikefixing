@@ -1,5 +1,5 @@
 import { SYNC_BUCKETS } from '../core/geoPricing.js'
-import { STORAGE_KEYS } from '../core/constants.js'
+import { STORAGE_KEYS, SIGNING_CONTRACTS } from '../core/constants.js'
 import { formatUserError, isWrongPassphraseError } from '../core/errorMessages.js'
 
 export function createLocalLanSyncTarget(core) {
@@ -76,6 +76,95 @@ export function createLocalLanSyncTarget(core) {
     return proof
   },
 
+  getDeviceStatus(codeOverride = '') {
+    const base = this.getServerUrl()
+    const code = String(codeOverride || this.getSyncCode() || '').trim().toUpperCase()
+    if (!base || !code) {
+      return Promise.resolve({
+        ownerPublicKey: '',
+        allowedPublicKeys: [],
+        revokedPublicKeys: [],
+        hasRecoveryCode: false
+      })
+    }
+    return fetch(`${base}/workshop_sync/${encodeURIComponent(code)}/devices`)
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => ({
+        ownerPublicKey: String(data?.ownerPublicKey || '').trim(),
+        allowedPublicKeys: Array.isArray(data?.allowedPublicKeys) ? data.allowedPublicKeys : [],
+        revokedPublicKeys: Array.isArray(data?.revokedPublicKeys) ? data.revokedPublicKeys : [],
+        hasRecoveryCode: Boolean(data?.hasRecoveryCode)
+      }))
+      .catch(() => ({
+        ownerPublicKey: '',
+        allowedPublicKeys: [],
+        revokedPublicKeys: [],
+        hasRecoveryCode: false
+      }))
+  },
+
+  syncRecoveryCodeHash(recoveryHash) {
+    const base = this.getServerUrl()
+    const code = String(this.getSyncCode() || '').trim().toUpperCase()
+    const cleanHash = String(recoveryHash || '').trim().toLowerCase()
+    if (!base || !code || !cleanHash) return Promise.resolve(null)
+    return core.CryptoKeys.getOrCreateUserKeyPair().then((ownerKey) => {
+      const payload = `${code}:set_recovery:${cleanHash}`
+      return core.CryptoKeys.signPayload(ownerKey.privateKey, payload).then((signature) =>
+        fetch(`${base}/workshop_sync/${encodeURIComponent(code)}/recovery`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            recoveryKeyHash: cleanHash,
+            ownerPublicKey: ownerKey.publicKeyBase64,
+            signature
+          })
+        }).then((res) =>
+          res.json().catch(() => ({})).then((body) => {
+            if (!res.ok) {
+              throw new Error(body.error || `LAN recovery code sync failed (HTTP ${res.status})`)
+            }
+            return body
+          })
+        )
+      )
+    })
+  },
+
+  revokeDevice(targetPublicKey, recoveryCode) {
+    const base = this.getServerUrl()
+    const code = String(this.getSyncCode() || '').trim().toUpperCase()
+    const cleanTarget = String(targetPublicKey || '').trim()
+    const normalizedRecovery =
+      typeof core.SyncManager?.normalizeRecoveryCode === 'function'
+        ? core.SyncManager.normalizeRecoveryCode(recoveryCode)
+        : String(recoveryCode || '').replace(/\D/g, '')
+    if (!base || !code || !cleanTarget || !normalizedRecovery) {
+      return Promise.reject(new Error('LAN URL, Sync Code, target device, and Recovery Code are required.'))
+    }
+    return Promise.all([
+      core.CryptoKeys.getOrCreateUserKeyPair(),
+      core.CryptoKeys.sha256Hex(normalizedRecovery)
+    ]).then(([ownerKey, recoveryHash]) => {
+      const payload = SIGNING_CONTRACTS.revokeWorkshopSyncDevice(code, cleanTarget, recoveryHash)
+      return core.CryptoKeys.signPayload(ownerKey.privateKey, payload).then((signature) =>
+        fetch(`${base}/workshop_sync/${encodeURIComponent(code)}/revoke`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            targetPublicKey: cleanTarget,
+            recoveryKeyHash: recoveryHash,
+            ownerPublicKey: ownerKey.publicKeyBase64,
+            signature
+          })
+        }).then((res) => res.json().catch(() => ({})).then((body) => {
+          if (!res.ok) throw new Error(body.error || `LAN revocation failed (HTTP ${res.status})`)
+          return body
+        }))
+      )
+    })
+  },
+
   testConnection(urlOverride = '') {
     const base = String(urlOverride || this.getServerUrl() || '')
       .trim()
@@ -128,8 +217,12 @@ export function createLocalLanSyncTarget(core) {
       : `${base}/workshop_sync/${encodeURIComponent(code)}`
 
     return core.CryptoKeys.getOrCreateUserKeyPair().then((kp) =>
-      core.CryptoKeys.signPayload(kp.privateKey, sigPayload).then((signature) =>
-        fetch(targetUrl, {
+      core.CryptoKeys.signPayload(kp.privateKey, sigPayload).then((signature) => {
+        const recoveryKeyHash =
+          typeof core.SyncManager?.getRecoveryCodeHash === 'function'
+            ? core.SyncManager.getRecoveryCodeHash()
+            : ''
+        return fetch(targetUrl, {
           method: 'PUT',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
@@ -138,6 +231,7 @@ export function createLocalLanSyncTarget(core) {
             writerPublicKey: kp.publicKeyBase64,
             signature,
             updatedAt,
+            ...(recoveryKeyHash ? { recoveryKeyHash } : {}),
             ...(pairingProof ? { pairingProof } : {})
           })
         }).then((res) => {
@@ -148,7 +242,7 @@ export function createLocalLanSyncTarget(core) {
           }
           return res.json()
         })
-      )
+      })
     )
   },
 

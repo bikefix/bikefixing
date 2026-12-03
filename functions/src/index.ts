@@ -160,6 +160,10 @@ function hasSameShareSecurityFields(
     [...beforeData.chatPublicKeys].sort() : [];
   const afterChat = Array.isArray(afterData.chatPublicKeys) ?
     [...afterData.chatPublicKeys].sort() : [];
+  const beforeRevoked = Array.isArray(beforeData.revokedPublicKeys) ?
+    [...beforeData.revokedPublicKeys].sort() : [];
+  const afterRevoked = Array.isArray(afterData.revokedPublicKeys) ?
+    [...afterData.revokedPublicKeys].sort() : [];
   return (
     beforeData.ciphertext === afterData.ciphertext &&
     (beforeData.hashOfdata || "") === (afterData.hashOfdata || "") &&
@@ -169,7 +173,8 @@ function hasSameShareSecurityFields(
     beforeData.signature === afterData.signature &&
     beforeData.ownerPublicKey === afterData.ownerPublicKey &&
     JSON.stringify(beforeAllowed) === JSON.stringify(afterAllowed) &&
-    JSON.stringify(beforeChat) === JSON.stringify(afterChat)
+    JSON.stringify(beforeChat) === JSON.stringify(afterChat) &&
+    JSON.stringify(beforeRevoked) === JSON.stringify(afterRevoked)
   );
 }
 
@@ -181,6 +186,10 @@ function hasSameWorkshopSyncSecurityFields(
     [...beforeData.allowedPublicKeys].sort() : [];
   const afterAllowed = Array.isArray(afterData.allowedPublicKeys) ?
     [...afterData.allowedPublicKeys].sort() : [];
+  const beforeRevoked = Array.isArray(beforeData.revokedPublicKeys) ?
+    [...beforeData.revokedPublicKeys].sort() : [];
+  const afterRevoked = Array.isArray(afterData.revokedPublicKeys) ?
+    [...afterData.revokedPublicKeys].sort() : [];
   return (
     beforeData.ciphertext === afterData.ciphertext &&
     (beforeData.hashOfdata || "") === (afterData.hashOfdata || "") &&
@@ -190,7 +199,9 @@ function hasSameWorkshopSyncSecurityFields(
     beforeData.signature === afterData.signature &&
     beforeData.ownerPublicKey === afterData.ownerPublicKey &&
     (beforeData.channelAuthHash || "") === (afterData.channelAuthHash || "") &&
-    JSON.stringify(beforeAllowed) === JSON.stringify(afterAllowed)
+    (beforeData.recoveryKeyHash || "") === (afterData.recoveryKeyHash || "") &&
+    JSON.stringify(beforeAllowed) === JSON.stringify(afterAllowed) &&
+    JSON.stringify(beforeRevoked) === JSON.stringify(afterRevoked)
   );
 }
 
@@ -372,8 +383,13 @@ exports.onShareDocumentWrite = functions.region("europe-west2").
         );
         const allowed = Array.isArray(beforeData.allowedPublicKeys) ?
           beforeData.allowedPublicKeys : [];
-        const isAllowed = allowed.includes(afterData.writerPublicKey) ||
-          owner === afterData.writerPublicKey;
+        const revoked = Array.isArray(beforeData.revokedPublicKeys) ?
+          beforeData.revokedPublicKeys : [];
+        const isRevoked = revoked.includes(afterData.writerPublicKey);
+        const isAllowed = !isRevoked && (
+          allowed.includes(afterData.writerPublicKey) ||
+          owner === afterData.writerPublicKey
+        );
         if (ownerChanged || !isAllowed) {
           return performGuardedShareRollback(
             docId,
@@ -441,8 +457,13 @@ exports.onWorkshopSyncWrite = functions.region("europe-west2").
         const ownerChanged = afterData.ownerPublicKey !== owner;
         const allowed = Array.isArray(beforeData.allowedPublicKeys) ?
           beforeData.allowedPublicKeys : [];
-        const isAllowed = allowed.includes(afterData.writerPublicKey) ||
-          owner === afterData.writerPublicKey;
+        const revoked = Array.isArray(beforeData.revokedPublicKeys) ?
+          beforeData.revokedPublicKeys : [];
+        const isRevoked = revoked.includes(afterData.writerPublicKey);
+        const isAllowed = !isRevoked && (
+          allowed.includes(afterData.writerPublicKey) ||
+          owner === afterData.writerPublicKey
+        );
         if (ownerChanged || !isAllowed) {
           return performGuardedRollback(
             `ws_${syncCode}`,
@@ -627,11 +648,16 @@ exports.onHabitChatMessageWrite = functions.region("europe-west2").
         shareData.allowedPublicKeys : [];
       const chatKeys = Array.isArray(shareData.chatPublicKeys) ?
         shareData.chatPublicKeys : [];
+      const revoked = Array.isArray(shareData.revokedPublicKeys) ?
+        shareData.revokedPublicKeys : [];
       const owner = shareData.ownerPublicKey || shareData.writerPublicKey;
       if (
-        !allowed.includes(writerPublicKey) &&
-        !chatKeys.includes(writerPublicKey) &&
-        owner !== writerPublicKey
+        revoked.includes(writerPublicKey) ||
+        (
+          !allowed.includes(writerPublicKey) &&
+          !chatKeys.includes(writerPublicKey) &&
+          owner !== writerPublicKey
+        )
       ) {
         return snap.ref.delete();
       }
@@ -709,8 +735,16 @@ exports.verifyAndWriteShare = functions.region("europe-west2").
         const existing = snap.data() || {};
         const allowed: string[] = Array.isArray(existing.allowedPublicKeys) ?
           existing.allowedPublicKeys : [];
+        const revoked: string[] = Array.isArray(existing.revokedPublicKeys) ?
+          existing.revokedPublicKeys : [];
         const existingOwner = existing.ownerPublicKey || existing.writerPublicKey;
 
+        if (revoked.includes(writerPublicKey)) {
+          throw new functions.https.HttpsError(
+            "permission-denied",
+            "This device key has been revoked from this shared job."
+          );
+        }
         if (
           allowed.length > 0 &&
           !allowed.includes(writerPublicKey) &&
@@ -841,6 +875,14 @@ exports.redeemInviteToken = functions.region("europe-west2").
       }
 
       const shareData = shareSnap.data() || {};
+      const revoked: string[] = Array.isArray(shareData.revokedPublicKeys) ?
+        shareData.revokedPublicKeys : [];
+      if (revoked.includes(recipientPublicKey)) {
+        throw new functions.https.HttpsError(
+          "permission-denied",
+          "This device key has been revoked from this shared job."
+        );
+      }
       const allowed: string[] = Array.isArray(shareData.allowedPublicKeys) ?
         shareData.allowedPublicKeys : [];
       const updatedAllowed = Array.from(new Set([...allowed, recipientPublicKey]));
@@ -893,6 +935,14 @@ exports.verifyAndWriteChatMessage = functions.region("europe-west2").
       }
 
       const shareData = shareSnap.data() || {};
+      const revoked: string[] = Array.isArray(shareData.revokedPublicKeys) ?
+        shareData.revokedPublicKeys : [];
+      if (revoked.includes(writerPublicKey)) {
+        throw new functions.https.HttpsError(
+          "permission-denied",
+          "This device key has been revoked from this shared job chat."
+        );
+      }
       const allowed: string[] = Array.isArray(shareData.allowedPublicKeys) ?
         shareData.allowedPublicKeys : [];
       const chatKeys: string[] = Array.isArray(shareData.chatPublicKeys) ?
@@ -1037,6 +1087,14 @@ exports.registerSharedJobParticipant = functions.region("europe-west2").
       }
 
       const shareData = shareSnap.data() || {};
+      const revoked: string[] = Array.isArray(shareData.revokedPublicKeys) ?
+        shareData.revokedPublicKeys : [];
+      if (revoked.includes(cleanPk)) {
+        throw new functions.https.HttpsError(
+          "permission-denied",
+          "This device key has been revoked from this shared job."
+        );
+      }
       if (cleanMode === "editor") {
         if (!timingSafeEqualHex(cleanProof, shareData.editorAuthHash)) {
           throw new functions.https.HttpsError(
@@ -1100,6 +1158,14 @@ exports.authorizeWorkshopSyncDevice = functions.region("europe-west2").
       }
 
       const wsData = wsSnap.data() || {};
+      const revoked: string[] = Array.isArray(wsData.revokedPublicKeys) ?
+        wsData.revokedPublicKeys : [];
+      if (revoked.includes(cleanPk)) {
+        throw new functions.https.HttpsError(
+          "permission-denied",
+          "This device key has been revoked from this workshop sync channel."
+        );
+      }
       if (!timingSafeEqualHex(cleanProof, wsData.channelAuthHash)) {
         throw new functions.https.HttpsError(
           "permission-denied",
@@ -1113,6 +1179,128 @@ exports.authorizeWorkshopSyncDevice = functions.region("europe-west2").
       });
 
       return {success: true, syncCode: cleanCode};
+    });
+
+/**
+ * Revokes a paired workshop device. The request must be signed by the channel owner
+ * and include the SHA-256 hash of the owner's offline Recovery Code.
+ */
+exports.revokeWorkshopSyncDevice = functions.region("europe-west2").
+    https.onCall(async (data) => {
+      const {
+        syncCode,
+        targetPublicKey,
+        recoveryKeyHash,
+        ownerPublicKey,
+        signature,
+      } = data || {};
+      const cleanCode = String(syncCode || "").trim().toUpperCase();
+      const cleanTarget = String(targetPublicKey || "").trim();
+      const cleanRecovery = String(recoveryKeyHash || "").trim().toLowerCase();
+      const cleanOwner = String(ownerPublicKey || "").trim();
+      const cleanSig = String(signature || "").trim();
+
+      if (!cleanCode || !cleanTarget || !cleanRecovery || !cleanOwner || !cleanSig) {
+        throw new functions.https.HttpsError(
+          "invalid-argument",
+          "Missing required revocation fields."
+        );
+      }
+
+      const payloadString =
+        `${cleanCode}:revoke_sync:${cleanTarget}:${cleanRecovery}`;
+      if (!verifySignature(cleanOwner, cleanSig, payloadString)) {
+        throw new functions.https.HttpsError(
+          "unauthenticated",
+          "Invalid owner signature for workshop sync revocation."
+        );
+      }
+
+      const wsRef = db.collection("workshop_sync").doc(cleanCode);
+      const wsSnap = await wsRef.get();
+      if (!wsSnap.exists) {
+        throw new functions.https.HttpsError(
+          "not-found",
+          "Workshop sync channel does not exist."
+        );
+      }
+
+      const wsData = wsSnap.data() || {};
+      const owner = String(
+        wsData.ownerPublicKey || wsData.writerPublicKey || ""
+      ).trim();
+      if (!owner || owner !== cleanOwner) {
+        throw new functions.https.HttpsError(
+          "permission-denied",
+          "Only the workshop channel owner can revoke devices."
+        );
+      }
+      if (cleanTarget === owner) {
+        throw new functions.https.HttpsError(
+          "failed-precondition",
+          "The owner device cannot revoke itself."
+        );
+      }
+
+      const storedRecoveryHash = String(
+        wsData.recoveryKeyHash || ""
+      ).trim().toLowerCase();
+      if (!storedRecoveryHash || !timingSafeEqualHex(cleanRecovery, storedRecoveryHash)) {
+        throw new functions.https.HttpsError(
+          "permission-denied",
+          "Invalid Recovery Code."
+        );
+      }
+
+      await wsRef.update({
+        allowedPublicKeys: FieldValue.arrayRemove(cleanTarget),
+        revokedPublicKeys: FieldValue.arrayUnion(cleanTarget),
+        updatedAt: FieldValue.serverTimestamp(),
+      });
+
+      // Revoke shared-job chat/editor participation for the same device key on jobs
+      // owned by or shared with this channel owner (never revoking another owner's own job).
+      const [sharedJobSnap, chatJobSnap] = await Promise.all([
+        db.collection("shared_jobs")
+          .where("allowedPublicKeys", "array-contains", cleanTarget)
+          .get(),
+        db.collection("shared_jobs")
+          .where("chatPublicKeys", "array-contains", cleanTarget)
+          .get(),
+      ]);
+      const affectedJobs = new Map<string, FirebaseFirestore.DocumentSnapshot>();
+      const considerJob = (doc: FirebaseFirestore.QueryDocumentSnapshot) => {
+        const d = doc.data() || {};
+        const jobOwner = String(d.ownerPublicKey || "").trim();
+        const jobAllowed: string[] = Array.isArray(d.allowedPublicKeys) ? d.allowedPublicKeys : [];
+        const belongsToShop = jobOwner === owner || jobAllowed.includes(owner);
+        if (belongsToShop && jobOwner !== cleanTarget) {
+          affectedJobs.set(doc.id, doc);
+        }
+      };
+      sharedJobSnap.docs.forEach(considerJob);
+      chatJobSnap.docs.forEach(considerJob);
+
+      const jobSnaps = Array.from(affectedJobs.values());
+      for (let i = 0; i < jobSnaps.length; i += CHUNK_DELETE_BATCH_LIMIT) {
+        const jobBatch = db.batch();
+        jobSnaps.slice(i, i + CHUNK_DELETE_BATCH_LIMIT).forEach((snap) => {
+          jobBatch.update(snap.ref, {
+            allowedPublicKeys: FieldValue.arrayRemove(cleanTarget),
+            chatPublicKeys: FieldValue.arrayRemove(cleanTarget),
+            revokedPublicKeys: FieldValue.arrayUnion(cleanTarget),
+            updatedAt: FieldValue.serverTimestamp(),
+          });
+        });
+        await jobBatch.commit();
+      }
+
+      return {
+        success: true,
+        syncCode: cleanCode,
+        revokedPublicKey: cleanTarget,
+        revokedSharedJobsCount: jobSnaps.length,
+      };
     });
 
 /**

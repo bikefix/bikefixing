@@ -24,6 +24,9 @@ export const STORAGE_KEYS = Object.freeze({
   LAST_BACKUP_AT: 'bikefix_last_backup_at',
   OFFLINE_CHAT_OUTBOX: 'bikefix_offline_chat_outbox',
   DIRTY_SHARED_JOBS: 'bikefix_dirty_shared_jobs',
+  DEVICE_REGISTRY: 'bikefix_sync_devices',
+  RECOVERY_CODE_HASH: 'bikefix_sync_recovery_code_hash',
+  WRAPPED_OWNER_KEY: 'bikefix_wrapped_owner_keypair',
   USE_EMULATOR: 'bikefix_use_firestore_emulator',
   LEGACY_USE_EMULATOR: 'habitual_use_firestore_emulator'
 })
@@ -63,6 +66,9 @@ export const SIGNING_CONTRACTS = Object.freeze({
   },
   authorizeWorkshopSyncDevice(syncCode, authProof) {
     return `${String(syncCode || '').trim().toUpperCase()}:authorize_sync:${authProof}`
+  },
+  revokeWorkshopSyncDevice(syncCode, targetPublicKey, recoveryKeyHash) {
+    return `${String(syncCode || '').trim().toUpperCase()}:revoke_sync:${targetPublicKey}:${recoveryKeyHash}`
   },
   workshopSyncWrite(syncCode, ciphertext, dataHash = '') {
     return `workshop_sync:${String(syncCode || '').trim().toUpperCase()}:${ciphertext}:${dataHash}`

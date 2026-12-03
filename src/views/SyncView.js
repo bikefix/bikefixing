@@ -42,6 +42,10 @@ export function renderSyncView(container, app) {
   let pairingInProgress = false
   let pairedSummary = null
   let storageStatus = null
+  let deviceStatus = null
+  let oneTimeRecoveryCode = ''
+  let pendingRevokeTarget = null
+  let revokeInProgress = false
   let destroyed = false
 
   function setFeedback(msg, type = 'info') {
@@ -60,6 +64,68 @@ export function renderSyncView(container, app) {
       .catch(() => {})
   }
   loadStorageStatus()
+
+  function loadDeviceStatus() {
+    const empty = {
+      ownerPublicKey: '',
+      allowedPublicKeys: [],
+      revokedPublicKeys: [],
+      hasRecoveryCode: false
+    }
+    const tasks = []
+    const hasFs =
+      typeof localFirst.SyncTargets?.Firestore?.getWorkshopDeviceStatus === 'function' &&
+      (localFirst.SyncManager?.isTargetEnabled?.('firestore') ||
+        Boolean(localFirst.SyncTargets.Firestore.getExistingSyncCode()))
+    if (hasFs) {
+      tasks.push(
+        localFirst.SyncTargets.Firestore.getWorkshopDeviceStatus().catch(() => empty)
+      )
+    }
+    const hasLan =
+      typeof localFirst.SyncTargets?.LocalLAN?.getDeviceStatus === 'function' &&
+      localFirst.SyncManager?.isTargetEnabled?.('localLan') &&
+      Boolean(localFirst.SyncTargets.LocalLAN.getServerUrl())
+    if (hasLan) {
+      tasks.push(
+        localFirst.SyncTargets.LocalLAN.getDeviceStatus().catch(() => empty)
+      )
+    }
+    if (tasks.length === 0) return Promise.resolve()
+    return Promise.all(tasks)
+      .then((results) => {
+        const merged = results.reduce(
+          (acc, st) => ({
+            ownerPublicKey: acc.ownerPublicKey || String(st?.ownerPublicKey || '').trim(),
+            allowedPublicKeys: Array.from(
+              new Set([
+                ...acc.allowedPublicKeys,
+                ...(Array.isArray(st?.allowedPublicKeys) ? st.allowedPublicKeys : [])
+              ])
+            ),
+            revokedPublicKeys: Array.from(
+              new Set([
+                ...acc.revokedPublicKeys,
+                ...(Array.isArray(st?.revokedPublicKeys) ? st.revokedPublicKeys : [])
+              ])
+            ),
+            hasRecoveryCode: acc.hasRecoveryCode || Boolean(st?.hasRecoveryCode)
+          }),
+          { ...empty }
+        )
+        merged.allowedPublicKeys = merged.allowedPublicKeys.filter(
+          (pk) => !merged.revokedPublicKeys.includes(pk)
+        )
+        deviceStatus = merged
+        if (!destroyed) render()
+      })
+      .catch(() => {})
+  }
+  loadDeviceStatus()
+
+  if (typeof localFirst.SyncManager?.registerCurrentDevice === 'function') {
+    localFirst.SyncManager.registerCurrentDevice().catch(() => {})
+  }
 
   function loadIdbCachedShops() {
     if (!app || !app.SimpleIDB || typeof app.SimpleIDB.get !== 'function') return Promise.resolve()
@@ -150,6 +216,9 @@ export function renderSyncView(container, app) {
     ) {
       if (detail.type === 'signing_key_restored' && detail.publicKey) {
         publicKeyStr = detail.publicKey
+      }
+      if (detail.type === 'multi_device_sync' || detail.type === 'signing_key_restored') {
+        loadDeviceStatus()
       }
       const activeTag = document.activeElement?.tagName?.toUpperCase()
       if (
@@ -760,6 +829,119 @@ export function renderSyncView(container, app) {
           </label>
 
           ${(() => {
+            const ownerKey = String(deviceStatus?.ownerPublicKey || '').trim()
+            const allowedKeys = Array.isArray(deviceStatus?.allowedPublicKeys)
+              ? deviceStatus.allowedPublicKeys
+              : []
+            const revokedKeys = Array.isArray(deviceStatus?.revokedPublicKeys)
+              ? deviceStatus.revokedPublicKeys
+              : []
+            const registry = localFirst.SyncManager?.getRegisteredDevices?.() || []
+            const combinedKeys = Array.from(new Set([
+              ownerKey,
+              ...allowedKeys,
+              ...revokedKeys,
+              ...registry.map((d) => d?.publicKey).filter(Boolean)
+            ].filter(Boolean)))
+            const isOwner = Boolean(ownerKey && publicKeyStr && ownerKey === publicKeyStr)
+            const canManageRecovery = !ownerKey || isOwner
+            const recoveryHash = localFirst.SyncManager?.getRecoveryCodeHash?.() || ''
+            const hasRecoveryConfigured = Boolean(recoveryHash || deviceStatus?.hasRecoveryCode)
+            const canUnlockOwnerKey = Boolean(
+              localFirst.SyncManager?.hasRecoverableOwnerSigningKey?.()
+            )
+            const rows = combinedKeys.map((key) => {
+              const meta = registry.find((d) => d?.publicKey === key)
+              const active =
+                !revokedKeys.includes(key) &&
+                (allowedKeys.includes(key) || key === ownerKey || (!ownerKey && key === publicKeyStr))
+              const isCurrent = key === publicKeyStr
+              const shortKey = `${key.slice(0, 12)}...${key.slice(-8)}`
+              const displayLabel = meta?.name || (key === ownerKey ? 'Channel Owner' : 'Paired Device')
+              return `
+                <div data-testid="sync-device-${escapeAttr(key)}" style="display:flex; justify-content:space-between; align-items:center; gap:10px; padding:8px 0; border-top:1px solid var(--border-dark);">
+                  <div style="min-width:0;">
+                    <strong>${escapeHtml(displayLabel)}</strong>
+                    ${isCurrent ? '<span class="local-badge" style="margin-left:6px;">This device</span>' : ''}
+                    <div class="panel-hint" style="overflow:hidden; text-overflow:ellipsis;">
+                      ${escapeHtml(shortKey)} &bull; ${active ? 'Authorized' : 'Revoked'}
+                    </div>
+                  </div>
+                  ${
+                    isOwner && !isCurrent && active && !revokedKeys.includes(key)
+                      ? `<button type="button" class="btn btn-secondary btn-sm" data-action="revoke-sync-device" data-public-key="${escapeAttr(key)}" data-device-label="${escapeAttr(displayLabel)}">Revoke</button>`
+                      : ''
+                  }
+                </div>
+              `
+            }).join('')
+            return `
+              <div class="sync-card" data-testid="sync-device-management" style="margin-top:12px; padding:12px; border:1px solid var(--border-dark); border-radius:8px;">
+                <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
+                  <h3 style="margin:0;">Connected Devices</h3>
+                  ${
+                    canManageRecovery
+                      ? `<button type="button" id="btn-generate-recovery-code" class="btn btn-secondary btn-sm">${hasRecoveryConfigured ? 'Generate New Recovery Code' : 'Generate Recovery Code'}</button>`
+                      : ''
+                  }
+                </div>
+                <p class="panel-hint">
+                  ${isOwner ? 'Owner-only controls are available on this device. Revocation immediately removes authorization to sync.' : !ownerKey ? 'Once Cloud or LAN Sync is active, this device becomes the Channel Owner.' : 'The channel owner controls device revocation.'}
+                  ${hasRecoveryConfigured ? ' An offline Recovery Code is configured.' : canManageRecovery ? ' Generate and securely store an offline Recovery Code before revoking devices.' : ''}
+                </p>
+                ${
+                  oneTimeRecoveryCode
+                    ? `
+                  <div data-testid="one-time-recovery-code-box" style="margin:8px 0; padding:10px; border-radius:6px; background: rgba(46, 160, 67, 0.12); border: 1px solid rgba(46, 160, 67, 0.35);">
+                    <div style="font-size:0.85rem; margin-bottom:4px;"><strong>One-Time Offline Recovery Code</strong> (save safely &mdash; shown once; protects device revocation &amp; Owner key recovery):</div>
+                    <code style="display:block; font-size:0.95rem; word-break:break-all; margin-bottom:6px;">${escapeHtml(oneTimeRecoveryCode)}</code>
+                    <div style="display:flex; gap:6px; flex-wrap:wrap;">
+                      <button type="button" id="btn-copy-recovery-code" class="btn btn-primary btn-sm">Copy Code</button>
+                      <button type="button" id="btn-dismiss-recovery-code" class="btn btn-secondary btn-sm">I Saved It</button>
+                    </div>
+                  </div>
+                `
+                    : ''
+                }
+                ${
+                  canUnlockOwnerKey
+                    ? `
+                  <div data-testid="unlock-owner-key-box" style="margin:8px 0; padding:10px; border-radius:6px; background: rgba(56, 139, 253, 0.1); border: 1px solid rgba(56, 139, 253, 0.35);">
+                    <div style="font-size:0.85rem; margin-bottom:6px;">
+                      <strong>Recover Shop Owner Signing Key:</strong> A Recovery-Code-encrypted Shop Owner key is available on this sync channel. Enter your offline 24-digit Recovery Code to restore full Owner &amp; storefront publishing rights on this device.
+                    </div>
+                    <div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center;">
+                      <input type="password" id="input-unlock-owner-key-code" data-testid="input-unlock-owner-key-code" placeholder="24-digit Recovery Code (dashes optional)" style="flex:1; min-width:200px;" />
+                      <button type="button" id="btn-unlock-owner-key" data-testid="btn-unlock-owner-key" class="btn btn-primary btn-sm">Unlock Owner Key</button>
+                    </div>
+                  </div>
+                `
+                    : ''
+                }
+                ${
+                  pendingRevokeTarget
+                    ? `
+                  <div data-testid="inline-revoke-device-form" style="margin:8px 0; padding:10px; border-radius:6px; background: rgba(248, 81, 73, 0.1); border: 1px solid rgba(248, 81, 73, 0.35);">
+                    <div style="font-size:0.85rem; margin-bottom:6px;">
+                      <strong>Revoke ${escapeHtml(pendingRevokeTarget.label || 'Paired Device')}</strong>
+                      (<code>${escapeHtml(`${pendingRevokeTarget.publicKey.slice(0, 12)}...${pendingRevokeTarget.publicKey.slice(-8)}`)}</code>):
+                      Enter your offline 24-digit Recovery Code to revoke this device and rotate the Master Passphrase.
+                    </div>
+                    <div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center;">
+                      <input type="password" id="input-revoke-recovery-code" data-testid="input-revoke-recovery-code" placeholder="24-digit Recovery Code (dashes optional)" style="flex:1; min-width:200px;" ${revokeInProgress ? 'disabled' : ''} />
+                      <button type="button" id="btn-confirm-revoke-device" data-testid="btn-confirm-revoke-device" class="btn btn-primary btn-sm" ${revokeInProgress ? 'disabled' : ''}>${revokeInProgress ? 'Revoking...' : 'Confirm Revoke'}</button>
+                      <button type="button" id="btn-cancel-revoke-device" data-testid="btn-cancel-revoke-device" class="btn btn-secondary btn-sm" ${revokeInProgress ? 'disabled' : ''}>Cancel</button>
+                    </div>
+                  </div>
+                `
+                    : ''
+                }
+                ${rows || '<div class="panel-hint">No paired devices found yet.</div>'}
+              </div>
+            `
+          })()}
+
+          ${(() => {
             const engineLabel =
               localFirst.activeStorageEngine === 'indexedDB' ? 'IndexedDB' : 'localStorage'
             const pendingChatCount =
@@ -984,6 +1166,115 @@ export function renderSyncView(container, app) {
         'success'
       )
       render()
+    })
+
+    wrapper.querySelector('#btn-generate-recovery-code')?.addEventListener('click', () => {
+      localFirst.SyncManager.generateRecoveryCode()
+        .then(({ code, syncedTargets }) => {
+          oneTimeRecoveryCode = code
+          const syncNote =
+            Array.isArray(syncedTargets) && syncedTargets.length > 0
+              ? ` Synced hash to ${syncedTargets.join(' & ')}.`
+              : ''
+          setFeedback(
+            `Recovery Code generated and displayed below. Store it offline — it is required to revoke paired devices.${syncNote}`,
+            'success'
+          )
+          loadDeviceStatus()
+          render()
+        })
+        .catch((err) => {
+          setFeedback(`Could not generate Recovery Code: ${formatUserError(err)}`, 'error')
+          render()
+        })
+    })
+
+    wrapper.querySelector('#btn-copy-recovery-code')?.addEventListener('click', () => {
+      if (oneTimeRecoveryCode && navigator.clipboard) {
+        navigator.clipboard.writeText(oneTimeRecoveryCode).catch(() => {})
+      }
+      const btn = wrapper.querySelector('#btn-copy-recovery-code')
+      if (btn) btn.textContent = 'Copied!'
+    })
+
+    wrapper.querySelector('#btn-dismiss-recovery-code')?.addEventListener('click', () => {
+      oneTimeRecoveryCode = ''
+      render()
+    })
+
+    wrapper.querySelector('#btn-unlock-owner-key')?.addEventListener('click', () => {
+      const codeInput = wrapper.querySelector('#input-unlock-owner-key-code')
+      const recoveryCode = codeInput ? codeInput.value.trim() : ''
+      if (!recoveryCode) {
+        setFeedback('Enter your offline 24-digit Recovery Code to unlock the Shop Owner signing key.', 'error')
+        render()
+        return
+      }
+      localFirst.SyncManager.unlockOwnerSigningKeyWithRecoveryCode(recoveryCode)
+        .then((res) => {
+          if (res?.publicKey) publicKeyStr = res.publicKey
+          setFeedback(
+            'Shop Owner signing key unlocked! This device now has full Channel Owner and public storefront publishing rights.',
+            'success'
+          )
+          loadDeviceStatus()
+          render()
+        })
+        .catch((err) => {
+          setFeedback(`Could not unlock Owner signing key: ${formatUserError(err)}`, 'error')
+          render()
+        })
+    })
+
+    wrapper.querySelectorAll('[data-action="revoke-sync-device"]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const publicKey = btn.getAttribute('data-public-key') || ''
+        if (!publicKey) return
+        const label = btn.getAttribute('data-device-label') || 'Paired Device'
+        pendingRevokeTarget = { publicKey, label }
+        revokeInProgress = false
+        render()
+        wrapper.querySelector('#input-revoke-recovery-code')?.focus()
+      })
+    })
+
+    wrapper.querySelector('#btn-cancel-revoke-device')?.addEventListener('click', () => {
+      pendingRevokeTarget = null
+      revokeInProgress = false
+      render()
+    })
+
+    wrapper.querySelector('#btn-confirm-revoke-device')?.addEventListener('click', () => {
+      if (!pendingRevokeTarget || revokeInProgress) return
+      const inputEl = wrapper.querySelector('#input-revoke-recovery-code')
+      const recoveryCode = inputEl ? inputEl.value.trim() : ''
+      if (!recoveryCode) {
+        setFeedback('Enter your offline 24-digit Recovery Code to confirm device revocation.', 'error')
+        render()
+        return
+      }
+      const targetKey = pendingRevokeTarget.publicKey
+      revokeInProgress = true
+      render()
+      localFirst.SyncManager.revokeDevice(targetKey, recoveryCode)
+        .then(() => {
+          localFirst.SyncManager.markDeviceRevoked(targetKey)
+          return localFirst.SyncManager.generateAndRotateMasterPassphrase().then(() => {
+            pendingRevokeTarget = null
+            revokeInProgress = false
+            setFeedback(
+              'Device revoked and workshop encryption passphrase rotated & re-encrypted. Re-pair trusted devices using the updated pairing link above.',
+              'success'
+            )
+            loadDeviceStatus()
+            render()
+          })
+        })
+        .catch((err) => {
+          revokeInProgress = false
+          setFeedback(`Could not revoke device: ${formatUserError(err)}`, 'error')
+          render()
+        })
     })
 
     wrapper.querySelector('#btn-paired-toggle-identity')?.addEventListener('click', () => {

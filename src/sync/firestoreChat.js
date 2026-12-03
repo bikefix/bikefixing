@@ -76,6 +76,8 @@ export function createFirestoreChatMethods(core) {
         let flushed = 0
         for (const item of queued) {
           try {
+            const revoked = await self.isChatParticipantRevoked(item.docId)
+            if (revoked) continue
             await self.db
               .collection(COLLECTIONS.JOB_CHATS)
               .doc(item.docId)
@@ -146,116 +148,174 @@ export function createFirestoreChatMethods(core) {
       })
   },
 
+  isChatParticipantRevoked(docId) {
+    if (!docId) return Promise.resolve(false)
+    const self = this
+    let publicKey = ''
+    return Promise.all([
+      core.CryptoKeys.getOrCreateUserKeyPair(),
+      self.init()
+    ]).then(([userKey]) => {
+      publicKey = userKey.publicKeyBase64
+      return self.db.collection(COLLECTIONS.SHARED_JOBS).doc(docId).get()
+    }).then((doc) => {
+      if (!doc || !doc.exists) return false
+      const data = doc.data() || {}
+      const revoked = Array.isArray(data.revokedPublicKeys) ? data.revokedPublicKeys : []
+      return revoked.includes(publicKey)
+    }).catch(() => false)
+  },
+
   subscribeToSharedHabitMessages(docId, passphrase, onMessagesUpdatedCallback) {
     if (!docId) return () => {}
     const self = this
     let activeSub = null
+    let shareWatchSub = null
     let isCancelled = false
     const secretKey = passphrase || 'habitual_chat_key_' + docId
+    let revoked = false
 
-    self
-      .init()
-      .then(() => {
+    const handleRevoked = () => {
+      if (revoked) return
+      revoked = true
+      if (typeof activeSub === 'function') {
+        activeSub()
+        activeSub = null
+      }
+      if (onMessagesUpdatedCallback) onMessagesUpdatedCallback([])
+    }
+
+    Promise.all([self.init(), core.CryptoKeys.getOrCreateUserKeyPair()])
+      .then(([, userKey]) => {
         if (isCancelled) return
-        const colRef = self.db.collection(COLLECTIONS.JOB_CHATS).doc(docId).collection(COLLECTIONS.JOB_CHAT_MESSAGES)
-        activeSub = colRef.onSnapshot(
-          (snapshot) => {
-            if (!snapshot || !snapshot.docs) {
-              if (onMessagesUpdatedCallback) onMessagesUpdatedCallback([])
-              return
-            }
-            const rawDocs = snapshot.docs.map((d) => ({
-              ...(d.data() || {}),
-              msgId: d.id
-            }))
-            Promise.all(
-              rawDocs.map((msg) => {
-                if (!msg.ciphertext || !msg.writerPublicKey || !msg.signature) {
-                  return Promise.resolve(null)
-                }
-                const signedStr = `${docId}:${msg.msgId}:${msg.ciphertext}`
-                return core.CryptoKeys.verifySignature(
-                  msg.writerPublicKey,
-                  msg.signature,
-                  signedStr
-                )
-                  .then((valid) => {
-                    if (!valid) return null
-                    return core.CryptoKeys.decryptChatMessage(msg.ciphertext, secretKey)
-                  })
-                  .then((decrypted) =>
-                    decrypted
-                      ? {
-                          ...decrypted,
-                          msgId: msg.msgId,
-                          writerPublicKey: msg.writerPublicKey,
-                          verified: true
-                        }
-                      : null
-                  )
-                  .catch(() => null)
-              })
-            ).then((decryptedList) => {
-              const validMsgs = decryptedList
-                .filter(Boolean)
-                .sort((a, b) => (a.timestamp || 0) - (b.timestamp || 0))
-
-              const targetJob = (core.state?.jobs || []).find(
-                (h) =>
-                  h.id === docId ||
-                  (h.sharing &&
-                    (h.sharing.docId === docId || h.sharing.collection === docId))
-              )
-
-              let localChatModified = false
-              validMsgs.forEach((m) => {
-                const msgWriterKey = m.writerPublicKey || m.senderPublicKey || ''
-                if (targetJob && m.msgId && m.text) {
-                  if (!targetJob.chat) targetJob.chat = {}
-                  const existingEntry = targetJob.chat[m.msgId]
-                  if (!existingEntry || (!existingEntry.verified && m.verified)) {
-                    targetJob.chat[m.msgId] = {
-                      ...(existingEntry || {}),
-                      txt: m.text,
-                      senderName: m.senderName || existingEntry?.senderName || 'Participant',
-                      senderRole: m.senderRole || existingEntry?.senderRole || '',
-                      senderPublicKey: msgWriterKey || existingEntry?.senderPublicKey || '',
-                      writerPublicKey: msgWriterKey || existingEntry?.writerPublicKey || '',
-                      timestamp: m.timestamp || existingEntry?.timestamp || Date.now(),
-                      verified: Boolean(m.verified)
-                    }
-                    localChatModified = true
-                  }
-                }
-
-                // Trigger notification when a message is posted by a DIFFERENT public key
-                if (msgWriterKey && msgWriterKey !== core.CLIENT_ID) {
-                  core.NotificationService.notifyJobParticipants({
-                    job: targetJob,
-                    jobId: targetJob?.id || docId,
-                    docId,
-                    msgId: m.msgId,
-                    writerPublicKey: msgWriterKey,
-                    senderName: m.senderName || 'Participant',
-                    senderRole: m.senderRole || '',
-                    text: m.text || '',
-                    mediaUrl: m.mediaUrl || null,
-                    timestamp: m.timestamp || Date.now()
-                  })
-                }
-              })
-
-              if (localChatModified && targetJob) {
-                core.saveState(true)
-              }
-
-              if (onMessagesUpdatedCallback) onMessagesUpdatedCallback(validMsgs)
-            })
-          },
-          () => {
-            if (onMessagesUpdatedCallback) onMessagesUpdatedCallback([])
+        const myPk = userKey?.publicKeyBase64 || ''
+        return self.isChatParticipantRevoked(docId).then((isRevoked) => {
+          if (isCancelled) return
+          if (isRevoked) {
+            handleRevoked()
+            return
           }
-        )
+          const shareRef = self.db.collection(COLLECTIONS.SHARED_JOBS).doc(docId)
+          if (shareRef && typeof shareRef.onSnapshot === 'function') {
+            shareWatchSub = shareRef.onSnapshot(
+              (shareDoc) => {
+                const sData = shareDoc && shareDoc.exists ? shareDoc.data() || {} : null
+                const revList = Array.isArray(sData?.revokedPublicKeys) ? sData.revokedPublicKeys : []
+                if (myPk && revList.includes(myPk)) {
+                  handleRevoked()
+                }
+              },
+              () => {}
+            )
+          }
+          const colRef = self.db
+            .collection(COLLECTIONS.JOB_CHATS)
+            .doc(docId)
+            .collection(COLLECTIONS.JOB_CHAT_MESSAGES)
+          activeSub = colRef.onSnapshot(
+            (snapshot) => {
+              if (revoked) {
+                if (onMessagesUpdatedCallback) onMessagesUpdatedCallback([])
+                return
+              }
+              if (!snapshot || !snapshot.docs) {
+                if (onMessagesUpdatedCallback) onMessagesUpdatedCallback([])
+                return
+              }
+              const rawDocs = snapshot.docs.map((d) => ({
+                ...(d.data() || {}),
+                msgId: d.id
+              }))
+              Promise.all(
+                rawDocs.map((msg) => {
+                  if (!msg.ciphertext || !msg.writerPublicKey || !msg.signature) {
+                    return Promise.resolve(null)
+                  }
+                  const signedStr = `${docId}:${msg.msgId}:${msg.ciphertext}`
+                  return core.CryptoKeys.verifySignature(
+                    msg.writerPublicKey,
+                    msg.signature,
+                    signedStr
+                  )
+                    .then((valid) => {
+                      if (!valid) return null
+                      return core.CryptoKeys.decryptChatMessage(msg.ciphertext, secretKey)
+                    })
+                    .then((decrypted) =>
+                      decrypted
+                        ? {
+                            ...decrypted,
+                            msgId: msg.msgId,
+                            writerPublicKey: msg.writerPublicKey,
+                            verified: true
+                          }
+                        : null
+                    )
+                    .catch(() => null)
+                })
+              ).then((decryptedList) => {
+                if (revoked || isCancelled) return
+                const validMsgs = decryptedList
+                  .filter(Boolean)
+                  .sort((a, b) => (a.timestamp || 0) - (b.timestamp || 0))
+
+                const targetJob = (core.state?.jobs || []).find(
+                  (h) =>
+                    h.id === docId ||
+                    (h.sharing &&
+                      (h.sharing.docId === docId || h.sharing.collection === docId))
+                )
+
+                let localChatModified = false
+                validMsgs.forEach((m) => {
+                  const msgWriterKey = m.writerPublicKey || m.senderPublicKey || ''
+                  if (targetJob && m.msgId && m.text) {
+                    if (!targetJob.chat) targetJob.chat = {}
+                    const existingEntry = targetJob.chat[m.msgId]
+                    if (!existingEntry || (!existingEntry.verified && m.verified)) {
+                      targetJob.chat[m.msgId] = {
+                        ...(existingEntry || {}),
+                        txt: m.text,
+                        senderName: m.senderName || existingEntry?.senderName || 'Participant',
+                        senderRole: m.senderRole || existingEntry?.senderRole || '',
+                        senderPublicKey: msgWriterKey || existingEntry?.senderPublicKey || '',
+                        writerPublicKey: msgWriterKey || existingEntry?.writerPublicKey || '',
+                        timestamp: m.timestamp || existingEntry?.timestamp || Date.now(),
+                        verified: Boolean(m.verified)
+                      }
+                      localChatModified = true
+                    }
+                  }
+
+                  // Trigger notification when a message is posted by a DIFFERENT public key
+                  if (msgWriterKey && msgWriterKey !== core.CLIENT_ID) {
+                    core.NotificationService.notifyJobParticipants({
+                      job: targetJob,
+                      jobId: targetJob?.id || docId,
+                      docId,
+                      msgId: m.msgId,
+                      writerPublicKey: msgWriterKey,
+                      senderName: m.senderName || 'Participant',
+                      senderRole: m.senderRole || '',
+                      text: m.text || '',
+                      mediaUrl: m.mediaUrl || null,
+                      timestamp: m.timestamp || Date.now()
+                    })
+                  }
+                })
+
+                if (localChatModified && targetJob) {
+                  core.saveState(true)
+                }
+
+                if (onMessagesUpdatedCallback) onMessagesUpdatedCallback(validMsgs)
+              })
+            },
+            () => {
+              if (onMessagesUpdatedCallback) onMessagesUpdatedCallback([])
+            }
+          )
+        })
       })
       .catch(() => {
         if (onMessagesUpdatedCallback) onMessagesUpdatedCallback([])
@@ -264,6 +324,7 @@ export function createFirestoreChatMethods(core) {
     return () => {
       isCancelled = true
       if (typeof activeSub === 'function') activeSub()
+      if (typeof shareWatchSub === 'function') shareWatchSub()
     }
   },
 
@@ -277,7 +338,12 @@ export function createFirestoreChatMethods(core) {
       'msg_' + Date.now() + '_' + Math.random().toString(36).substring(2, 8)
     const secretKey = sharedPassword || 'habitual_chat_key_' + docId
 
-    return core.CryptoKeys.getOrCreateUserKeyPair().then((userKey) => {
+    return self.isChatParticipantRevoked(docId).then((revoked) => {
+      if (revoked) {
+        throw new Error('This device has been revoked from shared-job chat.')
+      }
+      return core.CryptoKeys.getOrCreateUserKeyPair()
+    }).then((userKey) => {
       const payloadObj = {
         text,
         senderName:

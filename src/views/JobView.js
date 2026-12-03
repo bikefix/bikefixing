@@ -736,7 +736,7 @@ export function renderJobView(container, app, params = {}) {
 
       <div class="card edit-card">
         <div class="card-title job-card-header">
-          <h3>Job Chat ${isShared ? '(&#128274; E2EE + ECDSA Signed)' : '(Local)'}</h3>
+          <h3>Job Chat</h3>
           <button
             type="button"
             id="btn-toggle-chat-sound"
@@ -762,7 +762,7 @@ export function renderJobView(container, app, params = {}) {
 
       <div class="card edit-card">
         <div class="card-title">
-          <h3>Shared Job Sync (Habitual Zero-Knowledge E2EE)</h3>
+          <h3>Shared Job Sync</h3>
         </div>
         <div class="card-text">
           ${

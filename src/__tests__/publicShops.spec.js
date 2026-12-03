@@ -1948,6 +1948,73 @@ describe('Public Shops, Map & Verification', () => {
       })
       cleanupSync()
       syncEl.remove()
+
+      // 4. Permission-denied diagnostics: distinguish signing-key mismatch vs undeployed chunk rules
+      simulateOffline = false
+      const makePermErr = () => {
+        const err = new Error('Missing or insufficient permissions.')
+        err.code = 'permission-denied'
+        return err
+      }
+
+      // 4a. Existing shop_public doc owned by a different device's ECDSA key -> actionable signing-key message
+      const otherKeyDb = {
+        collection: () => ({
+          doc: () => ({
+            get: async () => ({
+              exists: true,
+              data: () => ({
+                shopId: pubRes.shopId,
+                ownerPublicKey: 'DIFFERENT_DEVICE_PUBKEY_BASE64'
+              })
+            }),
+            set: async () => {
+              throw makePermErr()
+            },
+            collection: () => ({
+              doc: () => ({
+                set: async () => {
+                  throw makePermErr()
+                }
+              })
+            })
+          })
+        })
+      }
+      localFirst.SyncTargets.Firestore.init = async () => otherKeyDb
+      localFirst.SyncTargets.Firestore.db = otherKeyDb
+      const keyMismatchRes = await localFirst.publishPublicShopShare()
+      expect(keyMismatchRes.syncedToCloud).toBe(false)
+      expect(keyMismatchRes.syncError).toMatch(/different device's ECDSA signing key/i)
+
+      // 4b. Chunked write blocked while ownerPublicKey matches (or doc does not exist yet) -> undeployed rules guidance
+      const oldRulesDb = {
+        collection: () => ({
+          doc: () => ({
+            get: async () => ({
+              exists: true,
+              data: () => ({
+                shopId: pubRes.shopId,
+                ownerPublicKey: kp.publicKeyBase64
+              })
+            }),
+            set: async () => Promise.resolve(),
+            collection: () => ({
+              doc: () => ({
+                set: async () => {
+                  throw makePermErr()
+                }
+              })
+            })
+          })
+        })
+      }
+      localFirst.SyncTargets.Firestore.init = async () => oldRulesDb
+      localFirst.SyncTargets.Firestore.db = oldRulesDb
+      const chunkRulesRes = await localFirst.publishPublicShopShare()
+      expect(chunkRulesRes.syncedToCloud).toBe(false)
+      expect(chunkRulesRes.syncError).toMatch(/firestore\.rules/i)
+      expect(chunkRulesRes.syncError).toMatch(/chunks/i)
     } finally {
       localFirst.SyncTargets.Firestore.init = origInit
       localFirst.SyncTargets.Firestore.db = origDb

@@ -81,7 +81,8 @@ service cloud.firestore {
         && request.resource.data.signature is string
         && request.resource.data.signature.size() > 0
         && request.resource.data.ownerPublicKey == request.resource.data.writerPublicKey
-        && request.resource.data.get('chatPublicKeys', []).size() == 0;
+        && request.resource.data.get('chatPublicKeys', []).size() == 0
+        && request.resource.data.get('revokedPublicKeys', []).size() == 0;
       allow update: if request.resource.data.ciphertext is string
         && request.resource.data.ciphertext.matches('^ENC:.*')
         && request.resource.data.writerPublicKey is string
@@ -92,6 +93,7 @@ service cloud.firestore {
           resource.data.get('ownerPublicKey', null) == null
           || (
             request.resource.data.ownerPublicKey == resource.data.ownerPublicKey
+            && !(request.resource.data.writerPublicKey in resource.data.get('revokedPublicKeys', []))
             && (
               request.resource.data.writerPublicKey == resource.data.ownerPublicKey
               || (resource.data.get('allowedPublicKeys', []) is list
@@ -105,6 +107,7 @@ service cloud.firestore {
               )
             )
             && request.resource.data.get('chatPublicKeys', []) == resource.data.get('chatPublicKeys', [])
+            && request.resource.data.get('revokedPublicKeys', []) == resource.data.get('revokedPublicKeys', [])
             && (
               !('chatAuthHash' in resource.data)
               || request.resource.data.get('chatAuthHash', '') == resource.data.get('chatAuthHash', '')
@@ -140,6 +143,10 @@ service cloud.firestore {
           && request.resource.data.signature.size() > 0
           && (
             !exists(/databases/$(database)/documents/shared_jobs/$(docId))
+            || !(request.resource.data.writerPublicKey in get(/databases/$(database)/documents/shared_jobs/$(docId)).data.get('revokedPublicKeys', []))
+          )
+          && (
+            !exists(/databases/$(database)/documents/shared_jobs/$(docId))
             || get(/databases/$(database)/documents/shared_jobs/$(docId)).data.get('ownerPublicKey', null) == null
             || request.resource.data.writerPublicKey == get(/databases/$(database)/documents/shared_jobs/$(docId)).data.ownerPublicKey
             || (
@@ -161,7 +168,17 @@ service cloud.firestore {
         && request.resource.data.writerPublicKey is string
         && request.resource.data.writerPublicKey.size() > 0
         && request.resource.data.signature is string
-        && request.resource.data.signature.size() > 0;
+        && request.resource.data.signature.size() > 0
+        && exists(/databases/$(database)/documents/shared_jobs/$(docId))
+        && !(
+          request.resource.data.writerPublicKey
+          in get(/databases/$(database)/documents/shared_jobs/$(docId)).data.get('revokedPublicKeys', [])
+        )
+        && (
+          request.resource.data.writerPublicKey == get(/databases/$(database)/documents/shared_jobs/$(docId)).data.get('ownerPublicKey', '')
+          || request.resource.data.writerPublicKey in get(/databases/$(database)/documents/shared_jobs/$(docId)).data.get('allowedPublicKeys', [])
+          || request.resource.data.writerPublicKey in get(/databases/$(database)/documents/shared_jobs/$(docId)).data.get('chatPublicKeys', [])
+        );
       allow update, delete: if false;
     }
     match /workshop_sync/{syncCode} {
@@ -174,7 +191,8 @@ service cloud.firestore {
         && request.resource.data.signature.size() > 0
         && request.resource.data.ownerPublicKey == request.resource.data.writerPublicKey
         && request.resource.data.channelAuthHash is string
-        && request.resource.data.channelAuthHash.size() > 0;
+        && request.resource.data.channelAuthHash.size() > 0
+        && request.resource.data.get('revokedPublicKeys', []).size() == 0;
       allow update: if request.resource.data.ciphertext is string
         && request.resource.data.ciphertext.matches('^ENC:.*')
         && request.resource.data.writerPublicKey is string
@@ -190,6 +208,7 @@ service cloud.firestore {
           )
           || (
             request.resource.data.ownerPublicKey == resource.data.ownerPublicKey
+            && !(request.resource.data.writerPublicKey in resource.data.get('revokedPublicKeys', []))
             && (
               request.resource.data.writerPublicKey == resource.data.ownerPublicKey
               || (resource.data.get('allowedPublicKeys', []) is list
@@ -210,6 +229,14 @@ service cloud.firestore {
                 && request.resource.data.signature != resource.data.signature
               )
             )
+            && (
+              request.resource.data.get('recoveryKeyHash', '') == resource.data.get('recoveryKeyHash', '')
+              || (
+                request.resource.data.writerPublicKey == resource.data.ownerPublicKey
+                && request.resource.data.signature != resource.data.signature
+              )
+            )
+            && request.resource.data.get('revokedPublicKeys', []) == resource.data.get('revokedPublicKeys', [])
           )
         );
       allow delete: if false;
@@ -223,6 +250,10 @@ service cloud.firestore {
           && request.resource.data.writerPublicKey.size() > 0
           && request.resource.data.signature is string
           && request.resource.data.signature.size() > 0
+          && (
+            !exists(/databases/$(database)/documents/workshop_sync/$(syncCode))
+            || !(request.resource.data.writerPublicKey in get(/databases/$(database)/documents/workshop_sync/$(syncCode)).data.get('revokedPublicKeys', []))
+          )
           && (
             !exists(/databases/$(database)/documents/workshop_sync/$(syncCode))
             || get(/databases/$(database)/documents/workshop_sync/$(syncCode)).data.get('ownerPublicKey', null) == null
@@ -243,6 +274,10 @@ service cloud.firestore {
           && request.resource.data.writerPublicKey.size() > 0
           && request.resource.data.signature is string
           && request.resource.data.signature.size() > 0
+          && (
+            !exists(/databases/$(database)/documents/workshop_sync/$(syncCode))
+            || !(request.resource.data.writerPublicKey in get(/databases/$(database)/documents/workshop_sync/$(syncCode)).data.get('revokedPublicKeys', []))
+          )
           && (
             !exists(/databases/$(database)/documents/workshop_sync/$(syncCode))
             || get(/databases/$(database)/documents/workshop_sync/$(syncCode)).data.get('ownerPublicKey', null) == null

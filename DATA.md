@@ -123,6 +123,31 @@ A bike shop will **not** appear on the public customer map until **all four** co
 
 All Firestore security rules are defined in [`firestore.rules`](./firestore.rules) and reinforced by server-side ECDSA verification in [`functions/src/index.ts`](./functions/src/index.ts).
 
+### 4.0.1 Workshop Device & Recovery Key Management
+
+Every browser/device has a distinct ECDSA P-256 signing keypair. The private JWK is stored only in that browser's local key store; the public SPKI key is used as the device identifier and is included in sync signatures.
+
+- **Channel Owner**: the first keypair that creates `/workshop_sync/{syncCode}`. It owns the channel and may revoke paired devices.
+- **Authorized Devices**: public keys in `allowedPublicKeys`. They may upload valid encrypted buckets while their key is still authorized.
+- **Revoked Devices**: public keys in `revokedPublicKeys` (and removed from `allowedPublicKeys`). Firestore rules and the LAN relay reject their future writes.
+- **Recovery Code**: a randomly generated 24-digit code, displayed once and expected to be stored offline. Only its SHA-256 hash (normalized to digits-only) is stored with channel metadata. A revocation is owner-signed and also requires the matching Recovery Code.
+- **Owner Signing Key Isolation**: shared `workshop_sync` payloads **never** carry the Owner's plaintext `privateKeyJwk`. When the Owner generates an offline Recovery Code, their ECDSA signing keypair is double-encrypted (`wrappedShopOwnerKeypair`, `ENC:...`) under the offline 24-digit Recovery Code before syncing — so paired Mechanic/Receptionist tablets holding the workshop Master Passphrase cannot extract the Owner's signing key, while a replacement Owner device can still unlock it offline with the 24-digit Recovery Code (or restore it from an encrypted local JSON backup).
+- **Device Registry**: `/sync` shows the channel owner, this device, and paired/revoked public-key identifiers. Friendly names and roles are local display metadata only; authorization is enforced by public-key cryptography.
+- **Key Rotation on Revocation**: revocation removes future sync authorization. Before replacing a compromised device, generate or restore a new per-device keypair and rotate the Master Encryption Passphrase. Existing ciphertext remains encrypted; device revocation is not decryption-key erasure.
+
+The channel owner can revoke a lost or compromised device from `/sync`:
+
+1. Open **Connected Devices**.
+2. Generate and securely store the offline Recovery Code once.
+3. Select **Revoke** beside the target device.
+4. Enter the Recovery Code in the inline confirmation box (dashes/spaces optional) and select **Confirm Revoke**.
+5. Bikefix verifies the Recovery Code hash and sends an owner-ECDSA-signed `revokeWorkshopSyncDevice` request.
+6. The server removes the target key from `allowedPublicKeys`, adds it to `revokedPublicKeys`, and future cloud/LAN writes from that key are rejected.
+7. Bikefix rotates the Master Encryption Passphrase and re-encrypts the local workshop state. Trusted devices must be re-paired with the new pairing link.
+8. Shared-job revocation removes the target key from `allowedPublicKeys` and `chatPublicKeys`, marks it revoked, blocks future chat sends, and stops the Bikefix chat subscriber from displaying old or future chat messages for that device.
+
+**Revocation boundaries:** Revocation prevents future authorized reads/writes and in-app access, but it cannot remotely erase plaintext or encrypted data already copied onto a compromised device. Store revocable chat/workshop secrets separately from identity keys, and treat a lost device as compromised: rotate the Master Passphrase, re-pair trusted devices, and replace any known shared-job chat/editor links if a chat secret may have been copied.
+
 ### 4.1 `workshop_sync/{syncCode}/buckets/{bucket}` *(Private Workshop Sync)*
 Multi-device workshop sync is sharded into **4 separate encrypted documents** so blobs stay well below Firestore's 1 MB document limit even with 800+ parts and progressive images:
 

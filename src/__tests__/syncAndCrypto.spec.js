@@ -3,13 +3,18 @@ import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { resetTestEnv } from './testSetup.js'
 import localFirst, { getStatus, generateQRCodeSVG } from '../localFirst.js'
 import { CryptoKeys, E2EE } from '../crypto.js'
+import { SIGNING_CONTRACTS } from '../core/constants.js'
 import jsQR from 'jsqr'
 import { encodeQRMatrix } from '../qr.js'
 import { renderJobsView } from '../views/JobsView.js'
 import { renderJobView } from '../views/JobView.js'
 import { renderLoginView } from '../views/LoginView.js'
 import { renderSyncView } from '../views/SyncView.js'
-import { createLanSyncServer } from '../../scripts/lan-sync-server.js'
+import {
+  createLanSyncServer,
+  buildLanSyncSignaturePayload,
+  buildLanRevokePayload
+} from '../../scripts/lan-sync-server.js'
 import { renderSelectedShopFooter, checkURLHashForDeviceSync } from '../views/viewUtils.js'
 
 describe('Sync, Encryption, LAN & Conflict Resolution', () => {
@@ -2780,8 +2785,9 @@ describe('Sync, Encryption, LAN & Conflict Resolution', () => {
       cleanupRestore()
       restoreEl.remove()
 
-      // 3. Encrypted workshop_sync: a fresh Owner device adopts shopOwnerKeypair,
-      //    while a Mechanic device keeps its OWN distinct device keypair!
+      // 3. Encrypted workshop_sync: Owner's privateKeyJwk is NEVER exposed inside shared workshop_sync —
+      //    only a Recovery-Code-wrapped ENC:... envelope is synced! Mechanic devices cannot extract it,
+      //    while a replacement Owner device unlocks it via the offline 24-digit Recovery Code!
       const syncCode = 'KEY-SYNC1'
       const syncPass = 'KeySyncChannelPass2026!'
       localFirst.SyncTargets.Firestore.setSyncCode(syncCode)
@@ -2792,8 +2798,22 @@ describe('Sync, Encryption, LAN & Conflict Resolution', () => {
         force: true,
         throwOnError: true
       })
+      const ownerRecovery = await localFirst.SyncManager.generateRecoveryCode()
+      expect(ownerRecovery.wrappedOwnerKey).toBe(true)
 
-      // Mechanic device joins same channel -> MUST keep its own distinct keypair!
+      // Inspect decrypted workshop_sync payload: MUST NOT contain raw privateKeyJwk!
+      const syncedDocRaw = mockDocs.get(`workshop_sync/${syncCode}`)
+      const decryptedSharedSync = await E2EE.decrypt(syncedDocRaw.ciphertext, syncPass)
+      expect(decryptedSharedSync.shopOwnerKeypair).toBeUndefined()
+      expect(JSON.stringify(decryptedSharedSync)).not.toContain('privateKeyJwk')
+      expect(decryptedSharedSync.wrappedShopOwnerKeypair?.encryptedKeypair?.startsWith('ENC:')).toBe(
+        true
+      )
+      expect(decryptedSharedSync.wrappedShopOwnerKeypair?.publicKeySpki).toBe(
+        ownerKp.publicKeyBase64
+      )
+
+      // Mechanic device joins same channel -> keeps its OWN distinct keypair & cannot unlock owner key!
       const authFnSpy = vi
         .spyOn(localFirst, 'callCloudFunction')
         .mockImplementation(async (name, data) => {
@@ -2821,6 +2841,7 @@ describe('Sync, Encryption, LAN & Conflict Resolution', () => {
       try {
         localStorage.clear()
         CryptoKeys._cachedKeyPair = null
+        localFirst.SyncManager._wrappedShopOwnerKeypair = null
         localFirst.resetState()
         localFirst.setRole('mechanic', { displayName: 'Dave Bench' })
         const mechKp = await CryptoKeys.getOrCreateUserKeyPair()
@@ -2842,26 +2863,61 @@ describe('Sync, Encryption, LAN & Conflict Resolution', () => {
           mechKp.publicKeyBase64
         )
         expect(localFirst.CLIENT_ID).toBe(mechKp.publicKeyBase64)
+        expect(localFirst.SyncManager.hasRecoverableOwnerSigningKey()).toBe(false)
+
+        // Replacement Owner device joins even AFTER Mechanic synced:
+        // does NOT auto-adopt without the Recovery Code, rejects wrong Recovery Code,
+        // and restores the exact Owner ECDSA keypair via inline /sync Unlock UI with the 24-digit code!
+        localStorage.clear()
+        CryptoKeys._cachedKeyPair = null
+        localFirst.SyncManager._wrappedShopOwnerKeypair = null
+        localFirst.resetState()
+        localFirst.state.role = 'shop'
+        const tempReplacementKp = await CryptoKeys.getOrCreateUserKeyPair()
+        localFirst.CLIENT_ID = tempReplacementKp.publicKeyBase64
+        localFirst.SyncTargets.Firestore.setSyncCode(syncCode)
+        localFirst.SyncManager.settings.passphrase = syncPass
+        localFirst.SyncManager.settings.enabledTargets = ['firestore']
+        localFirst.SyncManager.saveSyncSettings()
+        await localFirst.SyncManager.pullAndMergeAll({ throwOnTargetError: true })
+        expect(localFirst.state.role).toBe('shop')
+        expect(localFirst.CLIENT_ID).toBe(tempReplacementKp.publicKeyBase64)
+        expect(localFirst.SyncManager.hasRecoverableOwnerSigningKey()).toBe(true)
       } finally {
         authFnSpy.mockRestore()
       }
 
-      // Replacement Owner device joins even AFTER Mechanic synced -> still recovers Owner's ECDSA keypair!
-      localStorage.clear()
-      CryptoKeys._cachedKeyPair = null
-      localFirst.SyncManager._syncedShopOwnerKeypair = null
-      localFirst.resetState()
-      localFirst.state.role = 'shop'
-      localFirst.SyncTargets.Firestore.setSyncCode(syncCode)
-      localFirst.SyncManager.settings.passphrase = syncPass
-      localFirst.SyncManager.settings.enabledTargets = ['firestore']
-      localFirst.SyncManager.saveSyncSettings()
-      await localFirst.SyncManager.pullAndMergeAll({ throwOnTargetError: true })
-      expect(localFirst.state.role).toBe('shop')
-      expect((await CryptoKeys.getOrCreateUserKeyPair()).publicKeyBase64).toBe(
-        ownerKp.publicKeyBase64
-      )
+      await expect(
+        localFirst.SyncManager.unlockOwnerSigningKeyWithRecoveryCode('0000-0000-0000-0000-0000-0000')
+      ).rejects.toThrow(/Invalid Recovery Code/i)
+
+      const unlockEl = document.createElement('div')
+      document.body.appendChild(unlockEl)
+      const cleanupUnlock = renderSyncView(unlockEl, {})
+      await vi.waitFor(() => {
+        expect(unlockEl.querySelector('[data-testid="unlock-owner-key-box"]')).not.toBeNull()
+      })
+      unlockEl.querySelector('[data-testid="input-unlock-owner-key-code"]').value =
+        ownerRecovery.code.replace(/-/g, ' ')
+      unlockEl.querySelector('[data-testid="btn-unlock-owner-key"]').click()
+
+      await vi.waitFor(async () => {
+        const unlockedKp = await CryptoKeys.getOrCreateUserKeyPair()
+        expect(unlockedKp.publicKeyBase64).toBe(ownerKp.publicKeyBase64)
+      })
       expect(localFirst.CLIENT_ID).toBe(ownerKp.publicKeyBase64)
+      expect(localFirst.SyncManager.hasRecoverableOwnerSigningKey()).toBe(false)
+
+      // Inline PWA Revoke UI (no window.prompt!) opens confirmation form inside Connected Devices
+      await vi.waitFor(() => {
+        expect(unlockEl.querySelector('[data-action="revoke-sync-device"]')).not.toBeNull()
+      })
+      unlockEl.querySelector('[data-action="revoke-sync-device"]').click()
+      expect(unlockEl.querySelector('[data-testid="inline-revoke-device-form"]')).not.toBeNull()
+      unlockEl.querySelector('[data-testid="btn-cancel-revoke-device"]').click()
+      expect(unlockEl.querySelector('[data-testid="inline-revoke-device-form"]')).toBeNull()
+      cleanupUnlock()
+      unlockEl.remove()
 
       // 4. IndexedDB hydration guard: once migrated to IndexedDB (localStorage key removed),
       //    needsAsyncHydration() signals boot to await loadStateAsync() before mounting UI!
@@ -3070,6 +3126,220 @@ describe('Sync, Encryption, LAN & Conflict Resolution', () => {
       expect(tooBigRes.status).toBe(413)
     } finally {
       await new Promise((resolve) => lanSrv.server.close(resolve))
+    }
+  })
+
+  it('generates an offline Recovery Code hash and tracks paired/revoked device keys locally', async () => {
+    localStorage.removeItem('bikefix_sync_devices')
+    localStorage.removeItem('bikefix_sync_recovery_code_hash')
+    const recovery = await localFirst.SyncManager.generateRecoveryCode()
+
+    expect(recovery.code).toMatch(/^\d{4}-\d{4}-\d{4}-\d{4}-\d{4}-\d{4}$/)
+    expect(recovery.hash).toMatch(/^[a-f0-9]{64}$/)
+    expect(localFirst.SyncManager.getRecoveryCodeHash()).toBe(recovery.hash)
+
+    const kp = await CryptoKeys.getOrCreateUserKeyPair()
+    await localFirst.SyncManager.registerCurrentDevice()
+    expect(localFirst.SyncManager.getRegisteredDevices().some(
+      (device) => device.publicKey === kp.publicKeyBase64
+    )).toBe(true)
+
+    localFirst.SyncManager.markDeviceRevoked(kp.publicKeyBase64)
+    expect(localFirst.SyncManager.getRevokedDevicePublicKeys()).toContain(kp.publicKeyBase64)
+  })
+
+  it('revokes a device owner-signature and prevents revoked devices from sending old shared-job chats', async () => {
+    const recovery = await localFirst.SyncManager.generateRecoveryCode()
+    localFirst.SyncTargets.Firestore.setSyncCode('TEST-REVOKE-CHANNEL')
+    const ownerKey = await CryptoKeys.getOrCreateUserKeyPair()
+    const targetKey = await CryptoKeys.generateKeyPair()
+    const targetPublicKey = await CryptoKeys.exportPublicKey(targetKey.publicKey)
+
+    const fnSpy = vi.spyOn(localFirst, 'callCloudFunction').mockImplementation(
+      async (name, data) => {
+        expect(name).toBe('revokeWorkshopSyncDevice')
+        expect(data.syncCode).toBeTruthy()
+        expect(data.targetPublicKey).toBe(targetPublicKey)
+        expect(data.recoveryKeyHash).toBe(recovery.hash)
+        expect(data.ownerPublicKey).toBe(ownerKey.publicKeyBase64)
+        const payload = SIGNING_CONTRACTS.revokeWorkshopSyncDevice(
+          data.syncCode,
+          data.targetPublicKey,
+          data.recoveryKeyHash
+        )
+        expect(await CryptoKeys.verifySignature(data.ownerPublicKey, data.signature, payload)).toBe(true)
+        return { success: true }
+      }
+    )
+
+    await localFirst.SyncTargets.Firestore.revokeWorkshopDevice(
+      targetPublicKey,
+      recovery.code
+    )
+    fnSpy.mockRestore()
+
+    const originalCheck = localFirst.SyncTargets.Firestore.isChatParticipantRevoked
+    localFirst.SyncTargets.Firestore.isChatParticipantRevoked = vi
+      .fn()
+      .mockResolvedValue(true)
+    await expect(
+      localFirst.SyncTargets.Firestore.sendSharedHabitMessage(
+        'shared-revoked-chat',
+        'This must be blocked',
+        'Revoked Device',
+        'old-chat-secret'
+      )
+    ).rejects.toThrow(/revoked/i)
+    localFirst.SyncTargets.Firestore.isChatParticipantRevoked = originalCheck
+
+    const lanServer = createLanSyncServer()
+    await new Promise((resolve) => lanServer.server.listen(0, '127.0.0.1', resolve))
+    try {
+      const port = lanServer.server.address().port
+      const base = `http://127.0.0.1:${port}`
+      const code = 'LAN-REVOKE-TEST'
+      const ownerPayload = buildLanSyncSignaturePayload(code, 'ENC:owner', 123)
+      const ownerSignature = await CryptoKeys.signPayload(ownerKey.privateKey, ownerPayload)
+      const initRes = await fetch(`${base}/workshop_sync/${code}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          ciphertext: 'ENC:owner',
+          writerPublicKey: ownerKey.publicKeyBase64,
+          signature: ownerSignature,
+          updatedAt: 123,
+          allowedPublicKeys: [ownerKey.publicKeyBase64, targetPublicKey],
+          recoveryKeyHash: recovery.hash
+        })
+      })
+      expect(initRes.status).toBe(200)
+
+      // Verify CORS preflight allows POST for browser LAN revocation
+      const corsRes = await fetch(`${base}/workshop_sync/${code}/revoke`, { method: 'OPTIONS' })
+      expect(corsRes.status).toBe(204)
+      expect(corsRes.headers.get('access-control-allow-methods')).toContain('POST')
+
+      // Verify a non-owner paired device CANNOT revoke the owner via PUT
+      const rogueRevokePayload = buildLanSyncSignaturePayload(code, 'ENC:mech_sneaky', 1235)
+      const rogueRevokeSig = await CryptoKeys.signPayload(targetKey.privateKey, rogueRevokePayload)
+      const mechPutRes = await fetch(`${base}/workshop_sync/${code}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          ciphertext: 'ENC:mech_sneaky',
+          writerPublicKey: targetPublicKey,
+          signature: rogueRevokeSig,
+          updatedAt: 1235,
+          revokedPublicKeys: [ownerKey.publicKeyBase64]
+        })
+      })
+      expect(mechPutRes.status).toBe(200)
+
+      // Owner PUT without listing targetPublicKey must NOT wipe paired devices out of allowedPublicKeys
+      const ownerPayload2 = buildLanSyncSignaturePayload(code, 'ENC:owner2', 1236)
+      const ownerSig2 = await CryptoKeys.signPayload(ownerKey.privateKey, ownerPayload2)
+      const ownerPut2Res = await fetch(`${base}/workshop_sync/${code}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          ciphertext: 'ENC:owner2',
+          writerPublicKey: ownerKey.publicKeyBase64,
+          signature: ownerSig2,
+          updatedAt: 1236
+        })
+      })
+      expect(ownerPut2Res.status).toBe(200)
+      const devicesBeforeRevoke = await fetch(`${base}/workshop_sync/${code}/devices`).then((r) => r.json())
+      expect(devicesBeforeRevoke.allowedPublicKeys).toContain(targetPublicKey)
+      expect(devicesBeforeRevoke.revokedPublicKeys).not.toContain(ownerKey.publicKeyBase64)
+
+      const revokePayload = buildLanRevokePayload(code, targetPublicKey, recovery.hash)
+      const revokeSignature = await CryptoKeys.signPayload(ownerKey.privateKey, revokePayload)
+      const revokeRes = await fetch(`${base}/workshop_sync/${code}/revoke`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          targetPublicKey,
+          recoveryKeyHash: recovery.hash,
+          ownerPublicKey: ownerKey.publicKeyBase64,
+          signature: revokeSignature
+        })
+      })
+      expect(revokeRes.status).toBe(200)
+
+      const targetPayload = buildLanSyncSignaturePayload(code, 'ENC:revoked', 124)
+      const targetSignature = await CryptoKeys.signPayload(targetKey.privateKey, targetPayload)
+      const blockedRes = await fetch(`${base}/workshop_sync/${code}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          ciphertext: 'ENC:revoked',
+          writerPublicKey: targetPublicKey,
+          signature: targetSignature,
+          updatedAt: 124
+        })
+      })
+      expect(blockedRes.status).toBe(403)
+    } finally {
+      await new Promise((resolve) => lanServer.server.close(resolve))
+    }
+
+    // Recovery Code normalization accepts digits with or without dashes/spaces,
+    // and rotateMasterPassphrase re-encrypts an existing Firestore channel cleanly!
+    const rawDigits = recovery.code.replace(/\D/g, '')
+    expect(localFirst.SyncManager.normalizeRecoveryCode(recovery.code)).toBe(rawDigits)
+    expect(localFirst.SyncManager.normalizeRecoveryCode(rawDigits)).toBe(rawDigits)
+    expect(await CryptoKeys.sha256Hex(rawDigits)).toBe(recovery.hash)
+
+    const rotDocs = new Map()
+    const origInit = localFirst.SyncTargets.Firestore.init
+    const origDb = localFirst.SyncTargets.Firestore.db
+    const rotDb = {
+      collection: (col) => ({
+        doc: (id) => ({
+          get: async () => ({
+            exists: rotDocs.has(`${col}/${id}`),
+            data: () => rotDocs.get(`${col}/${id}`)
+          }),
+          set: async (data, opts) => {
+            const key = `${col}/${id}`
+            rotDocs.set(key, opts?.merge ? { ...(rotDocs.get(key) || {}), ...data } : { ...data })
+          },
+          collection: () => ({
+            doc: () => ({ set: async () => {} })
+          })
+        })
+      })
+    }
+    localFirst.SyncTargets.Firestore.init = async () => {
+      localFirst.SyncTargets.Firestore.db = rotDb
+      return rotDb
+    }
+    try {
+      localFirst.resetState()
+      localFirst.setRole('shop', { displayName: 'Owner', shopName: 'Rotate Test Cycles' })
+      localFirst.SyncTargets.Firestore.setSyncCode('ROT-CH-01')
+      localFirst.SyncManager.settings.enabledTargets = ['firestore']
+      localFirst.SyncManager.settings.passphrase = 'OldMasterPassphrase2026!'
+      localFirst.SyncManager.saveSyncSettings()
+      await localFirst.SyncManager.broadcastWrite(localFirst.getPayloadFromState(), {
+        force: true,
+        throwOnError: true
+      })
+      const beforeRot = rotDocs.get('workshop_sync/ROT-CH-01')
+      expect(beforeRot.channelAuthHash).toBeTruthy()
+
+      const rotRes = await localFirst.SyncManager.generateAndRotateMasterPassphrase()
+      expect(rotRes.success).toBe(true)
+      expect(rotRes.passphrase).not.toBe('OldMasterPassphrase2026!')
+      const afterRot = rotDocs.get('workshop_sync/ROT-CH-01')
+      expect(afterRot.channelAuthHash).not.toBe(beforeRot.channelAuthHash)
+      expect(afterRot.ciphertext).not.toBe(beforeRot.ciphertext)
+      const decryptedAfterRot = await E2EE.decrypt(afterRot.ciphertext, rotRes.passphrase)
+      expect(decryptedAfterRot.profile.shopName).toBe('Rotate Test Cycles')
+    } finally {
+      localFirst.SyncTargets.Firestore.init = origInit
+      localFirst.SyncTargets.Firestore.db = origDb
     }
   })
 })

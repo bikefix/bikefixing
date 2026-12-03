@@ -1508,8 +1508,241 @@ async function run() {
     'deletePublicShopShare must also clean up active shop_public/{shopId}/chunks/* subcollection'
   )
 
+  // ------------------------------------------------------------------
+  // 9e. Workshop Device Revocation, Recovery Code, Re-Auth Blocking & Passphrase Rotation!
+  // ------------------------------------------------------------------
+  // Owner sets recoveryKeyHash on workshop_sync/{bigSyncCode} via owner-signed PATCH
+  const recoveryDigits = '111122223333444455556666'
+  const recoveryKeyHash = sha256Hex(recoveryDigits)
+  const wsRecCipher = await E2EE.encrypt({ profile: { shopName: 'Recovery Configured' } }, bigPass)
+  const wsRecSig = await signPayload(
+    owner.privateKey,
+    `workshop_sync:${bigSyncCode}:${wsRecCipher}:rechash1`
+  )
+  const setRecRes = await fetch(
+    `${FIRESTORE_BASE}/workshop_sync/${bigSyncCode}?updateMask.fieldPaths=ciphertext&updateMask.fieldPaths=hashOfdata&updateMask.fieldPaths=writerPublicKey&updateMask.fieldPaths=signature&updateMask.fieldPaths=recoveryKeyHash`,
+    {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        fields: {
+          ciphertext: { stringValue: wsRecCipher },
+          hashOfdata: { stringValue: 'rechash1' },
+          writerPublicKey: { stringValue: owner.publicKeyBase64 },
+          signature: { stringValue: wsRecSig },
+          recoveryKeyHash: { stringValue: recoveryKeyHash }
+        }
+      })
+    }
+  )
+  assert.equal(
+    setRecRes.ok,
+    true,
+    `Channel owner must be allowed to set recoveryKeyHash on workshop_sync: ${await setRecRes.text()}`
+  )
+
+  // Create an unrelated customer's own shared job where coEditor is the job's owner —
+  // revoking coEditor from owner's workshop must NOT touch unrelated jobs!
+  const unrelatedJobId = 'unrelated_job_' + Math.random().toString(36).slice(2, 7)
+  const unrelatedCipher = 'ENC:unrelated_owner_job'
+  const unrelatedSig = await signPayload(
+    coEditor.privateKey,
+    `${unrelatedJobId}:${unrelatedCipher}:unrel1`
+  )
+  await makeRestDocRef(`shared_jobs/${unrelatedJobId}`).set({
+    ciphertext: unrelatedCipher,
+    hashOfdata: 'unrel1',
+    writerPublicKey: coEditor.publicKeyBase64,
+    ownerPublicKey: coEditor.publicKeyBase64,
+    allowedPublicKeys: [coEditor.publicKeyBase64],
+    signature: unrelatedSig,
+    updatedAt: Date.now()
+  })
+
+  // Wrong Recovery Code MUST be rejected by revokeWorkshopSyncDevice
+  const badRecoveryHash = sha256Hex('999999999999999999999999')
+  const badRevSig = await signPayload(
+    owner.privateKey,
+    `${bigSyncCode}:revoke_sync:${coEditor.publicKeyBase64}:${badRecoveryHash}`
+  )
+  const badRevRes = await callFunction('revokeWorkshopSyncDevice', {
+    syncCode: bigSyncCode,
+    targetPublicKey: coEditor.publicKeyBase64,
+    recoveryKeyHash: badRecoveryHash,
+    ownerPublicKey: owner.publicKeyBase64,
+    signature: badRevSig
+  })
+  assert.equal(badRevRes.ok, false, 'revokeWorkshopSyncDevice must reject wrong Recovery Code')
+
+  // Valid owner-signed revocation with matching Recovery Code succeeds!
+  const goodRevSig = await signPayload(
+    owner.privateKey,
+    `${bigSyncCode}:revoke_sync:${coEditor.publicKeyBase64}:${recoveryKeyHash}`
+  )
+  const goodRevRes = await callFunction('revokeWorkshopSyncDevice', {
+    syncCode: bigSyncCode,
+    targetPublicKey: coEditor.publicKeyBase64,
+    recoveryKeyHash,
+    ownerPublicKey: owner.publicKeyBase64,
+    signature: goodRevSig
+  })
+  assert.equal(goodRevRes.ok, true, `revokeWorkshopSyncDevice should succeed: ${JSON.stringify(goodRevRes.json)}`)
+
+  // Revoked coEditor is blocked (403) from writing workshop_sync AND workshop_sync/chunks/*
+  const revWsSig = await signPayload(
+    coEditor.privateKey,
+    `workshop_sync:${bigSyncCode}:ENC:revoked_write:rh1`
+  )
+  const revWsWriteRes = await fetch(
+    `${FIRESTORE_BASE}/workshop_sync/${bigSyncCode}?updateMask.fieldPaths=ciphertext&updateMask.fieldPaths=hashOfdata&updateMask.fieldPaths=writerPublicKey&updateMask.fieldPaths=signature`,
+    {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        fields: {
+          ciphertext: { stringValue: 'ENC:revoked_write' },
+          hashOfdata: { stringValue: 'rh1' },
+          writerPublicKey: { stringValue: coEditor.publicKeyBase64 },
+          signature: { stringValue: revWsSig }
+        }
+      })
+    }
+  )
+  assert.equal(revWsWriteRes.status, 403, 'Revoked device must be blocked (403) from workshop_sync writes')
+
+  const revWsChunkSig = await signPayload(
+    coEditor.privateKey,
+    `workshop_sync:${bigSyncCode}:chunk:rev_0:ENC:revoked`
+  )
+  const revWsChunkRes = await fetch(
+    `${FIRESTORE_BASE}/workshop_sync/${bigSyncCode}/chunks/rev_0`,
+    {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        fields: {
+          ciphertext: { stringValue: 'ENC:revoked' },
+          writerPublicKey: { stringValue: coEditor.publicKeyBase64 },
+          signature: { stringValue: revWsChunkSig }
+        }
+      })
+    }
+  )
+  assert.equal(revWsChunkRes.status, 403, 'Revoked device must be blocked (403) from workshop_sync chunk writes')
+
+  // Revoked coEditor CANNOT re-authorize itself via authorizeWorkshopSyncDevice even with old passphrase proof!
+  const reAuthWsRes = await callFunction('authorizeWorkshopSyncDevice', {
+    syncCode: bigSyncCode,
+    authProof: wsAuthHash,
+    participantPublicKey: coEditor.publicKeyBase64,
+    signature: validWsAuthSig
+  })
+  assert.equal(reAuthWsRes.ok, false, 'Revoked device must NOT be able to re-authorize via authorizeWorkshopSyncDevice')
+
+  // Revoked coEditor is blocked from owner's shared job chat & re-registration,
+  // while Job Owner CAN still send direct chat messages AND unrelatedJobId was untouched!
+  const revChatMsgId = 'msg_revoked_' + Date.now()
+  const revChatCipher = 'ENC:blocked_revoked_msg'
+  const revChatSig = await signPayload(
+    coEditor.privateKey,
+    `${bigShareId}:${revChatMsgId}:${revChatCipher}`
+  )
+  const revDirectChatRes = await fetch(
+    `${FIRESTORE_BASE}/job_chats/${bigShareId}/messages/${revChatMsgId}`,
+    {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        fields: {
+          docId: { stringValue: bigShareId },
+          msgId: { stringValue: revChatMsgId },
+          ciphertext: { stringValue: revChatCipher },
+          writerPublicKey: { stringValue: coEditor.publicKeyBase64 },
+          signature: { stringValue: revChatSig }
+        }
+      })
+    }
+  )
+  assert.equal(revDirectChatRes.status, 403, 'Revoked device must be blocked (403) from job_chats writes')
+
+  const revReRegRes = await callFunction('registerSharedJobParticipant', {
+    docId: bigShareId,
+    mode: 'editor',
+    authProof: bigEditorAuthHash,
+    participantPublicKey: coEditor.publicKeyBase64,
+    signature: editorRegSig
+  })
+  assert.equal(revReRegRes.ok, false, 'Revoked device must NOT re-join shared_jobs via registerSharedJobParticipant')
+
+  // Job Owner (in ownerPublicKey/allowedPublicKeys, NOT chatPublicKeys) MUST still be allowed to post chat directly!
+  const ownerChatMsgId = 'msg_owner_ok_' + Date.now()
+  const ownerChatCipher = 'ENC:owner_chat_still_works'
+  const ownerChatSig = await signPayload(
+    owner.privateKey,
+    `${bigShareId}:${ownerChatMsgId}:${ownerChatCipher}`
+  )
+  const ownerDirectChatRes = await fetch(
+    `${FIRESTORE_BASE}/job_chats/${bigShareId}/messages/${ownerChatMsgId}`,
+    {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        fields: {
+          docId: { stringValue: bigShareId },
+          msgId: { stringValue: ownerChatMsgId },
+          ciphertext: { stringValue: ownerChatCipher },
+          writerPublicKey: { stringValue: owner.publicKeyBase64 },
+          signature: { stringValue: ownerChatSig }
+        }
+      })
+    }
+  )
+  assert.equal(
+    ownerDirectChatRes.ok,
+    true,
+    `Job owner must be able to send direct job_chats messages: ${await ownerDirectChatRes.text()}`
+  )
+
+  const unrelatedAfter = await getFirestoreDoc(`shared_jobs/${unrelatedJobId}`)
+  const unrelatedRevoked = unrelatedAfter?.fields?.revokedPublicKeys?.arrayValue?.values || []
+  assert.equal(
+    unrelatedRevoked.length,
+    0,
+    'Revoking a workshop device must NOT revoke an unrelated customer/owner job'
+  )
+
+  // Owner rotates passphrase + channelAuthHash cleanly on workshop_sync/{bigSyncCode}
+  const rotatedPass = 'RotatedMasterPassphrase2026!'
+  const rotatedAuthHash = sha256Hex(`bikefix_workshop_sync:${bigSyncCode}:${rotatedPass}`)
+  const rotatedCipher = await E2EE.encrypt({ profile: { shopName: 'Rotated Passphrase Shop' } }, rotatedPass)
+  const rotatedSig = await signPayload(
+    owner.privateKey,
+    `workshop_sync:${bigSyncCode}:${rotatedCipher}:rothash1`
+  )
+  const rotateRes = await fetch(
+    `${FIRESTORE_BASE}/workshop_sync/${bigSyncCode}?updateMask.fieldPaths=ciphertext&updateMask.fieldPaths=hashOfdata&updateMask.fieldPaths=writerPublicKey&updateMask.fieldPaths=signature&updateMask.fieldPaths=channelAuthHash`,
+    {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        fields: {
+          ciphertext: { stringValue: rotatedCipher },
+          hashOfdata: { stringValue: 'rothash1' },
+          writerPublicKey: { stringValue: owner.publicKeyBase64 },
+          signature: { stringValue: rotatedSig },
+          channelAuthHash: { stringValue: rotatedAuthHash }
+        }
+      })
+    }
+  )
+  assert.equal(
+    rotateRes.ok,
+    true,
+    `Owner must be able to rotate ciphertext & channelAuthHash on workshop_sync: ${await rotateRes.text()}`
+  )
+
   console.log(
-    'PASS: e2e-cloud-functions-emulator (All ECDSA/Zero-Knowledge Cloud Functions + Anti-Loop Guards + 3-Customer Verification + Locked shared_jobs/workshop_sync Rules + Server Chunk Cleanup + Private-Key Shop Delete verified locally!)'
+    'PASS: e2e-cloud-functions-emulator (All ECDSA/Zero-Knowledge Cloud Functions + Anti-Loop Guards + 3-Customer Verification + Locked shared_jobs/workshop_sync Rules + Device Revocation + Passphrase Rotation + Server Chunk Cleanup + Private-Key Shop Delete verified locally!)'
   )
 }
 

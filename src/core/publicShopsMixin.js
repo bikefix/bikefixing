@@ -367,12 +367,17 @@ export class PublicShopsMethods {
     let syncError = ''
     let chunked = false
     let chunkCount = 0
+    let attemptedChunkWrite = false
+    let serializedLen = 0
+    let activeDocRef = null
     try {
       const db = await this.SyncTargets.Firestore.init()
       if (db && bundle.shopId) {
         const docRef = db.collection(COLLECTIONS.SHOP_PUBLIC).doc(bundle.shopId)
+        activeDocRef = docRef
         const serializedBundle = JSON.stringify(bundle)
-        if (serializedBundle.length <= maxInlineChars) {
+        serializedLen = serializedBundle.length
+        if (serializedLen <= maxInlineChars) {
           await docRef.set(
             {
               ...bundle,
@@ -396,6 +401,7 @@ export class PublicShopsMethods {
           }
           const chunkPrefix = `pub_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`
           const chunksCol = docRef.collection('chunks')
+          attemptedChunkWrite = true
           for (let i = 0; i < slices.length; i++) {
             const slice = slices[i]
             const chunkSig = await CryptoKeys.signPayload(
@@ -413,6 +419,7 @@ export class PublicShopsMethods {
               updatedAt: bundle.updatedAt
             })
           }
+          attemptedChunkWrite = false
           await docRef.set(
             {
               ...bundle,
@@ -439,7 +446,31 @@ export class PublicShopsMethods {
         syncError = 'Cloud Firestore is unavailable right now.'
       }
     } catch (err) {
-      syncError = formatUserError(err, { kind: 'channel' })
+      const isPermError =
+        err?.code === 'permission-denied' ||
+        /missing or insufficient permissions|permission[-_ ]denied/i.test(
+          String(err?.message || err || '')
+        )
+      if (isPermError && activeDocRef && typeof activeDocRef.get === 'function') {
+        const existingSnap = await activeDocRef.get().catch(() => null)
+        const existingData = existingSnap && existingSnap.exists ? existingSnap.data() || {} : null
+        if (
+          existingData &&
+          existingData.ownerPublicKey &&
+          existingData.ownerPublicKey !== bundle.ownerPublicKey
+        ) {
+          syncError = `This shop ID ("${bundle.shopId}") is already published under a different device's ECDSA signing key. Restore an encrypted backup with the original Shop Signing Key (or sync from the original Owner device), remove the old listing if the key was lost, or choose a different Shop Name.`
+        } else if (attemptedChunkWrite) {
+          const approxKb = Math.max(1, Math.round(serializedLen / 1024))
+          syncError = `Chunked storefront write to shop_public/${bundle.shopId}/chunks was rejected by Firestore rules (${approxKb} KB bundle). Deploy the latest firestore.rules and Cloud Functions (firebase deploy --only firestore:rules,functions), or reduce image sizes so the storefront fits inline.`
+        } else if (existingData && existingData.shopId && existingData.shopId !== bundle.shopId) {
+          syncError = `Existing cloud record shop_public/${bundle.shopId} has a mismatched shopId ("${existingData.shopId}") and cannot be updated.`
+        } else {
+          syncError = formatUserError(err, { kind: 'channel' })
+        }
+      } else {
+        syncError = formatUserError(err, { kind: 'channel' })
+      }
     }
     return {
       ...bundle,

@@ -28,12 +28,24 @@ import http from 'node:http'
 import fs from 'node:fs'
 import path from 'node:path'
 import os from 'node:os'
-import { webcrypto } from 'node:crypto'
+import { webcrypto, timingSafeEqual } from 'node:crypto'
 import { fileURLToPath } from 'node:url'
 
 const __filename = fileURLToPath(import.meta.url)
 const subtle = webcrypto.subtle
 export const VALID_SYNC_BUCKETS = ['jobs', 'bikes', 'parts', 'pages']
+
+function timingSafeEqualHex(a, b) {
+  if (typeof a !== 'string' || typeof b !== 'string') return false
+  const cleanA = a.trim().toLowerCase()
+  const cleanB = b.trim().toLowerCase()
+  if (!cleanA || cleanA.length !== cleanB.length) return false
+  try {
+    return timingSafeEqual(Buffer.from(cleanA, 'utf8'), Buffer.from(cleanB, 'utf8'))
+  } catch {
+    return false
+  }
+}
 
 function getLocalLanAddresses() {
   const nets = os.networkInterfaces()
@@ -50,7 +62,7 @@ function getLocalLanAddresses() {
 
 function setCorsHeaders(res) {
   res.setHeader('Access-Control-Allow-Origin', '*')
-  res.setHeader('Access-Control-Allow-Methods', 'GET, PUT, OPTIONS')
+  res.setHeader('Access-Control-Allow-Methods', 'GET, PUT, POST, OPTIONS')
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type')
 }
 
@@ -105,6 +117,14 @@ export function buildLanPairingProofPayload(code, grantedAt) {
     code: String(code || '').toUpperCase(),
     grantedAt
   })
+}
+
+export function buildLanRevokePayload(code, targetPublicKey, recoveryKeyHash) {
+  return `${String(code || '').trim().toUpperCase()}:revoke_sync:${targetPublicKey}:${recoveryKeyHash}`
+}
+
+export function buildLanRecoveryHashPayload(code, recoveryKeyHash) {
+  return `${String(code || '').trim().toUpperCase()}:set_recovery:${recoveryKeyHash}`
 }
 
 export const DEFAULT_MAX_BODY_BYTES = 50 * 1024 * 1024
@@ -219,14 +239,35 @@ export function createLanSyncServer(options = {}) {
         // 2. Enforce channel ownership & allowedPublicKeys
         const existing = channels.get(code)
         let ownerPublicKey = writerPublicKey
-        let allowedPublicKeys = [writerPublicKey]
+        let allowedPublicKeys = Array.from(
+          new Set([
+            writerPublicKey,
+            ...(Array.isArray(parsed.allowedPublicKeys)
+              ? parsed.allowedPublicKeys.filter((pk) => typeof pk === 'string' && pk.trim()).map((pk) => pk.trim())
+              : [])
+          ])
+        )
+        let revokedList = []
+        let recoveryKeyHash =
+          typeof parsed.recoveryKeyHash === 'string'
+            ? parsed.recoveryKeyHash.trim().toLowerCase()
+            : ''
 
         if (existing && existing.ownerPublicKey) {
           ownerPublicKey = existing.ownerPublicKey
+          recoveryKeyHash =
+            typeof existing.recoveryKeyHash === 'string' ? existing.recoveryKeyHash : ''
           const currentAllowed = new Set([
             existing.ownerPublicKey,
             ...(Array.isArray(existing.allowedPublicKeys) ? existing.allowedPublicKeys : [])
           ])
+          const revokedPublicKeys = new Set([
+            ...(Array.isArray(existing.revokedPublicKeys) ? existing.revokedPublicKeys : [])
+          ])
+          if (revokedPublicKeys.has(writerPublicKey)) {
+            sendJson(res, 403, { error: 'This device key has been revoked' })
+            return
+          }
 
           if (!currentAllowed.has(writerPublicKey)) {
             const proof = parsed.pairingProof
@@ -248,15 +289,30 @@ export function createLanSyncServer(options = {}) {
             currentAllowed.add(writerPublicKey)
           }
 
-          if (
-            writerPublicKey === existing.ownerPublicKey &&
-            Array.isArray(parsed.allowedPublicKeys)
-          ) {
-            parsed.allowedPublicKeys.forEach((pk) => {
-              if (typeof pk === 'string' && pk.trim()) currentAllowed.add(pk.trim())
-            })
+          if (writerPublicKey === existing.ownerPublicKey) {
+            if (Array.isArray(parsed.revokedPublicKeys)) {
+              parsed.revokedPublicKeys.forEach((pk) => {
+                const cleanPk = typeof pk === 'string' ? pk.trim() : ''
+                if (cleanPk && cleanPk !== existing.ownerPublicKey) {
+                  revokedPublicKeys.add(cleanPk)
+                }
+              })
+            }
+            if (Array.isArray(parsed.allowedPublicKeys)) {
+              parsed.allowedPublicKeys.forEach((pk) => {
+                const cleanPk = typeof pk === 'string' ? pk.trim() : ''
+                if (cleanPk && !revokedPublicKeys.has(cleanPk)) {
+                  currentAllowed.add(cleanPk)
+                }
+              })
+            }
+            revokedPublicKeys.forEach((pk) => currentAllowed.delete(pk))
+            if (typeof parsed.recoveryKeyHash === 'string' && parsed.recoveryKeyHash.trim()) {
+              recoveryKeyHash = parsed.recoveryKeyHash.trim().toLowerCase()
+            }
           }
           allowedPublicKeys = Array.from(currentAllowed)
+          revokedList = Array.from(revokedPublicKeys)
         }
 
         const bucketRecord = {
@@ -272,6 +328,16 @@ export function createLanSyncServer(options = {}) {
           ...(existing || {}),
           ownerPublicKey,
           allowedPublicKeys,
+          recoveryKeyHash:
+            recoveryKeyHash ||
+            (writerPublicKey === ownerPublicKey &&
+            typeof parsed.recoveryKeyHash === 'string'
+              ? parsed.recoveryKeyHash.trim().toLowerCase()
+              : ''),
+          revokedPublicKeys:
+            typeof revokedList !== 'undefined'
+              ? revokedList
+              : (existing?.revokedPublicKeys || []),
           buckets: { ...((existing && existing.buckets) || {}) },
           updatedAt: Math.max((existing && existing.updatedAt) || 0, updatedAt)
         }
@@ -408,6 +474,161 @@ export function createLanSyncServer(options = {}) {
         handleSignedPut(req, res, code, bucket)
         return
       }
+    }
+
+    const devicesMatch = pathname.match(/^\/workshop_sync\/([A-Za-z0-9_-]{3,64})\/devices$/)
+    if (req.method === 'GET' && devicesMatch) {
+      const code = devicesMatch[1].toUpperCase()
+      const entry = channels.get(code)
+      if (!entry || !entry.ownerPublicKey) {
+        sendJson(res, 200, {
+          ownerPublicKey: '',
+          allowedPublicKeys: [],
+          revokedPublicKeys: [],
+          hasRecoveryCode: false
+        })
+        return
+      }
+      sendJson(res, 200, {
+        ownerPublicKey: entry.ownerPublicKey,
+        allowedPublicKeys: Array.isArray(entry.allowedPublicKeys) ? entry.allowedPublicKeys : [],
+        revokedPublicKeys: Array.isArray(entry.revokedPublicKeys) ? entry.revokedPublicKeys : [],
+        hasRecoveryCode: Boolean(entry.recoveryKeyHash)
+      })
+      return
+    }
+
+    const recoveryMatch = pathname.match(/^\/workshop_sync\/([A-Za-z0-9_-]{3,64})\/recovery$/)
+    if (req.method === 'POST' && recoveryMatch) {
+      const code = recoveryMatch[1].toUpperCase()
+      const MAX_CTRL_BYTES = 64 * 1024
+      const chunks = []
+      let totalBytes = 0
+      let tooLarge = false
+      req.on('data', (chunk) => {
+        if (tooLarge) return
+        const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk)
+        totalBytes += buf.length
+        if (totalBytes > MAX_CTRL_BYTES) {
+          tooLarge = true
+          req.resume()
+          return
+        }
+        chunks.push(buf)
+      })
+      req.on('end', async () => {
+        if (tooLarge) {
+          sendJson(res, 413, { error: 'Recovery request body too large' })
+          return
+        }
+        try {
+          const parsed = JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}')
+          const recoveryKeyHash = String(parsed.recoveryKeyHash || '').trim().toLowerCase()
+          const ownerPublicKey = String(parsed.ownerPublicKey || '').trim()
+          const signature = String(parsed.signature || '').trim()
+          const entry = channels.get(code)
+          if (!entry || !entry.ownerPublicKey) {
+            sendJson(res, 404, { error: 'Channel empty' })
+            return
+          }
+          if (!recoveryKeyHash || !ownerPublicKey || !signature) {
+            sendJson(res, 400, { error: 'Missing recovery fields' })
+            return
+          }
+          if (ownerPublicKey !== entry.ownerPublicKey) {
+            sendJson(res, 403, { error: 'Only the channel owner can set the Recovery Code' })
+            return
+          }
+          const payload = buildLanRecoveryHashPayload(code, recoveryKeyHash)
+          if (!await verifyEcdsaSignature(ownerPublicKey, signature, payload)) {
+            sendJson(res, 403, { error: 'Invalid owner signature' })
+            return
+          }
+          entry.recoveryKeyHash = recoveryKeyHash
+          channels.set(code, entry)
+          persistToDisk()
+          sendJson(res, 200, { ok: true, hasRecoveryCode: true })
+        } catch {
+          sendJson(res, 400, { error: 'Invalid recovery request' })
+        }
+      })
+      return
+    }
+
+    const revokeMatch = pathname.match(/^\/workshop_sync\/([A-Za-z0-9_-]{3,64})\/revoke$/)
+    if (req.method === 'POST' && revokeMatch) {
+      const code = revokeMatch[1].toUpperCase()
+      const MAX_CTRL_BYTES = 64 * 1024
+      const chunks = []
+      let totalBytes = 0
+      let tooLarge = false
+      req.on('data', (chunk) => {
+        if (tooLarge) return
+        const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk)
+        totalBytes += buf.length
+        if (totalBytes > MAX_CTRL_BYTES) {
+          tooLarge = true
+          req.resume()
+          return
+        }
+        chunks.push(buf)
+      })
+      req.on('end', async () => {
+        if (tooLarge) {
+          sendJson(res, 413, { error: 'Revocation request body too large' })
+          return
+        }
+        try {
+          const parsed = JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}')
+          const targetPublicKey = String(parsed.targetPublicKey || '').trim()
+          const recoveryKeyHash = String(parsed.recoveryKeyHash || '').trim().toLowerCase()
+          const ownerPublicKey = String(parsed.ownerPublicKey || '').trim()
+          const signature = String(parsed.signature || '').trim()
+          const entry = channels.get(code)
+          if (!entry || !entry.ownerPublicKey) {
+            sendJson(res, 404, { error: 'Channel empty' })
+            return
+          }
+          if (targetPublicKey === entry.ownerPublicKey) {
+            sendJson(res, 400, { error: 'The owner device cannot revoke itself' })
+            return
+          }
+          if (!targetPublicKey || !recoveryKeyHash || !ownerPublicKey || !signature) {
+            sendJson(res, 400, { error: 'Missing revocation fields' })
+            return
+          }
+          if (ownerPublicKey !== entry.ownerPublicKey) {
+            sendJson(res, 403, { error: 'Only the channel owner can revoke devices' })
+            return
+          }
+          const storedHash = String(entry.recoveryKeyHash || '').trim().toLowerCase()
+          if (!storedHash || !timingSafeEqualHex(storedHash, recoveryKeyHash)) {
+            sendJson(res, 403, { error: 'Invalid Recovery Code' })
+            return
+          }
+          const payload = buildLanRevokePayload(code, targetPublicKey, recoveryKeyHash)
+          if (!await verifyEcdsaSignature(ownerPublicKey, signature, payload)) {
+            sendJson(res, 403, { error: 'Invalid owner signature' })
+            return
+          }
+          entry.allowedPublicKeys = (entry.allowedPublicKeys || []).filter((pk) => pk !== targetPublicKey)
+          entry.revokedPublicKeys = Array.from(new Set([
+            ...(entry.revokedPublicKeys || []),
+            targetPublicKey
+          ]))
+          channels.set(code, entry)
+          persistToDisk()
+          sendJson(res, 200, {
+            ok: true,
+            revokedPublicKey: targetPublicKey,
+            allowedPublicKeys: entry.allowedPublicKeys,
+            revokedPublicKeys: entry.revokedPublicKeys
+          })
+        } catch {
+          sendJson(res, 400, { error: 'Invalid revocation request' })
+        }
+      })
+      return
     }
 
     // Legacy monolithic channel endpoint: /workshop_sync/:code

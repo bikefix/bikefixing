@@ -54,6 +54,7 @@ export function createFirestoreBackupMethods(core) {
     if (formatted) {
       if (formatted !== prevCode) {
         this.lastSentCiphertext = null
+        this.lastSeenRemoteKey = null
         if (core.state) {
           core.state.remoteHashHistory = []
         }
@@ -114,6 +115,87 @@ export function createFirestoreBackupMethods(core) {
             return Promise.reject(err)
           })
       })
+  },
+
+  getWorkshopDeviceStatus(syncCode = '') {
+    const cleanCode = String(syncCode || this.getExistingSyncCode() || '').trim().toUpperCase()
+    if (!cleanCode) {
+      return Promise.resolve({
+        ownerPublicKey: '',
+        allowedPublicKeys: [],
+        revokedPublicKeys: [],
+        hasRecoveryCode: false
+      })
+    }
+    return this.init().then(() =>
+      this.db.collection(COLLECTIONS.WORKSHOP_SYNC).doc(cleanCode).get()
+    ).then((doc) => {
+      if (!doc || !doc.exists) {
+        return {
+          ownerPublicKey: '',
+          allowedPublicKeys: [],
+          revokedPublicKeys: [],
+          hasRecoveryCode: false
+        }
+      }
+      const data = doc.data() || {}
+      return {
+        ownerPublicKey: String(data.ownerPublicKey || data.writerPublicKey || '').trim(),
+        allowedPublicKeys: Array.isArray(data.allowedPublicKeys) ? data.allowedPublicKeys : [],
+        revokedPublicKeys: Array.isArray(data.revokedPublicKeys) ? data.revokedPublicKeys : [],
+        hasRecoveryCode: Boolean(String(data.recoveryKeyHash || '').trim())
+      }
+    })
+  },
+
+  revokeWorkshopDevice(targetPublicKey, recoveryCode) {
+    const cleanCode = String(this.getExistingSyncCode() || '').trim().toUpperCase()
+    const cleanTarget = String(targetPublicKey || '').trim()
+    const normalizedRecovery =
+      typeof core.SyncManager?.normalizeRecoveryCode === 'function'
+        ? core.SyncManager.normalizeRecoveryCode(recoveryCode)
+        : String(recoveryCode || '').replace(/\D/g, '')
+    if (!cleanCode || !cleanTarget) {
+      return Promise.reject(new Error('A Sync Code and target device key are required.'))
+    }
+    if (!normalizedRecovery) {
+      return Promise.reject(new Error('The Recovery Code is required to revoke a device.'))
+    }
+    return core.CryptoKeys.getOrCreateUserKeyPair().then((ownerKey) =>
+      core.CryptoKeys.sha256Hex(normalizedRecovery).then((recoveryHash) => {
+        const payload = SIGNING_CONTRACTS.revokeWorkshopSyncDevice(
+          cleanCode,
+          cleanTarget,
+          recoveryHash
+        )
+        return core.CryptoKeys.signPayload(ownerKey.privateKey, payload).then((signature) =>
+          core.callCloudFunction('revokeWorkshopSyncDevice', {
+            syncCode: cleanCode,
+            targetPublicKey: cleanTarget,
+            recoveryKeyHash: recoveryHash,
+            ownerPublicKey: ownerKey.publicKeyBase64,
+            signature
+          }).then((result) => {
+            if (
+              core.SyncManager &&
+              typeof core.SyncManager.isTargetEnabled === 'function' &&
+              core.SyncManager.isTargetEnabled('localLan') &&
+              core.SyncTargets?.LocalLAN &&
+              typeof core.SyncTargets.LocalLAN.revokeDevice === 'function' &&
+              core.SyncTargets.LocalLAN.getServerUrl()
+            ) {
+              return core.SyncTargets.LocalLAN.revokeDevice(cleanTarget, recoveryCode)
+                .catch((lanErr) => {
+                  lanErr.code = lanErr.code || 'LAN_REVOCATION_FAILED'
+                  throw lanErr
+                })
+                .then(() => result)
+            }
+            return result
+          })
+        )
+      })
+    )
   },
 
   uploadBackup(encryptedText, options = {}) {
@@ -196,6 +278,13 @@ export function createFirestoreBackupMethods(core) {
                 signature,
                 ownerPublicKey
               }
+              const recoveryKeyHash =
+                core.SyncManager && typeof core.SyncManager.getRecoveryCodeHash === 'function'
+                  ? core.SyncManager.getRecoveryCodeHash()
+                  : ''
+              if (isOwnerWrite && recoveryKeyHash) {
+                writeDoc.recoveryKeyHash = recoveryKeyHash
+              }
               if (isOwnerWrite) {
                 writeDoc.channelAuthHash = channelAuthHash
                 writeDoc.allowedPublicKeys = Array.from(
@@ -211,7 +300,11 @@ export function createFirestoreBackupMethods(core) {
           if (!remoteData.ciphertext.startsWith('ENC:')) {
             return Promise.reject(new Error('Unencrypted cloud payload rejected.'))
           }
-          return core.E2EE.decrypt(remoteData.ciphertext, passphrase)
+          const decryptKeyForVerify =
+            options.forcePassphraseRotation && options.previousPassphrase
+              ? options.previousPassphrase
+              : passphrase
+          return core.E2EE.decrypt(remoteData.ciphertext, decryptKeyForVerify)
             .catch(() => {
               const err = new Error(
                 `Cannot overwrite channel ${syncCode}: Existing cloud data is encrypted with a different Master Passphrase.`
@@ -224,14 +317,43 @@ export function createFirestoreBackupMethods(core) {
               const remoteHash =
                 remoteData.hashOfdata ||
                 (prevManifest ? prevManifest.hashOfdata : core.computeDataHash(remoteDecoded))
-              if (remoteHash && remoteHash === currentDataHash) {
-                return Promise.resolve()
-              }
               const existingOwner = String(remoteData.ownerPublicKey || '').trim()
               const existingAllowed = Array.isArray(remoteData.allowedPublicKeys)
                 ? [...remoteData.allowedPublicKeys]
                 : []
+              const existingRevoked = Array.isArray(remoteData.revokedPublicKeys)
+                ? [...remoteData.revokedPublicKeys]
+                : []
               const isOwnerWrite = !existingOwner || existingOwner === userKey.publicKeyBase64
+              if (options.forcePassphraseRotation && !isOwnerWrite) {
+                return Promise.reject(
+                  new Error('Only the workshop channel owner can rotate the encryption passphrase.')
+                )
+              }
+              if (existingRevoked.includes(userKey.publicKeyBase64)) {
+                const err = new Error('This device key has been revoked from this sync channel.')
+                err.code = 'UNAUTHORIZED'
+                return Promise.reject(err)
+              }
+              const localRecoveryHash =
+                core.SyncManager && typeof core.SyncManager.getRecoveryCodeHash === 'function'
+                  ? core.SyncManager.getRecoveryCodeHash()
+                  : ''
+              const needsRecoveryHashSync = Boolean(
+                options.forceMetadataSync &&
+                  isOwnerWrite &&
+                  localRecoveryHash &&
+                  String(remoteData.recoveryKeyHash || '').trim().toLowerCase() !==
+                    localRecoveryHash.toLowerCase()
+              )
+              if (
+                !options.forcePassphraseRotation &&
+                !needsRecoveryHashSync &&
+                remoteHash &&
+                remoteHash === currentDataHash
+              ) {
+                return Promise.resolve()
+              }
               const isAlreadyAuthorized =
                 isOwnerWrite || existingAllowed.includes(userKey.publicKeyBase64)
 
@@ -293,6 +415,9 @@ export function createFirestoreBackupMethods(core) {
               core.SyncManager && core.SyncManager.settings
                 ? core.SyncManager.settings.passphrase
                 : ''
+            if (passphrase) {
+              self.lastSeenRemoteKey = `${syncCode}:${passphrase}:${data.ciphertext}`
+            }
             if (data.chunked && passphrase) {
               return resolveFirestoreCiphertext({
                 docRef,
@@ -357,6 +482,14 @@ export function createFirestoreBackupMethods(core) {
                   : ''
               if (!passphrase) return
 
+              // Ignore metadata-only Firestore updates (e.g. authorizeWorkshopSyncDevice adding a
+              // device to allowedPublicKeys) where the encrypted ciphertext did not change.
+              const remoteSnapshotKey = `${syncCode}:${passphrase}:${data.ciphertext}`
+              if (self.lastSeenRemoteKey && self.lastSeenRemoteKey === remoteSnapshotKey) {
+                return
+              }
+              self.lastSeenRemoteKey = remoteSnapshotKey
+
               const docRef = self.db.collection(COLLECTIONS.WORKSHOP_SYNC).doc(syncCode)
               resolveFirestoreCiphertext({
                 docRef,
@@ -403,13 +536,10 @@ export function createFirestoreBackupMethods(core) {
                       core.emitChange('multi_device_sync', { syncCode, remoteHash })
                     }
                     if (
-                      remotePayload.shopOwnerKeypair &&
-                      core.SyncManager?._maybeAdoptSyncedShopOwnerKey
+                      remotePayload.wrappedShopOwnerKeypair &&
+                      core.SyncManager?._captureWrappedOwnerKey
                     ) {
-                      core.SyncManager._maybeAdoptSyncedShopOwnerKey(
-                        remotePayload,
-                        currentLocal
-                      ).catch(() => {})
+                      core.SyncManager._captureWrappedOwnerKey(remotePayload)
                     }
                     if (detectedConflicts) {
                       core.pendingProfileConflicts = detectedConflicts

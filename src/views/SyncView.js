@@ -1045,6 +1045,12 @@ export function renderSyncView(container, app) {
                         detail: `${s.bikesCount} bike(s)`
                       },
                       {
+                        key: 'customers',
+                        label: 'Customers Directory',
+                        available: s.customersCount > 0,
+                        detail: `${s.customersCount} customer(s)`
+                      },
+                      {
                         key: 'jobs',
                         label: 'Repair Jobs & Logs',
                         available: s.jobsCount > 0,
@@ -2032,6 +2038,7 @@ export function renderSyncView(container, app) {
                   summary.partsCount > 0 ||
                   summary.pagesCount > 0 ||
                   summary.bikesCount > 0 ||
+                  summary.customersCount > 0 ||
                   summary.jobsCount > 0 ||
                   summary.hasSettings ||
                   summary.hasSyncSettings ||
@@ -2054,6 +2061,7 @@ export function renderSyncView(container, app) {
                 parts: summary.partsCount > 0,
                 pages: summary.pagesCount > 0,
                 bikes: summary.bikesCount > 0,
+                customers: summary.customersCount > 0,
                 jobs: summary.jobsCount > 0,
                 settings: summary.hasSettings && !summary.exportedFromCache,
                 syncSettings: summary.hasSyncSettings,
@@ -2093,6 +2101,7 @@ export function renderSyncView(container, app) {
         parts: s.partsCount > 0,
         pages: s.pagesCount > 0,
         bikes: s.bikesCount > 0,
+        customers: s.customersCount > 0,
         jobs: s.jobsCount > 0,
         settings: s.hasSettings,
         syncSettings: s.hasSyncSettings,
@@ -2108,6 +2117,7 @@ export function renderSyncView(container, app) {
         parts: false,
         pages: false,
         bikes: false,
+        customers: false,
         jobs: false,
         settings: false,
         syncSettings: false,
@@ -2140,6 +2150,7 @@ export function renderSyncView(container, app) {
           sel.parts ? `${res.partsCount} part(s)` : '',
           sel.pages ? `${res.pagesCount} page(s)` : '',
           sel.bikes ? `${res.bikesCount} bike(s)` : '',
+          sel.customers ? `${res.customersCount} customer(s)` : '',
           sel.jobs ? `${res.jobsCount} job(s)` : '',
           sel.settings ? 'preferences' : '',
           sel.syncSettings && res.syncSettingsApplied ? 'sync settings' : '',

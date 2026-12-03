@@ -251,6 +251,40 @@ export function renderLoginView(container, app) {
               />
             </label>
 
+            <div class="form-row-2" style="margin-top: 8px;">
+              <label class="form-field">
+                <span>Shop Address (for Invoices, optional)</span>
+                <input
+                  type="text"
+                  id="identity-business-address"
+                  data-testid="input-business-address"
+                  value="${escapeAttr(profile.businessAddress || '')}"
+                  placeholder="e.g. 42 Chalk Farm Road, London NW1 8AJ"
+                />
+              </label>
+              <label class="form-field">
+                <span>VAT Registration Number (optional)</span>
+                <input
+                  type="text"
+                  id="identity-vat-number"
+                  data-testid="input-vat-number"
+                  value="${escapeAttr(profile.vatNumber || '')}"
+                  placeholder="e.g. GB 123 4567 89"
+                />
+              </label>
+            </div>
+
+            <label class="form-field" style="margin-top: 8px;">
+              <span>Invoice Payment Terms &amp; Bank Details (optional)</span>
+              <input
+                type="text"
+                id="identity-payment-terms"
+                data-testid="input-payment-terms"
+                value="${escapeAttr(profile.paymentTerms || '')}"
+                placeholder="e.g. Payment due on collection. BACS: 00-00-00 / 12345678"
+              />
+            </label>
+
             <label class="form-field" style="margin-top: 8px;">
               <span>Shop Location (Postcode or Area)</span>
               <div class="input-with-icon" style="display: flex; gap: 6px; align-items: center; flex-wrap: wrap;">
@@ -336,6 +370,11 @@ export function renderLoginView(container, app) {
               Install App
             </button>
             <a href="/sync" class="btn btn-secondary btn-sm">Data Sync</a>
+            ${
+              localFirst.canManageCustomers(role)
+                ? `<a href="/customers" class="btn btn-secondary btn-sm" data-testid="nav-customers-link">Customers</a>`
+                : ''
+            }
             <a href="/jobs" class="btn btn-secondary btn-sm">Go to Jobs</a>
           </div>
         </div>
@@ -375,6 +414,27 @@ export function renderLoginView(container, app) {
         : openingHoursRaw !== undefined
           ? openingHoursRaw
           : localFirst.state.profile?.openingHours || ''
+    const businessAddressRaw = wrapper.querySelector('#identity-business-address')?.value.trim()
+    const businessAddress =
+      targetRole === 'customer'
+        ? localFirst.state.profile?.businessAddress || ''
+        : businessAddressRaw !== undefined
+          ? businessAddressRaw
+          : localFirst.state.profile?.businessAddress || ''
+    const vatNumberRaw = wrapper.querySelector('#identity-vat-number')?.value.trim()
+    const vatNumber =
+      targetRole === 'customer'
+        ? localFirst.state.profile?.vatNumber || ''
+        : vatNumberRaw !== undefined
+          ? vatNumberRaw
+          : localFirst.state.profile?.vatNumber || ''
+    const paymentTermsRaw = wrapper.querySelector('#identity-payment-terms')?.value.trim()
+    const paymentTerms =
+      targetRole === 'customer'
+        ? localFirst.state.profile?.paymentTerms || ''
+        : paymentTermsRaw !== undefined
+          ? paymentTermsRaw
+          : localFirst.state.profile?.paymentTerms || ''
     const geohashRaw = wrapper.querySelector('#identity-geohash')?.value.trim()
 
     const commitProfile = (resolvedGeohash) => {
@@ -384,6 +444,9 @@ export function renderLoginView(container, app) {
         phone,
         email,
         openingHours,
+        businessAddress,
+        vatNumber,
+        paymentTerms,
         geohash: resolvedGeohash
       })
       updateAppUser()

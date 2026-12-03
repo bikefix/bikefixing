@@ -37,6 +37,16 @@ export const routes = [
     load: () => import('../views/JobsView.js').then((m) => m.renderJobsView)
   },
   {
+    path: '/jobs/:id/invoice',
+    name: 'job-invoice',
+    load: () => import('../views/InvoiceView.js').then((m) => m.renderInvoiceView)
+  },
+  {
+    path: '/job/:id/invoice',
+    name: 'job-invoice-legacy',
+    load: () => import('../views/InvoiceView.js').then((m) => m.renderInvoiceView)
+  },
+  {
     path: '/jobs/:id',
     name: 'job',
     load: () => import('../views/JobView.js').then((m) => m.renderJobView)
@@ -57,6 +67,11 @@ export const routes = [
     name: 'pages',
     meta: { section: 'pages' },
     load: () => import('../views/JobsView.js').then((m) => m.renderJobsView)
+  },
+  {
+    path: '/customers',
+    name: 'customers',
+    load: () => import('../views/CustomersView.js').then((m) => m.renderCustomersView)
   },
   {
     path: '/sync',

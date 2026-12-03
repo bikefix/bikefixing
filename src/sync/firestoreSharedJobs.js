@@ -482,7 +482,8 @@ export function createFirestoreSharedJobMethods(core) {
                     'email',
                     'maxPrice',
                     'due',
-                    'dueAtShop'
+                    'dueAtShop',
+                    'shopBilling'
                   ]
                   syncFields.forEach((f) => {
                     if (remoteJob[f] !== undefined) {
@@ -514,6 +515,13 @@ export function createFirestoreSharedJobMethods(core) {
                     const remoteDecidedAt = Number(remoteJob.booking.decidedAt || 0) || 0
                     if (!currentTargetJob.booking || remoteDecidedAt >= localDecidedAt) {
                       currentTargetJob.booking = remoteJob.booking
+                    }
+                  }
+                  if (remoteJob.invoice && typeof remoteJob.invoice === 'object') {
+                    const localInvAt = Number(currentTargetJob.invoice?.updatedAt || 0) || 0
+                    const remoteInvAt = Number(remoteJob.invoice.updatedAt || 0) || 0
+                    if (!currentTargetJob.invoice || remoteInvAt >= localInvAt) {
+                      currentTargetJob.invoice = { ...remoteJob.invoice }
                     }
                   }
                   STATUSES.forEach((st) => {

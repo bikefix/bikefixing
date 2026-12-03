@@ -12,6 +12,7 @@ import { formatUserError } from '../core/errorMessages.js'
 import {
   formatMoney,
   escapeAttr,
+  escapeHtml,
   calcPrice,
   roleLabelFor,
   roleIconFor,
@@ -31,6 +32,11 @@ import {
   renderBikesListSectionHtml,
   bindBikesPanelEvents
 } from './jobs/BikesPanel.js'
+import {
+  renderCustomersPanelHtml,
+  bindCustomersPanelEvents,
+  filterCustomersList
+} from './jobs/CustomersPanel.js'
 
 export { renderRoleOnboarding }
 
@@ -95,7 +101,20 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
   let bikeFilterId = ''
   let searchQuery = ''
   let showCreateForm = initialRouteSection === 'new-job'
+  let preselectedCustomerId =
+    initialRouteSection === 'new-job' ? (initialQuery.customer || '').trim() : ''
   let preselectedBikeId = initialRouteSection === 'new-job' ? (initialQuery.bike || '').trim() : ''
+  if (preselectedCustomerId && !preselectedBikeId) {
+    const custBikes = localFirst.getBikesForCustomer(preselectedCustomerId)
+    if (custBikes.length > 0) preselectedBikeId = custBikes[0].id
+  }
+  let newJobCustomerSearchQuery = ''
+  let showCustomersPanel = false
+  let customerSearchQuery = ''
+  let showAddCustomerForm = false
+  let editingCustomerId = null
+  let expandedCustomerId = null
+  let shareModalPrintMode = null
   let prefillMake = initialRouteSection === 'new-job' ? (initialQuery.make || '').trim() : ''
   let prefillModel = initialRouteSection === 'new-job' ? (initialQuery.model || '').trim() : ''
   let prefillDropOff = initialRouteSection === 'new-job' ? (initialQuery.dropoff || '').trim() : ''
@@ -135,6 +154,8 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
   let showRoleSwitcher = false
   let isInShopOwnerSetup = false
   let activeShareModalJobId = null
+  let isImportingCustomerQr = false
+  let customerQrImportError = ''
   let backupBannerDismissed = false
   let statusBannerMsg = ''
   let statusBannerType = 'info'
@@ -273,8 +294,14 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
     if (!shareInfo || !shareInfo.docId) return
 
     const { isInvite, docId, token, password, editorSecret, readOnly, chat } = shareInfo
+    const isCustomerTrackingQrScan = Boolean(readOnly && !isInvite && password)
+    const wasFreshDevice = !localFirst.hasRole()
     if (typeof window !== 'undefined' && window.history && window.history.replaceState) {
-      window.history.replaceState({}, '', window.location.pathname)
+      window.history.replaceState(
+        {},
+        '',
+        `${window.location.pathname}${window.location.search || ''}`
+      )
     }
 
     const importJob = (pwdToUse) => {
@@ -282,6 +309,10 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
         showImportForm = true
         setBanner(`Enter the share key/password to unlock shared job ${docId}.`, 'info')
         return
+      }
+      if (wasFreshDevice && isCustomerTrackingQrScan) {
+        isImportingCustomerQr = true
+        customerQrImportError = ''
       }
       setBanner('Verifying ECDSA signature & decrypting shared job...', 'info')
       const preStep =
@@ -306,8 +337,28 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
         )
         .then((decryptedJob) => {
           if (!decryptedJob) throw new Error('Could not load shared job')
+          if (!localFirst.hasRole() && isCustomerTrackingQrScan) {
+            const custDisplayName =
+              String(decryptedJob.customer?.name || '').trim() || 'Customer'
+            localFirst.setRole('customer', { displayName: custDisplayName })
+            if (app) {
+              app.user = {
+                uid: localFirst.CLIENT_ID,
+                role: 'customer',
+                displayName: custDisplayName
+              }
+            }
+          }
           return localFirst.saveJob(decryptedJob).then(() => {
             localFirst.SyncTargets.Firestore.startPerHabitLiveSync(decryptedJob)
+            isImportingCustomerQr = false
+            customerQrImportError = ''
+            if (isCustomerTrackingQrScan && app && app.router && typeof app.router.replace === 'function') {
+              const qs =
+                typeof window !== 'undefined' && window.location ? window.location.search || '' : ''
+              app.router.replace(`/jobs/${encodeURIComponent(decryptedJob.id)}${qs}`)
+              return
+            }
             setBanner(
               `Shared job "${decryptedJob.name}" verified & saved locally!`,
               'success'
@@ -315,7 +366,14 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
           })
         })
         .catch((err) => {
-          setBanner(formatUserError(err, { kind: 'shared_job' }), 'error')
+          const friendly = formatUserError(err, { kind: 'shared_job' })
+          if (isImportingCustomerQr) {
+            isImportingCustomerQr = false
+            customerQrImportError = friendly
+            render()
+            return
+          }
+          setBanner(friendly, 'error')
         })
     }
 
@@ -391,6 +449,50 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
   }
 
   function render() {
+    if (isImportingCustomerQr) {
+      wrapper.innerHTML = `
+        <div class="card edit-card" data-testid="customer-qr-loading" style="max-width:520px;margin:32px auto;text-align:center;">
+          <div class="card-title">
+            <h2>Opening Your Bike Repair Ticket&hellip;</h2>
+          </div>
+          <div class="card-text">
+            <p class="panel-hint" style="margin:0;">
+              Verifying the workshop's cryptographic signature and decrypting your live repair status.
+            </p>
+          </div>
+        </div>
+      `
+      return
+    }
+
+    if (!localFirst.hasRole() && customerQrImportError) {
+      wrapper.innerHTML = `
+        <div class="card edit-card" data-testid="customer-qr-error" style="max-width:520px;margin:32px auto;">
+          <div class="card-title">
+            <h2>Could Not Open Repair Tracking Link</h2>
+          </div>
+          <div class="card-text">
+            <div class="status-banner status-banner-error" style="margin-bottom:12px;">
+              <span>${escapeHtml(customerQrImportError)}</span>
+            </div>
+            <p class="panel-hint">
+              If the shop was offline when booking your bike in, wait a moment and scan the QR code again, or continue to choose your role below.
+            </p>
+          </div>
+          <div class="card-actions">
+            <button type="button" id="btn-dismiss-qr-error" class="btn btn-primary">
+              Continue to Setup
+            </button>
+          </div>
+        </div>
+      `
+      wrapper.querySelector('#btn-dismiss-qr-error')?.addEventListener('click', () => {
+        customerQrImportError = ''
+        render()
+      })
+      return
+    }
+
     // 1. First-time role check or explicit role switch: Ask if Bike Shop Owner, Mechanic, Receptionist, or Customer
     if (!localFirst.hasRole() || showRoleSwitcher) {
       renderRoleOnboarding(
@@ -447,8 +549,21 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
     const roleVisibleJobs = localFirst.getVisibleJobsForRole(role)
     const receptionistSummary = isReceptionist ? localFirst.getReceptionistInShopSummary() : null
     const allBikes = localFirst.state.bikes || []
+    const allCustomers = localFirst.getCustomers()
     const partsCatalogue = localFirst.getPartsCatalogue()
     const selectedBikeForCreate = preselectedBikeId ? localFirst.getBike(preselectedBikeId) : null
+    const selectedCustomerForCreate = preselectedCustomerId
+      ? localFirst.getCustomer(preselectedCustomerId)
+      : selectedBikeForCreate?.customerId
+        ? localFirst.getCustomer(selectedBikeForCreate.customerId)
+        : null
+    const selectedCustomerBikes = selectedCustomerForCreate
+      ? localFirst.getBikesForCustomer(selectedCustomerForCreate.id)
+      : []
+    const selectedCustomerBikeIds = new Set(selectedCustomerBikes.map((b) => b.id))
+    const otherWorkshopBikes = selectedCustomerForCreate
+      ? allBikes.filter((b) => !selectedCustomerBikeIds.has(b.id))
+      : allBikes
 
     const filteredJobs = roleVisibleJobs.filter((job) => {
       const st = getStatus(job)
@@ -482,17 +597,19 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
       ? 'Shop Pages'
       : showPartsCatalogue
         ? 'Parts Catalogue'
-        : showCreateForm
-          ? isCustomer
-            ? 'Book a Repair Job'
-            : 'Add Workshop Job'
-          : isShop
-            ? 'Workshop'
-            : isMechanic
-              ? 'To-Do'
-              : isReceptionist
-                ? 'Reception'
-                : 'My Bikes'
+        : showCustomersPanel
+          ? 'Customers'
+          : showCreateForm
+            ? isCustomer
+              ? 'Book a Repair Job'
+              : 'Book In Bike at Reception'
+            : isShop
+              ? 'Workshop'
+              : isMechanic
+                ? 'To-Do'
+                : isReceptionist
+                  ? 'Reception'
+                  : 'My Bikes'
 
     wrapper.innerHTML = `
       <div class="jobs-header card">
@@ -526,13 +643,22 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
                 Sync
               </a>
               ${
-                showCreateForm || showPartsCatalogue || showShopPages
+                showCreateForm || showPartsCatalogue || showShopPages || showCustomersPanel
                   ? `<a href="/jobs" class="local-first-pill" data-testid="nav-all-jobs-pill">&larr; All Jobs</a>`
                   : ''
               }
             </div>
           </div>
           <div class="jobs-header-actions">
+            ${
+              isShop || isReceptionist
+                ? `
+              <button type="button" id="btn-toggle-customers" class="btn ${showCustomersPanel ? 'btn-primary' : 'btn-secondary'}" data-testid="btn-customers">
+                Customers (${allCustomers.length})
+              </button>
+            `
+                : ''
+            }
             ${
               isShop
                 ? `
@@ -586,6 +712,7 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
                   (j) =>
                     j &&
                     j.booking &&
+                    !j.booking.selfBooked &&
                     (j.booking.status === 'accepted' || j.booking.status === 'rejected')
                 )
                 if (decidedJobs.length === 0) return ''
@@ -824,6 +951,18 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
           : ''
       }
 
+      ${
+        showCustomersPanel && (isShop || isReceptionist)
+          ? renderCustomersPanelHtml({
+              customers: allCustomers,
+              customerSearchQuery,
+              showAddCustomerForm,
+              editingCustomerId,
+              expandedCustomerId
+            })
+          : ''
+      }
+
       ${showAddBikeForm ? renderAddBikePanelHtml({ isCustomer, displayName }) : ''}
 
       ${
@@ -873,7 +1012,7 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
           ? `
         <div class="card edit-card jobs-panel" data-testid="create-job-panel">
           <div class="card-title">
-            <h2>${isShop || isReceptionist ? 'Create New Workshop Job' : 'Book a Repair Job for My Bike'}</h2>
+            <h2>${isShop || isReceptionist ? 'Book In Bike at Reception' : 'Book a Repair Job for My Bike'}</h2>
           </div>
           <div class="card-text">
             ${
@@ -882,26 +1021,65 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
                 : ''
             }
             ${
-              isReceptionist
+              isShop || isReceptionist
                 ? `
+              <div class="reception-customer-picker" data-testid="reception-customer-picker">
+                ${
+                  selectedCustomerForCreate
+                    ? `
+                  <div class="selected-customer-chip" data-testid="selected-customer-chip">
+                    <div>
+                      <strong>Returning Customer:</strong> ${escapeHtml(selectedCustomerForCreate.name || selectedCustomerForCreate.phone || selectedCustomerForCreate.email || 'Customer')}
+                      ${selectedCustomerForCreate.phone ? `<span class="local-badge">&#128222; ${escapeHtml(selectedCustomerForCreate.phone)}</span>` : ''}
+                      ${selectedCustomerForCreate.email ? `<span class="local-badge">&#9993; ${escapeHtml(selectedCustomerForCreate.email)}</span>` : ''}
+                    </div>
+                    <button type="button" id="btn-clear-selected-customer" class="btn btn-secondary btn-sm" data-testid="btn-new-customer-inline">
+                      + New / Different Customer
+                    </button>
+                  </div>
+                `
+                    : ''
+                }
+                ${
+                  allCustomers.length > 0
+                    ? `
+                  <label class="form-field" style="margin-bottom: 6px;">
+                    <span>Find Previous Customer (or type a new customer below)</span>
+                    <input
+                      type="search"
+                      id="new-job-customer-search"
+                      data-testid="new-job-customer-search"
+                      placeholder="Search returning customers by name, phone, email, or bike..."
+                      value="${escapeAttr(newJobCustomerSearchQuery)}"
+                    />
+                  </label>
+                  <div id="new-job-customer-results" class="customer-picker-results" data-testid="new-job-customer-results"></div>
+                `
+                    : ''
+                }
+              </div>
+
               <div class="form-row-3" data-testid="receptionist-top-customer-fields">
                 <label class="form-field">
                   <span>Customer Name</span>
-                  <input type="text" id="new-customer-name" placeholder="Name" value="${
-                    selectedBikeForCreate?.customer?.name || ''
-                  }" />
+                  <input type="text" id="new-customer-name" placeholder="Name" value="${escapeAttr(
+                    selectedCustomerForCreate?.name || selectedBikeForCreate?.customer?.name || ''
+                  )}" />
                 </label>
                 <label class="form-field">
                   <span>Phone Number</span>
-                  <input type="tel" id="new-customer-phone" placeholder="Phone number" value="${
-                    selectedBikeForCreate?.phone || selectedBikeForCreate?.customer?.phone || ''
-                  }" />
+                  <input type="tel" id="new-customer-phone" placeholder="Phone number" value="${escapeAttr(
+                    selectedCustomerForCreate?.phone ||
+                      selectedBikeForCreate?.phone ||
+                      selectedBikeForCreate?.customer?.phone ||
+                      ''
+                  )}" />
                 </label>
                 <label class="form-field">
                   <span>Email (optional)</span>
-                  <input type="email" id="new-customer-email" placeholder="Email (optional)" value="${
-                    selectedBikeForCreate?.customer?.email || ''
-                  }" />
+                  <input type="email" id="new-customer-email" placeholder="Email (optional)" value="${escapeAttr(
+                    selectedCustomerForCreate?.email || selectedBikeForCreate?.customer?.email || ''
+                  )}" />
                 </label>
               </div>
             `
@@ -911,18 +1089,57 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
               allBikes.length > 0
                 ? `
               <label class="form-field">
-                <span>Reuse a Saved Bike or Create a New Bike</span>
+                <span>${
+                  selectedCustomerForCreate
+                    ? `Choose ${escapeHtml(selectedCustomerForCreate.name || 'Customer')}'s Saved Bike or Add New`
+                    : 'Reuse a Saved Bike or Create a New Bike'
+                }</span>
                 <select id="new-job-bike-select" class="form-select" data-testid="new-job-bike-select">
-                  <option value="">+ Create a New Bike</option>
-                  ${allBikes
-                    .map(
-                      (b) => `
-                      <option value="${b.id}" ${preselectedBikeId === b.id ? 'selected' : ''}>
-                        ${b.make} ${b.model} ${b.customer?.name ? `(${b.customer.name})` : ''}
-                      </option>
+                  <option value="">+ Create a New Bike${selectedCustomerForCreate?.name ? ` for ${escapeHtml(selectedCustomerForCreate.name)}` : ''}</option>
+                  ${
+                    selectedCustomerForCreate && selectedCustomerBikes.length > 0
+                      ? `
+                    <optgroup label="${escapeAttr(selectedCustomerForCreate.name || 'Customer')}'s Bikes">
+                      ${selectedCustomerBikes
+                        .map(
+                          (b) => `
+                          <option value="${escapeAttr(b.id)}" ${preselectedBikeId === b.id ? 'selected' : ''}>
+                            ${escapeHtml(`${b.make || ''} ${b.model || ''}`.trim() || 'Bike')}
+                          </option>
+                        `
+                        )
+                        .join('')}
+                    </optgroup>
+                  `
+                      : ''
+                  }
+                  ${
+                    otherWorkshopBikes.length > 0
+                      ? selectedCustomerForCreate && selectedCustomerBikes.length > 0
+                        ? `
+                      <optgroup label="Other Workshop Bikes">
+                        ${otherWorkshopBikes
+                          .map(
+                            (b) => `
+                            <option value="${escapeAttr(b.id)}" ${preselectedBikeId === b.id ? 'selected' : ''}>
+                              ${escapeHtml(`${b.make || ''} ${b.model || ''}`.trim() || 'Bike')} ${b.customer?.name ? `(${escapeHtml(b.customer.name)})` : ''}
+                            </option>
+                          `
+                          )
+                          .join('')}
+                      </optgroup>
                     `
-                    )
-                    .join('')}
+                        : otherWorkshopBikes
+                            .map(
+                              (b) => `
+                              <option value="${escapeAttr(b.id)}" ${preselectedBikeId === b.id ? 'selected' : ''}>
+                                ${escapeHtml(`${b.make || ''} ${b.model || ''}`.trim() || 'Bike')} ${b.customer?.name ? `(${escapeHtml(b.customer.name)})` : ''}
+                              </option>
+                            `
+                            )
+                            .join('')
+                      : ''
+                  }
                 </select>
               </label>
             `
@@ -945,26 +1162,26 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
             </div>
 
             ${
-              !isReceptionist
+              !isShop && !isReceptionist
                 ? `
               <div class="form-row-3">
                 <label class="form-field">
                   <span>Customer Name</span>
-                  <input type="text" id="new-customer-name" placeholder="Name" value="${
+                  <input type="text" id="new-customer-name" placeholder="Name" value="${escapeAttr(
                     selectedBikeForCreate?.customer?.name || (isCustomer ? displayName : '')
-                  }" />
+                  )}" />
                 </label>
                 <label class="form-field">
                   <span>Phone</span>
-                  <input type="tel" id="new-customer-phone" placeholder="Phone number" value="${
+                  <input type="tel" id="new-customer-phone" placeholder="Phone number" value="${escapeAttr(
                     selectedBikeForCreate?.phone || selectedBikeForCreate?.customer?.phone || ''
-                  }" />
+                  )}" />
                 </label>
                 <label class="form-field">
                   <span>Email (optional)</span>
-                  <input type="email" id="new-customer-email" placeholder="Email (optional)" value="${
+                  <input type="email" id="new-customer-email" placeholder="Email (optional)" value="${escapeAttr(
                     selectedBikeForCreate?.customer?.email || ''
-                  }" />
+                  )}" />
                 </label>
               </div>
             `
@@ -1052,7 +1269,16 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
           </div>
           <div class="card-actions">
             <button type="button" id="btn-cancel-create" class="btn btn-secondary">Cancel</button>
-            <button type="button" id="btn-save-job" class="btn btn-primary" data-testid="btn-save-new-job">Save Job</button>
+            ${
+              isShop || isReceptionist
+                ? `
+              <button type="button" id="btn-save-job" class="btn btn-secondary" data-testid="btn-save-new-job">Save Job</button>
+              <button type="button" id="btn-book-in-qr" class="btn btn-primary" data-testid="btn-book-in-qr">Book In &amp; Show Tracking QR</button>
+            `
+                : `
+              <button type="button" id="btn-save-job" class="btn btn-primary" data-testid="btn-save-new-job">Save Job</button>
+            `
+            }
           </div>
         </div>
       `
@@ -1179,7 +1405,7 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
                           ${job.due ? `<span><strong>Due:</strong> ${job.due}</span>` : ''}
                         </div>
                         ${
-                          job.booking
+                          job.booking && !job.booking.selfBooked
                             ? `<div class="job-meta-row" data-testid="job-card-booking-${escapeAttr(job.id)}" style="margin-top: 6px; padding: 6px 8px; background: rgba(15,23,42,0.04); border-radius: 6px; flex-wrap: wrap; gap: 8px;">
                                 ${
                                   job.booking.status === 'accepted'
@@ -1204,7 +1430,11 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
                                     : ''
                                 }
                               </div>`
-                            : ''
+                            : job.booking?.shopConfirmedTime || job.booking?.customerDropOffTime
+                              ? `<div class="job-meta-row" style="margin-top: 4px;">
+                                  <span><strong>Drop-off:</strong> ${escapeAttr(job.booking.shopConfirmedTime || job.booking.customerDropOffTime)}</span>
+                                </div>`
+                              : ''
                         }
                         ${
                           job.services && job.services.length
@@ -1338,6 +1568,9 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
                         <a href="/job/${job.id}" class="btn btn-primary btn-sm">
                           Open
                         </a>
+                        <a href="/jobs/${encodeURIComponent(job.id)}/invoice" class="btn btn-secondary btn-sm" data-testid="btn-job-invoice-${escapeAttr(job.id)}">
+                          Invoice
+                        </a>
                         ${
                           !isReadOnly
                             ? `<button type="button" class="btn btn-secondary btn-sm" data-action="edit-job" data-job-id="${job.id}" data-testid="btn-edit-job-${job.id}">
@@ -1369,7 +1602,7 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
                         ${
                           isShop || isReceptionist || (isCustomer && !isReadOnly)
                             ? `<button type="button" class="btn btn-secondary btn-sm" data-action="share-job" data-job-id="${job.id}" data-testid="btn-share-job-${job.id}">
-                                Share
+                                ${isShop || isReceptionist ? 'Tracking QR' : 'Share'}
                               </button>`
                             : ''
                         }
@@ -1384,7 +1617,10 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
         }
       </div>
 
-      ${renderShareModalHtml(activeShareModalJobId)}
+      ${renderShareModalHtml(activeShareModalJobId, {
+        printMode: shareModalPrintMode,
+        app
+      })}
     `
 
     bindEvents()
@@ -1407,8 +1643,10 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
         showAddBikeForm = false
         showPartsCatalogue = false
         showShopPages = false
+        showCustomersPanel = false
         showImportForm = false
         activeShareModalJobId = null
+        shareModalPrintMode = null
         statusFilter = 'All'
         bikeFilterId = ''
         searchQuery = ''
@@ -1465,11 +1703,65 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
       })
     })
 
+    const toggleCustomersBtn = wrapper.querySelector('#btn-toggle-customers')
+    if (toggleCustomersBtn) {
+      toggleCustomersBtn.addEventListener('click', () => {
+        if (app && app.router && typeof app.router.push === 'function') {
+          app.router.push('/customers')
+          return
+        }
+        showCustomersPanel = !showCustomersPanel
+        showShopPages = false
+        showPartsCatalogue = false
+        showCreateForm = false
+        showImportForm = false
+        showAddBikeForm = false
+        syncRouteUrl(showCustomersPanel ? '/customers' : '/jobs')
+        render()
+      })
+    }
+
+    bindCustomersPanelEvents(wrapper, {
+      getCustomerSearchQuery: () => customerSearchQuery,
+      setCustomerSearchQuery: (q) => {
+        customerSearchQuery = q
+      },
+      getShowAddCustomerForm: () => showAddCustomerForm,
+      setShowAddCustomerForm: (val) => {
+        showAddCustomerForm = Boolean(val)
+      },
+      getEditingCustomerId: () => editingCustomerId,
+      setEditingCustomerId: (id) => {
+        editingCustomerId = id
+      },
+      getExpandedCustomerId: () => expandedCustomerId,
+      setExpandedCustomerId: (id) => {
+        expandedCustomerId = id
+      },
+      onBookInForCustomer: (customerId, bikeId = '') => {
+        preselectedCustomerId = customerId
+        const custBikes = localFirst.getBikesForCustomer(customerId)
+        preselectedBikeId = bikeId || (custBikes.length > 0 ? custBikes[0].id : '')
+        newJobCustomerSearchQuery = ''
+        showCustomersPanel = false
+        showShopPages = false
+        showPartsCatalogue = false
+        showAddBikeForm = false
+        showImportForm = false
+        showCreateForm = true
+        syncRouteUrl('/jobs/new')
+        render()
+      },
+      setBanner,
+      render
+    })
+
     const toggleShopPagesBtn = wrapper.querySelector('#btn-toggle-shop-pages')
     if (toggleShopPagesBtn) {
       toggleShopPagesBtn.addEventListener('click', () => {
         showShopPages = !showShopPages
         if (!showShopPages) editingShopPageId = null
+        showCustomersPanel = false
         showPartsCatalogue = false
         showCreateForm = false
         showImportForm = false
@@ -1499,6 +1791,7 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
     if (togglePartsBtn) {
       togglePartsBtn.addEventListener('click', () => {
         showPartsCatalogue = !showPartsCatalogue
+        showCustomersPanel = false
         showShopPages = false
         showAddBikeForm = false
         showCreateForm = false
@@ -1641,6 +1934,7 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
       toggleAddBikeBtn.addEventListener('click', () => {
         showAddBikeForm = !showAddBikeForm
         showCreateForm = false
+        showCustomersPanel = false
         showShopPages = false
         showImportForm = false
         showPartsCatalogue = false
@@ -1736,7 +2030,10 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
     wrapper.querySelectorAll('[data-action="new-job-for-bike"]').forEach((btn) => {
       btn.addEventListener('click', () => {
         preselectedBikeId = btn.getAttribute('data-bike-id') || ''
+        const pickedBike = preselectedBikeId ? localFirst.getBike(preselectedBikeId) : null
+        preselectedCustomerId = pickedBike?.customerId || ''
         showCreateForm = true
+        showCustomersPanel = false
         showAddBikeForm = false
         showImportForm = false
         showPartsCatalogue = false
@@ -1764,7 +2061,92 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
     if (bikeSelect) {
       bikeSelect.addEventListener('change', () => {
         preselectedBikeId = bikeSelect.value
+        const pickedBike = preselectedBikeId ? localFirst.getBike(preselectedBikeId) : null
+        if (pickedBike?.customerId) {
+          preselectedCustomerId = pickedBike.customerId
+        }
         render()
+      })
+    }
+
+    const renderNewJobCustomerResults = () => {
+      const resultsEl = wrapper.querySelector('#new-job-customer-results')
+      if (!resultsEl) return
+      const allCusts = localFirst.getCustomers()
+      const q = (newJobCustomerSearchQuery || '').trim()
+      if (!q && preselectedCustomerId) {
+        resultsEl.innerHTML = ''
+        return
+      }
+      const matches = filterCustomersList(allCusts, q).slice(0, 6)
+      if (matches.length === 0) {
+        resultsEl.innerHTML = q
+          ? `<div class="panel-hint" style="margin:4px 0 0;">No previous customer matches "${escapeHtml(q)}" &mdash; enter their details below to add them automatically when booking in.</div>`
+          : ''
+        return
+      }
+      resultsEl.innerHTML = matches
+        .map((c) => {
+          const bikes = localFirst.getBikesForCustomer(c.id)
+          const bikesHint =
+            bikes.length > 0
+              ? bikes
+                  .slice(0, 2)
+                  .map((b) => `${b.make || ''} ${b.model || ''}`.trim())
+                  .filter(Boolean)
+                  .join(', ')
+              : ''
+          return `
+            <button
+              type="button"
+              class="customer-picker-option ${preselectedCustomerId === c.id ? 'active' : ''}"
+              data-action="pick-existing-customer"
+              data-customer-id="${escapeAttr(c.id)}"
+              data-testid="pick-customer-${escapeAttr(c.id)}"
+            >
+              <span>
+                <strong>${escapeHtml(c.name || c.phone || c.email || 'Customer')}</strong>
+                ${c.phone ? ` &middot; ${escapeHtml(c.phone)}` : ''}
+                ${c.email ? ` &middot; ${escapeHtml(c.email)}` : ''}
+              </span>
+              <span class="panel-hint" style="margin:0;">
+                ${bikes.length} bike${bikes.length === 1 ? '' : 's'}${bikesHint ? ` (${escapeHtml(bikesHint)})` : ''}
+              </span>
+            </button>
+          `
+        })
+        .join('')
+
+      resultsEl.querySelectorAll('[data-action="pick-existing-customer"]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const custId = btn.getAttribute('data-customer-id') || ''
+          if (!custId) return
+          preselectedCustomerId = custId
+          newJobCustomerSearchQuery = ''
+          const custBikes = localFirst.getBikesForCustomer(custId)
+          preselectedBikeId = custBikes.length > 0 ? custBikes[0].id : ''
+          render()
+        })
+      })
+    }
+
+    const newJobCustomerSearchInput = wrapper.querySelector('#new-job-customer-search')
+    if (newJobCustomerSearchInput) {
+      renderNewJobCustomerResults()
+      newJobCustomerSearchInput.addEventListener('input', (e) => {
+        newJobCustomerSearchQuery = e.target.value
+        renderNewJobCustomerResults()
+      })
+    }
+
+    const clearSelectedCustomerBtn = wrapper.querySelector('#btn-clear-selected-customer')
+    if (clearSelectedCustomerBtn) {
+      clearSelectedCustomerBtn.addEventListener('click', () => {
+        preselectedCustomerId = ''
+        preselectedBikeId = ''
+        newJobCustomerSearchQuery = ''
+        render()
+        wrapper.querySelector('#new-customer-name')?.focus()
       })
     }
 
@@ -2040,6 +2422,9 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
         if (!showCreateForm) {
           pendingNewJobParts = []
           newJobPartSearchQuery = ''
+          newJobCustomerSearchQuery = ''
+          preselectedCustomerId = ''
+          preselectedBikeId = ''
           userEditedMaxPrice = false
           newJobMaxPriceValue = '45'
           prefillMake = ''
@@ -2047,6 +2432,7 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
           prefillDropOff = ''
           prefillNotes = ''
         }
+        showCustomersPanel = false
         showShopPages = false
         showImportForm = false
         showAddBikeForm = false
@@ -2061,6 +2447,7 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
       toggleImportBtn.addEventListener('click', () => {
         showImportForm = !showImportForm
         showCreateForm = false
+        showCustomersPanel = false
         showShopPages = false
         showAddBikeForm = false
         showPartsCatalogue = false
@@ -2074,6 +2461,8 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
       cancelCreateBtn.addEventListener('click', () => {
         showCreateForm = false
         preselectedBikeId = ''
+        preselectedCustomerId = ''
+        newJobCustomerSearchQuery = ''
         prefillMake = ''
         prefillModel = ''
         prefillDropOff = ''
@@ -2104,165 +2493,255 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
       })
     }
 
-    const saveJobBtn = wrapper.querySelector('#btn-save-job')
-    if (saveJobBtn) {
-      saveJobBtn.addEventListener('click', () => {
-        const chosenBikeId =
-          wrapper.querySelector('#new-job-bike-select')?.value || preselectedBikeId || ''
-        const make = wrapper.querySelector('#new-bike-make')?.value.trim() || ''
-        const model = wrapper.querySelector('#new-bike-model')?.value.trim() || ''
-        const custName = wrapper.querySelector('#new-customer-name')?.value.trim() || ''
-        const custPhone = wrapper.querySelector('#new-customer-phone')?.value.trim() || ''
-        const custEmail = wrapper.querySelector('#new-customer-email')?.value.trim() || ''
-        const color = wrapper.querySelector('#new-bike-color')?.value || '#33B679'
-        const due = wrapper.querySelector('#new-job-due')?.value || localFirst.getTodayKey()
-        const initialStatus = wrapper.querySelector('#new-job-status')?.value || 'Booked'
-        const serviceTitle = wrapper.querySelector('#new-service-title')?.value.trim() || ''
-        const servicePrice = parseFloat(wrapper.querySelector('#new-service-price')?.value || '0')
-        const labourTitle = wrapper.querySelector('#new-labour-title')?.value.trim() || ''
-        const labourPrice = parseFloat(wrapper.querySelector('#new-labour-price')?.value || '0')
-        const notes = wrapper.querySelector('#new-job-notes')?.value.trim() || ''
+    const submitNewJob = ({ openTrackingQr = false } = {}) => {
+      const chosenBikeId =
+        wrapper.querySelector('#new-job-bike-select')?.value || preselectedBikeId || ''
+      const make = wrapper.querySelector('#new-bike-make')?.value.trim() || ''
+      const model = wrapper.querySelector('#new-bike-model')?.value.trim() || ''
+      const custName = wrapper.querySelector('#new-customer-name')?.value.trim() || ''
+      const custPhone = wrapper.querySelector('#new-customer-phone')?.value.trim() || ''
+      const custEmail = wrapper.querySelector('#new-customer-email')?.value.trim() || ''
+      const color = wrapper.querySelector('#new-bike-color')?.value || '#33B679'
+      const due = wrapper.querySelector('#new-job-due')?.value || localFirst.getTodayKey()
+      const initialStatus = wrapper.querySelector('#new-job-status')?.value || 'Booked'
+      const serviceTitle = wrapper.querySelector('#new-service-title')?.value.trim() || ''
+      const servicePrice = parseFloat(wrapper.querySelector('#new-service-price')?.value || '0')
+      const labourTitle = wrapper.querySelector('#new-labour-title')?.value.trim() || ''
+      const labourPrice = parseFloat(wrapper.querySelector('#new-labour-price')?.value || '0')
+      const notes = wrapper.querySelector('#new-job-notes')?.value.trim() || ''
 
-        let bikeIdToUse = chosenBikeId
-        if (bikeIdToUse) {
-          localFirst.saveBike({
-            id: bikeIdToUse,
-            make,
-            model,
-            color,
-            phone: custPhone,
-            customer: { name: custName, phone: custPhone, email: custEmail }
-          })
-        } else if (make || model) {
-          const newBikeId =
-            'bike_' + Date.now().toString(36) + '_' + Math.random().toString(36).substring(2, 7)
-          localFirst.saveBike({
-            id: newBikeId,
-            make,
-            model,
-            color,
-            phone: custPhone,
-            customer: { name: custName, phone: custPhone, email: custEmail }
-          })
-          bikeIdToUse = newBikeId
-        }
-
-        const jobName =
-          `${make} ${model}`.trim() || (custName ? `${custName}'s Bike` : 'Bike Repair Job')
-        const todayKey = localFirst.getTodayKey()
-        const services = []
-
-        if (pendingNewJobParts.length > 0) {
-          const baseTs = Date.now()
-          pendingNewJobParts.forEach((item, idx) => {
-            const itemPrice = +item.itemPrice || 0
-            const labourPrice = +item.labourPrice || 0
-            services.push({
-              id: `prt_${baseTs}_${idx}`,
-              type: 'part',
-              partId: item.partId,
-              title: item.title,
-              ...(item.jobDescription ? { description: item.jobDescription } : {}),
-              itemPrice,
-              labourPrice,
-              price: itemPrice + labourPrice,
-              num: Math.max(1, parseInt(item.num || '1', 10) || 1)
+      let customerIdToUse = preselectedCustomerId || ''
+      if (custName || custPhone || custEmail) {
+        const matchedExisting = customerIdToUse
+          ? localFirst.getCustomer(customerIdToUse)
+          : localFirst.findMatchingCustomer({
+              name: custName,
+              phone: custPhone,
+              email: custEmail
             })
-          })
-        }
+        const nextCustomerId =
+          matchedExisting?.id ||
+          customerIdToUse ||
+          'cust_' + Date.now().toString(36) + '_' + Math.random().toString(36).substring(2, 7)
+        localFirst.saveCustomer(
+          {
+            id: nextCustomerId,
+            name: custName || matchedExisting?.name || '',
+            phone: custPhone || matchedExisting?.phone || '',
+            email: custEmail || matchedExisting?.email || ''
+          },
+          { skipSave: true, propagateToBikes: Boolean(matchedExisting) }
+        )
+        customerIdToUse = nextCustomerId
+      }
 
-        if (serviceTitle) {
-          services.push({
-            id: 'srv_' + Date.now(),
-            type: 'service',
-            title: serviceTitle,
-            price: servicePrice || 0,
-            num: 1
-          })
-        }
-
-        if (labourTitle || labourPrice > 0) {
-          services.push({
-            id: 'lab_' + Date.now(),
-            type: 'labour',
-            title: labourTitle || 'Workshop Labour',
-            itemPrice: 0,
-            labourPrice: labourPrice || 0,
-            price: labourPrice || 0,
-            num: 1
-          })
-        }
-
-        const chosenShopIdForJob =
-          localFirst.state.role === 'customer'
-            ? wrapper.querySelector('#new-job-shop-select')?.value.trim() ||
-              localFirst.getSelectedShopId() ||
-              ''
-            : localFirst.getActiveShopId()
-        const chosenShopMeta = chosenShopIdForJob
-          ? getMergedAvailableShopsForCustomer().find((s) => s.shopId === chosenShopIdForJob)
-          : null
-        const customerDropOffTime =
-          wrapper.querySelector('#new-job-dropoff-time')?.value.trim() || ''
-        const targetShopPk =
-          chosenShopMeta?.publicKey ||
-          (localFirst.state.role === 'customer' ? localFirst.getSelectedShopPublicKey() : '')
-
-        const newJob = {
-          id: 'job_' + Date.now().toString(36) + '_' + Math.random().toString(36).substring(2, 7),
-          name: jobName,
-          description: notes,
-          category: 'Repair',
-          colorTheme: color,
-          createdByRole: localFirst.state.role || 'customer',
-          ...(chosenShopIdForJob ? { shopId: chosenShopIdForJob } : {}),
-          ...(chosenShopMeta?.shopName ? { shopName: chosenShopMeta.shopName } : {}),
-          ...(targetShopPk ? { shopPublicKey: targetShopPk, ownerPublicKey: targetShopPk } : {}),
-          ...(localFirst.state.role === 'customer' || customerDropOffTime
-            ? {
-                booking: {
-                  status: 'pending',
-                  customerDropOffTime,
-                  shopConfirmedTime: '',
-                  rejectionReason: '',
-                  shopName: chosenShopMeta?.shopName || ''
-                }
-              }
-            : {}),
-          bike: bikeIdToUse,
-          theBike: { id: bikeIdToUse, make, model, color },
-          customer: { name: custName, phone: custPhone, email: custEmail },
+      let bikeIdToUse = chosenBikeId
+      if (bikeIdToUse) {
+        localFirst.saveBike({
+          id: bikeIdToUse,
+          make,
+          model,
+          color,
+          ...(customerIdToUse ? { customerId: customerIdToUse } : {}),
           phone: custPhone,
-          email: custEmail,
-          services,
-          ...(Number.isFinite(servicePrice) && servicePrice > 0 ? { maxPrice: servicePrice } : {}),
-          due,
-          status: initialStatus,
-          createdAt: todayKey,
-          updatedAt: Date.now(),
-          logs: {
-            [todayKey]: {
-              count: 1,
-              note: notes ? `[${initialStatus}] ${notes}` : `Status → ${initialStatus}`,
-              status: initialStatus
+          customer: { name: custName, phone: custPhone, email: custEmail }
+        })
+      } else if (make || model) {
+        const newBikeId =
+          'bike_' + Date.now().toString(36) + '_' + Math.random().toString(36).substring(2, 7)
+        localFirst.saveBike({
+          id: newBikeId,
+          make,
+          model,
+          color,
+          ...(customerIdToUse ? { customerId: customerIdToUse } : {}),
+          phone: custPhone,
+          customer: { name: custName, phone: custPhone, email: custEmail }
+        })
+        bikeIdToUse = newBikeId
+      }
+
+      const jobName =
+        `${make} ${model}`.trim() || (custName ? `${custName}'s Bike` : 'Bike Repair Job')
+      const todayKey = localFirst.getTodayKey()
+      const services = []
+
+      if (pendingNewJobParts.length > 0) {
+        const baseTs = Date.now()
+        pendingNewJobParts.forEach((item, idx) => {
+          const itemPrice = +item.itemPrice || 0
+          const labourPriceVal = +item.labourPrice || 0
+          services.push({
+            id: `prt_${baseTs}_${idx}`,
+            type: 'part',
+            partId: item.partId,
+            title: item.title,
+            ...(item.jobDescription ? { description: item.jobDescription } : {}),
+            itemPrice,
+            labourPrice: labourPriceVal,
+            price: itemPrice + labourPriceVal,
+            num: Math.max(1, parseInt(item.num || '1', 10) || 1)
+          })
+        })
+      }
+
+      if (serviceTitle) {
+        services.push({
+          id: 'srv_' + Date.now(),
+          type: 'service',
+          title: serviceTitle,
+          price: servicePrice || 0,
+          num: 1
+        })
+      }
+
+      if (labourTitle || labourPrice > 0) {
+        services.push({
+          id: 'lab_' + Date.now(),
+          type: 'labour',
+          title: labourTitle || 'Workshop Labour',
+          itemPrice: 0,
+          labourPrice: labourPrice || 0,
+          price: labourPrice || 0,
+          num: 1
+        })
+      }
+
+      const chosenShopIdForJob =
+        localFirst.state.role === 'customer'
+          ? wrapper.querySelector('#new-job-shop-select')?.value.trim() ||
+            localFirst.getSelectedShopId() ||
+            ''
+          : localFirst.getActiveShopId()
+      const chosenShopMeta = chosenShopIdForJob
+        ? getMergedAvailableShopsForCustomer().find((s) => s.shopId === chosenShopIdForJob)
+        : null
+      const customerDropOffTime =
+        wrapper.querySelector('#new-job-dropoff-time')?.value.trim() || ''
+      const targetShopPk =
+        chosenShopMeta?.publicKey ||
+        (localFirst.state.role === 'customer' ? localFirst.getSelectedShopPublicKey() : '')
+      const isStaffBooking = localFirst.state.role !== 'customer'
+      const ownShopId = String(localFirst.state.profile?.shopId || '').trim()
+      const isBookingIntoOwnShop =
+        isStaffBooking ||
+        Boolean(
+          (ownShopId && chosenShopIdForJob && chosenShopIdForJob === ownShopId) ||
+            (targetShopPk && localFirst.CLIENT_ID && targetShopPk === localFirst.CLIENT_ID)
+        )
+      const resolvedShopName =
+        chosenShopMeta?.shopName ||
+        (isBookingIntoOwnShop ? localFirst.state.profile?.shopName || '' : '')
+      const bookingBlock = isBookingIntoOwnShop
+        ? customerDropOffTime || !isStaffBooking
+          ? {
+              status: 'accepted',
+              customerDropOffTime,
+              shopConfirmedTime: customerDropOffTime,
+              rejectionReason: '',
+              shopName: resolvedShopName,
+              decidedAt: Date.now(),
+              decidedBy:
+                localFirst.state.profile?.displayName || resolvedShopName || 'Bike Shop',
+              decidedByPublicKey: localFirst.CLIENT_ID || '',
+              selfBooked: true
             }
+          : null
+        : {
+            status: 'pending',
+            customerDropOffTime,
+            shopConfirmedTime: '',
+            rejectionReason: '',
+            shopName: chosenShopMeta?.shopName || ''
+          }
+
+      const newJob = {
+        id: 'job_' + Date.now().toString(36) + '_' + Math.random().toString(36).substring(2, 7),
+        name: jobName,
+        description: notes,
+        category: 'Repair',
+        colorTheme: color,
+        createdByRole: localFirst.state.role || 'customer',
+        ...(chosenShopIdForJob ? { shopId: chosenShopIdForJob } : {}),
+        ...(resolvedShopName ? { shopName: resolvedShopName } : {}),
+        ...(targetShopPk ? { shopPublicKey: targetShopPk, ownerPublicKey: targetShopPk } : {}),
+        ...(bookingBlock ? { booking: bookingBlock } : {}),
+        bike: bikeIdToUse,
+        theBike: { id: bikeIdToUse, make, model, color },
+        ...(customerIdToUse ? { customerId: customerIdToUse } : {}),
+        customer: { name: custName, phone: custPhone, email: custEmail },
+        phone: custPhone,
+        email: custEmail,
+        services,
+        ...(Number.isFinite(servicePrice) && servicePrice > 0 ? { maxPrice: servicePrice } : {}),
+        due,
+        status: initialStatus,
+        createdAt: todayKey,
+        updatedAt: Date.now(),
+        logs: {
+          [todayKey]: {
+            count: 1,
+            note: notes ? `[${initialStatus}] ${notes}` : `Status → ${initialStatus}`,
+            status: initialStatus
           }
         }
+      }
 
-        localFirst.saveJob(newJob)
-        showCreateForm = false
-        preselectedBikeId = ''
-        prefillMake = ''
-        prefillModel = ''
-        prefillDropOff = ''
-        prefillNotes = ''
-        pendingNewJobParts = []
-        newJobPartSearchQuery = ''
-        userEditedMaxPrice = false
-        newJobMaxPriceValue = '45'
-        syncRouteUrl('/jobs')
+      if (openTrackingQr) {
+        const shareDocId = localFirst.generateShareDocId()
+        newJob.sharing = {
+          enabled: true,
+          docId: shareDocId,
+          collection: shareDocId,
+          password: localFirst.generateRandomPassword(16),
+          editorSecret: localFirst.generateRandomPassword(16),
+          readOnly: false,
+          enableChat: true
+        }
+      }
+
+      localFirst.saveJob(newJob)
+      showCreateForm = false
+      preselectedBikeId = ''
+      preselectedCustomerId = ''
+      newJobCustomerSearchQuery = ''
+      prefillMake = ''
+      prefillModel = ''
+      prefillDropOff = ''
+      prefillNotes = ''
+      pendingNewJobParts = []
+      newJobPartSearchQuery = ''
+      userEditedMaxPrice = false
+      newJobMaxPriceValue = '45'
+      syncRouteUrl('/jobs')
+
+      if (openTrackingQr) {
+        activeShareModalJobId = newJob.id
+        shareModalPrintMode = null
+        localFirst
+          .enableJobSharing(newJob.id, { allowOfflineFallback: true })
+          .catch((err) => {
+            console.warn('Offline or Firestore share upload warning:', err)
+          })
+          .finally(() => {
+            if (activeShareModalJobId === newJob.id) {
+              render()
+            }
+          })
+        setBanner(`Booked in "${jobName}" — Customer Tracking QR ready!`, 'success')
+      } else {
         setBanner(`Saved job "${jobName}" locally!`, 'success')
-      })
+      }
+    }
+
+    const saveJobBtn = wrapper.querySelector('#btn-save-job')
+    if (saveJobBtn) {
+      saveJobBtn.addEventListener('click', () => submitNewJob({ openTrackingQr: false }))
+    }
+
+    const bookInQrBtn = wrapper.querySelector('#btn-book-in-qr')
+    if (bookInQrBtn) {
+      bookInQrBtn.addEventListener('click', () => submitNewJob({ openTrackingQr: true }))
     }
 
     const searchInput = wrapper.querySelector('#jobs-search-input')
@@ -2312,13 +2791,23 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
           job.sharing.docId = job.sharing.docId || localFirst.generateShareDocId()
           job.sharing.collection = job.sharing.docId
           job.sharing.password = job.sharing.password || localFirst.generateRandomPassword(16)
+          job.sharing.editorSecret =
+            job.sharing.editorSecret || localFirst.generateRandomPassword(16)
           job.sharing.enableChat = true
           localFirst.saveState(true)
-          localFirst.enableJobSharing(jobId).catch((err) => {
-            console.warn('Offline or Firestore share upload warning:', err)
-          })
+          localFirst
+            .enableJobSharing(jobId, { allowOfflineFallback: true })
+            .catch((err) => {
+              console.warn('Offline or Firestore share upload warning:', err)
+            })
+            .finally(() => {
+              if (activeShareModalJobId === jobId) {
+                render()
+              }
+            })
         }
         activeShareModalJobId = jobId
+        shareModalPrintMode = null
         render()
       })
     })
@@ -2335,6 +2824,11 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
       getActiveShareModalJobId: () => activeShareModalJobId,
       onClose: () => {
         activeShareModalJobId = null
+        shareModalPrintMode = null
+        render()
+      },
+      onSetPrintMode: (mode) => {
+        shareModalPrintMode = mode || null
         render()
       }
     })
@@ -2393,6 +2887,9 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
       showPartsCatalogue &&
       (Boolean(editingPartId) ||
         Boolean(wrapper.querySelector('#cat-part-title')?.value.trim()))
+    const isTypingInCustomersForm =
+      showCustomersPanel &&
+      (showAddCustomerForm || Boolean(editingCustomerId) || Boolean(customerSearchQuery.trim()))
     if (
       !showRoleSwitcher &&
       !isInShopOwnerSetup &&
@@ -2401,6 +2898,7 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
       !showAddBikeForm &&
       !showShopPages &&
       !activeShareModalJobId &&
+      !isTypingInCustomersForm &&
       (!showPartsCatalogue || (isSyncEvent && !isTypingInPartsForm))
     ) {
       render()

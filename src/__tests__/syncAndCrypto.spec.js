@@ -1178,6 +1178,8 @@ describe('Sync, Encryption, LAN & Conflict Resolution', () => {
       'profile',
       'bikes',
       'deletedBikeIds',
+      'customers',
+      'deletedCustomerIds',
       'parts',
       'privateParts',
       'deletedPartIds',
@@ -2904,9 +2906,9 @@ describe('Sync, Encryption, LAN & Conflict Resolution', () => {
       await vi.waitFor(async () => {
         const unlockedKp = await CryptoKeys.getOrCreateUserKeyPair()
         expect(unlockedKp.publicKeyBase64).toBe(ownerKp.publicKeyBase64)
+        expect(localFirst.CLIENT_ID).toBe(ownerKp.publicKeyBase64)
+        expect(localFirst.SyncManager.hasRecoverableOwnerSigningKey()).toBe(false)
       })
-      expect(localFirst.CLIENT_ID).toBe(ownerKp.publicKeyBase64)
-      expect(localFirst.SyncManager.hasRecoverableOwnerSigningKey()).toBe(false)
 
       // Inline PWA Revoke UI (no window.prompt!) opens confirmation form inside Connected Devices
       await vi.waitFor(() => {
@@ -3341,5 +3343,87 @@ describe('Sync, Encryption, LAN & Conflict Resolution', () => {
       localFirst.SyncTargets.Firestore.init = origInit
       localFirst.SyncTargets.Firestore.db = origDb
     }
+  })
+
+  it('syncs customers privately inside the bikes bucket with tombstones & selective backup restore, and NEVER leaks customer PII into shop_public', async () => {
+    localFirst.resetState()
+    localFirst.setRole('shop', {
+      displayName: 'Marcus',
+      shopName: 'Privacy Test Cycles',
+      openingHours: 'Mon-Fri 9-6',
+      geohash: 'gcpvj0du'
+    })
+    const cAlice = await localFirst.saveCustomer({
+      id: 'cust_alice',
+      name: 'Alice Secret',
+      phone: '07700 900888',
+      email: 'alice.secret@example.com',
+      notes: 'VIP commuter'
+    })
+    const cBob = await localFirst.saveCustomer({
+      id: 'cust_bob',
+      name: 'Bob Removed',
+      phone: '07700 900999'
+    })
+
+    // 1. Public shop bundle MUST NOT leak any customer PII
+    const pubBundle = await localFirst.buildPublicShopShareBundle()
+    const pubJson = JSON.stringify(pubBundle)
+    expect(pubJson).not.toContain('Alice Secret')
+    expect(pubJson).not.toContain('07700 900888')
+    expect(pubJson).not.toContain('alice.secret@example.com')
+    expect(pubJson).not.toContain('cust_alice')
+    expect(pubBundle.customers).toBeUndefined()
+
+    // 2. Sharded LAN/Cloud bikes bucket round-trips customers + tombstones
+    const payloadA = localFirst.getPayloadFromState()
+    const bucketsA = localFirst.splitPayloadIntoBuckets(payloadA)
+    expect(bucketsA.bikes.customers.length).toBe(2)
+    expect(bucketsA.jobs.customers).toBeUndefined()
+    const assembledA = localFirst.assembleBucketsIntoPayload(bucketsA)
+    expect(assembledA.customers.map((c) => c.id).sort()).toEqual(['cust_alice', 'cust_bob'])
+
+    // Device B deletes Bob and updates Alice's notes -> tombstone wins on merge
+    const payloadB = JSON.parse(JSON.stringify(assembledA))
+    payloadB.customers = payloadB.customers
+      .filter((c) => c.id !== cBob.id)
+      .map((c) => (c.id === cAlice.id ? { ...c, notes: 'Updated on desk', updatedAt: Date.now() + 5000 } : c))
+    payloadB.deletedCustomerIds = [cBob.id]
+    payloadB.updatedAt = Date.now() + 5000
+
+    const merged = localFirst.mergeStatePayloads(payloadA, payloadB)
+    expect(merged.customers.map((c) => c.id)).toEqual(['cust_alice'])
+    expect(merged.customers[0].notes).toBe('Updated on desk')
+    expect(merged.deletedCustomerIds).toContain('cust_bob')
+
+    // 3. Backup summary & selective import respects customers checkbox
+    const summary = localFirst.summarizeBackupPayload(payloadA)
+    expect(summary.customersCount).toBe(2)
+
+    localFirst.resetState()
+    localFirst.setRole('shop', { displayName: 'Fresh', shopName: 'Fresh Shop' })
+    const resWithoutCustomers = localFirst.importBackupPayload(payloadA, {
+      profile: false,
+      parts: false,
+      pages: false,
+      bikes: false,
+      customers: false,
+      jobs: false,
+      settings: false
+    })
+    expect(resWithoutCustomers.customersCount).toBe(0)
+    expect(localFirst.getCustomers().length).toBe(0)
+
+    const resWithCustomers = localFirst.importBackupPayload(payloadA, {
+      profile: false,
+      parts: false,
+      pages: false,
+      bikes: false,
+      customers: true,
+      jobs: false,
+      settings: false
+    })
+    expect(resWithCustomers.customersCount).toBe(2)
+    expect(localFirst.getCustomers().length).toBe(2)
   })
 })

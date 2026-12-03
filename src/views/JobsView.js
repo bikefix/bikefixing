@@ -159,6 +159,31 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
   let backupBannerDismissed = false
   let statusBannerMsg = ''
   let statusBannerType = 'info'
+  let visibleJobsLimit = 40
+  let visibleBikesLimit = 24
+  let bikesSectionCollapsed = null
+  let unsubPublicShops = null
+
+  function ensurePublicShopsSubscription() {
+    if (unsubPublicShops) return
+    if (
+      localFirst.state?.role === 'customer' &&
+      app &&
+      typeof app.getPublicShops === 'function'
+    ) {
+      unsubPublicShops = app.getPublicShops((shops) => {
+        remotePublicShops = Array.isArray(shops) ? shops : []
+        localFirst.maybeAutoSelectDefaultShop(remotePublicShops).catch(() => {})
+        if (
+          showCreateForm &&
+          localFirst.state.role === 'customer' &&
+          typeof syncCreateFormShopPicker === 'function'
+        ) {
+          syncCreateFormShopPicker()
+        }
+      })
+    }
+  }
 
   function syncRouteUrl(targetPath) {
     if (
@@ -549,9 +574,53 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
     const roleVisibleJobs = localFirst.getVisibleJobsForRole(role)
     const receptionistSummary = isReceptionist ? localFirst.getReceptionistInShopSummary() : null
     const allBikes = localFirst.state.bikes || []
-    const allCustomers = localFirst.getCustomers()
+    const allJobsAll = localFirst.state.jobs || []
+    const bikeById = new Map()
+    const jobsByBikeId = new Map()
+    for (let i = 0; i < allBikes.length; i++) {
+      const b = allBikes[i]
+      if (b && b.id) bikeById.set(b.id, b)
+    }
+    for (let i = 0; i < allJobsAll.length; i++) {
+      const j = allJobsAll[i]
+      if (!j) continue
+      const bId = j.bike || j.theBike?.id || ''
+      if (!bId) continue
+      let list = jobsByBikeId.get(bId)
+      if (!list) {
+        list = []
+        jobsByBikeId.set(bId, list)
+      }
+      list.push(j)
+    }
+    const historyCountByBikeId = new Map()
+    for (let i = 0; i < allBikes.length; i++) {
+      const b = allBikes[i]
+      if (!b || !b.id) continue
+      const manual = Array.isArray(b.history) ? b.history : []
+      const linked = jobsByBikeId.get(b.id) || []
+      if (manual.length === 0) {
+        historyCountByBikeId.set(b.id, linked.length)
+      } else {
+        const seenJobIds = new Set()
+        for (let m = 0; m < manual.length; m++) {
+          if (manual[m]?.jobId) seenJobIds.add(manual[m].jobId)
+        }
+        let extra = 0
+        for (let k = 0; k < linked.length; k++) {
+          if (!seenJobIds.has(linked[k].id)) extra++
+        }
+        historyCountByBikeId.set(b.id, manual.length + extra)
+      }
+    }
+    const isBikesCollapsed =
+      bikesSectionCollapsed !== null ? bikesSectionCollapsed : allBikes.length > 12
+    const allCustomersCount = Array.isArray(localFirst.state.customers)
+      ? localFirst.state.customers.length
+      : 0
+    const allCustomers = showCustomersPanel || showCreateForm ? localFirst.getCustomers() : []
     const partsCatalogue = localFirst.getPartsCatalogue()
-    const selectedBikeForCreate = preselectedBikeId ? localFirst.getBike(preselectedBikeId) : null
+    const selectedBikeForCreate = preselectedBikeId ? bikeById.get(preselectedBikeId) || null : null
     const selectedCustomerForCreate = preselectedCustomerId
       ? localFirst.getCustomer(preselectedCustomerId)
       : selectedBikeForCreate?.customerId
@@ -654,7 +723,7 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
               isShop || isReceptionist
                 ? `
               <button type="button" id="btn-toggle-customers" class="btn ${showCustomersPanel ? 'btn-primary' : 'btn-secondary'}" data-testid="btn-customers">
-                Customers (${allCustomers.length})
+                Customers (${allCustomersCount})
               </button>
             `
                 : ''
@@ -972,7 +1041,11 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
               expandedBikeHistoryId,
               editingBikeId,
               isShop,
-              app
+              app,
+              jobsByBikeId,
+              historyCountByBikeId,
+              bikesCollapsed: isBikesCollapsed,
+              visibleBikesLimit
             })
           : ''
       }
@@ -1313,9 +1386,10 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
           </div>
         `
             : filteredJobs
+                .slice(0, visibleJobsLimit)
                 .map((job) => {
                   const st = getStatus(job)
-                  const linkedBike = job.bike ? localFirst.getBike(job.bike) : null
+                  const linkedBike = job.bike ? bikeById.get(job.bike) || null : null
                   const bikeColor =
                     linkedBike?.color || job.colorTheme || job.theBike?.color || '#33B679'
                   const bikeTitle = linkedBike
@@ -1324,7 +1398,7 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
                       ? `${job.theBike.make || ''} ${job.theBike.model || ''}`.trim()
                       : job.name
                   const bikeHistoryCount = linkedBike
-                    ? localFirst.getBikeFullHistory(linkedBike.id).length
+                    ? historyCountByBikeId.get(linkedBike.id) || 0
                     : 0
                   const isShared = Boolean(job.sharing && job.sharing.enabled)
                   const isReadOnly = Boolean(job.sharing && job.sharing.readOnly)
@@ -1615,6 +1689,15 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
                 })
                 .join('')
         }
+        ${
+          filteredJobs.length > visibleJobsLimit
+            ? `<div style="text-align: center; margin-top: 10px;">
+                <button type="button" id="btn-show-more-jobs" data-testid="btn-show-more-jobs" class="btn btn-secondary">
+                  Show more jobs (${filteredJobs.length - visibleJobsLimit} remaining)
+                </button>
+              </div>`
+            : ''
+        }
       </div>
 
       ${renderShareModalHtml(activeShareModalJobId, {
@@ -1830,8 +1913,25 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
       setShowAddBikeForm: (val) => {
         showAddBikeForm = val
       },
+      onToggleCollapsed: () => {
+        const curCollapsed =
+          bikesSectionCollapsed !== null
+            ? bikesSectionCollapsed
+            : (localFirst.state.bikes || []).length > 12
+        bikesSectionCollapsed = !curCollapsed
+        render()
+      },
+      onShowMoreBikes: () => {
+        visibleBikesLimit += 24
+        render()
+      },
       setBanner,
       render
+    })
+
+    wrapper.querySelector('#btn-show-more-jobs')?.addEventListener('click', () => {
+      visibleJobsLimit += 40
+      render()
     })
 
     wrapper.querySelectorAll('[data-action="edit-job"]').forEach((btn) => {
@@ -2768,7 +2868,6 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
       sel.addEventListener('change', () => {
         const jobId = sel.getAttribute('data-job-id')
         localFirst.updateJobStatus(jobId, sel.value)
-        render()
       })
     })
 
@@ -2816,7 +2915,6 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
       btn.addEventListener('click', () => {
         const jobId = btn.getAttribute('data-job-id')
         localFirst.deleteJob(jobId)
-        render()
       })
     })
 
@@ -2882,6 +2980,9 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
       if (searchEl) searchEl.dispatchEvent(new Event('input', { bubbles: true }))
       return
     }
+    if (detail && detail.type === 'role') {
+      ensurePublicShopsSubscription()
+    }
     const isSyncEvent = detail && (detail.type === 'multi_device_sync' || detail.type === 'apply')
     const isTypingInPartsForm =
       showPartsCatalogue &&
@@ -2905,20 +3006,7 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
     }
   })
 
-  const unsubPublicShops =
-    app && typeof app.getPublicShops === 'function'
-      ? app.getPublicShops((shops) => {
-          remotePublicShops = Array.isArray(shops) ? shops : []
-          localFirst.maybeAutoSelectDefaultShop(remotePublicShops).catch(() => {})
-          if (
-            showCreateForm &&
-            localFirst.state.role === 'customer' &&
-            typeof syncCreateFormShopPicker === 'function'
-          ) {
-            syncCreateFormShopPicker()
-          }
-        })
-      : null
+  ensurePublicShopsSubscription()
 
   return () => {
     unsub()

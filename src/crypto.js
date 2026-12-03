@@ -325,6 +325,7 @@ export const CryptoKeys = {
   arrayBufferToBase64,
   base64ToArrayBuffer,
   _cachedKeyPair: null,
+  _inFlightKeyPairPromise: null,
 
   sha256Hex(input) {
     const subtle = getSubtleCrypto()
@@ -412,6 +413,9 @@ export const CryptoKeys = {
     if (this._cachedKeyPair) {
       return Promise.resolve(this._cachedKeyPair)
     }
+    if (this._inFlightKeyPairPromise) {
+      return this._inFlightKeyPairPromise
+    }
 
     let stored = null
     if (typeof localStorage !== 'undefined') {
@@ -424,24 +428,28 @@ export const CryptoKeys = {
       }
     }
 
-    if (stored && stored.privateKeyJwk && stored.publicKeySpki) {
-      return Promise.all([
-        this.importPrivateKey(stored.privateKeyJwk),
-        this.importPublicKey(stored.publicKeySpki)
-      ])
-        .then((keys) => {
-          const result = {
-            privateKey: keys[0],
-            publicKey: keys[1],
-            publicKeyBase64: stored.publicKeySpki
-          }
-          this._cachedKeyPair = result
-          return result
-        })
-        .catch(() => this._createNewUserKeyPair())
-    }
+    const work =
+      stored && stored.privateKeyJwk && stored.publicKeySpki
+        ? Promise.all([
+            this.importPrivateKey(stored.privateKeyJwk),
+            this.importPublicKey(stored.publicKeySpki)
+          ])
+            .then((keys) => {
+              const result = {
+                privateKey: keys[0],
+                publicKey: keys[1],
+                publicKeyBase64: stored.publicKeySpki
+              }
+              this._cachedKeyPair = result
+              return result
+            })
+            .catch(() => this._createNewUserKeyPair())
+        : this._createNewUserKeyPair()
 
-    return this._createNewUserKeyPair()
+    this._inFlightKeyPairPromise = work.finally(() => {
+      this._inFlightKeyPairPromise = null
+    })
+    return this._inFlightKeyPairPromise
   },
 
   _createNewUserKeyPair() {
@@ -478,6 +486,7 @@ export const CryptoKeys = {
           publicKeyBase64: pubSpki
         }
         this._cachedKeyPair = result
+        this._inFlightKeyPairPromise = null
         return result
       })
   },
@@ -562,6 +571,7 @@ export const CryptoKeys = {
           publicKeyBase64: pubSpki
         }
         this._cachedKeyPair = result
+        this._inFlightKeyPairPromise = null
         return result
       })
   },

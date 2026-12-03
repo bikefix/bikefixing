@@ -1,4 +1,4 @@
-import { getFirestoreDb } from './firebaseClient.js'
+import { getFirestoreDbAsync } from './firebaseClient.js'
 import { createFirestoreBackupMethods } from './firestoreBackup.js'
 import { createFirestoreSharedJobMethods } from './firestoreSharedJobs.js'
 import { createFirestoreChatMethods } from './firestoreChat.js'
@@ -15,12 +15,10 @@ export function createFirestoreSyncTarget(core) {
 
     init() {
       if (this.db) return Promise.resolve(this.db)
-      try {
-        this.db = getFirestoreDb()
-        return Promise.resolve(this.db)
-      } catch (e) {
-        return Promise.reject(e)
-      }
+      return getFirestoreDbAsync().then((db) => {
+        this.db = db
+        return db
+      })
     },
 
     ...createFirestoreBackupMethods(core),

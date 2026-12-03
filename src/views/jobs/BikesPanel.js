@@ -50,23 +50,46 @@ export function renderBikesListSectionHtml({
   expandedBikeHistoryId,
   editingBikeId,
   isShop,
-  app
+  app,
+  jobsByBikeId = null,
+  historyCountByBikeId = null,
+  bikesCollapsed = false,
+  visibleBikesLimit = 24
 }) {
+  const visibleBikes = bikesCollapsed ? [] : allBikes.slice(0, visibleBikesLimit)
+  const remainingBikes = bikesCollapsed ? 0 : Math.max(0, allBikes.length - visibleBikes.length)
   return `
     <div class="card edit-card bikes-garage-card" data-testid="bikes-list-section">
       <div class="card-title job-card-header">
         <h3>Bikes (${allBikes.length})</h3>
+        ${
+          allBikes.length > 0
+            ? `<button type="button" id="btn-toggle-bikes-collapsed" data-testid="btn-toggle-bikes-collapsed" class="btn btn-text btn-sm">
+                ${bikesCollapsed ? `Show Bikes (${allBikes.length}) &#9660;` : 'Hide &#9650;'}
+              </button>`
+            : ''
+        }
       </div>
-      <div class="card-text">
+      ${
+        bikesCollapsed
+          ? ''
+          : `<div class="card-text">
         ${
           allBikes.length === 0
             ? `<p class="panel-hint">No bikes saved yet. Add a bike or create a job below and your bike will be saved automatically for future reuse.</p>`
             : `<div class="bikes-grid">
-                ${allBikes
+                ${visibleBikes
                   .map((bike) => {
-                    const bikeJobs = localFirst.getJobsForBike(bike.id)
-                    const fullHistory = localFirst.getBikeFullHistory(bike.id)
+                    const bikeJobs = jobsByBikeId
+                      ? jobsByBikeId.get(bike.id) || []
+                      : localFirst.getJobsForBike(bike.id)
                     const isExpanded = expandedBikeHistoryId === bike.id
+                    const fullHistory = isExpanded ? localFirst.getBikeFullHistory(bike.id) : null
+                    const historyCount = fullHistory
+                      ? fullHistory.length
+                      : historyCountByBikeId
+                        ? historyCountByBikeId.get(bike.id) || 0
+                        : localFirst.getBikeFullHistory(bike.id).length
                     const isEditingBike = editingBikeId === bike.id
                     const textFg = app && app.fg ? app.fg(bike.color || '#33B679') : '#fff'
                     return `
@@ -104,7 +127,7 @@ export function renderBikesListSectionHtml({
                               data-action="toggle-bike-history"
                               data-bike-id="${bike.id}"
                             >
-                              History (${fullHistory.length}) ${isExpanded ? '&#9650;' : '&#9660;'}
+                              History (${historyCount}) ${isExpanded ? '&#9650;' : '&#9660;'}
                             </button>
                             ${
                               isShop && bikeJobs.length > 0
@@ -208,9 +231,19 @@ export function renderBikesListSectionHtml({
                     `
                   })
                   .join('')}
-              </div>`
+              </div>
+              ${
+                remainingBikes > 0
+                  ? `<div style="margin-top: 10px; text-align: center;">
+                      <button type="button" id="btn-show-more-bikes" data-testid="btn-show-more-bikes" class="btn btn-secondary btn-sm">
+                        Show more bikes (${remainingBikes} remaining)
+                      </button>
+                    </div>`
+                  : ''
+              }`
         }
-      </div>
+      </div>`
+      }
     </div>
   `
 }
@@ -223,10 +256,19 @@ export function bindBikesPanelEvents(
     getExpandedBikeHistoryId,
     setExpandedBikeHistoryId,
     setShowAddBikeForm,
+    onToggleCollapsed,
+    onShowMoreBikes,
     setBanner,
     render
   }
 ) {
+  wrapper.querySelector('#btn-toggle-bikes-collapsed')?.addEventListener('click', () => {
+    if (typeof onToggleCollapsed === 'function') onToggleCollapsed()
+  })
+
+  wrapper.querySelector('#btn-show-more-bikes')?.addEventListener('click', () => {
+    if (typeof onShowMoreBikes === 'function') onShowMoreBikes()
+  })
   wrapper.querySelectorAll('[data-action="edit-bike"]').forEach((btn) => {
     btn.addEventListener('click', () => {
       const bId = btn.getAttribute('data-bike-id')

@@ -1,7 +1,7 @@
-import { renderHomeView } from '../views/HomeView.js'
+const loadHomeView = () => import('../views/HomeView.js').then((m) => m.renderHomeView)
 
 export const routes = [
-  { path: '/', name: 'home', render: renderHomeView },
+  { path: '/', name: 'home', load: loadHomeView },
   {
     path: '/shop/:shopSlug/book',
     name: 'shop-book',
@@ -17,12 +17,12 @@ export const routes = [
   {
     path: '/shop/:shopSlug',
     name: 'shop-home',
-    render: renderHomeView
+    load: loadHomeView
   },
   {
     path: '/shop/:shopSlug/:pageSlug',
     name: 'shop-page',
-    render: renderHomeView
+    load: loadHomeView
   },
   {
     path: '/jobs',

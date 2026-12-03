@@ -1,6 +1,6 @@
 import localFirst from '../../localFirst.js'
 import { escapeAttr, escapeHtml } from '../viewUtils.js'
-import { buildPrintableTicketHtml } from '../JobView.js'
+import { buildPrintableTicketHtml } from '../printTicket.js'
 
 export function renderShareModalHtml(activeShareModalJobId, { printMode = null, app = null } = {}) {
   if (!activeShareModalJobId) return ''

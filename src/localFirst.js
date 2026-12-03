@@ -93,6 +93,7 @@ class LocalFirstCore extends EventTarget {
     // Default threshold: 4 MB (~80% of standard 5 MB localStorage quota)
     this.localStorageQuotaThresholdBytes = 4 * 1024 * 1024
     this._idbHydrated = false
+    this._lastLoadedRawJson = null
     this.activeStorageEngine =
       (typeof localStorage !== 'undefined' && localStorage.getItem('habitual_storage_engine')) ||
       'localStorage'
@@ -419,6 +420,8 @@ class LocalFirstCore extends EventTarget {
     }
     this._setupNotificationService()
     this._setupSyncManager()
+    this._idbHydrated = false
+    this._lastLoadedRawJson = null
     this.state = createInitialState()
     this.emitChange('reset')
   }
@@ -1675,14 +1678,101 @@ class LocalFirstCore extends EventTarget {
   backfillCustomersFromBikesAndJobs() {
     if (!this.state) return []
     if (!Array.isArray(this.state.customers)) this.state.customers = []
+    const deletedSet =
+      Array.isArray(this.state.deletedCustomerIds) && this.state.deletedCustomerIds.length > 0
+        ? new Set(this.state.deletedCustomerIds)
+        : null
+
+    // O(B + J + C) indexed lookup instead of O((B + J) * C) repeated scans
+    const byId = new Map()
+    const byPhone = new Map()
+    const byEmail = new Map()
+    const byName = new Map()
+    const indexCustomer = (c) => {
+      if (!c || !c.id) return
+      byId.set(c.id, c)
+      const np = this._normalizeCustomerPhone(c.phone)
+      if (np.length >= 5 && !byPhone.has(np)) byPhone.set(np, c)
+      const ne = this._normalizeCustomerEmail(c.email)
+      if (ne && !byEmail.has(ne)) byEmail.set(ne, c)
+      const nn = this._normalizeCustomerName(c.name)
+      if (nn) {
+        if (!byName.has(nn)) byName.set(nn, [])
+        byName.get(nn).push(c)
+      }
+    }
+    this.state.customers.forEach(indexCustomer)
+
+    const linkEntity = (entity) => {
+      if (!entity) return
+      if (entity.customerId && deletedSet && deletedSet.has(entity.customerId)) return
+      const name = String(entity.customer?.name || entity.forCustomer?.name || '').trim()
+      const phone = String(
+        entity.phone || entity.customer?.phone || entity.forCustomer?.phone || ''
+      ).trim()
+      const email = String(
+        entity.email || entity.customer?.email || entity.forCustomer?.email || ''
+      ).trim()
+      if (!name && !phone && !email) return
+
+      const normPhone = this._normalizeCustomerPhone(phone)
+      const normEmail = this._normalizeCustomerEmail(email)
+      const normName = this._normalizeCustomerName(name)
+
+      let existing =
+        (entity.customerId && byId.get(entity.customerId)) ||
+        (normPhone.length >= 5 && byPhone.get(normPhone)) ||
+        (normEmail && byEmail.get(normEmail)) ||
+        null
+      if (!existing && normName && byName.has(normName)) {
+        existing =
+          byName.get(normName).find((c) => {
+            const cPhone = this._normalizeCustomerPhone(c.phone)
+            const cEmail = this._normalizeCustomerEmail(c.email)
+            if (normPhone && cPhone && normPhone !== cPhone) return false
+            if (normEmail && cEmail && normEmail !== cEmail) return false
+            return true
+          }) || null
+      }
+
+      if (existing) {
+        if (!existing.name && name) existing.name = name
+        if (!existing.phone && phone) {
+          existing.phone = phone
+          if (normPhone.length >= 5 && !byPhone.has(normPhone)) byPhone.set(normPhone, existing)
+        }
+        if (!existing.email && email) {
+          existing.email = email
+          if (normEmail && !byEmail.has(normEmail)) byEmail.set(normEmail, existing)
+        }
+        entity.customerId = existing.id
+        return
+      }
+
+      const candidateId =
+        entity.customerId || this._deterministicLegacyCustomerId(name, phone, email)
+      if (deletedSet && deletedSet.has(candidateId)) return
+
+      const ts = typeof entity.updatedAt === 'number' ? entity.updatedAt : 0
+      const created = this._serializeCustomer({
+        id: candidateId,
+        name,
+        phone,
+        email,
+        notes: '',
+        createdAt: entity.createdAt || ts,
+        updatedAt: ts
+      })
+      if (!created) return
+      this.state.customers.push(created)
+      indexCustomer(created)
+      entity.customerId = created.id
+    }
+
     const bikes = this.state.bikes || []
-    bikes.forEach((bike) => {
-      this._ensureCustomerForEntity(bike, { deterministicId: true })
-    })
+    bikes.forEach(linkEntity)
     const jobs = this.state.jobs || []
-    jobs.forEach((job) => {
-      this._ensureCustomerForEntity(job, { deterministicId: true })
-    })
+    jobs.forEach(linkEntity)
     return this.state.customers
   }
 
@@ -2191,6 +2281,7 @@ class LocalFirstCore extends EventTarget {
 
   applyPayloadToState(parsed) {
     if (!parsed) return
+    this._lastLoadedRawJson = null
     if (!this.state) this.state = createInitialState()
 
     if (parsed.role !== undefined) {
@@ -2552,7 +2643,11 @@ class LocalFirstCore extends EventTarget {
       }
       const raw = localStorage.getItem(this.STORAGE_KEY)
       if (raw) {
+        if (raw === this._lastLoadedRawJson) {
+          return this.state
+        }
         this.applyPayloadToState(JSON.parse(raw))
+        this._lastLoadedRawJson = raw
       } else if (
         this.activeStorageEngine === 'indexedDB' &&
         !this._idbHydrated &&
@@ -2575,6 +2670,19 @@ class LocalFirstCore extends EventTarget {
   }
 
   loadStateAsync() {
+    if (this.activeStorageEngine === 'indexedDB' && this._idbHydrated) {
+      return Promise.resolve(this.state)
+    }
+    if (this.activeStorageEngine === 'localStorage' && typeof localStorage !== 'undefined') {
+      try {
+        const rawLocal = localStorage.getItem(this.STORAGE_KEY)
+        if (rawLocal && rawLocal === this._lastLoadedRawJson) {
+          return Promise.resolve(this.state)
+        }
+      } catch {
+        // fall through to driver
+      }
+    }
     const driver = this.getDriver()
     return driver
       .getItem(this.STORAGE_KEY)
@@ -2583,8 +2691,14 @@ class LocalFirstCore extends EventTarget {
           this._idbHydrated = true
         }
         if (raw) {
+          if (typeof raw === 'string' && raw === this._lastLoadedRawJson) {
+            return this.state
+          }
           const parsed = typeof raw === 'string' ? JSON.parse(raw) : raw
           this.applyPayloadToState(parsed)
+          if (typeof raw === 'string') {
+            this._lastLoadedRawJson = raw
+          }
         } else {
           this.loadState()
         }
@@ -2633,6 +2747,7 @@ class LocalFirstCore extends EventTarget {
         try {
           localStorage.setItem(this.STORAGE_KEY, payloadStr)
           localStorage.setItem('habitual_v2_active_engine', this.activeStorageEngine)
+          this._lastLoadedRawJson = payloadStr
         } catch (e) {
           if (this.activeStorageEngine === 'localStorage' || this.isQuotaExceededError(e)) {
             quotaTriggeredMigration = true

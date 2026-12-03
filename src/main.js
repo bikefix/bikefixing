@@ -5,11 +5,9 @@ import { createRouter } from './router/index.js'
 import { CryptoKeys, E2EE } from './crypto.js'
 import localFirst from './localFirst.js'
 import { renderSelectedShopFooter } from './views/viewUtils.js'
-import { getFirestoreDb } from './sync/firebaseClient.js'
+import { getFirestoreDbAsync } from './sync/firebaseClient.js'
 
 export { localFirst, CryptoKeys, E2EE }
-
-const fs = getFirestoreDb()
 
 const gbpFormatter = new Intl.NumberFormat('en-GB', {
   style: 'currency',
@@ -55,7 +53,7 @@ export const app = {
   E2EE,
   asyncUser,
   SimpleIDB,
-  fs,
+  fs: null,
 
   money(c) {
     if (typeof c === 'string') {
@@ -77,44 +75,52 @@ export const app = {
 
   getPublicShops(cb = () => {}) {
     let unsub = null
-    try {
-      unsub = fs.collection('shop_public').onSnapshot(
-        (snapshot) => {
-          const rawShops = []
-          snapshot.forEach((doc) => {
-            const d = doc.data() || {}
-            if (d.shopId || doc.id) {
-              rawShops.push({ shopId: doc.id, ...d })
-            }
-          })
-          Promise.all(
-            rawShops.map((shop) =>
-              shop.chunked && typeof localFirst.hydratePublicShopBundle === 'function'
-                ? localFirst.hydratePublicShopBundle(shop, fs).catch(() => shop)
-                : Promise.resolve(shop)
-            )
-          ).then((shops) => {
-            SimpleIDB.set('shop_public', shops).catch(() => {})
-            if (cb) cb(shops)
-          })
-        },
-        () => {
-          // Offline or permission fallback
-        }
-      )
-    } catch {
-      // ignore if Firestore not initialized
-    }
+    let cancelled = false
 
     SimpleIDB.get('shop_public')
       .then((cached) => {
-        if (Array.isArray(cached) && cached.length > 0 && cb) {
+        if (!cancelled && Array.isArray(cached) && cached.length > 0 && cb) {
           cb(cached)
         }
       })
       .catch(() => {})
 
+    getFirestoreDbAsync()
+      .then((db) => {
+        if (cancelled || !db) return
+        this.fs = db
+        unsub = db.collection('shop_public').onSnapshot(
+          (snapshot) => {
+            if (cancelled) return
+            const rawShops = []
+            snapshot.forEach((doc) => {
+              const d = doc.data() || {}
+              if (d.shopId || doc.id) {
+                rawShops.push({ shopId: doc.id, ...d })
+              }
+            })
+            Promise.all(
+              rawShops.map((shop) =>
+                shop.chunked && typeof localFirst.hydratePublicShopBundle === 'function'
+                  ? localFirst.hydratePublicShopBundle(shop, db).catch(() => shop)
+                  : Promise.resolve(shop)
+              )
+            ).then((shops) => {
+              SimpleIDB.set('shop_public', shops).catch(() => {})
+              if (!cancelled && cb) cb(shops)
+            })
+          },
+          () => {
+            // Offline or permission fallback
+          }
+        )
+      })
+      .catch(() => {
+        // Offline or unit-test fallback
+      })
+
     return () => {
+      cancelled = true
       if (typeof unsub === 'function') unsub()
     }
   },
@@ -181,7 +187,7 @@ export const app = {
 
     const outlet = root.querySelector('#router-outlet')
     this.router = createRouter(outlet, this)
-    this.router.resolve()
+    return this.router.resolve()
   }
 }
 
@@ -211,50 +217,56 @@ if (localFirst.hasRole()) {
 // Mount immediately using local-first state when stored in localStorage,
 // or hydrate IndexedDB first (>4 MB workshops) to avoid flashing the onboarding screen.
 const startAppAndSync = () => {
-  app.mount('#app')
-  asyncUser()
-    .then((user) => {
-      if (localFirst.hasRole()) {
-        app.user = user
-      }
-      if (
-        localFirst.SyncManager &&
-        typeof localFirst.SyncManager.isTargetEnabled === 'function' &&
-        localFirst.SyncManager.settings.passphrase
-      ) {
-        const hasFs = localFirst.SyncManager.isTargetEnabled('firestore')
-        const hasLan = localFirst.SyncManager.isTargetEnabled('localLan')
-        if (hasFs) {
-          localFirst.SyncTargets.Firestore.startLiveSync()
-        }
-        if (hasLan && localFirst.SyncTargets.LocalLAN) {
-          localFirst.SyncTargets.LocalLAN.startLiveSync()
-        }
-        if (hasFs || hasLan) {
-          localFirst.SyncManager.pullAndMergeAll().catch(() => {})
-        }
-      }
-      localFirst.SyncTargets.Firestore.startAllSharedJobLiveSyncs()
-      if (typeof localFirst.requestPersistentStorage === 'function') {
-        localFirst.requestPersistentStorage().catch(() => {})
-      }
-      if (
-        typeof navigator === 'undefined' ||
-        navigator.onLine !== false
-      ) {
-        const hasPendingChat =
-          typeof localFirst.SyncTargets.Firestore.getOfflineChatOutbox === 'function' &&
-          localFirst.SyncTargets.Firestore.getOfflineChatOutbox().length > 0
-        const hasPendingJobs =
-          typeof localFirst.SyncTargets.Firestore.getDirtySharedJobIds === 'function' &&
-          localFirst.SyncTargets.Firestore.getDirtySharedJobIds().length > 0
-        if ((hasPendingChat || hasPendingJobs) && typeof localFirst.flushOfflineQueues === 'function') {
-          localFirst.flushOfflineQueues().catch(() => {})
-        }
-      }
-    })
-    .catch((e) => {
-      console.warn('Local-first startup note:', e)
+  Promise.resolve(app.mount('#app'))
+    .catch(() => {})
+    .finally(() => {
+      asyncUser()
+        .then((user) => {
+          if (localFirst.hasRole()) {
+            app.user = user
+          }
+          if (
+            localFirst.SyncManager &&
+            typeof localFirst.SyncManager.isTargetEnabled === 'function' &&
+            localFirst.SyncManager.settings.passphrase
+          ) {
+            const hasFs = localFirst.SyncManager.isTargetEnabled('firestore')
+            const hasLan = localFirst.SyncManager.isTargetEnabled('localLan')
+            if (hasFs) {
+              localFirst.SyncTargets.Firestore.startLiveSync()
+            }
+            if (hasLan && localFirst.SyncTargets.LocalLAN) {
+              localFirst.SyncTargets.LocalLAN.startLiveSync()
+            }
+            if (hasFs || hasLan) {
+              localFirst.SyncManager.pullAndMergeAll().catch(() => {})
+            }
+          }
+          localFirst.SyncTargets.Firestore.startAllSharedJobLiveSyncs()
+          if (typeof localFirst.requestPersistentStorage === 'function') {
+            localFirst.requestPersistentStorage().catch(() => {})
+          }
+          if (
+            typeof navigator === 'undefined' ||
+            navigator.onLine !== false
+          ) {
+            const hasPendingChat =
+              typeof localFirst.SyncTargets.Firestore.getOfflineChatOutbox === 'function' &&
+              localFirst.SyncTargets.Firestore.getOfflineChatOutbox().length > 0
+            const hasPendingJobs =
+              typeof localFirst.SyncTargets.Firestore.getDirtySharedJobIds === 'function' &&
+              localFirst.SyncTargets.Firestore.getDirtySharedJobIds().length > 0
+            if (
+              (hasPendingChat || hasPendingJobs) &&
+              typeof localFirst.flushOfflineQueues === 'function'
+            ) {
+              localFirst.flushOfflineQueues().catch(() => {})
+            }
+          }
+        })
+        .catch((e) => {
+          console.warn('Local-first startup note:', e)
+        })
     })
 }
 

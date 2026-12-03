@@ -1328,4 +1328,88 @@ describe('Jobs, Bikes, Roles & Routing', () => {
       cleanupBlocked()
     }
   })
+
+  it('skips redundant loadState() re-parses, skips public shops listener for workshop staff, and paginates large jobs/bikes lists', () => {
+    localFirst.setRole('shop', { displayName: 'Marcus', shopName: 'Fast Workshop' })
+    const bikes = []
+    const jobs = []
+    for (let i = 0; i < 55; i++) {
+      bikes.push({
+        id: `bike_perf_${i}`,
+        make: 'Brompton',
+        model: `Model ${i}`,
+        color: '#33B679',
+        customer: { name: `Customer ${i}`, phone: `07700 90${String(i).padStart(4, '0')}`, email: '' },
+        history: [],
+        updatedAt: 1000 + i
+      })
+      jobs.push({
+        id: `job_perf_${i}`,
+        name: `Brompton Model ${i}`,
+        bike: `bike_perf_${i}`,
+        theBike: { id: `bike_perf_${i}`, make: 'Brompton', model: `Model ${i}`, color: '#33B679' },
+        customer: { name: `Customer ${i}`, phone: `07700 90${String(i).padStart(4, '0')}`, email: '' },
+        status: 'Booked',
+        Booked: 'h1',
+        services: [],
+        logs: {},
+        updatedAt: 1000 + i
+      })
+    }
+    localFirst.applyPayloadToState({
+      version: 3,
+      role: 'shop',
+      profile: { displayName: 'Marcus', shopName: 'Fast Workshop' },
+      bikes,
+      jobs
+    })
+    localFirst.saveState(true)
+
+    // 1. Calling loadState() again when localStorage has not changed does NOT emit redundant 'apply'
+    let applyCount = 0
+    const unsub = localFirst.subscribe((d) => {
+      if (d?.type === 'apply') applyCount++
+    })
+    localFirst.loadState()
+    localFirst.loadState()
+    expect(applyCount).toBe(0)
+    unsub()
+
+    // 2. Shop Owner on /jobs does NOT trigger app.getPublicShops(), auto-collapses >12 bikes, and paginates >40 jobs
+    let publicShopCalls = 0
+    const mockApp = {
+      getPublicShops() {
+        publicShopCalls++
+        return () => {}
+      }
+    }
+    const shopEl = document.createElement('div')
+    const cleanupShop = renderJobsView(shopEl, mockApp)
+    expect(publicShopCalls).toBe(0)
+    expect(shopEl.querySelectorAll('.job-card').length).toBe(40)
+    expect(shopEl.querySelector('[data-testid="btn-show-more-jobs"]').textContent).toContain(
+      '15 remaining'
+    )
+    expect(shopEl.querySelectorAll('.bike-item-card').length).toBe(0)
+    expect(shopEl.querySelector('[data-testid="btn-toggle-bikes-collapsed"]').textContent).toContain(
+      'Show Bikes (55)'
+    )
+
+    // Clicking Show more jobs renders the rest; expanding Bikes shows paginated first 24 bikes
+    shopEl.querySelector('[data-testid="btn-show-more-jobs"]').click()
+    expect(shopEl.querySelectorAll('.job-card').length).toBe(55)
+    shopEl.querySelector('[data-testid="btn-toggle-bikes-collapsed"]').click()
+    expect(shopEl.querySelectorAll('.bike-item-card').length).toBe(24)
+    expect(shopEl.querySelector('[data-testid="btn-show-more-bikes"]').textContent).toContain(
+      '31 remaining'
+    )
+    cleanupShop()
+
+    // 3. Customer role DOES subscribe to public shops on /jobs
+    localFirst.setRole('customer', { displayName: 'Rider' })
+    const custEl = document.createElement('div')
+    const cleanupCust = renderJobsView(custEl, mockApp)
+    expect(publicShopCalls).toBe(1)
+    cleanupCust()
+  })
 })

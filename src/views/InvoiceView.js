@@ -350,6 +350,13 @@ export function buildInvoiceSheetHtml(job, app = null) {
       <footer class="invoice-footer">
         <div class="invoice-footer-text">
           Thank you for riding with <strong>${escapeHtml(shopName)}</strong>.
+          ${
+            job.signOff && job.signOff.signedAt
+              ? `<div class="invoice-signoff-line" data-testid="invoice-signoff-stamp">
+                  &#9989; <strong>Signed Off</strong> by ${escapeHtml(job.signOff.signedByName || 'Workshop Staff')} (${escapeHtml(job.signOff.shopName || shopName)})${job.signOff.signedDate ? ` on ${escapeHtml(job.signOff.signedDate)}` : ''}${job.signOff.note ? ` &mdash; ${escapeHtml(job.signOff.note)}` : ''}
+                </div>`
+              : ''
+          }
         </div>
         ${
           qrSvg
@@ -596,7 +603,7 @@ export function renderInvoiceView(container, app, params = {}) {
         paidDate: nextPaid ? current.paidDate || localFirst.getTodayKey() : '',
         updatedAt: Date.now()
       }
-      localFirst.saveJob(job)
+      localFirst.saveJob(job, { allowPostSignOffMetadataUpdate: true })
       feedbackMsg = nextPaid ? 'Invoice marked as Paid.' : 'Invoice marked as Unpaid.'
       feedbackType = 'success'
       render()
@@ -650,7 +657,7 @@ export function renderInvoiceView(container, app, params = {}) {
         notes,
         updatedAt: Date.now()
       }
-      localFirst.saveJob(job)
+      localFirst.saveJob(job, { allowPostSignOffMetadataUpdate: true })
       feedbackMsg = `Saved invoice ${invoiceNumber}!`
       feedbackType = 'success'
       showSettings = false

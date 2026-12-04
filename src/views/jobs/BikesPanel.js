@@ -1,5 +1,5 @@
 import localFirst from '../../localFirst.js'
-import { escapeAttr, formatMoney } from '../viewUtils.js'
+import { escapeAttr, escapeHtml, formatMoney } from '../viewUtils.js'
 
 export function renderAddBikePanelHtml({ isCustomer, displayName }) {
   return `
@@ -207,19 +207,37 @@ export function renderBikesListSectionHtml({
                                 fullHistory.length === 0
                                   ? '<p class="panel-hint">No history entries for this bike yet.</p>'
                                   : fullHistory
-                                      .map(
-                                        (h) => `
-                                        <div class="job-log-item">
+                                      .map((h) => {
+                                        const jobStillExists = Boolean(
+                                          h.jobId &&
+                                            (localFirst.state?.jobs || []).some(
+                                              (j) => j && j.id === h.jobId
+                                            )
+                                        )
+                                        return `
+                                        <div class="job-log-item ${h.signedOff ? 'job-log-item-signed' : ''}" data-history-entry-id="${escapeAttr(h.id || '')}">
                                           <div class="chat-msg-meta">
-                                            <strong>${h.date || ''}</strong>
-                                            <span class="local-badge">${h.type === 'job' ? `Workshop Job (${h.status})` : h.addedBy || 'Bike History'}</span>
-                                            ${h.cost ? `<span>${formatMoney(h.cost, app)}</span>` : ''}
-                                            ${h.jobId ? `<a href="/job/${h.jobId}">View Job</a>` : ''}
+                                            <strong>${escapeHtml(h.date || '')}</strong>
+                                            ${
+                                              h.signedOff && h.signOff
+                                                ? `<span class="signoff-verified-badge" data-testid="bike-history-signoff-badge">&#9989; Signed Off by ${escapeHtml(h.shop || h.signOff.shopName || 'Bike Shop')}</span>
+                                                   <span class="signoff-verify-pill" data-signoff-verify-badge="${escapeAttr(h.id || '')}">&#128274; Verifying&hellip;</span>`
+                                                : `<span class="local-badge">${escapeHtml(h.type === 'job' ? `Workshop Job (${h.status})` : h.addedBy || 'Bike History')}</span>`
+                                            }
+                                            ${h.cost !== undefined && h.cost !== '' && Number(h.cost) > 0 ? `<span>${formatMoney(h.cost, app)}</span>` : ''}
+                                            ${h.invoiceNumber ? `<span class="local-badge">${escapeHtml(h.invoiceNumber)}</span>` : ''}
+                                            ${
+                                              jobStillExists
+                                                ? `<a href="/job/${escapeAttr(h.jobId)}">View Job</a>`
+                                                : h.signedOff
+                                                  ? `<span class="local-badge" data-testid="permanent-bike-history-badge">Permanent Record</span>`
+                                                  : ''
+                                            }
                                           </div>
-                                          <div><strong>${h.title}</strong>${h.notes ? ` — ${h.notes}` : ''}</div>
+                                          <div><strong>${escapeHtml(h.title || '')}</strong>${h.notes ? ` — ${escapeHtml(h.notes)}` : ''}</div>
                                         </div>
                                       `
-                                      )
+                                      })
                                       .join('')
                               }
                             </div>

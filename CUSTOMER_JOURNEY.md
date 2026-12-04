@@ -1,6 +1,6 @@
 # Bikefix Customer Journey & Where Your Data Lives
 
-> **TL;DR:** You do not need an account or password to use Bikefix. Your bikes and repair history live on your own phone or computer and stay yours forever — even if you switch bike shops. To book a repair, pick a nearby shop and tap book, or just scan the unique QR code at the shop's front desk when you walk in. While your bike is being fixed, you can track progress live, chat with the shop, and view your final invoice. All personal details are scrambled before going online, so only you and the shop fixing your bike can read them. Turn on Sync or save a backup file if you ever want to move your history to a new phone.
+> **TL;DR:** You do not need an account or password to use Bikefix. Your bikes and repair history live on your own phone or computer and stay yours forever — even if you switch bike shops. To book a repair, pick a nearby shop and tap book, or just scan the unique QR code at the shop's front desk when you walk in. Once the shop accepts your job, only the shop can edit the job details while you can still watch live progress and chat together. When the repair is finished, the shop digitally signs it off and stamps a verified record permanently into your bike's history. All personal details are scrambled before going online, so only you and the shop fixing your bike can read them. Turn on Sync or save a backup file if you ever want to move your history to a new phone.
 
 Welcome to **Bikefix**. Unlike traditional booking portals that lock your bike history behind an account and store all your personal details on someone else's server, Bikefix is **local-first** and **zero-knowledge by default**.
 
@@ -105,7 +105,7 @@ flowchart LR
 
 - **If you booked in-app (Step 3):**
   - The bike shop's Owner or Receptionist receives your booking live in **Pending Approval** and either:
-    - **Accepts** with a **Shop Confirmed Drop-off Time** (both your requested time and the shop's confirmed time appear clearly with a green `✅ Accepted` banner — and the workshop's parts/labour editor locks on your view so quotes stay accurate), or
+    - **Accepts** with a **Shop Confirmed Drop-off Time** (both your requested time and the shop's confirmed time appear clearly with a green `✅ Accepted` banner — and the job automatically locks so **only the bike shop can edit** status, details, parts/labour, or workshop logs, while **Job Chat** stays completely open!), or
     - **Rejects** with a clear **Rejection Reason** (for example, if the workshop is fully booked).
   - You see the shop's response live on `/jobs` and `/job/:id`.
 - **If you walked in off the street (Front-Desk Check-In QR):**
@@ -134,13 +134,16 @@ While your bike is in the workshop:
 
 ---
 
-### Step 6: View Your Completed Invoice, Collect Your Bike & Keep Lifetime History
+### Step 6: Shop Sign-Off, Completed Invoice & Permanent Verified Bike History
 
 1. As soon as your job is completed (**`Ready`**, **`Collected`**, or **`filed`**):
-   - A prominent **Job Completed — Invoice Ready** (or **Invoice Paid**) callout banner appears right at the top of `/job/:id` — and `/jobs` highlights a primary **View Invoice** button on the card — taking you directly to your dedicated printable **Invoice page (`/jobs/:id/invoice`)** with itemized parts, labour, VAT/discounts, shop billing details, and Paid status.
+   - A prominent **Job Completed — Invoice Ready** (or **Invoice Paid**) callout banner appears right at the top of `/job/:id` — and `/jobs` highlights a primary **View Invoice** button on the card — taking you directly to your dedicated printable **Invoice page (`/jobs/:id/invoice`)** with itemized parts, labour, VAT/discounts, shop billing details, Paid status, and the shop's sign-off stamp.
    - You can also print a compact **Receipt** right from `/job/:id` (workshop-only **Print Tag** is hidden for customers).
-2. The completed repair stays permanently linked to your bike's service history (`bikes[].history` and linked jobs) right on your device.
-3. Because **you own your bike's record**, if you ever move house or visit a different bike shop next year, your entire maintenance history comes with you.
+2. **Cryptographic Shop Sign-Off (`✅ Signed Off by <Shop>`):**
+   - When the bike shop clicks **Sign Off &amp; Save to Bike History**, their device signs the completed work summary, total, date, and sign-off note with **ECDSA P-256** and locks the finished work details (while still letting you chat if you have a follow-up question).
+   - Your browser verifies that signature automatically (`🔐 Verified Signature`) and permanently stamps the signed-off repair into **`bikes[].history`**.
+3. **Stays on Your Bike Forever:**
+   - Even if you later archive or delete the old job card from `/jobs`, the cryptographically verified signed-off service record stays permanently attached to your bike's history on your device — so if you ever move house, visit another shop, or sell your bike, your verified maintenance history comes with it.
 
 > **Where is my data at this step?**
 > - Saved permanently in your browser's local storage (`localStorage` / IndexedDB) and included in any personal backup or multi-device sync you enable.

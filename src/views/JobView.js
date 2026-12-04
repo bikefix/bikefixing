@@ -173,7 +173,8 @@ export function renderJobView(container, app, params = {}) {
       'add-labour-title',
       'add-labour-hours',
       'add-labour-rate',
-      'new-log-note'
+      'new-log-note',
+      'signoff-note-input'
     ]
     const savedDrafts = {}
     const activeElId = document.activeElement && wrapper.contains(document.activeElement) ? document.activeElement.id : ''
@@ -272,16 +273,20 @@ export function renderJobView(container, app, params = {}) {
           job.booking.status === 'rejected' ||
           Boolean(job.booking.bookingRequestId))
     )
-    const canEditPartsLabour =
-      !isReadOnly && !(isCustomer && job.booking?.status === 'accepted' && !job.booking?.selfBooked)
+    const isSignedOff = localFirst.isJobSignedOff(job)
+    const isCustomerLocked = localFirst.isJobLockedForCustomer(job, role)
+    const isWorkLocked = localFirst.isJobWorkLocked(job, role)
+    const canEditPartsLabour = !isWorkLocked
     const isBookingAccepted = job.booking?.status === 'accepted'
     const canDecideBooking =
-      !isReadOnly && localFirst.canManageCustomers() && !isBookingAccepted
+      !isReadOnly && localFirst.canManageCustomers() && !isBookingAccepted && !isSignedOff
     const isJobCompleted = st === 'Ready' || st === 'Collected' || st === 'filed'
     const isInvoicePaid = Boolean(job.invoice?.paid || job.invoice?.status === 'paid')
     const isWalkInCheckIn = Boolean(job.booking?.walkInCheckIn)
     const walkInNeedsDetails = Boolean(isWalkInCheckIn && job.booking?.needsShopDetails)
-    const canEditJobDetails = !isCustomer && !isReadOnly
+    const canEditJobDetails = !isCustomer && !isReadOnly && !isSignedOff
+    const canAddWorkshopLog = !isWorkLocked
+    const canSignOff = !isCustomer && !isReadOnly && !isSignedOff
     const isDetailEditOpen = canEditJobDetails
       ? showDetailEditForm !== null
         ? showDetailEditForm
@@ -413,6 +418,43 @@ export function renderJobView(container, app, params = {}) {
           </div>
           `
               : ''
+          }
+          ${
+            isSignedOff
+              ? `
+          <div class="job-signoff-banner" data-testid="job-signoff-banner">
+            <div class="job-signoff-banner-header">
+              <div>
+                <strong>&#9989; Signed Off by ${escapeHtml(job.signOff.shopName || job.shopName || 'Bike Shop')}</strong>
+                <div class="job-signoff-meta">
+                  <span>Signed by <strong>${escapeHtml(job.signOff.signedByName || 'Workshop Staff')}</strong>${job.signOff.signedDate ? ` on ${escapeHtml(job.signOff.signedDate)}` : ''}</span>
+                  ${job.signOff.invoiceNumber ? `<span>&bull; Ref: ${escapeHtml(job.signOff.invoiceNumber)}</span>` : ''}
+                </div>
+              </div>
+              <span
+                class="signoff-verify-pill"
+                data-testid="job-signoff-verify-badge"
+                data-signoff-verify-badge="job_main_signoff"
+              >&#128274; Verifying&hellip;</span>
+            </div>
+            ${
+              job.signOff.note
+                ? `<div class="job-signoff-note" data-testid="job-signoff-note">&ldquo;${escapeHtml(job.signOff.note)}&rdquo;</div>`
+                : ''
+            }
+            <div class="panel-hint" style="margin: 6px 0 0; font-size: 0.82rem;">
+              Work details are locked and permanently saved in this bike&rsquo;s service history. You can still message each other in Job Chat below.
+            </div>
+          </div>
+          `
+              : isCustomerLocked
+                ? `
+          <div class="customer-locked-notice" data-testid="customer-job-locked-notice">
+            &#128274; <strong>Managed by ${escapeHtml(job.booking?.shopName || job.shopName || 'the bike shop')}:</strong>
+            Only the bike shop can edit this job now that it has been accepted. You can follow live progress and chat with the workshop below.
+          </div>
+          `
+                : ''
           }
           ${job.description ? `<p class="job-desc">${job.description}</p>` : ''}
 
@@ -664,18 +706,19 @@ export function renderJobView(container, app, params = {}) {
           }
 
           <div class="status-pipeline">
-            ${STATUSES.map(
-              (s) => `
+            ${STATUSES.map((s) => {
+              const stepAllowed = localFirst.canUpdateJobStatusTo(job, s, role)
+              return `
                 <button
                   type="button"
                   class="status-step-btn ${s === st ? 'active' : ''} ${job[s] ? 'completed' : ''}"
                   data-status-step="${s}"
-                  ${isReadOnly ? 'disabled' : ''}
+                  ${stepAllowed ? '' : 'disabled'}
                 >
                   ${s}
                 </button>
               `
-            ).join('')}
+            }).join('')}
           </div>
 
           <h3>Parts &amp; Labour (${calcPrice(job.services, app)})</h3>
@@ -823,6 +866,35 @@ export function renderJobView(container, app, params = {}) {
           `
               : ''
           }
+
+          ${
+            canSignOff
+              ? `
+            <div class="shop-signoff-panel ${isJobCompleted ? 'is-ready' : ''}" data-testid="shop-signoff-panel">
+              <h4 style="margin-top: 0;">&#9997;&#65039; Bike Shop Sign-Off</h4>
+              <p class="panel-hint" style="margin: 0 0 10px;">
+                Sign off this finished job with your shop&rsquo;s cryptographic signature. This locks work details and stamps a permanent verified service record into the bike&rsquo;s history.
+              </p>
+              <div class="add-log-row" style="margin-bottom: 0;">
+                <input
+                  type="text"
+                  id="signoff-note-input"
+                  data-testid="signoff-note-input"
+                  placeholder="Optional sign-off note (e.g. Test ridden, brakes &amp; gears checked)..."
+                />
+                <button
+                  type="button"
+                  id="btn-signoff-job"
+                  data-testid="btn-signoff-job"
+                  class="btn ${isJobCompleted ? 'btn-primary' : 'btn-secondary'} btn-sm"
+                >
+                  &#9997;&#65039; ${isJobCompleted ? 'Sign Off &amp; Save to Bike History' : 'Finish &amp; Sign Off Job'}
+                </button>
+              </div>
+            </div>
+          `
+              : ''
+          }
         </div>
       </div>
 
@@ -858,13 +930,19 @@ export function renderJobView(container, app, params = {}) {
                   : bikeFullHistory
                       .map(
                         (h) => `
-                        <div class="job-log-item">
+                        <div class="job-log-item ${h.signedOff ? 'job-log-item-signed' : ''}" data-history-entry-id="${escapeHtml(h.id || '')}">
                           <div class="chat-msg-meta">
-                            <strong>${h.date || ''}</strong>
-                            <span class="local-badge">${h.type === 'job' ? `Workshop Job (${h.status})` : h.addedBy || 'Bike History'}</span>
-                            ${h.cost ? `<span>${formatMoney(h.cost, app)}</span>` : ''}
+                            <strong>${escapeHtml(h.date || '')}</strong>
+                            ${
+                              h.signedOff && h.signOff
+                                ? `<span class="signoff-verified-badge" data-testid="bike-history-signoff-badge">&#9989; Signed Off by ${escapeHtml(h.shop || h.signOff.shopName || 'Bike Shop')}</span>
+                                   <span class="signoff-verify-pill" data-signoff-verify-badge="${escapeHtml(h.id || '')}">&#128274; Verifying&hellip;</span>`
+                                : `<span class="local-badge">${escapeHtml(h.type === 'job' ? `Workshop Job (${h.status})` : h.addedBy || 'Bike History')}</span>`
+                            }
+                            ${h.cost !== undefined && h.cost !== '' && Number(h.cost) > 0 ? `<span>${formatMoney(h.cost, app)}</span>` : ''}
+                            ${h.invoiceNumber ? `<span class="local-badge">${escapeHtml(h.invoiceNumber)}</span>` : ''}
                           </div>
-                          <div><strong>${h.title}</strong>${h.notes ? ` — ${h.notes}` : ''}</div>
+                          <div><strong>${escapeHtml(h.title || '')}</strong>${h.notes ? ` — ${escapeHtml(h.notes)}` : ''}</div>
                         </div>
                       `
                       )
@@ -882,10 +960,16 @@ export function renderJobView(container, app, params = {}) {
           <h3>Activity &amp; Workshop Logs</h3>
         </div>
         <div class="card-text">
-          <div class="add-log-row">
+          ${
+            canAddWorkshopLog
+              ? `
+          <div class="add-log-row" data-testid="workshop-log-editor">
             <input type="text" id="new-log-note" placeholder="Add a progress note for today (${localFirst.getTodayKey()})..." />
             <button type="button" id="btn-add-log" class="btn btn-primary btn-sm">Save Log</button>
           </div>
+          `
+              : ''
+          }
           <div class="job-logs-list">
             ${
               logDates.length === 0
@@ -1037,6 +1121,42 @@ export function renderJobView(container, app, params = {}) {
 
     renderChatList(job)
     bindDetailEvents(job)
+
+    // Asynchronously verify ECDSA P-256 sign-off badges on the job & bike history list
+    const updateVerifyBadge = (badgeKey, check) => {
+      const badgeEl = wrapper.querySelector(
+        `[data-signoff-verify-badge="${badgeKey.replace(/"/g, '\\"')}"]`
+      )
+      if (!badgeEl) return
+      if (check && check.valid) {
+        badgeEl.textContent = '🔐 Verified Signature'
+        badgeEl.classList.add('is-verified')
+        badgeEl.classList.remove('is-invalid')
+        badgeEl.setAttribute('data-verified', 'true')
+      } else {
+        badgeEl.textContent = '⚠️ Signature Mismatch'
+        badgeEl.classList.add('is-invalid')
+        badgeEl.classList.remove('is-verified')
+        badgeEl.setAttribute('data-verified', 'false')
+      }
+    }
+    if (isSignedOff && job.signOff) {
+      localFirst
+        .verifyJobSignOff(job.signOff, {
+          shopPublicKey: job.shopPublicKey || job.ownerPublicKey || '',
+          allowedPublicKeys: job.sharing?.allowedPublicKeys || []
+        })
+        .then((res) => updateVerifyBadge('job_main_signoff', res))
+        .catch(() => updateVerifyBadge('job_main_signoff', { valid: false }))
+    }
+    bikeFullHistory.forEach((entry) => {
+      if (entry && entry.signedOff && entry.signOff && entry.id) {
+        localFirst
+          .verifyJobSignOff(entry.signOff)
+          .then((res) => updateVerifyBadge(entry.id, res))
+          .catch(() => updateVerifyBadge(entry.id, { valid: false }))
+      }
+    })
 
     if (activeElId) {
       const refocused = wrapper.querySelector(`#${activeElId}`)
@@ -1207,12 +1327,30 @@ export function renderJobView(container, app, params = {}) {
 
     wrapper.querySelectorAll('[data-status-step]').forEach((btn) => {
       btn.addEventListener('click', () => {
-        if (job.sharing && job.sharing.readOnly) return
         const nextSt = btn.getAttribute('data-status-step')
+        if (!localFirst.canUpdateJobStatusTo(job, nextSt)) return
         localFirst.updateJobStatus(job.id, nextSt)
         render()
       })
     })
+
+    const signOffBtn = wrapper.querySelector('#btn-signoff-job')
+    if (signOffBtn) {
+      signOffBtn.addEventListener('click', async () => {
+        if (signOffBtn.disabled) return
+        signOffBtn.disabled = true
+        const note = wrapper.querySelector('#signoff-note-input')?.value.trim() || ''
+        try {
+          const signOff = await localFirst.signOffJob(job.id, { note })
+          if (signOff) {
+            statusBanner = `Signed off by ${signOff.signedByName} (${signOff.shopName}) and saved permanently to this bike's history!`
+          }
+        } catch (err) {
+          statusBanner = formatUserError(err, { kind: 'shared_job' })
+        }
+        render()
+      })
+    }
 
     const renderDetailPartResults = (query = '') => {
       const resultsEl = wrapper.querySelector('#detail-part-results')
@@ -1350,6 +1488,7 @@ export function renderJobView(container, app, params = {}) {
 
     wrapper.querySelectorAll('[data-remove-service]').forEach((btn) => {
       btn.addEventListener('click', () => {
+        if (localFirst.isJobWorkLocked(job)) return
         const idx = parseInt(btn.getAttribute('data-remove-service'), 10)
         if (Array.isArray(job.services)) {
           job.services.splice(idx, 1)
@@ -1537,7 +1676,8 @@ export function renderJobView(container, app, params = {}) {
       'detail-edit-customer-name',
       'detail-edit-customer-phone',
       'detail-edit-customer-email',
-      'detail-edit-notes'
+      'detail-edit-notes',
+      'signoff-note-input'
     ]) {
       const el = wrapper.querySelector(`#${fieldId}`)
       if (el && el.value !== el.defaultValue) {

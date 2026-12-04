@@ -1561,6 +1561,11 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
                     : 0
                   const isShared = Boolean(job.sharing && job.sharing.enabled)
                   const isReadOnly = Boolean(job.sharing && job.sharing.readOnly)
+                  const isSignedOff = localFirst.isJobSignedOff(job)
+                  const isWorkLocked = localFirst.isJobWorkLocked(job, role)
+                  const allowedCardStatuses = STATUSES.filter(
+                    (s) => s === st || localFirst.canUpdateJobStatusTo(job, s, role)
+                  )
                   const isPreSharedShopBooking = Boolean(
                     job.booking &&
                       !job.booking.selfBooked &&
@@ -1595,6 +1600,11 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
                                   &#9989; Ready
                                 </span>`
                               : `<span class="local-badge" data-testid="inshop-state-badge">${escapeAttr(st)}</span>`
+                          }
+                          ${
+                            isSignedOff
+                              ? `<span class="signoff-verified-badge" data-testid="job-card-signoff-badge">&#9989; Signed Off</span>`
+                              : ''
                           }
                           ${
                             job.customer?.name
@@ -1639,13 +1649,17 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
                         </div>
                         <div class="job-status-Wrap">
                           ${
-                            !isReadOnly && (isShop || isMechanic || isReceptionist)
+                            !isReadOnly &&
+                            (isShop || isMechanic || isReceptionist) &&
+                            allowedCardStatuses.length > 1
                               ? `
                             <select class="form-select status-select" data-action="change-status" data-job-id="${job.id}">
-                              ${STATUSES.map(
-                                (s) =>
-                                  `<option value="${s}" ${s === st ? 'selected' : ''}>${s}</option>`
-                              ).join('')}
+                              ${allowedCardStatuses
+                                .map(
+                                  (s) =>
+                                    `<option value="${s}" ${s === st ? 'selected' : ''}>${s}</option>`
+                                )
+                                .join('')}
                             </select>
                           `
                               : `<span class="status-pill status-${st}">${st}</span>`
@@ -1716,7 +1730,7 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
                         }
 
                         ${
-                          editingJobId === job.id && !isReadOnly
+                          editingJobId === job.id && !isWorkLocked
                             ? `
                           <div class="bike-history-drawer" data-testid="edit-job-form-${job.id}">
                             <h4>Edit Job</h4>
@@ -1774,7 +1788,7 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
                         }
 
                         ${
-                          isPartsLabourExpanded && !isReadOnly
+                          isPartsLabourExpanded && !isWorkLocked
                             ? `
                           <div class="bike-history-drawer" data-testid="job-parts-labour-drawer-${job.id}">
                             <h4>Add Part or Labour</h4>
@@ -1842,7 +1856,7 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
                               </a>`
                         }
                         ${
-                          !isReadOnly
+                          !isWorkLocked
                             ? `<button type="button" class="btn btn-secondary btn-sm" data-action="edit-job" data-job-id="${job.id}" data-testid="btn-edit-job-${job.id}">
                                 ${editingJobId === job.id ? 'Close' : 'Edit'}
                               </button>`
@@ -1856,8 +1870,7 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
                             : ''
                         }
                         ${
-                          !isReadOnly &&
-                          !(isCustomer && job.booking?.status === 'accepted' && !job.booking?.selfBooked)
+                          !isWorkLocked
                             ? `<button type="button" class="btn btn-secondary btn-sm" data-action="toggle-job-parts-labour" data-job-id="${job.id}">
                                 + Parts ${isPartsLabourExpanded ? '&#9650;' : '&#9660;'}
                               </button>`
@@ -1911,6 +1924,34 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
     `
 
     bindEvents()
+
+    if (expandedBikeHistoryId) {
+      const expandedHistory = localFirst.getBikeFullHistory(expandedBikeHistoryId)
+      expandedHistory.forEach((entry) => {
+        if (entry && entry.signedOff && entry.signOff && entry.id) {
+          localFirst
+            .verifyJobSignOff(entry.signOff)
+            .then((res) => {
+              const badgeEl = wrapper.querySelector(
+                `[data-signoff-verify-badge="${String(entry.id).replace(/"/g, '\\"')}"]`
+              )
+              if (!badgeEl) return
+              if (res && res.valid) {
+                badgeEl.textContent = '🔐 Verified Signature'
+                badgeEl.classList.add('is-verified')
+                badgeEl.classList.remove('is-invalid')
+                badgeEl.setAttribute('data-verified', 'true')
+              } else {
+                badgeEl.textContent = '⚠️ Signature Mismatch'
+                badgeEl.classList.add('is-invalid')
+                badgeEl.classList.remove('is-verified')
+                badgeEl.setAttribute('data-verified', 'false')
+              }
+            })
+            .catch(() => {})
+        }
+      })
+    }
   }
 
   function bindEvents() {
@@ -2169,7 +2210,7 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
       btn.addEventListener('click', () => {
         const jId = btn.getAttribute('data-job-id')
         const existing = (localFirst.state.jobs || []).find((h) => h.id === jId)
-        if (!existing) return
+        if (!existing || localFirst.isJobWorkLocked(existing)) return
 
         const custName =
           wrapper.querySelector(`#edit-job-customer-name-${jId}`)?.value.trim() || ''

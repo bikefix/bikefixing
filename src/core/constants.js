@@ -92,5 +92,8 @@ export const SIGNING_CONTRACTS = Object.freeze({
   },
   shopBookingAck(shopId, requestId, status) {
     return `shop_booking_ack:${String(shopId || '').trim()}:${String(requestId || '').trim()}:${String(status || '').trim()}`
+  },
+  jobSignOff(canonicalJson) {
+    return `bikefix_job_signoff_v1:${String(canonicalJson || '')}`
   }
 })

@@ -2,6 +2,7 @@ import { getFirestoreDbAsync } from './firebaseClient.js'
 import { createFirestoreBackupMethods } from './firestoreBackup.js'
 import { createFirestoreSharedJobMethods } from './firestoreSharedJobs.js'
 import { createFirestoreChatMethods } from './firestoreChat.js'
+import { createFirestoreBookingInboxMethods } from './firestoreBookingInbox.js'
 
 export function createFirestoreSyncTarget(core) {
   return {
@@ -24,6 +25,7 @@ export function createFirestoreSyncTarget(core) {
     ...createFirestoreBackupMethods(core),
     ...createFirestoreSharedJobMethods(core),
     ...createFirestoreChatMethods(core),
+    ...createFirestoreBookingInboxMethods(core),
 
   // Clean Bikefix Job-named aliases (preserving legacy PerHabit/SharedHabit names above)
   uploadSharedJobBackupDebounced(job, delayMs = 600) {
@@ -46,6 +48,9 @@ export function createFirestoreSyncTarget(core) {
   },
   startAllSharedJobLiveSyncs() {
     return this.startAllPerHabitLiveSyncs()
+  },
+  ensureAllSharedJobLiveSyncs() {
+    return this.ensureAllPerHabitLiveSyncs()
   },
   syncAllSharedJobs() {
     return this.syncAllSharedHabits()

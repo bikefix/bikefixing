@@ -336,6 +336,33 @@ service cloud.firestore {
         allow delete: if false;
       }
     }
+    // Zero-knowledge sealed customer-to-shop booking inbox (ECDH P-256 + AES-256-GCM).
+    // Only the bike shop holding the matching ECDH private key can decrypt the sealed
+    // shared_jobs link & editorSecret; Cloud Functions verify ECDSA signatures on create/update.
+    match /shop_bookings/{shopId}/requests/{requestId} {
+      allow read: if true;
+      allow create: if request.resource.data.shopId == shopId
+        && request.resource.data.requestId == requestId
+        && request.resource.data.ciphertext is string
+        && request.resource.data.ciphertext.matches('^ENC:.*')
+        && request.resource.data.ciphertext.size() <= 32768
+        && request.resource.data.writerPublicKey is string
+        && request.resource.data.writerPublicKey.size() > 0
+        && request.resource.data.signature is string
+        && request.resource.data.signature.size() > 0
+        && request.resource.data.status == 'pending';
+      allow update: if request.resource.data.shopId == resource.data.shopId
+        && request.resource.data.requestId == resource.data.requestId
+        && request.resource.data.ciphertext == resource.data.ciphertext
+        && request.resource.data.writerPublicKey == resource.data.writerPublicKey
+        && request.resource.data.signature == resource.data.signature
+        && request.resource.data.status in ['imported', 'accepted', 'rejected', 'dismissed']
+        && request.resource.data.ackPublicKey is string
+        && request.resource.data.ackPublicKey.size() > 0
+        && request.resource.data.ackSignature is string
+        && request.resource.data.ackSignature.size() > 0;
+      allow delete: if false;
+    }
   }
 }
 

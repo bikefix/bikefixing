@@ -326,6 +326,8 @@ export const CryptoKeys = {
   base64ToArrayBuffer,
   _cachedKeyPair: null,
   _inFlightKeyPairPromise: null,
+  _cachedBookingKeyPair: null,
+  _inFlightBookingKeyPromise: null,
 
   sha256Hex(input) {
     const subtle = getSubtleCrypto()
@@ -633,6 +635,257 @@ export const CryptoKeys = {
       return Promise.reject(new Error('Invalid ciphertext format'))
     }
     return E2EE.decrypt(ciphertext, secretKey || 'habitual_chat_default_key')
+  },
+
+  // --- SHOP BOOKING INBOX ASYMMETRIC SEALING (ECDH P-256 + HKDF-SHA256 + AES-256-GCM) ---
+  generateBookingKeyPair() {
+    const subtle = getSubtleCrypto()
+    if (!subtle) {
+      return Promise.reject(
+        new Error('Web Crypto API (crypto.subtle) is not supported in this environment.')
+      )
+    }
+    return subtle.generateKey({ name: 'ECDH', namedCurve: 'P-256' }, true, ['deriveBits'])
+  },
+
+  exportBookingPublicKey(publicKey) {
+    const subtle = getSubtleCrypto()
+    if (!subtle) return Promise.reject(new Error('Web Crypto API is required'))
+    return subtle.exportKey('spki', publicKey).then((buf) => arrayBufferToBase64(buf))
+  },
+
+  importBookingPublicKey(spkiBase64) {
+    const subtle = getSubtleCrypto()
+    if (!subtle) return Promise.reject(new Error('Web Crypto API is required'))
+    try {
+      const buffer = base64ToArrayBuffer(String(spkiBase64 || '').trim())
+      return subtle.importKey('spki', buffer, { name: 'ECDH', namedCurve: 'P-256' }, true, [])
+    } catch (e) {
+      return Promise.reject(e)
+    }
+  },
+
+  exportBookingPrivateKey(privateKey) {
+    const subtle = getSubtleCrypto()
+    if (!subtle) return Promise.reject(new Error('Web Crypto API is required'))
+    return subtle.exportKey('jwk', privateKey).then((jwk) => JSON.stringify(jwk))
+  },
+
+  importBookingPrivateKey(jwkString) {
+    const subtle = getSubtleCrypto()
+    if (!subtle) return Promise.reject(new Error('Web Crypto API is required'))
+    try {
+      const jwk = typeof jwkString === 'string' ? JSON.parse(jwkString) : jwkString
+      return subtle.importKey('jwk', jwk, { name: 'ECDH', namedCurve: 'P-256' }, true, [
+        'deriveBits'
+      ])
+    } catch (e) {
+      return Promise.reject(e)
+    }
+  },
+
+  getOrCreateBookingKeyPair() {
+    if (this._cachedBookingKeyPair) {
+      return Promise.resolve(this._cachedBookingKeyPair)
+    }
+    if (this._inFlightBookingKeyPromise) {
+      return this._inFlightBookingKeyPromise
+    }
+
+    let stored = null
+    if (typeof localStorage !== 'undefined') {
+      try {
+        const raw = localStorage.getItem('bikefix_booking_ecdh_keypair')
+        if (raw) stored = JSON.parse(raw)
+      } catch {
+        // ignore storage parse error
+      }
+    }
+
+    const work =
+      stored && stored.privateKeyJwk && stored.publicKeySpki
+        ? Promise.all([
+            this.importBookingPrivateKey(stored.privateKeyJwk),
+            this.importBookingPublicKey(stored.publicKeySpki)
+          ])
+            .then(([privateKey, publicKey]) => {
+              const result = {
+                privateKey,
+                publicKey,
+                publicKeyBase64: stored.publicKeySpki,
+                privateKeyJwk: stored.privateKeyJwk
+              }
+              this._cachedBookingKeyPair = result
+              return result
+            })
+            .catch(() => this._createNewBookingKeyPair())
+        : this._createNewBookingKeyPair()
+
+    this._inFlightBookingKeyPromise = work.finally(() => {
+      this._inFlightBookingKeyPromise = null
+    })
+    return this._inFlightBookingKeyPromise
+  },
+
+  _createNewBookingKeyPair() {
+    let generated = null
+    let pubSpki = ''
+    let privJwk = ''
+    return this.generateBookingKeyPair()
+      .then((kp) => {
+        generated = kp
+        return Promise.all([
+          this.exportBookingPublicKey(kp.publicKey),
+          this.exportBookingPrivateKey(kp.privateKey)
+        ])
+      })
+      .then(([spki, jwk]) => {
+        pubSpki = spki
+        privJwk = jwk
+        if (typeof localStorage !== 'undefined') {
+          try {
+            localStorage.setItem(
+              'bikefix_booking_ecdh_keypair',
+              JSON.stringify({ privateKeyJwk: privJwk, publicKeySpki: pubSpki })
+            )
+          } catch {
+            // ignore storage write error
+          }
+        }
+        const result = {
+          privateKey: generated.privateKey,
+          publicKey: generated.publicKey,
+          publicKeyBase64: pubSpki,
+          privateKeyJwk: privJwk
+        }
+        this._cachedBookingKeyPair = result
+        return result
+      })
+  },
+
+  importBookingKeyPair(keyData) {
+    if (!keyData || !keyData.privateKeyJwk || !keyData.publicKeySpki) {
+      return Promise.reject(new Error('Invalid booking ECDH keypair payload.'))
+    }
+    const pubSpki = String(keyData.publicKeySpki).trim()
+    const privJwk =
+      typeof keyData.privateKeyJwk === 'string'
+        ? keyData.privateKeyJwk
+        : JSON.stringify(keyData.privateKeyJwk)
+    return Promise.all([
+      this.importBookingPrivateKey(privJwk),
+      this.importBookingPublicKey(pubSpki)
+    ]).then(([privateKey, publicKey]) => {
+      if (typeof localStorage !== 'undefined') {
+        try {
+          localStorage.setItem(
+            'bikefix_booking_ecdh_keypair',
+            JSON.stringify({ privateKeyJwk: privJwk, publicKeySpki: pubSpki })
+          )
+        } catch {
+          // ignore
+        }
+      }
+      const result = {
+        privateKey,
+        publicKey,
+        publicKeyBase64: pubSpki,
+        privateKeyJwk: privJwk
+      }
+      this._cachedBookingKeyPair = result
+      this._inFlightBookingKeyPromise = null
+      return result
+    })
+  },
+
+  async sealForBookingPublicKey(payloadObj, recipientPublicKeyBase64) {
+    const subtle = getSubtleCrypto()
+    const cryptoObj = getCryptoObj()
+    if (!subtle || !cryptoObj) {
+      throw new Error('Web Crypto API is required')
+    }
+    const cleanRecipient = String(recipientPublicKeyBase64 || '').trim()
+    if (!cleanRecipient) {
+      throw new Error('Shop booking encryption public key is required')
+    }
+    const [recipientKey, ephemeral] = await Promise.all([
+      this.importBookingPublicKey(cleanRecipient),
+      this.generateBookingKeyPair()
+    ])
+    const [epkSpki, sharedBits] = await Promise.all([
+      this.exportBookingPublicKey(ephemeral.publicKey),
+      subtle.deriveBits({ name: 'ECDH', public: recipientKey }, ephemeral.privateKey, 256)
+    ])
+    const iv = cryptoObj.getRandomValues(new Uint8Array(12))
+    const enc = new TextEncoder()
+    const hkdfKey = await subtle.importKey('raw', sharedBits, 'HKDF', false, ['deriveKey'])
+    const aesKey = await subtle.deriveKey(
+      {
+        name: 'HKDF',
+        hash: 'SHA-256',
+        salt: iv,
+        info: enc.encode('bikefix-shop-booking-v1')
+      },
+      hkdfKey,
+      { name: 'AES-GCM', length: 256 },
+      false,
+      ['encrypt']
+    )
+    const plainBytes = enc.encode(JSON.stringify(payloadObj))
+    const encryptedBuf = await subtle.encrypt({ name: 'AES-GCM', iv }, aesKey, plainBytes)
+    const envelopeJson = JSON.stringify({
+      v: 1,
+      epk: epkSpki,
+      iv: arrayBufferToBase64(iv),
+      ct: arrayBufferToBase64(encryptedBuf)
+    })
+    return 'ENC:' + arrayBufferToBase64(enc.encode(envelopeJson))
+  },
+
+  async unsealWithBookingPrivateKey(sealedCiphertext, recipientPrivateKey) {
+    const subtle = getSubtleCrypto()
+    if (!subtle) throw new Error('Web Crypto API is required')
+    if (typeof sealedCiphertext !== 'string' || !sealedCiphertext.startsWith('ENC:')) {
+      throw new Error('Invalid sealed booking ciphertext format')
+    }
+    if (!recipientPrivateKey) {
+      throw new Error('Shop booking private key is required')
+    }
+    const dec = new TextDecoder()
+    const enc = new TextEncoder()
+    let envelope
+    try {
+      const jsonBytes = new Uint8Array(base64ToArrayBuffer(sealedCiphertext.slice(4)))
+      envelope = JSON.parse(dec.decode(jsonBytes))
+    } catch {
+      throw new Error('Corrupted sealed booking envelope')
+    }
+    if (!envelope || !envelope.epk || !envelope.iv || !envelope.ct) {
+      throw new Error('Incomplete sealed booking envelope')
+    }
+    const epk = await this.importBookingPublicKey(envelope.epk)
+    const sharedBits = await subtle.deriveBits(
+      { name: 'ECDH', public: epk },
+      recipientPrivateKey,
+      256
+    )
+    const iv = new Uint8Array(base64ToArrayBuffer(envelope.iv))
+    const ct = base64ToArrayBuffer(envelope.ct)
+    const hkdfKey = await subtle.importKey('raw', sharedBits, 'HKDF', false, ['deriveKey'])
+    const aesKey = await subtle.deriveKey(
+      {
+        name: 'HKDF',
+        hash: 'SHA-256',
+        salt: iv,
+        info: enc.encode('bikefix-shop-booking-v1')
+      },
+      hkdfKey,
+      { name: 'AES-GCM', length: 256 },
+      false,
+      ['decrypt']
+    )
+    const plainBuf = await subtle.decrypt({ name: 'AES-GCM', iv }, aesKey, ct)
+    return JSON.parse(dec.decode(new Uint8Array(plainBuf)))
   }
 }
 

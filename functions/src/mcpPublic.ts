@@ -51,6 +51,7 @@ interface RawShopPublicBundle {
   geohash?: string;
   openingHours?: string;
   phone?: string;
+  bookingEncryptionPublicKey?: string;
   mapListed?: boolean;
   pages?: RawShopPage[];
   publicParts?: RawPublicPart[];
@@ -230,6 +231,9 @@ function getShopPublicBundleSignaturePayload(bundle: RawShopPublicBundle): strin
     geohash: normalizeGeohash(bundle.geohash || "", 8),
     openingHours: String(bundle.openingHours || "").trim(),
     phone: String(bundle.phone || "").trim(),
+    ...(bundle.bookingEncryptionPublicKey ?
+      {bookingEncryptionPublicKey: String(bundle.bookingEncryptionPublicKey).trim()} :
+      {}),
     pages: (bundle.pages || []).map((p) => ({
       id: p.id,
       url: p.url,

@@ -965,6 +965,68 @@ exports.revokeWorkshopSyncDevice = functions.region("europe-west2").
     };
 });
 /**
+ * Zero-knowledge encrypted customer-to-shop booking inbox verification.
+ * Verifies the customer's ECDSA P-256 signature on sealed booking requests and deletes
+ * forged or unsigned spam documents immediately.
+ */
+exports.onShopBookingRequestCreate = functions.region("europe-west2").
+    firestore.document("shop_bookings/{shopId}/requests/{requestId}").
+    onCreate(async (snap, context) => {
+    const data = snap.data();
+    const shopId = String(context.params.shopId || "").trim();
+    const requestId = String(context.params.requestId || "").trim();
+    if (!data)
+        return null;
+    const ciphertext = typeof data.ciphertext === "string" ? data.ciphertext : "";
+    const writerPk = typeof data.writerPublicKey === "string" ? data.writerPublicKey.trim() : "";
+    const signature = typeof data.signature === "string" ? data.signature.trim() : "";
+    const payloadString = `shop_booking:${shopId}:${requestId}:${ciphertext}`;
+    const isValid = data.shopId === shopId &&
+        data.requestId === requestId &&
+        ciphertext.startsWith("ENC:") &&
+        ciphertext.length <= 32768 &&
+        writerPk.length > 0 &&
+        signature.length > 0 &&
+        verifySignature(writerPk, signature, payloadString);
+    if (!isValid) {
+        console.warn(`[Security] Invalid or forged booking request at shop_bookings/${shopId}/requests/${requestId}. Deleting.`);
+        await snap.ref.delete();
+    }
+    return null;
+});
+exports.onShopBookingRequestUpdate = functions.region("europe-west2").
+    firestore.document("shop_bookings/{shopId}/requests/{requestId}").
+    onUpdate(async (change, context) => {
+    const beforeData = change.before.data();
+    const afterData = change.after.data();
+    const shopId = String(context.params.shopId || "").trim();
+    const requestId = String(context.params.requestId || "").trim();
+    if (!beforeData || !afterData)
+        return null;
+    const ackStatus = typeof afterData.status === "string" ? afterData.status.trim() : "";
+    const ackPk = typeof afterData.ackPublicKey === "string" ? afterData.ackPublicKey.trim() : "";
+    const ackSig = typeof afterData.ackSignature === "string" ? afterData.ackSignature.trim() : "";
+    const allowedStatuses = ["imported", "accepted", "rejected", "dismissed"];
+    const ackPayload = `shop_booking_ack:${shopId}:${requestId}:${ackStatus}`;
+    const validAck = allowedStatuses.includes(ackStatus) &&
+        ackPk.length > 0 &&
+        ackSig.length > 0 &&
+        afterData.ciphertext === beforeData.ciphertext &&
+        afterData.writerPublicKey === beforeData.writerPublicKey &&
+        afterData.signature === beforeData.signature &&
+        verifySignature(ackPk, ackSig, ackPayload);
+    if (!validAck) {
+        console.warn(`[Security] Invalid booking inbox acknowledgement on shop_bookings/${shopId}/requests/${requestId}. Rolling back.`);
+        const beforeCipher = typeof beforeData.ciphertext === "string" ? beforeData.ciphertext : "";
+        const beforeWriterPk = typeof beforeData.writerPublicKey === "string" ? beforeData.writerPublicKey.trim() : "";
+        const beforeSig = typeof beforeData.signature === "string" ? beforeData.signature.trim() : "";
+        const isValidBefore = beforeCipher.startsWith("ENC:") &&
+            verifySignature(beforeWriterPk, beforeSig, `shop_booking:${shopId}:${requestId}:${beforeCipher}`);
+        await performGuardedRollback(`shop_booking_${shopId}_${requestId}`, change.after.ref, beforeData, afterData, context.eventId || "", isValidBefore);
+    }
+    return null;
+});
+/**
  * Level 1 Public Storefront MCP Server (Streamable HTTP JSON-RPC 2.0).
  * Read-only, ECDSA-verified access to public bike shops, opening hours,
  * Customer Menus, and storefront pages (strictly zero private data).

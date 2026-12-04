@@ -150,34 +150,34 @@ async function run() {
       )
     )
 
-    // Share job so Bike Shop can import and collaborate live
-    await custPage.click('[data-action="share-job"]')
-    await custPage.waitForSelector('[data-testid="share-job-modal"]')
-    const editorShareUrl = await custPage.inputValue('#share-editor-url')
-    const docId = new URLSearchParams(editorShareUrl.split('?')[1]).get('col')
-    assert.ok(docId, 'Expected docId in shared job URL')
-    await waitForEmulatorDoc(
-      'shared_jobs',
-      docId,
-      (json) => json?.fields?.ciphertext?.stringValue?.startsWith('ENC:')
+    // Booking auto-delivers to Hackney Bikefix via encrypted Booking Inbox (zero manual sharing!)
+    await custPage.waitForFunction(
+      () => {
+        const badge = document.querySelector('[data-testid="booking-delivery-badge"]')
+        return badge && badge.textContent.includes('Sent to Hackney Bikefix')
+      },
+      { timeout: 15000 }
     )
-    await custPage.click('#btn-close-share-modal')
+    assert.equal(
+      await custPage.locator('[data-action="share-job"]').count(),
+      0,
+      'Pre-shared customer booking should not show redundant Share button'
+    )
 
     // Customer opens the Job detail view -> status starts as Booked
     await custPage.click('a[href^="/job/"]')
     await custPage.waitForSelector('#chat-msg-input')
     await waitForStatus(custPage, 'Booked')
 
-    // Bike Shop imports the booked job & opens /job/:id
-    await shopPage.click('#btn-toggle-import')
-    await shopPage.fill('#import-share-link', editorShareUrl)
-    await shopPage.click('#btn-confirm-import')
-    await shopPage.waitForFunction(() =>
-      (document.querySelector('[data-testid="jobs-list"]')?.textContent || '').includes(
-        'Genesis Croix de Fer'
-      )
+    // Bike Shop automatically receives the booking in Pending Approval & opens /job/:id
+    await shopPage.waitForFunction(
+      () =>
+        (document.querySelector('[data-testid="jobs-list"]')?.textContent || '').includes(
+          'Genesis Croix de Fer'
+        ),
+      { timeout: 15000 }
     )
-    await shopPage.click('a[href^="/job/"]')
+    await shopPage.click('.job-card a[href^="/job/"]')
     await shopPage.waitForSelector('#chat-msg-input')
     await waitForStatus(shopPage, 'Booked')
 
@@ -340,6 +340,12 @@ async function run() {
 
     // Server-side zero-knowledge encryption audit
     await new Promise((r) => setTimeout(r, 400))
+    const docId = await custPage.evaluate(
+      () =>
+        window.HabitualCore.state.habits.find((j) => j.name === 'Genesis Croix de Fer')?.sharing
+          ?.docId
+    )
+    assert.ok(docId, 'Pre-shared customer booking must have a shared_jobs docId')
     const finalShareDoc = await waitForEmulatorDoc('shared_jobs', docId)
     const finalChatDocs = await fetchSubcollection(`job_chats/${docId}/messages`)
     assert.ok(

@@ -195,6 +195,14 @@ export class ShopPagesMethods {
           normalizeGeohash(meta.geohash || '', 8) ||
           normalizeGeohash(found?.geohash || '', 8) ||
           normalizeGeohash(prevInfo?.geohash || '', 8),
+        ...(String(meta.bookingEncryptionPublicKey || '').trim() ||
+        String(prevInfo?.bookingEncryptionPublicKey || '').trim()
+          ? {
+              bookingEncryptionPublicKey:
+                String(meta.bookingEncryptionPublicKey || '').trim() ||
+                String(prevInfo?.bookingEncryptionPublicKey || '').trim()
+            }
+          : {}),
         verifiedShop: resolvedVerifiedShop,
         verifiedCustomerCount: resolvedVerifiedCount
       }

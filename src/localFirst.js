@@ -244,12 +244,19 @@ class LocalFirstCore extends EventTarget {
 
   async flushOfflineQueues() {
     if (typeof navigator !== 'undefined' && navigator.onLine === false) {
-      return { offline: true, chatFlushed: 0, jobsFlushed: 0, workshopSynced: false }
+      return {
+        offline: true,
+        chatFlushed: 0,
+        jobsFlushed: 0,
+        bookingsFlushed: 0,
+        workshopSynced: false
+      }
     }
     const results = {
       offline: false,
       chatFlushed: 0,
       jobsFlushed: 0,
+      bookingsFlushed: 0,
       workshopSynced: false
     }
     if (this.SyncTargets?.Firestore) {
@@ -260,6 +267,12 @@ class LocalFirstCore extends EventTarget {
       if (typeof this.SyncTargets.Firestore.flushDirtySharedJobs === 'function') {
         const jobRes = await this.SyncTargets.Firestore.flushDirtySharedJobs().catch(() => null)
         results.jobsFlushed = Number(jobRes?.flushed || 0)
+      }
+      if (typeof this.SyncTargets.Firestore.flushOfflineBookingOutbox === 'function') {
+        const bookingRes = await this.SyncTargets.Firestore.flushOfflineBookingOutbox().catch(
+          () => null
+        )
+        results.bookingsFlushed = Number(bookingRes?.flushed || 0)
       }
     }
     if (
@@ -275,7 +288,12 @@ class LocalFirstCore extends EventTarget {
         })
         .catch(() => {})
     }
-    if (results.chatFlushed > 0 || results.jobsFlushed > 0 || results.workshopSynced) {
+    if (
+      results.chatFlushed > 0 ||
+      results.jobsFlushed > 0 ||
+      results.bookingsFlushed > 0 ||
+      results.workshopSynced
+    ) {
       this.emitChange('offline_queue_flushed', results)
     }
     return results
@@ -917,7 +935,9 @@ class LocalFirstCore extends EventTarget {
       'geohash',
       'businessAddress',
       'vatNumber',
-      'paymentTerms'
+      'paymentTerms',
+      'bookingEncryptionPublicKey',
+      'bookingEncryptionPrivateKeyJwk'
     ]
     const staffDirectoryChanged =
       JSON.stringify(prevStaffNames) !== JSON.stringify(mergedStaffNames)
@@ -997,21 +1017,31 @@ class LocalFirstCore extends EventTarget {
   }
 
   getReceptionistInShopSummary() {
-    const inShopJobs = this.getVisibleJobsForRole('receptionist')
+    const visibleJobs = this.getVisibleJobsForRole('receptionist')
+    const inShopJobs = []
+    let pendingApproval = 0
     const counts = {
-      totalInShop: inShopJobs.length,
+      totalInShop: 0,
+      pendingApproval: 0,
       Ready: 0,
       AwaitingCustomer: 0,
       AwaitingParts: 0,
       ToDo: 0,
       Booked: 0
     }
-    inShopJobs.forEach((job) => {
+    visibleJobs.forEach((job) => {
+      if (job && job.booking && !job.booking.selfBooked && job.booking.status === 'pending') {
+        pendingApproval++
+        return
+      }
+      inShopJobs.push(job)
       const st = getStatus(job)
       if (counts[st] !== undefined) {
         counts[st]++
       }
     })
+    counts.totalInShop = inShopJobs.length
+    counts.pendingApproval = pendingApproval
     return {
       ...counts,
       finishedReadyCount: counts.Ready,
@@ -2312,6 +2342,8 @@ class LocalFirstCore extends EventTarget {
         businessAddress: parsed.profile.businessAddress || '',
         vatNumber: parsed.profile.vatNumber || '',
         paymentTerms: parsed.profile.paymentTerms || '',
+        bookingEncryptionPublicKey: parsed.profile.bookingEncryptionPublicKey || '',
+        bookingEncryptionPrivateKeyJwk: parsed.profile.bookingEncryptionPrivateKeyJwk || '',
         ...(parsed.profile.lastPublicPublishAt
           ? { lastPublicPublishAt: parsed.profile.lastPublicPublishAt }
           : {})
@@ -2422,6 +2454,13 @@ class LocalFirstCore extends EventTarget {
               openingHours: String(parsed.selectedShopInfo.openingHours || '').trim(),
               phone: String(parsed.selectedShopInfo.phone || '').trim(),
               geohash: normalizeGeohash(parsed.selectedShopInfo.geohash || '', 8),
+              ...(parsed.selectedShopInfo.bookingEncryptionPublicKey
+                ? {
+                    bookingEncryptionPublicKey: String(
+                      parsed.selectedShopInfo.bookingEncryptionPublicKey
+                    ).trim()
+                  }
+                : {}),
               verifiedShop: Boolean(parsed.selectedShopInfo.verifiedShop),
               verifiedCustomerCount: Number(parsed.selectedShopInfo.verifiedCustomerCount || 0) || 0
             }
@@ -2834,7 +2873,15 @@ class LocalFirstCore extends EventTarget {
     }
     if (!habit.logs) habit.logs = {}
 
-    this._ensureCustomerForEntity(habit)
+    const isPendingExternalBooking = Boolean(
+      habit.booking &&
+        !habit.booking.selfBooked &&
+        habit.booking.status === 'pending' &&
+        this.canManageCustomers()
+    )
+    if (!isPendingExternalBooking) {
+      this._ensureCustomerForEntity(habit)
+    }
     this._ensureBikeForJob(habit)
 
     if (!STATUSES.some((st) => habit[st])) {
@@ -2962,6 +3009,37 @@ class LocalFirstCore extends EventTarget {
     return this.saveJob(job)
   }
 
+  getPendingApprovalBookings() {
+    const allJobs = (this.state && Array.isArray(this.state.jobs) && this.state.jobs) || []
+    return allJobs
+      .filter((j) => j && j.booking && !j.booking.selfBooked && j.booking.status === 'pending')
+      .sort(
+        (a, b) =>
+          (b.booking?.receivedAt || b.updatedAt || 0) -
+          (a.booking?.receivedAt || a.updatedAt || 0)
+      )
+  }
+
+  submitBookingRequestToShop(jobOrId, options = {}) {
+    if (!this.SyncTargets?.Firestore?.submitShopBookingRequest) {
+      return Promise.resolve({ sent: false, reason: 'UNAVAILABLE' })
+    }
+    return this.SyncTargets.Firestore.submitShopBookingRequest(jobOrId, options)
+  }
+
+  startShopBookingInboxListener(shopId = '') {
+    if (!this.SyncTargets?.Firestore?.startShopBookingInboxListener) {
+      return Promise.resolve(null)
+    }
+    return this.SyncTargets.Firestore.startShopBookingInboxListener(shopId)
+  }
+
+  stopShopBookingInboxListener() {
+    if (this.SyncTargets?.Firestore?.stopShopBookingInboxListener) {
+      this.SyncTargets.Firestore.stopShopBookingInboxListener()
+    }
+  }
+
   acceptJobBooking(jobId, { shopConfirmedTime = '', note = '' } = {}) {
     const job = (this.state.jobs || []).find((h) => h.id === jobId)
     if (!job) return Promise.resolve(null)
@@ -2999,6 +3077,14 @@ class LocalFirstCore extends EventTarget {
       count: (existingLog.count || 0) + 1,
       note: existingLog.note ? `${existingLog.note} • ${acceptMsg}` : acceptMsg,
       status: 'Booked'
+    }
+
+    if (job.booking?.bookingRequestId && (job.shopId || this.getActiveShopId())) {
+      this.SyncTargets?.Firestore?.acknowledgeShopBookingRequest?.(
+        job.shopId || this.getActiveShopId(),
+        job.booking.bookingRequestId,
+        'accepted'
+      ).catch(() => {})
     }
 
     return this.saveJob(job)
@@ -3047,6 +3133,14 @@ class LocalFirstCore extends EventTarget {
       count: (existingLog.count || 0) + 1,
       note: existingLog.note ? `${existingLog.note} • ${rejectMsg}` : rejectMsg,
       status: 'AwaitingCustomer'
+    }
+
+    if (job.booking?.bookingRequestId && (job.shopId || this.getActiveShopId())) {
+      this.SyncTargets?.Firestore?.acknowledgeShopBookingRequest?.(
+        job.shopId || this.getActiveShopId(),
+        job.booking.bookingRequestId,
+        'rejected'
+      ).catch(() => {})
     }
 
     return this.saveJob(job)
@@ -3352,7 +3446,14 @@ class LocalFirstCore extends EventTarget {
       due: habit.due || '',
       dueAtShop: habit.dueAtShop || '',
       ...(habit.booking && typeof habit.booking === 'object'
-        ? { booking: { ...habit.booking } }
+        ? (() => {
+            const cleanedBooking = { ...habit.booking }
+            delete cleanedBooking.deliveryStatus
+            delete cleanedBooking.sentAt
+            delete cleanedBooking.receivedAt
+            delete cleanedBooking.bookingRequestId
+            return { booking: cleanedBooking }
+          })()
         : {}),
       ...(habit.invoice && typeof habit.invoice === 'object'
         ? { invoice: { ...habit.invoice } }

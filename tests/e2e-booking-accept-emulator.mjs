@@ -135,33 +135,33 @@ async function run() {
       )
     })
 
-    // Share job via Firestore Emulator (automatically authorizes Camden Cycles' public key!)
-    await custPage.click('[data-action="share-job"]')
-    await custPage.waitForSelector('[data-testid="share-job-modal"]')
-    const editorShareUrl = await custPage.inputValue('#share-editor-url')
-    const docId = new URLSearchParams(editorShareUrl.split('?')[1]).get('col')
-    assert.ok(docId, 'Expected shared docId')
-
-    await waitForEmulatorDoc(
-      'shared_jobs',
-      docId,
-      (json) => json?.fields?.ciphertext?.stringValue?.startsWith('ENC:')
+    // Auto-sent to Camden Cycles via encrypted Booking Inbox — no redundant Share button on card!
+    await custPage.waitForFunction(
+      () => {
+        const badge = document.querySelector('[data-testid="booking-delivery-badge"]')
+        return badge && badge.textContent.includes('Sent to Camden Cycles')
+      },
+      { timeout: 15000 }
     )
-    await custPage.click('#btn-close-share-modal')
+    assert.equal(
+      await custPage.locator('[data-action="share-job"]').count(),
+      0,
+      'Pre-shared customer booking should not show redundant Share button'
+    )
 
     // ------------------------------------------------------------------
-    // 3. BIKE SHOP OWNER: Import customer's job, view private part info,
-    //    set shop confirmed drop-off time & Accept the job
+    // 3. BIKE SHOP OWNER: Automatically receives booking in Pending Approval,
+    //    opens JobView, inspects private part info, sets confirmed time & Accepts
     // ------------------------------------------------------------------
     await shopPage.click('#btn-close-parts-catalogue')
-    await shopPage.click('#btn-toggle-import')
-    await shopPage.fill('#import-share-link', editorShareUrl)
-    await shopPage.click('#btn-confirm-import')
 
-    await shopPage.waitForFunction(() => {
-      const list = document.querySelector('[data-testid="jobs-list"]')
-      return list && list.textContent.includes('Brompton P Line')
-    })
+    await shopPage.waitForFunction(
+      () => {
+        const list = document.querySelector('[data-testid="jobs-list"]')
+        return list && list.textContent.includes('Brompton P Line')
+      },
+      { timeout: 15000 }
+    )
 
     // Navigate to JobView to inspect private part info & accept with confirmed drop-off time
     const shopJobHref = await shopPage.getAttribute('.job-card a[href^="/job/"]', 'href')

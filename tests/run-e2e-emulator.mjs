@@ -63,9 +63,11 @@ const emulatorSuites = [
   'tests/e2e-csv-customer-menu-cross-browser-emulator.mjs',
   'tests/e2e-encrypted-chat-emulator.mjs',
   'tests/e2e-job-lifecycle-chat-emulator.mjs',
+  'tests/e2e-job-lifecycle-lan-emulator.mjs',
   'tests/e2e-security-privacy-emulator.mjs',
   'tests/e2e-booking-accept-emulator.mjs',
   'tests/e2e-booking-reject-emulator.mjs',
+  'tests/e2e-booking-inbox-emulator.mjs',
   'tests/e2e-reception-booking-qr-emulator.mjs',
   'tests/e2e-public-storefront-map-emulator.mjs',
   'tests/e2e-mcp-public-emulator.mjs'

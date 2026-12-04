@@ -9,6 +9,7 @@ import { filterPartsList, renderGroupedPartResultsHtml } from '../partPicker.js'
 import { renderSafeMarkdown } from '../markdown.js'
 import { renderProfileConflictCardHtml, bindProfileConflictEvents } from '../conflictPrompt.js'
 import { formatUserError } from '../core/errorMessages.js'
+import { primeFreewheelAudio } from '../core/freewheelSound.js'
 import {
   formatMoney,
   escapeAttr,
@@ -23,6 +24,10 @@ import {
 } from './viewUtils.js'
 import { renderShareModalHtml, bindShareModalEvents } from './jobs/ShareModal.js'
 import {
+  renderPendingBookingsSectionHtml,
+  bindPendingBookingsEvents
+} from './jobs/PendingBookingsPanel.js'
+import {
   renderPartsCatalogueHtml,
   bindPartsCatalogueEvents
 } from './jobs/PartsCataloguePanel.js'
@@ -33,6 +38,8 @@ import {
   bindBikesPanelEvents
 } from './jobs/BikesPanel.js'
 import {
+  DEFAULT_VISIBLE_CUSTOMERS_LIMIT,
+  buildCustomerIndex,
   renderCustomersPanelHtml,
   bindCustomersPanelEvents,
   filterCustomersList
@@ -111,6 +118,9 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
   let newJobCustomerSearchQuery = ''
   let showCustomersPanel = false
   let customerSearchQuery = ''
+  let visibleCustomersLimit = DEFAULT_VISIBLE_CUSTOMERS_LIMIT
+  let cachedCustomers = []
+  let cachedCustomerIndex = null
   let showAddCustomerForm = false
   let editingCustomerId = null
   let expandedCustomerId = null
@@ -163,6 +173,36 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
   let visibleBikesLimit = 24
   let bikesSectionCollapsed = null
   let unsubPublicShops = null
+  let isPointerActiveInWrapper = false
+  let pendingBackgroundRender = false
+  let pointerResetTimer = null
+
+  const onPointerDownInWrapper = () => {
+    isPointerActiveInWrapper = true
+    if (pointerResetTimer) {
+      clearTimeout(pointerResetTimer)
+      pointerResetTimer = null
+    }
+  }
+  const onPointerRelease = () => {
+    if (!isPointerActiveInWrapper) return
+    if (pointerResetTimer) clearTimeout(pointerResetTimer)
+    pointerResetTimer = setTimeout(() => {
+      pointerResetTimer = null
+      isPointerActiveInWrapper = false
+      if (pendingBackgroundRender && wrapper.isConnected) {
+        pendingBackgroundRender = false
+        render()
+      }
+    }, 0)
+  }
+  wrapper.addEventListener('pointerdown', onPointerDownInWrapper, true)
+  wrapper.addEventListener('mousedown', onPointerDownInWrapper, true)
+  if (typeof window !== 'undefined') {
+    window.addEventListener('pointerup', onPointerRelease, true)
+    window.addEventListener('mouseup', onPointerRelease, true)
+    window.addEventListener('pointercancel', onPointerRelease, true)
+  }
 
   function ensurePublicShopsSubscription() {
     if (unsubPublicShops) return
@@ -182,6 +222,17 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
           syncCreateFormShopPicker()
         }
       })
+    }
+  }
+
+  function ensureShopBookingInboxSubscription() {
+    if (typeof localFirst.canManageCustomers === 'function' && localFirst.canManageCustomers()) {
+      primeFreewheelAudio()
+      if (typeof localFirst.startShopBookingInboxListener === 'function') {
+        localFirst.startShopBookingInboxListener().catch(() => {})
+      }
+    } else if (typeof localFirst.stopShopBookingInboxListener === 'function') {
+      localFirst.stopShopBookingInboxListener()
     }
   }
 
@@ -286,6 +337,8 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
         openingHours: b.openingHours || existing?.openingHours || '',
         phone: b.phone || existing?.phone || '',
         publicKey: b.ownerPublicKey || b.publicKey || existing?.publicKey || '',
+        bookingEncryptionPublicKey:
+          b.bookingEncryptionPublicKey || existing?.bookingEncryptionPublicKey || '',
         publicPartCount: Array.isArray(b.publicParts) ? b.publicParts.length : 0,
         _bundle: b
       })
@@ -619,24 +672,33 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
       ? localFirst.state.customers.length
       : 0
     const allCustomers = showCustomersPanel || showCreateForm ? localFirst.getCustomers() : []
+    const customerIndex =
+      showCustomersPanel || showCreateForm
+        ? buildCustomerIndex(allCustomers, allBikes, showCustomersPanel ? allJobsAll : [])
+        : null
+    cachedCustomers = allCustomers
+    cachedCustomerIndex = customerIndex
     const partsCatalogue = localFirst.getPartsCatalogue()
     const selectedBikeForCreate = preselectedBikeId ? bikeById.get(preselectedBikeId) || null : null
     const selectedCustomerForCreate = preselectedCustomerId
-      ? localFirst.getCustomer(preselectedCustomerId)
+      ? customerIndex?.byId.get(preselectedCustomerId) ||
+        localFirst.getCustomer(preselectedCustomerId)
       : selectedBikeForCreate?.customerId
-        ? localFirst.getCustomer(selectedBikeForCreate.customerId)
+        ? customerIndex?.byId.get(selectedBikeForCreate.customerId) ||
+          localFirst.getCustomer(selectedBikeForCreate.customerId)
         : null
     const selectedCustomerBikes = selectedCustomerForCreate
-      ? localFirst.getBikesForCustomer(selectedCustomerForCreate.id)
+      ? customerIndex?.bikesByCustomerId.get(selectedCustomerForCreate.id) ||
+        localFirst.getBikesForCustomer(selectedCustomerForCreate.id)
       : []
     const selectedCustomerBikeIds = new Set(selectedCustomerBikes.map((b) => b.id))
     const otherWorkshopBikes = selectedCustomerForCreate
       ? allBikes.filter((b) => !selectedCustomerBikeIds.has(b.id))
       : allBikes
 
-    const filteredJobs = roleVisibleJobs.filter((job) => {
-      const st = getStatus(job)
-      if ((isShop || isReceptionist) && statusFilter !== 'All' && st !== statusFilter) return false
+    const isPendingApprovalJob = (job) =>
+      Boolean(job && job.booking && !job.booking.selfBooked && job.booking.status === 'pending')
+    const matchesSearchAndBike = (job) => {
       if (bikeFilterId && job.bike !== bikeFilterId && job.theBike?.id !== bikeFilterId) {
         return false
       }
@@ -660,7 +722,35 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
         if (!haystack.includes(q)) return false
       }
       return true
-    })
+    }
+
+    const allPendingApprovalJobs =
+      isShop || isReceptionist
+        ? roleVisibleJobs
+            .filter(isPendingApprovalJob)
+            .sort(
+              (a, b) =>
+                (b.booking?.receivedAt || b.updatedAt || 0) -
+                (a.booking?.receivedAt || a.updatedAt || 0)
+            )
+        : []
+    const filteredPendingJobs = allPendingApprovalJobs.filter(matchesSearchAndBike)
+    const showPendingSection =
+      (isShop || isReceptionist) &&
+      filteredPendingJobs.length > 0 &&
+      (statusFilter === 'All' || statusFilter === 'PendingApproval')
+
+    const filteredJobs =
+      (isShop || isReceptionist) && statusFilter === 'PendingApproval'
+        ? []
+        : roleVisibleJobs.filter((job) => {
+            if ((isShop || isReceptionist) && isPendingApprovalJob(job)) return false
+            const st = getStatus(job)
+            if ((isShop || isReceptionist) && statusFilter !== 'All' && st !== statusFilter) {
+              return false
+            }
+            return matchesSearchAndBike(job)
+          })
 
     const headingTitle = showShopPages
       ? 'Shop Pages'
@@ -884,6 +974,18 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
               value="${searchQuery.replace(/"/g, '&quot;')}"
             />
             <div class="status-tabs">
+              ${
+                allPendingApprovalJobs.length > 0 || statusFilter === 'PendingApproval'
+                  ? `<button
+                      type="button"
+                      class="status-tab pending-approval-tab ${statusFilter === 'PendingApproval' ? 'active' : ''}"
+                      data-status-filter="PendingApproval"
+                      data-testid="tab-pending-approval"
+                    >
+                      &#9203; Pending Approval (${allPendingApprovalJobs.length})
+                    </button>`
+                  : ''
+              }
               ${['All', ...STATUSES]
                 .map(
                   (st) => `
@@ -911,6 +1013,11 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
               ? `
           <div class="jobs-filters" data-testid="receptionist-inshop-panel">
             <div class="job-meta-row" style="margin-bottom: 10px;">
+              ${
+                allPendingApprovalJobs.length > 0
+                  ? `<span><strong>Pending Approval:</strong> <span data-testid="receptionist-pending-approval-count">${allPendingApprovalJobs.length}</span></span>`
+                  : ''
+              }
               <span><strong>In Shop:</strong> <span data-testid="receptionist-total-inshop">${receptionistSummary.totalInShop}</span></span>
               <span><strong>Ready:</strong> <span data-testid="receptionist-ready-count">${receptionistSummary.Ready}</span></span>
               <span><strong>Awaiting Customer:</strong> <span data-testid="receptionist-awaiting-customer-count">${receptionistSummary.AwaitingCustomer}</span></span>
@@ -925,6 +1032,18 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
               value="${searchQuery.replace(/"/g, '&quot;')}"
             />
             <div class="status-tabs">
+              ${
+                allPendingApprovalJobs.length > 0 || statusFilter === 'PendingApproval'
+                  ? `<button
+                      type="button"
+                      class="status-tab pending-approval-tab ${statusFilter === 'PendingApproval' ? 'active' : ''}"
+                      data-status-filter="PendingApproval"
+                      data-testid="tab-pending-approval"
+                    >
+                      &#9203; Pending Approval (${allPendingApprovalJobs.length})
+                    </button>`
+                  : ''
+              }
               ${['All', ...IN_SHOP_STATUSES]
                 .map(
                   (st) => `
@@ -965,7 +1084,7 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
           ? `
         <div class="card edit-card jobs-panel" data-testid="route-role-notice">
           <div class="card-title">
-            <h2>Shop Pages (Bike Shop Owner Only)</h2>
+            <h2>Shop Pages</h2>
           </div>
           <div class="card-text">
             <p class="panel-hint" style="margin-top: 0;">
@@ -986,7 +1105,7 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
           ? `
         <div class="card edit-card jobs-panel" data-testid="route-role-notice">
           <div class="card-title">
-            <h2>Parts Catalogue (Bike Shop Staff Only)</h2>
+            <h2>Parts Catalogue</h2>
           </div>
           <div class="card-text">
             <p class="panel-hint" style="margin-top: 0;">
@@ -1027,7 +1146,9 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
               customerSearchQuery,
               showAddCustomerForm,
               editingCustomerId,
-              expandedCustomerId
+              expandedCustomerId,
+              visibleCustomersLimit,
+              customerIndex
             })
           : ''
       }
@@ -1349,7 +1470,11 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
               <button type="button" id="btn-book-in-qr" class="btn btn-primary" data-testid="btn-book-in-qr">Book In &amp; Show Tracking QR</button>
             `
                 : `
-              <button type="button" id="btn-save-job" class="btn btn-primary" data-testid="btn-save-new-job">Save Job</button>
+              <button type="button" id="btn-save-job" class="btn btn-primary" data-testid="btn-save-new-job">${
+                isCustomer && localFirst.getSelectedShopId()
+                  ? 'Send Booking Request'
+                  : 'Save Job'
+              }</button>
             `
             }
           </div>
@@ -1360,23 +1485,34 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
 
       <div class="jobs-list" data-testid="jobs-list">
         ${
-          filteredJobs.length === 0
+          showPendingSection
+            ? renderPendingBookingsSectionHtml({
+                pendingJobs: filteredPendingJobs,
+                bikeById,
+                app
+              })
+            : ''
+        }
+        ${
+          filteredJobs.length === 0 && !showPendingSection
             ? `
           <div class="card edit-card empty-jobs-card">
             <div class="card-text">
               <p>${
-                isMechanic
-                  ? 'No jobs are currently in the To-Do queue.'
-                  : isReceptionist
-                    ? 'No bikes are currently in the shop matching this view.'
-                    : isCustomer
-                      ? 'You have no active repair jobs yet.'
-                      : 'No workshop jobs match the current filter.'
+                statusFilter === 'PendingApproval'
+                  ? 'No customer bookings are currently waiting for approval.'
+                  : isMechanic
+                    ? 'No jobs are currently in the To-Do queue.'
+                    : isReceptionist
+                      ? 'No bikes are currently in the shop matching this view.'
+                      : isCustomer
+                        ? 'You have no active repair jobs yet.'
+                        : 'No workshop jobs match the current filter.'
               }</p>
               <p class="panel-hint">
                 ${
                   isShop || isReceptionist
-                    ? 'Click "+ New Repair Job" above to book in a bike locally, or move a job to ToDo for the mechanic.'
+                    ? 'Click "+Job" above to book in a bike locally, or move a job to ToDo for the mechanic.'
                     : isMechanic
                       ? 'When a job is marked "ToDo", it will appear here ready for you to add parts, labour, and workshop notes.'
                       : 'Click "Track Shared Job" to open a job link from your bike shop, or "+ Book Job for My Bike" to start one for your bike.'
@@ -1402,6 +1538,15 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
                     : 0
                   const isShared = Boolean(job.sharing && job.sharing.enabled)
                   const isReadOnly = Boolean(job.sharing && job.sharing.readOnly)
+                  const isPreSharedShopBooking = Boolean(
+                    job.booking &&
+                      !job.booking.selfBooked &&
+                      (job.booking.deliveryStatus === 'sent' ||
+                        job.booking.deliveryStatus === 'queued_offline' ||
+                        job.booking.status === 'accepted' ||
+                        job.booking.status === 'rejected' ||
+                        Boolean(job.booking.bookingRequestId))
+                  )
                   const logKeys = Object.keys(job.logs || {}).sort().reverse()
                   const latestLog = logKeys.length > 0 ? job.logs[logKeys[0]] : null
                   const pricing = getJobPricingBreakdown(job.services)
@@ -1447,11 +1592,21 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
                               : ''
                           }
                           ${
-                            isShared
-                              ? `<span class="shared-badge" title="Shared via E2EE + ECDSA P-256">
-                                  &#128274; Shared ${isReadOnly ? '(View &amp; Chat)' : '(Editor)'}
-                                </span>`
-                              : '<span class="local-badge">Local Only</span>'
+                            isPreSharedShopBooking
+                              ? ''
+                              : isShared
+                                ? `<span class="shared-badge" title="Shared via E2EE + ECDSA P-256">
+                                    &#128274; ${
+                                      isCustomer && isReadOnly
+                                        ? 'Live Shop Tracking'
+                                        : isShop || isReceptionist
+                                          ? 'Tracking QR Active'
+                                          : 'Shared'
+                                    }
+                                  </span>`
+                                : !(isCustomer && job.booking && !job.booking.selfBooked)
+                                  ? '<span class="local-badge">Local Only</span>'
+                                  : ''
                           }
                         </div>
                         <div class="job-status-Wrap">
@@ -1486,7 +1641,11 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
                                     ? `<span class="shared-badge" style="background: rgba(46, 160, 67, 0.16); color: #1b7f37;">&#9989; Accepted</span>`
                                     : job.booking.status === 'rejected'
                                       ? `<span class="shared-badge" style="background: rgba(220, 38, 38, 0.14); color: #b91c1c;">&#10060; Rejected</span>`
-                                      : `<span class="local-badge">&#9203; Pending Shop Confirmation</span>`
+                                      : job.booking.deliveryStatus === 'sent'
+                                        ? `<span class="shared-badge" data-testid="booking-delivery-badge">&#128232; Sent to ${escapeAttr(job.booking.shopName || job.shopName || 'Bike Shop')} &mdash; Pending Approval</span>`
+                                        : job.booking.deliveryStatus === 'queued_offline'
+                                          ? `<span class="local-badge" data-testid="booking-delivery-badge">&#128225; Saved Offline &mdash; Will Auto-Send</span>`
+                                          : `<span class="local-badge">&#9203; Pending Shop Confirmation</span>`
                                 }
                                 ${
                                   job.booking.customerDropOffTime
@@ -1660,7 +1819,8 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
                             : ''
                         }
                         ${
-                          !isReadOnly
+                          !isReadOnly &&
+                          !(isCustomer && job.booking?.status === 'accepted' && !job.booking?.selfBooked)
                             ? `<button type="button" class="btn btn-secondary btn-sm" data-action="toggle-job-parts-labour" data-job-id="${job.id}">
                                 + Parts ${isPartsLabourExpanded ? '&#9650;' : '&#9660;'}
                               </button>`
@@ -1674,7 +1834,8 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
                             : ''
                         }
                         ${
-                          isShop || isReceptionist || (isCustomer && !isReadOnly)
+                          ((isShop || isReceptionist) && !isPreSharedShopBooking) ||
+                          (isCustomer && !isReadOnly && !isPreSharedShopBooking)
                             ? `<button type="button" class="btn btn-secondary btn-sm" data-action="share-job" data-job-id="${job.id}" data-testid="btn-share-job-${job.id}">
                                 ${isShop || isReceptionist ? 'Tracking QR' : 'Share'}
                               </button>`
@@ -1804,10 +1965,18 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
       })
     }
 
+    bindPendingBookingsEvents(wrapper, { setBanner })
+
     bindCustomersPanelEvents(wrapper, {
+      getCustomers: () => cachedCustomers,
+      getCustomerIndex: () => cachedCustomerIndex,
       getCustomerSearchQuery: () => customerSearchQuery,
       setCustomerSearchQuery: (q) => {
         customerSearchQuery = q
+      },
+      getVisibleCustomersLimit: () => visibleCustomersLimit,
+      setVisibleCustomersLimit: (val) => {
+        visibleCustomersLimit = val
       },
       getShowAddCustomerForm: () => showAddCustomerForm,
       setShowAddCustomerForm: (val) => {
@@ -1823,7 +1992,9 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
       },
       onBookInForCustomer: (customerId, bikeId = '') => {
         preselectedCustomerId = customerId
-        const custBikes = localFirst.getBikesForCustomer(customerId)
+        const custBikes =
+          cachedCustomerIndex?.bikesByCustomerId.get(customerId) ||
+          localFirst.getBikesForCustomer(customerId)
         preselectedBikeId = bikeId || (custBikes.length > 0 ? custBikes[0].id : '')
         newJobCustomerSearchQuery = ''
         showCustomersPanel = false
@@ -2172,13 +2343,12 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
     const renderNewJobCustomerResults = () => {
       const resultsEl = wrapper.querySelector('#new-job-customer-results')
       if (!resultsEl) return
-      const allCusts = localFirst.getCustomers()
       const q = (newJobCustomerSearchQuery || '').trim()
       if (!q && preselectedCustomerId) {
         resultsEl.innerHTML = ''
         return
       }
-      const matches = filterCustomersList(allCusts, q).slice(0, 6)
+      const matches = filterCustomersList(cachedCustomers, q, cachedCustomerIndex).slice(0, 6)
       if (matches.length === 0) {
         resultsEl.innerHTML = q
           ? `<div class="panel-hint" style="margin:4px 0 0;">No previous customer matches "${escapeHtml(q)}" &mdash; enter their details below to add them automatically when booking in.</div>`
@@ -2187,7 +2357,8 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
       }
       resultsEl.innerHTML = matches
         .map((c) => {
-          const bikes = localFirst.getBikesForCustomer(c.id)
+          const bikes =
+            cachedCustomerIndex?.bikesByCustomerId.get(c.id) || localFirst.getBikesForCustomer(c.id)
           const bikesHint =
             bikes.length > 0
               ? bikes
@@ -2223,7 +2394,9 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
           if (!custId) return
           preselectedCustomerId = custId
           newJobCustomerSearchQuery = ''
-          const custBikes = localFirst.getBikesForCustomer(custId)
+          const custBikes =
+            cachedCustomerIndex?.bikesByCustomerId.get(custId) ||
+            localFirst.getBikesForCustomer(custId)
           preselectedBikeId = custBikes.length > 0 ? custBikes[0].id : ''
           render()
         })
@@ -2418,6 +2591,10 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
       if (!pickerWrap) return
       const activeSelectedShopId = localFirst.getSelectedShopId()
       lastObservedSelectedShopId = activeSelectedShopId
+      const saveBtn = wrapper.querySelector('#btn-save-job')
+      if (saveBtn && localFirst.state.role === 'customer') {
+        saveBtn.textContent = activeSelectedShopId ? 'Send Booking Request' : 'Save Job'
+      }
 
       // Once a bike shop is already selected, hide the "Select Bike Shop" dropdown
       // (the persistent footer shows the selected shop with an × button to clear/change it)
@@ -2829,6 +3006,47 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
             }
           })
         setBanner(`Booked in "${jobName}" — Customer Tracking QR ready!`, 'success')
+      } else if (
+        localFirst.state.role === 'customer' &&
+        !isBookingIntoOwnShop &&
+        chosenShopIdForJob
+      ) {
+        const shopDisplay = resolvedShopName || chosenShopIdForJob
+        const bookingEncKey =
+          chosenShopMeta?.bookingEncryptionPublicKey ||
+          (localFirst.state.selectedShopInfo?.shopId === chosenShopIdForJob
+            ? localFirst.state.selectedShopInfo.bookingEncryptionPublicKey || ''
+            : '')
+        setBanner(`Sending encrypted booking request to ${shopDisplay}...`, 'info')
+        localFirst
+          .submitBookingRequestToShop(newJob.id, {
+            shopId: chosenShopIdForJob,
+            bookingEncryptionPublicKey: bookingEncKey
+          })
+          .then((res) => {
+            if (!wrapper.isConnected) return
+            if (res && res.sent) {
+              setBanner(
+                `Booking request sent to ${shopDisplay}! Waiting in their Pending Approval queue — you'll see a live update here once they accept or reply.`,
+                'success'
+              )
+            } else if (res && res.queuedOffline) {
+              setBanner(
+                `Saved "${jobName}" locally — it will auto-send to ${shopDisplay} as soon as you're back online.`,
+                'info'
+              )
+            } else {
+              setBanner(
+                `Saved job "${jobName}" locally! Use Share to send the booking link to ${shopDisplay}.`,
+                'info'
+              )
+            }
+          })
+          .catch(() => {
+            if (wrapper.isConnected) {
+              setBanner(`Saved job "${jobName}" locally!`, 'info')
+            }
+          })
       } else {
         setBanner(`Saved job "${jobName}" locally!`, 'success')
       }
@@ -2935,6 +3153,14 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
   handleUrlShareImport()
   render()
 
+  const safeBackgroundRender = () => {
+    if (isPointerActiveInWrapper) {
+      pendingBackgroundRender = true
+      return
+    }
+    render()
+  }
+
   const unsub = localFirst.subscribe((detail) => {
     if (detail && detail.type === 'job_message_notification' && detail.notification) {
       const n = detail.notification
@@ -2950,7 +3176,7 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
         statusBannerMsg = `Rejected by ${b.shopName || 'Bike Shop'}. Reason: ${b.rejectionReason || 'No reason given'}`
         statusBannerType = 'error'
       }
-      render()
+      safeBackgroundRender()
       return
     }
     if (showCreateForm && localFirst.state.role === 'customer') {
@@ -2969,10 +3195,9 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
       }
     }
     if (detail && detail.type === 'sync_error') {
-      setBanner(
-        detail.message || formatUserError(detail.error, { kind: 'channel' }),
-        'error'
-      )
+      statusBannerMsg = detail.message || formatUserError(detail.error, { kind: 'channel' })
+      statusBannerType = 'error'
+      safeBackgroundRender()
       return
     }
     if (detail && detail.type === 'shop_verification' && showCreateForm) {
@@ -2980,8 +3205,33 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
       if (searchEl) searchEl.dispatchEvent(new Event('input', { bubbles: true }))
       return
     }
+    if (detail && detail.type === 'incoming_booking' && detail.job) {
+      const incoming = detail.job
+      const who = incoming.customer?.name || 'A customer'
+      const bikeLbl = incoming.name || 'a bike'
+      statusBannerMsg = `New booking request from ${who} (${bikeLbl}) — waiting in Pending Approval!`
+      statusBannerType = 'info'
+      safeBackgroundRender()
+      return
+    }
+    if (
+      detail &&
+      (detail.type === 'booking_request_sent' || detail.type === 'booking_request_queued')
+    ) {
+      if (!showCreateForm) {
+        safeBackgroundRender()
+      }
+      return
+    }
     if (detail && detail.type === 'role') {
       ensurePublicShopsSubscription()
+      ensureShopBookingInboxSubscription()
+    }
+    if (
+      detail &&
+      (detail.type === 'multi_device_sync' || detail.type === 'public_shop_published')
+    ) {
+      ensureShopBookingInboxSubscription()
     }
     const isSyncEvent = detail && (detail.type === 'multi_device_sync' || detail.type === 'apply')
     const isTypingInPartsForm =
@@ -3002,14 +3252,26 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
       !isTypingInCustomersForm &&
       (!showPartsCatalogue || (isSyncEvent && !isTypingInPartsForm))
     ) {
-      render()
+      safeBackgroundRender()
     }
   })
 
   ensurePublicShopsSubscription()
+  ensureShopBookingInboxSubscription()
 
   return () => {
     unsub()
     if (typeof unsubPublicShops === 'function') unsubPublicShops()
+    if (pointerResetTimer) {
+      clearTimeout(pointerResetTimer)
+      pointerResetTimer = null
+    }
+    wrapper.removeEventListener('pointerdown', onPointerDownInWrapper, true)
+    wrapper.removeEventListener('mousedown', onPointerDownInWrapper, true)
+    if (typeof window !== 'undefined') {
+      window.removeEventListener('pointerup', onPointerRelease, true)
+      window.removeEventListener('mouseup', onPointerRelease, true)
+      window.removeEventListener('pointercancel', onPointerRelease, true)
+    }
   }
 }

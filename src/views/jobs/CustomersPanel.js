@@ -1,29 +1,440 @@
 import localFirst, { getStatus } from '../../localFirst.js'
 import { escapeAttr, escapeHtml } from '../viewUtils.js'
 
-export function filterCustomersList(customers, query = '') {
-  const q = String(query || '').trim().toLowerCase()
-  if (!q) return customers
-  const qCompact = q.replace(/[\s\-().+]/g, '')
-  return customers.filter((c) => {
-    if (!c) return false
-    const bikes = localFirst.getBikesForCustomer(c.id)
-    const phoneCompact = String(c.phone || '').replace(/[\s\-().+]/g, '').toLowerCase()
-    const haystack = [
-      c.name,
-      c.phone,
+export const DEFAULT_VISIBLE_CUSTOMERS_LIMIT = 40
+
+function normalizePhone(phone) {
+  return String(phone || '')
+    .replace(/[\s\-().+]/g, '')
+    .toLowerCase()
+}
+
+function normalizeEmail(email) {
+  return String(email || '')
+    .trim()
+    .toLowerCase()
+}
+
+function normalizeName(name) {
+  return String(name || '')
+    .trim()
+    .toLowerCase()
+    .replace(/\s+/g, ' ')
+}
+
+function appendToMapArray(map, key, item) {
+  if (!key) return
+  let arr = map.get(key)
+  if (!arr) {
+    arr = []
+    map.set(key, arr)
+  }
+  arr.push(item)
+}
+
+/**
+ * Builds an O(C + B + J) lookup and search index for customers, their linked bikes,
+ * and their linked jobs. Matches `localFirst._entityMatchesCustomer()` semantics
+ * without quadratic scans per customer or per search keystroke.
+ */
+export function buildCustomerIndex(
+  customers = [],
+  bikes = localFirst.state?.bikes || [],
+  jobs = localFirst.state?.jobs || []
+) {
+  const safeCustomers = Array.isArray(customers) ? customers : []
+  const safeBikes = Array.isArray(bikes) ? bikes : []
+  const safeJobs = Array.isArray(jobs) ? jobs : []
+
+  const byId = new Map()
+  const byPhone = new Map()
+  const byEmail = new Map()
+  const byName = new Map()
+  const custNormById = new Map()
+  const bikesByCustomerId = new Map()
+  const jobsByCustomerId = new Map()
+
+  for (let i = 0; i < safeCustomers.length; i++) {
+    const c = safeCustomers[i]
+    if (!c || !c.id) continue
+    byId.set(c.id, c)
+    bikesByCustomerId.set(c.id, [])
+    jobsByCustomerId.set(c.id, [])
+    const cPhone = normalizePhone(c.phone)
+    const cEmail = normalizeEmail(c.email)
+    const cName = normalizeName(c.name)
+    custNormById.set(c.id, { phone: cPhone, email: cEmail, name: cName })
+    if (cPhone.length >= 5) appendToMapArray(byPhone, cPhone, c)
+    if (cEmail) appendToMapArray(byEmail, cEmail, c)
+    if (cName) appendToMapArray(byName, cName, c)
+  }
+
+  const indexEntities = (entities, targetMap) => {
+    for (let i = 0; i < entities.length; i++) {
+      const entity = entities[i]
+      if (!entity) continue
+      if (entity.customerId) {
+        const bucket = targetMap.get(entity.customerId)
+        if (bucket) bucket.push(entity)
+        continue
+      }
+
+      const ePhone = normalizePhone(entity.phone || entity.customer?.phone)
+      const eEmail = normalizeEmail(entity.email || entity.customer?.email)
+      const eName = normalizeName(entity.customer?.name)
+      let matchedIds = null
+
+      const addMatch = (cust) => {
+        if (!cust || !cust.id) return
+        if (!matchedIds) {
+          matchedIds = new Set([cust.id])
+          targetMap.get(cust.id)?.push(entity)
+        } else if (!matchedIds.has(cust.id)) {
+          matchedIds.add(cust.id)
+          targetMap.get(cust.id)?.push(entity)
+        }
+      }
+
+      if (ePhone.length >= 5) {
+        const phoneMatches = byPhone.get(ePhone)
+        if (phoneMatches) {
+          for (let j = 0; j < phoneMatches.length; j++) addMatch(phoneMatches[j])
+        }
+      }
+      if (eEmail) {
+        const emailMatches = byEmail.get(eEmail)
+        if (emailMatches) {
+          for (let j = 0; j < emailMatches.length; j++) addMatch(emailMatches[j])
+        }
+      }
+      if (eName) {
+        const nameMatches = byName.get(eName)
+        if (nameMatches) {
+          for (let j = 0; j < nameMatches.length; j++) {
+            const c = nameMatches[j]
+            const cNorm = custNormById.get(c.id)
+            if (ePhone && cNorm.phone && ePhone !== cNorm.phone) continue
+            if (eEmail && cNorm.email && eEmail !== cNorm.email) continue
+            addMatch(c)
+          }
+        }
+      }
+    }
+  }
+
+  indexEntities(safeBikes, bikesByCustomerId)
+  indexEntities(safeJobs, jobsByCustomerId)
+
+  const byUpdatedDesc = (a, b) => (b.updatedAt || 0) - (a.updatedAt || 0)
+  for (const list of bikesByCustomerId.values()) {
+    if (list.length > 1) list.sort(byUpdatedDesc)
+  }
+  for (const list of jobsByCustomerId.values()) {
+    if (list.length > 1) list.sort(byUpdatedDesc)
+  }
+
+  const searchEntries = new Array(safeCustomers.length)
+  const entryByCustomerId = new Map()
+  let entryCount = 0
+
+  for (let i = 0; i < safeCustomers.length; i++) {
+    const c = safeCustomers[i]
+    if (!c) continue
+    const cBikes = bikesByCustomerId.get(c.id) || []
+    const phoneCompact = custNormById.get(c.id)?.phone ?? normalizePhone(c.phone)
+    let haystack = ''
+    if (c.name) haystack += c.name + ' '
+    if (c.phone) haystack += c.phone + ' '
+    if (phoneCompact) haystack += phoneCompact + ' '
+    if (c.email) haystack += c.email + ' '
+    if (c.notes) haystack += c.notes + ' '
+    for (let j = 0; j < cBikes.length; j++) {
+      const b = cBikes[j]
+      if (b.make) haystack += b.make + ' '
+      if (b.model) haystack += b.model + ' '
+      if (b.frameNumber) haystack += b.frameNumber + ' '
+    }
+    const entry = {
+      customer: c,
       phoneCompact,
-      c.email,
-      c.notes,
-      ...bikes.map((b) => `${b.make || ''} ${b.model || ''} ${b.frameNumber || ''}`)
-    ]
+      haystack: haystack.toLowerCase()
+    }
+    searchEntries[entryCount++] = entry
+    if (c.id) entryByCustomerId.set(c.id, entry)
+  }
+  searchEntries.length = entryCount
+
+  return {
+    customers: safeCustomers,
+    byId,
+    bikesByCustomerId,
+    jobsByCustomerId,
+    searchEntries,
+    entryByCustomerId
+  }
+}
+
+export function filterCustomersList(customers, query = '', customerIndex = null) {
+  const safeCustomers = Array.isArray(customers) ? customers : []
+  const q = String(query || '').trim().toLowerCase()
+  if (!q) return safeCustomers
+  const qCompact = normalizePhone(q)
+  const useCompact = qCompact.length >= 3
+  const index = customerIndex || buildCustomerIndex(safeCustomers, localFirst.state?.bikes || [], [])
+
+  const matches = []
+  if (index.customers === safeCustomers) {
+    const entries = index.searchEntries
+    for (let i = 0; i < entries.length; i++) {
+      const entry = entries[i]
+      if (
+        entry.haystack.includes(q) ||
+        (useCompact && entry.phoneCompact && entry.phoneCompact.includes(qCompact))
+      ) {
+        matches.push(entry.customer)
+      }
+    }
+    return matches
+  }
+
+  for (let i = 0; i < safeCustomers.length; i++) {
+    const c = safeCustomers[i]
+    if (!c) continue
+    const entry = index.entryByCustomerId.get(c.id)
+    if (entry) {
+      if (
+        entry.haystack.includes(q) ||
+        (useCompact && entry.phoneCompact && entry.phoneCompact.includes(qCompact))
+      ) {
+        matches.push(c)
+      }
+      continue
+    }
+    const phoneCompact = normalizePhone(c.phone)
+    const haystack = [c.name, c.phone, phoneCompact, c.email, c.notes]
       .filter(Boolean)
       .join(' ')
       .toLowerCase()
-    if (haystack.includes(q)) return true
-    if (qCompact.length >= 3 && phoneCompact && phoneCompact.includes(qCompact)) return true
-    return false
-  })
+    if (haystack.includes(q) || (useCompact && phoneCompact && phoneCompact.includes(qCompact))) {
+      matches.push(c)
+    }
+  }
+  return matches
+}
+
+export function renderCustomersListHtml({
+  customers = [],
+  customerSearchQuery = '',
+  editingCustomerId = null,
+  expandedCustomerId = null,
+  visibleCustomersLimit = DEFAULT_VISIBLE_CUSTOMERS_LIMIT,
+  customerIndex = null
+}) {
+  const index = customerIndex || buildCustomerIndex(customers)
+  const filtered = filterCustomersList(customers, customerSearchQuery, index)
+  const trimmedQuery = String(customerSearchQuery || '').trim()
+
+  if (filtered.length === 0) {
+    return `<p class="panel-hint" data-testid="customers-empty-hint">${
+      customers.length === 0
+        ? 'No customers saved yet. Click "+ Add Customer" above or book in a job and customers will be added automatically.'
+        : `No customers match "${escapeHtml(customerSearchQuery)}".`
+    }</p>`
+  }
+
+  const limit =
+    Number.isFinite(visibleCustomersLimit) && visibleCustomersLimit > 0
+      ? visibleCustomersLimit
+      : DEFAULT_VISIBLE_CUSTOMERS_LIMIT
+  const visibleCustomers = filtered.length > limit ? filtered.slice(0, limit) : filtered
+  const remainingCount = Math.max(0, filtered.length - visibleCustomers.length)
+
+  const summaryHint =
+    remainingCount > 0
+      ? `<p class="panel-hint" data-testid="customers-results-summary" style="margin: 0 0 10px;">Showing ${visibleCustomers.length} of ${filtered.length} ${
+          trimmedQuery ? `matching customer${filtered.length === 1 ? '' : 's'}` : 'customers'
+        }${trimmedQuery ? ` for &ldquo;${escapeHtml(trimmedQuery)}&rdquo;` : ''}.</p>`
+      : trimmedQuery
+        ? `<p class="panel-hint" data-testid="customers-results-summary" style="margin: 0 0 10px;">${filtered.length} match${filtered.length === 1 ? '' : 'es'} for &ldquo;${escapeHtml(trimmedQuery)}&rdquo;.</p>`
+        : ''
+
+  const cardsHtml = visibleCustomers
+    .map((cust) => {
+      const custBikes = index.bikesByCustomerId.get(cust.id) || []
+      const custJobs = index.jobsByCustomerId.get(cust.id) || []
+      const isEditing = editingCustomerId === cust.id
+      const isExpanded = expandedCustomerId === cust.id
+      return `
+        <div class="bike-item-card customer-item-card" data-customer-id="${escapeAttr(cust.id)}" data-testid="customer-card-${escapeAttr(cust.id)}">
+          <div class="job-card-header">
+            <div class="customer-card-summary">
+              <strong class="customer-card-name">${escapeHtml(cust.name || cust.phone || cust.email || 'Unnamed Customer')}</strong>
+              ${cust.phone ? `<span class="local-badge">&#128222; ${escapeHtml(cust.phone)}</span>` : ''}
+              ${cust.email ? `<span class="local-badge">&#9993; ${escapeHtml(cust.email)}</span>` : ''}
+              <span class="local-badge">${custBikes.length} Bike${custBikes.length === 1 ? '' : 's'}</span>
+              <span class="local-badge">${custJobs.length} Job${custJobs.length === 1 ? '' : 's'}</span>
+              ${cust.notes ? `<span class="panel-hint" style="margin:0;">${escapeHtml(cust.notes)}</span>` : ''}
+            </div>
+            <div class="role-toggle-row">
+              <button
+                type="button"
+                class="btn btn-primary btn-sm"
+                data-action="book-in-customer"
+                data-customer-id="${escapeAttr(cust.id)}"
+                data-testid="btn-book-in-customer-${escapeAttr(cust.id)}"
+              >
+                + Book In
+              </button>
+              <button
+                type="button"
+                class="btn btn-secondary btn-sm"
+                data-action="toggle-customer-details"
+                data-customer-id="${escapeAttr(cust.id)}"
+                data-testid="btn-customer-details-${escapeAttr(cust.id)}"
+              >
+                Bikes &amp; Jobs ${isExpanded ? '&#9650;' : '&#9660;'}
+              </button>
+              <button
+                type="button"
+                class="btn btn-secondary btn-sm"
+                data-action="edit-customer"
+                data-customer-id="${escapeAttr(cust.id)}"
+                data-testid="btn-edit-customer-${escapeAttr(cust.id)}"
+              >
+                ${isEditing ? 'Close' : 'Edit'}
+              </button>
+              <button
+                type="button"
+                class="btn btn-text btn-sm"
+                data-action="delete-customer"
+                data-customer-id="${escapeAttr(cust.id)}"
+                data-testid="btn-delete-customer-${escapeAttr(cust.id)}"
+              >
+                Delete
+              </button>
+            </div>
+          </div>
+
+          ${
+            isEditing
+              ? `
+            <div class="bike-history-drawer" data-testid="edit-customer-form-${escapeAttr(cust.id)}">
+              <h4>Edit Customer</h4>
+              <div class="form-row-3">
+                <label class="form-field">
+                  <span>Customer Name</span>
+                  <input type="text" id="edit-cust-name-${escapeAttr(cust.id)}" value="${escapeAttr(cust.name || '')}" />
+                </label>
+                <label class="form-field">
+                  <span>Phone Number</span>
+                  <input type="tel" id="edit-cust-phone-${escapeAttr(cust.id)}" value="${escapeAttr(cust.phone || '')}" />
+                </label>
+                <label class="form-field">
+                  <span>Email</span>
+                  <input type="email" id="edit-cust-email-${escapeAttr(cust.id)}" value="${escapeAttr(cust.email || '')}" />
+                </label>
+              </div>
+              <label class="form-field">
+                <span>Notes</span>
+                <input type="text" id="edit-cust-notes-${escapeAttr(cust.id)}" value="${escapeAttr(cust.notes || '')}" />
+              </label>
+              <div class="card-actions" style="padding-top: 4px;">
+                <button type="button" class="btn btn-secondary btn-sm" data-action="cancel-edit-customer">Cancel</button>
+                <button type="button" class="btn btn-primary btn-sm" data-action="save-edit-customer" data-customer-id="${escapeAttr(cust.id)}" data-testid="btn-save-edit-customer-${escapeAttr(cust.id)}">Save Customer</button>
+              </div>
+            </div>
+          `
+              : ''
+          }
+
+          ${
+            isExpanded
+              ? `
+            <div class="bike-history-drawer" data-testid="customer-details-${escapeAttr(cust.id)}">
+              <div style="margin-bottom: 10px;">
+                <h4 style="margin: 0 0 6px;">Saved Bikes (${custBikes.length})</h4>
+                ${
+                  custBikes.length === 0
+                    ? '<p class="panel-hint" style="margin:0;">No bikes recorded for this customer yet.</p>'
+                    : `<div class="customer-sublist">
+                        ${custBikes
+                          .map(
+                            (b) => `
+                          <div class="job-log-item customer-subrow">
+                            <span><strong>${escapeHtml(`${b.make || ''} ${b.model || ''}`.trim() || 'Bike')}</strong>${b.notes ? ` &mdash; ${escapeHtml(b.notes)}` : ''}</span>
+                            <button
+                              type="button"
+                              class="btn btn-secondary btn-sm"
+                              data-action="book-in-customer-bike"
+                              data-customer-id="${escapeAttr(cust.id)}"
+                              data-bike-id="${escapeAttr(b.id)}"
+                            >
+                              + Book In This Bike
+                            </button>
+                          </div>
+                        `
+                          )
+                          .join('')}
+                      </div>`
+                }
+              </div>
+
+              <div>
+                <h4 style="margin: 0 0 6px;">Past &amp; Active Jobs (${custJobs.length})</h4>
+                ${
+                  custJobs.length === 0
+                    ? '<p class="panel-hint" style="margin:0;">No jobs recorded for this customer yet.</p>'
+                    : `<div class="customer-sublist">
+                        ${custJobs
+                          .map((j) => {
+                            const st = getStatus(j)
+                            return `
+                              <div class="job-log-item customer-subrow">
+                                <span>
+                                  <strong>${escapeHtml(j.name || 'Job')}</strong>
+                                  <span class="local-badge">${escapeHtml(st)}</span>
+                                  ${j.due ? `<span class="panel-hint" style="margin-left:4px;">Due ${escapeHtml(j.due)}</span>` : ''}
+                                </span>
+                                <a href="/job/${escapeAttr(j.id)}" class="btn btn-secondary btn-sm">Open Job</a>
+                              </div>
+                            `
+                          })
+                          .join('')}
+                      </div>`
+                }
+              </div>
+            </div>
+          `
+              : ''
+          }
+        </div>
+      `
+    })
+    .join('')
+
+  const showMoreHtml =
+    remainingCount > 0
+      ? `
+      <div class="card-actions" style="justify-content: center; padding-top: 12px;">
+        <button
+          type="button"
+          class="btn btn-secondary btn-sm"
+          data-action="show-more-customers"
+          data-testid="btn-show-more-customers"
+        >
+          Show more customers (${remainingCount} remaining)
+        </button>
+      </div>
+    `
+      : ''
+
+  return `
+    ${summaryHint}
+    <div class="bikes-grid" data-testid="customers-list">
+      ${cardsHtml}
+    </div>
+    ${showMoreHtml}
+  `
 }
 
 export function renderCustomersPanelHtml({
@@ -31,10 +442,11 @@ export function renderCustomersPanelHtml({
   customerSearchQuery = '',
   showAddCustomerForm = false,
   editingCustomerId = null,
-  expandedCustomerId = null
+  expandedCustomerId = null,
+  visibleCustomersLimit = DEFAULT_VISIBLE_CUSTOMERS_LIMIT,
+  customerIndex = null
 }) {
   if (!localFirst.canManageCustomers()) return ''
-  const filtered = filterCustomersList(customers, customerSearchQuery)
 
   return `
     <div class="card edit-card jobs-panel customers-panel" data-testid="customers-panel">
@@ -118,169 +530,16 @@ export function renderCustomersPanelHtml({
           />
         </div>
 
-        ${
-          filtered.length === 0
-            ? `<p class="panel-hint" data-testid="customers-empty-hint">${
-                customers.length === 0
-                  ? 'No customers saved yet. Click "+ Add Customer" above or book in a job and customers will be added automatically.'
-                  : `No customers match "${escapeHtml(customerSearchQuery)}".`
-              }</p>`
-            : `<div class="bikes-grid" data-testid="customers-list">
-                ${filtered
-                  .map((cust) => {
-                    const custBikes = localFirst.getBikesForCustomer(cust.id)
-                    const custJobs = localFirst.getJobsForCustomer(cust.id)
-                    const isEditing = editingCustomerId === cust.id
-                    const isExpanded = expandedCustomerId === cust.id
-                    return `
-                      <div class="bike-item-card customer-item-card" data-customer-id="${escapeAttr(cust.id)}" data-testid="customer-card-${escapeAttr(cust.id)}">
-                        <div class="job-card-header">
-                          <div class="customer-card-summary">
-                            <strong class="customer-card-name">${escapeHtml(cust.name || cust.phone || cust.email || 'Unnamed Customer')}</strong>
-                            ${cust.phone ? `<span class="local-badge">&#128222; ${escapeHtml(cust.phone)}</span>` : ''}
-                            ${cust.email ? `<span class="local-badge">&#9993; ${escapeHtml(cust.email)}</span>` : ''}
-                            <span class="local-badge">${custBikes.length} Bike${custBikes.length === 1 ? '' : 's'}</span>
-                            <span class="local-badge">${custJobs.length} Job${custJobs.length === 1 ? '' : 's'}</span>
-                            ${cust.notes ? `<span class="panel-hint" style="margin:0;">${escapeHtml(cust.notes)}</span>` : ''}
-                          </div>
-                          <div class="role-toggle-row">
-                            <button
-                              type="button"
-                              class="btn btn-primary btn-sm"
-                              data-action="book-in-customer"
-                              data-customer-id="${escapeAttr(cust.id)}"
-                              data-testid="btn-book-in-customer-${escapeAttr(cust.id)}"
-                            >
-                              + Book In
-                            </button>
-                            <button
-                              type="button"
-                              class="btn btn-secondary btn-sm"
-                              data-action="toggle-customer-details"
-                              data-customer-id="${escapeAttr(cust.id)}"
-                              data-testid="btn-customer-details-${escapeAttr(cust.id)}"
-                            >
-                              Bikes &amp; Jobs ${isExpanded ? '&#9650;' : '&#9660;'}
-                            </button>
-                            <button
-                              type="button"
-                              class="btn btn-secondary btn-sm"
-                              data-action="edit-customer"
-                              data-customer-id="${escapeAttr(cust.id)}"
-                              data-testid="btn-edit-customer-${escapeAttr(cust.id)}"
-                            >
-                              ${isEditing ? 'Close' : 'Edit'}
-                            </button>
-                            <button
-                              type="button"
-                              class="btn btn-text btn-sm"
-                              data-action="delete-customer"
-                              data-customer-id="${escapeAttr(cust.id)}"
-                              data-testid="btn-delete-customer-${escapeAttr(cust.id)}"
-                            >
-                              Delete
-                            </button>
-                          </div>
-                        </div>
-
-                        ${
-                          isEditing
-                            ? `
-                          <div class="bike-history-drawer" data-testid="edit-customer-form-${escapeAttr(cust.id)}">
-                            <h4>Edit Customer</h4>
-                            <div class="form-row-3">
-                              <label class="form-field">
-                                <span>Customer Name</span>
-                                <input type="text" id="edit-cust-name-${escapeAttr(cust.id)}" value="${escapeAttr(cust.name || '')}" />
-                              </label>
-                              <label class="form-field">
-                                <span>Phone Number</span>
-                                <input type="tel" id="edit-cust-phone-${escapeAttr(cust.id)}" value="${escapeAttr(cust.phone || '')}" />
-                              </label>
-                              <label class="form-field">
-                                <span>Email</span>
-                                <input type="email" id="edit-cust-email-${escapeAttr(cust.id)}" value="${escapeAttr(cust.email || '')}" />
-                              </label>
-                            </div>
-                            <label class="form-field">
-                              <span>Notes</span>
-                              <input type="text" id="edit-cust-notes-${escapeAttr(cust.id)}" value="${escapeAttr(cust.notes || '')}" />
-                            </label>
-                            <div class="card-actions" style="padding-top: 4px;">
-                              <button type="button" class="btn btn-secondary btn-sm" data-action="cancel-edit-customer">Cancel</button>
-                              <button type="button" class="btn btn-primary btn-sm" data-action="save-edit-customer" data-customer-id="${escapeAttr(cust.id)}" data-testid="btn-save-edit-customer-${escapeAttr(cust.id)}">Save Customer</button>
-                            </div>
-                          </div>
-                        `
-                            : ''
-                        }
-
-                        ${
-                          isExpanded
-                            ? `
-                          <div class="bike-history-drawer" data-testid="customer-details-${escapeAttr(cust.id)}">
-                            <div style="margin-bottom: 10px;">
-                              <h4 style="margin: 0 0 6px;">Saved Bikes (${custBikes.length})</h4>
-                              ${
-                                custBikes.length === 0
-                                  ? '<p class="panel-hint" style="margin:0;">No bikes recorded for this customer yet.</p>'
-                                  : `<div class="customer-sublist">
-                                      ${custBikes
-                                        .map(
-                                          (b) => `
-                                        <div class="job-log-item customer-subrow">
-                                          <span><strong>${escapeHtml(`${b.make || ''} ${b.model || ''}`.trim() || 'Bike')}</strong>${b.notes ? ` &mdash; ${escapeHtml(b.notes)}` : ''}</span>
-                                          <button
-                                            type="button"
-                                            class="btn btn-secondary btn-sm"
-                                            data-action="book-in-customer-bike"
-                                            data-customer-id="${escapeAttr(cust.id)}"
-                                            data-bike-id="${escapeAttr(b.id)}"
-                                          >
-                                            + Book In This Bike
-                                          </button>
-                                        </div>
-                                      `
-                                        )
-                                        .join('')}
-                                    </div>`
-                              }
-                            </div>
-
-                            <div>
-                              <h4 style="margin: 0 0 6px;">Past &amp; Active Jobs (${custJobs.length})</h4>
-                              ${
-                                custJobs.length === 0
-                                  ? '<p class="panel-hint" style="margin:0;">No jobs recorded for this customer yet.</p>'
-                                  : `<div class="customer-sublist">
-                                      ${custJobs
-                                        .map((j) => {
-                                          const st = getStatus(j)
-                                          return `
-                                            <div class="job-log-item customer-subrow">
-                                              <span>
-                                                <strong>${escapeHtml(j.name || 'Job')}</strong>
-                                                <span class="local-badge">${escapeHtml(st)}</span>
-                                                ${j.due ? `<span class="panel-hint" style="margin-left:4px;">Due ${escapeHtml(j.due)}</span>` : ''}
-                                              </span>
-                                              <a href="/job/${escapeAttr(j.id)}" class="btn btn-secondary btn-sm">Open Job</a>
-                                            </div>
-                                          `
-                                        })
-                                        .join('')}
-                                    </div>`
-                              }
-                            </div>
-                          </div>
-                        `
-                            : ''
-                        }
-                      </div>
-                    `
-                  })
-                  .join('')}
-              </div>`
-        }
+        <div id="customers-list-wrap" data-testid="customers-list-wrap">
+          ${renderCustomersListHtml({
+            customers,
+            customerSearchQuery,
+            editingCustomerId,
+            expandedCustomerId,
+            visibleCustomersLimit,
+            customerIndex
+          })}
+        </div>
       </div>
     </div>
   `
@@ -289,8 +548,12 @@ export function renderCustomersPanelHtml({
 export function bindCustomersPanelEvents(
   wrapper,
   {
+    getCustomers,
+    getCustomerIndex,
     getCustomerSearchQuery,
     setCustomerSearchQuery,
+    getVisibleCustomersLimit,
+    setVisibleCustomersLimit,
     getShowAddCustomerForm,
     setShowAddCustomerForm,
     getEditingCustomerId,
@@ -302,17 +565,43 @@ export function bindCustomersPanelEvents(
     render
   }
 ) {
+  let fallbackLimit = DEFAULT_VISIBLE_CUSTOMERS_LIMIT
+  const readLimit = () =>
+    typeof getVisibleCustomersLimit === 'function' ? getVisibleCustomersLimit() : fallbackLimit
+  const writeLimit = (val) => {
+    if (typeof setVisibleCustomersLimit === 'function') {
+      setVisibleCustomersLimit(val)
+    } else {
+      fallbackLimit = val
+    }
+  }
+
+  const updateListInPlace = () => {
+    const listWrap = wrapper.querySelector('#customers-list-wrap')
+    if (!listWrap) {
+      render()
+      return
+    }
+    const customers =
+      typeof getCustomers === 'function' ? getCustomers() : localFirst.getCustomers()
+    const customerIndex = typeof getCustomerIndex === 'function' ? getCustomerIndex() : null
+    listWrap.innerHTML = renderCustomersListHtml({
+      customers,
+      customerSearchQuery: getCustomerSearchQuery(),
+      editingCustomerId: getEditingCustomerId(),
+      expandedCustomerId: getExpandedCustomerId(),
+      visibleCustomersLimit: readLimit(),
+      customerIndex
+    })
+  }
+
   const searchInput = wrapper.querySelector('#customers-search-input')
   if (searchInput) {
     searchInput.addEventListener('input', (e) => {
       const nextQ = e.target.value
       setCustomerSearchQuery(nextQ)
-      render()
-      const refocused = wrapper.querySelector('#customers-search-input')
-      if (refocused) {
-        refocused.focus()
-        refocused.setSelectionRange(nextQ.length, nextQ.length)
-      }
+      writeLimit(DEFAULT_VISIBLE_CUSTOMERS_LIMIT)
+      updateListInPlace()
     })
   }
 
@@ -413,82 +702,94 @@ export function bindCustomersPanelEvents(
     })
   }
 
-  wrapper.querySelectorAll('[data-action="book-in-customer"]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      const customerId = btn.getAttribute('data-customer-id') || ''
-      if (customerId && typeof onBookInForCustomer === 'function') {
-        onBookInForCustomer(customerId, '')
-      }
-    })
-  })
+  // Event delegation on #customers-list-wrap: avoids binding hundreds of per-card listeners
+  // and keeps search updates instantaneous without rebinding events.
+  const listWrap = wrapper.querySelector('#customers-list-wrap')
+  if (listWrap) {
+    listWrap.addEventListener('click', (e) => {
+      const actionEl = e.target?.closest?.('[data-action]')
+      if (!actionEl || !listWrap.contains(actionEl)) return
+      const action = actionEl.getAttribute('data-action')
 
-  wrapper.querySelectorAll('[data-action="book-in-customer-bike"]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      const customerId = btn.getAttribute('data-customer-id') || ''
-      const bikeId = btn.getAttribute('data-bike-id') || ''
-      if (customerId && typeof onBookInForCustomer === 'function') {
-        onBookInForCustomer(customerId, bikeId)
-      }
-    })
-  })
-
-  wrapper.querySelectorAll('[data-action="toggle-customer-details"]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      const cId = btn.getAttribute('data-customer-id')
-      setExpandedCustomerId(getExpandedCustomerId() === cId ? null : cId)
-      render()
-    })
-  })
-
-  wrapper.querySelectorAll('[data-action="edit-customer"]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      const cId = btn.getAttribute('data-customer-id')
-      setEditingCustomerId(getEditingCustomerId() === cId ? null : cId)
-      render()
-    })
-  })
-
-  wrapper.querySelectorAll('[data-action="cancel-edit-customer"]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      setEditingCustomerId(null)
-      render()
-    })
-  })
-
-  wrapper.querySelectorAll('[data-action="save-edit-customer"]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      const cId = btn.getAttribute('data-customer-id')
-      const existing = localFirst.getCustomer(cId)
-      if (!existing) return
-      const name = wrapper.querySelector(`#edit-cust-name-${cId}`)?.value.trim() || ''
-      const phone = wrapper.querySelector(`#edit-cust-phone-${cId}`)?.value.trim() || ''
-      const email = wrapper.querySelector(`#edit-cust-email-${cId}`)?.value.trim() || ''
-      const notes = wrapper.querySelector(`#edit-cust-notes-${cId}`)?.value.trim() || ''
-      if (!name && !phone && !email) {
-        setBanner('Please keep at least a name, phone number, or email.', 'error')
+      if (action === 'show-more-customers') {
+        writeLimit(readLimit() + DEFAULT_VISIBLE_CUSTOMERS_LIMIT)
+        updateListInPlace()
         return
       }
-      localFirst
-        .saveCustomer({ id: cId, name, phone, email, notes }, { propagateToBikes: true })
-        .then((saved) => {
-          setEditingCustomerId(null)
-          setBanner(`Updated customer "${saved?.name || saved?.phone || 'Customer'}"!`, 'success')
-        })
-    })
-  })
 
-  wrapper.querySelectorAll('[data-action="delete-customer"]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      const cId = btn.getAttribute('data-customer-id')
-      const existing = localFirst.getCustomer(cId)
-      if (!existing) return
-      localFirst.deleteCustomer(cId)
-      if (getEditingCustomerId() === cId) setEditingCustomerId(null)
-      if (getExpandedCustomerId() === cId) setExpandedCustomerId(null)
-      if (getCustomerSearchQuery()) {
-        // Keep current search query intact
+      if (action === 'book-in-customer') {
+        const customerId = actionEl.getAttribute('data-customer-id') || ''
+        if (customerId && typeof onBookInForCustomer === 'function') {
+          onBookInForCustomer(customerId, '')
+        }
+        return
       }
-      setBanner(`Removed "${existing.name || existing.phone || 'Customer'}" from customer list.`, 'info')
+
+      if (action === 'book-in-customer-bike') {
+        const customerId = actionEl.getAttribute('data-customer-id') || ''
+        const bikeId = actionEl.getAttribute('data-bike-id') || ''
+        if (customerId && typeof onBookInForCustomer === 'function') {
+          onBookInForCustomer(customerId, bikeId)
+        }
+        return
+      }
+
+      if (action === 'toggle-customer-details') {
+        const cId = actionEl.getAttribute('data-customer-id')
+        setExpandedCustomerId(getExpandedCustomerId() === cId ? null : cId)
+        updateListInPlace()
+        return
+      }
+
+      if (action === 'edit-customer') {
+        const cId = actionEl.getAttribute('data-customer-id')
+        setEditingCustomerId(getEditingCustomerId() === cId ? null : cId)
+        updateListInPlace()
+        return
+      }
+
+      if (action === 'cancel-edit-customer') {
+        setEditingCustomerId(null)
+        updateListInPlace()
+        return
+      }
+
+      if (action === 'save-edit-customer') {
+        const cId = actionEl.getAttribute('data-customer-id')
+        const existing = localFirst.getCustomer(cId)
+        if (!existing) return
+        const name = listWrap.querySelector(`#edit-cust-name-${cId}`)?.value.trim() || ''
+        const phone = listWrap.querySelector(`#edit-cust-phone-${cId}`)?.value.trim() || ''
+        const email = listWrap.querySelector(`#edit-cust-email-${cId}`)?.value.trim() || ''
+        const notes = listWrap.querySelector(`#edit-cust-notes-${cId}`)?.value.trim() || ''
+        if (!name && !phone && !email) {
+          setBanner('Please keep at least a name, phone number, or email.', 'error')
+          return
+        }
+        localFirst
+          .saveCustomer({ id: cId, name, phone, email, notes }, { propagateToBikes: true })
+          .then((saved) => {
+            setEditingCustomerId(null)
+            setBanner(
+              `Updated customer "${saved?.name || saved?.phone || 'Customer'}"!`,
+              'success'
+            )
+          })
+        return
+      }
+
+      if (action === 'delete-customer') {
+        const cId = actionEl.getAttribute('data-customer-id')
+        const existing = localFirst.getCustomer(cId)
+        if (!existing) return
+        localFirst.deleteCustomer(cId)
+        if (getEditingCustomerId() === cId) setEditingCustomerId(null)
+        if (getExpandedCustomerId() === cId) setExpandedCustomerId(null)
+        setBanner(
+          `Removed "${existing.name || existing.phone || 'Customer'}" from customer list.`,
+          'info'
+        )
+      }
     })
-  })
+  }
 }

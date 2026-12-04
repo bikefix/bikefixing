@@ -20,7 +20,9 @@ export function createInitialState() {
       geohash: '',
       businessAddress: '',
       vatNumber: '',
-      paymentTerms: ''
+      paymentTerms: '',
+      bookingEncryptionPublicKey: '',
+      bookingEncryptionPrivateKeyJwk: ''
     },
     bikes,
     deletedBikeIds: [],

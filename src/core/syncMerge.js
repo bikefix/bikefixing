@@ -68,6 +68,8 @@ export function splitPayloadIntoBuckets(payload, currentYear = CURRENT_YEAR) {
             businessAddress: src.profile.businessAddress || '',
             vatNumber: src.profile.vatNumber || '',
             paymentTerms: src.profile.paymentTerms || '',
+            bookingEncryptionPublicKey: src.profile.bookingEncryptionPublicKey || '',
+            bookingEncryptionPrivateKeyJwk: src.profile.bookingEncryptionPrivateKeyJwk || '',
             displayName: src.profile.displayName || ''
           }
         : {},
@@ -123,7 +125,9 @@ export function assembleBucketsIntoPayload(bucketMap = {}, currentYear = CURRENT
     geohash: pickBucketProfile('geohash'),
     businessAddress: pickBucketProfile('businessAddress'),
     vatNumber: pickBucketProfile('vatNumber'),
-    paymentTerms: pickBucketProfile('paymentTerms')
+    paymentTerms: pickBucketProfile('paymentTerms'),
+    bookingEncryptionPublicKey: pickBucketProfile('bookingEncryptionPublicKey'),
+    bookingEncryptionPrivateKeyJwk: pickBucketProfile('bookingEncryptionPrivateKeyJwk')
   }
   const jobsList = Array.isArray(jobsB.jobs)
     ? jobsB.jobs
@@ -331,6 +335,8 @@ export function mergeStatePayloads(
     businessAddress: pickNonEmpty('businessAddress'),
     vatNumber: pickNonEmpty('vatNumber'),
     paymentTerms: pickNonEmpty('paymentTerms'),
+    bookingEncryptionPublicKey: pickNonEmpty('bookingEncryptionPublicKey'),
+    bookingEncryptionPrivateKeyJwk: pickNonEmpty('bookingEncryptionPrivateKeyJwk'),
     ...(mergedPublishAt > 0 ? { lastPublicPublishAt: mergedPublishAt } : {})
   }
 
@@ -595,10 +601,30 @@ export function mergeStatePayloads(
           return Array.from(svcMap.values())
         }
 
+        const mergeBooking = (primaryB, secondaryB) => {
+          if (!primaryB && !secondaryB) return undefined
+          if (!primaryB) return { ...secondaryB }
+          if (!secondaryB) return { ...primaryB }
+          const pDec = Number(primaryB.decidedAt || 0) || 0
+          const sDec = Number(secondaryB.decidedAt || 0) || 0
+          return sDec > pDec ? { ...primaryB, ...secondaryB } : { ...secondaryB, ...primaryB }
+        }
+        const mergeSharing = (primaryS, secondaryS) => {
+          if (!primaryS && !secondaryS) return undefined
+          const base = { ...(secondaryS || {}), ...(primaryS || {}) }
+          const editorSecret = primaryS?.editorSecret || secondaryS?.editorSecret || ''
+          if (editorSecret) base.editorSecret = editorSecret
+          return base
+        }
+
         if (preferIncoming) {
+          const mergedBooking = mergeBooking(h.booking, existing.booking)
+          const mergedSharing = mergeSharing(h.sharing, existing.sharing)
           const updatedHabit = {
             ...existing,
             ...JSON.parse(JSON.stringify(h)),
+            ...(mergedBooking ? { booking: mergedBooking } : {}),
+            ...(mergedSharing ? { sharing: mergedSharing } : {}),
             services: mergeServices(h.services, existing.services),
             chat: { ...(existing.chat || {}), ...(h.chat || {}) },
             logs: mergedLogs
@@ -613,6 +639,10 @@ export function mergeStatePayloads(
           }
           habitMap.set(h.id, updatedHabit)
         } else {
+          const mergedBooking = mergeBooking(existing.booking, h.booking)
+          const mergedSharing = mergeSharing(existing.sharing, h.sharing)
+          if (mergedBooking) existing.booking = mergedBooking
+          if (mergedSharing) existing.sharing = mergedSharing
           existing.logs = mergedLogs
           existing.services = mergeServices(existing.services, h.services)
           existing.chat = { ...(h.chat || {}), ...(existing.chat || {}) }

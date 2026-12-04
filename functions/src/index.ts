@@ -19,16 +19,30 @@ export function verifySignature(
   dataString: string
 ): boolean {
   if (!publicKeyBase64 || !signatureBase64 || !dataString) return false;
+  const cleanKey = publicKeyBase64.replace(/[\r\n\s]/g, "");
+  if (!/^[A-Za-z0-9+/=]{32,}$/.test(cleanKey)) return false;
+
+  let keyObj: crypto.KeyObject;
   try {
-    const pem = spkiBase64ToPem(publicKeyBase64);
+    keyObj = crypto.createPublicKey({
+      key: spkiBase64ToPem(cleanKey),
+      format: "pem",
+    });
+  } catch {
+    // Untrusted/malformed SPKI public key (e.g. forged or corrupted request)
+    return false;
+  }
+
+  try {
     const sigBuffer = Buffer.from(signatureBase64, "base64");
+    if (sigBuffer.length === 0) return false;
     const dataBuf = typeof dataString === "string" ? dataString : JSON.stringify(dataString);
 
     try {
       const verifier1363 = crypto.createVerify("SHA256");
       verifier1363.update(dataBuf);
       verifier1363.end();
-      if (verifier1363.verify({key: pem, dsaEncoding: "ieee-p1363"}, sigBuffer)) {
+      if (verifier1363.verify({key: keyObj, dsaEncoding: "ieee-p1363"}, sigBuffer)) {
         return true;
       }
     } catch (_e1) {
@@ -38,9 +52,8 @@ export function verifySignature(
     const verifierDer = crypto.createVerify("SHA256");
     verifierDer.update(dataBuf);
     verifierDer.end();
-    return verifierDer.verify(pem, sigBuffer);
-  } catch (err) {
-    console.error("Server signature verification error:", err);
+    return verifierDer.verify(keyObj, sigBuffer);
+  } catch {
     return false;
   }
 }

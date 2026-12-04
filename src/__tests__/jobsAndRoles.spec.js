@@ -1857,12 +1857,104 @@ describe('Jobs, Bikes, Roles & Routing', () => {
     )
     cleanupShopJobs()
 
-    // Shop Owner on JobView still sees Print Tag and full workshop parts/labour editor
+    // Shop Owner on JobView still sees Print Tag and full workshop parts/labour editor,
+    // and does NOT see Accept/Reject buttons once already accepted
     const shopDetailEl = document.createElement('div')
     const cleanupShopDetail = renderJobView(shopDetailEl, {}, { id: 'job_preshared_cust' })
     expect(shopDetailEl.querySelector('[data-testid="btn-print-tag"]')).not.toBeNull()
     expect(shopDetailEl.querySelector('[data-testid="job-parts-labour-editor"]')).not.toBeNull()
     expect(shopDetailEl.querySelector('[data-testid="shared-job-sync-details"]')).not.toBeNull()
+    expect(shopDetailEl.querySelector('[data-testid="shop-booking-decision-panel"]')).toBeNull()
+    expect(shopDetailEl.querySelector('[data-testid="btn-accept-job"]')).toBeNull()
     cleanupShopDetail()
+  })
+
+  it('removes Accept/Reject controls for all roles once accepted and highlights the Invoice link once completed', async () => {
+    localFirst.setRole('shop', {
+      displayName: 'Alex',
+      shopName: 'Camden Cycles',
+      shopId: 'shop_camden_cycles'
+    })
+    await localFirst.saveJob({
+      id: 'job_accept_inv_1',
+      name: 'Kona Rove DL',
+      createdByRole: 'customer',
+      shopId: 'shop_camden_cycles',
+      shopName: 'Camden Cycles',
+      booking: {
+        status: 'pending',
+        customerDropOffTime: '2026-12-12 09:00'
+      },
+      services: [{ id: 's1', type: 'service', title: 'Full Service', price: 85, num: 1 }]
+    })
+
+    // 1. While pending: Shop Owner & Receptionist see Accept/Reject; Mechanic does NOT; no completed invoice callout yet
+    for (const [role, shouldSeeDecision] of [
+      ['shop', true],
+      ['receptionist', true],
+      ['mechanic', false]
+    ]) {
+      localFirst.setRole(role, { displayName: `User ${role}` })
+      const el = document.createElement('div')
+      const cleanup = renderJobView(el, {}, { id: 'job_accept_inv_1' })
+      if (shouldSeeDecision) {
+        expect(el.querySelector('[data-testid="shop-booking-decision-panel"]')).not.toBeNull()
+        expect(el.querySelector('[data-testid="btn-accept-job"]')).not.toBeNull()
+      } else {
+        expect(el.querySelector('[data-testid="shop-booking-decision-panel"]')).toBeNull()
+        expect(el.querySelector('[data-testid="btn-accept-job"]')).toBeNull()
+      }
+      expect(el.querySelector('[data-testid="completed-invoice-callout"]')).toBeNull()
+      expect(el.querySelector('[data-testid="btn-open-invoice"]').className).toContain('btn-secondary')
+      cleanup()
+    }
+
+    // 2. Receptionist accepts the booking -> Accept/Reject panel disappears for EVERY role (including Shop Owner who didn't click Accept)
+    localFirst.setRole('receptionist', { displayName: 'Claire' })
+    await localFirst.acceptJobBooking('job_accept_inv_1', {
+      shopConfirmedTime: '2026-12-12 09:30'
+    })
+    for (const role of ['shop', 'receptionist', 'mechanic', 'customer']) {
+      localFirst.setRole(role, { displayName: `User ${role}` })
+      const el = document.createElement('div')
+      const cleanup = renderJobView(el, {}, { id: 'job_accept_inv_1' })
+      expect(el.querySelector('[data-testid="shop-booking-decision-panel"]')).toBeNull()
+      expect(el.querySelector('[data-testid="btn-accept-job"]')).toBeNull()
+      expect(el.querySelector('[data-testid="btn-reject-job"]')).toBeNull()
+      expect(el.querySelector('[data-testid="customer-dropoff-time-input"]')).toBeNull()
+      expect(el.querySelector('[data-testid="booking-status-label"]').textContent).toContain(
+        'Accepted'
+      )
+      cleanup()
+    }
+
+    // 3. Once completed (Ready / Collected), JobView renders a prominent Invoice callout & upgrades top/card Invoice buttons to btn-primary
+    localFirst.setRole('shop', { displayName: 'Alex' })
+    await localFirst.updateJobStatus('job_accept_inv_1', 'Ready')
+
+    const jobsEl = document.createElement('div')
+    const cleanupJobs = renderJobsView(jobsEl, {})
+    const cardInvBtn = jobsEl.querySelector('[data-testid="btn-job-invoice-job_accept_inv_1"]')
+    expect(cardInvBtn).not.toBeNull()
+    expect(cardInvBtn.className).toContain('btn-primary')
+    expect(cardInvBtn.textContent).toContain('View Invoice')
+    cleanupJobs()
+
+    for (const role of ['shop', 'receptionist', 'customer']) {
+      localFirst.setRole(role, { displayName: `User ${role}` })
+      const detailEl = document.createElement('div')
+      const cleanupDetail = renderJobView(detailEl, {}, { id: 'job_accept_inv_1' })
+      const callout = detailEl.querySelector('[data-testid="completed-invoice-callout"]')
+      expect(callout).not.toBeNull()
+      expect(callout.textContent).toContain('Invoice Ready')
+      expect(callout.textContent).toContain('85.00')
+      const promBtn = detailEl.querySelector('[data-testid="btn-prominent-invoice"]')
+      expect(promBtn).not.toBeNull()
+      expect(promBtn.getAttribute('href')).toBe('/jobs/job_accept_inv_1/invoice')
+      expect(detailEl.querySelector('[data-testid="btn-open-invoice"]').className).toContain(
+        'btn-primary'
+      )
+      cleanupDetail()
+    }
   })
 })

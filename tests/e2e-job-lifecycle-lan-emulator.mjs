@@ -421,6 +421,17 @@ async function run() {
     await receptionPage.fill('[data-testid="shop-confirmed-dropoff-time"]', '2026-12-04 09:30')
     await receptionPage.click('[data-testid="btn-accept-job"]')
 
+    // Once accepted, Accept/Reject controls disappear immediately on Receptionist AND Pending Approval disappears on Bike Shop Owner!
+    assert.equal(
+      await receptionPage.locator('[data-testid="shop-booking-decision-panel"]').count(),
+      0,
+      'Receptionist must not see Accept/Reject controls after accepting the job'
+    )
+    await ownerPage.waitForFunction(
+      () => document.querySelectorAll('[data-testid="pending-bookings-panel"]').length === 0,
+      { timeout: 15000 }
+    )
+
     await customerPage.waitForFunction(
       () =>
         (document.querySelector('[data-testid="booking-status-label"]')?.textContent || '').includes(
@@ -466,6 +477,16 @@ async function run() {
     await mechanicPage.click('.job-card a[href^="/job/"]')
     await mechanicPage.waitForSelector('#chat-msg-input')
     await waitForStatus(mechanicPage, 'ToDo')
+    assert.equal(
+      await mechanicPage.locator('[data-testid="shop-booking-decision-panel"]').count(),
+      0,
+      'Mechanic must not see Accept/Reject controls on an accepted job'
+    )
+    assert.equal(
+      await mechanicPage.locator('[data-testid="completed-invoice-callout"]').count(),
+      0,
+      'Completed invoice callout must not appear before the job is Ready/Collected'
+    )
     // Mechanic sees Claire & Sam's earlier chat messages
     await mechanicPage.waitForFunction(
       () =>
@@ -541,6 +562,11 @@ async function run() {
     await waitForStatus(mechanicPage, 'Ready')
     await waitForStatus(customerPage, 'Ready')
     await waitForStatus(receptionPage, 'Ready')
+    // Once Ready (completed), prominent Invoice callout appears for Customer, Receptionist & Mechanic
+    for (const p of [customerPage, receptionPage, mechanicPage]) {
+      await p.waitForSelector('[data-testid="completed-invoice-callout"]')
+      await p.waitForSelector('[data-testid="btn-prominent-invoice"]')
+    }
 
     await sendAndWaitForChat(
       mechanicPage,
@@ -570,10 +596,24 @@ async function run() {
     await waitForStatus(customerPage, 'Collected')
     await waitForStatus(mechanicPage, 'Collected')
 
-    // Bike Shop Owner opens the job from /jobs and verifies full LAN-synced state + chat + £169.00 total
+    // Bike Shop Owner sees prominent Invoice button on /jobs card, opens job, and verifies no Accept panel + full LAN-synced state
+    await ownerPage.waitForFunction(
+      () => {
+        const invBtn = document.querySelector('[data-testid^="btn-job-invoice-"]')
+        return Boolean(invBtn && invBtn.className.includes('btn-primary'))
+      },
+      { timeout: 15000 }
+    )
     await ownerPage.click('.job-card a[href^="/job/"]')
     await ownerPage.waitForSelector('#chat-msg-input')
     await waitForStatus(ownerPage, 'Collected')
+    assert.equal(
+      await ownerPage.locator('[data-testid="shop-booking-decision-panel"]').count(),
+      0,
+      'Bike Shop Owner must not see Accept/Reject controls once Receptionist accepted the job'
+    )
+    await ownerPage.waitForSelector('[data-testid="completed-invoice-callout"]')
+    await ownerPage.waitForSelector('[data-testid="btn-prominent-invoice"]')
     await ownerPage.waitForFunction(
       () =>
         (document.querySelector('[data-testid="job-overall-total"]')?.textContent || '').includes(

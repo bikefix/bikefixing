@@ -1798,12 +1798,21 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
                       </div>
 
                       <div class="card-actions job-card-actions">
-                        <a href="/job/${job.id}" class="btn btn-primary btn-sm">
-                          Open
-                        </a>
-                        <a href="/jobs/${encodeURIComponent(job.id)}/invoice" class="btn btn-secondary btn-sm" data-testid="btn-job-invoice-${escapeAttr(job.id)}">
-                          Invoice
-                        </a>
+                        ${
+                          st === 'Ready' || st === 'Collected' || st === 'filed'
+                            ? `<a href="/jobs/${encodeURIComponent(job.id)}/invoice" class="btn btn-primary btn-sm job-invoice-prominent-btn" data-testid="btn-job-invoice-${escapeAttr(job.id)}">
+                                &#129534; View Invoice (${calcPrice(job.services, app)})
+                              </a>
+                              <a href="/job/${job.id}" class="btn btn-secondary btn-sm">
+                                Open
+                              </a>`
+                            : `<a href="/job/${job.id}" class="btn btn-primary btn-sm">
+                                Open
+                              </a>
+                              <a href="/jobs/${encodeURIComponent(job.id)}/invoice" class="btn btn-secondary btn-sm" data-testid="btn-job-invoice-${escapeAttr(job.id)}">
+                                Invoice
+                              </a>`
+                        }
                         ${
                           !isReadOnly
                             ? `<button type="button" class="btn btn-secondary btn-sm" data-action="edit-job" data-job-id="${job.id}" data-testid="btn-edit-job-${job.id}">
@@ -3234,6 +3243,13 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
       ensureShopBookingInboxSubscription()
     }
     const isSyncEvent = detail && (detail.type === 'multi_device_sync' || detail.type === 'apply')
+    if (
+      isSyncEvent &&
+      statusBannerMsg.includes('waiting in Pending Approval') &&
+      localFirst.getPendingApprovalBookings().length === 0
+    ) {
+      statusBannerMsg = ''
+    }
     const isTypingInPartsForm =
       showPartsCatalogue &&
       (Boolean(editingPartId) ||

@@ -1,45 +1,46 @@
 # Bikefix
 
-A local-first, offline-capable workshop management web app and CMS for **Bikefix**, built with **Vanilla JavaScript**, **Native Browser APIs**, **Vite**, and **Firebase**.
+A local-first, offline-capable workshop management web app and storefront CMS for **Bikefix**, built with **Vanilla JavaScript**, **Native Browser APIs**, **Vite**, and **Firebase**.
 
 > **Guides & Data Privacy Documentation:**
-> - [**Customer Journey & Where Your Data Lives (`CUSTOMER_JOURNEY.md`)**](./CUSTOMER_JOURNEY.md) — Step-by-step guide for cyclists covering finding shops, booking repairs, live chat, bike history, backups, and exactly where your data is stored at each step.
-> - [**Bike Shop Owner Journey & Workshop Data Guide (`SHOP_OWNER_JOURNEY.md`)**](./SHOP_OWNER_JOURNEY.md) — Step-by-step guide for bike shops covering setup, parts/CSV & private costs, storefront publishing, staff roles, cloud/LAN QR syncing, and backups.
-> - [**Technical Data Architecture & Pi Sync Guide (`DATA.md`)**](./DATA.md) — Full breakdown of local storage, AES-256-GCM encryption & ECDSA signing, Firestore collections, sharded sync buckets (`jobs`, `bikes`, `parts`, `pages`), Raspberry Pi LAN setup, and the Parts CSV schema.
+> - [**Customer Journey & Where Your Data Lives (`CUSTOMER_JOURNEY.md`)**](./CUSTOMER_JOURNEY.md) — Step-by-step guide for cyclists covering finding shops, zero-touch encrypted booking, live chat, invoices, bike history, backups, and exactly where your data is stored at each step.
+> - [**Bike Shop Owner Journey & Workshop Data Guide (`SHOP_OWNER_JOURNEY.md`)**](./SHOP_OWNER_JOURNEY.md) — Step-by-step guide for bike shops covering setup, parts & customer CSV import, private costs, storefront publishing, Pending Approval inbox, staff roles, cloud/LAN QR syncing, and invoices.
+> - [**Technical Data Architecture & Pi Sync Guide (`DATA.md`)**](./DATA.md) — Full breakdown of local storage, AES-256-GCM / ECDH P-256 encryption & ECDSA P-256 signing, Firestore collections (including `shop_bookings` and >1 MiB chunking), sharded sync buckets (`jobs`, `bikes`, `parts`, `pages`), Raspberry Pi LAN setup, device revocation, and CSV schemas.
 
 ---
 
 ## Features
 
-### Local-First Workshop Portal (`/jobs`, `/jobs/new`, `/jobs/:id`, `/parts`, `/pages`, `/profile`, `/sync`)
-- **Dedicated Offline-Ready URLs** (all lazy route chunks are precached by `public/sw.js` via build-time `precache-manifest.json`):
-  - `/` — Public Storefront & Bike Shop Map (plus dynamic shop/CMS slugs like `/repairs`, `/servicing`, `/contact`)
-  - `/jobs` — Workshop / Reception / Mechanic / My Bikes dashboard
-  - `/jobs/new` — Dedicated Add / Book a Job URL (supports `?shop=`, `?parts=`, `?make=`, `?model=`, `?dropoff=`, `?notes=`, `?bike=` deep links)
-  - `/jobs/:id` *(and `/job/:id`)* — Single repair job detail, parts/labour, booking confirmation & E2EE chat
-  - `/parts` — Dedicated Parts Catalogue, CSV Import & Customer Menu manager *(bike shop staff)*
-  - `/pages` — Dedicated Shop Pages Markdown editor, legacy import & public storefront publishing *(bike shop owner)*
-  - `/profile` *(and `/login`)* — Local role, contact info & shop geohash map pin
-  - `/sync` — Encrypted Cloud / Local Wi-Fi LAN Sync, QR device pairing & JSON backups
-  - `/pages/create` & `/pages/edit/:id` *(and `/create`, `/edit/:id`)* — Legacy CMS page creator & editor
-- **Zero-Login Local Storage with Auto-IndexedDB Migration**: Works 100% locally in `localStorage` and automatically migrates to IndexedDB when storage approaches quota limits or throws `QuotaExceededError`.
-- **4 Workshop Roles** (click the active role badge in the header to switch roles):
-  - **Bike Shop Owner**: Full view of all bikes, workshop jobs, parts, and sharing.
-  - **Mechanic**: Focused `To-Do` queue with parts/labour logging and status updates.
-  - **Receptionist**: Front-desk view prioritizing `Ready` bikes and in-shop status, with **Customer Name** and **Phone Number** at the top of the Add Job form and one-click `Collected` handover.
-  - **Customer**: Tracks personal bikes, service history, and shared workshop jobs.
-- **Reusable Bikes, Phone Linking & History**: Bikes are stored separately from jobs with owner name, phone number, colour, notes, and full service history. Marking a job `Ready` or `Collected` automatically links the bicycle's phone number onto the job.
-- **Parts, CSV Import & Live Search** *(Bike Shop Staff)*: Manage shop parts/services with item price, labour price, and cost; bulk-import RFC-4180 CSVs (`Id,Category,Make,Model,Cost,Item Price,Labour Price,Job Description,...`); and filter parts in real time by name, make, category, or supplier part number.
-- **Inline Editing**: Bikes, parts, and jobs are all editable inline directly from `/jobs`.
+### Local-First Workshop Portal & Offline-Ready Routes
+All lazy route chunks are precached by `public/sw.js` via build-time `precache-manifest.json` so every route works offline:
+- `/` — Public Storefront & Bike Shop Map (plus direct shop routes `/shop/:shopSlug`, `/shop/:shopSlug/book`, `/shop/:shopSlug/:pageSlug`, and CMS slugs)
+- `/jobs` — Workshop / Reception / Mechanic / My Bikes dashboard with **Pending Approval** inbox, live search, status filter tabs & pagination
+- `/jobs/new` — Dedicated Add / Book a Job URL (supports `?shop=`, `?parts=`, `?make=`, `?model=`, `?dropoff=`, `?notes=`, `?bike=`, `?customer=` deep links)
+- `/jobs/:id` *(and `/job/:id`)* — Single repair job detail, status pipeline, parts/labour, booking confirmation, prominent completed **Invoice** callout & E2EE chat
+- `/jobs/:id/invoice` *(and `/job/:id/invoice`)* — Dedicated printable & customer read-only Invoice page with VAT, discounts, Paid status, shop billing details & QR code
+- `/customers` — Dedicated Customer Directory with indexed fast search (200+ customers), linked bikes/jobs, CSV template & bulk CSV import *(Bike Shop Owner & Receptionist)*
+- `/parts` — Dedicated Parts Catalogue, RFC-4180 CSV import, part thumbnails & Customer Menu manager *(Bike Shop Staff)*
+- `/pages` — Dedicated Shop Pages Markdown editor, draft/published toggle, legacy import & public storefront publishing *(Bike Shop Owner)*
+- `/profile` *(and `/login`)* — Local role, per-role remembered staff names, shop billing details & UK postcode / OpenStreetMap geohash map pin
+- `/sync` — Encrypted Cloud / Local Wi-Fi LAN Sync, QR device pairing, Connected Devices + offline 24-digit Recovery Code revocation & selective JSON backups
 
-### Zero-Knowledge Sharing, Chat & Multi-Device Sync (`/sync`)
-- **AES-256-GCM + ECDSA P-256 Shared Jobs**: Shared jobs (including linked bike history) are encrypted client-side (`ENC:...`) and signed before syncing to Firestore (`/shared_jobs/{docId}` & `/job_chats/{docId}/messages`). Read-only links (`ro=1`) and co-editor invite tokens (`/job_invites/{token}`) are cryptographically enforced.
-- **Content-Hash Sync & Cross-Key Notifications**: Shared jobs use the local copy until real content changes (ignoring timestamp/signature-only updates) and trigger notifications (with pluggable SMS/MMS transport adapters) only when messages arrive from a different public key.
-- **Multi-Device Sync & QR Pairing**: Pair personal devices via Master Passphrase, Sync Channel Code, and offline SVG QR codes (`#sync?code=...&pass=...`) backed by encrypted sharded `/workshop_sync/{code}` buckets (`jobs`, `bikes`, `parts`, `pages`) on Firestore or the local LAN server with deletion tombstone propagation.
-- **Public Storefront, Customer Menu & Map Listing**: Bike shop owners publish signed-only public data (`shop_public/{shopId}`) containing location, opening hours, Markdown pages, and **Customer Menu** items — while internal jobs, bikes, customer PII, and wholesale costs stay strictly encrypted. See [DATA.md](./DATA.md) for full details.
+### 4 Workshop Roles & Workflows
+Click the active role badge in the header to switch roles (each device preserves its own role and display name across sync):
+- **Bike Shop Owner (`shop`)**: Full view of all bikes, jobs, Pending Approval bookings, `/customers`, `/parts` (including private wholesale costs & CSV), `/pages` publishing, and device management.
+- **Receptionist (`receptionist`)**: Front-desk view prioritizing `Ready` bikes and in-shop status, **Pending Approval** bookings, `/customers` directory & CSV import, walk-in inline customer creation + printable **Tracking QR**, and one-click `Collected` handover.
+- **Mechanic (`mechanic`)**: Focused `To-Do` queue with bike-make prioritized part picker, parts/labour logging, status updates, and direct customer E2EE chat.
+- **Customer (`customer`)**: Tracks personal bikes & lifetime service history, discovers verified local shops, sends zero-touch encrypted booking requests, tracks live status & chat, and views completed invoices & receipts.
 
-### Content & Page Management (CMS)
-- **Dynamic CMS Pages (`/`, `/:slug`, `/create`, `/edit/:id`)**: Loads published pages from Firestore (`anywhere`), with in-place editing, live HTML preview, and native `<dialog>` image uploads to Firebase Storage.
+### Zero-Touch Encrypted Booking Inbox & Prominent Invoices
+- **Automatic Customer → Shop Delivery (`shop_bookings/{shopId}/requests`)**: When a customer books into a published shop, their browser creates the encrypted `shared_jobs/{docId}` ticket and seals its access credentials with the shop's public **ECDH P-256** booking key (`bookingEncryptionPublicKey`, published in `shop_public/{shopId}`). Offline bookings queue automatically and flush on reconnect.
+- **Live Pending Approval Queue**: Incoming bookings decrypt locally on **Bike Shop Owner** and **Receptionist** devices (using the shop's private booking key synced inside the encrypted workshop vault), play a bicycle freewheel alert sound, and appear in **Pending Approval** with inline confirmed drop-off time + Accept / Reject. Once accepted by any front-desk staff member, Accept/Reject controls disappear across all roles; self-booked bikes at your own shop skip Pending Approval automatically.
+- **Streamlined Sharing UI**: Pre-shared online bookings omit redundant `Share` buttons on `/jobs` cards and collapse backup share details on `/job/:id`, while walk-in reception jobs keep the one-click **Tracking QR** (auto-onboarding customers on scan) and local personal customer jobs keep manual **Share**.
+- **Prominent Completed Invoices**: Once a job reaches `Ready`, `Collected`, or `filed`, a highlighted **Job Completed — Invoice Ready / Paid** callout banner on `/job/:id` and a primary **View Invoice** button on `/jobs` link straight to `/jobs/:id/invoice`.
+
+### Zero-Knowledge Sync, Hybrid LAN + Firebase & Public Storefront
+- **AES-256-GCM + ECDSA P-256 Everywhere**: Workshop sync (`workshop_sync/{code}`), shared jobs (`shared_jobs/{docId}`), and job chat (`job_chats/{docId}/messages`) are gzip-compressed, encrypted (`ENC:...`), and ECDSA-signed client-side, with transparent >1 MiB chunking and server-side Cloud Function verification.
+- **Hybrid Local LAN + Firebase**: Workshop staff (Owner, Receptionist, Mechanic) can sync 100% privately over their shop's **Local Wi-Fi LAN Sync Server** (storing **zero** `workshop_sync` documents in Firebase) while customers still discover the shop, book in, track repairs, and chat live over Firebase — Receptionist and Mechanic devices automatically register their own ECDSA keys on shared customer jobs using the LAN-synced `editorSecret`.
+- **Public Storefront, Customer Menu & Map Listing**: Bike shop owners publish signed-only public data (`shop_public/{shopId}`) containing location, opening hours, Markdown pages, Customer Menu items, and `bookingEncryptionPublicKey` — while internal jobs, bikes, customer PII, draft pages, and wholesale costs stay strictly encrypted. See [DATA.md](./DATA.md) for full details.
 
 ---
 
@@ -47,40 +48,62 @@ A local-first, offline-capable workshop management web app and CMS for **Bikefix
 
 ```text
 bikefixing/
-├── CUSTOMER_JOURNEY.md         # Customer step-by-step guide & where customer data lives
-├── SHOP_OWNER_JOURNEY.md       # Bike shop owner guide, staff roles & workshop data boundaries
-├── DATA.md                     # Data architecture, encryption, sync buckets & CSV schema
-├── index.html                  # App entry HTML
+├── CUSTOMER_JOURNEY.md          # Customer step-by-step guide & where customer data lives
+├── SHOP_OWNER_JOURNEY.md        # Bike shop owner guide, staff roles & workshop data boundaries
+├── DATA.md                      # Data architecture, encryption, sync buckets, LAN Pi & CSV schemas
+├── index.html                   # App entry HTML
+├── firestore.rules              # Firestore zero-knowledge & ECDSA security rules
+├── firebase.json                # Firebase Hosting, Firestore, Storage & Functions config
+├── vite.config.js               # Vite build + precache-manifest plugin
+├── bump-version.js              # Semantic version bumper (npm run bump)
+├── deploy.js                    # Lint, build, Vitest, Playwright E2E, Git & Firebase release pipeline
 ├── public/
-│   └── parts-template.csv      # Header-only Parts CSV template (with Visible to Customer)
-├── vite.config.js              # Vite configuration
-├── bump-version.js             # Semantic version bumper (npm run bump)
-├── deploy.js                   # Build, Vitest, Playwright E2E, Git & Firebase release pipeline
-├── firebase.json               # Firebase Hosting, Firestore, Storage & Functions config
+│   ├── manifest.webmanifest     # PWA manifest
+│   ├── sw.js                    # Offline service worker (precaches all lazy chunks)
+│   └── parts-template.csv       # Header-only Parts CSV template (with Visible to Customer)
 ├── scripts/
-│   └── lan-sync-server.js      # Zero-dependency local Wi-Fi sync relay (no Firebase needed)
+│   ├── lan-sync-server.js       # Zero-dependency local Wi-Fi sync relay (no Firebase needed)
+│   └── mcp-public-server.mjs    # Read-only stdio MCP bridge for public bike shop discovery
 ├── src/
-│   ├── localFirst.js           # Local-first engine, E2EE/ECDSA crypto, CSV importer & sync
-│   ├── crypto.js               # Web Crypto helpers (ECDSA P-256 & SHA-256)
-│   ├── qr.js                   # Offline SVG QR generator for device pairing
-│   ├── main.js                 # App initialization & Firebase setup
+│   ├── localFirst.js            # Core local-first state store, jobs/bikes/customers & sync wiring
+│   ├── crypto.js                # Web Crypto helpers (AES-256-GCM, ECDSA P-256, ECDH P-256, SHA-256)
+│   ├── qr.js                    # Offline ISO/IEC 18004 SVG QR generator
+│   ├── markdown.js              # XSS-safe Markdown renderer & HTML-to-Markdown converter
+│   ├── imageProcessor.js        # Client-side crop/focal-point & 3-tier progressive image processor
+│   ├── partPicker.js            # Collapsible category tree & bike-make prioritized part search
+│   ├── postcodeLookup.js        # Layered UK postcode / area -> 8-char geohash lookup
+│   ├── conflictPrompt.js        # Multi-device sync conflict resolution UI
+│   ├── simpleIDB.js             # IndexedDB wrapper for spillover storage & public caches
+│   ├── main.js                  # App bootstrap, PWA install prompt & live sync startup
+│   ├── router/index.js          # Client-side SPA router & route guards
+│   ├── core/                    # Modular state schema, sync merge, pricing, mixins & constants
+│   ├── sync/                    # Firestore backup, chunking, shared jobs, chat, booking inbox & LAN target
 │   ├── views/
-│   │   ├── JobsView.js         # Roles, Bikes, Parts (CSV + Search), Jobs & Inline Editing
-│   │   ├── JobView.js          # Single job detail, parts/labour, bike history & E2EE chat
-│   │   ├── LoginView.js        # Local identity, Master Passphrase, QR sync & backup
-│   │   ├── HomeView.js         # Home & dynamic CMS renderer
-│   │   ├── EditView.js         # CMS page editor
-│   │   └── CreateView.js       # CMS page creator
-│   └── __tests__/
-│       └── localFirst.spec.js  # Vitest unit & DOM integration test suite (28 tests)
-├── tests/                      # Playwright + Local Firestore Emulator E2E test suites
-│   ├── e2e-helpers.mjs
-│   ├── e2e-customer-share-emulator.mjs
-│   ├── e2e-share-roundtrip-emulator.mjs
-│   ├── e2e-multi-device-sync-emulator.mjs
-│   ├── e2e-encrypted-chat-emulator.mjs
-│   └── e2e-security-privacy-emulator.mjs
-└── functions/                  # Firebase Cloud Functions
+│   │   ├── HomeView.js          # Public storefront, Leaflet map & customer location finder
+│   │   ├── JobsView.js          # Workshop / Reception / Mechanic / Customer dashboard
+│   │   ├── JobView.js           # Single job detail, booking approval, invoice callout & E2EE chat
+│   │   ├── InvoiceView.js       # Dedicated printable & customer read-only invoice page
+│   │   ├── CustomersView.js     # Dedicated /customers directory & CSV import page
+│   │   ├── LoginView.js         # /profile & /login role, staff names & map pin settings
+│   │   ├── SyncView.js          # Cloud / LAN sync, QR pairing, Connected Devices & backups
+│   │   ├── RoleOnboarding.js    # First-visit role & shop setup flow
+│   │   ├── printTicket.js       # Printable workshop bike tag & customer receipt
+│   │   └── jobs/                # PendingBookingsPanel, CustomersPanel, PartsCataloguePanel,
+│   │                            # BikesPanel, PagesManagerPanel, ShareModal
+│   └── __tests__/               # Vitest unit & DOM integration test suite (5 files, 93 tests)
+│       ├── jobsAndRoles.spec.js
+│       ├── partsAndPages.spec.js
+│       ├── publicShops.spec.js
+│       ├── syncAndCrypto.spec.js
+│       └── postcodeLookup.spec.js
+├── tests/                       # Playwright + Firestore/Functions Emulator E2E suites (22 suites)
+│   ├── run-e2e-emulator.mjs     # Unified E2E runner (--watch, --headed, --only, --list)
+│   ├── e2e-helpers.mjs          # Preview server, emulator helpers & 2x2 watch window tiling
+│   ├── e2e-booking-inbox-emulator.mjs
+│   ├── e2e-job-lifecycle-chat-emulator.mjs
+│   ├── e2e-job-lifecycle-lan-emulator.mjs   # 4-device hybrid LAN + Firebase lifecycle test
+│   └── ...                      # 19 additional cloud, LAN, security, PWA, offline & MCP suites
+└── functions/                   # Firebase Cloud Functions (TypeScript: ECDSA guards, bookings & MCP)
 ```
 
 ---
@@ -97,16 +120,34 @@ npm run dev
 # Production build (dist/)
 npm run build
 
+# Lint source files
+npm run lint
+
 # Local Wi-Fi sync server (no Firebase/cloud required)
 npm run lan-sync
 
-# Unit & DOM integration tests (Vitest)
+# Public Storefront MCP stdio bridge
+npm run mcp:public
+
+# Unit & DOM integration tests (Vitest — 5 files, 93 tests)
 npx vitest run
 
-# Full Playwright + Local Firestore Emulator E2E suite (5 suites)
+# Full Playwright + Local Firestore & Cloud Functions Emulator E2E suite (22 suites)
 npm run test:e2e:emulator
 
-# Version bump & full release pipeline (build, unit tests, E2E, git push, Firebase deploy)
+# Watch E2E tests live in visible tiled browser windows
+npm run test:e2e:chat           # 2-window E2EE chat test
+npm run test:e2e:lifecycle      # 2-window full Firebase job lifecycle test
+npm run test:e2e:lifecycleLAN   # 4-window 2x2 hybrid LAN (Owner/Reception/Mechanic) + Firebase (Customer) test
+npm run test:e2e:watch -- <filter>
+
+# Cloud Functions security suite only
+npm run test:functions:emulator
+
+# Full production pre-flight (build web + functions + Vitest + all 22 E2E suites)
+npm run test:production
+
+# Version bump & full release pipeline (lint, build, Vitest, E2E, git push, Firebase deploy)
 npm run bump -- bugfix
 npm run deploy -- bugfix
 ```
@@ -115,7 +156,9 @@ npm run deploy -- bugfix
 
 ## Local Wi-Fi Sync Server (Bike Shop LAN — No Firebase Required)
 
-Bike shops can sync reception PCs, owner laptops, and mechanic tablets over their **local shop Wi-Fi** without using Firebase/Firestore. The local server is **zero-knowledge** (it only stores and relays AES-256-GCM `ENC:...` encrypted payloads split into 4 separate buckets — `jobs`, `bikes`, `parts`, and `pages` — so blobs stay small even with 800+ parts and images), verifies **ECDSA P-256 public-key signatures** on every write (rejecting unsigned, tampered, or unauthorized devices with `401`/`403`), and has **zero external npm dependencies**.
+Bike shops can sync reception PCs, owner laptops, and mechanic tablets over their **local shop Wi-Fi** without sending private workshop data to Firebase/Firestore. The local server is **zero-knowledge** (it only stores and relays AES-256-GCM `ENC:...` encrypted payloads split into 4 separate buckets — `jobs`, `bikes`, `parts`, and `pages` — so blobs stay small even with 800+ parts and images), verifies **ECDSA P-256 public-key signatures** on every write (rejecting unsigned, tampered, or revoked devices with `401`/`403`), and has **zero external npm dependencies**.
+
+> **Hybrid Mode:** You can run internal staff sync (Owner, Receptionist, Mechanic) 100% over your Local LAN Server while still publishing your public Customer Menu and accepting/chatting on customer bookings over Firebase. Run `npm run test:e2e:lifecycleLAN` to watch all 4 roles operate together live.
 
 ### 1. Prerequisites
 - Any always-on computer on the bike shop's Wi-Fi (reception PC/Mac or a Raspberry Pi).
@@ -147,16 +190,17 @@ Bikefix Local LAN Sync Server running (Zero-Knowledge ENC: only)
 **Optional Environment Variables:**
 - `PORT` — Port to listen on (default: `8787`).
 - `LAN_SYNC_DATA_FILE` — Path where encrypted channel blobs are persisted across reboots (default: `.workshop-sync-data.json` in the current directory).
+- `LAN_SYNC_MAX_BODY_BYTES` — Optional max request body limit in bytes for large workshops.
 
 ```sh
 PORT=9000 LAN_SYNC_DATA_FILE=/var/lib/bikefix/sync.json node scripts/lan-sync-server.js
 ```
 
 ### 3. Connect Your Workshop Devices
-1. Open Bikefix on your first device and go to **Data Sync** (`/sync`).
+1. Open Bikefix on your primary workshop device and go to **Data Sync** (`/sync`).
 2. Enter and save a **Master Encryption Passphrase** and note your **Sync Channel Code**.
-3. Under **Local Wi-Fi Sync (No Cloud / No Firebase)**, enter the Wi-Fi URL printed by the server (e.g. `http://192.168.1.50:8787`) and click **Save & Test LAN**.
-4. To add more tablets/phones, enable **Pair Another Device** and scan the generated **QR code** (it automatically configures the Passphrase, Sync Code, and LAN Server URL in one scan).
+3. Under **Local Wi-Fi Sync (No Cloud / No Firebase)**, enter the Wi-Fi URL printed by the server (e.g. `http://192.168.1.50:8787`) and click **Save & Test LAN**. *(Leave Cloud Sync unchecked to keep all private workshop buckets 100% on LAN.)*
+4. To add reception PCs or mechanic tablets, enable **Pair Another Device** and scan the generated **QR code** (it automatically configures the Passphrase, Sync Code, LAN Server URL, and owner-signed pairing proof in one scan without enabling cloud workshop sync).
 
 ### 4. Auto-Start on Boot (Linux / Raspberry Pi)
 Create `/etc/systemd/system/bikefix-lan-sync.service`:

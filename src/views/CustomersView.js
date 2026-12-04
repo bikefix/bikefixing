@@ -1,6 +1,8 @@
 import localFirst from '../localFirst.js'
 import { renderRoleOnboarding } from './RoleOnboarding.js'
 import {
+  DEFAULT_VISIBLE_CUSTOMERS_LIMIT,
+  buildCustomerIndex,
   renderCustomersPanelHtml,
   bindCustomersPanelEvents
 } from './jobs/CustomersPanel.js'
@@ -14,12 +16,15 @@ export function renderCustomersView(container, app) {
   localFirst.loadState()
 
   let customerSearchQuery = ''
+  let visibleCustomersLimit = DEFAULT_VISIBLE_CUSTOMERS_LIMIT
   let showAddCustomerForm = false
   let editingCustomerId = null
   let expandedCustomerId = null
   let showRoleSwitcher = false
   let statusBannerMsg = ''
   let statusBannerType = 'info'
+  let cachedCustomers = []
+  let cachedCustomerIndex = null
 
   function setBanner(msg, type = 'info') {
     statusBannerMsg = msg
@@ -97,8 +102,12 @@ export function renderCustomersView(container, app) {
     }
 
     const allCustomers = localFirst.getCustomers()
-    const totalLinkedBikes = (localFirst.state.bikes || []).length
-    const totalJobs = (localFirst.state.jobs || []).length
+    const allBikes = localFirst.state.bikes || []
+    const allJobs = localFirst.state.jobs || []
+    cachedCustomers = allCustomers
+    cachedCustomerIndex = buildCustomerIndex(allCustomers, allBikes, allJobs)
+    const totalLinkedBikes = allBikes.length
+    const totalJobs = allJobs.length
 
     wrapper.innerHTML = `
       <div class="jobs-header card" data-testid="customers-page-header">
@@ -148,15 +157,23 @@ export function renderCustomersView(container, app) {
         customerSearchQuery,
         showAddCustomerForm,
         editingCustomerId,
-        expandedCustomerId
+        expandedCustomerId,
+        visibleCustomersLimit,
+        customerIndex: cachedCustomerIndex
       })}
     `
 
     bindCommonEvents()
     bindCustomersPanelEvents(wrapper, {
+      getCustomers: () => cachedCustomers,
+      getCustomerIndex: () => cachedCustomerIndex,
       getCustomerSearchQuery: () => customerSearchQuery,
       setCustomerSearchQuery: (q) => {
         customerSearchQuery = q
+      },
+      getVisibleCustomersLimit: () => visibleCustomersLimit,
+      setVisibleCustomersLimit: (val) => {
+        visibleCustomersLimit = val
       },
       getShowAddCustomerForm: () => showAddCustomerForm,
       setShowAddCustomerForm: (val) => {
@@ -171,7 +188,9 @@ export function renderCustomersView(container, app) {
         expandedCustomerId = id
       },
       onBookInForCustomer: (customerId, bikeId = '') => {
-        const custBikes = localFirst.getBikesForCustomer(customerId)
+        const custBikes =
+          cachedCustomerIndex?.bikesByCustomerId.get(customerId) ||
+          localFirst.getBikesForCustomer(customerId)
         const resolvedBikeId = bikeId || (custBikes.length > 0 ? custBikes[0].id : '')
         const qs = new URLSearchParams()
         qs.set('customer', customerId)

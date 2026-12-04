@@ -42,7 +42,18 @@ function wrapQuerySnapshot(snap) {
 }
 
 function buildFirestoreAdapter(rawDb, fsMod) {
-  const { collection, doc, getDoc, getDocs, setDoc, updateDoc, deleteDoc, onSnapshot } = fsMod
+  const {
+    collection,
+    doc,
+    getDoc,
+    getDocs,
+    setDoc,
+    updateDoc,
+    deleteDoc,
+    onSnapshot,
+    query,
+    where
+  } = fsMod
 
   function createDocRefAdapter(docRef) {
     return {
@@ -68,10 +79,27 @@ function buildFirestoreAdapter(rawDb, fsMod) {
     }
   }
 
+  function createQueryAdapter(qRef) {
+    return {
+      where(field, op, value) {
+        return createQueryAdapter(query(qRef, where(field, op, value)))
+      },
+      get() {
+        return getDocs(qRef).then(wrapQuerySnapshot)
+      },
+      onSnapshot(onNext, onError) {
+        return onSnapshot(qRef, (snap) => onNext(wrapQuerySnapshot(snap)), onError)
+      }
+    }
+  }
+
   function createCollectionRefAdapter(colRef) {
     return {
       doc(docId) {
         return createDocRefAdapter(docId ? doc(colRef, docId) : doc(colRef))
+      },
+      where(field, op, value) {
+        return createQueryAdapter(query(colRef, where(field, op, value)))
       },
       get() {
         return getDocs(colRef).then(wrapQuerySnapshot)

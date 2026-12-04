@@ -66,6 +66,38 @@ export function renderLoginView(container, app) {
       })
   }
 
+  let isPointerActiveInWrapper = false
+  let deferredBackgroundRender = false
+  const onWrapperPointerDown = () => {
+    isPointerActiveInWrapper = true
+  }
+  const onWindowPointerUp = () => {
+    if (!isPointerActiveInWrapper) return
+    isPointerActiveInWrapper = false
+    if (deferredBackgroundRender) {
+      deferredBackgroundRender = false
+      setTimeout(() => {
+        if (wrapper.isConnected && !isPointerActiveInWrapper) render()
+      }, 0)
+    }
+  }
+  wrapper.addEventListener('pointerdown', onWrapperPointerDown, true)
+  wrapper.addEventListener('mousedown', onWrapperPointerDown, true)
+  if (typeof window !== 'undefined') {
+    window.addEventListener('pointerup', onWindowPointerUp, true)
+    window.addEventListener('pointercancel', onWindowPointerUp, true)
+    window.addEventListener('mouseup', onWindowPointerUp, true)
+  }
+
+  function scheduleBackgroundRender() {
+    if (!wrapper.isConnected) return
+    if (isPointerActiveInWrapper) {
+      deferredBackgroundRender = true
+      return
+    }
+    render()
+  }
+
   const unsubSyncChange = localFirst.subscribe((detail) => {
     if (!wrapper.isConnected) {
       unsubSyncChange()
@@ -76,7 +108,7 @@ export function renderLoginView(container, app) {
         detail.message || formatUserError(detail.error, { kind: 'channel' }),
         'error'
       )
-      render()
+      scheduleBackgroundRender()
       return
     }
     if (
@@ -88,7 +120,7 @@ export function renderLoginView(container, app) {
       const activeTag = document.activeElement?.tagName?.toUpperCase()
       if (activeTag !== 'INPUT' && activeTag !== 'TEXTAREA') {
         updateAppUser()
-        render()
+        scheduleBackgroundRender()
       }
     }
   })
@@ -99,7 +131,6 @@ export function renderLoginView(container, app) {
         publicKeyStr = kp.publicKeyBase64
         localFirst.CLIENT_ID = kp.publicKeyBase64
         updateAppUser()
-        if (wrapper.isConnected) render()
       }
     })
     .catch(() => {})
@@ -637,7 +668,12 @@ export function renderLoginView(container, app) {
   return () => {
     unsubSyncChange()
     destroyLeafletMap()
+    wrapper.removeEventListener('pointerdown', onWrapperPointerDown, true)
+    wrapper.removeEventListener('mousedown', onWrapperPointerDown, true)
     if (typeof window !== 'undefined') {
+      window.removeEventListener('pointerup', onWindowPointerUp, true)
+      window.removeEventListener('pointercancel', onWindowPointerUp, true)
+      window.removeEventListener('mouseup', onWindowPointerUp, true)
       window.removeEventListener('bikefix-install-available', onInstallAvailable)
     }
   }

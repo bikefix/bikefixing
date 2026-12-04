@@ -169,13 +169,9 @@ function getShopPageSignaturePayload(page) {
     });
 }
 function getShopPublicBundleSignaturePayload(bundle) {
-    return JSON.stringify({
-        shopId: bundle.shopId,
-        shopName: bundle.shopName,
-        geohash: normalizeGeohash(bundle.geohash || "", 8),
-        openingHours: String(bundle.openingHours || "").trim(),
-        phone: String(bundle.phone || "").trim(),
-        pages: (bundle.pages || []).map((p) => ({
+    return JSON.stringify(Object.assign(Object.assign({ shopId: bundle.shopId, shopName: bundle.shopName, geohash: normalizeGeohash(bundle.geohash || "", 8), openingHours: String(bundle.openingHours || "").trim(), phone: String(bundle.phone || "").trim() }, (bundle.bookingEncryptionPublicKey ?
+        { bookingEncryptionPublicKey: String(bundle.bookingEncryptionPublicKey).trim() } :
+        {})), { pages: (bundle.pages || []).map((p) => ({
             id: p.id,
             url: p.url,
             title: p.title,
@@ -183,8 +179,7 @@ function getShopPublicBundleSignaturePayload(bundle) {
             Weight: Number.isFinite(Number(p.Weight)) ? Number(p.Weight) : 10,
             updatedAt: p.updatedAt,
             signature: p.signature || "",
-        })),
-        publicParts: (bundle.publicParts || []).map((p) => ({
+        })), publicParts: (bundle.publicParts || []).map((p) => ({
             id: p.id,
             title: p.title,
             itemPrice: Number(p.itemPrice || 0),
@@ -193,9 +188,7 @@ function getShopPublicBundleSignaturePayload(bundle) {
             customerSelectable: true,
             updatedAt: p.updatedAt,
             signature: p.signature || "",
-        })),
-        updatedAt: bundle.updatedAt,
-    });
+        })), updatedAt: bundle.updatedAt }));
 }
 /**
  * Cryptographically verifies a `shop_public` Firestore document and strips

@@ -183,6 +183,27 @@ export const app = {
       ) {
         syncFooter()
       }
+      if (
+        detail &&
+        (detail.type === 'role' ||
+          detail.type === 'multi_device_sync' ||
+          detail.type === 'public_shop_published' ||
+          detail.type === 'apply')
+      ) {
+        if (
+          detail.type === 'multi_device_sync' &&
+          typeof localFirst.SyncTargets?.Firestore?.ensureAllSharedJobLiveSyncs === 'function'
+        ) {
+          localFirst.SyncTargets.Firestore.ensureAllSharedJobLiveSyncs()
+        }
+        if (typeof localFirst.canManageCustomers === 'function' && localFirst.canManageCustomers()) {
+          if (typeof localFirst.startShopBookingInboxListener === 'function') {
+            localFirst.startShopBookingInboxListener().catch(() => {})
+          }
+        } else if (typeof localFirst.stopShopBookingInboxListener === 'function') {
+          localFirst.stopShopBookingInboxListener()
+        }
+      }
     })
 
     const outlet = root.querySelector('#router-outlet')
@@ -243,6 +264,13 @@ const startAppAndSync = () => {
             }
           }
           localFirst.SyncTargets.Firestore.startAllSharedJobLiveSyncs()
+          if (
+            typeof localFirst.canManageCustomers === 'function' &&
+            localFirst.canManageCustomers() &&
+            typeof localFirst.startShopBookingInboxListener === 'function'
+          ) {
+            localFirst.startShopBookingInboxListener().catch(() => {})
+          }
           if (typeof localFirst.requestPersistentStorage === 'function') {
             localFirst.requestPersistentStorage().catch(() => {})
           }
@@ -256,8 +284,11 @@ const startAppAndSync = () => {
             const hasPendingJobs =
               typeof localFirst.SyncTargets.Firestore.getDirtySharedJobIds === 'function' &&
               localFirst.SyncTargets.Firestore.getDirtySharedJobIds().length > 0
+            const hasPendingBookings =
+              typeof localFirst.SyncTargets.Firestore.getOfflineBookingOutbox === 'function' &&
+              localFirst.SyncTargets.Firestore.getOfflineBookingOutbox().length > 0
             if (
-              (hasPendingChat || hasPendingJobs) &&
+              (hasPendingChat || hasPendingJobs || hasPendingBookings) &&
               typeof localFirst.flushOfflineQueues === 'function'
             ) {
               localFirst.flushOfflineQueues().catch(() => {})

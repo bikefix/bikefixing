@@ -90,29 +90,28 @@ async function run() {
       document.querySelector('[data-testid="jobs-list"]')?.textContent.includes('Trek Domane SL5')
     )
 
-    await custPage.click('[data-action="share-job"]')
-    await custPage.waitForSelector('[data-testid="share-job-modal"]')
-    const editorShareUrl = await custPage.inputValue('#share-editor-url')
-    const docId = new URLSearchParams(editorShareUrl.split('?')[1]).get('col')
-    assert.ok(docId, 'Expected shared docId')
-
-    await waitForEmulatorDoc(
-      'shared_jobs',
-      docId,
-      (json) => json?.fields?.ciphertext?.stringValue?.startsWith('ENC:')
+    // Auto-sent to Soho Bikeworks via encrypted Booking Inbox — no manual Share/Import needed!
+    await custPage.waitForFunction(
+      () => {
+        const badge = document.querySelector('[data-testid="booking-delivery-badge"]')
+        return badge && badge.textContent.includes('Sent to Soho Bikeworks')
+      },
+      { timeout: 15000 }
     )
-    await custPage.click('#btn-close-share-modal')
+    assert.equal(
+      await custPage.locator('[data-action="share-job"]').count(),
+      0,
+      'Pre-shared customer booking should not show redundant Share button'
+    )
 
     // ------------------------------------------------------------------
-    // 3. BIKE SHOP OWNER: Import customer's job and Reject it with a reason
+    // 3. BIKE SHOP OWNER: Automatically receives booking in Pending Approval & Rejects with reason
     // ------------------------------------------------------------------
     await shopPage.click('#btn-close-parts-catalogue')
-    await shopPage.click('#btn-toggle-import')
-    await shopPage.fill('#import-share-link', editorShareUrl)
-    await shopPage.click('#btn-confirm-import')
 
-    await shopPage.waitForFunction(() =>
-      document.querySelector('[data-testid="jobs-list"]')?.textContent.includes('Trek Domane SL5')
+    await shopPage.waitForFunction(
+      () => document.querySelector('[data-testid="jobs-list"]')?.textContent.includes('Trek Domane SL5'),
+      { timeout: 15000 }
     )
 
     const shopJobHref = await shopPage.getAttribute('.job-card a[href^="/job/"]', 'href')

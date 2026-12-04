@@ -55,6 +55,12 @@ export function renderJobView(container, app, params = {}) {
       unsubChat = null
     }
     if (job && job.sharing && job.sharing.enabled && job.sharing.docId) {
+      if (
+        typeof localFirst.SyncTargets?.Firestore?.startSharedJobLiveSync === 'function' &&
+        !localFirst.SyncTargets.Firestore.perHabitListeners?.[job.id]
+      ) {
+        localFirst.SyncTargets.Firestore.startSharedJobLiveSync(job)
+      }
       unsubChat = localFirst.SyncTargets.Firestore.subscribeToSharedJobMessages(
         job.sharing.docId,
         job.sharing.password,
@@ -128,7 +134,7 @@ export function renderJobView(container, app, params = {}) {
       .map((m) => {
         const own = isOwnChatMessage(m)
         const roleClass =
-          m.senderRole === 'shop' || m.senderRole === 'mechanic'
+          m.senderRole === 'shop' || m.senderRole === 'mechanic' || m.senderRole === 'receptionist'
             ? 'chat-msg-shop'
             : 'chat-msg-customer'
         const sideClass = own ? 'chat-msg-self' : 'chat-msg-other'
@@ -254,6 +260,17 @@ export function renderJobView(container, app, params = {}) {
           job.createdByRole === 'mechanic'))
     const showBookingWorkflow =
       !isSelfBookedOwnShop && (job.createdByRole === 'customer' || Boolean(job.booking))
+    const isPreSharedShopBooking = Boolean(
+      job.booking &&
+        !job.booking.selfBooked &&
+        (job.booking.deliveryStatus === 'sent' ||
+          job.booking.deliveryStatus === 'queued_offline' ||
+          job.booking.status === 'accepted' ||
+          job.booking.status === 'rejected' ||
+          Boolean(job.booking.bookingRequestId))
+    )
+    const canEditPartsLabour =
+      !isReadOnly && !(isCustomer && job.booking?.status === 'accepted' && !job.booking?.selfBooked)
     const directDropOffTime =
       job.booking?.shopConfirmedTime || job.booking?.customerDropOffTime || ''
 
@@ -262,7 +279,11 @@ export function renderJobView(container, app, params = {}) {
         <a href="/jobs" class="btn btn-secondary btn-sm">&larr; Back</a>
         <div class="role-toggle-row">
           <a href="/jobs/${encodeURIComponent(job.id)}/invoice" id="btn-open-invoice" data-testid="btn-open-invoice" class="btn btn-secondary btn-sm">Invoice</a>
-          <button type="button" id="btn-print-tag" data-testid="btn-print-tag" class="btn btn-secondary btn-sm">Print Tag</button>
+          ${
+            !isCustomer
+              ? `<button type="button" id="btn-print-tag" data-testid="btn-print-tag" class="btn btn-secondary btn-sm">Print Tag</button>`
+              : ''
+          }
           <button type="button" id="btn-print-receipt" data-testid="btn-print-receipt" class="btn btn-secondary btn-sm">Receipt</button>
           <span class="role-badge">${roleLabel}</span>
         </div>
@@ -465,7 +486,7 @@ export function renderJobView(container, app, params = {}) {
                         <th>Part</th>
                         <th>Labour</th>
                         <th>Line Total</th>
-                        ${!isReadOnly ? '<th></th>' : ''}
+                        ${canEditPartsLabour ? '<th></th>' : ''}
                       </tr>
                     </thead>
                     <tbody>
@@ -518,7 +539,7 @@ export function renderJobView(container, app, params = {}) {
                               <td>${formatMoney(labUnit * qty, app)}</td>
                               <td>${formatMoney(lineTotal, app)}</td>
                               ${
-                                !isReadOnly
+                                canEditPartsLabour
                                   ? `<td><button type="button" class="btn btn-text btn-sm" data-remove-service="${idx}">&times;</button></td>`
                                   : ''
                               }
@@ -532,9 +553,9 @@ export function renderJobView(container, app, params = {}) {
           </div>
 
           ${
-            !isReadOnly
+            canEditPartsLabour
               ? `
-            <div class="bike-history-drawer">
+            <div class="bike-history-drawer" data-testid="job-parts-labour-editor">
               <h4>Add Shop Parts</h4>
               <div class="part-picker-box" style="margin-bottom: 10px;">
                 <div class="form-row-2" style="margin-bottom: 6px;">
@@ -700,21 +721,25 @@ export function renderJobView(container, app, params = {}) {
         </div>
       </div>
 
-      <div class="card edit-card">
-        <div class="card-title">
-          <h3>Shared Job Sync</h3>
-        </div>
-        <div class="card-text">
-          ${
-            isShared && links
-              ? `
-            <p class="panel-hint">
-              &#128274; Syncing via <code>/shared_jobs/${escapeHtml(links.docId)}</code> with <strong>AES-256-GCM</strong> encryption and <strong>ECDSA P-256</strong> digital signatures.
+      ${
+        isShared && links && isPreSharedShopBooking
+          ? `
+        <details class="card edit-card" data-testid="shared-job-sync-details" style="padding: 14px 18px;">
+          <summary style="cursor: pointer; font-weight: 600;">
+            &#128274; ${
+              isCustomer
+                ? `Synced with ${escapeHtml(job.booking?.shopName || job.shopName || 'Bike Shop')} &mdash; Open on another device`
+                : 'Live synced with customer &mdash; Tracking QR &amp; Co-Editor Link'
+            }
+          </summary>
+          <div class="card-text" style="padding-top: 12px;">
+            <p class="panel-hint" style="margin-top: 0;">
+              &#128274; End-to-end encrypted via <code>/shared_jobs/${escapeHtml(links.docId)}</code> (<strong>AES-256-GCM</strong> + <strong>ECDSA P-256</strong>).
             </p>
             <div class="tracking-qr-box" data-testid="job-detail-tracking-qr">
               <div class="tracking-qr-svg">${localFirst.generateQRCodeSVG(links.customerUrl, 192)}</div>
               <p class="tracking-qr-caption">
-                Scan to track this repair &amp; chat with the workshop
+                Scan to open this repair &amp; encrypted chat on another device
               </p>
             </div>
             <label class="form-field">
@@ -731,18 +756,65 @@ export function renderJobView(container, app, params = {}) {
             `
                 : ''
             }
-          `
-              : `
-            <p class="panel-hint">
-              This job currently lives <strong>100% locally on your device</strong>. Enable sharing to generate an encrypted link for the customer or another mechanic.
+          </div>
+        </details>
+      `
+          : !isShared && isCustomer && job.booking?.deliveryStatus === 'queued_offline'
+            ? `
+        <div class="card edit-card" data-testid="shared-job-offline-notice">
+          <div class="card-text">
+            <p class="panel-hint" style="margin: 0;">
+              &#128225; Saved offline &mdash; this booking will automatically sync with <strong>${escapeHtml(job.booking?.shopName || job.shopName || 'the bike shop')}</strong> as soon as you&rsquo;re back online.
             </p>
-            <button type="button" id="btn-enable-job-share" class="btn btn-primary btn-sm">
-              Enable Encrypted Job Sharing
-            </button>
-          `
-          }
+          </div>
         </div>
-      </div>
+      `
+            : `
+        <div class="card edit-card" data-testid="shared-job-sync-card">
+          <div class="card-title">
+            <h3>Shared Job Sync</h3>
+          </div>
+          <div class="card-text">
+            ${
+              isShared && links
+                ? `
+              <p class="panel-hint">
+                &#128274; Syncing via <code>/shared_jobs/${escapeHtml(links.docId)}</code> with <strong>AES-256-GCM</strong> encryption and <strong>ECDSA P-256</strong> digital signatures.
+              </p>
+              <div class="tracking-qr-box" data-testid="job-detail-tracking-qr">
+                <div class="tracking-qr-svg">${localFirst.generateQRCodeSVG(links.customerUrl, 192)}</div>
+                <p class="tracking-qr-caption">
+                  Scan to track this repair &amp; chat with the workshop
+                </p>
+              </div>
+              <label class="form-field">
+                <span>Customer Tracking &amp; Chat Link</span>
+                <input type="text" readonly value="${escapeHtml(links.customerUrl)}" />
+              </label>
+              ${
+                !isReadOnly && !isCustomer
+                  ? `
+                <label class="form-field">
+                  <span>Co-Editor Link</span>
+                  <input type="text" readonly value="${escapeHtml(links.editorUrl)}" />
+                </label>
+              `
+                  : ''
+              }
+            `
+                : `
+              <p class="panel-hint">
+                This job currently lives <strong>100% locally on your device</strong>. Enable sharing to generate an encrypted link for the customer or another mechanic.
+              </p>
+              <button type="button" id="btn-enable-job-share" class="btn btn-primary btn-sm">
+                Enable Encrypted Job Sharing
+              </button>
+            `
+            }
+          </div>
+        </div>
+      `
+      }
     `
 
     // Restore any in-progress draft input values before binding events so filtered lists reflect them
@@ -1113,7 +1185,35 @@ export function renderJobView(container, app, params = {}) {
             : `Rejected by ${b.shopName || 'Bike Shop'}. Reason: ${b.rejectionReason || 'No reason provided'}`
       }
     }
+    const activeId =
+      typeof document !== 'undefined' && document.activeElement && wrapper.contains(document.activeElement)
+        ? document.activeElement.id
+        : ''
+    const preservedInputs = {}
+    for (const fieldId of [
+      'shop-confirmed-dropoff-time',
+      'shop-rejection-reason',
+      'customer-dropoff-time-input',
+      'chat-msg-input'
+    ]) {
+      const el = wrapper.querySelector(`#${fieldId}`)
+      if (el && el.value !== el.defaultValue) {
+        preservedInputs[fieldId] = el.value
+      }
+    }
     render()
+    Object.entries(preservedInputs).forEach(([fieldId, val]) => {
+      const nextEl = wrapper.querySelector(`#${fieldId}`)
+      if (nextEl && nextEl.value !== val) {
+        nextEl.value = val
+      }
+    })
+    if (activeId) {
+      const refocusEl = wrapper.querySelector(`#${activeId}`)
+      if (refocusEl && typeof refocusEl.focus === 'function') {
+        refocusEl.focus()
+      }
+    }
   })
 
   return () => {

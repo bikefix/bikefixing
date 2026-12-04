@@ -378,15 +378,57 @@ export function createFirestoreChatMethods(core) {
           }
           return self
             .init()
-            .then(() =>
-              self.db
+            .then(async () => {
+              // Ensure LAN/cloud-synced workshop staff devices (Receptionist, Mechanic) register their
+              // ECDSA public key on shared_jobs/{docId} via editorSecret/chat password before posting chat.
+              const shareSnap = await self.db
+                .collection(COLLECTIONS.SHARED_JOBS)
+                .doc(docId)
+                .get()
+                .catch(() => null)
+              if (shareSnap && shareSnap.exists) {
+                const sData = shareSnap.data() || {}
+                const allowed = Array.isArray(sData.allowedPublicKeys)
+                  ? sData.allowedPublicKeys
+                  : []
+                const chatKeys = Array.isArray(sData.chatPublicKeys) ? sData.chatPublicKeys : []
+                const owner = sData.ownerPublicKey || sData.writerPublicKey || ''
+                const isAuthorized =
+                  owner === userKey.publicKeyBase64 ||
+                  allowed.includes(userKey.publicKeyBase64) ||
+                  chatKeys.includes(userKey.publicKeyBase64)
+                if (!isAuthorized) {
+                  const localJob = (core.state?.jobs || []).find(
+                    (h) =>
+                      h &&
+                      (h.id === docId ||
+                        (h.sharing &&
+                          (h.sharing.docId === docId || h.sharing.collection === docId)))
+                  )
+                  if (
+                    localJob?.sharing &&
+                    !localJob.sharing.readOnly &&
+                    localJob.sharing.editorSecret
+                  ) {
+                    await self.registerUserPublicKeyForChat(docId, sharedPassword, {
+                      mode: 'editor',
+                      editorSecret: localJob.sharing.editorSecret
+                    })
+                  } else if (sharedPassword) {
+                    await self.registerUserPublicKeyForChat(docId, sharedPassword, {
+                      mode: 'chat'
+                    })
+                  }
+                }
+              }
+              return self.db
                 .collection(COLLECTIONS.JOB_CHATS)
                 .doc(docId)
                 .collection(COLLECTIONS.JOB_CHAT_MESSAGES)
                 .doc(msgId)
                 .set(envelope)
                 .then(() => payloadObj)
-            )
+            })
             .catch((err) => {
               if (isTransientNetworkError(err)) {
                 enqueueOfflineChatEnvelope(envelope)

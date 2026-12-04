@@ -46,6 +46,7 @@ export function renderSyncView(container, app) {
   let oneTimeRecoveryCode = ''
   let pendingRevokeTarget = null
   let revokeInProgress = false
+  let enablingFirestoreInFlight = false
   let destroyed = false
 
   function setFeedback(msg, type = 'info') {
@@ -252,8 +253,21 @@ export function renderSyncView(container, app) {
     return localStorage.getItem('habitual_firestore_share_mode') === 'true'
   }
 
-  function render() {
+  function render({ resetSyncCodeInput = false } = {}) {
     const syncCode = localFirst.SyncTargets.Firestore.getSyncCode()
+    const existingSyncCodeEl = wrapper.querySelector('#input-firestore-sync-code')
+    const displayedSyncCode =
+      !resetSyncCodeInput &&
+      existingSyncCodeEl &&
+      existingSyncCodeEl.value !== existingSyncCodeEl.defaultValue
+        ? existingSyncCodeEl.value
+        : syncCode
+    const activeInputId =
+      typeof document !== 'undefined' &&
+      document.activeElement &&
+      wrapper.contains(document.activeElement)
+        ? document.activeElement.id
+        : ''
     const firestoreEnabled = localFirst.SyncManager.isTargetEnabled('firestore')
     const lanEnabled = localFirst.SyncManager.isTargetEnabled('localLan')
     const conflictStrategy = localFirst.SyncManager.getConflictStrategy()
@@ -586,7 +600,7 @@ export function renderSyncView(container, app) {
                         type="text"
                         id="input-firestore-sync-code"
                         data-testid="input-firestore-sync-code"
-                        value="${syncCode}"
+                        value="${escapeAttr(displayedSyncCode)}"
                         placeholder="e.g. SHOP-892X"
                         style="font-family: monospace; font-weight: 700; text-transform: uppercase;"
                       />
@@ -1162,6 +1176,12 @@ export function renderSyncView(container, app) {
     `
 
     bindEvents()
+    if (activeInputId && !resetSyncCodeInput) {
+      const refocusEl = wrapper.querySelector(`#${activeInputId}`)
+      if (refocusEl && typeof refocusEl.focus === 'function') {
+        refocusEl.focus()
+      }
+    }
   }
 
   function bindEvents() {
@@ -1476,6 +1496,7 @@ export function renderSyncView(container, app) {
             ? localFirst.SyncManager.updatePassphrase(currentPass)
             : Promise.resolve()
 
+        enablingFirestoreInFlight = true
         ensurePass
           .then(() =>
             localFirst.SyncTargets.Firestore.validateChannelAccess(code, currentPass)
@@ -1484,7 +1505,20 @@ export function renderSyncView(container, app) {
                 throw err
               })
               .then(() => {
-                localFirst.SyncManager.toggleTarget('firestore', true)
+                enablingFirestoreInFlight = false
+                if (destroyed) return
+                const latestCode = localFirst.SyncTargets.Firestore.getExistingSyncCode()
+                if (latestCode && latestCode !== code) {
+                  // User already saved a different sync code while channel validation was in flight
+                  if (!localFirst.SyncManager.isTargetEnabled('firestore')) {
+                    localFirst.SyncManager.toggleTarget('firestore', true, { skipAutoSync: true })
+                  }
+                  render()
+                  return
+                }
+                if (!localFirst.SyncManager.isTargetEnabled('firestore')) {
+                  localFirst.SyncManager.toggleTarget('firestore', true)
+                }
                 setFeedback(
                   `Encrypted Multi-Device Cloud Sync enabled on channel ${code}!`,
                   'success'
@@ -1493,6 +1527,8 @@ export function renderSyncView(container, app) {
               })
           )
           .catch((err) => {
+            enablingFirestoreInFlight = false
+            if (destroyed) return
             e.target.checked = false
             setFeedback(formatUserError(err, { kind: 'channel', syncCode: code }), 'error')
             render()
@@ -1516,7 +1552,7 @@ export function renderSyncView(container, app) {
       if (checked && localFirst.SyncManager.settings.passphrase) {
         const hasFs = localFirst.SyncManager.isTargetEnabled('firestore')
         const hasLan = localFirst.SyncManager.isTargetEnabled('localLan')
-        if (!hasFs && !hasLan && localFirst.hasRole()) {
+        if (!hasFs && !hasLan && !enablingFirestoreInFlight && localFirst.hasRole()) {
           localFirst.SyncManager.toggleTarget('firestore', true)
         } else if (hasFs || hasLan) {
           localFirst.SyncManager.broadcastWrite().catch(() => {})
@@ -1550,17 +1586,26 @@ export function renderSyncView(container, app) {
           localFirst.E2EE._keyCache.clear()
         }
       }
-      if (!localFirst.SyncManager.isTargetEnabled('firestore')) {
+      const hasFsBefore = localFirst.SyncManager.isTargetEnabled('firestore')
+      const hasLanBefore = localFirst.SyncManager.isTargetEnabled('localLan')
+      if (!hasFsBefore && !hasLanBefore) {
         localFirst.SyncManager.toggleTarget('firestore', true, { skipAutoSync: true })
       }
+      const fsActive = localFirst.SyncManager.isTargetEnabled('firestore')
+      const lanActive = localFirst.SyncManager.isTargetEnabled('localLan')
       // Pull & merge FIRST so joining an existing sync code downloads the shop details
       // (name, phone, email, opening hours, location, and owner name) before any write-back.
       localFirst.SyncManager.pullAndMergeAll({ detectConflicts: true, throwOnTargetError: true })
         .then(() => {
-          localFirst.SyncTargets.Firestore.startLiveSync()
+          if (fsActive) {
+            localFirst.SyncTargets.Firestore.startLiveSync()
+          }
+          if (lanActive && localFirst.SyncTargets.LocalLAN) {
+            localFirst.SyncTargets.LocalLAN.startLiveSync()
+          }
           updateAppUser()
           setFeedback(`Saved & synced with multi-device channel ${formatted}!`, 'success')
-          render()
+          render({ resetSyncCodeInput: true })
         })
         .catch((err) => {
           if (isWrongPassphraseError(err)) {
@@ -1568,14 +1613,22 @@ export function renderSyncView(container, app) {
             render()
             return
           }
-          localFirst.SyncTargets.Firestore.startLiveSync()
+          if (fsActive) {
+            localFirst.SyncTargets.Firestore.startLiveSync()
+          }
+          if (lanActive && localFirst.SyncTargets.LocalLAN) {
+            localFirst.SyncTargets.LocalLAN.startLiveSync()
+          }
           if (isNetworkOrOfflineError(err)) {
             setFeedback(
-              `Sync Code saved (${formatted}), but could not reach Cloud Sync right now — check your internet connection. Your local data is safe and will sync once online.`,
+              `Sync Code saved (${formatted}), but could not reach ${fsActive ? 'Cloud Sync' : 'Local LAN Sync'} right now — check your connection. Your local data is safe and will sync once reachable.`,
               'error'
             )
           } else {
-            setFeedback(formatUserError(err, { kind: 'channel', syncCode: formatted }), 'error')
+            setFeedback(
+              formatUserError(err, { kind: fsActive ? 'channel' : 'lan', syncCode: formatted }),
+              'error'
+            )
           }
           render()
         })
@@ -1584,13 +1637,20 @@ export function renderSyncView(container, app) {
     wrapper.querySelector('#btn-gen-firestore-code')?.addEventListener('click', () => {
       const newCode = localFirst.SyncTargets.Firestore.generateNewSyncCode()
       if (localFirst.SyncManager.settings.passphrase) {
-        if (!localFirst.SyncManager.isTargetEnabled('firestore')) {
+        const hasFs = localFirst.SyncManager.isTargetEnabled('firestore')
+        const hasLan = localFirst.SyncManager.isTargetEnabled('localLan')
+        if (!hasFs && !hasLan) {
           localFirst.SyncManager.toggleTarget('firestore', true)
         }
-        localFirst.SyncManager.postToFirestoreIfReady()
+        if (localFirst.SyncManager.isTargetEnabled('firestore')) {
+          localFirst.SyncManager.postToFirestoreIfReady()
+        } else if (hasLan) {
+          localFirst.SyncTargets.LocalLAN?.startLiveSync?.()
+          localFirst.SyncManager.broadcastWrite(null, { force: true }).catch(() => {})
+        }
       }
       setFeedback(`Generated new Sync Channel Code: ${newCode}`, 'success')
-      render()
+      render({ resetSyncCodeInput: true })
     })
 
     wrapper.querySelector('#btn-copy-firestore-code')?.addEventListener('click', () => {

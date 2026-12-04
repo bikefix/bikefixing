@@ -48,6 +48,9 @@ export class PublicShopsMethods {
       geohash: normalizeGeohash(bundle.geohash || '', 8),
       openingHours: String(bundle.openingHours || '').trim(),
       phone: String(bundle.phone || '').trim(),
+      ...(bundle.bookingEncryptionPublicKey
+        ? { bookingEncryptionPublicKey: String(bundle.bookingEncryptionPublicKey).trim() }
+        : {}),
       pages: (bundle.pages || []).map((p) => ({
         id: p.id,
         url: p.url,
@@ -133,6 +136,29 @@ export class PublicShopsMethods {
       const pub = this.toPublicPart(partToPublish)
       if (pub) publicParts.push(pub)
     }
+    let bookingKeyPair
+    if (
+      this.state?.profile?.bookingEncryptionPrivateKeyJwk &&
+      this.state?.profile?.bookingEncryptionPublicKey
+    ) {
+      bookingKeyPair = await CryptoKeys.importBookingKeyPair({
+        privateKeyJwk: this.state.profile.bookingEncryptionPrivateKeyJwk,
+        publicKeySpki: this.state.profile.bookingEncryptionPublicKey
+      }).catch(() => CryptoKeys.getOrCreateBookingKeyPair())
+    } else {
+      bookingKeyPair = await CryptoKeys.getOrCreateBookingKeyPair()
+    }
+    const bookingEncryptionPublicKey = bookingKeyPair.publicKeyBase64
+    if (
+      this.state?.profile &&
+      (this.state.profile.bookingEncryptionPublicKey !== bookingEncryptionPublicKey ||
+        this.state.profile.bookingEncryptionPrivateKeyJwk !== bookingKeyPair.privateKeyJwk)
+    ) {
+      this.state.profile.bookingEncryptionPublicKey = bookingEncryptionPublicKey
+      this.state.profile.bookingEncryptionPrivateKeyJwk = bookingKeyPair.privateKeyJwk
+      stateUpdatedWithSigs = true
+    }
+
     if (stateUpdatedWithSigs) {
       this.saveState(true)
     }
@@ -145,6 +171,7 @@ export class PublicShopsMethods {
       geohash,
       openingHours,
       phone,
+      bookingEncryptionPublicKey,
       mapListed: Boolean(geohash.length >= 4 && publicParts.length > 0 && openingHours.length > 0),
       pages,
       publicParts,
@@ -442,6 +469,9 @@ export class PublicShopsMethods {
           this.saveState()
           this.emitChange('public_shop_published', { shopId: bundle.shopId })
         }
+        if (typeof this.startShopBookingInboxListener === 'function') {
+          this.startShopBookingInboxListener(bundle.shopId).catch(() => {})
+        }
       } else {
         syncError = 'Cloud Firestore is unavailable right now.'
       }
@@ -666,6 +696,7 @@ export class PublicShopsMethods {
       openingHours: bundle.openingHours || '',
       phone: bundle.phone || '',
       geohash: bundle.geohash || '',
+      bookingEncryptionPublicKey: String(bundle.bookingEncryptionPublicKey || '').trim(),
       verifiedShop: Boolean(bundle.verifiedShop),
       verifiedCustomerCount: Number(bundle.verifiedCustomerCount || 0) || 0
     })
@@ -1685,6 +1716,7 @@ export class PublicShopsMethods {
         openingHours: bundle.openingHours || '',
         phone: bundle.phone || '',
         geohash: bundle.geohash || '',
+        bookingEncryptionPublicKey: String(bundle.bookingEncryptionPublicKey || '').trim(),
         verifiedShop: Boolean(bundle.verifiedShop),
         verifiedCustomerCount: Number(bundle.verifiedCustomerCount || 0) || 0
       })

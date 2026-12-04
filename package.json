@@ -1,6 +1,6 @@
 {
   "name": "bikefix",
-  "version": "2.0.4",
+  "version": "2.0.6",
   "private": true,
   "type": "module",
   "scripts": {
@@ -13,7 +13,8 @@
     "test:e2e:emulator": "node tests/run-e2e-emulator.mjs",
     "test:e2e:watch": "node tests/run-e2e-emulator.mjs --watch",
     "test:e2e:chat": "node tests/run-e2e-emulator.mjs --watch --only=encrypted-chat",
-    "test:e2e:lifecycle": "node tests/run-e2e-emulator.mjs --watch --only=lifecycle",
+    "test:e2e:lifecycle": "node tests/run-e2e-emulator.mjs --watch --only=job-lifecycle-chat",
+    "test:e2e:lifecycleLAN": "node tests/run-e2e-emulator.mjs --watch --only=job-lifecycle-lan",
     "test:functions:emulator": "node tests/run-e2e-emulator.mjs --functions-only",
     "test:production": "npm run build && (cd functions && npm run build) && npx vitest run && npm run test:e2e:emulator",
     "build-only": "vite build",

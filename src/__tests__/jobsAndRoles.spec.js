@@ -2,6 +2,8 @@
 import { describe, it, expect, beforeEach } from 'vitest'
 import jsQR from 'jsqr'
 import { resetTestEnv } from './testSetup.js'
+import { CryptoKeys } from '../crypto.js'
+import { mergeStatePayloads } from '../core/syncMerge.js'
 import localFirst, {
   getStatus,
   STORAGE_KEYS,
@@ -12,7 +14,12 @@ import { renderJobsView } from '../views/JobsView.js'
 import { renderJobView, buildPrintableTicketHtml } from '../views/JobView.js'
 import { renderInvoiceView, computeInvoiceTotals } from '../views/InvoiceView.js'
 import { renderCustomersView } from '../views/CustomersView.js'
-import { renderCustomersPanelHtml } from '../views/jobs/CustomersPanel.js'
+import {
+  DEFAULT_VISIBLE_CUSTOMERS_LIMIT,
+  buildCustomerIndex,
+  filterCustomersList,
+  renderCustomersPanelHtml
+} from '../views/jobs/CustomersPanel.js'
 import { renderHomeView } from '../views/HomeView.js'
 import { renderLoginView } from '../views/LoginView.js'
 import { renderRoleOnboarding } from '../views/RoleOnboarding.js'
@@ -1411,5 +1418,451 @@ describe('Jobs, Bikes, Roles & Routing', () => {
     const cleanupCust = renderJobsView(custEl, mockApp)
     expect(publicShopCalls).toBe(1)
     cleanupCust()
+  })
+
+  it('indexes, paginates, and searches 200+ customers quickly in-place without losing input focus', () => {
+    const now = Date.now()
+    const customers = []
+    const bikes = []
+    const jobs = []
+    const makes = ['Trek', 'Specialized', 'Giant', 'Cannondale', 'Brompton']
+
+    for (let i = 0; i < 200; i++) {
+      const cid = `cust_scale_${i}`
+      const phone = `07700 ${String(100000 + i).slice(0, 3)} ${String(100000 + i).slice(3)}`
+      const name = i === 157 ? 'Zara Patel' : `Rider ${String(i).padStart(3, '0')}`
+      const email = `rider${i}@example.com`
+      customers.push({
+        id: cid,
+        name,
+        phone,
+        email,
+        notes: i === 157 ? 'VIP Brompton commuter' : '',
+        createdAt: now - i * 1000,
+        updatedAt: now - i * 500
+      })
+
+      bikes.push({
+        id: `bike_scale_${i}`,
+        // Leave customerId empty on record #42 to verify legacy phone-matching parity
+        customerId: i === 42 ? '' : cid,
+        make: i === 157 ? 'Brompton' : makes[i % makes.length],
+        model: i === 157 ? 'P Line' : `Model ${i}`,
+        frameNumber: `FR${50000 + i}`,
+        phone,
+        customer: { name, phone, email },
+        history: [],
+        updatedAt: now - i * 200
+      })
+
+      jobs.push({
+        id: `job_scale_${i}`,
+        name: `Service #${i}`,
+        customerId: cid,
+        bike: `bike_scale_${i}`,
+        theBike: { id: `bike_scale_${i}`, make: makes[i % makes.length], model: `Model ${i}` },
+        phone,
+        customer: { name, phone, email },
+        status: 'Booked',
+        Booked: 'h1',
+        services: [],
+        logs: {},
+        updatedAt: now - i * 100
+      })
+    }
+
+    localFirst.applyPayloadToState({
+      version: 3,
+      role: 'shop',
+      profile: { displayName: 'Marcus', shopName: 'Scale Cycles', shopId: 'scale_cycles' },
+      customers,
+      bikes,
+      jobs
+    })
+    localFirst.saveState(true)
+
+    const allCusts = localFirst.getCustomers()
+    expect(allCusts.length).toBe(200)
+
+    // 1. Index matches legacy phone-only bike link & normal customerId links in O(C+B+J)
+    const idx = buildCustomerIndex(allCusts, localFirst.state.bikes, localFirst.state.jobs)
+    expect(idx.bikesByCustomerId.get('cust_scale_42')?.map((b) => b.id)).toEqual(['bike_scale_42'])
+    expect(idx.bikesByCustomerId.get('cust_scale_157')?.map((b) => b.id)).toEqual([
+      'bike_scale_157'
+    ])
+    expect(idx.jobsByCustomerId.get('cust_scale_157')?.length).toBe(1)
+
+    // 2. Indexed search handles name, compact phone (no spaces), email, bike model, and frame number rapidly
+    const t0 = performance.now()
+    const byName = filterCustomersList(allCusts, 'zara patel', idx)
+    const byCompactPhone = filterCustomersList(allCusts, '07700100157', idx)
+    const byBikeModel = filterCustomersList(allCusts, 'P Line', idx)
+    const byFrame = filterCustomersList(allCusts, 'FR50042', idx)
+    const searchElapsedMs = performance.now() - t0
+    expect(byName.map((c) => c.id)).toEqual(['cust_scale_157'])
+    expect(byCompactPhone.map((c) => c.id)).toEqual(['cust_scale_157'])
+    expect(byBikeModel.map((c) => c.id)).toEqual(['cust_scale_157'])
+    expect(byFrame.map((c) => c.id)).toEqual(['cust_scale_42'])
+    expect(searchElapsedMs).toBeLessThan(50)
+
+    // 3. /customers paginates 200 customers (40 initially) and updates in-place on search/show-more/details
+    const pageEl = document.createElement('div')
+    document.body.appendChild(pageEl)
+    const cleanupPage = renderCustomersView(pageEl, { router: { push: () => {} } })
+    try {
+      expect(pageEl.querySelector('[data-testid="customers-total-count"]').textContent).toBe('200')
+      expect(pageEl.querySelectorAll('.customer-item-card').length).toBe(
+        DEFAULT_VISIBLE_CUSTOMERS_LIMIT
+      )
+      const showMoreBtn = pageEl.querySelector('[data-testid="btn-show-more-customers"]')
+      expect(showMoreBtn).not.toBeNull()
+      expect(showMoreBtn.textContent).toContain('160 remaining')
+
+      const searchInputBefore = pageEl.querySelector('[data-testid="customers-search-input"]')
+      showMoreBtn.click()
+      expect(pageEl.querySelectorAll('.customer-item-card').length).toBe(
+        DEFAULT_VISIBLE_CUSTOMERS_LIMIT * 2
+      )
+      expect(pageEl.querySelector('[data-testid="customers-search-input"]')).toBe(searchInputBefore)
+
+      // Searching narrows in-place without recreating the search input element
+      searchInputBefore.value = '07700100157'
+      searchInputBefore.dispatchEvent(new Event('input', { bubbles: true }))
+      expect(pageEl.querySelector('[data-testid="customers-search-input"]')).toBe(searchInputBefore)
+      expect(pageEl.querySelectorAll('.customer-item-card').length).toBe(1)
+      expect(pageEl.querySelector('[data-testid="customer-card-cust_scale_157"]')).not.toBeNull()
+
+      // Expanding Bikes & Jobs details works via delegated handler in-place
+      pageEl.querySelector('[data-testid="btn-customer-details-cust_scale_157"]').click()
+      expect(pageEl.querySelector('[data-testid="customer-details-cust_scale_157"]')).not.toBeNull()
+      expect(pageEl.querySelector('[data-testid="customers-search-input"]')).toBe(searchInputBefore)
+
+      // Clearing search resets pagination back to first 40 cards in-place
+      searchInputBefore.value = ''
+      searchInputBefore.dispatchEvent(new Event('input', { bubbles: true }))
+      expect(pageEl.querySelectorAll('.customer-item-card').length).toBe(
+        DEFAULT_VISIBLE_CUSTOMERS_LIMIT
+      )
+      expect(pageEl.querySelector('[data-testid="customers-search-input"]')).toBe(searchInputBefore)
+    } finally {
+      cleanupPage()
+      pageEl.remove()
+    }
+
+    // 4. /jobs/new returning customer picker finds exact match among 200 customers using cached index
+    const newJobEl = document.createElement('div')
+    document.body.appendChild(newJobEl)
+    const cleanupNewJob = renderJobsView(
+      newJobEl,
+      { router: { push: () => {} } },
+      {},
+      { section: 'new-job' }
+    )
+    try {
+      const pickerInput = newJobEl.querySelector('[data-testid="new-job-customer-search"]')
+      expect(pickerInput).not.toBeNull()
+      pickerInput.value = '07700100157'
+      pickerInput.dispatchEvent(new Event('input', { bubbles: true }))
+      const pickBtn = newJobEl.querySelector('[data-testid="pick-customer-cust_scale_157"]')
+      expect(pickBtn).not.toBeNull()
+      expect(pickBtn.textContent).toContain('Zara Patel')
+      expect(pickBtn.textContent).toContain('Brompton P Line')
+    } finally {
+      cleanupNewJob()
+      newJobEl.remove()
+    }
+  })
+
+  it('seals shop booking requests via ECDH P-256, exposes only public key in shop_public, syncs private key to receptionist, queues offline, and renders Pending Approval queue with inline Accept/Reject', async () => {
+    // 1. ECDH P-256 + HKDF + AES-256-GCM sealing round-trip & wrong-key rejection
+    const shopBookingKeys = await CryptoKeys.getOrCreateBookingKeyPair()
+    const otherKeys = await CryptoKeys.generateBookingKeyPair()
+    const secretPayload = {
+      v: 1,
+      docId: 'share_test_123',
+      password: 'top-secret-password-abc',
+      editorSecret: 'top-secret-editor-xyz',
+      jobId: 'job_pending_1',
+      shopId: 'shop_camden_cycles'
+    }
+    const sealed = await CryptoKeys.sealForBookingPublicKey(
+      secretPayload,
+      shopBookingKeys.publicKeyBase64
+    )
+    expect(sealed.startsWith('ENC:')).toBe(true)
+    expect(sealed).not.toContain('top-secret-password-abc')
+    expect(sealed).not.toContain('share_test_123')
+
+    const unsealed = await CryptoKeys.unsealWithBookingPrivateKey(
+      sealed,
+      shopBookingKeys.privateKey
+    )
+    expect(unsealed).toEqual(secretPayload)
+    await expect(
+      CryptoKeys.unsealWithBookingPrivateKey(sealed, otherKeys.privateKey)
+    ).rejects.toThrow()
+
+    // 2. Public shop bundle includes signed bookingEncryptionPublicKey and NEVER leaks private JWK
+    localFirst.setRole('shop', {
+      displayName: 'Alex',
+      shopName: 'Camden Cycles',
+      shopId: 'shop_camden_cycles',
+      openingHours: 'Mon-Fri 9:00-18:00',
+      geohash: 'gcpvj0du'
+    })
+    localFirst.savePart({
+      title: 'Safety Check',
+      itemPrice: 0,
+      labourPrice: 30,
+      customerSelectable: true
+    })
+    const pubBundle = await localFirst.buildPublicShopShareBundle()
+    expect(pubBundle.bookingEncryptionPublicKey).toBe(shopBookingKeys.publicKeyBase64)
+    expect(JSON.stringify(pubBundle)).not.toContain('bookingEncryptionPrivateKeyJwk')
+    expect(JSON.stringify(pubBundle)).not.toContain('"d":')
+    const verifiedOk = await localFirst.verifyPublicShopShareBundle(
+      pubBundle,
+      pubBundle.ownerPublicKey
+    )
+    expect(verifiedOk.valid).toBe(true)
+    // Tampering with bookingEncryptionPublicKey invalidates the shop's ECDSA signature
+    const tamperedBundle = { ...pubBundle, bookingEncryptionPublicKey: 'TAMPERED_KEY' }
+    const verifiedTampered = await localFirst.verifyPublicShopShareBundle(
+      tamperedBundle,
+      pubBundle.ownerPublicKey
+    )
+    expect(verifiedTampered.valid).toBe(false)
+
+    // 3. Encrypted workshop_sync merge propagates bookingEncryptionPrivateKeyJwk to Receptionist
+    const ownerSnap = localFirst.getPayloadFromState()
+    expect(ownerSnap.profile.bookingEncryptionPublicKey).toBe(shopBookingKeys.publicKeyBase64)
+    expect(ownerSnap.profile.bookingEncryptionPrivateKeyJwk).toContain('"d"')
+    const recLocal = {
+      version: 3,
+      updatedAt: ownerSnap.updatedAt - 1000,
+      role: 'receptionist',
+      profile: { displayName: 'Jo Desk', shopId: 'shop_camden_cycles' },
+      bikes: [],
+      customers: [],
+      parts: [],
+      shopPages: [],
+      jobs: []
+    }
+    const mergedForRec = mergeStatePayloads(recLocal, ownerSnap)
+    expect(mergedForRec.profile.bookingEncryptionPublicKey).toBe(shopBookingKeys.publicKeyBase64)
+    expect(mergedForRec.profile.bookingEncryptionPrivateKeyJwk).toBe(
+      ownerSnap.profile.bookingEncryptionPrivateKeyJwk
+    )
+
+    // 4. Offline customer booking request queues into OFFLINE_BOOKING_OUTBOX cleanly
+    const origOnLineDesc = Object.getOwnPropertyDescriptor(window.navigator, 'onLine')
+    Object.defineProperty(window.navigator, 'onLine', { value: false, configurable: true })
+    try {
+      localFirst.setRole('customer', { displayName: 'Jamie Rider' })
+      await localFirst.applyPublicShopBundleForCustomer(pubBundle)
+      expect(localFirst.state.selectedShopInfo.bookingEncryptionPublicKey).toBe(
+        shopBookingKeys.publicKeyBase64
+      )
+      await localFirst.saveJob({
+        id: 'job_offline_req',
+        name: 'Brompton C Line',
+        createdByRole: 'customer',
+        shopId: 'shop_camden_cycles',
+        shopName: 'Camden Cycles',
+        booking: { status: 'pending', customerDropOffTime: '2026-12-10 09:30' }
+      })
+      const offlineRes = await localFirst.submitBookingRequestToShop('job_offline_req', {
+        shopId: 'shop_camden_cycles'
+      })
+      expect(offlineRes.sent).toBe(false)
+      expect(offlineRes.queuedOffline).toBe(true)
+      expect(localFirst.SyncTargets.Firestore.getOfflineBookingOutbox().length).toBe(1)
+      const savedOfflineJob = localFirst.state.jobs.find((j) => j.id === 'job_offline_req')
+      expect(savedOfflineJob.booking.deliveryStatus).toBe('queued_offline')
+    } finally {
+      if (origOnLineDesc) {
+        Object.defineProperty(window.navigator, 'onLine', origOnLineDesc)
+      } else {
+        Object.defineProperty(window.navigator, 'onLine', { value: true, configurable: true })
+      }
+    }
+
+    // 5. Pending Approval queue on /jobs: shown to Shop Owner & Receptionist, hidden from Mechanic;
+    //    inline Accept moves to Booked + saves customer; inline Reject notifies + skips customer save
+    localFirst.resetState()
+    localFirst.setRole('shop', {
+      displayName: 'Alex',
+      shopName: 'Camden Cycles',
+      shopId: 'shop_camden_cycles'
+    })
+    await localFirst.saveJob({
+      id: 'job_pend_accept',
+      name: 'Brompton P Line',
+      createdByRole: 'customer',
+      shopId: 'shop_camden_cycles',
+      customer: { name: 'Maya Chen', phone: '07700 900111', email: 'maya@example.com' },
+      phone: '07700 900111',
+      booking: {
+        status: 'pending',
+        customerDropOffTime: '2026-12-12 09:00',
+        receivedAt: Date.now()
+      }
+    })
+    await localFirst.saveJob({
+      id: 'job_pend_reject',
+      name: 'Trek Domane',
+      createdByRole: 'customer',
+      shopId: 'shop_camden_cycles',
+      customer: { name: 'Declined Rider', phone: '07700 900222', email: '' },
+      phone: '07700 900222',
+      booking: {
+        status: 'pending',
+        customerDropOffTime: '2026-12-12 16:00',
+        receivedAt: Date.now() - 100
+      }
+    })
+    // Unapproved pending bookings should NOT pollute /customers before acceptance
+    expect(localFirst.getCustomers().length).toBe(0)
+
+    // Mechanic does NOT see Pending Approval queue
+    localFirst.setRole('mechanic', { displayName: 'Ben Mech' })
+    const mechEl = document.createElement('div')
+    const cleanupMech = renderJobsView(mechEl, {})
+    expect(mechEl.querySelector('[data-testid="pending-approval-section"]')).toBeNull()
+    cleanupMech()
+
+    // Receptionist sees Pending Approval queue & tab
+    localFirst.setRole('receptionist', { displayName: 'Jo Desk', shopId: 'shop_camden_cycles' })
+    const recEl = document.createElement('div')
+    const cleanupRec = renderJobsView(recEl, {})
+    expect(recEl.querySelector('[data-testid="pending-approval-section"]')).not.toBeNull()
+    expect(recEl.querySelector('[data-testid="tab-pending-approval"]').textContent).toContain('(2)')
+    expect(recEl.querySelector('[data-testid="receptionist-pending-approval-count"]').textContent).toBe('2')
+    cleanupRec()
+
+    // Shop Owner sees Pending Approval queue and can Accept & Reject inline
+    localFirst.setRole('shop', {
+      displayName: 'Alex',
+      shopName: 'Camden Cycles',
+      shopId: 'shop_camden_cycles'
+    })
+    const shopEl = document.createElement('div')
+    document.body.appendChild(shopEl)
+    const cleanupShop = renderJobsView(shopEl, {})
+    try {
+      expect(shopEl.querySelector('[data-testid="pending-approval-section"]')).not.toBeNull()
+      expect(shopEl.querySelectorAll('.pending-booking-card').length).toBe(2)
+
+      // Accept first booking inline with adjusted drop-off time
+      shopEl.querySelector('[data-testid="pending-confirm-time-job_pend_accept"]').value =
+        '2026-12-12 10:15'
+      shopEl.querySelector('[data-testid="btn-pending-accept-job_pend_accept"]').click()
+
+      const acceptedJob = localFirst.state.jobs.find((j) => j.id === 'job_pend_accept')
+      expect(acceptedJob.booking.status).toBe('accepted')
+      expect(acceptedJob.booking.shopConfirmedTime).toBe('2026-12-12 10:15')
+      expect(shopEl.querySelectorAll('.pending-booking-card').length).toBe(1)
+      // Accepted customer is now saved in /customers
+      expect(localFirst.getCustomers().some((c) => c.name === 'Maya Chen')).toBe(true)
+
+      // Reject second booking inline with a reason
+      shopEl.querySelector('[data-testid="pending-reject-reason-job_pend_reject"]').value =
+        'Fully booked until Monday'
+      shopEl.querySelector('[data-testid="btn-pending-reject-job_pend_reject"]').click()
+
+      const rejectedJob = localFirst.state.jobs.find((j) => j.id === 'job_pend_reject')
+      expect(rejectedJob.booking.status).toBe('rejected')
+      expect(rejectedJob.booking.rejectionReason).toBe('Fully booked until Monday')
+      expect(shopEl.querySelector('[data-testid="pending-approval-section"]')).toBeNull()
+    } finally {
+      cleanupShop()
+      shopEl.remove()
+    }
+  })
+
+  it('hides redundant Share buttons/badges on pre-shared shop bookings while keeping walk-in Tracking QR, collapses Shared Job Sync, and tidies customer JobView controls', async () => {
+    // 1. Customer view: pre-shared accepted shop booking vs local-only personal job
+    localFirst.setRole('customer', { displayName: 'Jamie Rider' })
+    await localFirst.saveJob({
+      id: 'job_preshared_cust',
+      name: 'Brompton P Line',
+      createdByRole: 'customer',
+      shopId: 'shop_camden_cycles',
+      shopName: 'Camden Cycles',
+      sharing: { enabled: true, docId: 'doc_pre_1', password: 'pw1', readOnly: false },
+      booking: {
+        status: 'accepted',
+        deliveryStatus: 'sent',
+        bookingRequestId: 'breq_1',
+        shopName: 'Camden Cycles',
+        customerDropOffTime: '2026-12-10 09:30',
+        shopConfirmedTime: '2026-12-10 10:00'
+      },
+      services: [{ id: 's1', type: 'service', title: 'Full Service', price: 60, num: 1 }]
+    })
+    await localFirst.saveJob({
+      id: 'job_local_personal',
+      name: 'DIY Gravel Bike',
+      createdByRole: 'customer',
+      services: []
+    })
+
+    const custJobsEl = document.createElement('div')
+    const cleanupCustJobs = renderJobsView(custJobsEl, {})
+    // Pre-shared shop booking hides Share button, hides "+ Parts" once accepted, and omits "Shared (Editor)" noise
+    const preCard = custJobsEl.querySelector('[data-job-id="job_preshared_cust"]')
+    expect(preCard.querySelector('[data-action="share-job"]')).toBeNull()
+    expect(preCard.querySelector('[data-action="toggle-job-parts-labour"]')).toBeNull()
+    expect(preCard.textContent).not.toContain('Shared (Editor)')
+    // Personal local job STILL shows Share button so customer can manually share if desired
+    const personalCard = custJobsEl.querySelector('[data-job-id="job_local_personal"]')
+    expect(personalCard.querySelector('[data-action="share-job"]')).not.toBeNull()
+    cleanupCustJobs()
+
+    // Customer JobView on accepted pre-shared booking: no Print Tag, no workshop parts editor, collapsed Shared Job Sync details
+    const custDetailEl = document.createElement('div')
+    const cleanupCustDetail = renderJobView(custDetailEl, {}, { id: 'job_preshared_cust' })
+    expect(custDetailEl.querySelector('[data-testid="btn-print-tag"]')).toBeNull()
+    expect(custDetailEl.querySelector('[data-testid="btn-open-invoice"]')).not.toBeNull()
+    expect(custDetailEl.querySelector('[data-testid="btn-print-receipt"]')).not.toBeNull()
+    expect(custDetailEl.querySelector('[data-testid="job-parts-labour-editor"]')).toBeNull()
+    const syncDetails = custDetailEl.querySelector('[data-testid="shared-job-sync-details"]')
+    expect(syncDetails).not.toBeNull()
+    expect(syncDetails.open).toBe(false)
+    cleanupCustDetail()
+
+    // 2. Shop Owner view: accepted online booking hides redundant Tracking QR button on card,
+    //    while a walk-in reception booking STILL shows Tracking QR & full workshop controls!
+    localFirst.setRole('shop', {
+      displayName: 'Alex',
+      shopName: 'Camden Cycles',
+      shopId: 'shop_camden_cycles'
+    })
+    await localFirst.saveJob({
+      id: 'job_walkin_shop',
+      name: 'Walk-in Trek FX',
+      createdByRole: 'shop',
+      shopId: 'shop_camden_cycles',
+      services: []
+    })
+
+    const shopJobsEl = document.createElement('div')
+    const cleanupShopJobs = renderJobsView(shopJobsEl, {})
+    const shopOnlineCard = shopJobsEl.querySelector('[data-job-id="job_preshared_cust"]')
+    const shopWalkinCard = shopJobsEl.querySelector('[data-job-id="job_walkin_shop"]')
+    expect(shopOnlineCard.querySelector('[data-action="share-job"]')).toBeNull()
+    expect(shopWalkinCard.querySelector('[data-action="share-job"]')).not.toBeNull()
+    expect(shopWalkinCard.querySelector('[data-action="share-job"]').textContent).toContain(
+      'Tracking QR'
+    )
+    cleanupShopJobs()
+
+    // Shop Owner on JobView still sees Print Tag and full workshop parts/labour editor
+    const shopDetailEl = document.createElement('div')
+    const cleanupShopDetail = renderJobView(shopDetailEl, {}, { id: 'job_preshared_cust' })
+    expect(shopDetailEl.querySelector('[data-testid="btn-print-tag"]')).not.toBeNull()
+    expect(shopDetailEl.querySelector('[data-testid="job-parts-labour-editor"]')).not.toBeNull()
+    expect(shopDetailEl.querySelector('[data-testid="shared-job-sync-details"]')).not.toBeNull()
+    cleanupShopDetail()
   })
 })

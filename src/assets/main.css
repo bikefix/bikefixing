@@ -1546,6 +1546,65 @@ body.has-selected-shop-footer {
   max-width: 170px;
 }
 
+/* Pending Approval booking inbox queue on /jobs */
+.pending-approval-section {
+  background: #fffbeb;
+  border: 2px solid #f59e0b;
+  border-radius: 10px;
+  padding: 14px 16px;
+  margin-bottom: 18px;
+}
+
+.pending-approval-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 10px;
+  margin-bottom: 12px;
+  color: #92400e;
+}
+
+.pending-approval-cards {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.pending-booking-card {
+  border-left: 5px solid #f59e0b !important;
+  background: #ffffff;
+  margin-bottom: 0;
+}
+
+.pending-approval-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 0.78rem;
+  font-weight: 700;
+  background: rgba(245, 158, 11, 0.18);
+  color: #92400e;
+}
+
+.pending-approval-tab {
+  border-color: #f59e0b !important;
+  color: #92400e !important;
+  font-weight: 700;
+}
+
+.pending-approval-tab.active {
+  background: #f59e0b !important;
+  color: #ffffff !important;
+}
+
+.pending-inline-controls {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid rgba(15, 23, 42, 0.08);
+}
+
 @media print {
   .selected-shop-footer {
     display: none !important;

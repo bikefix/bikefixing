@@ -188,95 +188,123 @@ export function createFirestoreSharedJobMethods(core) {
                 ? [...habit.sharing.allowedPublicKeys]
                 : []
 
-          if (
+          const needsEditorRegistration =
             allowed.length > 0 &&
             !allowed.includes(userKey.publicKeyBase64) &&
             ownerKey !== userKey.publicKeyBase64
-          ) {
-            clearSharedJobDirty(habit.id)
-            return Promise.reject(
-              new Error(
-                'Cannot update shared job: Your device key is not an authorized editor.'
-              )
-            )
-          }
 
-          if (isOwnerWrite && !habit.sharing.editorSecret) {
-            habit.sharing.editorSecret = core.generateRandomPassword(16)
-          }
-
-          const updatedAllowed = [...allowed]
-          if (isOwnerWrite) {
-            if (ownerKey && !updatedAllowed.includes(ownerKey)) updatedAllowed.push(ownerKey)
-            if (userKey.publicKeyBase64 && !updatedAllowed.includes(userKey.publicKeyBase64)) {
-              updatedAllowed.push(userKey.publicKeyBase64)
-            }
-            const targetShopPk = String(habit.shopPublicKey || '').trim()
-            if (targetShopPk && !updatedAllowed.includes(targetShopPk)) {
-              updatedAllowed.push(targetShopPk)
-            }
-          }
-
-          const serverTs = getServerTimestamp()
-          const authHashPromise = isOwnerWrite
-            ? Promise.all([
-                core.CryptoKeys.sha256Hex(
-                  SIGNING_CONTRACTS.sharedJobChatAuthInput(docId, passphrase)
-                ),
-                habit.sharing.editorSecret
-                  ? core.CryptoKeys.sha256Hex(
-                      SIGNING_CONTRACTS.sharedJobEditorAuthInput(docId, habit.sharing.editorSecret)
-                    )
-                  : Promise.resolve('')
-              ])
-            : Promise.resolve(['', ''])
-
-          return authHashPromise.then(([chatAuthHash, editorAuthHash]) =>
-            prepareFirestoreCiphertext({
-              docRef,
-              fullCiphertext: cipher,
-              passphrase,
-              dataHash,
-              E2EE: core.E2EE,
-              serverTs,
-              signChunk: (chunkId, chunkCipher) =>
-                core.CryptoKeys.signPayload(
-                  userKey.privateKey,
-                  `${docId}:chunk:${chunkId}:${chunkCipher}`
-                ).then((chunkSig) => ({
-                  writerPublicKey: userKey.publicKeyBase64,
-                  signature: chunkSig
-                }))
-            }).then((prepared) => {
-              const payloadString = `${docId}:${prepared.parentCiphertext}:${dataHash}`
-              return core.CryptoKeys.signPayload(userKey.privateKey, payloadString).then(
-                (signature) => {
-                  const writeDoc = {
-                    ciphertext: prepared.parentCiphertext,
-                    chunked: prepared.chunked,
-                    chunkPrefix: prepared.chunkPrefix || '',
-                    chunkCount: prepared.chunkCount,
-                    updatedAt: serverTs,
-                    hashOfdata: dataHash,
-                    writerPublicKey: userKey.publicKeyBase64,
-                    signature,
-                    ownerPublicKey: ownerKey
-                  }
-                  if (isOwnerWrite) {
-                    writeDoc.allowedPublicKeys = updatedAllowed
-                    if (chatAuthHash) writeDoc.chatAuthHash = chatAuthHash
-                    if (editorAuthHash) writeDoc.editorAuthHash = editorAuthHash
-                  }
-                  return docRef.set(writeDoc, { merge: true }).then(() => {
-                    habit.sharing.ownerPublicKey = ownerKey
-                    habit.sharing.allowedPublicKeys = isOwnerWrite ? updatedAllowed : allowed
-                    habit._lastUploadedDataHash = dataHash
-                    clearSharedJobDirty(habit.id)
+          const ensureEditorAuthPromise = needsEditorRegistration
+            ? !habit.sharing.readOnly && habit.sharing.editorSecret
+              ? self
+                  .registerUserPublicKeyForChat(docId, passphrase, {
+                    mode: 'editor',
+                    editorSecret: habit.sharing.editorSecret
                   })
-                }
-              )
-            })
-          )
+                  .then((regRes) => {
+                    if (!regRes || !regRes.success) {
+                      clearSharedJobDirty(habit.id)
+                      return Promise.reject(
+                        new Error(
+                          'Cannot update shared job: Your device key is not an authorized editor.'
+                        )
+                      )
+                    }
+                    if (!allowed.includes(userKey.publicKeyBase64)) {
+                      allowed.push(userKey.publicKeyBase64)
+                    }
+                    return true
+                  })
+              : (() => {
+                  clearSharedJobDirty(habit.id)
+                  return Promise.reject(
+                    new Error(
+                      'Cannot update shared job: Your device key is not an authorized editor.'
+                    )
+                  )
+                })()
+            : Promise.resolve(true)
+
+          return ensureEditorAuthPromise.then(() => {
+            if (isOwnerWrite && !habit.sharing.editorSecret) {
+              habit.sharing.editorSecret = core.generateRandomPassword(16)
+            }
+
+            const updatedAllowed = [...allowed]
+            if (isOwnerWrite) {
+              if (ownerKey && !updatedAllowed.includes(ownerKey)) updatedAllowed.push(ownerKey)
+              if (userKey.publicKeyBase64 && !updatedAllowed.includes(userKey.publicKeyBase64)) {
+                updatedAllowed.push(userKey.publicKeyBase64)
+              }
+              const targetShopPk = String(habit.shopPublicKey || '').trim()
+              if (targetShopPk && !updatedAllowed.includes(targetShopPk)) {
+                updatedAllowed.push(targetShopPk)
+              }
+            }
+
+            const serverTs = getServerTimestamp()
+            const authHashPromise = isOwnerWrite
+              ? Promise.all([
+                  core.CryptoKeys.sha256Hex(
+                    SIGNING_CONTRACTS.sharedJobChatAuthInput(docId, passphrase)
+                  ),
+                  habit.sharing.editorSecret
+                    ? core.CryptoKeys.sha256Hex(
+                        SIGNING_CONTRACTS.sharedJobEditorAuthInput(
+                          docId,
+                          habit.sharing.editorSecret
+                        )
+                      )
+                    : Promise.resolve('')
+                ])
+              : Promise.resolve(['', ''])
+
+            return authHashPromise.then(([chatAuthHash, editorAuthHash]) =>
+              prepareFirestoreCiphertext({
+                docRef,
+                fullCiphertext: cipher,
+                passphrase,
+                dataHash,
+                E2EE: core.E2EE,
+                serverTs,
+                signChunk: (chunkId, chunkCipher) =>
+                  core.CryptoKeys.signPayload(
+                    userKey.privateKey,
+                    `${docId}:chunk:${chunkId}:${chunkCipher}`
+                  ).then((chunkSig) => ({
+                    writerPublicKey: userKey.publicKeyBase64,
+                    signature: chunkSig
+                  }))
+              }).then((prepared) => {
+                const payloadString = `${docId}:${prepared.parentCiphertext}:${dataHash}`
+                return core.CryptoKeys.signPayload(userKey.privateKey, payloadString).then(
+                  (signature) => {
+                    const writeDoc = {
+                      ciphertext: prepared.parentCiphertext,
+                      chunked: prepared.chunked,
+                      chunkPrefix: prepared.chunkPrefix || '',
+                      chunkCount: prepared.chunkCount,
+                      updatedAt: serverTs,
+                      hashOfdata: dataHash,
+                      writerPublicKey: userKey.publicKeyBase64,
+                      signature,
+                      ownerPublicKey: ownerKey
+                    }
+                    if (isOwnerWrite) {
+                      writeDoc.allowedPublicKeys = updatedAllowed
+                      if (chatAuthHash) writeDoc.chatAuthHash = chatAuthHash
+                      if (editorAuthHash) writeDoc.editorAuthHash = editorAuthHash
+                    }
+                    return docRef.set(writeDoc, { merge: true }).then(() => {
+                      habit.sharing.ownerPublicKey = ownerKey
+                      habit.sharing.allowedPublicKeys = isOwnerWrite ? updatedAllowed : allowed
+                      habit._lastUploadedDataHash = dataHash
+                      clearSharedJobDirty(habit.id)
+                    })
+                  }
+                )
+              })
+            )
+          })
         })
       })
       .finally(() => {
@@ -514,7 +542,10 @@ export function createFirestoreSharedJobMethods(core) {
                     const localDecidedAt = Number(currentTargetJob.booking?.decidedAt || 0) || 0
                     const remoteDecidedAt = Number(remoteJob.booking.decidedAt || 0) || 0
                     if (!currentTargetJob.booking || remoteDecidedAt >= localDecidedAt) {
-                      currentTargetJob.booking = remoteJob.booking
+                      currentTargetJob.booking = {
+                        ...(currentTargetJob.booking || {}),
+                        ...remoteJob.booking
+                      }
                     }
                   }
                   if (remoteJob.invoice && typeof remoteJob.invoice === 'object') {
@@ -681,6 +712,15 @@ export function createFirestoreSharedJobMethods(core) {
     if (!core.state || !Array.isArray(core.state.jobs)) return
     core.state.jobs.forEach((h) => {
       if (h.sharing && h.sharing.enabled) {
+        this.startPerHabitLiveSync(h)
+      }
+    })
+  },
+
+  ensureAllPerHabitLiveSyncs() {
+    if (!core.state || !Array.isArray(core.state.jobs)) return
+    core.state.jobs.forEach((h) => {
+      if (h && h.sharing && h.sharing.enabled && !this.perHabitListeners?.[h.id]) {
         this.startPerHabitLiveSync(h)
       }
     })

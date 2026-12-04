@@ -54,21 +54,39 @@ export async function pauseIfWatching(customMs) {
 }
 
 let nextWindowSlot = 0
+let windowLayout = {
+  cols: 3,
+  width: 620,
+  height: 860,
+  rowStep: 60,
+  viewportWidth: 600,
+  viewportHeight: 760
+}
+
+export function setWatchWindowLayout(opts = {}) {
+  windowLayout = {
+    ...windowLayout,
+    ...opts
+  }
+  nextWindowSlot = 0
+}
 
 async function positionHeadedWindow(context, page, slot) {
   try {
     if (typeof context.newCDPSession !== 'function') return
     const cdp = await context.newCDPSession(page)
     const { windowId } = await cdp.send('Browser.getWindowForTarget')
-    const width = 620
-    const height = 860
-    const col = slot % 3
-    const row = Math.floor(slot / 3)
+    const width = windowLayout.width || 620
+    const height = windowLayout.height || 860
+    const cols = Math.max(1, windowLayout.cols || 3)
+    const rowStep = windowLayout.rowStep || 60
+    const col = slot % cols
+    const row = Math.floor(slot / cols)
     await cdp.send('Browser.setWindowBounds', {
       windowId,
       bounds: {
         left: 16 + col * (width + 12),
-        top: 28 + row * 60,
+        top: 24 + row * rowStep,
         width,
         height
       }
@@ -86,7 +104,13 @@ function wrapBrowserForWatch(browser, browserName, cfg) {
   browser.newContext = async (contextOpts = {}) => {
     const mergedCtxOpts =
       cfg.headed && !contextOpts.viewport
-        ? { ...contextOpts, viewport: { width: 600, height: 760 } }
+        ? {
+            ...contextOpts,
+            viewport: {
+              width: windowLayout.viewportWidth || 600,
+              height: windowLayout.viewportHeight || 760
+            }
+          }
         : contextOpts
     const context = await origNewContext(mergedCtxOpts)
     const origNewPage = context.newPage.bind(context)

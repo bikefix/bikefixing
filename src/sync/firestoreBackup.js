@@ -230,13 +230,21 @@ export function createFirestoreBackupMethods(core) {
         core.CLIENT_ID = userKey.publicKeyBase64
         const remoteData = doc && doc.exists && doc.data() ? doc.data() : null
 
-        const performUpload = ({ isOwnerWrite, existingOwner, existingAllowed }) => {
+        const performUpload = ({
+          isOwnerWrite,
+          existingOwner,
+          existingAllowed,
+          overrideCiphertext = '',
+          overrideDataHash = ''
+        }) => {
+          const cipherToWrite = overrideCiphertext || encryptedText
+          const hashToWrite = overrideDataHash || currentDataHash
           const serverTs = getServerTimestamp()
           return prepareFirestoreCiphertext({
             docRef,
-            fullCiphertext: encryptedText,
+            fullCiphertext: cipherToWrite,
             passphrase,
-            dataHash: currentDataHash,
+            dataHash: hashToWrite,
             E2EE: core.E2EE,
             serverTs,
             signChunk: (chunkId, chunkCipher) =>
@@ -253,8 +261,8 @@ export function createFirestoreBackupMethods(core) {
             if (self.getSyncCode() === syncCode) {
               self.lastSentCiphertext = prepared.parentCiphertext
               if (!core.state.remoteHashHistory) core.state.remoteHashHistory = []
-              if (currentDataHash && !core.state.remoteHashHistory.includes(currentDataHash)) {
-                core.state.remoteHashHistory.push(currentDataHash)
+              if (hashToWrite && !core.state.remoteHashHistory.includes(hashToWrite)) {
+                core.state.remoteHashHistory.push(hashToWrite)
                 if (core.state.remoteHashHistory.length > 50) {
                   core.state.remoteHashHistory.shift()
                 }
@@ -263,7 +271,7 @@ export function createFirestoreBackupMethods(core) {
             const sigPayload = SIGNING_CONTRACTS.workshopSyncWrite(
               syncCode,
               prepared.parentCiphertext,
-              currentDataHash
+              hashToWrite
             )
             return core.CryptoKeys.signPayload(userKey.privateKey, sigPayload).then((signature) => {
               const ownerPublicKey = isOwnerWrite ? userKey.publicKeyBase64 : existingOwner
@@ -273,7 +281,7 @@ export function createFirestoreBackupMethods(core) {
                 chunkPrefix: prepared.chunkPrefix || '',
                 chunkCount: prepared.chunkCount,
                 updatedAt: serverTs,
-                hashOfdata: currentDataHash,
+                hashOfdata: hashToWrite,
                 writerPublicKey: userKey.publicKeyBase64,
                 signature,
                 ownerPublicKey
@@ -375,9 +383,84 @@ export function createFirestoreBackupMethods(core) {
                     )
                   )
 
-              return authStep.then(() =>
-                performUpload({ isOwnerWrite, existingOwner, existingAllowed })
-              )
+              return authStep.then(() => {
+                if (isAlreadyAuthorized || options.forcePassphraseRotation) {
+                  return performUpload({ isOwnerWrite, existingOwner, existingAllowed })
+                }
+                // After first-time device authorization, re-check the cloud doc so a concurrent
+                // write from another workshop device during auth latency is merged, never overwritten.
+                return docRef
+                  .get()
+                  .then((freshSnap) => {
+                    const freshData =
+                      freshSnap && freshSnap.exists && freshSnap.data() ? freshSnap.data() : null
+                    const freshAllowed =
+                      freshData && Array.isArray(freshData.allowedPublicKeys)
+                        ? [...freshData.allowedPublicKeys]
+                        : existingAllowed
+                    if (
+                      !freshData ||
+                      !freshData.ciphertext ||
+                      freshData.ciphertext === remoteData.ciphertext
+                    ) {
+                      return performUpload({
+                        isOwnerWrite,
+                        existingOwner,
+                        existingAllowed: freshAllowed
+                      })
+                    }
+                    return resolveFirestoreCiphertext({
+                      docRef,
+                      parentCiphertext: freshData.ciphertext,
+                      passphrase,
+                      E2EE: core.E2EE
+                    })
+                      .then((resolved) => resolved?.payload || null)
+                      .then((freshRemotePayload) => {
+                        if (!freshRemotePayload) {
+                          return performUpload({
+                            isOwnerWrite,
+                            existingOwner,
+                            existingAllowed: freshAllowed
+                          })
+                        }
+                        const latestLocal = core.getPayloadFromState()
+                        const latestLocalHash = core.computeDataHash(latestLocal)
+                        const freshRemoteHash =
+                          freshData.hashOfdata || core.computeDataHash(freshRemotePayload)
+                        const mergeOpts = core.SyncManager?.buildMergeOptions
+                          ? core.SyncManager.buildMergeOptions(latestLocal)
+                          : {}
+                        const merged = core.mergeStatePayloads(
+                          latestLocal,
+                          freshRemotePayload,
+                          mergeOpts
+                        )
+                        const mergedHash = core.computeDataHash(merged)
+                        if (mergedHash !== latestLocalHash) {
+                          core.applyPayloadToState(merged)
+                          core.saveState(true)
+                          core.emitChange('multi_device_sync', {
+                            syncCode,
+                            remoteHash: freshRemoteHash
+                          })
+                        }
+                        if (mergedHash === freshRemoteHash) {
+                          return Promise.resolve()
+                        }
+                        return core.E2EE.encrypt(merged, passphrase).then((reEncrypted) =>
+                          performUpload({
+                            isOwnerWrite,
+                            existingOwner,
+                            existingAllowed: freshAllowed,
+                            overrideCiphertext: reEncrypted,
+                            overrideDataHash: mergedHash
+                          })
+                        )
+                      })
+                  })
+                  .catch(() => performUpload({ isOwnerWrite, existingOwner, existingAllowed }))
+              })
             })
         }
         return performUpload({ isOwnerWrite: true, existingOwner: '', existingAllowed: [] })

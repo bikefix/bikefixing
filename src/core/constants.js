@@ -12,6 +12,7 @@ export const STORAGE_KEYS = Object.freeze({
   LEGACY_STORAGE_ENGINE: 'habitual_v2_active_engine',
   EC_KEYPAIR: 'bikefix_ec_keypair',
   LEGACY_EC_KEYPAIR: 'habitual_ec_keypair',
+  BOOKING_ECDH_KEYPAIR: 'bikefix_booking_ecdh_keypair',
   SYNC_CODE: 'habitual_firestore_sync_code',
   SYNC_SHARE_MODE: 'habitual_firestore_share_mode',
   SYNC_TARGETS: 'habitual_sync_targets',
@@ -23,6 +24,8 @@ export const STORAGE_KEYS = Object.freeze({
   LAN_PAIR_PROOF_PREFIX: 'bikefix_lan_pair_proof_',
   LAST_BACKUP_AT: 'bikefix_last_backup_at',
   OFFLINE_CHAT_OUTBOX: 'bikefix_offline_chat_outbox',
+  OFFLINE_BOOKING_OUTBOX: 'bikefix_offline_booking_outbox',
+  PROCESSED_BOOKING_REQUESTS: 'bikefix_processed_booking_requests',
   DIRTY_SHARED_JOBS: 'bikefix_dirty_shared_jobs',
   DEVICE_REGISTRY: 'bikefix_sync_devices',
   RECOVERY_CODE_HASH: 'bikefix_sync_recovery_code_hash',
@@ -38,7 +41,9 @@ export const COLLECTIONS = Object.freeze({
   JOB_CHAT_MESSAGES: 'messages',
   JOB_INVITES: 'job_invites',
   SHOP_PUBLIC: 'shop_public',
-  SHOP_PAGES: 'shop_pages'
+  SHOP_PAGES: 'shop_pages',
+  SHOP_BOOKINGS: 'shop_bookings',
+  SHOP_BOOKING_REQUESTS: 'requests'
 })
 
 /**
@@ -81,5 +86,11 @@ export const SIGNING_CONTRACTS = Object.freeze({
   },
   lanPairProof(channel, ownerPublicKey, exp) {
     return `pair:${channel}:${ownerPublicKey}:${exp}`
+  },
+  shopBookingRequest(shopId, requestId, ciphertext) {
+    return `shop_booking:${String(shopId || '').trim()}:${String(requestId || '').trim()}:${String(ciphertext || '')}`
+  },
+  shopBookingAck(shopId, requestId, status) {
+    return `shop_booking_ack:${String(shopId || '').trim()}:${String(requestId || '').trim()}:${String(status || '').trim()}`
   }
 })

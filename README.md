@@ -36,10 +36,11 @@ Click the active role badge in the header to switch roles (each device preserves
 
 ### Zero-Touch Encrypted Booking Inbox & Prominent Invoices
 - **Automatic Customer → Shop Delivery (`shop_bookings/{shopId}/requests`)**: When a customer books into a published shop, their browser creates the encrypted `shared_jobs/{docId}` ticket and seals its access credentials with the shop's public **ECDH P-256** booking key (`bookingEncryptionPublicKey`, published in `shop_public/{shopId}`). Offline bookings queue automatically and flush on reconnect.
-- **Live Pending Approval Queue**: Incoming bookings decrypt locally on **Bike Shop Owner** and **Receptionist** devices (using the shop's private booking key synced inside the encrypted workshop vault), play a bicycle freewheel alert sound, and appear in **Pending Approval** with inline confirmed drop-off time + Accept / Reject. Once accepted by any front-desk staff member, Accept/Reject controls disappear across all roles; self-booked bikes at your own shop skip Pending Approval automatically.
+- **Live Pending Approval Queue & Accepted Edit-Lock**: Incoming bookings decrypt locally on **Bike Shop Owner** and **Receptionist** devices (using the shop's private booking key synced inside the encrypted workshop vault), play a bicycle freewheel alert sound, and appear in **Pending Approval** with inline confirmed drop-off time + Accept / Reject. Once accepted by any front-desk staff member, Accept/Reject controls disappear across all roles and the job becomes **shop-editable only** (customer status/parts/edit/log controls and `shared_jobs` writes lock automatically while E2EE **Job Chat** stays wide open); self-booked bikes at your own shop skip Pending Approval automatically.
 - **Front-Desk Walk-In Check-In QR (`Desk QR`)**: Bike Shop Owners and Receptionists display a **unique single-use QR code** (`/shop/:shopSlug/checkin?t=dsk_...`, matching ticket `#XXXX`) that automatically rotates after every claimed job. The moment a brand-new walk-in customer scans it (zero role onboarding), their phone immediately claims that exact unique ticket, the front desk computer automatically closes the QR modal and opens that claimed job with **Fill Out Walk-In Job Details** ready, and clicking **Save &amp; Send to To-Do Queue** moves it straight into the Mechanic's `To-Do` queue even with zero parts added yet.
+- **Cryptographic Shop Sign-Off & Permanent Verified Bike History**: Once a repair is finished, shop staff click **Sign Off &amp; Save to Bike History** to sign a canonical completion snapshot (`job.signOff`) with ECDSA P-256. Sign-off locks work/parts/details/logs (while keeping `Ready → Collected → filed` handover, invoice payment status, and **Job Chat** open) and permanently stamps a cryptographically verified record into `bike.history[]` that stays on the customer's bike forever — even if the old job card is later removed.
 - **Streamlined Sharing UI**: Pre-shared online & walk-in check-in bookings omit redundant `Share` buttons on `/jobs` cards and collapse backup share details on `/job/:id`, while reception-created jobs keep the one-click **Tracking QR** (auto-onboarding customers on scan) and local personal customer jobs keep manual **Share**.
-- **Prominent Completed Invoices**: Once a job reaches `Ready`, `Collected`, or `filed`, a highlighted **Job Completed — Invoice Ready / Paid** callout banner on `/job/:id` and a primary **View Invoice** button on `/jobs` link straight to `/jobs/:id/invoice`.
+- **Prominent Completed Invoices**: Once a job reaches `Ready`, `Collected`, or `filed`, a highlighted **Job Completed — Invoice Ready / Paid** callout banner on `/job/:id` and a primary **View Invoice** button on `/jobs` link straight to `/jobs/:id/invoice` (which also displays the shop's sign-off stamp).
 
 ### Zero-Knowledge Sync, Hybrid LAN + Firebase & Public Storefront
 - **AES-256-GCM + ECDSA P-256 Everywhere**: Workshop sync (`workshop_sync/{code}`), shared jobs (`shared_jobs/{docId}`), and job chat (`job_chats/{docId}/messages`) are gzip-compressed, encrypted (`ENC:...`), and ECDSA-signed client-side, with transparent >1 MiB chunking and server-side Cloud Function verification.
@@ -95,7 +96,7 @@ bikefixing/
 │   │   ├── printTicket.js       # Printable workshop bike tag & customer receipt
 │   │   └── jobs/                # PendingBookingsPanel, DeskCheckInModal, CustomersPanel,
 │   │                            # PartsCataloguePanel, BikesPanel, PagesManagerPanel, ShareModal
-│   └── __tests__/               # Vitest unit & DOM integration test suite (5 files, 94 tests)
+│   └── __tests__/               # Vitest unit & DOM integration test suite (5 files, 95 tests)
 │       ├── jobsAndRoles.spec.js
 │       ├── partsAndPages.spec.js
 │       ├── publicShops.spec.js
@@ -135,7 +136,7 @@ npm run lan-sync
 # Public Storefront MCP stdio bridge
 npm run mcp:public
 
-# Unit & DOM integration tests (Vitest — 5 files, 94 tests)
+# Unit & DOM integration tests (Vitest — 5 files, 95 tests)
 npx vitest run
 
 # Full Playwright + Local Firestore & Cloud Functions Emulator E2E suite (23 suites)

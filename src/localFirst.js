@@ -1091,7 +1091,7 @@ class LocalFirstCore extends EventTarget {
   // --- PARTS CATALOGUE (UNIQUE PER BIKE SHOP OWNER) & LABOUR / PARTS ON JOBS ---
   addJobLabour(jobId, { title = 'Workshop Labour', hours = 1, rate = 40, price } = {}) {
     const job = (this.state.jobs || []).find((h) => h.id === jobId)
-    if (!job) return Promise.resolve(null)
+    if (!job || this.isJobWorkLocked(job)) return Promise.resolve(null)
     if (!Array.isArray(job.services)) job.services = []
 
     const qty = Number(hours) > 0 ? Number(hours) : 1
@@ -1123,7 +1123,7 @@ class LocalFirstCore extends EventTarget {
     } = {}
   ) {
     const job = (this.state.jobs || []).find((h) => h.id === jobId)
-    if (!job) return Promise.resolve(null)
+    if (!job || this.isJobWorkLocked(job)) return Promise.resolve(null)
     if (!Array.isArray(job.services)) job.services = []
 
     const cataloguePart = partId ? this.getPart(partId) : null
@@ -1198,8 +1198,14 @@ class LocalFirstCore extends EventTarget {
             notes: entry.notes || '',
             cost: entry.cost !== undefined && entry.cost !== '' ? Number(entry.cost) : '',
             shop: entry.shop || '',
+            ...(entry.shopId ? { shopId: entry.shopId } : {}),
             jobId: entry.jobId || '',
+            ...(entry.invoiceNumber ? { invoiceNumber: entry.invoiceNumber } : {}),
             addedBy: entry.addedBy || '',
+            ...(entry.signedOff ? { signedOff: true } : {}),
+            ...(entry.signOff && typeof entry.signOff === 'object'
+              ? { signOff: { ...entry.signOff } }
+              : {}),
             timestamp: entry.timestamp || Date.now()
           }))
         : [],
@@ -1224,7 +1230,7 @@ class LocalFirstCore extends EventTarget {
     const bike = this.getBike(bikeId)
     const manualEntries = (bike && Array.isArray(bike.history) ? bike.history : []).map((h) => ({
       ...h,
-      type: h.jobId ? 'job_record' : 'manual'
+      type: h.signedOff ? 'signed_job' : h.jobId ? 'job_record' : 'manual'
     }))
 
     const linkedJobs = this.getJobsForBike(bikeId)
@@ -1370,7 +1376,11 @@ class LocalFirstCore extends EventTarget {
 
     return this.saveBike(bike).then((savedBike) => {
       const linkedSharedJobs = this.getJobsForBike(bikeId).filter(
-        (j) => j.sharing && j.sharing.enabled && !j.sharing.readOnly
+        (j) =>
+          j.sharing &&
+          j.sharing.enabled &&
+          !j.sharing.readOnly &&
+          !this.isJobWorkLocked(j)
       )
       linkedSharedJobs.forEach((j) => {
         j.updatedAt = Date.now()
@@ -2029,7 +2039,15 @@ class LocalFirstCore extends EventTarget {
       } else {
         const mergedHistMap = new Map()
         ;[...(current.history || []), ...(habit.bikeRecord.history || [])].forEach((h) => {
-          if (h && h.id) mergedHistMap.set(h.id, h)
+          if (!h || !h.id) return
+          const prev = mergedHistMap.get(h.id)
+          if (
+            !prev ||
+            (h.signedOff && !prev.signedOff) ||
+            (!prev.signedOff && (h.timestamp || 0) >= (prev.timestamp || 0))
+          ) {
+            mergedHistMap.set(h.id, h)
+          }
         })
         current.make = habit.bikeRecord.make || current.make
         current.model = habit.bikeRecord.model || current.model
@@ -2167,6 +2185,9 @@ class LocalFirstCore extends EventTarget {
     if (habit.dueAtShop !== undefined) h.dueAtShop = habit.dueAtShop
     if (habit.booking && typeof habit.booking === 'object') {
       h.booking = { ...habit.booking }
+    }
+    if (habit.signOff && typeof habit.signOff === 'object') {
+      h.signOff = { ...habit.signOff }
     }
     if (habit.invoice && typeof habit.invoice === 'object') {
       h.invoice = { ...habit.invoice }
@@ -2595,6 +2616,7 @@ class LocalFirstCore extends EventTarget {
         createdAt: h.createdAt || this.getTodayKey(),
         updatedAt: typeof h.updatedAt === 'number' ? h.updatedAt : Date.now(),
         ...(h.booking && typeof h.booking === 'object' ? { booking: { ...h.booking } } : {}),
+        ...(h.signOff && typeof h.signOff === 'object' ? { signOff: { ...h.signOff } } : {}),
         ...(h.invoice && typeof h.invoice === 'object' ? { invoice: { ...h.invoice } } : {}),
         ...(h.shopBilling && typeof h.shopBilling === 'object'
           ? { shopBilling: { ...h.shopBilling } }
@@ -2850,17 +2872,375 @@ class LocalFirstCore extends EventTarget {
     this.emitChange('save')
   }
 
-  saveJob(jobData) {
-    return this.saveHabit(jobData)
+  isJobSignedOff(job) {
+    return Boolean(job && job.signOff && job.signOff.signedAt && job.signOff.signature)
   }
 
-  saveHabit(habit) {
+  isJobLockedForCustomer(job, role = this.state?.role) {
+    if (!job) return false
+    const activeRole = role !== undefined ? role : this.state?.role
+    if (activeRole !== 'customer') return false
+    if (job.sharing && job.sharing.readOnly) return true
+    if (this.isJobSignedOff(job)) return true
+    if (job.booking && job.booking.status === 'accepted' && !job.booking.selfBooked) {
+      return true
+    }
+    return false
+  }
+
+  isJobWorkLocked(job, role = this.state?.role) {
+    if (!job) return false
+    if (job.sharing && job.sharing.readOnly) return true
+    if (this.isJobSignedOff(job)) return true
+    return this.isJobLockedForCustomer(job, role)
+  }
+
+  canUpdateJobStatusTo(job, targetStatus, role = this.state?.role) {
+    if (!job || !STATUSES.includes(targetStatus)) return false
+    const activeRole = role !== undefined ? role : this.state?.role
+    if (job.sharing && job.sharing.readOnly) return false
+    if (this.isJobLockedForCustomer(job, activeRole)) return false
+    if (this.isJobSignedOff(job)) {
+      if (activeRole === 'customer') return false
+      const current = getStatus(job)
+      if (current === 'Ready') return targetStatus === 'Collected' || targetStatus === 'filed'
+      if (current === 'Collected') return targetStatus === 'filed'
+      return false
+    }
+    return true
+  }
+
+  _isWalkInCustomerSetupWindow(job) {
+    return Boolean(
+      job &&
+        job.booking?.walkInCheckIn &&
+        job.booking?.needsShopDetails &&
+        !this.isJobSignedOff(job)
+    )
+  }
+
+  isSharedJobUploadBlockedForCurrentRole(job) {
+    if (!job || !job.sharing || !job.sharing.enabled) return true
+    if (job.sharing.readOnly === true) return true
+    if (this.state?.role === 'customer' && this.isJobLockedForCustomer(job, 'customer')) {
+      // A freshly claimed walk-in ticket must still be able to publish its initial encrypted
+      // shared_jobs doc & customer contact details until the shop fills out the job details.
+      if (!this._isWalkInCustomerSetupWindow(job)) return true
+    }
+    return false
+  }
+
+  buildCanonicalSignOffPayload(s) {
+    if (!s || typeof s !== 'object') return ''
+    const normalizedServices = Array.isArray(s.services)
+      ? s.services.map((srv) => ({
+          title: String(srv?.title || '').trim(),
+          type: String(srv?.type || 'service').trim(),
+          num: Number(srv?.num || 1) || 1,
+          price: Math.round((Number(srv?.price || 0) || 0) * 100) / 100
+        }))
+      : []
+    return JSON.stringify({
+      version: Number(s.version || 1) || 1,
+      jobId: String(s.jobId || ''),
+      shopId: String(s.shopId || ''),
+      shopName: String(s.shopName || ''),
+      signedByName: String(s.signedByName || ''),
+      signedByRole: String(s.signedByRole || ''),
+      signedAt: Number(s.signedAt || 0) || 0,
+      signedDate: String(s.signedDate || ''),
+      bikeName: String(s.bikeName || ''),
+      frameNumber: String(s.frameNumber || ''),
+      summary: String(s.summary || ''),
+      services: normalizedServices,
+      totalCost: Math.round((Number(s.totalCost || 0) || 0) * 100) / 100,
+      invoiceNumber: String(s.invoiceNumber || ''),
+      note: String(s.note || '')
+    })
+  }
+
+  async verifyJobSignOff(signOff, options = {}) {
+    if (
+      !signOff ||
+      typeof signOff !== 'object' ||
+      !signOff.signature ||
+      !signOff.signedByPublicKey ||
+      !signOff.signedAt
+    ) {
+      return { valid: false, reason: 'missing_fields' }
+    }
+    const canonical = this.buildCanonicalSignOffPayload(signOff)
+    const message = SIGNING_CONTRACTS.jobSignOff(canonical)
+    let valid = false
+    try {
+      valid = await this.CryptoKeys.verifySignature(
+        signOff.signedByPublicKey,
+        signOff.signature,
+        message
+      )
+    } catch {
+      valid = false
+    }
+    if (!valid) return { valid: false, reason: 'invalid_signature' }
+    const expectedShopKey = String(
+      options.shopPublicKey || signOff.shopOwnerPublicKey || ''
+    ).trim()
+    const allowedKeys = Array.isArray(options.allowedPublicKeys) ? options.allowedPublicKeys : []
+    const matchesShopOwnerKey = Boolean(
+      expectedShopKey && signOff.signedByPublicKey === expectedShopKey
+    )
+    const matchesAuthorizedStaffKey = Boolean(
+      matchesShopOwnerKey || allowedKeys.includes(signOff.signedByPublicKey)
+    )
+    return {
+      valid: true,
+      matchesShopOwnerKey,
+      matchesAuthorizedStaffKey
+    }
+  }
+
+  _stampSignedJobToBikeHistory(job) {
+    if (!job || !this.isJobSignedOff(job)) return null
+    this._ensureBikeForJob(job)
+    const bikeId = job.bike || (job.theBike && job.theBike.id) || ''
+    const bike = bikeId ? this.getBike(bikeId) : null
+    if (!bike) return null
+    if (!Array.isArray(bike.history)) bike.history = []
+
+    const s = job.signOff
+    const entryId = `signoff_${job.id}`
+    const stampedEntry = {
+      id: entryId,
+      date: s.signedDate || this.getTodayKey(),
+      title: s.summary || job.name || 'Workshop Service',
+      notes: s.note || job.description || '',
+      cost: Number.isFinite(Number(s.totalCost)) ? Number(s.totalCost) : '',
+      shop: s.shopName || job.shopName || '',
+      shopId: s.shopId || job.shopId || '',
+      jobId: job.id,
+      invoiceNumber: s.invoiceNumber || '',
+      addedBy: s.signedByName
+        ? `${s.signedByName} (${s.shopName || 'Bike Shop'})`
+        : s.shopName || 'Bike Shop',
+      signedOff: true,
+      signOff: { ...s },
+      timestamp: s.signedAt || Date.now()
+    }
+
+    const existingIdx = bike.history.findIndex(
+      (h) => h && (h.id === entryId || (h.jobId === job.id && h.signedOff))
+    )
+    if (existingIdx >= 0) {
+      bike.history[existingIdx] = stampedEntry
+    } else {
+      bike.history.unshift(stampedEntry)
+    }
+    bike.updatedAt = Math.max(Number(bike.updatedAt || 0), Number(s.signedAt || 0), Date.now())
+    this.recordUpdateEvent({
+      type: 'bike_upsert',
+      bikeId: bike.id,
+      bikeData: this._serializeBike(bike)
+    })
+    return stampedEntry
+  }
+
+  async signOffJob(jobId, { note = '', targetStatus = '' } = {}) {
+    if (!this.state || !Array.isArray(this.state.jobs)) return null
+    if (this.state.role === 'customer' || !this.hasRole()) {
+      throw new Error('Only bike shop staff can sign off a completed job.')
+    }
+    const job = this.state.jobs.find((h) => h.id === jobId)
+    if (!job) return null
+    if (job.sharing && job.sharing.readOnly) {
+      throw new Error('Cannot sign off a read-only shared job.')
+    }
+    if (this.isJobSignedOff(job)) {
+      this._stampSignedJobToBikeHistory(job)
+      this.saveState()
+      return job.signOff
+    }
+
+    this._ensureBikeForJob(job)
+    const linkedBike = job.bike ? this.getBike(job.bike) : null
+    const now = Date.now()
+    const todayKey = this.getTodayKey()
+    const currentStatus = getStatus(job)
+    const resolvedStatus =
+      targetStatus && ['Ready', 'Collected', 'filed'].includes(targetStatus)
+        ? targetStatus
+        : currentStatus === 'Collected' || currentStatus === 'filed'
+          ? currentStatus
+          : 'Ready'
+
+    const servicesList = Array.isArray(job.services) ? job.services : []
+    const normalizedServices = servicesList.map((srv) => ({
+      title: String(srv?.title || 'Workshop Service').trim(),
+      type: String(srv?.type || 'service').trim(),
+      num: Number(srv?.num || 1) || 1,
+      price: Math.round((Number(srv?.price || 0) || 0) * 100) / 100
+    }))
+    const totalCost =
+      Math.round(
+        normalizedServices.reduce((sum, srv) => sum + srv.price * srv.num, 0) * 100
+      ) / 100
+    const summary =
+      normalizedServices.length > 0
+        ? normalizedServices.map((s) => s.title).join(', ')
+        : job.name || 'Workshop Service'
+
+    const shopName =
+      this.state.profile?.shopName ||
+      job.shopName ||
+      job.booking?.shopName ||
+      this.state.profile?.displayName ||
+      'Bike Shop'
+    const shopId = job.shopId || this.getActiveShopId() || ''
+    const signedByName =
+      this.state.profile?.displayName ||
+      (this.state.role === 'mechanic'
+        ? 'Mechanic'
+        : this.state.role === 'receptionist'
+          ? 'Receptionist'
+          : shopName)
+    const signedByRole = this.state.role || 'shop'
+    const bikeName =
+      `${linkedBike?.make || job.theBike?.make || ''} ${linkedBike?.model || job.theBike?.model || ''}`.trim() ||
+      job.name ||
+      'Bicycle'
+    const frameNumber = String(linkedBike?.frameNumber || job.bikeRecord?.frameNumber || '').trim()
+    const invoiceNumber = String(job.invoice?.invoiceNumber || '').trim()
+    const cleanNote = String(note || '').trim()
+
+    const keyPair = await this.CryptoKeys.getOrCreateUserKeyPair()
+    this.CLIENT_ID = keyPair.publicKeyBase64
+
+    const shopOwnerPublicKey = String(
+      job.shopPublicKey ||
+        (this.state.role === 'shop' ? keyPair.publicKeyBase64 : '') ||
+        job.ownerPublicKey ||
+        ''
+    ).trim()
+
+    const unsignedSignOff = {
+      version: 1,
+      jobId: job.id,
+      shopId,
+      shopName,
+      signedByName,
+      signedByRole,
+      signedByPublicKey: keyPair.publicKeyBase64,
+      ...(shopOwnerPublicKey ? { shopOwnerPublicKey } : {}),
+      signedAt: now,
+      signedDate: todayKey,
+      bikeId: linkedBike ? linkedBike.id : job.bike || '',
+      bikeName,
+      frameNumber,
+      summary,
+      services: normalizedServices,
+      totalCost,
+      invoiceNumber,
+      note: cleanNote
+    }
+
+    const canonical = this.buildCanonicalSignOffPayload(unsignedSignOff)
+    const [payloadHash, signature] = await Promise.all([
+      this.CryptoKeys.sha256Hex(canonical),
+      this.CryptoKeys.signPayload(keyPair.privateKey, SIGNING_CONTRACTS.jobSignOff(canonical))
+    ])
+
+    const signOff = {
+      ...unsignedSignOff,
+      payloadHash,
+      signature
+    }
+
+    if (currentStatus !== resolvedStatus) {
+      const currentMaxHash = STATUSES.reduce((maxH, st) => {
+        if (job[st] && job[st] >= maxH) return job[st]
+        return maxH
+      }, '')
+      let nextHash = hashNow()
+      if (currentMaxHash && nextHash <= currentMaxHash) {
+        nextHash = (parseInt(currentMaxHash, 36) + 1).toString(36)
+      }
+      job[resolvedStatus] = nextHash
+      job.status = resolvedStatus
+    }
+
+    if (resolvedStatus === 'Ready' || resolvedStatus === 'Collected') {
+      const bikePhone = (
+        linkedBike?.phone ||
+        linkedBike?.customer?.phone ||
+        job.theBike?.phone ||
+        ''
+      ).trim()
+      if (bikePhone) {
+        if (!job.phone) job.phone = bikePhone
+        if (job.customer && !job.customer.phone) job.customer.phone = bikePhone
+      }
+    }
+
+    job.signOff = signOff
+    job.updatedAt = now
+    if (!job.logs) job.logs = {}
+    const existingLog = job.logs[todayKey] || { count: 0, note: '' }
+    const signOffLogText = `[Signed Off] Signed off by ${signedByName} (${shopName})${cleanNote ? `: ${cleanNote}` : ''}`
+    job.logs[todayKey] = {
+      count: (existingLog.count || 0) + 1,
+      note: existingLog.note ? `${existingLog.note} • ${signOffLogText}` : signOffLogText,
+      status: getStatus(job)
+    }
+
+    this._stampSignedJobToBikeHistory(job)
+
+    await this.saveJob(job, { allowPostSignOffMetadataUpdate: true })
+    if (
+      this.SyncTargets?.Firestore &&
+      job.sharing &&
+      job.sharing.enabled &&
+      !job.sharing.readOnly
+    ) {
+      await this.SyncTargets.Firestore.uploadPerHabitBackup(job, true).catch((e) => {
+        if (e?.message !== 'Firestore not available in unit test environment') {
+          console.warn('[signOffJob] upload warning:', e)
+        }
+      })
+    }
+
+    return signOff
+  }
+
+  saveJob(jobData, options = {}) {
+    return this.saveHabit(jobData, options)
+  }
+
+  saveHabit(habit, options = {}) {
     if (!habit) return Promise.resolve(false)
     if (!this.state) this.state = createInitialState()
     if (!Array.isArray(this.state.jobs)) this.state.jobs = []
 
+    const existingIdx = habit.id ? this.state.jobs.findIndex((h) => h.id === habit.id) : -1
+    const existingJob = existingIdx >= 0 ? this.state.jobs[existingIdx] : null
+    if (existingJob && !options.allowInternalSync) {
+      if (this.isJobLockedForCustomer(existingJob)) {
+        if (!this._isWalkInCustomerSetupWindow(existingJob)) {
+          return Promise.resolve(false)
+        }
+      }
+      if (this.isJobSignedOff(existingJob) && !options.allowPostSignOffMetadataUpdate) {
+        return Promise.resolve(false)
+      }
+    }
+
     if (!habit.id) {
       habit.id = 'job_' + Date.now().toString(36) + '_' + Math.random().toString(36).substring(2, 7)
+    }
+    if (existingJob && this.isJobSignedOff(existingJob)) {
+      habit = {
+        ...habit,
+        signOff: { ...existingJob.signOff },
+        services: Array.isArray(existingJob.services) ? [...existingJob.services] : []
+      }
     }
     habit.updatedAt = Date.now()
     if (!habit.createdAt) habit.createdAt = this.getTodayKey()
@@ -2929,13 +3309,16 @@ class LocalFirstCore extends EventTarget {
       this.SyncTargets.Firestore &&
       habit.sharing &&
       habit.sharing.enabled &&
-      !habit.sharing.readOnly
+      !habit.sharing.readOnly &&
+      !this.isSharedJobUploadBlockedForCurrentRole(habit, options)
     ) {
-      firestorePromise = this.SyncTargets.Firestore.uploadPerHabitBackupDebounced(habit).catch(
-        (e) => {
-          console.warn('Auto upload per-job backup error:', e)
-        }
-      )
+      firestorePromise = this.SyncTargets.Firestore.uploadPerHabitBackupDebounced(
+        habit,
+        600,
+        options
+      ).catch((e) => {
+        console.warn('Auto upload per-job backup error:', e)
+      })
     }
 
     const driver = this.getDriver()
@@ -2952,7 +3335,7 @@ class LocalFirstCore extends EventTarget {
   updateJobStatus(jobId, newStatus, note = '') {
     if (!STATUSES.includes(newStatus)) return Promise.resolve(false)
     const job = (this.state.jobs || []).find((h) => h.id === jobId)
-    if (!job) return Promise.resolve(false)
+    if (!job || !this.canUpdateJobStatusTo(job, newStatus)) return Promise.resolve(false)
 
     const currentMaxHash = STATUSES.reduce((maxH, st) => {
       if (job[st] && job[st] >= maxH) return job[st]
@@ -3008,12 +3391,14 @@ class LocalFirstCore extends EventTarget {
       status: newStatus
     }
 
-    return this.saveJob(job)
+    return this.saveJob(job, {
+      allowPostSignOffMetadataUpdate: this.isJobSignedOff(job)
+    })
   }
 
   updateJobDropOffTime(jobId, customerDropOffTime) {
     const job = (this.state.jobs || []).find((h) => h.id === jobId)
-    if (!job) return Promise.resolve(null)
+    if (!job || this.isJobWorkLocked(job)) return Promise.resolve(null)
     const cleanTime = String(customerDropOffTime || '').trim()
     job.booking = {
       ...(job.booking || { status: 'pending' }),
@@ -3181,6 +3566,7 @@ class LocalFirstCore extends EventTarget {
     if (this.state && Array.isArray(this.state.jobs)) {
       const habit = this.state.jobs.find((h) => h.id === habitId)
       if (habit) {
+        if (this.isJobWorkLocked(habit)) return Promise.resolve(false)
         if (!habit.logs) habit.logs = {}
         if (count === 0 && (!note || !note.trim()) && !status) {
           delete habit.logs[dateKey]
@@ -3471,6 +3857,9 @@ class LocalFirstCore extends EventTarget {
         : {}),
       ...(habit.invoice && typeof habit.invoice === 'object'
         ? { invoice: { ...habit.invoice } }
+        : {}),
+      ...(habit.signOff && typeof habit.signOff === 'object'
+        ? { signOff: { ...habit.signOff } }
         : {}),
       ...(() => {
         const p = this.state?.profile || {}

@@ -2131,4 +2131,160 @@ describe('Jobs, Bikes, Roles & Routing', () => {
       localFirst.verifyPublicShopShareBundle = origVerify
     }
   })
+
+  it('locks accepted jobs for customers (keeping chat open), signs off completed jobs cryptographically, and keeps verified sign-off permanently in bike history even after job deletion', async () => {
+    // 1. Customer books a job with a bike
+    localFirst.setRole('customer', { displayName: 'Sam Rider' })
+    const bike = await localFirst.saveBike({
+      make: 'Orbea',
+      model: 'Avant H40',
+      frameNumber: 'ORB-55120',
+      color: '#2563eb'
+    })
+    await localFirst.saveJob({
+      id: 'job_lock_signoff_1',
+      name: 'Orbea Avant H40',
+      bike: bike.id,
+      createdByRole: 'customer',
+      shopId: 'shop_camden_cycles',
+      shopName: 'Camden Cycles',
+      status: 'Booked',
+      services: [{ id: 'srv_1', title: 'Full Service', type: 'service', num: 1, price: 85 }],
+      booking: {
+        status: 'pending',
+        customerDropOffTime: 'Tomorrow 10:00',
+        shopName: 'Camden Cycles',
+        deliveryStatus: 'sent'
+      },
+      sharing: {
+        enabled: true,
+        docId: 'shared_lock_signoff_1',
+        password: 'test-share-password',
+        readOnly: false,
+        enableChat: true
+      }
+    })
+
+    // Before acceptance, customer is NOT locked
+    let job = localFirst.state.jobs.find((j) => j.id === 'job_lock_signoff_1')
+    expect(localFirst.isJobLockedForCustomer(job, 'customer')).toBe(false)
+    expect(localFirst.canUpdateJobStatusTo(job, 'ToDo', 'customer')).toBe(true)
+
+    // 2. Shop accepts the booking -> now customer is fully edit-locked (UI + core + sync), chat stays open!
+    localFirst.setRole('shop', { displayName: 'Alex', shopName: 'Camden Cycles' })
+    await localFirst.acceptJobBooking('job_lock_signoff_1', {
+      shopConfirmedTime: 'Tomorrow 10:30'
+    })
+
+    localFirst.setRole('customer', { displayName: 'Sam Rider' })
+    job = localFirst.state.jobs.find((j) => j.id === 'job_lock_signoff_1')
+    expect(localFirst.isJobLockedForCustomer(job, 'customer')).toBe(true)
+    expect(localFirst.isSharedJobUploadBlockedForCurrentRole(job)).toBe(true)
+
+    // Programmatic mutations as customer must all be blocked once accepted
+    expect(await localFirst.updateJobStatus('job_lock_signoff_1', 'Ready')).toBe(false)
+    expect(await localFirst.addJobPart('job_lock_signoff_1', { title: 'Rogue Part', itemPrice: 1 })).toBeNull()
+    expect(await localFirst.addJobLabour('job_lock_signoff_1', { title: 'Rogue Labour', rate: 10 })).toBeNull()
+    expect(await localFirst.saveLog('job_lock_signoff_1', '2026-12-04', 1, 'Rogue log')).toBe(false)
+    expect(await localFirst.saveJob({ ...job, name: 'Tampered Name' })).toBe(false)
+    await expect(localFirst.signOffJob('job_lock_signoff_1')).rejects.toThrow(/Only bike shop staff/)
+    expect(localFirst.state.jobs.find((j) => j.id === 'job_lock_signoff_1').name).toBe('Orbea Avant H40')
+
+    // Customer JobView hides all edit controls, disables status buttons, shows locked notice, keeps chat open
+    const custDetailEl = document.createElement('div')
+    const cleanupCustDetail = renderJobView(custDetailEl, {}, { id: 'job_lock_signoff_1' })
+    expect(custDetailEl.querySelector('[data-testid="customer-job-locked-notice"]')).not.toBeNull()
+    expect(custDetailEl.querySelector('[data-testid="job-parts-labour-editor"]')).toBeNull()
+    expect(custDetailEl.querySelector('[data-testid="workshop-log-editor"]')).toBeNull()
+    expect(custDetailEl.querySelector('[data-testid="shop-signoff-panel"]')).toBeNull()
+    const statusBtns = Array.from(custDetailEl.querySelectorAll('[data-status-step]'))
+    expect(statusBtns.length).toBeGreaterThan(0)
+    expect(statusBtns.every((b) => b.disabled)).toBe(true)
+    expect(custDetailEl.querySelector('#chat-msg-input')).not.toBeNull()
+    expect(custDetailEl.querySelector('#btn-send-chat')).not.toBeNull()
+    cleanupCustDetail()
+
+    // Customer JobsView hides Edit and + Parts buttons on accepted job card
+    const custJobsEl = document.createElement('div')
+    const cleanupCustJobs = renderJobsView(custJobsEl, {})
+    expect(custJobsEl.querySelector('[data-testid="btn-edit-job-job_lock_signoff_1"]')).toBeNull()
+    expect(custJobsEl.querySelector('[data-action="toggle-job-parts-labour"]')).toBeNull()
+    cleanupCustJobs()
+
+    // 3. Shop adds a part, completes to Ready, and cryptographically signs off the job
+    localFirst.setRole('shop', { displayName: 'Alex', shopName: 'Camden Cycles' })
+    await localFirst.addJobPart('job_lock_signoff_1', {
+      title: 'Shimano 11-Speed Chain',
+      itemPrice: 28,
+      labourPrice: 12
+    })
+    await localFirst.updateJobStatus('job_lock_signoff_1', 'Ready')
+
+    const shopDetailEl = document.createElement('div')
+    const cleanupShopDetail = renderJobView(shopDetailEl, {}, { id: 'job_lock_signoff_1' })
+    expect(shopDetailEl.querySelector('[data-testid="shop-signoff-panel"]')).not.toBeNull()
+    shopDetailEl.querySelector('[data-testid="signoff-note-input"]').value =
+      'Test ridden, gears & brakes dialed in'
+    shopDetailEl.querySelector('[data-testid="btn-signoff-job"]').click()
+    await new Promise((r) => setTimeout(r, 60))
+
+    const signedJob = localFirst.state.jobs.find((j) => j.id === 'job_lock_signoff_1')
+    expect(localFirst.isJobSignedOff(signedJob)).toBe(true)
+    expect(signedJob.signOff.shopName).toBe('Camden Cycles')
+    expect(signedJob.signOff.signedByName).toBe('Alex')
+    expect(signedJob.signOff.totalCost).toBe(125)
+    expect(signedJob.signOff.note).toBe('Test ridden, gears & brakes dialed in')
+
+    // Cryptographic verification succeeds for authentic signOff and fails if tampered
+    const validCheck = await localFirst.verifyJobSignOff(signedJob.signOff)
+    expect(validCheck.valid).toBe(true)
+    const tamperedCheck = await localFirst.verifyJobSignOff({
+      ...signedJob.signOff,
+      totalCost: 999
+    })
+    expect(tamperedCheck.valid).toBe(false)
+
+    // After sign-off, work edits are locked even for shop, while Ready -> Collected handover remains allowed
+    expect(shopDetailEl.querySelector('[data-testid="job-signoff-banner"]')).not.toBeNull()
+    expect(shopDetailEl.querySelector('[data-testid="shop-signoff-panel"]')).toBeNull()
+    expect(shopDetailEl.querySelector('[data-testid="job-parts-labour-editor"]')).toBeNull()
+    expect(shopDetailEl.querySelector('[data-testid="workshop-log-editor"]')).toBeNull()
+    expect(await localFirst.addJobPart('job_lock_signoff_1', { title: 'Late Part', itemPrice: 5 })).toBeNull()
+    expect(localFirst.canUpdateJobStatusTo(signedJob, 'ToDo', 'shop')).toBe(false)
+    expect(localFirst.canUpdateJobStatusTo(signedJob, 'Collected', 'shop')).toBe(true)
+    await localFirst.updateJobStatus('job_lock_signoff_1', 'Collected')
+    expect(getStatus(localFirst.state.jobs.find((j) => j.id === 'job_lock_signoff_1'))).toBe('Collected')
+    cleanupShopDetail()
+
+    // 4. Signed-off repair is permanently stamped into bike.history[] and survives job deletion!
+    const stampedBike = localFirst.getBike(bike.id)
+    const signedEntry = stampedBike.history.find((h) => h.id === 'signoff_job_lock_signoff_1')
+    expect(signedEntry).toBeDefined()
+    expect(signedEntry.signedOff).toBe(true)
+    expect(signedEntry.shop).toBe('Camden Cycles')
+    expect(signedEntry.cost).toBe(125)
+
+    // Customer deletes the old job card from /jobs -> verified history stays on the bike forever!
+    localFirst.setRole('customer', { displayName: 'Sam Rider' })
+    localFirst.deleteJob('job_lock_signoff_1')
+    expect(localFirst.state.jobs.some((j) => j.id === 'job_lock_signoff_1')).toBe(false)
+    const historyAfterDelete = localFirst.getBikeFullHistory(bike.id)
+    expect(historyAfterDelete.length).toBe(1)
+    expect(historyAfterDelete[0].signedOff).toBe(true)
+    expect(historyAfterDelete[0].title).toContain('Shimano 11-Speed Chain')
+    expect((await localFirst.verifyJobSignOff(historyAfterDelete[0].signOff)).valid).toBe(true)
+
+    const custBikesEl = document.createElement('div')
+    const cleanupCustBikes = renderJobsView(custBikesEl, {})
+    custBikesEl.querySelector(`[data-action="toggle-bike-history"][data-bike-id="${bike.id}"]`).click()
+    await new Promise((r) => setTimeout(r, 50))
+    expect(custBikesEl.querySelector('[data-testid="bike-history-signoff-badge"]')).not.toBeNull()
+    expect(custBikesEl.querySelector('[data-testid="permanent-bike-history-badge"]')).not.toBeNull()
+    expect(
+      custBikesEl
+        .querySelector('[data-signoff-verify-badge="signoff_job_lock_signoff_1"]')
+        ?.getAttribute('data-verified')
+    ).toBe('true')
+    cleanupCustBikes()
+  })
 })

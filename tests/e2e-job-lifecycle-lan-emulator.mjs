@@ -625,6 +625,52 @@ async function run() {
       { timeout: 15000 }
     )
 
+    // Verify customer edit-lock is active on accepted job while chat stayed open
+    const customerLockAudit = await customerPage.evaluate(() => ({
+      hasLockNotice: Boolean(document.querySelector('[data-testid="customer-job-locked-notice"]')),
+      hasPartsEditor: Boolean(document.querySelector('[data-testid="job-parts-labour-editor"]')),
+      hasLogEditor: Boolean(document.querySelector('[data-testid="workshop-log-editor"]')),
+      allStatusDisabled: Array.from(document.querySelectorAll('[data-status-step]')).every(
+        (b) => b.disabled
+      )
+    }))
+    assert.equal(customerLockAudit.hasLockNotice, true, 'Customer must see accepted edit-lock notice')
+    assert.equal(customerLockAudit.hasPartsEditor, false, 'Customer must not see parts editor')
+    assert.equal(customerLockAudit.hasLogEditor, false, 'Customer must not see workshop log editor')
+    assert.equal(customerLockAudit.allStatusDisabled, true, 'Customer status buttons must all be disabled')
+
+    // Receptionist signs off the completed repair -> verified sign-off syncs over LAN (Owner & Mechanic) + Firebase (Customer)
+    await receptionPage.waitForSelector('[data-testid="shop-signoff-panel"]')
+    await receptionPage.fill(
+      '[data-testid="signoff-note-input"]',
+      'Full service, chain & cassette checked on test ride'
+    )
+    await receptionPage.click('[data-testid="btn-signoff-job"]')
+    for (const [label, page] of [
+      ['Receptionist', receptionPage],
+      ['Customer', customerPage],
+      ['Bike Shop Owner', ownerPage],
+      ['Mechanic', mechanicPage]
+    ]) {
+      await page.waitForFunction(
+        () =>
+          document
+            .querySelector('[data-testid="job-signoff-verify-badge"]')
+            ?.getAttribute('data-verified') === 'true',
+        { timeout: 20000 }
+      )
+      const hasSignedBikeHist = await page.evaluate(() =>
+        (window.HabitualCore.state.bikes || []).some((b) =>
+          (b.history || []).some((h) => h.signedOff && h.shop === 'Bristol LAN Cycles')
+        )
+      )
+      assert.equal(
+        hasSignedBikeHist,
+        true,
+        `${label} must have the verified signed-off service permanently stamped in bike.history[]`
+      )
+    }
+
     // ------------------------------------------------------------------
     // 7. VERIFY ALL 4 DEVICES' LIFECYCLE, CHAT BUBBLES & FREEWHEEL SOUND
     // ------------------------------------------------------------------

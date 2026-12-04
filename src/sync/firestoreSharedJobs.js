@@ -62,7 +62,17 @@ export function createFirestoreSharedJobMethods(core) {
     let flushed = 0
     const jobsToSync = dirtyIds
       .map((id) => core.state.jobs.find((h) => h.id === id))
-      .filter((h) => h && h.sharing && h.sharing.enabled && !h.sharing.readOnly)
+      .filter(
+        (h) =>
+          h &&
+          h.sharing &&
+          h.sharing.enabled &&
+          !h.sharing.readOnly &&
+          !(
+            typeof core.isSharedJobUploadBlockedForCurrentRole === 'function' &&
+            core.isSharedJobUploadBlockedForCurrentRole(h)
+          )
+      )
     return Promise.all(
       jobsToSync.map((job) =>
         self
@@ -75,8 +85,15 @@ export function createFirestoreSharedJobMethods(core) {
     ).then(() => ({ attempted: jobsToSync.length, flushed }))
   },
 
-  uploadPerHabitBackupDebounced(habit, delayMs = 600) {
+  uploadPerHabitBackupDebounced(habit, delayMs = 600, options = {}) {
     if (!habit || !habit.id) return Promise.resolve(null)
+    if (
+      typeof core.isSharedJobUploadBlockedForCurrentRole === 'function' &&
+      core.isSharedJobUploadBlockedForCurrentRole(habit, options)
+    ) {
+      clearSharedJobDirty(habit.id)
+      return Promise.resolve(null)
+    }
     if (habit.sharing && habit.sharing.enabled && !habit.sharing.readOnly) {
       markSharedJobDirty(habit.id)
     }
@@ -95,7 +112,7 @@ export function createFirestoreSharedJobMethods(core) {
             ? core.state.jobs.find((h) => h.id === habitId)
             : null) || habit
         self
-          .uploadPerHabitBackup(freshHabit)
+          .uploadPerHabitBackup(freshHabit, false, options)
           .then(resolve)
           .catch((err) => {
             if (err?.message !== 'Firestore not available in unit test environment') {
@@ -107,9 +124,14 @@ export function createFirestoreSharedJobMethods(core) {
     })
   },
 
-  uploadPerHabitBackup(habit, forceUpload = false) {
+  uploadPerHabitBackup(habit, forceUpload = false, options = {}) {
     if (!habit || !habit.sharing || !habit.sharing.enabled) return Promise.resolve(null)
-    if (habit.sharing.readOnly === true) {
+    if (
+      habit.sharing.readOnly === true ||
+      (typeof core.isSharedJobUploadBlockedForCurrentRole === 'function' &&
+        core.isSharedJobUploadBlockedForCurrentRole(habit, options))
+    ) {
+      clearSharedJobDirty(habit.id)
       return Promise.resolve(null)
     }
 
@@ -458,7 +480,7 @@ export function createFirestoreSharedJobMethods(core) {
 
               self
                 .verifyAndDecryptSharedDocument(docId, data, passphrase)
-                .then((remoteJob) => {
+                .then(async (remoteJob) => {
                   if (!remoteJob) return
                   const currentTargetJob = core.state.jobs.find(
                     (h) =>
@@ -467,6 +489,30 @@ export function createFirestoreSharedJobMethods(core) {
                       h.id === habitId
                   )
                   if (!currentTargetJob) return
+
+                  // Once a customer booking has been accepted (and any initial walk-in details filled),
+                  // only the bike shop may modify the job. Reject any post-acceptance job overwrites
+                  // signed by the customer's device key on staff devices (chat lives separately in job_chats).
+                  const isStaffDevice = Boolean(core.state?.role && core.state.role !== 'customer')
+                  const isAcceptedExternalCustomerJob = Boolean(
+                    currentTargetJob.createdByRole === 'customer' &&
+                      currentTargetJob.booking?.status === 'accepted' &&
+                      !currentTargetJob.booking?.selfBooked &&
+                      !currentTargetJob.booking?.needsShopDetails
+                  )
+                  if (
+                    isStaffDevice &&
+                    isAcceptedExternalCustomerJob &&
+                    data.ownerPublicKey &&
+                    data.writerPublicKey === data.ownerPublicKey &&
+                    data.writerPublicKey !== core.CLIENT_ID
+                  ) {
+                    console.warn(
+                      'Ignored post-acceptance job overwrite from customer key on accepted job:',
+                      docId
+                    )
+                    return
+                  }
 
                   const currentLocalPayload = core.getPerHabitPayload(currentTargetJob)
                   const currentLocalHash = core.computeDataHash(currentLocalPayload)
@@ -487,6 +533,34 @@ export function createFirestoreSharedJobMethods(core) {
                     return
                   }
 
+                  const wasAlreadySignedOff = Boolean(
+                    typeof core.isJobSignedOff === 'function' &&
+                      core.isJobSignedOff(currentTargetJob)
+                  )
+                  let verifiedIncomingSignOff = null
+                  if (
+                    !wasAlreadySignedOff &&
+                    remoteJob.signOff &&
+                    typeof remoteJob.signOff === 'object' &&
+                    remoteJob.signOff.signature &&
+                    typeof core.verifyJobSignOff === 'function'
+                  ) {
+                    const check = await core
+                      .verifyJobSignOff(remoteJob.signOff, {
+                        shopPublicKey:
+                          currentTargetJob.shopPublicKey || remoteJob.shopPublicKey || '',
+                        allowedPublicKeys: Array.isArray(data.allowedPublicKeys)
+                          ? data.allowedPublicKeys
+                          : []
+                      })
+                      .catch(() => ({ valid: false }))
+                    if (check && check.valid) {
+                      verifiedIncomingSignOff = { ...remoteJob.signOff }
+                    } else {
+                      console.warn('Rejected invalid job signOff signature on shared job:', docId)
+                    }
+                  }
+
                   // Detect newly added chat messages in job.chat from a different public key
                   const previousChatKeys = new Set(
                     Object.keys(currentTargetJob.chat || {})
@@ -497,28 +571,30 @@ export function createFirestoreSharedJobMethods(core) {
                   const hasPendingLocalUpload = Boolean(
                     self.perHabitDebounceTimers && self.perHabitDebounceTimers[habitId]
                   )
-                  const syncFields = [
-                    'name',
-                    'description',
-                    'category',
-                    'colorTheme',
-                    'theBike',
-                    'bike',
-                    'bikeRecord',
-                    'customer',
-                    'phone',
-                    'email',
-                    'maxPrice',
-                    'due',
-                    'dueAtShop',
-                    'shopBilling'
-                  ]
+                  const syncFields = wasAlreadySignedOff
+                    ? ['bikeRecord', 'shopBilling']
+                    : [
+                        'name',
+                        'description',
+                        'category',
+                        'colorTheme',
+                        'theBike',
+                        'bike',
+                        'bikeRecord',
+                        'customer',
+                        'phone',
+                        'email',
+                        'maxPrice',
+                        'due',
+                        'dueAtShop',
+                        'shopBilling'
+                      ]
                   syncFields.forEach((f) => {
                     if (remoteJob[f] !== undefined) {
                       currentTargetJob[f] = remoteJob[f]
                     }
                   })
-                  if (Array.isArray(remoteJob.services)) {
+                  if (!wasAlreadySignedOff && Array.isArray(remoteJob.services)) {
                     if (
                       hasPendingLocalUpload &&
                       Array.isArray(currentTargetJob.services) &&
@@ -537,6 +613,9 @@ export function createFirestoreSharedJobMethods(core) {
                     } else {
                       currentTargetJob.services = remoteJob.services
                     }
+                  }
+                  if (verifiedIncomingSignOff) {
+                    currentTargetJob.signOff = verifiedIncomingSignOff
                   }
                   if (remoteJob.booking && typeof remoteJob.booking === 'object') {
                     const localDecidedAt = Number(currentTargetJob.booking?.decidedAt || 0) || 0
@@ -565,7 +644,22 @@ export function createFirestoreSharedJobMethods(core) {
                     }
                   })
                   core._ensureBikeForJob(currentTargetJob)
+                  if (
+                    typeof core.isJobSignedOff === 'function' &&
+                    core.isJobSignedOff(currentTargetJob) &&
+                    typeof core._stampSignedJobToBikeHistory === 'function'
+                  ) {
+                    core._stampSignedJobToBikeHistory(currentTargetJob)
+                  }
                   currentTargetJob.status = getStatus(currentTargetJob)
+                  if (
+                    core.state?.role === 'customer' &&
+                    typeof core.isJobLockedForCustomer === 'function' &&
+                    core.isJobLockedForCustomer(currentTargetJob, 'customer') &&
+                    !currentTargetJob.booking?.needsShopDetails
+                  ) {
+                    clearSharedJobDirty(currentTargetJob.id)
+                  }
                   if (
                     core.state?.role === 'customer' &&
                     core.state?.profile &&
@@ -738,7 +832,15 @@ export function createFirestoreSharedJobMethods(core) {
   syncAllSharedHabits() {
     if (!core.state || !Array.isArray(core.state.jobs)) return
     core.state.jobs.forEach((h) => {
-      if (h.sharing && h.sharing.enabled && !h.sharing.readOnly) {
+      if (
+        h.sharing &&
+        h.sharing.enabled &&
+        !h.sharing.readOnly &&
+        !(
+          typeof core.isSharedJobUploadBlockedForCurrentRole === 'function' &&
+          core.isSharedJobUploadBlockedForCurrentRole(h)
+        )
+      ) {
         this.uploadPerHabitBackupDebounced(h)
       }
     })

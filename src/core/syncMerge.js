@@ -469,7 +469,11 @@ export function mergeStatePayloads(
         const existing = bikeMap.get(b.id)
         const histMap = new Map()
         ;[...(existing.history || []), ...(b.history || [])].forEach((entry) => {
-          if (entry && entry.id) histMap.set(entry.id, entry)
+          if (!entry || !entry.id) return
+          const prev = histMap.get(entry.id)
+          if (!prev || (entry.signedOff && !prev.signedOff) || (!prev.signedOff && (entry.timestamp || 0) >= (prev.timestamp || 0))) {
+            histMap.set(entry.id, entry)
+          }
         })
         const mergedHistory = Array.from(histMap.values()).sort(
           (x, y) => (y.timestamp || 0) - (x.timestamp || 0)
@@ -616,15 +620,29 @@ export function mergeStatePayloads(
           if (editorSecret) base.editorSecret = editorSecret
           return base
         }
+        const mergeSignOff = (primarySo, secondarySo) => {
+          const pValid = Boolean(primarySo && primarySo.signedAt && primarySo.signature)
+          const sValid = Boolean(secondarySo && secondarySo.signedAt && secondarySo.signature)
+          if (pValid && sValid) {
+            return Number(secondarySo.signedAt) < Number(primarySo.signedAt)
+              ? { ...secondarySo }
+              : { ...primarySo }
+          }
+          if (pValid) return { ...primarySo }
+          if (sValid) return { ...secondarySo }
+          return undefined
+        }
 
         if (preferIncoming) {
           const mergedBooking = mergeBooking(h.booking, existing.booking)
           const mergedSharing = mergeSharing(h.sharing, existing.sharing)
+          const mergedSignOff = mergeSignOff(h.signOff, existing.signOff)
           const updatedHabit = {
             ...existing,
             ...JSON.parse(JSON.stringify(h)),
             ...(mergedBooking ? { booking: mergedBooking } : {}),
             ...(mergedSharing ? { sharing: mergedSharing } : {}),
+            ...(mergedSignOff ? { signOff: mergedSignOff } : {}),
             services: mergeServices(h.services, existing.services),
             chat: { ...(existing.chat || {}), ...(h.chat || {}) },
             logs: mergedLogs
@@ -641,8 +659,10 @@ export function mergeStatePayloads(
         } else {
           const mergedBooking = mergeBooking(existing.booking, h.booking)
           const mergedSharing = mergeSharing(existing.sharing, h.sharing)
+          const mergedSignOff = mergeSignOff(existing.signOff, h.signOff)
           if (mergedBooking) existing.booking = mergedBooking
           if (mergedSharing) existing.sharing = mergedSharing
+          if (mergedSignOff) existing.signOff = mergedSignOff
           existing.logs = mergedLogs
           existing.services = mergeServices(existing.services, h.services)
           existing.chat = { ...(h.chat || {}), ...(existing.chat || {}) }
@@ -706,7 +726,11 @@ export function mergeStatePayloads(
       const existingBike = bikeMap.get(evt.bikeId)
       const histMap = new Map()
       ;[...(existingBike?.history || []), ...(evt.bikeData.history || [])].forEach((entry) => {
-        if (entry && entry.id) histMap.set(entry.id, entry)
+        if (!entry || !entry.id) return
+        const prev = histMap.get(entry.id)
+        if (!prev || (entry.signedOff && !prev.signedOff) || (!prev.signedOff && (entry.timestamp || 0) >= (prev.timestamp || 0))) {
+          histMap.set(entry.id, entry)
+        }
       })
       const mergedHistory = Array.from(histMap.values()).sort(
         (x, y) => (y.timestamp || 0) - (x.timestamp || 0)
@@ -790,17 +814,31 @@ export function mergeStatePayloads(
         if (editorSecret) base.editorSecret = editorSecret
         return base
       }
+      const mergeEvtSignOff = (primarySo, secondarySo) => {
+        const pValid = Boolean(primarySo && primarySo.signedAt && primarySo.signature)
+        const sValid = Boolean(secondarySo && secondarySo.signedAt && secondarySo.signature)
+        if (pValid && sValid) {
+          return Number(secondarySo.signedAt) < Number(primarySo.signedAt)
+            ? { ...secondarySo }
+            : { ...primarySo }
+        }
+        if (pValid) return { ...primarySo }
+        if (sValid) return { ...secondarySo }
+        return undefined
+      }
       if (
         !existing ||
         (!strategyResolved.job.has(evt.habitId) && evt.timestamp >= (existing.updatedAt || 0))
       ) {
         const mergedBooking = mergeEvtBooking(evt.habitData.booking, existing?.booking)
         const mergedSharing = mergeEvtSharing(evt.habitData.sharing, existing?.sharing)
+        const mergedSignOff = mergeEvtSignOff(evt.habitData.signOff, existing?.signOff)
         const updated = {
           ...(existing || {}),
           ...evt.habitData,
           ...(mergedBooking ? { booking: mergedBooking } : {}),
           ...(mergedSharing ? { sharing: mergedSharing } : {}),
+          ...(mergedSignOff ? { signOff: mergedSignOff } : {}),
           services: mergeSvcs(evt.habitData.services, existing?.services),
           chat: { ...(existing?.chat || {}), ...(evt.habitData.chat || {}) },
           logs: { ...(existing?.logs || {}), ...(evt.habitData.logs || {}) },
@@ -810,8 +848,10 @@ export function mergeStatePayloads(
       } else {
         const mergedBooking = mergeEvtBooking(existing.booking, evt.habitData.booking)
         const mergedSharing = mergeEvtSharing(existing.sharing, evt.habitData.sharing)
+        const mergedSignOff = mergeEvtSignOff(existing.signOff, evt.habitData.signOff)
         if (mergedBooking) existing.booking = mergedBooking
         if (mergedSharing) existing.sharing = mergedSharing
+        if (mergedSignOff) existing.signOff = mergedSignOff
         existing.services = mergeSvcs(existing.services, evt.habitData.services)
         existing.chat = { ...(evt.habitData.chat || {}), ...(existing.chat || {}) }
       }

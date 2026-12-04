@@ -461,7 +461,7 @@ export function renderCheckInView(container, app, params = {}) {
           email: customerEmail || activeJob.email || '',
           updatedAt: Date.now()
         }
-        await localFirst.saveJob(updatedJob)
+        await localFirst.saveJob(updatedJob, { allowWalkInCustomerContactUpdate: true })
         activeJob = updatedJob
       }
 

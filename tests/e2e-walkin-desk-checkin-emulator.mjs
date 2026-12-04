@@ -305,12 +305,22 @@ async function run() {
       role: window.HabitualCore.state.role,
       displayName: window.HabitualCore.state.profile?.displayName,
       hasPrintTag: Boolean(document.querySelector('[data-testid="btn-print-tag"]')),
-      hasPartsEditor: Boolean(document.querySelector('[data-testid="job-parts-labour-editor"]'))
+      hasPartsEditor: Boolean(document.querySelector('[data-testid="job-parts-labour-editor"]')),
+      hasLockedNotice: Boolean(document.querySelector('[data-testid="customer-job-locked-notice"]')),
+      hasWorkshopLogEditor: Boolean(document.querySelector('[data-testid="workshop-log-editor"]')),
+      hasSignOffPanel: Boolean(document.querySelector('[data-testid="shop-signoff-panel"]')),
+      allStatusDisabled: Array.from(document.querySelectorAll('[data-status-step]')).every(
+        (btn) => btn.disabled
+      )
     }))
     assert.equal(custInit.role, 'customer', 'Check-in must auto-configure Customer role')
     assert.equal(custInit.displayName, 'Maya Patel', 'Check-in must store customer displayName')
     assert.equal(custInit.hasPrintTag, false, 'Customer view must hide Print Tag')
     assert.equal(custInit.hasPartsEditor, false, 'Claimed walk-in ticket must hide workshop parts editor for customer')
+    assert.equal(custInit.hasLockedNotice, true, 'Accepted walk-in ticket must show customer edit-lock notice')
+    assert.equal(custInit.hasWorkshopLogEditor, false, 'Accepted walk-in ticket must hide workshop log editor for customer')
+    assert.equal(custInit.hasSignOffPanel, false, 'Customer must never see Bike Shop Sign-Off panel')
+    assert.equal(custInit.allStatusDisabled, true, 'Customer must not be able to edit job status once accepted')
 
     // Wait for Maya's name/phone to sync live into Front Desk's open form
     await deskPage.waitForFunction(
@@ -488,14 +498,57 @@ async function run() {
       )
     )
 
-    // Return to /job/:id and mark Collected
+    // Return to /job/:id, mark Collected, AND cryptographically Sign Off the completed job!
     await deskPage.click('[data-testid="invoice-toolbar"] a[href^="/job"]')
     await deskPage.waitForSelector('[data-status-step="Collected"]')
     await deskPage.click('[data-status-step="Collected"]')
     await waitForStatus(deskPage, 'Collected')
     await waitForStatus(custPage, 'Collected')
 
-    // Maya sees "Job Completed — Invoice Paid" callout & opens her read-only PAID invoice!
+    // Front Desk Alex signs off the finished repair with a safety-check note
+    await deskPage.waitForSelector('[data-testid="shop-signoff-panel"]')
+    await deskPage.fill(
+      '[data-testid="signoff-note-input"]',
+      'Test ridden, 3-speed hub & brakes checked safe'
+    )
+    await deskPage.click('[data-testid="btn-signoff-job"]')
+    await deskPage.waitForFunction(
+      () =>
+        document
+          .querySelector('[data-testid="job-signoff-verify-badge"]')
+          ?.getAttribute('data-verified') === 'true',
+      { timeout: 15000 }
+    )
+    assert.equal(
+      await deskPage.locator('[data-testid="job-parts-labour-editor"]').count(),
+      0,
+      'Signed-off job must lock parts & labour editing for shop too'
+    )
+
+    // Maya receives the cryptographically verified shop sign-off live AND can still chat!
+    await custPage.waitForFunction(
+      () =>
+        document
+          .querySelector('[data-testid="job-signoff-verify-badge"]')
+          ?.getAttribute('data-verified') === 'true' &&
+        (document.querySelector('[data-testid="job-signoff-banner"]')?.textContent || '').includes(
+          'Camden Desk Cycles'
+        ),
+      { timeout: 15000 }
+    )
+    await sendAndWaitForChat(
+      custPage,
+      [deskPage],
+      'Thanks Alex, just picked up the Brompton — rides like new!'
+    )
+
+    // Capture docId before Maya cleans up the old job card from /jobs later
+    const docId = await custPage.evaluate(
+      () => window.HabitualCore.state.jobs.find((j) => j.name === 'Brompton C Line Explore')?.sharing?.docId
+    )
+    assert.ok(docId, 'Expected shared_jobs docId')
+
+    // Maya sees "Job Completed — Invoice Paid" callout & opens her read-only PAID & signed-off invoice!
     await custPage.waitForFunction(
       () =>
         (document.querySelector('[data-testid="completed-invoice-callout"]')?.textContent || '').includes(
@@ -508,11 +561,15 @@ async function run() {
     await custPage.waitForFunction(() => {
       const sheet = document.querySelector('[data-testid="invoice-sheet"]')?.textContent || ''
       const stamp = document.querySelector('[data-testid="invoice-status-stamp"]')?.textContent || ''
+      const signOffStamp =
+        document.querySelector('[data-testid="invoice-signoff-stamp"]')?.textContent || ''
       return (
         sheet.includes('INV-WALKIN-2026-01') &&
         sheet.includes('Brompton C Line Explore') &&
         sheet.includes('75.00') &&
-        stamp.includes('PAID')
+        stamp.includes('PAID') &&
+        signOffStamp.includes('Signed Off') &&
+        signOffStamp.includes('Camden Desk Cycles')
       )
     })
     assert.equal(
@@ -521,38 +578,62 @@ async function run() {
       'Customer invoice must stay read-only'
     )
 
-    // Maya returns to My Bikes (/jobs) and confirms her Brompton + frame number are permanently saved!
+    // Maya returns to My Bikes (/jobs): confirms Edit is hidden on accepted/signed-off job,
+    // expands Brompton History to verify the cryptographically signed-off record,
+    // AND deletes the old job card to prove the verified record stays in her bike's history forever!
     await custPage.goto(`${server.baseUrl}/jobs?emulator=1`, { waitUntil: 'domcontentloaded' })
     await custPage.waitForSelector('[data-testid="bikes-list-section"]')
+    assert.equal(
+      await custPage.locator('[data-testid^="btn-edit-job-"]').count(),
+      0,
+      'Customer must not see Edit button on accepted/signed-off job card'
+    )
+    await custPage.waitForSelector('[data-testid="job-card-signoff-badge"]')
+
     const mayaBikeState = await custPage.evaluate(() => {
       const bike = (window.HabitualCore.state.bikes || []).find(
         (b) => b.make === 'Brompton' && b.model === 'C Line Explore'
       )
       return {
+        bikeId: bike?.id || '',
         bikeFound: Boolean(bike),
         frameNumber: bike?.frameNumber || '',
+        hasSignedHistory: Boolean(
+          (bike?.history || []).some((h) => h.signedOff && h.shop === 'Camden Desk Cycles')
+        ),
         jobCount: (window.HabitualCore.state.jobs || []).length,
         freewheelPlays: window.__BIKEFIX_FREEWHEEL_PLAYS__ || 0
       }
     })
     assert.equal(mayaBikeState.bikeFound, true, 'Maya must keep Brompton C Line Explore saved in My Bikes')
     assert.equal(mayaBikeState.frameNumber, 'BRM-88412', 'Maya bike record must include frame number filled in by shop')
+    assert.equal(mayaBikeState.hasSignedHistory, true, 'Signed-off job must be permanently stamped into bike.history[]')
     assert.equal(mayaBikeState.jobCount, 1)
+
+    // Delete the old job card from /jobs and verify the signed-off repair STAYS in Brompton's Bike History!
+    await custPage.click('[data-action="delete-job"]')
+    await custPage.waitForFunction(() => (window.HabitualCore.state.jobs || []).length === 0)
+    await custPage.click(`[data-action="toggle-bike-history"][data-bike-id="${mayaBikeState.bikeId}"]`)
+    await custPage.waitForSelector('[data-testid="bike-history-signoff-badge"]')
+    await custPage.waitForSelector('[data-testid="permanent-bike-history-badge"]')
+    await custPage.waitForFunction(
+      () =>
+        document
+          .querySelector('[data-signoff-verify-badge^="signoff_"]')
+          ?.getAttribute('data-verified') === 'true',
+      { timeout: 15000 }
+    )
 
     // ------------------------------------------------------------------
     // 6. ZERO-KNOWLEDGE ENCRYPTION AUDIT ON FIRESTORE
     // ------------------------------------------------------------------
     await new Promise((r) => setTimeout(r, 300))
-    const docId = await custPage.evaluate(
-      () => window.HabitualCore.state.jobs.find((j) => j.name === 'Brompton C Line Explore')?.sharing?.docId
-    )
-    assert.ok(docId, 'Expected shared_jobs docId')
     const [shareDoc, chatDocs, bookingDocs] = await Promise.all([
       waitForEmulatorDoc('shared_jobs', docId),
       fetchCollectionDocs(`job_chats/${docId}/messages`),
       fetchCollectionDocs('shop_bookings/shop_camden_desk_cycles/requests')
     ])
-    assert.ok(chatDocs.length >= 3, `Expected at least 3 encrypted chat docs (got ${chatDocs.length})`)
+    assert.ok(chatDocs.length >= 4, `Expected at least 4 encrypted chat docs (got ${chatDocs.length})`)
     assert.ok(bookingDocs.length >= 1, 'Expected sealed walk-in request doc in shop_bookings')
     const serverRaw = JSON.stringify(shareDoc) + JSON.stringify(chatDocs) + JSON.stringify(bookingDocs)
     for (const secret of [
@@ -562,6 +643,7 @@ async function run() {
       'Brompton',
       'BRM-88412',
       'Sturmey Archer',
+      'Test ridden, 3-speed hub',
       'INV-WALKIN-2026-01',
       '75.00'
     ]) {

@@ -125,6 +125,11 @@ export function getShopBookingPath(shopId) {
   return slug ? `/shop/${encodeURIComponent(slug)}/book` : '/jobs/new'
 }
 
+export function getShopCheckInPath(shopId) {
+  const slug = shopIdToSlug(shopId)
+  return slug ? `/shop/${encodeURIComponent(slug)}/checkin` : '/checkin'
+}
+
 export function triggerFileDownload(contentStr, filename, mimeType = 'application/json') {
   const blob = new Blob([contentStr], { type: mimeType })
   const url = URL.createObjectURL(blob)

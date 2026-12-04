@@ -2,7 +2,7 @@
 
 Welcome to **Bikefix**. Unlike traditional booking portals that lock your bike history behind an account and store all your personal details on someone else's server, Bikefix is **local-first** and **zero-knowledge by default**.
 
-This guide walks you through the entire customer experience — from finding a local bike shop to tracking a repair and keeping your bike's lifetime service record — and explains **exactly where your data lives at every step**.
+This guide walks you through the entire customer experience — from finding a local bike shop and sending a zero-touch encrypted booking, to chatting with reception & mechanics, viewing your final invoice, and keeping your bike's lifetime service record — and explains **exactly where your data lives at every step**.
 
 > **Related Documentation:** [README](./README.md) · [Bike Shop Owner Journey](./SHOP_OWNER_JOURNEY.md) · [Technical Data Architecture (`DATA.md`)](./DATA.md)
 
@@ -14,44 +14,50 @@ This guide walks you through the entire customer experience — from finding a l
 flowchart LR
     subgraph Device["Your Device (Phone / Laptop)"]
         Local["Local Browser Storage<br/>(localStorage / IndexedDB)<br/>Bikes, Frame #, History,<br/>Draft Jobs, Your Location"]
-        Key["Device ECDSA P-256 Key<br/>(Signs shared updates & chat)"]
+        Key["Device ECDSA P-256 Key<br/>(Signs bookings, updates & chat)"]
     end
 
     subgraph CloudPrivate["Optional Personal Backup (Zero-Knowledge)"]
         Sync["Cloud Sync Channel<br/>workshop_sync/{syncCode}<br/>AES-256-GCM (ENC:...)"]
     end
 
-    subgraph SharedJob["Only When You Share a Job (Zero-Knowledge)"]
+    subgraph BookingInbox["Zero-Touch Booking Inbox (Zero-Knowledge)"]
+        Inbox["shop_bookings/{shopId}/requests<br/>Sealed with Shop's Public ECDH Key<br/>(ENC:ecdh1:...)"]
+    end
+
+    subgraph SharedJob["Shared Repair Ticket (Zero-Knowledge)"]
         JobDoc["shared_jobs/{docId}<br/>& job_chats/{docId}<br/>AES-256-GCM (ENC:...)"]
     end
 
     subgraph PublicShops["Public Bike Shop Storefronts (Read-Only)"]
-        ShopPub["shop_public/{shopId}<br/>Signed Shop Info, Map Pin,<br/>Pages & Customer Menu"]
+        ShopPub["shop_public/{shopId}<br/>Signed Shop Info, Map Pin,<br/>Pages, Customer Menu &amp; Booking Key"]
     end
 
     PublicShops -- "Downloaded & ECDSA-verified<br/>by your browser" --> Local
     Local <-- "Encrypted with your<br/>Master Passphrase" --> Sync
+    Local -- "Sealed to shop's<br/>public ECDH key" --> Inbox
+    Inbox -- "Decrypted only by<br/>Owner / Receptionist" --> Shop["Your Chosen Bike Shop"]
     Local <-- "Encrypted with a unique<br/>per-job Share Key" --> JobDoc
-    JobDoc <-- "Only readable by you<br/>& the shop with the link" --> Shop["Your Chosen Bike Shop"]
+    JobDoc <-- "Only readable by you<br/>& the shop staff" --> Shop
 ```
 
 **Three core privacy promises:**
 1. **No account required:** You do not need to create an account, password, or profile on a Bikefix server to track your bikes or book repairs.
 2. **Your device is the primary home:** Your bikes, frame numbers, notes, service history, and location start and stay on your own browser (`localStorage` / IndexedDB).
-3. **End-to-end encryption whenever personal data leaves your device:** Both personal cloud backups and jobs shared with a bike shop are encrypted inside your browser (`AES-256-GCM`, prefixed with `ENC:`) *before* touching the cloud. Neither Firebase nor Bikefix can read them.
+3. **End-to-end encryption whenever personal data leaves your device:** Personal cloud backups, sealed booking requests, shared repair tickets, and chat messages are all encrypted inside your browser (`AES-256-GCM`, prefixed with `ENC:`) *before* touching the cloud. Neither Firebase nor Bikefix can read them.
 
 ---
 
 ## Step-by-Step Customer Journey
 
-### Step 1: Discover Local Bike Shops & Browse Storefront Pages (`/`)
+### Step 1: Discover Local Bike Shops & Browse Storefront Pages (`/` & `/shop/:slug`)
 
-1. Open Bikefix to browse the storefront pages (by default showing the **Bikefix** storefront, or use the shop selector / map to pick another shop).
+1. Open Bikefix to browse the storefront pages (by default showing the **Bikefix** storefront, or use the shop selector, map, or a shop's direct URL like `/shop/camden-cycles`).
 2. Click **Your Location** to optionally find shops near you:
-   - Click **Use My GPS** or type an 8-character geohash and choose a search radius (`5 km` – `50 km`).
+   - Click **Use My GPS**, type a **UK postcode / area name**, or enter an 8-character geohash and choose a search radius (`5 km` – `50 km`).
    - Optionally tick **Update my location on every visit** or **Auto-download nearby shops' public content** for offline browsing.
-3. Click a bike shop on the map or in the selector to view its opening hours, storefront pages, and services.
-4. **Automatic tamper protection:** Every shop's public storefront, pages, and Customer Menu items are signed with that shop's **ECDSA P-256** cryptographic key. Your browser verifies those signatures automatically and rejects forged or tampered listings.
+3. Click a bike shop on the map or in the selector to view its opening hours, storefront pages, and Customer Menu services.
+4. **Automatic tamper protection:** Every shop's public storefront, pages, Customer Menu items, and public booking encryption key are signed with that shop's **ECDSA P-256** cryptographic key. Your browser verifies those signatures automatically and rejects forged or tampered listings.
 
 > **Where is my data at this step?**
 > - **Your location (`customerLocation`)** is saved **only on your device** (and inside your own encrypted multi-device sync if you turn that on later). It is **never** sent to bike shops or published publicly.
@@ -72,53 +78,50 @@ flowchart LR
 
 ---
 
-### Step 3: Book a Repair Job Using a Shop's Customer Menu (`/jobs`)
+### Step 3: Book a Repair & Send It Automatically to the Bike Shop (`/jobs` or `/jobs/new`)
 
-1. Click **`+ Job`** (`Book a Repair Job for My Bike`).
+1. Click **`+ Job`** (`Book a Repair Job for My Bike`) — or open a shop's direct booking URL (`/shop/:shopSlug/book`).
 2. Choose a **Bike Shop** from the dropdown.
-   - Customers do **not** have to maintain a personal parts list. Selecting a shop automatically loads that shop's ECDSA-verified **Customer Menu** — only the services and parts that shop has published for customers, complete with prices and formatted descriptions.
-3. Select one of your saved bikes (or create a new one), pick the services or parts you need, add any notes about the issue, and enter **When can you bring the bike in?** (your requested drop-off time).
-4. Save the job.
+   - Customers do **not** have to maintain a personal parts list. Selecting a shop automatically loads that shop's ECDSA-verified **Customer Menu** — only the services and parts that shop has published for customers, complete with prices, thumbnails, and formatted descriptions.
+3. Select one of your saved bikes (or create a new one), pick the services or parts you need, review the auto-calculated **Max price before contacting you** (default 10% above selected items until you edit it), add any notes about the issue, and enter **When can you bring the bike in?** (your requested drop-off time).
+4. Click **Send Booking Request**:
+   - **Automatic Zero-Touch Delivery:** Your browser encrypts the repair job (`shared_jobs/{docId}`) with a unique per-job Share Key, then **seals** that Share Key using the shop's ECDSA-verified public **ECDH P-256** booking key (`bookingEncryptionPublicKey`) and delivers it straight into the shop's **Pending Approval** queue (`shop_bookings/{shopId}/requests/{requestId}`).
+   - **Offline-Ready:** If you have no signal when booking, Bikefix saves the job locally and queues the sealed request in your offline outbox — sending it automatically the moment you reconnect.
+   - **No redundant Share clutter:** Because the job is already pre-shared with the shop, `/jobs` shows a clean **Sent to &lt;Shop&gt;** badge without a redundant `Share` button (a collapsed **Backup Sync Link &amp; QR** toggle stays available inside `/job/:id` if you ever want to open it on another device). If you create a personal local job *without* choosing a shop, it stays 100% on your device and keeps the manual **Share** button.
 
-*(Tip: AI assistants connected to Bikefix's read-only Public MCP server can also search nearby ECDSA-verified shops, inspect their public Customer Menus, and generate a pre-filled booking link for you — without ever seeing your personal data.)*
-
-> **Where is my data at this step?**
-> - **Still 100% on your device only.** Creating a draft job does not send anything to the bike shop until you explicitly share it in Step 4.
-
----
-
-### Step 4: Share the Job with the Bike Shop & Confirm Drop-Off (`/job/:id`)
-
-There are two ways to connect a job between you and a bike shop:
-
-- **Option A — You booked it yourself:** Open the job (`/job/:id`), click **Share**, and send the generated **Share Link** (or show the **QR code** at the counter) to your bike shop.
-- **Option B — The shop created the job at reception:** Click **Track** on `/jobs` and paste the shop's Share Link (or enter the Share ID & Encryption Key) to import the live repair ticket onto your phone.
-
-Once shared:
-- The bike shop can review your requested drop-off time and either:
-  - **Accept Job** with a **Shop Confirmed Drop-off Time** (both your requested time and the shop's confirmed time are shown clearly on the job), or
-  - **Reject Job** with a clear **Rejection Reason** (for example, if the workshop is fully booked).
-- You receive a live status alert on the job page as soon as the shop responds.
-- **Link permissions:**
-  - **View & Chat (`ro=1`)** links let you watch live status updates, view parts/labour totals, and chat with the workshop while preventing accidental edits to workshop fields.
-  - **Co-Editor links / single-use invite tokens (`job_invites/{token}`)** allow full two-way editing of the shared ticket when granted by the job's owner.
+*(Tip: AI assistants connected to Bikefix's read-only Public MCP server can also search nearby ECDSA-verified shops, inspect their public Customer Menus, and generate a pre-filled `/jobs/new?...` booking link for you — without ever seeing your personal data.)*
 
 > **Where is my data at this step?**
-> - **Encrypted in your browser before upload:** The job (plus its linked bike details and contact info for that repair) is encrypted with **AES-256-GCM (`ENC:...`)** using a unique per-job **Share Key**, signed with your device's **ECDSA P-256** key, and stored at Firestore `shared_jobs/{docId}`.
-> - **Isolated per job:** The bike shop can **only** see the specific job and bike you shared. They cannot see your other bikes, your jobs at other shops, or your personal settings.
+> - **Encrypted in your browser before upload:** The job (plus its linked bike and contact info for that repair) is encrypted with **AES-256-GCM (`ENC:...`)** using a unique per-job **Share Key**, signed with your device's **ECDSA P-256** key, and stored at Firestore `shared_jobs/{docId}`.
+> - **Sealed Booking Envelope:** Only the chosen bike shop's Owner and Receptionist devices hold the private ECDH decryption key needed to unseal `shop_bookings/{shopId}/requests/{requestId}`.
+> - **Isolated per job:** The bike shop can **only** see the specific job and bike you booked. They cannot see your other bikes, your jobs at other shops, or your personal settings.
 > - **Zero-knowledge cloud:** Firebase and Bikefix servers only see scrambled `ENC:...` ciphertext and cryptographic signatures — never your name, phone number, bike details, or repair notes.
 
 ---
 
-### Step 5: Track Live Repair Status & Chat with Your Mechanic (`/job/:id`)
+### Step 4: Drop-Off Confirmation (or Scanning a Walk-In Tracking QR) (`/job/:id`)
+
+- **If you booked in-app (Step 3):**
+  - The bike shop's Owner or Receptionist receives your booking live in **Pending Approval** and either:
+    - **Accepts** with a **Shop Confirmed Drop-off Time** (both your requested time and the shop's confirmed time appear clearly with a green `✅ Accepted` banner — and the workshop's parts/labour editor locks on your view so quotes stay accurate), or
+    - **Rejects** with a clear **Rejection Reason** (for example, if the workshop is fully booked).
+  - You see the shop's response live on `/jobs` and `/job/:id`.
+- **If you walked in at reception:**
+  - Scan the shop's printed or on-screen **Tracking QR** code (`ro=1`). Even on a brand-new phone, Bikefix automatically sets up Customer mode and opens your live repair ticket straight away — or click **Track** on `/jobs` to paste a Tracking Link manually.
+  - **View & Chat (`ro=1`)** links let you watch live status updates, view parts/labour totals & invoices, and chat with the workshop without accidentally overwriting workshop fields.
+
+---
+
+### Step 5: Track Live Repair Status & Chat with Reception & Mechanics (`/job/:id`)
 
 While your bike is in the workshop:
 1. Watch live progress through each workshop stage:
    `Booked` → `ToDo` → `AwaitingParts` / `AwaitingCustomer` → `Ready` → `Collected`
 2. Review transparent, itemized **Parts & Labour** line items and totals as the mechanic updates the job.
    - *(The shop's private wholesale costs, supplier part numbers, and internal workshop notes are stripped by the shop's browser and never sent to you.)*
-3. Message the workshop directly in **Job Chat** (for example, approving an extra tyre replacement or confirming pickup time).
-   - Notifications trigger automatically when a message arrives from a different cryptographic key (i.e. from the shop, not from your own device).
+3. Message reception or your mechanic directly in **Job Chat** (for example, confirming drop-off with reception or approving a worn chain & cassette quote from the mechanic).
+   - Incoming messages from the shop play a gentle bicycle freewheel sound and align opposite your own messages.
+   - Works seamlessly even if the bike shop syncs internally over its own Local Wi-Fi LAN server!
 
 > **Where is my data at this step?**
 > - **Job Chat messages** are encrypted in your browser (`ENC:...`) using the job's Share Key, ECDSA-signed, and appended to Firestore `job_chats/{docId}/messages/{msgId}` (append-only — messages cannot be silently altered or deleted on the server).
@@ -126,9 +129,11 @@ While your bike is in the workshop:
 
 ---
 
-### Step 6: Collect Your Bike & Keep Your Lifetime Service History
+### Step 6: View Your Completed Invoice, Collect Your Bike & Keep Lifetime History
 
-1. When your job is marked **`Ready`** and then **`Collected`**, you can view or print a clean **Customer Receipt** from the job page.
+1. As soon as your job is completed (**`Ready`**, **`Collected`**, or **`filed`**):
+   - A prominent **Job Completed — Invoice Ready** (or **Invoice Paid**) callout banner appears right at the top of `/job/:id` — and `/jobs` highlights a primary **View Invoice** button on the card — taking you directly to your dedicated printable **Invoice page (`/jobs/:id/invoice`)** with itemized parts, labour, VAT/discounts, shop billing details, and Paid status.
+   - You can also print a compact **Receipt** right from `/job/:id` (workshop-only **Print Tag** is hidden for customers).
 2. The completed repair stays permanently linked to your bike's service history (`bikes[].history` and linked jobs) right on your device.
 3. Because **you own your bike's record**, if you ever move house or visit a different bike shop next year, your entire maintenance history comes with you.
 
@@ -147,7 +152,7 @@ Because Bikefix stores your data on your device by default, clearing your browse
    - To add a laptop, tablet, or replacement phone, toggle **Pair Another Device** and scan the offline **QR code** (or open the pairing link `#sync?code=...&pass=...`).
    - **What stays local vs. synced:** Only your device's **Role** and **Display Name** stay specific to each device; every bike, job, history entry, and preference syncs automatically across your paired devices.
 2. **Manual File Backup (`Export JSON Backup` / `Import Backup File`):**
-   - Download a portable backup file anytime — either plain JSON or encrypted with a passphrase (`ENC:...`) — and store it wherever you like (iCloud Drive, Google Drive, USB stick, etc.).
+   - Download a portable backup file anytime — either plain JSON or encrypted with a passphrase (`ENC:...`) — and selectively choose which sections to restore when importing.
 
 > **Where is my data at this step?**
 > - In Cloud Sync, Firestore `workshop_sync/{syncCode}` stores **only** `ENC:...` ciphertext encrypted with your Master Passphrase.
@@ -159,11 +164,12 @@ Because Bikefix stores your data on your device by default, clearing your browse
 
 | Your Data | Stored on Your Device? | Sent to a Bike Shop? | Stored in Cloud (Firestore)? | Readable by Bikefix / Firebase? |
 | :--- | :---: | :---: | :---: | :---: |
-| **Bikes, Frame Numbers & Service History** | Always | Only the specific bike attached to a job you share | Only if you enable `/sync` (encrypted) or share a job (encrypted) | **No** (`ENC:...`) |
-| **Draft Repair Jobs (Unshared)** | Always | **Never** | Only if you enable `/sync` (encrypted) | **No** (`ENC:...`) |
-| **Shared Repair Job & Drop-Off Times** | Always | **Yes** — only the shop with that job's Share Link/Key | `shared_jobs/{docId}` (`ENC:...`) | **No** (`ENC:...`) |
+| **Bikes, Frame Numbers & Service History** | Always | Only the specific bike attached to a job you book/share | Only if you enable `/sync` (encrypted) or book/share a job (encrypted) | **No** (`ENC:...`) |
+| **Personal Local Jobs (No Shop Selected)** | Always | **Never** (unless you manually click Share) | Only if you enable `/sync` (encrypted) | **No** (`ENC:...`) |
+| **Sealed Booking Request** | Local outbox until delivered | **Yes** — unsealed only by chosen shop's Owner/Receptionist | `shop_bookings/{shopId}/requests/{id}` (`ENC:ecdh1:...`) | **No** (`ENC:...`) |
+| **Shared Repair Job, Drop-Off Times & Invoice** | Always | **Yes** — only the shop for that booking/link | `shared_jobs/{docId}` (`ENC:...`) | **No** (`ENC:...`) |
 | **Job Chat Messages** | Always | **Yes** — only on that shared job | `job_chats/{docId}/messages` (`ENC:...`) | **No** (`ENC:...`) |
-| **Your Name, Phone & Email** | Always | Only on jobs you explicitly share | Encrypted inside `/sync` or `shared_jobs/{docId}` | **No** (`ENC:...`) |
+| **Your Name, Phone & Email** | Always | Only on jobs you book or share with that shop | Encrypted inside `/sync` or `shared_jobs/{docId}` | **No** (`ENC:...`) |
 | **Your Location (`customerLocation`)** | Always | **Never** | Only inside your own encrypted `/sync` (never public) | **No** (`ENC:...`) |
 | **Device Role & Device Display Name** | Always *(per-device)* | Display name only if placed on a shared job | Not overwritten across devices | **No** |
 | **Downloaded Shop Pages & Customer Menus** | Cached locally (IndexedDB) | Public data from the shop | Read-only from `shop_public/{shopId}` | Public *(ECDSA-signed by shop)* |
@@ -173,11 +179,11 @@ Because Bikefix stores your data on your device by default, clearing your browse
 ## Common Questions
 
 - **Can a bike shop see my other bikes or repairs done at another shop?**
-  No. Each shared job has its own independent Document ID and Encryption Key. A shop can only decrypt the specific job (and its linked bike) that you shared with them.
+  No. Each booked or shared job has its own independent Document ID and Encryption Key. A shop can only decrypt the specific job (and its linked bike) that you booked with them.
 - **What happens if I clear my browser cache or lose my phone?**
   If you enabled **Cloud Sync** (`/sync`) or saved a **JSON Backup file**, open Bikefix on your new device, scan the QR code from another paired device (or enter your Sync Channel Code + Master Passphrase, or import your backup file), and every single field restores automatically. If you never backed up or synced, local browser data cannot be recovered by Bikefix because we never had a copy.
 - **Does Bikefix work without mobile signal or Wi-Fi?**
-  Yes. You can browse cached shop pages, inspect your bikes and service history, and draft jobs completely offline. Changes sync automatically once you are back online.
+  Yes. You can browse cached shop pages, inspect your bikes and service history, view invoices, and create booking requests completely offline. Queued bookings and chat messages send automatically once you are back online.
 
 ---
 

@@ -1605,6 +1605,71 @@ body.has-selected-shop-footer {
   border-top: 1px solid rgba(15, 23, 42, 0.08);
 }
 
+/* Prominent Completed Job Invoice Callout */
+.completed-invoice-callout {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 14px;
+  padding: 14px 16px;
+  border-radius: 10px;
+  background: rgba(51, 182, 121, 0.16);
+  border: 2px solid #33b679;
+  color: var(--text-primary);
+}
+
+.completed-invoice-callout.is-paid {
+  background: rgba(16, 185, 129, 0.2);
+  border-color: #10b981;
+}
+
+.completed-invoice-callout-body {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.completed-invoice-callout-title {
+  font-size: 1rem;
+  font-weight: 700;
+  color: #ffffff;
+}
+
+.completed-invoice-callout-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  font-size: 0.88rem;
+  color: rgba(255, 255, 255, 0.88);
+}
+
+.card-text a.completed-invoice-callout-btn,
+.completed-invoice-callout-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 10px 18px;
+  font-size: 0.94rem;
+  font-weight: 700;
+  border-radius: 8px;
+  background: var(--accent-color);
+  border: 1px solid var(--accent-color);
+  color: #ffffff;
+  text-decoration: none;
+  box-shadow: 0 2px 10px rgba(237, 104, 3, 0.35);
+}
+
+.card-text a.completed-invoice-callout-btn:hover,
+.completed-invoice-callout-btn:hover {
+  filter: brightness(1.08);
+}
+
+.job-invoice-prominent-btn {
+  font-weight: 700;
+}
+
 @media print {
   .selected-shop-footer {
     display: none !important;

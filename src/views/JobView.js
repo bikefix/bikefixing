@@ -271,6 +271,11 @@ export function renderJobView(container, app, params = {}) {
     )
     const canEditPartsLabour =
       !isReadOnly && !(isCustomer && job.booking?.status === 'accepted' && !job.booking?.selfBooked)
+    const isBookingAccepted = job.booking?.status === 'accepted'
+    const canDecideBooking =
+      !isReadOnly && localFirst.canManageCustomers() && !isBookingAccepted
+    const isJobCompleted = st === 'Ready' || st === 'Collected' || st === 'filed'
+    const isInvoicePaid = job.invoice?.status === 'paid'
     const directDropOffTime =
       job.booking?.shopConfirmedTime || job.booking?.customerDropOffTime || ''
 
@@ -278,7 +283,12 @@ export function renderJobView(container, app, params = {}) {
       <div class="job-detail-nav">
         <a href="/jobs" class="btn btn-secondary btn-sm">&larr; Back</a>
         <div class="role-toggle-row">
-          <a href="/jobs/${encodeURIComponent(job.id)}/invoice" id="btn-open-invoice" data-testid="btn-open-invoice" class="btn btn-secondary btn-sm">Invoice</a>
+          <a
+            href="/jobs/${encodeURIComponent(job.id)}/invoice"
+            id="btn-open-invoice"
+            data-testid="btn-open-invoice"
+            class="btn ${isJobCompleted ? 'btn-primary' : 'btn-secondary'} btn-sm"
+          >${isJobCompleted ? '&#129534; View Invoice' : 'Invoice'}</a>
           ${
             !isCustomer
               ? `<button type="button" id="btn-print-tag" data-testid="btn-print-tag" class="btn btn-secondary btn-sm">Print Tag</button>`
@@ -336,6 +346,39 @@ export function renderJobView(container, app, params = {}) {
         </div>
 
         <div class="card-text">
+          ${
+            isJobCompleted
+              ? `
+          <div class="completed-invoice-callout ${isInvoicePaid ? 'is-paid' : ''}" data-testid="completed-invoice-callout">
+            <div class="completed-invoice-callout-body">
+              <div class="completed-invoice-callout-title">
+                ${
+                  isInvoicePaid
+                    ? '&#9989; Job Completed &mdash; Invoice Paid'
+                    : '&#129534; Job Completed &mdash; Invoice Ready'
+                }
+              </div>
+              <div class="completed-invoice-callout-meta">
+                <span><strong>Status:</strong> ${escapeHtml(st)}</span>
+                <span><strong>Total:</strong> ${calcPrice(job.services, app)}</span>
+                ${
+                  job.invoice?.invoiceNumber
+                    ? `<span><strong>Ref:</strong> ${escapeHtml(job.invoice.invoiceNumber)}</span>`
+                    : ''
+                }
+              </div>
+            </div>
+            <a
+              href="/jobs/${encodeURIComponent(job.id)}/invoice"
+              class="btn btn-primary completed-invoice-callout-btn"
+              data-testid="btn-prominent-invoice"
+            >
+              &#129534; ${isCustomer ? 'View Invoice' : 'Open &amp; Print Invoice'} &rarr;
+            </a>
+          </div>
+          `
+              : ''
+          }
           ${job.description ? `<p class="job-desc">${job.description}</p>` : ''}
 
           ${
@@ -372,7 +415,7 @@ export function renderJobView(container, app, params = {}) {
             </div>
 
             ${
-              isCustomer && !isReadOnly
+              isCustomer && !isReadOnly && !isBookingAccepted
                 ? `
                   <div class="form-row-2" style="align-items: flex-end; gap: 8px;">
                     <label class="form-field" style="margin: 0;">
@@ -399,7 +442,7 @@ export function renderJobView(container, app, params = {}) {
             }
 
             ${
-              !isCustomer && !isReadOnly
+              canDecideBooking
                 ? `
                   <div data-testid="shop-booking-decision-panel" style="margin-top: 10px; padding-top: 10px; border-top: 1px solid rgba(15,23,42,0.08);">
                     <div class="form-row-2" style="align-items: flex-end; gap: 8px; margin-bottom: 8px;">

@@ -775,13 +775,32 @@ export function mergeStatePayloads(
         })
         return Array.from(m.values())
       }
+      const mergeEvtBooking = (primaryB, secondaryB) => {
+        if (!primaryB && !secondaryB) return undefined
+        if (!primaryB) return { ...secondaryB }
+        if (!secondaryB) return { ...primaryB }
+        const pDec = Number(primaryB.decidedAt || 0) || 0
+        const sDec = Number(secondaryB.decidedAt || 0) || 0
+        return sDec > pDec ? { ...primaryB, ...secondaryB } : { ...secondaryB, ...primaryB }
+      }
+      const mergeEvtSharing = (primaryS, secondaryS) => {
+        if (!primaryS && !secondaryS) return undefined
+        const base = { ...(secondaryS || {}), ...(primaryS || {}) }
+        const editorSecret = primaryS?.editorSecret || secondaryS?.editorSecret || ''
+        if (editorSecret) base.editorSecret = editorSecret
+        return base
+      }
       if (
         !existing ||
         (!strategyResolved.job.has(evt.habitId) && evt.timestamp >= (existing.updatedAt || 0))
       ) {
+        const mergedBooking = mergeEvtBooking(evt.habitData.booking, existing?.booking)
+        const mergedSharing = mergeEvtSharing(evt.habitData.sharing, existing?.sharing)
         const updated = {
           ...(existing || {}),
           ...evt.habitData,
+          ...(mergedBooking ? { booking: mergedBooking } : {}),
+          ...(mergedSharing ? { sharing: mergedSharing } : {}),
           services: mergeSvcs(evt.habitData.services, existing?.services),
           chat: { ...(existing?.chat || {}), ...(evt.habitData.chat || {}) },
           logs: { ...(existing?.logs || {}), ...(evt.habitData.logs || {}) },
@@ -789,6 +808,10 @@ export function mergeStatePayloads(
         }
         habitMap.set(evt.habitId, updated)
       } else {
+        const mergedBooking = mergeEvtBooking(existing.booking, evt.habitData.booking)
+        const mergedSharing = mergeEvtSharing(existing.sharing, evt.habitData.sharing)
+        if (mergedBooking) existing.booking = mergedBooking
+        if (mergedSharing) existing.sharing = mergedSharing
         existing.services = mergeSvcs(existing.services, evt.habitData.services)
         existing.chat = { ...(evt.habitData.chat || {}), ...(existing.chat || {}) }
       }

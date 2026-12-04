@@ -661,7 +661,7 @@ async function run() {
       )
       const hasSignedBikeHist = await page.evaluate(() =>
         (window.HabitualCore.state.bikes || []).some((b) =>
-          (b.history || []).some((h) => h.signedOff && h.shop === 'Bristol LAN Cycles')
+          (b.history || []).some((h) => h.signedOff && h.shop === 'Camden LAN Cycles')
         )
       )
       assert.equal(

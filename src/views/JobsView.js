@@ -850,20 +850,24 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
             `
                 : ''
             }
-            <button type="button" id="btn-toggle-add-bike" class="btn btn-secondary" data-testid="btn-add-bike">
-              + Bike
-            </button>
-            <button type="button" id="btn-toggle-import" class="btn btn-secondary">
+            ${
+              isCustomer
+                ? `
+              <button type="button" id="btn-toggle-add-bike" class="btn btn-secondary" data-testid="btn-add-bike">
+                + Bike
+              </button>
+              ` : ``
+            }
+            <!--<button type="button" id="btn-toggle-import" class="btn btn-secondary">
               ${isCustomer ? 'Track' : 'Import'}
-            </button>
+            </button> -->
             ${
               isShop || isReceptionist || isCustomer
                 ? `
               <button type="button" id="btn-toggle-create" class="btn btn-primary" data-testid="btn-new-job">
                 + Job
               </button>
-            `
-                : ''
+            ` : ''
             }
           </div>
         </div>
@@ -1026,18 +1030,6 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
             : isReceptionist
               ? `
           <div class="jobs-filters" data-testid="receptionist-inshop-panel">
-            <div class="job-meta-row" style="margin-bottom: 10px;">
-              ${
-                allPendingApprovalJobs.length > 0
-                  ? `<span><strong>Pending Approval:</strong> <span data-testid="receptionist-pending-approval-count">${allPendingApprovalJobs.length}</span></span>`
-                  : ''
-              }
-              <span><strong>In Shop:</strong> <span data-testid="receptionist-total-inshop">${receptionistSummary.totalInShop}</span></span>
-              <span><strong>Ready:</strong> <span data-testid="receptionist-ready-count">${receptionistSummary.Ready}</span></span>
-              <span><strong>Awaiting Customer:</strong> <span data-testid="receptionist-awaiting-customer-count">${receptionistSummary.AwaitingCustomer}</span></span>
-              <span><strong>Awaiting Parts:</strong> <span data-testid="receptionist-awaiting-parts-count">${receptionistSummary.AwaitingParts}</span></span>
-              <span><strong>Workshop:</strong> <span data-testid="receptionist-workshop-count">${receptionistSummary.ToDo + receptionistSummary.Booked}</span></span>
-            </div>
             <input
               type="search"
               id="jobs-search-input"
@@ -1060,17 +1052,20 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
               }
               ${['All', ...IN_SHOP_STATUSES]
                 .map(
-                  (st) => `
-                    <button
-                      type="button"
-                      class="status-tab ${statusFilter === st ? 'active' : ''}"
-                      data-status-filter="${st}"
-                    >
-                      ${st === 'All' ? `All (${receptionistSummary.totalInShop})` : `${st} (${receptionistSummary[st] || 0})`}
-                    </button>
-                  `
-                )
-                .join('')}
+                  (st) => {
+                      return receptionistSummary[st] > 0 || st === 'All'
+                        ? `
+                          <button
+                            type="button"
+                            class="status-tab ${statusFilter === st ? 'active' : ''}"
+                            data-status-filter="${st}"
+                          >
+                            ${st === 'All' ? `All (${receptionistSummary.totalInShop})` : `${st} (${receptionistSummary[st] || 0})`}
+                          </button>`
+                        : ''                    
+                  }
+                ).join('')
+              }
               ${
                 bikeFilterId
                   ? `<button type="button" id="btn-clear-bike-filter" class="status-tab active">

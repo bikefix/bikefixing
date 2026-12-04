@@ -1,19 +1,104 @@
 import localFirst from '../../localFirst.js'
 import { escapeAttr, escapeHtml, getShopCheckInPath } from '../viewUtils.js'
 
+const DESK_CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
+const ACTIVE_DESK_TOKEN_STORAGE_KEY = 'bikefix_active_desk_checkin_token'
+const CLAIMED_DESK_TOKENS_STORAGE_KEY = 'bikefix_claimed_desk_checkin_tokens'
+
+export function extractDeskCodeFromToken(token) {
+  const clean = String(token || '').trim()
+  const match = clean.match(/^dsk_([A-Z0-9]{4})_/i)
+  if (match) return match[1].toUpperCase()
+  return clean.slice(-4).toUpperCase()
+}
+
+export function generateDeskCheckInToken() {
+  let code = ''
+  for (let i = 0; i < 4; i++) {
+    code += DESK_CODE_ALPHABET[Math.floor(Math.random() * DESK_CODE_ALPHABET.length)]
+  }
+  const tsPart = Date.now().toString(36).slice(-4)
+  const randPart = Math.random().toString(36).slice(2, 6)
+  return `dsk_${code}_${tsPart}${randPart}`
+}
+
+function readClaimedDeskTokens() {
+  if (typeof localStorage === 'undefined') return []
+  try {
+    const parsed = JSON.parse(localStorage.getItem(CLAIMED_DESK_TOKENS_STORAGE_KEY) || '[]')
+    return Array.isArray(parsed) ? parsed.filter((t) => typeof t === 'string' && t) : []
+  } catch {
+    return []
+  }
+}
+
+export function markDeskTokenClaimed(token) {
+  const clean = String(token || '').trim()
+  if (!clean || typeof localStorage === 'undefined') return
+  try {
+    const list = readClaimedDeskTokens().filter((t) => t !== clean)
+    list.push(clean)
+    if (list.length > 100) list.splice(0, list.length - 100)
+    localStorage.setItem(CLAIMED_DESK_TOKENS_STORAGE_KEY, JSON.stringify(list))
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export function isDeskTokenClaimed(token) {
+  const clean = String(token || '').trim()
+  if (!clean) return false
+  if (readClaimedDeskTokens().includes(clean)) return true
+  return (localFirst.state?.jobs || []).some(
+    (j) => j && j.booking && j.booking.deskToken === clean
+  )
+}
+
+export function getOrCreateActiveDeskToken() {
+  if (typeof localStorage !== 'undefined') {
+    try {
+      const existing = String(localStorage.getItem(ACTIVE_DESK_TOKEN_STORAGE_KEY) || '').trim()
+      if (existing && !isDeskTokenClaimed(existing)) {
+        return existing
+      }
+    } catch {
+      // ignore
+    }
+  }
+  return rotateActiveDeskToken()
+}
+
+export function rotateActiveDeskToken(claimedToken = '') {
+  if (claimedToken) markDeskTokenClaimed(claimedToken)
+  let next = generateDeskCheckInToken()
+  while (next === claimedToken || isDeskTokenClaimed(next)) {
+    next = generateDeskCheckInToken()
+  }
+  if (typeof localStorage !== 'undefined') {
+    try {
+      localStorage.setItem(ACTIVE_DESK_TOKEN_STORAGE_KEY, next)
+    } catch {
+      // ignore
+    }
+  }
+  return next
+}
+
 export function buildDeskCheckInUrl({
   origin = typeof window !== 'undefined' && window.location ? window.location.origin : '',
   shopId = localFirst.getActiveShopId(),
   shopName = localFirst.state?.profile?.shopName ||
     localFirst.state?.profile?.displayName ||
     'Bike Shop',
+  deskToken = getOrCreateActiveDeskToken(),
   bookingEncryptionPublicKey = localFirst.state?.profile?.bookingEncryptionPublicKey || '',
   ownerPublicKey = localFirst.CLIENT_ID || '',
   isPublished = Boolean(localFirst.state?.profile?.lastPublicPublishAt)
 } = {}) {
   const path = getShopCheckInPath(shopId)
   const cleanOrigin = String(origin || '').replace(/\/+$/, '')
-  const baseUrl = `${cleanOrigin}${path}`
+  const query = deskToken ? `?t=${encodeURIComponent(deskToken)}` : ''
+  const baseUrl = `${cleanOrigin}${path}${query}`
   if (isPublished) {
     return baseUrl
   }
@@ -25,15 +110,23 @@ export function buildDeskCheckInUrl({
   return hashStr ? `${baseUrl}#${hashStr}` : baseUrl
 }
 
-export function renderDeskCheckInModalHtml({ open = false, printPlacard = false, ready = true } = {}) {
+export function renderDeskCheckInModalHtml({
+  open = false,
+  printPlacard = false,
+  ready = true,
+  deskToken = ''
+} = {}) {
   if (!open) return ''
   const profile = localFirst.state?.profile || {}
   const shopId = localFirst.getActiveShopId()
   const shopName = profile.shopName || profile.displayName || 'Bike Shop'
   const isPublished = Boolean(profile.lastPublicPublishAt)
+  const activeToken = deskToken || getOrCreateActiveDeskToken()
+  const shortCode = extractDeskCodeFromToken(activeToken)
   const checkInUrl = buildDeskCheckInUrl({
     shopId,
     shopName,
+    deskToken: activeToken,
     bookingEncryptionPublicKey: profile.bookingEncryptionPublicKey || '',
     ownerPublicKey: localFirst.CLIENT_ID || '',
     isPublished
@@ -47,7 +140,7 @@ export function renderDeskCheckInModalHtml({ open = false, printPlacard = false,
         <div class="card-title">
           <h2>Front-Desk Walk-In Check-In QR</h2>
           <div class="panel-hint" style="margin: 4px 0 0;">
-            Place this QR code on your front counter for walk-in customers &mdash; even if they have never used Bikefix before.
+            Single-use QR code for the customer at your desk &mdash; changes automatically after each claimed job so you always open the exact right ticket.
           </div>
         </div>
         <div class="card-text">
@@ -57,13 +150,13 @@ export function renderDeskCheckInModalHtml({ open = false, printPlacard = false,
             <div class="desk-checkin-print-placard" data-testid="desk-checkin-print-placard">
               <div class="desk-checkin-placard-header">
                 <h3>${escapeHtml(shopName)}</h3>
-                <p>Walk-In Bike Repair Check-In</p>
+                <p>Walk-In Bike Repair Check-In &mdash; Ticket #${escapeHtml(shortCode)}</p>
               </div>
               <div class="desk-checkin-placard-qr">${qrPrintSvg}</div>
               <ol class="desk-checkin-placard-steps">
                 <li>Point your phone camera at this QR code (no app download or account needed).</li>
-                <li>Enter your name &amp; phone number to claim your live repair ticket.</li>
-                <li>Hand your bike to the desk &mdash; our team fills in the rest and messages you when it's ready!</li>
+                <li>Your unique ticket <strong>#${escapeHtml(shortCode)}</strong> opens immediately on the desk screen.</li>
+                <li>Hand your bike to the team &mdash; they fill in the details and message you when it's fixed!</li>
               </ol>
               ${
                 profile.openingHours || profile.phone
@@ -76,7 +169,7 @@ export function renderDeskCheckInModalHtml({ open = false, printPlacard = false,
               }
               <div class="no-print" style="margin-top: 12px; display: flex; gap: 8px; justify-content: center;">
                 <button type="button" id="btn-desk-placard-print-now" class="btn btn-primary btn-sm">
-                  Print Counter Sign Now
+                  Print Ticket QR
                 </button>
                 <button type="button" id="btn-desk-placard-close" class="btn btn-secondary btn-sm">
                   Hide Print Preview
@@ -91,33 +184,34 @@ export function renderDeskCheckInModalHtml({ open = false, printPlacard = false,
             !ready
               ? '<p class="panel-hint">Preparing your shop encryption key for walk-in check-in&hellip;</p>'
               : `
-            <div class="status-banner ${isPublished ? 'status-banner-success' : 'status-banner-info'}" style="margin-bottom: 12px;">
+            <div class="status-banner status-banner-info" data-testid="desk-checkin-waiting-banner" style="margin-bottom: 12px;">
               <span>
-                ${
-                  isPublished
-                    ? '&#9989; <strong>Ready for your front counter!</strong> When a walk-in customer scans this QR, their repair ticket arrives live in your workshop list so the team can fill out bike details, parts &amp; labour.'
-                    : '&#8505;&#65039; <strong>Works immediately (unlisted mode):</strong> Your shop booking key is embedded in this QR so walk-ins can check in without publishing to the public map. Publishing your storefront makes this QR even shorter.'
-                }
+                &#9203; <strong>Waiting for customer to scan Ticket <code data-testid="desk-checkin-code">#${escapeHtml(shortCode)}</code></strong> &mdash;
+                the moment they scan it, this job opens automatically on this screen and rotates to a fresh QR for the next walk-in.
+                ${!isPublished ? ' (Unlisted mode: booking key embedded in QR.)' : ''}
               </span>
             </div>
 
             <div class="tracking-qr-box" data-testid="desk-checkin-qr-box">
               <div class="tracking-qr-svg" data-testid="desk-checkin-qr-svg">${qrSvg}</div>
               <p class="tracking-qr-caption">
-                Walk-in customers scan this with their phone camera to check themselves in and claim a live repair ticket at <strong>${escapeHtml(shopName)}</strong>.
+                Ask the walk-in customer at the counter to scan <strong>Ticket #${escapeHtml(shortCode)}</strong> with their phone camera.
               </p>
               <div class="role-toggle-row tracking-qr-actions">
                 <button type="button" id="btn-copy-desk-checkin-url" data-testid="btn-copy-desk-checkin-url" class="btn btn-primary btn-sm">
                   Copy Check-In Link
                 </button>
+                <button type="button" id="btn-rotate-desk-qr" data-testid="btn-rotate-desk-qr" class="btn btn-secondary btn-sm">
+                  &#128260; New Unique QR
+                </button>
                 <button type="button" id="btn-print-desk-qr" data-testid="btn-print-desk-qr" class="btn btn-secondary btn-sm">
-                  Print Counter Sign
+                  Print QR
                 </button>
               </div>
             </div>
 
             <label class="form-field">
-              <span>Front-Desk Walk-In Check-In Link</span>
+              <span>Unique Single-Use Check-In Link (Ticket #${escapeHtml(shortCode)})</span>
               <input type="text" id="desk-checkin-url" data-testid="desk-checkin-url" readonly value="${escapeAttr(checkInUrl)}" />
             </label>
           `
@@ -133,10 +227,14 @@ export function renderDeskCheckInModalHtml({ open = false, printPlacard = false,
 
 export function bindDeskCheckInModalEvents(
   wrapper,
-  { onClose, onTogglePrintPlacard } = {}
+  { onClose, onTogglePrintPlacard, onRotateToken } = {}
 ) {
   wrapper.querySelector('#btn-close-desk-checkin-modal')?.addEventListener('click', () => {
     if (onClose) onClose()
+  })
+
+  wrapper.querySelector('#btn-rotate-desk-qr')?.addEventListener('click', () => {
+    if (onRotateToken) onRotateToken()
   })
 
   wrapper.querySelector('#btn-copy-desk-checkin-url')?.addEventListener('click', (e) => {

@@ -25,7 +25,10 @@ import {
 import { renderShareModalHtml, bindShareModalEvents } from './jobs/ShareModal.js'
 import {
   renderDeskCheckInModalHtml,
-  bindDeskCheckInModalEvents
+  bindDeskCheckInModalEvents,
+  getOrCreateActiveDeskToken,
+  rotateActiveDeskToken,
+  isDeskTokenClaimed
 } from './jobs/DeskCheckInModal.js'
 import {
   renderPendingBookingsSectionHtml,
@@ -171,6 +174,7 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
   let showDeskCheckInModal = false
   let deskCheckInPrintPlacard = false
   let deskCheckInKeyReady = false
+  let activeDeskCheckInToken = ''
   let isImportingCustomerQr = false
   let customerQrImportError = ''
   let backupBannerDismissed = false
@@ -1538,11 +1542,20 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
                   const linkedBike = job.bike ? bikeById.get(job.bike) || null : null
                   const bikeColor =
                     linkedBike?.color || job.colorTheme || job.theBike?.color || '#33B679'
-                  const bikeTitle = linkedBike
-                    ? `${linkedBike.make || ''} ${linkedBike.model || ''}`.trim()
-                    : job.theBike?.make || job.theBike?.model
-                      ? `${job.theBike.make || ''} ${job.theBike.model || ''}`.trim()
-                      : job.name
+                  const isPlaceholderWalkInBike = Boolean(
+                    linkedBike && linkedBike.make === 'Walk-in' && linkedBike.model === 'Bike'
+                  )
+                  const bikeTitle =
+                    linkedBike && !isPlaceholderWalkInBike
+                      ? `${linkedBike.make || ''} ${linkedBike.model || ''}`.trim()
+                      : job.theBike &&
+                          !(job.theBike.make === 'Walk-in' && job.theBike.model === 'Bike') &&
+                          (job.theBike.make || job.theBike.model)
+                        ? `${job.theBike.make || ''} ${job.theBike.model || ''}`.trim()
+                        : job.name
+                  const isWalkInNeedsDetails = Boolean(
+                    !isCustomer && job.booking?.walkInCheckIn && job.booking?.needsShopDetails
+                  )
                   const bikeHistoryCount = linkedBike
                     ? historyCountByBikeId.get(linkedBike.id) || 0
                     : 0
@@ -1571,6 +1584,11 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
                           }">
                             ${escapeAttr(bikeTitle)}
                           </span>
+                          ${
+                            isWalkInNeedsDetails
+                              ? `<span class="walkin-badge" data-testid="walkin-needs-details-badge">&#128690; Walk-In Check-In &mdash; Fill Out</span>`
+                              : ''
+                          }
                           ${
                             st === 'Ready'
                               ? `<span class="shared-badge" data-testid="finished-ready-badge" style="background: rgba(46, 160, 67, 0.16); color: #1b7f37; font-weight: 700;">
@@ -1817,7 +1835,7 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
                                 Open
                               </a>`
                             : `<a href="/job/${job.id}" class="btn btn-primary btn-sm">
-                                Open
+                                ${isWalkInNeedsDetails ? 'Fill Out' : 'Open'}
                               </a>
                               <a href="/jobs/${encodeURIComponent(job.id)}/invoice" class="btn btn-secondary btn-sm" data-testid="btn-job-invoice-${escapeAttr(job.id)}">
                                 Invoice
@@ -1887,7 +1905,8 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
       ${renderDeskCheckInModalHtml({
         open: showDeskCheckInModal,
         printPlacard: deskCheckInPrintPlacard,
-        ready: deskCheckInKeyReady
+        ready: deskCheckInKeyReady,
+        deskToken: activeDeskCheckInToken
       })}
     `
 
@@ -2213,16 +2232,38 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
             model,
             color,
             phone: custPhone
-          }
+          },
+          ...(existing.booking
+            ? {
+                booking: {
+                  ...existing.booking,
+                  needsShopDetails: false,
+                  decidedAt: Math.max(Number(existing.booking.decidedAt || 0) || 0, Date.now())
+                }
+              }
+            : {})
         }
 
         const prevStatus = getStatus(existing)
+        const shouldAutoSendWalkInToTodo = Boolean(
+          existing.booking?.walkInCheckIn &&
+            existing.booking?.needsShopDetails &&
+            prevStatus === 'Booked' &&
+            (!newStatus || newStatus === 'Booked')
+        )
         localFirst.saveJob(updatedJob)
-        if (newStatus && newStatus !== prevStatus) {
+        if (shouldAutoSendWalkInToTodo) {
+          localFirst.updateJobStatus(jId, 'ToDo')
+        } else if (newStatus && newStatus !== prevStatus) {
           localFirst.updateJobStatus(jId, newStatus)
         }
         editingJobId = null
-        setBanner(`Updated job "${jobName}"!`, 'success')
+        setBanner(
+          shouldAutoSendWalkInToTodo
+            ? `Saved "${jobName}" and added to the To-Do queue!`
+            : `Updated job "${jobName}"!`,
+          'success'
+        )
       })
     })
 
@@ -3165,6 +3206,10 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
     const deskQrBtn = wrapper.querySelector('#btn-desk-checkin-qr')
     if (deskQrBtn) {
       deskQrBtn.addEventListener('click', () => {
+        // Always ensure we have an unclaimed unique single-use Desk QR token
+        if (!activeDeskCheckInToken || isDeskTokenClaimed(activeDeskCheckInToken)) {
+          activeDeskCheckInToken = getOrCreateActiveDeskToken()
+        }
         showDeskCheckInModal = true
         deskCheckInPrintPlacard = false
         const profile = localFirst.state?.profile || {}
@@ -3225,6 +3270,11 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
       },
       onTogglePrintPlacard: (val) => {
         deskCheckInPrintPlacard = Boolean(val)
+        render()
+      },
+      onRotateToken: () => {
+        activeDeskCheckInToken = rotateActiveDeskToken(activeDeskCheckInToken)
+        deskCheckInPrintPlacard = false
         render()
       }
     })
@@ -3300,14 +3350,59 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
       if (searchEl) searchEl.dispatchEvent(new Event('input', { bubbles: true }))
       return
     }
+    const handleMatchedDeskClaim = (claimedJob) => {
+      if (!claimedJob || !claimedJob.id) return false
+      const claimedToken = String(claimedJob.booking?.deskToken || '').trim()
+      if (!claimedToken) return false
+      const wasActiveToken = Boolean(activeDeskCheckInToken && claimedToken === activeDeskCheckInToken)
+      if (wasActiveToken) {
+        activeDeskCheckInToken = rotateActiveDeskToken(claimedToken)
+      }
+      if (showDeskCheckInModal && wasActiveToken) {
+        showDeskCheckInModal = false
+        deskCheckInPrintPlacard = false
+        render()
+        const qs =
+          typeof window !== 'undefined' && window.location ? window.location.search || '' : ''
+        const targetUrl = `/jobs/${encodeURIComponent(claimedJob.id)}${qs}`
+        if (app && app.router && typeof app.router.navigate === 'function') {
+          app.router.navigate(targetUrl)
+          return true
+        }
+        if (typeof window !== 'undefined' && window.location) {
+          window.location.href = targetUrl
+          return true
+        }
+      }
+      return false
+    }
+
     if (detail && detail.type === 'incoming_booking' && detail.job) {
       const incoming = detail.job
-      const who = incoming.customer?.name || 'A customer'
+      if (incoming.booking?.walkInCheckIn && handleMatchedDeskClaim(incoming)) {
+        return
+      }
+      const who = incoming.customer?.name || 'Walk-in customer'
       const bikeLbl = incoming.name || 'a bike'
-      statusBannerMsg = `New booking request from ${who} (${bikeLbl}) — waiting in Pending Approval!`
-      statusBannerType = 'info'
+      statusBannerMsg = incoming.booking?.walkInCheckIn
+        ? `Walk-in check-in at desk: ${who} (${bikeLbl}) — click Fill Out to add bike details!`
+        : `New booking request from ${who} (${bikeLbl}) — waiting in Pending Approval!`
+      statusBannerType = incoming.booking?.walkInCheckIn ? 'success' : 'info'
       safeBackgroundRender()
       return
+    }
+    if (
+      showDeskCheckInModal &&
+      activeDeskCheckInToken &&
+      detail &&
+      (detail.type === 'multi_device_sync' || detail.type === 'apply')
+    ) {
+      const syncedClaim = (localFirst.state.jobs || []).find(
+        (j) => j && j.booking?.deskToken === activeDeskCheckInToken
+      )
+      if (syncedClaim && handleMatchedDeskClaim(syncedClaim)) {
+        return
+      }
     }
     if (
       detail &&

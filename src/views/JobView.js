@@ -25,6 +25,7 @@ export function renderJobView(container, app, params = {}) {
   let unsubChat = null
   let statusBanner = ''
   let activePrintMode = null
+  let showDetailEditForm = null
   let myPublicKey = localFirst.CLIENT_ID || ''
   const localSentMsgIds = new Set()
 
@@ -259,7 +260,9 @@ export function renderJobView(container, app, params = {}) {
           job.createdByRole === 'receptionist' ||
           job.createdByRole === 'mechanic'))
     const showBookingWorkflow =
-      !isSelfBookedOwnShop && (job.createdByRole === 'customer' || Boolean(job.booking))
+      !isSelfBookedOwnShop &&
+      !job.booking?.walkInCheckIn &&
+      (job.createdByRole === 'customer' || Boolean(job.booking))
     const isPreSharedShopBooking = Boolean(
       job.booking &&
         !job.booking.selfBooked &&
@@ -275,7 +278,15 @@ export function renderJobView(container, app, params = {}) {
     const canDecideBooking =
       !isReadOnly && localFirst.canManageCustomers() && !isBookingAccepted
     const isJobCompleted = st === 'Ready' || st === 'Collected' || st === 'filed'
-    const isInvoicePaid = job.invoice?.status === 'paid'
+    const isInvoicePaid = Boolean(job.invoice?.paid || job.invoice?.status === 'paid')
+    const isWalkInCheckIn = Boolean(job.booking?.walkInCheckIn)
+    const walkInNeedsDetails = Boolean(isWalkInCheckIn && job.booking?.needsShopDetails)
+    const canEditJobDetails = !isCustomer && !isReadOnly
+    const isDetailEditOpen = canEditJobDetails
+      ? showDetailEditForm !== null
+        ? showDetailEditForm
+        : walkInNeedsDetails
+      : false
     const directDropOffTime =
       job.booking?.shopConfirmedTime || job.booking?.customerDropOffTime || ''
 
@@ -283,6 +294,11 @@ export function renderJobView(container, app, params = {}) {
       <div class="job-detail-nav">
         <a href="/jobs" class="btn btn-secondary btn-sm">&larr; Back</a>
         <div class="role-toggle-row">
+          ${
+            canEditJobDetails
+              ? `<button type="button" id="btn-toggle-detail-edit" data-testid="btn-toggle-detail-edit" class="btn ${isDetailEditOpen ? 'btn-primary' : 'btn-secondary'} btn-sm">${isDetailEditOpen ? 'Close Details' : 'Edit Details'}</button>`
+              : ''
+          }
           <a
             href="/jobs/${encodeURIComponent(job.id)}/invoice"
             id="btn-open-invoice"
@@ -304,11 +320,30 @@ export function renderJobView(container, app, params = {}) {
       ${statusBanner ? `<div class="status-banner status-banner-info" data-testid="job-status-banner">${statusBanner}</div>` : ''}
 
       ${
-        job.booking &&
-        !job.booking.selfBooked &&
-        (job.booking.status === 'accepted' || job.booking.status === 'rejected')
-          ? job.booking.status === 'accepted'
+        isWalkInCheckIn && walkInNeedsDetails
+          ? isCustomer
             ? `
+              <div class="status-banner status-banner-success" data-testid="walkin-customer-status-banner">
+                <span>
+                  &#9989; <strong>Checked in at ${escapeHtml(job.booking?.shopName || job.shopName || 'Bike Shop')}${job.booking?.deskCode ? ` (Ticket #${escapeHtml(job.booking.deskCode)})` : ''}!</strong>
+                  Your repair ticket is claimed and live &mdash; the workshop team is filling in your bike &amp; repair details now.
+                </span>
+              </div>
+            `
+            : `
+              <div class="status-banner status-banner-info" data-testid="walkin-staff-alert-banner">
+                <span>
+                  &#128690; <strong>Walk-In Customer Check-In${job.booking?.deskCode ? ` <code data-testid="walkin-ticket-code-badge">#${escapeHtml(job.booking.deskCode)}</code>` : ''}:</strong>
+                  ${escapeHtml(job.customer?.name || 'Customer')} claimed this ticket at the desk. Fill out the details below to add it straight to the <strong>To-Do</strong> queue (even before adding parts).
+                </span>
+              </div>
+            `
+          : job.booking &&
+              !job.booking.selfBooked &&
+              !isWalkInCheckIn &&
+              (job.booking.status === 'accepted' || job.booking.status === 'rejected')
+            ? job.booking.status === 'accepted'
+              ? `
               <div class="status-banner status-banner-success" data-testid="booking-decision-alert" data-booking-status="accepted">
                 <span>
                   &#9989; <strong>Accepted</strong> by ${escapeHtml(job.booking.shopName || job.shopName || 'Bike Shop')}!
@@ -317,7 +352,7 @@ export function renderJobView(container, app, params = {}) {
                 </span>
               </div>
             `
-            : `
+              : `
               <div class="status-banner status-banner-error" data-testid="booking-decision-alert" data-booking-status="rejected">
                 <span>
                   &#10060; <strong>Rejected</strong> by ${escapeHtml(job.booking.shopName || job.shopName || 'Bike Shop')}.
@@ -325,7 +360,7 @@ export function renderJobView(container, app, params = {}) {
                 </span>
               </div>
             `
-          : ''
+            : ''
       }
 
       <div class="card edit-card" style="border-top: 5px solid ${bikeColor};">
@@ -380,6 +415,140 @@ export function renderJobView(container, app, params = {}) {
               : ''
           }
           ${job.description ? `<p class="job-desc">${job.description}</p>` : ''}
+
+          ${
+            isDetailEditOpen
+              ? `
+          <div class="bike-history-drawer detail-edit-job-panel" data-testid="detail-edit-job-form" style="margin-bottom: 14px;">
+            <h4 style="margin-top: 0;">${walkInNeedsDetails ? '&#128221; Fill Out Walk-In Job &amp; Bike Details' : '&#9998;&#65039; Edit Job &amp; Bike Details'}</h4>
+            <div class="form-row-3">
+              <label class="form-field">
+                <span>Bike Make</span>
+                <input
+                  type="text"
+                  id="detail-edit-bike-make"
+                  data-testid="detail-edit-bike-make"
+                  placeholder="e.g. Brompton, Trek"
+                  value="${escapeHtml(linkedBike?.make === 'Walk-in' ? '' : linkedBike?.make || (job.theBike?.make === 'Walk-in' ? '' : job.theBike?.make || ''))}"
+                />
+              </label>
+              <label class="form-field">
+                <span>Bike Model</span>
+                <input
+                  type="text"
+                  id="detail-edit-bike-model"
+                  data-testid="detail-edit-bike-model"
+                  placeholder="e.g. C Line Explore"
+                  value="${escapeHtml(linkedBike?.model === 'Bike' && linkedBike?.make === 'Walk-in' ? '' : linkedBike?.model || (job.theBike?.model === 'Bike' && job.theBike?.make === 'Walk-in' ? '' : job.theBike?.model || ''))}"
+                />
+              </label>
+              <label class="form-field">
+                <span>Bike Colour</span>
+                <input
+                  type="color"
+                  id="detail-edit-bike-color"
+                  data-testid="detail-edit-bike-color"
+                  value="${escapeHtml(bikeColor)}"
+                />
+              </label>
+            </div>
+            <div class="form-row-3">
+              <label class="form-field">
+                <span>Frame Number</span>
+                <input
+                  type="text"
+                  id="detail-edit-bike-frame"
+                  data-testid="detail-edit-bike-frame"
+                  placeholder="e.g. BRM-88412"
+                  value="${escapeHtml(linkedBike?.frameNumber || job.bikeRecord?.frameNumber || '')}"
+                />
+              </label>
+              <label class="form-field">
+                <span>Due Date</span>
+                <input
+                  type="date"
+                  id="detail-edit-due"
+                  data-testid="detail-edit-due"
+                  value="${escapeHtml(job.due || '')}"
+                />
+              </label>
+              <label class="form-field">
+                <span>Max Price Before Contacting (&pound;)</span>
+                <input
+                  type="number"
+                  step="0.5"
+                  min="0"
+                  id="detail-edit-max-price"
+                  data-testid="detail-edit-max-price"
+                  placeholder="e.g. 120"
+                  value="${Number(job.maxPrice) > 0 ? escapeHtml(String(job.maxPrice)) : ''}"
+                />
+              </label>
+            </div>
+            <div class="form-row-3">
+              <label class="form-field">
+                <span>Customer Name</span>
+                <input
+                  type="text"
+                  id="detail-edit-customer-name"
+                  data-testid="detail-edit-customer-name"
+                  value="${escapeHtml(job.customer?.name || '')}"
+                />
+              </label>
+              <label class="form-field">
+                <span>Customer Phone</span>
+                <input
+                  type="tel"
+                  id="detail-edit-customer-phone"
+                  data-testid="detail-edit-customer-phone"
+                  value="${escapeHtml(job.phone || job.customer?.phone || linkedBike?.phone || '')}"
+                />
+              </label>
+              <label class="form-field">
+                <span>Customer Email</span>
+                <input
+                  type="email"
+                  id="detail-edit-customer-email"
+                  data-testid="detail-edit-customer-email"
+                  value="${escapeHtml(job.email || job.customer?.email || linkedBike?.customer?.email || '')}"
+                />
+              </label>
+            </div>
+            <label class="form-field">
+              <span>Workshop Notes &amp; Problem Description</span>
+              <textarea
+                id="detail-edit-notes"
+                data-testid="detail-edit-notes"
+                rows="2"
+                placeholder="Describe what needs fixing..."
+              >${escapeHtml(job.description || '')}</textarea>
+            </label>
+            <div class="role-toggle-row" style="align-items: center; flex-wrap: wrap; gap: 10px;">
+              <button
+                type="button"
+                id="btn-save-detail-job-fields"
+                data-testid="btn-save-detail-job-fields"
+                class="btn btn-primary btn-sm"
+              >
+                ${walkInNeedsDetails ? '&#9989; Save &amp; Send to To-Do Queue' : 'Save Job Details'}
+              </button>
+              <button
+                type="button"
+                id="btn-cancel-detail-job-fields"
+                class="btn btn-secondary btn-sm"
+              >
+                Cancel
+              </button>
+              ${
+                walkInNeedsDetails
+                  ? '<span class="panel-hint" style="margin: 0; font-size: 0.82rem;">Moves straight to the Mechanic To-Do queue even with no parts added yet.</span>'
+                  : ''
+              }
+            </div>
+          </div>
+          `
+              : ''
+          }
 
           ${
             showBookingWorkflow
@@ -876,6 +1045,127 @@ export function renderJobView(container, app, params = {}) {
   }
 
   function bindDetailEvents(job) {
+    wrapper.querySelector('#btn-toggle-detail-edit')?.addEventListener('click', () => {
+      const currentlyOpen = Boolean(wrapper.querySelector('[data-testid="detail-edit-job-form"]'))
+      showDetailEditForm = !currentlyOpen
+      render()
+    })
+
+    wrapper.querySelector('#btn-cancel-detail-job-fields')?.addEventListener('click', () => {
+      showDetailEditForm = false
+      render()
+    })
+
+    wrapper.querySelector('#btn-save-detail-job-fields')?.addEventListener('click', async () => {
+      const existingLinkedBike = job.bike ? localFirst.getBike(job.bike) : null
+      const defaultColor =
+        existingLinkedBike?.color || job.colorTheme || job.theBike?.color || '#33B679'
+      const make = wrapper.querySelector('#detail-edit-bike-make')?.value.trim() || ''
+      const model = wrapper.querySelector('#detail-edit-bike-model')?.value.trim() || ''
+      const color =
+        wrapper.querySelector('#detail-edit-bike-color')?.value || defaultColor || '#33B679'
+      const frameNumber = wrapper.querySelector('#detail-edit-bike-frame')?.value.trim() || ''
+      const due = wrapper.querySelector('#detail-edit-due')?.value || ''
+      const maxPriceRaw = wrapper.querySelector('#detail-edit-max-price')?.value.trim() || ''
+      const maxPriceNum = maxPriceRaw ? Number(maxPriceRaw) : Number(job.maxPrice || 0)
+      const custName =
+        wrapper.querySelector('#detail-edit-customer-name')?.value.trim() ||
+        job.customer?.name ||
+        ''
+      const custPhone = wrapper.querySelector('#detail-edit-customer-phone')?.value.trim() || ''
+      const custEmail = wrapper.querySelector('#detail-edit-customer-email')?.value.trim() || ''
+      const notes = wrapper.querySelector('#detail-edit-notes')?.value.trim() || ''
+
+      let updatedBike = existingLinkedBike
+      if (job.bike && updatedBike) {
+        updatedBike = await localFirst.saveBike({
+          ...updatedBike,
+          id: updatedBike.id,
+          make: make || updatedBike.make,
+          model: model || updatedBike.model,
+          color,
+          frameNumber: frameNumber || updatedBike.frameNumber || '',
+          phone: custPhone || updatedBike.phone || '',
+          customer: {
+            ...(updatedBike.customer || {}),
+            name: custName || updatedBike.customer?.name || '',
+            phone: custPhone || updatedBike.customer?.phone || '',
+            email: custEmail || updatedBike.customer?.email || ''
+          },
+          notes: notes || updatedBike.notes || ''
+        })
+      } else if (make || model) {
+        updatedBike = await localFirst.saveBike({
+          make,
+          model,
+          color,
+          frameNumber,
+          phone: custPhone,
+          customer: { name: custName, phone: custPhone, email: custEmail },
+          notes
+        })
+      }
+
+      const nextName =
+        `${make} ${model}`.trim() ||
+        (updatedBike && updatedBike.make !== 'Walk-in'
+          ? `${updatedBike.make || ''} ${updatedBike.model || ''}`.trim()
+          : '') ||
+        job.name
+
+      const now = Date.now()
+      const updatedJob = {
+        ...job,
+        name: nextName,
+        description: notes,
+        due,
+        ...(Number.isFinite(maxPriceNum) && maxPriceNum > 0 ? { maxPrice: maxPriceNum } : {}),
+        colorTheme: color,
+        bike: updatedBike ? updatedBike.id : job.bike,
+        theBike: {
+          ...(job.theBike || {}),
+          ...(updatedBike ? { id: updatedBike.id } : {}),
+          make: make || updatedBike?.make || job.theBike?.make || '',
+          model: model || updatedBike?.model || job.theBike?.model || '',
+          color
+        },
+        ...(updatedBike ? { bikeRecord: updatedBike } : {}),
+        customer: {
+          ...(job.customer || {}),
+          name: custName,
+          phone: custPhone,
+          email: custEmail
+        },
+        phone: custPhone,
+        email: custEmail,
+        ...(job.booking
+          ? {
+              booking: {
+                ...job.booking,
+                needsShopDetails: false,
+                filledOutAt: now,
+                decidedAt: Math.max(Number(job.booking.decidedAt || 0) || 0, now)
+              }
+            }
+          : {}),
+        updatedAt: now
+      }
+
+      const shouldSendWalkInToTodo = Boolean(
+        job.booking?.walkInCheckIn && job.booking?.needsShopDetails && getStatus(job) === 'Booked'
+      )
+
+      await localFirst.saveJob(updatedJob)
+      if (shouldSendWalkInToTodo) {
+        await localFirst.updateJobStatus(updatedJob.id, 'ToDo')
+      }
+      showDetailEditForm = false
+      statusBanner = shouldSendWalkInToTodo
+        ? `Saved "${nextName}" and added to the To-Do queue!`
+        : `Saved details for "${nextName}".`
+      render()
+    })
+
     wrapper.querySelector('#btn-print-tag')?.addEventListener('click', () => {
       activePrintMode = 'tag'
       render()
@@ -1237,7 +1527,17 @@ export function renderJobView(container, app, params = {}) {
       'shop-confirmed-dropoff-time',
       'shop-rejection-reason',
       'customer-dropoff-time-input',
-      'chat-msg-input'
+      'chat-msg-input',
+      'detail-edit-bike-make',
+      'detail-edit-bike-model',
+      'detail-edit-bike-color',
+      'detail-edit-bike-frame',
+      'detail-edit-due',
+      'detail-edit-max-price',
+      'detail-edit-customer-name',
+      'detail-edit-customer-phone',
+      'detail-edit-customer-email',
+      'detail-edit-notes'
     ]) {
       const el = wrapper.querySelector(`#${fieldId}`)
       if (el && el.value !== el.defaultValue) {

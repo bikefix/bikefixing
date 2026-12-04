@@ -14,6 +14,7 @@ import { renderJobsView } from '../views/JobsView.js'
 import { renderJobView, buildPrintableTicketHtml } from '../views/JobView.js'
 import { renderInvoiceView, computeInvoiceTotals } from '../views/InvoiceView.js'
 import { renderCustomersView } from '../views/CustomersView.js'
+import { renderCheckInView } from '../views/CheckInView.js'
 import {
   DEFAULT_VISIBLE_CUSTOMERS_LIMIT,
   buildCustomerIndex,
@@ -1955,6 +1956,179 @@ describe('Jobs, Bikes, Roles & Routing', () => {
         'btn-primary'
       )
       cleanupDetail()
+    }
+  })
+
+  it('generates a unique rotating Front-Desk QR, auto-claims on scan, auto-opens on front desk, and sends filled walk-ins to To-Do even with zero parts', async () => {
+    // 1. Route matching for /shop/:shopSlug/checkin and /checkin
+    expect(matchRoute('/shop/camden-cycles/checkin')).toMatchObject({
+      route: { name: 'shop-checkin' },
+      params: { shopSlug: 'camden-cycles' }
+    })
+    expect(matchRoute('/checkin')).toMatchObject({
+      route: { name: 'checkin' }
+    })
+
+    // 2. Desk QR button is visible to Shop Owner & Receptionist, hidden from Mechanic & Customer
+    localFirst.setRole('shop', {
+      displayName: 'Alex',
+      shopName: 'Camden Cycles',
+      shopId: 'shop_camden_cycles',
+      openingHours: 'Mon-Sat 9:00-18:00'
+    })
+    localFirst.state.profile.lastPublicPublishAt = Date.now()
+    const bookingKp = await CryptoKeys.getOrCreateBookingKeyPair()
+    localFirst.state.profile.bookingEncryptionPublicKey = bookingKp.publicKeyBase64
+    localFirst.state.profile.bookingEncryptionPrivateKeyJwk = bookingKp.privateKeyJwk
+    localFirst.saveState(true)
+
+    let deskNavigatedTo = ''
+    const shopJobsEl = document.createElement('div')
+    const cleanupShopJobs = renderJobsView(shopJobsEl, {
+      router: {
+        navigate: (url) => {
+          deskNavigatedTo = url
+        }
+      }
+    })
+    const deskBtn = shopJobsEl.querySelector('[data-testid="btn-desk-checkin-qr"]')
+    expect(deskBtn).not.toBeNull()
+    deskBtn.click()
+    await new Promise((r) => setTimeout(r, 20))
+    expect(shopJobsEl.querySelector('[data-testid="desk-checkin-qr-modal"]')).not.toBeNull()
+    const deskUrl1 = shopJobsEl.querySelector('[data-testid="desk-checkin-url"]').value
+    expect(deskUrl1).toContain('/shop/camden-cycles/checkin?t=dsk_')
+    expect(shopJobsEl.querySelector('[data-testid="desk-checkin-qr-svg"] svg')).not.toBeNull()
+
+    // Manual rotate generates a distinct unique QR URL
+    shopJobsEl.querySelector('[data-testid="btn-rotate-desk-qr"]').click()
+    const deskUrl2 = shopJobsEl.querySelector('[data-testid="desk-checkin-url"]').value
+    expect(deskUrl2).toContain('/shop/camden-cycles/checkin?t=dsk_')
+    expect(deskUrl2).not.toBe(deskUrl1)
+    const activeToken = new URL(deskUrl2, 'http://localhost').searchParams.get('t')
+    expect(activeToken).toMatch(/^dsk_[A-Z0-9]{4}_/)
+
+    // Print QR preview renders cleanly
+    shopJobsEl.querySelector('[data-testid="btn-print-desk-qr"]').click()
+    expect(shopJobsEl.querySelector('[data-testid="desk-checkin-print-placard"]')).not.toBeNull()
+
+    // When the active unique deskToken arrives via incoming_booking, front desk auto-opens that exact job & rotates the QR!
+    const claimedIncomingJob = {
+      id: 'job_desk_claim_test',
+      name: 'Walk-In #TEST',
+      status: 'Booked',
+      booking: {
+        status: 'accepted',
+        walkInCheckIn: true,
+        needsShopDetails: true,
+        deskToken: activeToken
+      }
+    }
+    localFirst.emitChange('incoming_booking', { job: claimedIncomingJob })
+    expect(deskNavigatedTo).toBe('/jobs/job_desk_claim_test')
+    expect(shopJobsEl.querySelector('[data-testid="desk-checkin-qr-modal"]')).toBeNull()
+    cleanupShopJobs()
+
+    localFirst.setRole('mechanic', { displayName: 'Dave' })
+    const mechEl = document.createElement('div')
+    const cleanupMech = renderJobsView(mechEl, {})
+    expect(mechEl.querySelector('[data-testid="btn-desk-checkin-qr"]')).toBeNull()
+    cleanupMech()
+
+    // 3. Brand-new walk-in customer (fresh storage, NO role yet) scans /shop/camden-cycles/checkin?t=<token>
+    //    -> IMMEDIATELY auto-claims the unique ticket BEFORE even filling out the form!
+    resetTestEnv()
+    expect(localFirst.hasRole()).toBe(false)
+    let submittedReq = null
+    const origSubmit = localFirst.submitBookingRequestToShop
+    const origFetchBundle = localFirst.fetchPublicShopBundle
+    localFirst.fetchPublicShopBundle = async () => ({
+      shopId: 'shop_camden_cycles',
+      shopName: 'Camden Cycles',
+      openingHours: 'Mon-Sat 9:00-18:00',
+      bookingEncryptionPublicKey: bookingKp.publicKeyBase64,
+      ownerPublicKey: 'pk_shop_owner_test'
+    })
+    const origVerify = localFirst.verifyPublicShopShareBundle
+    localFirst.verifyPublicShopShareBundle = async () => ({ valid: true })
+    localFirst.submitBookingRequestToShop = async (jobId, opts) => {
+      submittedReq = { jobId, opts }
+      return { sent: true, shopId: opts.shopId }
+    }
+
+    let navigatedTo = ''
+    try {
+      const checkInEl = document.createElement('div')
+      const cleanupCheckIn = renderCheckInView(
+        checkInEl,
+        {
+          route: { query: { t: activeToken } },
+          router: {
+            replace: (url) => {
+              navigatedTo = url
+            }
+          }
+        },
+        { shopSlug: 'camden-cycles' }
+      )
+      await new Promise((r) => setTimeout(r, 40))
+
+      // Immediately claimed on scan with zero role onboarding!
+      expect(checkInEl.querySelector('[data-testid="role-onboarding"]')).toBeNull()
+      expect(checkInEl.querySelector('[data-testid="walkin-ticket-claimed-banner"]')).not.toBeNull()
+      expect(localFirst.state.role).toBe('customer')
+      expect(submittedReq).not.toBeNull()
+      expect(submittedReq.opts.shopId).toBe('shop_camden_cycles')
+
+      const claimedJob = localFirst.state.jobs.find((j) => j.id === submittedReq.jobId)
+      expect(claimedJob).toBeDefined()
+      expect(claimedJob.booking.walkInCheckIn).toBe(true)
+      expect(claimedJob.booking.needsShopDetails).toBe(true)
+      expect(claimedJob.booking.deskToken).toBe(activeToken)
+      expect(claimedJob.services).toEqual([])
+
+      // Customer optionally adds Name + Phone and opens live ticket
+      checkInEl.querySelector('[data-testid="checkin-customer-name"]').value = 'Maya Patel'
+      checkInEl.querySelector('[data-testid="checkin-customer-phone"]').value = '+44 7700 900777'
+      checkInEl
+        .querySelector('[data-testid="walkin-checkin-form"]')
+        .dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
+      await new Promise((r) => setTimeout(r, 40))
+      expect(navigatedTo).toMatch(/^\/jobs\/job_/)
+      expect(localFirst.state.profile.displayName).toBe('Maya Patel')
+      cleanupCheckIn()
+
+      // 4. Receptionist opens the claimed job -> Fill Out Walk-In Job Details form is auto-expanded;
+      //    saving with ZERO parts automatically moves the job straight to ToDo for the Mechanic!
+      localFirst.setRole('receptionist', { displayName: 'Claire', shopName: 'Camden Cycles' })
+      const recDetailEl = document.createElement('div')
+      const cleanupRecDetail = renderJobView(recDetailEl, {}, { id: claimedJob.id })
+      expect(recDetailEl.querySelector('[data-testid="detail-edit-job-form"]')).not.toBeNull()
+      recDetailEl.querySelector('[data-testid="detail-edit-bike-make"]').value = 'Brompton'
+      recDetailEl.querySelector('[data-testid="detail-edit-bike-model"]').value = 'C Line Explore'
+      recDetailEl.querySelector('[data-testid="detail-edit-bike-frame"]').value = 'BRM-88412'
+      recDetailEl.querySelector('[data-testid="detail-edit-notes"]').value =
+        'Sturmey Archer indicator chain & gear cable'
+      recDetailEl.querySelector('[data-testid="btn-save-detail-job-fields"]').click()
+      await new Promise((r) => setTimeout(r, 40))
+
+      const filledJob = localFirst.state.jobs.find((j) => j.id === claimedJob.id)
+      expect(filledJob.name).toBe('Brompton C Line Explore')
+      expect(filledJob.booking.needsShopDetails).toBe(false)
+      expect(filledJob.services.length).toBe(0)
+      expect(getStatus(filledJob)).toBe('ToDo')
+      expect(
+        localFirst.getVisibleJobsForRole('mechanic').some((j) => j.id === claimedJob.id)
+      ).toBe(true)
+      const filledBike = localFirst.getBike(filledJob.bike)
+      expect(filledBike.make).toBe('Brompton')
+      expect(filledBike.model).toBe('C Line Explore')
+      expect(filledBike.frameNumber).toBe('BRM-88412')
+      cleanupRecDetail()
+    } finally {
+      localFirst.submitBookingRequestToShop = origSubmit
+      localFirst.fetchPublicShopBundle = origFetchBundle
+      localFirst.verifyPublicShopShareBundle = origVerify
     }
   })
 })

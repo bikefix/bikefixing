@@ -3,6 +3,16 @@ const loadHomeView = () => import('../views/HomeView.js').then((m) => m.renderHo
 export const routes = [
   { path: '/', name: 'home', load: loadHomeView },
   {
+    path: '/shop/:shopSlug/checkin',
+    name: 'shop-checkin',
+    load: () => import('../views/CheckInView.js').then((m) => m.renderCheckInView)
+  },
+  {
+    path: '/checkin',
+    name: 'checkin',
+    load: () => import('../views/CheckInView.js').then((m) => m.renderCheckInView)
+  },
+  {
     path: '/shop/:shopSlug/book',
     name: 'shop-book',
     meta: { section: 'new-job' },

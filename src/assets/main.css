@@ -1670,6 +1670,132 @@ body.has-selected-shop-footer {
   font-weight: 700;
 }
 
+/* Front-Desk Walk-In Check-In Page & Counter Placard */
+.walkin-checkin-card {
+  max-width: 640px;
+  margin: 0 auto;
+}
+
+.walkin-checkin-badge-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.walkin-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 0.78rem;
+  font-weight: 700;
+  background: rgba(237, 104, 3, 0.2);
+  border: 1px solid rgba(237, 104, 3, 0.55);
+  color: #ffb37a;
+}
+
+.verified-shop-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 0.78rem;
+  font-weight: 700;
+  background: rgba(51, 182, 121, 0.18);
+  border: 1px solid #33b679;
+  color: #7ee2a8;
+}
+
+.walkin-optional-box {
+  margin-top: 12px;
+  padding: 12px 14px;
+  border-radius: 8px;
+  background: var(--surface-raised);
+  border: 1px solid var(--border-dark);
+}
+
+.walkin-optional-title {
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: var(--text-secondary);
+  margin-bottom: 10px;
+}
+
+.walkin-submit-row {
+  margin-top: 16px;
+}
+
+.walkin-submit-btn {
+  width: 100%;
+  padding: 12px 18px;
+  font-size: 1rem;
+  font-weight: 700;
+}
+
+.detail-edit-job-panel {
+  border: 1px solid rgba(237, 104, 3, 0.45);
+  background: rgba(237, 104, 3, 0.08);
+}
+
+.desk-checkin-print-placard {
+  background: #ffffff;
+  color: #111827;
+  border: 3px solid #111827;
+  border-radius: 12px;
+  padding: 20px;
+  margin-bottom: 16px;
+  text-align: center;
+}
+
+.desk-checkin-placard-header h3 {
+  margin: 0 0 4px;
+  font-size: 1.5rem;
+  color: #111827;
+}
+
+.desk-checkin-placard-header p {
+  margin: 0 0 12px;
+  font-size: 1rem;
+  font-weight: 700;
+  color: #ed6803;
+}
+
+.desk-checkin-placard-qr {
+  display: inline-block;
+  padding: 12px;
+  background: #ffffff;
+  border: 1px solid #e5e7eb;
+  border-radius: 8px;
+}
+
+.desk-checkin-placard-steps {
+  text-align: left;
+  max-width: 420px;
+  margin: 14px auto 0;
+  padding-left: 20px;
+  font-size: 0.92rem;
+  line-height: 1.5;
+  color: #1f2937;
+}
+
+.desk-checkin-placard-footer {
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid #e5e7eb;
+  font-size: 0.85rem;
+  color: #4b5563;
+}
+
+@media print {
+  .no-print {
+    display: none !important;
+  }
+}
+
 @media print {
   .selected-shop-footer {
     display: none !important;

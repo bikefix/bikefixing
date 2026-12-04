@@ -1,5 +1,7 @@
 # Bikefix Data Architecture, Firestore & Raspberry Pi Sync Guide
 
+> **TL;DR:** Your phone or computer is always the main home for your data — nothing goes online unless you turn on Sync, book or share a job, or publish a shop storefront. Any private info that leaves your device (jobs, bikes, customer lists, wholesale costs, chats, and bookings) is locked with a secret key first, so Firebase or a shop Raspberry Pi only ever stores unreadable scrambled text. Only the storefront info a shop chooses to publish (name, opening hours, map pin, pages, and public service menu) is public — and it is digitally stamped so nobody can fake or tamper with it. Shops can sync staff devices over the cloud or keep all workshop records 100% inside the shop on a Raspberry Pi over local Wi-Fi.
+
 Bikefix is **local-first** and **zero-knowledge by default**. All workshop records, bikes, customers, parts, and repair jobs live locally on your device first, and only leave the device when you explicitly enable **Data Sync**, **book/share a job**, or **publish your public storefront / Customer Menu**.
 
 ---
@@ -93,7 +95,7 @@ Bikefix is **local-first** and **zero-knowledge by default**. All workshop recor
 ### Core Entities
 
 1. **Jobs (`jobs`)**
-   - Fields: `id`, `name`, `description`, `status` (`Booked`, `ToDo`, `AwaitingParts`, `AwaitingCustomer`, `Ready`, `Collected`, `filed`), `due`, `maxPrice` (auto-calculated 10% above selected items until edited), `bike` (linked bike ID), `theBike`, `customer` (`name`, `phone`, `email`), `services` (parts + labour line items), `booking` (`status`, `deliveryStatus`, `bookingRequestId`, `customerDropOffTime`, `shopConfirmedTime`, `rejectionReason`, `decidedAt`, `selfBooked`), `invoice` (`invoiceNumber`, `vatRate`, `discount`, `status`, `paidAt`, `notes`), `sharing` (`enabled`, `docId`, `password`, `editorSecret`, `readOnly`, `allowedPublicKeys`), `chat`, `logs`, `shopId`, `shopName`, `createdByRole`, `createdAt`, `updatedAt`.
+   - Fields: `id`, `name`, `description`, `status` (`Booked`, `ToDo`, `AwaitingParts`, `AwaitingCustomer`, `Ready`, `Collected`, `filed`), `due`, `maxPrice` (auto-calculated 10% above selected items until edited), `bike` (linked bike ID), `theBike`, `customer` (`name`, `phone`, `email`), `services` (parts + labour line items), `booking` (`status`, `deliveryStatus`, `bookingRequestId`, `walkInCheckIn`, `needsShopDetails`, `customerDropOffTime`, `shopConfirmedTime`, `rejectionReason`, `decidedAt`, `selfBooked`), `invoice` (`invoiceNumber`, `vatRate`, `discount`, `paid`, `paidDate`, `paymentMethod`, `notes`), `sharing` (`enabled`, `docId`, `password`, `editorSecret`, `readOnly`, `allowedPublicKeys`), `chat`, `logs`, `shopId`, `shopName`, `createdByRole`, `createdAt`, `updatedAt`.
    - Marking a job `Ready` or `Collected` automatically links the bicycle's phone number onto the job for front-desk handover, and highlights the prominent **Invoice** CTA linking to `/jobs/:id/invoice`.
 2. **Bikes (`bikes`)**
    - Stored separately from jobs so returning bikes keep a reusable service history.

@@ -1,5 +1,7 @@
 # Bikefix Customer Journey & Where Your Data Lives
 
+> **TL;DR:** You do not need an account or password to use Bikefix. Your bikes and repair history live on your own phone or computer and stay yours forever — even if you switch bike shops. To book a repair, pick a nearby shop and tap book, or just scan the unique QR code at the shop's front desk when you walk in. While your bike is being fixed, you can track progress live, chat with the shop, and view your final invoice. All personal details are scrambled before going online, so only you and the shop fixing your bike can read them. Turn on Sync or save a backup file if you ever want to move your history to a new phone.
+
 Welcome to **Bikefix**. Unlike traditional booking portals that lock your bike history behind an account and store all your personal details on someone else's server, Bikefix is **local-first** and **zero-knowledge by default**.
 
 This guide walks you through the entire customer experience — from finding a local bike shop and sending a zero-touch encrypted booking, to chatting with reception & mechanics, viewing your final invoice, and keeping your bike's lifetime service record — and explains **exactly where your data lives at every step**.
@@ -106,7 +108,10 @@ flowchart LR
     - **Accepts** with a **Shop Confirmed Drop-off Time** (both your requested time and the shop's confirmed time appear clearly with a green `✅ Accepted` banner — and the workshop's parts/labour editor locks on your view so quotes stay accurate), or
     - **Rejects** with a clear **Rejection Reason** (for example, if the workshop is fully booked).
   - You see the shop's response live on `/jobs` and `/job/:id`.
-- **If you walked in at reception:**
+- **If you walked in off the street (Front-Desk Check-In QR):**
+  - Point your phone camera at the unique single-use QR code shown on the front desk screen (`/shop/:shopSlug/checkin?t=...`). Even if you have never used Bikefix before, there is no account creation or role picker — scanning immediately claims your unique ticket (e.g. `#K4M9`) and pops it open on the front desk computer!
+  - Optionally enter your **Name** and **Phone Number** on your phone (or let the desk fill everything in while you hold your bike) and tap **Save My Details &amp; Open Live Ticket** — as the shop fills in your bike details and sends it to the workshop `To-Do` queue, your phone and permanent bike garage update live.
+- **Or if reception already typed up a job for you:**
   - Scan the shop's printed or on-screen **Tracking QR** code (`ro=1`). Even on a brand-new phone, Bikefix automatically sets up Customer mode and opens your live repair ticket straight away — or click **Track** on `/jobs` to paste a Tracking Link manually.
   - **View & Chat (`ro=1`)** links let you watch live status updates, view parts/labour totals & invoices, and chat with the workshop without accidentally overwriting workshop fields.
 

@@ -566,6 +566,15 @@ export function createFirestoreSharedJobMethods(core) {
                   })
                   core._ensureBikeForJob(currentTargetJob)
                   currentTargetJob.status = getStatus(currentTargetJob)
+                  if (
+                    core.state?.role === 'customer' &&
+                    core.state?.profile &&
+                    (!core.state.profile.displayName ||
+                      core.state.profile.displayName === 'Walk-In Customer') &&
+                    currentTargetJob.customer?.name
+                  ) {
+                    core.state.profile.displayName = currentTargetJob.customer.name
+                  }
 
                   const nextBooking = currentTargetJob.booking
                   if (

@@ -223,6 +223,7 @@ export function createFirestoreBookingInboxMethods(core) {
           editorSecret: freshJob.sharing.editorSecret || '',
           jobId: freshJob.id,
           shopId,
+          ...(freshJob.booking?.deskToken ? { deskToken: freshJob.booking.deskToken } : {}),
           submittedAt: Date.now()
         }
         const ciphertext = await core.CryptoKeys.sealForBookingPublicKey(envelope, bookingEncKey)
@@ -386,12 +387,14 @@ export function createFirestoreBookingInboxMethods(core) {
           return { skipped: true, reason: 'INCOMPLETE_ENVELOPE' }
         }
 
+        const envelopeDeskToken = String(envelope?.deskToken || '').trim()
         const existingLocal = (core.state?.jobs || []).find(
           (j) =>
             j &&
             ((j.sharing && (j.sharing.docId === docId || j.sharing.collection === docId)) ||
               (envelopeJobId && j.id === envelopeJobId) ||
-              (j.booking && j.booking.bookingRequestId === requestId))
+              (j.booking && j.booking.bookingRequestId === requestId) ||
+              (envelopeDeskToken && j.booking?.deskToken === envelopeDeskToken))
         )
         if (existingLocal) {
           this._processedBookingReqIds.add(requestId)

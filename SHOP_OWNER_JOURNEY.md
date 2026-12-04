@@ -1,5 +1,7 @@
 # Bikefix Bike Shop Owner Journey & Where Your Workshop Data Lives
 
+> **TL;DR:** Bikefix lets you run your whole bike shop while keeping your data 100% yours — and it keeps working even if the shop internet goes down. Set up your shop, add your parts (your wholesale costs and suppliers stay completely hidden from customers), and publish your public page so local riders can find you and book in. Online bookings land in a **Pending Approval** list, and walk-in customers scan a fresh QR code at the front desk so their ticket pops right open on your computer and goes straight to the mechanic's To-Do queue. Owner, Reception, and Mechanic screens can sync over the cloud or privately over your own shop Wi-Fi. Keep your Master Passphrase and Recovery Code somewhere safe, because nobody else can unlock your backups.
+
 Welcome to **Bikefix for Bike Shops**. Bikefix is designed so you **own 100% of your workshop data**, keep working even if the shop's internet goes down, collaborate live across reception PCs and mechanic tablets (via Cloud Sync **or** 100% on your shop's Local Wi-Fi LAN), receive encrypted online customer bookings straight into a **Pending Approval** queue, and publish a cryptographically verified public storefront — **without ever exposing your customer directory, jobs, or wholesale costs to the cloud**.
 
 This guide walks you through setting up and running your bike shop on Bikefix, and explains **exactly where every piece of your workshop's data lives and who can see it**.
@@ -172,8 +174,11 @@ Each staff member switches their own device to the role that matches their works
    - Review the requested items and drop-off time, then **Accept** (with your confirmed drop-off time) or **Reject** (with a reason) right inline — or open `/job/:id` to chat first.
    - **Clean handoff across staff:** The moment either Owner or Receptionist accepts a booking, **Pending Approval clears** and the **Accept/Reject controls disappear for everyone** (Owner, Receptionist, Mechanic, and Customer) so nobody is asked to accept an already-approved job again.
    - Pre-shared online bookings omit redundant `Share` / `Tracking QR` buttons on `/jobs` cards and collapse **Backup Sync Link &amp; QR** inside `/job/:id`.
-2. **Walk-In Jobs Created at Reception (`Tracking QR`):**
-   - Book walk-in customers inline at reception (creating the customer & bike on the fly if new), then click **Tracking QR** on `/jobs` to display or print an offline-readable QR code (`ro=1`). When the customer scans it, Bikefix automatically lands them on their live ticket.
+2. **Walk-In Customers Off the Street (Unique Rotating `Desk QR` &amp; Auto-To-Do):**
+   - Click **`Desk QR`** in the `/jobs` header (Owner &amp; Receptionist) to display a **unique single-use QR code** (`/shop/:shopSlug/checkin?t=dsk_...`, ticket `#XXXX`) that automatically rotates to a brand-new code after every claimed job so you always get the exact right ticket.
+   - The moment a brand-new walk-in customer scans the QR on their phone, they skip role onboarding and immediately claim that exact unique ticket — **the front desk computer automatically closes the QR modal, rotates the QR for the next walk-in, and opens that claimed job** with **Fill Out Walk-In Job &amp; Bike Details** expanded!
+   - Fill out the bike make/model/colour/frame number/notes (the customer can also add their name/phone on their phone simultaneously) and click **Save &amp; Send to To-Do Queue** — the job moves straight into the Mechanic's **`To-Do`** queue automatically **even if no parts have been added yet**.
+   - *(You can also book walk-ins yourself inline at reception and display/print a per-job **Tracking QR** code (`ro=1`).)*
 3. **End-to-End Encrypted Multi-Staff Chat (`/job/:id`):**
    - Receptionists can confirm drop-off and handover times, and Mechanics can ask customers to approve extra parts/quotes directly inside `/job/:id` — every message is ECDSA-signed by the sender's device key and encrypted with the job's Share Key.
 4. **Prominent Completed Invoices (`Ready` / `Collected` / `filed`):**

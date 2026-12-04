@@ -1,5 +1,7 @@
 # Bikefix
 
+> **TL;DR:** Bikefix is an offline-friendly web app for bike repair shops and cyclists. Everything starts on your own phone or computer, and private info is scrambled before it ever leaves your device so even the cloud cannot read it. Customers can find nearby shops, book online, or scan a unique QR code at the front desk when they walk in, then chat with the shop and view their invoice when the bike is ready. Shop owners, receptionists, and mechanics each get their own tailored screen and can sync over the cloud or privately over their own shop Wi-Fi.
+
 A local-first, offline-capable workshop management web app and storefront CMS for **Bikefix**, built with **Vanilla JavaScript**, **Native Browser APIs**, **Vite**, and **Firebase**.
 
 > **Guides & Data Privacy Documentation:**
@@ -13,7 +15,8 @@ A local-first, offline-capable workshop management web app and storefront CMS fo
 
 ### Local-First Workshop Portal & Offline-Ready Routes
 All lazy route chunks are precached by `public/sw.js` via build-time `precache-manifest.json` so every route works offline:
-- `/` — Public Storefront & Bike Shop Map (plus direct shop routes `/shop/:shopSlug`, `/shop/:shopSlug/book`, `/shop/:shopSlug/:pageSlug`, and CMS slugs)
+- `/` — Public Storefront & Bike Shop Map (plus direct shop routes `/shop/:shopSlug`, `/shop/:shopSlug/book`, `/shop/:shopSlug/checkin`, `/shop/:shopSlug/:pageSlug`, and CMS slugs)
+- `/shop/:shopSlug/checkin` *(and `/checkin`)* — Zero-friction **Front-Desk Walk-In Check-In** page (brand-new walk-in customers scan the counter QR, enter their name/phone without role onboarding, and claim a live repair ticket for the shop team to fill out)
 - `/jobs` — Workshop / Reception / Mechanic / My Bikes dashboard with **Pending Approval** inbox, live search, status filter tabs & pagination
 - `/jobs/new` — Dedicated Add / Book a Job URL (supports `?shop=`, `?parts=`, `?make=`, `?model=`, `?dropoff=`, `?notes=`, `?bike=`, `?customer=` deep links)
 - `/jobs/:id` *(and `/job/:id`)* — Single repair job detail, status pipeline, parts/labour, booking confirmation, prominent completed **Invoice** callout & E2EE chat
@@ -34,7 +37,8 @@ Click the active role badge in the header to switch roles (each device preserves
 ### Zero-Touch Encrypted Booking Inbox & Prominent Invoices
 - **Automatic Customer → Shop Delivery (`shop_bookings/{shopId}/requests`)**: When a customer books into a published shop, their browser creates the encrypted `shared_jobs/{docId}` ticket and seals its access credentials with the shop's public **ECDH P-256** booking key (`bookingEncryptionPublicKey`, published in `shop_public/{shopId}`). Offline bookings queue automatically and flush on reconnect.
 - **Live Pending Approval Queue**: Incoming bookings decrypt locally on **Bike Shop Owner** and **Receptionist** devices (using the shop's private booking key synced inside the encrypted workshop vault), play a bicycle freewheel alert sound, and appear in **Pending Approval** with inline confirmed drop-off time + Accept / Reject. Once accepted by any front-desk staff member, Accept/Reject controls disappear across all roles; self-booked bikes at your own shop skip Pending Approval automatically.
-- **Streamlined Sharing UI**: Pre-shared online bookings omit redundant `Share` buttons on `/jobs` cards and collapse backup share details on `/job/:id`, while walk-in reception jobs keep the one-click **Tracking QR** (auto-onboarding customers on scan) and local personal customer jobs keep manual **Share**.
+- **Front-Desk Walk-In Check-In QR (`Desk QR`)**: Bike Shop Owners and Receptionists display a **unique single-use QR code** (`/shop/:shopSlug/checkin?t=dsk_...`, matching ticket `#XXXX`) that automatically rotates after every claimed job. The moment a brand-new walk-in customer scans it (zero role onboarding), their phone immediately claims that exact unique ticket, the front desk computer automatically closes the QR modal and opens that claimed job with **Fill Out Walk-In Job Details** ready, and clicking **Save &amp; Send to To-Do Queue** moves it straight into the Mechanic's `To-Do` queue even with zero parts added yet.
+- **Streamlined Sharing UI**: Pre-shared online & walk-in check-in bookings omit redundant `Share` buttons on `/jobs` cards and collapse backup share details on `/job/:id`, while reception-created jobs keep the one-click **Tracking QR** (auto-onboarding customers on scan) and local personal customer jobs keep manual **Share**.
 - **Prominent Completed Invoices**: Once a job reaches `Ready`, `Collected`, or `filed`, a highlighted **Job Completed — Invoice Ready / Paid** callout banner on `/job/:id` and a primary **View Invoice** button on `/jobs` link straight to `/jobs/:id/invoice`.
 
 ### Zero-Knowledge Sync, Hybrid LAN + Firebase & Public Storefront
@@ -83,23 +87,25 @@ bikefixing/
 │   │   ├── JobsView.js          # Workshop / Reception / Mechanic / Customer dashboard
 │   │   ├── JobView.js           # Single job detail, booking approval, invoice callout & E2EE chat
 │   │   ├── InvoiceView.js       # Dedicated printable & customer read-only invoice page
+│   │   ├── CheckInView.js       # Zero-friction /shop/:slug/checkin walk-in customer check-in
 │   │   ├── CustomersView.js     # Dedicated /customers directory & CSV import page
 │   │   ├── LoginView.js         # /profile & /login role, staff names & map pin settings
 │   │   ├── SyncView.js          # Cloud / LAN sync, QR pairing, Connected Devices & backups
 │   │   ├── RoleOnboarding.js    # First-visit role & shop setup flow
 │   │   ├── printTicket.js       # Printable workshop bike tag & customer receipt
-│   │   └── jobs/                # PendingBookingsPanel, CustomersPanel, PartsCataloguePanel,
-│   │                            # BikesPanel, PagesManagerPanel, ShareModal
-│   └── __tests__/               # Vitest unit & DOM integration test suite (5 files, 93 tests)
+│   │   └── jobs/                # PendingBookingsPanel, DeskCheckInModal, CustomersPanel,
+│   │                            # PartsCataloguePanel, BikesPanel, PagesManagerPanel, ShareModal
+│   └── __tests__/               # Vitest unit & DOM integration test suite (5 files, 94 tests)
 │       ├── jobsAndRoles.spec.js
 │       ├── partsAndPages.spec.js
 │       ├── publicShops.spec.js
 │       ├── syncAndCrypto.spec.js
 │       └── postcodeLookup.spec.js
-├── tests/                       # Playwright + Firestore/Functions Emulator E2E suites (22 suites)
+├── tests/                       # Playwright + Firestore/Functions Emulator E2E suites (23 suites)
 │   ├── run-e2e-emulator.mjs     # Unified E2E runner (--watch, --headed, --only, --list)
 │   ├── e2e-helpers.mjs          # Preview server, emulator helpers & 2x2 watch window tiling
 │   ├── e2e-booking-inbox-emulator.mjs
+│   ├── e2e-walkin-desk-checkin-emulator.mjs # Street-to-fixed walk-in Desk QR check-in flow
 │   ├── e2e-job-lifecycle-chat-emulator.mjs
 │   ├── e2e-job-lifecycle-lan-emulator.mjs   # 4-device hybrid LAN + Firebase lifecycle test
 │   └── ...                      # 19 additional cloud, LAN, security, PWA, offline & MCP suites
@@ -129,22 +135,23 @@ npm run lan-sync
 # Public Storefront MCP stdio bridge
 npm run mcp:public
 
-# Unit & DOM integration tests (Vitest — 5 files, 93 tests)
+# Unit & DOM integration tests (Vitest — 5 files, 94 tests)
 npx vitest run
 
-# Full Playwright + Local Firestore & Cloud Functions Emulator E2E suite (22 suites)
+# Full Playwright + Local Firestore & Cloud Functions Emulator E2E suite (23 suites)
 npm run test:e2e:emulator
 
 # Watch E2E tests live in visible tiled browser windows
 npm run test:e2e:chat           # 2-window E2EE chat test
 npm run test:e2e:lifecycle      # 2-window full Firebase job lifecycle test
 npm run test:e2e:lifecycleLAN   # 4-window 2x2 hybrid LAN (Owner/Reception/Mechanic) + Firebase (Customer) test
+npm run test:e2e:walkin         # 3-window street-to-fixed Walk-In Desk QR check-in test
 npm run test:e2e:watch -- <filter>
 
 # Cloud Functions security suite only
 npm run test:functions:emulator
 
-# Full production pre-flight (build web + functions + Vitest + all 22 E2E suites)
+# Full production pre-flight (build web + functions + Vitest + all 23 E2E suites)
 npm run test:production
 
 # Version bump & full release pipeline (lint, build, Vitest, E2E, git push, Firebase deploy)

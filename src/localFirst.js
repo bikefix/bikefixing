@@ -2034,12 +2034,26 @@ class LocalFirstCore extends EventTarget {
         current.make = habit.bikeRecord.make || current.make
         current.model = habit.bikeRecord.model || current.model
         current.color = habit.bikeRecord.color || current.color
+        if (habit.bikeRecord.frameNumber) {
+          current.frameNumber = habit.bikeRecord.frameNumber
+        }
         current.notes = habit.bikeRecord.notes || current.notes
+        const recCustName = String(habit.bikeRecord.customer?.name || '').trim()
+        const recCustEmail = String(habit.bikeRecord.customer?.email || '').trim()
         const recPhone = (habit.bikeRecord.phone || habit.bikeRecord.customer?.phone || '').trim()
         if (recPhone && !current.phone) {
           current.phone = recPhone
+        }
+        if (recCustName || recPhone || recCustEmail) {
           if (!current.customer) current.customer = { name: '', phone: '', email: '' }
-          if (!current.customer.phone) current.customer.phone = recPhone
+          if (
+            recCustName &&
+            (!current.customer.name || current.customer.name === 'Walk-In Customer')
+          ) {
+            current.customer.name = recCustName
+          }
+          if (recPhone && !current.customer.phone) current.customer.phone = recPhone
+          if (recCustEmail && !current.customer.email) current.customer.email = recCustEmail
         }
         current.history = Array.from(mergedHistMap.values()).sort(
           (a, b) => (b.timestamp || 0) - (a.timestamp || 0)

@@ -42,7 +42,7 @@ Bikefix is **local-first** and **zero-knowledge by default**. All workshop recor
 
 | Storage Layer | Key / Store | Purpose |
 | :--- | :--- | :--- |
-| **`localStorage`** | `habitual_tracker_v1` | Primary local state store for fast synchronous reads/writes. Also stores small offline retry queues (`bikefix_offline_chat_outbox`, `bikefix_dirty_shared_jobs`, `bikefix_offline_booking_outbox`) that auto-flush on reconnect. |
+| **`localStorage`** | `bikefix_tracker_v1` | Primary local state store for fast synchronous reads/writes. Also stores small offline retry queues (`bikefix_offline_chat_outbox`, `bikefix_dirty_shared_jobs`, `bikefix_offline_booking_outbox`) that auto-flush on reconnect. On startup, legacy Habitual state and settings keys are migrated to Bikefix keys. |
 | **IndexedDB** | Automatic spillover (`SimpleIDB`) | Automatically migrated when `localStorage` approaches browser quota limits or throws `QuotaExceededError` (hydrating cleanly on boot without onboarding flash). Also caches public CMS pages (`anywhere`) and public bike shop listings (`shop_public`) for offline use. |
 | **Web Crypto Keys** | Local key store (`CryptoKeys`) | Per-device **ECDSA P-256** signing keypair (signs shared jobs, chat, booking requests, workshop sync writes, and public storefront bundles) plus the shop's **ECDH P-256** booking encryption keypair (publishes public key in `shop_public`; keeps private JWK strictly local and inside encrypted `workshop_sync` for Receptionist devices). |
 

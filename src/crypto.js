@@ -1,3 +1,5 @@
+import { STORAGE_KEYS, LEGACY_STORAGE_KEYS } from './core/constants.js'
+
 function getSubtleCrypto() {
   if (typeof globalThis !== 'undefined' && globalThis.crypto && globalThis.crypto.subtle) {
     return globalThis.crypto.subtle
@@ -173,7 +175,8 @@ export const E2EE = {
           window.location.protocol === 'file:' ||
           window.location.search.includes('emulator=true') ||
           (typeof localStorage !== 'undefined' &&
-            localStorage.getItem('habitual_use_firestore_emulator') === 'true'))) ||
+            (localStorage.getItem(STORAGE_KEYS.USE_EMULATOR) ||
+              localStorage.getItem(LEGACY_STORAGE_KEYS.USE_EMULATOR)) === 'true'))) ||
       (typeof process !== 'undefined' &&
         process.env &&
         (process.env.VITEST ||
@@ -423,7 +426,8 @@ export const CryptoKeys = {
     if (typeof localStorage !== 'undefined') {
       try {
         const item =
-          localStorage.getItem('habitual_ec_keypair') || localStorage.getItem('bikefix_ec_keypair')
+          localStorage.getItem(STORAGE_KEYS.EC_KEYPAIR) ||
+          localStorage.getItem(LEGACY_STORAGE_KEYS.EC_KEYPAIR)
         if (item) stored = JSON.parse(item)
       } catch (e) {
         console.warn('Error reading stored keypair:', e)
@@ -476,8 +480,7 @@ export const CryptoKeys = {
               privateKeyJwk: privJwk,
               publicKeySpki: pubSpki
             })
-            localStorage.setItem('habitual_ec_keypair', serialized)
-            localStorage.setItem('bikefix_ec_keypair', serialized)
+            localStorage.setItem(STORAGE_KEYS.EC_KEYPAIR, serialized)
           } catch (e) {
             console.warn('Unable to store keypair in localStorage:', e)
           }
@@ -498,8 +501,8 @@ export const CryptoKeys = {
       if (typeof localStorage !== 'undefined') {
         try {
           const raw =
-            localStorage.getItem('bikefix_ec_keypair') ||
-            localStorage.getItem('habitual_ec_keypair')
+            localStorage.getItem(STORAGE_KEYS.EC_KEYPAIR) ||
+            localStorage.getItem(LEGACY_STORAGE_KEYS.EC_KEYPAIR)
           if (raw) {
             const parsed = JSON.parse(raw)
             if (
@@ -561,8 +564,7 @@ export const CryptoKeys = {
               privateKeyJwk: privJwk,
               publicKeySpki: pubSpki
             })
-            localStorage.setItem('habitual_ec_keypair', serialized)
-            localStorage.setItem('bikefix_ec_keypair', serialized)
+            localStorage.setItem(STORAGE_KEYS.EC_KEYPAIR, serialized)
           } catch (e) {
             console.warn('Unable to store imported keypair in localStorage:', e)
           }

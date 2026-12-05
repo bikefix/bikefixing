@@ -1,4 +1,4 @@
-import { STORAGE_KEYS } from '../core/constants.js'
+import { STORAGE_KEYS, LEGACY_STORAGE_KEYS } from '../core/constants.js'
 import { ROLES, isBlankOrGenericDisplayName, normalizeRoleNames } from '../core/geoPricing.js'
 
 export function createSyncManager(core) {
@@ -6,8 +6,15 @@ export function createSyncManager(core) {
   let initialPassphrase = ''
   try {
     if (typeof localStorage !== 'undefined') {
-      initialEnabledTargets = JSON.parse(localStorage.getItem(STORAGE_KEYS.SYNC_TARGETS) || '[]')
-      initialPassphrase = localStorage.getItem(STORAGE_KEYS.SYNC_PASSPHRASE) || ''
+      initialEnabledTargets = JSON.parse(
+        localStorage.getItem(STORAGE_KEYS.SYNC_TARGETS) ||
+          localStorage.getItem(LEGACY_STORAGE_KEYS.SYNC_TARGETS) ||
+          '[]'
+      )
+      initialPassphrase =
+        localStorage.getItem(STORAGE_KEYS.SYNC_PASSPHRASE) ||
+        localStorage.getItem(LEGACY_STORAGE_KEYS.SYNC_PASSPHRASE) ||
+        ''
     }
   } catch (e) {
     initialEnabledTargets = []

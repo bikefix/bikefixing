@@ -148,8 +148,15 @@ async function run() {
 
     // Verify Firefox starts completely empty
     await custPage.goto(`${server.baseUrl}/?emulator=1`, { waitUntil: 'domcontentloaded' })
-    const ffPreState = await custPage.evaluate(() => localStorage.getItem('habitual_v2_state'))
-    assert.equal(ffPreState, null, 'Firefox customer browser must start with empty localStorage')
+    const ffPreState = await custPage.evaluate(() => ({
+      current: localStorage.getItem('bikefix_tracker_v1'),
+      legacy: localStorage.getItem('habitual_tracker_v1')
+    }))
+    assert.deepEqual(
+      ffPreState,
+      { current: null, legacy: null },
+      'Firefox customer browser must start with empty localStorage'
+    )
 
     await onboardRole(custPage, server.baseUrl, 'customer', 'Taylor Cyclist')
 

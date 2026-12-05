@@ -146,8 +146,11 @@ async function run() {
 
     // Verify Firefox starts completely clean (zero localStorage data pollution)
     await ffPage.goto(`${server.baseUrl}/?emulator=1`, { waitUntil: 'domcontentloaded' })
-    const ffPreState = await ffPage.evaluate(() => localStorage.getItem('habitual_v2_state'))
-    assert.equal(ffPreState, null, 'Firefox must start with completely empty localStorage')
+    const ffPreState = await ffPage.evaluate(() => ({
+      current: localStorage.getItem('bikefix_tracker_v1'),
+      legacy: localStorage.getItem('habitual_tracker_v1')
+    }))
+    assert.deepEqual(ffPreState, { current: null, legacy: null }, 'Firefox must start with empty state')
 
     // Open the exact pairing link in Firefox
     await ffPage.goto(firefoxPairingUrl, { waitUntil: 'domcontentloaded' })

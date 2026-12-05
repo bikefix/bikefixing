@@ -532,7 +532,7 @@ describe('Jobs, Bikes, Roles & Routing', () => {
     expect(rendered).not.toContain('<img src=x')
     expect(rendered).toContain('<strong>safe</strong>')
 
-    expect(STORAGE_KEYS.STATE).toBe('habitual_tracker_v1')
+    expect(STORAGE_KEYS.STATE).toBe('bikefix_tracker_v1')
     expect(COLLECTIONS.WORKSHOP_SYNC).toBe('workshop_sync')
     expect(COLLECTIONS.SHOP_PUBLIC).toBe('shop_public')
     expect(SIGNING_CONTRACTS.deletePublicShop('shop_camden', 12345)).toBe(

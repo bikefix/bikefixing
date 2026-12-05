@@ -39,7 +39,13 @@ import {
 import { createFirestoreSyncTarget } from './sync/firestoreTarget.js'
 import { createLocalLanSyncTarget } from './sync/localLanTarget.js'
 import { createSyncManager } from './sync/syncManager.js'
-import { STORAGE_KEYS, COLLECTIONS, SIGNING_CONTRACTS } from './core/constants.js'
+import {
+  STORAGE_KEYS,
+  LEGACY_STORAGE_KEYS,
+  migrateLegacyStorageKeys,
+  COLLECTIONS,
+  SIGNING_CONTRACTS
+} from './core/constants.js'
 import {
   isFreewheelSoundEnabled,
   setFreewheelSoundEnabled,
@@ -82,6 +88,10 @@ export {
 class LocalFirstCore extends EventTarget {
   constructor() {
     super()
+    const migrationFailures = migrateLegacyStorageKeys()
+    migrationFailures.forEach(({ legacyKey, error }) => {
+      console.warn(`Could not migrate legacy storage key "${legacyKey}":`, error)
+    })
     this.STORAGE_KEY = STORAGE_KEY
     this.CURRENT_YEAR = CURRENT_YEAR
     this.COLOR_PALETTE = COLOR_PALETTE
@@ -95,7 +105,11 @@ class LocalFirstCore extends EventTarget {
     this._idbHydrated = false
     this._lastLoadedRawJson = null
     this.activeStorageEngine =
-      (typeof localStorage !== 'undefined' && localStorage.getItem('habitual_storage_engine')) ||
+      (typeof localStorage !== 'undefined' &&
+        (localStorage.getItem(STORAGE_KEYS.ACTIVE_STORAGE_ENGINE) ||
+          localStorage.getItem(LEGACY_STORAGE_KEYS.ACTIVE_STORAGE_ENGINE) ||
+          localStorage.getItem(STORAGE_KEYS.STORAGE_ENGINE) ||
+          localStorage.getItem(LEGACY_STORAGE_KEYS.STORAGE_ENGINE))) ||
       'localStorage'
     this.CLIENT_ID = this._initClientId()
     this.state = createInitialState()
@@ -150,27 +164,24 @@ class LocalFirstCore extends EventTarget {
   autoMigrateToIndexedDB(payloadStr, reason = 'quota') {
     const dataStr = payloadStr || JSON.stringify(this.getPayloadFromState())
     const previousEngine = this.activeStorageEngine
-    if (typeof localStorage !== 'undefined') {
-      try {
-        // Free the large monolithic state entry in localStorage so metadata keys can still be written
-        localStorage.removeItem(this.STORAGE_KEY)
-      } catch (e) {
-        // ignore
-      }
-    }
     this.setStorageEngine('indexedDB')
     if (typeof localStorage !== 'undefined') {
       try {
-        localStorage.setItem('habitual_v2_active_engine', 'indexedDB')
+        localStorage.setItem(STORAGE_KEYS.ACTIVE_STORAGE_ENGINE, 'indexedDB')
       } catch (e) {
         // ignore
       }
     }
     return this.IndexedDBDriver.setItem(this.STORAGE_KEY, dataStr)
-      .catch((err) => {
-        console.warn('IndexedDB driver write during auto-migration note:', err)
-      })
       .then(() => {
+        if (typeof localStorage !== 'undefined') {
+          try {
+            localStorage.removeItem(this.STORAGE_KEY)
+            localStorage.removeItem(LEGACY_STORAGE_KEYS.STATE)
+          } catch (err) {
+            console.warn('Could not clear local state after IndexedDB migration:', err)
+          }
+        }
         this.requestPersistentStorage().catch(() => {})
         this.emitChange('storage_migrated', {
           from: previousEngine,
@@ -178,6 +189,18 @@ class LocalFirstCore extends EventTarget {
           reason
         })
         return { migrated: true, engine: 'indexedDB', reason }
+      })
+      .catch((err) => {
+        this.setStorageEngine(previousEngine)
+        if (typeof localStorage !== 'undefined') {
+          try {
+            localStorage.setItem(STORAGE_KEYS.ACTIVE_STORAGE_ENGINE, previousEngine)
+          } catch (storageErr) {
+            console.warn('Could not restore the previous storage engine setting:', storageErr)
+          }
+        }
+        console.error('Failed to migrate state to IndexedDB:', err)
+        return { migrated: false, engine: previousEngine, reason, error: err }
       })
   }
 
@@ -303,7 +326,8 @@ class LocalFirstCore extends EventTarget {
     if (typeof localStorage !== 'undefined') {
       try {
         const item =
-          localStorage.getItem('habitual_ec_keypair') || localStorage.getItem('bikefix_ec_keypair')
+          localStorage.getItem(STORAGE_KEYS.EC_KEYPAIR) ||
+          localStorage.getItem(LEGACY_STORAGE_KEYS.EC_KEYPAIR)
         if (item) {
           const parsed = JSON.parse(item)
           if (parsed && parsed.publicKeySpki) return parsed.publicKeySpki
@@ -348,7 +372,7 @@ class LocalFirstCore extends EventTarget {
     this.activeStorageEngine = engineName
     if (typeof localStorage !== 'undefined') {
       try {
-        localStorage.setItem('habitual_storage_engine', engineName)
+        localStorage.setItem(STORAGE_KEYS.STORAGE_ENGINE, engineName)
       } catch (e) {
         // ignore
       }
@@ -414,7 +438,11 @@ class LocalFirstCore extends EventTarget {
     this.localStorageQuotaThresholdBytes = 4 * 1024 * 1024
     this._idbHydrated = false
     this.activeStorageEngine =
-      (typeof localStorage !== 'undefined' && localStorage.getItem('habitual_storage_engine')) ||
+      (typeof localStorage !== 'undefined' &&
+        (localStorage.getItem(STORAGE_KEYS.ACTIVE_STORAGE_ENGINE) ||
+          localStorage.getItem(LEGACY_STORAGE_KEYS.ACTIVE_STORAGE_ENGINE) ||
+          localStorage.getItem(STORAGE_KEYS.STORAGE_ENGINE) ||
+          localStorage.getItem(LEGACY_STORAGE_KEYS.STORAGE_ENGINE))) ||
       'localStorage'
     if (
       this.SyncTargets &&
@@ -2698,9 +2726,14 @@ class LocalFirstCore extends EventTarget {
     if (typeof localStorage === 'undefined' || typeof indexedDB === 'undefined') return false
     try {
       const savedEngine =
-        localStorage.getItem('habitual_v2_active_engine') ||
-        localStorage.getItem('habitual_storage_engine')
-      const hasLocalCopy = Boolean(localStorage.getItem(this.STORAGE_KEY))
+        localStorage.getItem(STORAGE_KEYS.ACTIVE_STORAGE_ENGINE) ||
+        localStorage.getItem(LEGACY_STORAGE_KEYS.ACTIVE_STORAGE_ENGINE) ||
+        localStorage.getItem(STORAGE_KEYS.STORAGE_ENGINE) ||
+        localStorage.getItem(LEGACY_STORAGE_KEYS.STORAGE_ENGINE)
+      const hasLocalCopy = Boolean(
+        localStorage.getItem(this.STORAGE_KEY) ||
+          localStorage.getItem(LEGACY_STORAGE_KEYS.STATE)
+      )
       return savedEngine === 'indexedDB' && !hasLocalCopy && !this._idbHydrated
     } catch {
       return false
@@ -2711,12 +2744,16 @@ class LocalFirstCore extends EventTarget {
     try {
       if (typeof localStorage === 'undefined') return this.state
       const savedEngine =
-        localStorage.getItem('habitual_v2_active_engine') ||
-        localStorage.getItem('habitual_storage_engine')
+        localStorage.getItem(STORAGE_KEYS.ACTIVE_STORAGE_ENGINE) ||
+        localStorage.getItem(LEGACY_STORAGE_KEYS.ACTIVE_STORAGE_ENGINE) ||
+        localStorage.getItem(STORAGE_KEYS.STORAGE_ENGINE) ||
+        localStorage.getItem(LEGACY_STORAGE_KEYS.STORAGE_ENGINE)
       if (savedEngine === 'indexedDB' || savedEngine === 'localStorage') {
         this.activeStorageEngine = savedEngine
       }
-      const raw = localStorage.getItem(this.STORAGE_KEY)
+      const raw =
+        localStorage.getItem(this.STORAGE_KEY) ||
+        localStorage.getItem(LEGACY_STORAGE_KEYS.STATE)
       if (raw) {
         if (raw === this._lastLoadedRawJson) {
           return this.state
@@ -2750,7 +2787,9 @@ class LocalFirstCore extends EventTarget {
     }
     if (this.activeStorageEngine === 'localStorage' && typeof localStorage !== 'undefined') {
       try {
-        const rawLocal = localStorage.getItem(this.STORAGE_KEY)
+        const rawLocal =
+          localStorage.getItem(this.STORAGE_KEY) ||
+          localStorage.getItem(LEGACY_STORAGE_KEYS.STATE)
         if (rawLocal && rawLocal === this._lastLoadedRawJson) {
           return Promise.resolve(this.state)
         }
@@ -2821,7 +2860,7 @@ class LocalFirstCore extends EventTarget {
       if (!isRunningOutOfSpace) {
         try {
           localStorage.setItem(this.STORAGE_KEY, payloadStr)
-          localStorage.setItem('habitual_v2_active_engine', this.activeStorageEngine)
+          localStorage.setItem(STORAGE_KEYS.ACTIVE_STORAGE_ENGINE, this.activeStorageEngine)
           this._lastLoadedRawJson = payloadStr
         } catch (e) {
           if (this.activeStorageEngine === 'localStorage' || this.isQuotaExceededError(e)) {
@@ -2834,7 +2873,7 @@ class LocalFirstCore extends EventTarget {
       } else {
         try {
           localStorage.removeItem(this.STORAGE_KEY)
-          localStorage.setItem('habitual_v2_active_engine', 'indexedDB')
+          localStorage.setItem(STORAGE_KEYS.ACTIVE_STORAGE_ENGINE, 'indexedDB')
         } catch (e) {
           // ignore
         }

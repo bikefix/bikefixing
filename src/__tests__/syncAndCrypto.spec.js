@@ -3,7 +3,12 @@ import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { resetTestEnv } from './testSetup.js'
 import localFirst, { getStatus, generateQRCodeSVG } from '../localFirst.js'
 import { CryptoKeys, E2EE } from '../crypto.js'
-import { SIGNING_CONTRACTS } from '../core/constants.js'
+import {
+  STORAGE_KEYS,
+  LEGACY_STORAGE_KEYS,
+  migrateLegacyStorageKeys,
+  SIGNING_CONTRACTS
+} from '../core/constants.js'
 import jsQR from 'jsqr'
 import { encodeQRMatrix } from '../qr.js'
 import { renderJobsView } from '../views/JobsView.js'
@@ -20,6 +25,33 @@ import { renderSelectedShopFooter, checkURLHashForDeviceSync } from '../views/vi
 describe('Sync, Encryption, LAN & Conflict Resolution', () => {
   beforeEach(() => {
     resetTestEnv()
+  })
+
+  it('migrates legacy Habitual storage keys to Bikefix keys without losing state or sync settings', () => {
+    const savedState = JSON.stringify({
+      version: 3,
+      role: 'shop',
+      profile: { displayName: 'Alex', shopName: 'Camden Bikefix' },
+      jobs: []
+    })
+    localStorage.setItem(LEGACY_STORAGE_KEYS.STATE, savedState)
+    localStorage.setItem(LEGACY_STORAGE_KEYS.SYNC_CODE, 'OLD123')
+    localStorage.setItem(LEGACY_STORAGE_KEYS.SYNC_TARGETS, '["firestore"]')
+    localStorage.setItem(LEGACY_STORAGE_KEYS.SYNC_PASSPHRASE, 'existing-passphrase')
+    localStorage.setItem(LEGACY_STORAGE_KEYS.SYNC_SHARE_MODE, 'true')
+
+    expect(migrateLegacyStorageKeys()).toEqual([])
+
+    expect(localStorage.getItem(STORAGE_KEYS.STATE)).toBe(savedState)
+    expect(localStorage.getItem(STORAGE_KEYS.SYNC_CODE)).toBe('OLD123')
+    expect(localStorage.getItem(LEGACY_STORAGE_KEYS.STATE)).toBeNull()
+    expect(localStorage.getItem(LEGACY_STORAGE_KEYS.SYNC_CODE)).toBeNull()
+
+    localFirst.resetState()
+    localFirst.loadState()
+    expect(localFirst.state.profile.shopName).toBe('Camden Bikefix')
+    expect(localFirst.SyncManager.settings.enabledTargets).toEqual(['firestore'])
+    expect(localFirst.SyncManager.settings.passphrase).toBe('existing-passphrase')
   })
 
   it('encrypts and decrypts job payloads with Zero-Knowledge AES-256-GCM (ENC:...)', async () => {
@@ -194,7 +226,7 @@ describe('Sync, Encryption, LAN & Conflict Resolution', () => {
 
     await new Promise((r) => setTimeout(r, 20))
     expect(localFirst.activeStorageEngine).toBe('indexedDB')
-    expect(localStorage.getItem('habitual_storage_engine')).toBe('indexedDB')
+    expect(localStorage.getItem(STORAGE_KEYS.STORAGE_ENGINE)).toBe('indexedDB')
     expect(idbSetSpy).toHaveBeenCalled()
     expect(migrationEvents.length).toBeGreaterThanOrEqual(1)
     expect(migrationEvents[0].from).toBe('localStorage')
@@ -221,7 +253,7 @@ describe('Sync, Encryption, LAN & Conflict Resolution', () => {
       localFirst.saveState()
       await new Promise((r) => setTimeout(r, 20))
       expect(localFirst.activeStorageEngine).toBe('indexedDB')
-      expect(localStorage.getItem('habitual_storage_engine')).toBe('indexedDB')
+      expect(localStorage.getItem(STORAGE_KEYS.STORAGE_ENGINE)).toBe('indexedDB')
 
       // Verify Local Storage Engine controls/labels are hidden from the user in both LoginView & JobsView
       const loginContainer = document.createElement('div')
@@ -327,7 +359,7 @@ describe('Sync, Encryption, LAN & Conflict Resolution', () => {
 
       // 3. Render dedicated SyncView (/sync) in "Pair Another Device" mode and verify QR code SVG & pairing link
       //    and verify LoginView (/login) does NOT display sync UI
-      localStorage.setItem('habitual_firestore_share_mode', 'true')
+      localStorage.setItem(STORAGE_KEYS.SYNC_SHARE_MODE, 'true')
       const loginOnlyContainer = document.createElement('div')
       renderLoginView(loginOnlyContainer, {})
       expect(loginOnlyContainer.querySelector('[data-testid="multi-device-sync-section"]')).toBeNull()
@@ -648,7 +680,7 @@ describe('Sync, Encryption, LAN & Conflict Resolution', () => {
       expect(inviteDoc.used).toBe(false)
 
       // 2. Second device (Mechanic) generates its own keypair and redeems the invite token
-      localStorage.removeItem('habitual_ec_keypair')
+      localStorage.removeItem(STORAGE_KEYS.EC_KEYPAIR)
       localStorage.removeItem('bikefix_ec_keypair')
       CryptoKeys._cachedKeyPair = null
       const mechanicKp = await CryptoKeys.getOrCreateUserKeyPair()
@@ -922,7 +954,7 @@ describe('Sync, Encryption, LAN & Conflict Resolution', () => {
       expect(pairingLink).toContain(encodeURIComponent(lanUrl))
 
       // Security check 3: An unauthorized second device (different keypair, NO pairingProof) is rejected (403)
-      localStorage.removeItem('habitual_ec_keypair')
+      localStorage.removeItem(STORAGE_KEYS.EC_KEYPAIR)
       localStorage.removeItem('bikefix_ec_keypair')
       CryptoKeys._cachedKeyPair = null
       const rogueKp = await CryptoKeys.getOrCreateUserKeyPair()
@@ -1500,10 +1532,10 @@ describe('Sync, Encryption, LAN & Conflict Resolution', () => {
 
       // 2. Device B (brand-new blank device) enters Sync Code + Passphrase on /sync and clicks Save & Sync Code
       localFirst.resetState()
-      localStorage.removeItem('habitual_firestore_sync_code')
+      localStorage.removeItem(STORAGE_KEYS.SYNC_CODE)
       localFirst.SyncManager.settings.enabledTargets = []
       localFirst.SyncManager.settings.passphrase = ''
-      localStorage.setItem('habitual_firestore_share_mode', 'true')
+      localStorage.setItem(STORAGE_KEYS.SYNC_SHARE_MODE, 'true')
 
       const syncElB = document.createElement('div')
       renderSyncView(syncElB, {})
@@ -1908,7 +1940,7 @@ describe('Sync, Encryption, LAN & Conflict Resolution', () => {
       // 3. Cloud Sync wrong passphrase on Save & Sync Code (#btn-save-firestore-code)
       const syncCode2 = 'ERR-TEST2'
       mockDocs.set(`workshop_sync/${syncCode2}`, { ciphertext: encryptedChannel })
-      localStorage.setItem('habitual_firestore_share_mode', 'true')
+      localStorage.setItem(STORAGE_KEYS.SYNC_SHARE_MODE, 'true')
       const chkShare = syncEl.querySelector('#chk-firestore-share-mode')
       if (chkShare && !chkShare.checked) {
         chkShare.checked = true
@@ -2933,7 +2965,7 @@ describe('Sync, Encryption, LAN & Conflict Resolution', () => {
       try {
         localFirst.resetState()
         localStorage.removeItem(localFirst.STORAGE_KEY)
-        localStorage.setItem('habitual_v2_active_engine', 'indexedDB')
+        localStorage.setItem(STORAGE_KEYS.ACTIVE_STORAGE_ENGINE, 'indexedDB')
         localFirst.activeStorageEngine = 'indexedDB'
 
         expect(localFirst.needsAsyncHydration()).toBe(true)

@@ -3,6 +3,7 @@ import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { resetTestEnv } from './testSetup.js'
 import localFirst, { DEFAULT_SHOP_ID, DEFAULT_SHOP_NAME, DEFAULT_SHOP_PUBLIC_KEY } from '../localFirst.js'
 import { CryptoKeys } from '../crypto.js'
+import { STORAGE_KEYS } from '../core/constants.js'
 import { renderJobsView } from '../views/JobsView.js'
 import { renderJobView } from '../views/JobView.js'
 import { renderSyncView } from '../views/SyncView.js'
@@ -391,7 +392,7 @@ describe('Public Shops, Map & Verification', () => {
     expect(validPart.signature).toBeTruthy()
 
     // 2. Attacker / Shop B generates a DIFFERENT ECDSA keypair and tries to forge content & a part using Shop A's shopId
-    localStorage.removeItem('habitual_ec_keypair')
+    localStorage.removeItem(STORAGE_KEYS.EC_KEYPAIR)
     localStorage.removeItem('bikefix_ec_keypair')
     CryptoKeys._cachedKeyPair = null
     const attackerKp = await CryptoKeys.getOrCreateUserKeyPair()
@@ -631,7 +632,7 @@ describe('Public Shops, Map & Verification', () => {
 
     // Second shop far away in Edinburgh
     localFirst.resetState()
-    localStorage.removeItem('habitual_ec_keypair')
+    localStorage.removeItem(STORAGE_KEYS.EC_KEYPAIR)
     localStorage.removeItem('bikefix_ec_keypair')
     CryptoKeys._cachedKeyPair = null
     localFirst.setRole('shop', {
@@ -1140,7 +1141,7 @@ describe('Public Shops, Map & Verification', () => {
 
     // Generate a second distinct keypair for a spoofed bundle claiming shopId 'shop_bikefix'
     CryptoKeys._cachedKeyPair = null
-    localStorage.removeItem('habitual_ec_keypair')
+    localStorage.removeItem(STORAGE_KEYS.EC_KEYPAIR)
     localStorage.removeItem('bikefix_ec_keypair')
     localFirst.resetState()
     localFirst.setRole('shop', {

@@ -1,5 +1,10 @@
 import { getServerTimestamp } from './firebaseClient.js'
-import { STORAGE_KEYS, COLLECTIONS, SIGNING_CONTRACTS } from '../core/constants.js'
+import {
+  STORAGE_KEYS,
+  LEGACY_STORAGE_KEYS,
+  COLLECTIONS,
+  SIGNING_CONTRACTS
+} from '../core/constants.js'
 import { formatUserError, isWrongPassphraseError } from '../core/errorMessages.js'
 import {
   isChunkedManifest,
@@ -30,7 +35,9 @@ export function createFirestoreBackupMethods(core) {
   return {
   getSyncCode() {
     if (typeof localStorage === 'undefined') return 'HAB-DEFAULT'
-    let code = localStorage.getItem(STORAGE_KEYS.SYNC_CODE)
+    let code =
+      localStorage.getItem(STORAGE_KEYS.SYNC_CODE) ||
+      localStorage.getItem(LEGACY_STORAGE_KEYS.SYNC_CODE)
     if (!code) {
       code = generateRandomSyncCode()
       try {
@@ -44,7 +51,11 @@ export function createFirestoreBackupMethods(core) {
 
   getExistingSyncCode() {
     if (typeof localStorage === 'undefined') return ''
-    return localStorage.getItem(STORAGE_KEYS.SYNC_CODE) || ''
+    return (
+      localStorage.getItem(STORAGE_KEYS.SYNC_CODE) ||
+      localStorage.getItem(LEGACY_STORAGE_KEYS.SYNC_CODE) ||
+      ''
+    )
   },
 
   setSyncCode(newCode) {

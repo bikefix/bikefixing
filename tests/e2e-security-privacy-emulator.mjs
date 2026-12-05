@@ -1,5 +1,5 @@
 /**
- * Adapted from ~/habitual/tests/test-security-privacy-playwright.js
+ * Adapted from Bikefix's original security privacy test.
  * and test-advanced-flows-emulator-playwright.js for Bikefix.
  *
  * Verifies in a real Chromium browser:

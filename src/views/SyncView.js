@@ -6,6 +6,7 @@ import {
   isNetworkOrOfflineError,
   isWrongPassphraseError
 } from '../core/errorMessages.js'
+import { STORAGE_KEYS, LEGACY_STORAGE_KEYS } from '../core/constants.js'
 import {
   escapeHtml,
   escapeAttr,
@@ -250,7 +251,10 @@ export function renderSyncView(container, app) {
 
   function isFirestoreShareMode() {
     if (typeof localStorage === 'undefined') return false
-    return localStorage.getItem('habitual_firestore_share_mode') === 'true'
+    return (
+      localStorage.getItem(STORAGE_KEYS.SYNC_SHARE_MODE) ||
+      localStorage.getItem(LEGACY_STORAGE_KEYS.SYNC_SHARE_MODE)
+    ) === 'true'
   }
 
   function render({ resetSyncCodeInput = false } = {}) {
@@ -1544,7 +1548,7 @@ export function renderSyncView(container, app) {
       const checked = Boolean(e.target.checked)
       if (typeof localStorage !== 'undefined') {
         try {
-          localStorage.setItem('habitual_firestore_share_mode', checked ? 'true' : 'false')
+          localStorage.setItem(STORAGE_KEYS.SYNC_SHARE_MODE, checked ? 'true' : 'false')
         } catch {
           // ignore
         }

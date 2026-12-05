@@ -253,9 +253,12 @@ async function run() {
     // ------------------------------------------------------------------
     const { context: ffCtx, page: ffPage } = await createEmulatorPage(firefoxBrowser)
     await ffPage.goto(`${server.baseUrl}/?emulator=1`, { waitUntil: 'domcontentloaded' })
-    assert.equal(
-      await ffPage.evaluate(() => localStorage.getItem('habitual_v2_state')),
-      null,
+    assert.deepEqual(
+      await ffPage.evaluate(() => ({
+        current: localStorage.getItem('bikefix_tracker_v1'),
+        legacy: localStorage.getItem('habitual_tracker_v1')
+      })),
+      { current: null, legacy: null },
       'Firefox must start completely empty before cloud restore'
     )
 

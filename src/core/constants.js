@@ -2,21 +2,19 @@
  * Centralized storage keys, Firestore collection names, and canonical signing
  * message builders shared across Bikefix client modules.
  *
- * NOTE: Legacy `habitual_*` localStorage keys are preserved verbatim for
- * backwards compatibility with existing user devices.
+ * Legacy Habitual keys are migrated to the Bikefix namespace on startup.
  */
 
 export const STORAGE_KEYS = Object.freeze({
-  STATE: 'habitual_tracker_v1',
-  STORAGE_ENGINE: 'habitual_storage_engine',
-  LEGACY_STORAGE_ENGINE: 'habitual_v2_active_engine',
+  STATE: 'bikefix_tracker_v1',
+  STORAGE_ENGINE: 'bikefix_storage_engine',
+  ACTIVE_STORAGE_ENGINE: 'bikefix_active_storage_engine',
   EC_KEYPAIR: 'bikefix_ec_keypair',
-  LEGACY_EC_KEYPAIR: 'habitual_ec_keypair',
   BOOKING_ECDH_KEYPAIR: 'bikefix_booking_ecdh_keypair',
-  SYNC_CODE: 'habitual_firestore_sync_code',
-  SYNC_SHARE_MODE: 'habitual_firestore_share_mode',
-  SYNC_TARGETS: 'habitual_sync_targets',
-  SYNC_PASSPHRASE: 'habitual_sync_passphrase',
+  SYNC_CODE: 'bikefix_firestore_sync_code',
+  SYNC_SHARE_MODE: 'bikefix_firestore_share_mode',
+  SYNC_TARGETS: 'bikefix_sync_targets',
+  SYNC_PASSPHRASE: 'bikefix_sync_passphrase',
   CONFLICT_STRATEGY: 'bikefix_conflict_strategy',
   LAST_SYNCED_AT: 'bikefix_last_synced_at',
   CHAT_SOUND_ENABLED: 'bikefix_chat_sound_enabled',
@@ -30,9 +28,57 @@ export const STORAGE_KEYS = Object.freeze({
   DEVICE_REGISTRY: 'bikefix_sync_devices',
   RECOVERY_CODE_HASH: 'bikefix_sync_recovery_code_hash',
   WRAPPED_OWNER_KEY: 'bikefix_wrapped_owner_keypair',
-  USE_EMULATOR: 'bikefix_use_firestore_emulator',
-  LEGACY_USE_EMULATOR: 'habitual_use_firestore_emulator'
+  USE_EMULATOR: 'bikefix_use_firestore_emulator'
 })
+
+export const LEGACY_STORAGE_KEYS = Object.freeze({
+  STATE: 'habitual_tracker_v1',
+  STORAGE_ENGINE: 'habitual_storage_engine',
+  ACTIVE_STORAGE_ENGINE: 'habitual_v2_active_engine',
+  EC_KEYPAIR: 'habitual_ec_keypair',
+  SYNC_CODE: 'habitual_firestore_sync_code',
+  SYNC_SHARE_MODE: 'habitual_firestore_share_mode',
+  SYNC_TARGETS: 'habitual_sync_targets',
+  SYNC_PASSPHRASE: 'habitual_sync_passphrase',
+  USE_EMULATOR: 'habitual_use_firestore_emulator'
+})
+
+const LEGACY_KEY_MIGRATIONS = Object.freeze([
+  [STORAGE_KEYS.STATE, LEGACY_STORAGE_KEYS.STATE],
+  [STORAGE_KEYS.STORAGE_ENGINE, LEGACY_STORAGE_KEYS.STORAGE_ENGINE],
+  [STORAGE_KEYS.ACTIVE_STORAGE_ENGINE, LEGACY_STORAGE_KEYS.ACTIVE_STORAGE_ENGINE],
+  [STORAGE_KEYS.EC_KEYPAIR, LEGACY_STORAGE_KEYS.EC_KEYPAIR],
+  [STORAGE_KEYS.SYNC_CODE, LEGACY_STORAGE_KEYS.SYNC_CODE],
+  [STORAGE_KEYS.SYNC_SHARE_MODE, LEGACY_STORAGE_KEYS.SYNC_SHARE_MODE],
+  [STORAGE_KEYS.SYNC_TARGETS, LEGACY_STORAGE_KEYS.SYNC_TARGETS],
+  [STORAGE_KEYS.SYNC_PASSPHRASE, LEGACY_STORAGE_KEYS.SYNC_PASSPHRASE],
+  [STORAGE_KEYS.USE_EMULATOR, LEGACY_STORAGE_KEYS.USE_EMULATOR]
+])
+
+export function migrateLegacyStorageKeys(storage) {
+  if (storage === undefined) {
+    try {
+      storage = globalThis.localStorage
+    } catch (error) {
+      return [{ legacyKey: 'localStorage', error }]
+    }
+  }
+  if (!storage) return []
+  const failures = []
+  for (const [currentKey, legacyKey] of LEGACY_KEY_MIGRATIONS) {
+    try {
+      const legacyValue = storage.getItem(legacyKey)
+      if (legacyValue === null) continue
+      if (storage.getItem(currentKey) === null) {
+        storage.setItem(currentKey, legacyValue)
+      }
+      storage.removeItem(legacyKey)
+    } catch (error) {
+      failures.push({ legacyKey, error })
+    }
+  }
+  return failures
+}
 
 export const COLLECTIONS = Object.freeze({
   WORKSHOP_SYNC: 'workshop_sync',

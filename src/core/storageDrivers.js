@@ -1,4 +1,5 @@
 import { STORAGE_KEY } from './geoPricing.js'
+import { LEGACY_STORAGE_KEYS } from './constants.js'
 
 export const LocalStorageDriver = {
   name: 'localStorage',
@@ -52,6 +53,7 @@ export const LocalStorageDriver = {
 
 export const IndexedDBDriver = {
   name: 'indexedDB',
+  // Keep the database name so existing IndexedDB data remains available.
   dbName: 'habitual_db',
   storeName: 'kv_store',
   dbPromise: null,
@@ -132,8 +134,18 @@ export const IndexedDBDriver = {
             !db.objectStoreNames.contains('logs')
           ) {
             const tx = db.transaction(self.storeName, 'readonly')
-            const req = tx.objectStore(self.storeName).get(key)
-            req.onsuccess = () => resolve(req.result !== undefined ? req.result : null)
+            const store = tx.objectStore(self.storeName)
+            const req = store.get(key)
+            req.onsuccess = () => {
+              if (req.result !== undefined || key !== STORAGE_KEY) {
+                resolve(req.result !== undefined ? req.result : null)
+                return
+              }
+              const legacyReq = store.get(LEGACY_STORAGE_KEYS.STATE)
+              legacyReq.onsuccess = () =>
+                resolve(legacyReq.result !== undefined ? legacyReq.result : null)
+              legacyReq.onerror = (e) => reject(e.target.error)
+            }
             req.onerror = (e) => reject(e.target.error)
             return
           }
@@ -153,6 +165,9 @@ export const IndexedDBDriver = {
           const partsReq = hasPartsStore ? tx.objectStore('parts').getAll() : { result: [] }
           const logsReq = tx.objectStore('logs').getAll()
           const legacyReq = tx.objectStore(self.storeName).get(key)
+          const previousStateReq = tx
+            .objectStore(self.storeName)
+            .get(LEGACY_STORAGE_KEYS.STATE)
 
           tx.oncomplete = () => {
             const settingsArr = settingsReq.result || []
@@ -161,7 +176,8 @@ export const IndexedDBDriver = {
             const customersArr = customersReq.result || []
             const partsArr = partsReq.result || []
             const logsArr = logsReq.result || []
-            const legacyData = legacyReq.result
+            const legacyData =
+              legacyReq.result !== undefined ? legacyReq.result : previousStateReq.result
 
             if (
               settingsArr.length === 0 &&
@@ -255,7 +271,9 @@ export const IndexedDBDriver = {
         (db) =>
           new Promise((resolve, reject) => {
             const tx = db.transaction(self.storeName, 'readwrite')
-            const req = tx.objectStore(self.storeName).put(value, key)
+            const store = tx.objectStore(self.storeName)
+            const req = store.put(value, key)
+            if (key === STORAGE_KEY) store.delete(LEGACY_STORAGE_KEYS.STATE)
             req.onsuccess = () => resolve()
             req.onerror = (e) => reject(e.target.error)
           })
@@ -296,7 +314,9 @@ export const IndexedDBDriver = {
           if (hasPartsStore) storeNames.push('parts')
 
           const tx = db.transaction(storeNames, 'readwrite')
-          tx.objectStore(self.storeName).put(rawStr, key)
+          const kvStore = tx.objectStore(self.storeName)
+          kvStore.put(rawStr, key)
+          kvStore.delete(LEGACY_STORAGE_KEYS.STATE)
 
           const settingsStore = tx.objectStore('settings')
           const settingKeys = [

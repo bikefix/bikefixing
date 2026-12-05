@@ -18,6 +18,7 @@ import {
   startPreviewServer,
   createEmulatorPage,
   onboardRole,
+  selectCustomerShopFromHome,
   waitForEmulatorDoc
 } from './e2e-helpers.mjs'
 
@@ -98,14 +99,8 @@ async function run() {
       )
     )
 
+    await selectCustomerShopFromHome(custPage, server.baseUrl, 'shop_camden_cycles')
     await custPage.click('[data-action="new-job-for-bike"]')
-    await custPage.waitForSelector('[data-testid="new-job-shop-select"]')
-    await custPage.waitForFunction(() =>
-      document.querySelector('[data-testid="new-job-shop-select"]')?.textContent.includes(
-        'Camden Cycles'
-      )
-    )
-    await custPage.selectOption('[data-testid="new-job-shop-select"]', 'shop_camden_cycles')
     await custPage.waitForFunction(() =>
       document.querySelector('[data-testid="new-job-part-results"]')?.textContent.includes(
         'Full Gear & Brake Tune'

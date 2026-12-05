@@ -22,6 +22,7 @@ import {
   createEmulatorPage,
   onboardRole,
   waitForEmulatorDoc,
+  selectCustomerShopFromHome,
   pauseIfWatching,
   watchBeat
 } from './e2e-helpers.mjs'
@@ -126,14 +127,8 @@ async function run() {
       )
     )
 
+    await selectCustomerShopFromHome(custPage, server.baseUrl, 'shop_hackney_bikefix')
     await custPage.click('[data-action="new-job-for-bike"]')
-    await custPage.waitForSelector('[data-testid="new-job-shop-select"]')
-    await custPage.waitForFunction(() =>
-      (document.querySelector('[data-testid="new-job-shop-select"]')?.textContent || '').includes(
-        'Hackney Bikefix'
-      )
-    )
-    await custPage.selectOption('[data-testid="new-job-shop-select"]', 'shop_hackney_bikefix')
     await custPage.waitForFunction(() =>
       (document.querySelector('[data-testid="new-job-part-results"]')?.textContent || '').includes(
         'Drivetrain & Brake Service'

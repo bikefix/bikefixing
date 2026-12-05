@@ -20,6 +20,7 @@ import {
   startPreviewServer,
   createEmulatorPage,
   onboardRole,
+  selectCustomerShopFromHome,
   waitForEmulatorDoc
 } from './e2e-helpers.mjs'
 
@@ -255,24 +256,24 @@ async function run() {
     assert.equal(
       await custPage.$('[data-testid="new-job-shop-select"]'),
       null,
-      'Booking form Bike Shop selector must be hidden when a bike shop is already selected'
+      'Booking form must not include a Bike Shop selector'
     )
 
-    // Clicking × in the footer while on /shop/regents-bikeworks/book immediately re-shows
-    // the Bike Shop dropdown in place WITHOUT losing form inputs, and re-selecting hides it again!
-    await custPage.fill('#new-bike-make', 'Brompton')
+    // Clearing the footer selection leaves the form without a shop selector; choose a shop from home.
     await custPage.click('[data-testid="btn-clear-selected-shop"]')
-    await custPage.waitForSelector('[data-testid="new-job-shop-select"]')
-    assert.equal(
-      await custPage.inputValue('#new-bike-make'),
-      'Brompton',
-      'Clearing selected shop on booking page must preserve typed bike fields'
+    await custPage.waitForFunction(() =>
+      (document.querySelector('[data-testid="new-job-shop-context"]')?.textContent || '').includes(
+        'Choose a bike shop from the homepage'
+      )
     )
-    await custPage.selectOption('[data-testid="new-job-shop-select"]', 'shop_regents_bikeworks')
-    await custPage.waitForFunction(
-      () => !document.querySelector('[data-testid="new-job-shop-select"]')
+    await selectCustomerShopFromHome(custPage, server.baseUrl, 'shop_regents_bikeworks')
+    assert.equal(
+      await custPage.$('[data-testid="new-job-shop-select"]'),
+      null,
+      'Selecting a shop from home must not restore a booking-form selector'
     )
     await custPage.waitForSelector('[data-testid="selected-shop-footer"]', { state: 'visible' })
+    await custPage.fill('#new-bike-make', 'Brompton')
 
     // Clicking the Footer Home icon navigates straight to /shop/regents-bikeworks & restores "Book Job"
     await custPage.click('[data-testid="footer-view-shop"]')

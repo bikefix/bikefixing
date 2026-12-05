@@ -27,6 +27,7 @@ import {
   startPreviewServer,
   createEmulatorPage,
   onboardRole,
+  selectCustomerShopFromHome,
   waitForEmulatorDoc
 } from './e2e-helpers.mjs'
 
@@ -163,15 +164,9 @@ async function run() {
       )
     )
 
-    // Customer opens "+ Job" and selects "Hackney Bike Works" from the Bike Shop dropdown
+    // Customer selects "Hackney Bike Works" from the homepage before opening "+ Job".
+    await selectCustomerShopFromHome(custPage, server.baseUrl, 'shop_hackney_bike_works')
     await custPage.click('[data-action="new-job-for-bike"]')
-    await custPage.waitForSelector('[data-testid="new-job-shop-select"]')
-    await custPage.waitForFunction(() =>
-      (document.querySelector('[data-testid="new-job-shop-select"]')?.textContent || '').includes(
-        'Hackney Bike Works'
-      )
-    )
-    await custPage.selectOption('[data-testid="new-job-shop-select"]', 'shop_hackney_bike_works')
 
     // Wait for verified Customer Menu items to load into the picker
     await custPage.waitForFunction(() => {

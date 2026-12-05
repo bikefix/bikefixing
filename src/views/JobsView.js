@@ -154,7 +154,8 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
   let remotePublicShops = []
   let newJobShopImportStatus = ''
   let lastObservedSelectedShopId = localFirst.getSelectedShopId()
-  let syncCreateFormShopPicker = null
+  let shopMenuLoadFor = ''
+  let syncCreateFormShopContext = null
   const quickPartSearchByJobId = {}
   let showAddBikeForm = false
   let showPartsCatalogue = initialRouteSection === 'parts'
@@ -228,9 +229,9 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
         if (
           showCreateForm &&
           localFirst.state.role === 'customer' &&
-          typeof syncCreateFormShopPicker === 'function'
+          typeof syncCreateFormShopContext === 'function'
         ) {
-          syncCreateFormShopPicker()
+          syncCreateFormShopContext()
         }
       })
     }
@@ -308,8 +309,8 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
         .then(() => {
           applyPendingDeepLinkParts()
           if (!wrapper.isConnected) return
-          if (showCreateForm && typeof syncCreateFormShopPicker === 'function') {
-            syncCreateFormShopPicker()
+          if (showCreateForm && typeof syncCreateFormShopContext === 'function') {
+            syncCreateFormShopContext()
           } else {
             render()
           }
@@ -1220,7 +1221,7 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
           <div class="card-text">
             ${
               isCustomer
-                ? `<div id="new-job-shop-picker-wrap" data-testid="new-job-shop-picker-wrap"></div>`
+                ? `                <div id="new-job-shop-context" data-testid="new-job-shop-context"></div>`
                 : ''
             }
             ${
@@ -2609,7 +2610,7 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
         if (localFirst.state.role === 'customer') {
           resultsEl.innerHTML = localFirst.getSelectedShopId()
             ? `<div class="panel-hint" style="margin:0;">No Customer Menu items listed for this bike shop yet — enter a custom description below.</div>`
-            : `<div class="panel-hint" style="margin:0;">Select a bike shop above to load their Customer Menu.</div>`
+            : `<div class="panel-hint" style="margin:0;">Choose a bike shop from the homepage to load its Customer Menu.</div>`
         } else {
           resultsEl.innerHTML = `<div class="panel-hint" style="margin:0;">No shop parts yet — add parts in Parts or enter a custom item below.</div>`
         }
@@ -2689,9 +2690,9 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
       newLabourPriceInput.addEventListener('change', () => syncMaxPriceFromSelectedItems())
     }
 
-    const renderNewJobShopPicker = () => {
-      const pickerWrap = wrapper.querySelector('#new-job-shop-picker-wrap')
-      if (!pickerWrap) return
+    const renderNewJobShopContext = () => {
+      const contextWrap = wrapper.querySelector('#new-job-shop-context')
+      if (!contextWrap) return
       const activeSelectedShopId = localFirst.getSelectedShopId()
       lastObservedSelectedShopId = activeSelectedShopId
       const saveBtn = wrapper.querySelector('#btn-save-job')
@@ -2699,100 +2700,67 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
         saveBtn.textContent = activeSelectedShopId ? 'Send Booking Request' : 'Save Job'
       }
 
-      // Once a bike shop is already selected, hide the "Select Bike Shop" dropdown
-      // (the persistent footer shows the selected shop with an × button to clear/change it)
-      if (activeSelectedShopId) {
-        pickerWrap.innerHTML = newJobShopImportStatus
-          ? `<div id="new-job-shop-import-status" data-testid="new-job-shop-import-status" class="panel-hint" style="margin-bottom: 10px;">${escapeAttr(newJobShopImportStatus)}</div>`
-          : ''
+      if (!activeSelectedShopId) {
+        shopMenuLoadFor = ''
+        contextWrap.innerHTML = `
+          <div class="panel-hint" data-testid="new-job-shop-context">
+            No bike shop selected. <a href="/">Choose a bike shop from the homepage</a> to send a booking request.
+            You can still save this job locally.
+          </div>
+        `
         return
       }
 
-      const availableShops = getMergedAvailableShopsForCustomer()
-      pickerWrap.innerHTML = `
-        <label class="form-field" style="margin-bottom: 10px;">
-          <span>Bike Shop (select to load their Customer Menu)</span>
-          <select
-            id="new-job-shop-select"
-            class="form-select"
-            data-testid="new-job-shop-select"
-          >
-            <option value="">-- Select a Bike Shop --</option>
-            ${availableShops
-              .map((s) => {
-                const suffix = s.publicPartCount > 0 ? ` (${s.publicPartCount} menu items)` : ''
-                return `<option value="${escapeAttr(s.shopId)}">${escapeAttr(s.shopName || s.shopId)}${suffix}</option>`
-              })
-              .join('')}
-          </select>
-          <div
-            id="new-job-shop-import-status"
-            data-testid="new-job-shop-import-status"
-            class="panel-hint"
-            style="margin-top: 4px;"
-          >${escapeAttr(newJobShopImportStatus)}</div>
-        </label>
+      const availableShop = getMergedAvailableShopsForCustomer().find(
+        (shop) => shop.shopId === activeSelectedShopId
+      )
+      const selectedShopInfo = localFirst.getSelectedShopInfo()
+      const shopLabel =
+        availableShop?.shopName || selectedShopInfo?.shopName || activeSelectedShopId
+      const shouldLoadMenu = shopMenuLoadFor !== activeSelectedShopId
+      if (shouldLoadMenu) {
+        shopMenuLoadFor = activeSelectedShopId
+        newJobShopImportStatus = `Loading Customer Menu from ${shopLabel}...`
+      }
+
+      contextWrap.innerHTML = `
+        <div class="panel-hint" data-testid="new-job-shop-context">
+          Booking shop: <strong>${escapeHtml(shopLabel)}</strong>
+          <div id="new-job-shop-import-status" data-testid="new-job-shop-import-status" style="margin-top: 4px;">
+            ${escapeHtml(newJobShopImportStatus || 'Loading verified Customer Menu...')}
+          </div>
+        </div>
       `
 
-      const newJobShopSelect = pickerWrap.querySelector('#new-job-shop-select')
-      if (newJobShopSelect) {
-        newJobShopSelect.addEventListener('change', async () => {
-          const chosenShopId = newJobShopSelect.value.trim()
-          pendingNewJobParts = []
-          userEditedMaxPrice = false
-          newJobMaxPriceValue = '45'
-          renderNewJobStagedParts()
-          const statusEl = pickerWrap.querySelector('#new-job-shop-import-status')
-
-          if (!chosenShopId) {
-            localFirst.setSelectedShop('')
-            newJobShopImportStatus = ''
-            if (statusEl) statusEl.textContent = ''
-            renderNewJobPartResults()
-            return
-          }
-
-          const mergedShops = getMergedAvailableShopsForCustomer()
-          const chosenShop = mergedShops.find((s) => s.shopId === chosenShopId)
-          if (!chosenShop || !localFirst.hasCustomerMenu(chosenShop)) {
-            localFirst.setSelectedShop('')
-            newJobShopImportStatus = 'Only bike shops with a Customer Menu can be selected.'
-            renderNewJobShopPicker()
-            renderNewJobPartResults()
-            return
-          }
-          const shopLabel = chosenShop.shopName || chosenShopId
-          newJobShopImportStatus = `Loading Customer Menu from ${shopLabel}...`
-          if (statusEl) statusEl.textContent = newJobShopImportStatus
-
-          try {
-            const res = await localFirst.importPublicPartsForShop(
-              chosenShopId,
-              chosenShop._bundle || null
-            )
-            newJobShopImportStatus =
-              res.partCount > 0
-                ? `Loaded ${res.partCount} verified Customer Menu item(s) from ${shopLabel}.`
-                : `${shopLabel} does not have a Customer Menu published yet and cannot be selected.`
-          } catch (err) {
-            newJobShopImportStatus = `Could not load Customer Menu from ${shopLabel}: ${err.message}`
-          }
-
-          renderNewJobShopPicker()
+      if (!shouldLoadMenu) return
+      localFirst
+        .importPublicPartsForShop(activeSelectedShopId, availableShop?._bundle || null)
+        .then((res) => {
+          if (!wrapper.isConnected || localFirst.getSelectedShopId() !== activeSelectedShopId) return
+          newJobShopImportStatus =
+            res.partCount > 0
+              ? `Loaded ${res.partCount} verified Customer Menu item(s) from ${shopLabel}.`
+              : `${shopLabel} does not have a verified Customer Menu.`
+          renderNewJobShopContext()
           renderNewJobPartResults()
         })
-      }
+        .catch((err) => {
+          if (!wrapper.isConnected || localFirst.getSelectedShopId() !== activeSelectedShopId) return
+          newJobShopImportStatus = `Could not load Customer Menu from ${shopLabel}: ${err.message}`
+          renderNewJobShopContext()
+          renderNewJobPartResults()
+        })
     }
 
     if (showCreateForm && localFirst.state.role === 'customer') {
-      renderNewJobShopPicker()
-      syncCreateFormShopPicker = () => {
-        renderNewJobShopPicker()
+      renderNewJobShopContext()
+      syncCreateFormShopContext = () => {
+        renderNewJobShopContext()
         renderNewJobStagedParts()
         renderNewJobPartResults()
       }
     } else {
-      syncCreateFormShopPicker = null
+      syncCreateFormShopContext = null
     }
 
     const toggleCreateBtn = wrapper.querySelector('#btn-toggle-create')
@@ -2989,9 +2957,7 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
 
       const chosenShopIdForJob =
         localFirst.state.role === 'customer'
-          ? wrapper.querySelector('#new-job-shop-select')?.value.trim() ||
-            localFirst.getSelectedShopId() ||
-            ''
+          ? localFirst.getSelectedShopId() || ''
           : localFirst.getActiveShopId()
       const chosenShopMeta = chosenShopIdForJob
         ? getMergedAvailableShopsForCustomer().find((s) => s.shopId === chosenShopIdForJob)
@@ -3364,14 +3330,13 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
       const nextSelectedShopId = localFirst.getSelectedShopId()
       if (nextSelectedShopId !== lastObservedSelectedShopId) {
         lastObservedSelectedShopId = nextSelectedShopId
-        if (!nextSelectedShopId) {
-          newJobShopImportStatus = ''
-          pendingNewJobParts = []
-          userEditedMaxPrice = false
-          newJobMaxPriceValue = '45'
-        }
-        if (typeof syncCreateFormShopPicker === 'function') {
-          syncCreateFormShopPicker()
+        newJobShopImportStatus = ''
+        shopMenuLoadFor = ''
+        pendingNewJobParts = []
+        userEditedMaxPrice = false
+        newJobMaxPriceValue = '45'
+        if (typeof syncCreateFormShopContext === 'function') {
+          syncCreateFormShopContext()
         }
       }
     }

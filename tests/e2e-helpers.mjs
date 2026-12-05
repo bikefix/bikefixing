@@ -273,6 +273,39 @@ export async function onboardRole(page, baseUrl, role, displayName) {
   await page.waitForSelector('[data-testid="active-role-badge"]')
 }
 
+export async function selectCustomerShopFromHome(page, baseUrl, shopId) {
+  const returnUrl = new URL(page.url())
+  const returnPath = `${returnUrl.pathname}${returnUrl.search}${returnUrl.hash}`
+  await page.goto(`${baseUrl}/?emulator=1`, { waitUntil: 'domcontentloaded' })
+  await page.waitForFunction(
+    () =>
+      window.HabitualCore &&
+      (window.HabitualCore.getSelectedShopId() ||
+        document.querySelector('[data-testid="customer-shop-select"]'))
+  )
+
+  const selectedShopId = await page.evaluate(() => window.HabitualCore?.getSelectedShopId() || '')
+  if (selectedShopId !== shopId) {
+    if (selectedShopId) {
+      await page.waitForSelector('[data-testid="btn-clear-selected-shop"]')
+      await page.click('[data-testid="btn-clear-selected-shop"]')
+    }
+    await page.waitForSelector('[data-testid="customer-shop-select"]')
+    await page.selectOption('[data-testid="customer-shop-select"]', shopId)
+    await page.waitForFunction(
+      (id) => window.HabitualCore?.getSelectedShopId() === id,
+      shopId
+    )
+  }
+
+  await page.goto(`${baseUrl}${returnPath}`, { waitUntil: 'domcontentloaded' })
+  await page.waitForSelector(
+    returnUrl.pathname.startsWith('/shop/')
+      ? '[data-testid="selected-shop-footer"]'
+      : '[data-testid="active-role-badge"]'
+  )
+}
+
 export async function waitForEmulatorDoc(collection, docId, predicate, timeoutMs = 10000) {
   const url = `http://127.0.0.1:8080/v1/projects/bikefix-248611/databases/(default)/documents/${collection}/${docId}`
   const start = Date.now()

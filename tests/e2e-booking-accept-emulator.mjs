@@ -12,6 +12,7 @@ import {
   startPreviewServer,
   createEmulatorPage,
   onboardRole,
+  selectCustomerShopFromHome,
   waitForEmulatorDoc
 } from './e2e-helpers.mjs'
 
@@ -93,14 +94,9 @@ async function run() {
       document.querySelector('[data-testid="bikes-list-section"]')?.textContent.includes('Brompton P Line')
     )
 
-    // Open "+ Job" for this bike, select "Camden Cycles" -> imports verified Customer Menu
+    // Select the shop on the customer homepage, then open "+ Job" for this bike.
+    await selectCustomerShopFromHome(custPage, server.baseUrl, 'shop_camden_cycles')
     await custPage.click('[data-action="new-job-for-bike"]')
-    await custPage.waitForSelector('[data-testid="new-job-shop-select"]')
-    await custPage.waitForFunction(() => {
-      const sel = document.querySelector('[data-testid="new-job-shop-select"]')
-      return sel && sel.textContent.includes('Camden Cycles')
-    })
-    await custPage.selectOption('[data-testid="new-job-shop-select"]', 'shop_camden_cycles')
 
     await custPage.waitForFunction(() => {
       const res = document.querySelector('[data-testid="new-job-part-results"]')

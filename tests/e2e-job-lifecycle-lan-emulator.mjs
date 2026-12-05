@@ -39,6 +39,7 @@ import {
   startPreviewServer,
   createEmulatorPage,
   onboardRole,
+  selectCustomerShopFromHome,
   waitForEmulatorDoc,
   pauseIfWatching,
   watchBeat,
@@ -347,14 +348,8 @@ async function run() {
       )
     )
 
+    await selectCustomerShopFromHome(customerPage, server.baseUrl, 'shop_bristol_lan_cycles')
     await customerPage.click('[data-action="new-job-for-bike"]')
-    await customerPage.waitForSelector('[data-testid="new-job-shop-select"]')
-    await customerPage.waitForFunction(() =>
-      (document.querySelector('[data-testid="new-job-shop-select"]')?.textContent || '').includes(
-        'Bristol LAN Cycles'
-      )
-    )
-    await customerPage.selectOption('[data-testid="new-job-shop-select"]', 'shop_bristol_lan_cycles')
     await customerPage.waitForFunction(() =>
       (document.querySelector('[data-testid="new-job-part-results"]')?.textContent || '').includes(
         'Full Safety & Gear Service'

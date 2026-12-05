@@ -704,7 +704,7 @@ describe('Public Shops, Map & Verification', () => {
     }
   })
 
-  it('lets customers pick a bike shop when adding a job and imports that shop public parts list without a personal parts list', async () => {
+  it('uses the selected bike shop when customers add a job and imports its public parts without a personal parts list', async () => {
     // 1. Bike Shop Owner creates one public part and one shop-only part, then builds a signed public bundle
     localFirst.setRole('shop', {
       displayName: 'Alex',
@@ -754,6 +754,7 @@ describe('Public Shops, Map & Verification', () => {
       publicParts: []
     }
     const custContainer = document.createElement('div')
+    document.body.appendChild(custContainer)
     const cleanupJobs = renderJobsView(custContainer, {
       getPublicShops(cb) {
         cb([publicBundle, ineligibleNoHoursBundle, ineligibleNoMenuBundle])
@@ -770,28 +771,34 @@ describe('Public Shops, Map & Verification', () => {
     // Removed "Pick Part (optional)" dropdown must not be present
     expect(custContainer.querySelector('#new-job-part-select')).toBeNull()
 
-    const shopSelect = custContainer.querySelector('[data-testid="new-job-shop-select"]')
-    expect(shopSelect).not.toBeNull()
-    expect(shopSelect.textContent).toContain('Soho Cycles')
-    // Shops that would not appear on the map (missing hours or no Customer Menu) must be hidden!
-    expect(shopSelect.textContent).not.toContain('No Hours Workshop')
-    expect(shopSelect.textContent).not.toContain('No Menu Workshop')
+    expect(custContainer.querySelector('[data-testid="new-job-shop-select"]')).toBeNull()
+    expect(custContainer.querySelector('[data-testid="new-job-shop-context"]').textContent).toContain(
+      'Choose a bike shop from the homepage'
+    )
     expect(custContainer.querySelector('[data-testid="new-job-part-results"]').textContent).toContain(
-      'Select a bike shop above'
+      'Choose a bike shop from the homepage'
     )
 
-    // Shops without a Customer Menu cannot be selected even directly via bundle import
+    // Shops without a Customer Menu cannot be selected by applying their bundle directly.
     const appliedNoMenu = await localFirst.applyPublicShopBundleForCustomer(ineligibleNoMenuBundle)
     expect(appliedNoMenu).toBe(false)
     expect(localFirst.getSelectedShopId()).toBe('')
 
-    // Customer selects "Soho Cycles" -> imports its verified public parts list & hides the shop dropdown!
-    shopSelect.value = publicBundle.shopId
-    shopSelect.dispatchEvent(new Event('change', { bubbles: true }))
-    await new Promise((r) => setTimeout(r, 100))
+    // The customer selects the shop from the customer homepage, then returns to the job form.
+    custContainer.querySelector('#btn-cancel-create').click()
+    const shopImport = await localFirst.importPublicPartsForShop(publicBundle.shopId, publicBundle)
+    expect(shopImport.partCount).toBe(1)
+    custContainer.querySelector('#btn-toggle-create').click()
 
-    // Once a bike shop is selected, the "Select Bike Shop" dropdown is hidden
     expect(custContainer.querySelector('[data-testid="new-job-shop-select"]')).toBeNull()
+    expect(custContainer.querySelector('[data-testid="new-job-shop-context"]').textContent).toContain(
+      'Soho Cycles'
+    )
+    await vi.waitFor(() => {
+      expect(
+        custContainer.querySelector('[data-testid="new-job-shop-import-status"]').textContent
+      ).toContain('Loaded 1 verified Customer Menu item(s) from Soho Cycles')
+    })
 
     const statusText = custContainer.querySelector('[data-testid="new-job-shop-import-status"]').textContent
     expect(statusText).toContain('Loaded 1 verified Customer Menu item(s) from Soho Cycles')
@@ -800,14 +807,14 @@ describe('Public Shops, Map & Verification', () => {
     expect(resultsText).toContain('Hydraulic Brake Bleed')
     expect(resultsText).not.toContain('Internal Press Tooling')
 
-    // Clearing the selected shop (as the footer × button does) brings back the shop dropdown
+    // Clearing the selected shop does not bring back a form selector; it points to homepage selection.
     localFirst.setSelectedShop('')
-    expect(custContainer.querySelector('[data-testid="new-job-shop-select"]')).not.toBeNull()
-    const reselect = custContainer.querySelector('[data-testid="new-job-shop-select"]')
-    reselect.value = publicBundle.shopId
-    reselect.dispatchEvent(new Event('change', { bubbles: true }))
-    await new Promise((r) => setTimeout(r, 100))
     expect(custContainer.querySelector('[data-testid="new-job-shop-select"]')).toBeNull()
+    expect(custContainer.querySelector('[data-testid="new-job-shop-context"]').textContent).toContain(
+      'Choose a bike shop from the homepage'
+    )
+    const reselect = await localFirst.importPublicPartsForShop(publicBundle.shopId, publicBundle)
+    expect(reselect.partCount).toBe(1)
 
     // Customer stages the imported public part and saves the job
     custContainer.querySelector('#new-bike-make').value = 'Specialized'
@@ -823,7 +830,9 @@ describe('Public Shops, Map & Verification', () => {
     expect(savedJob.shopName).toBe('Soho Cycles')
     expect(savedJob.services.some((s) => s.partId === 'p_soho_public')).toBe(true)
 
+    localFirst.setSelectedShop('')
     cleanupJobs()
+    custContainer.remove()
   })
 
   it('requires opening hours, customer-available parts, and cloud sync before listing a bike shop on the public map', async () => {
@@ -889,6 +898,7 @@ describe('Public Shops, Map & Verification', () => {
     expect(localFirst.isShopEligibleForPublicMap(readyBundle)).toBe(true)
 
     localFirst.setRole('customer', { displayName: 'Pat' })
+    localFirst.setSelectedShop('')
     const homeAfter = document.createElement('div')
     const cleanupHomeAfter = renderHomeView(homeAfter, {
       getPublicShops(cb) {

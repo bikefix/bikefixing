@@ -11,6 +11,7 @@ import {
   startPreviewServer,
   createEmulatorPage,
   onboardRole,
+  selectCustomerShopFromHome,
   waitForEmulatorDoc
 } from './e2e-helpers.mjs'
 
@@ -73,11 +74,8 @@ async function run() {
       document.querySelector('[data-testid="bikes-list-section"]')?.textContent.includes('Trek Domane SL5')
     )
 
+    await selectCustomerShopFromHome(custPage, server.baseUrl, 'shop_soho_bikeworks')
     await custPage.click('[data-action="new-job-for-bike"]')
-    await custPage.waitForFunction(() =>
-      document.querySelector('[data-testid="new-job-shop-select"]')?.textContent.includes('Soho Bikeworks')
-    )
-    await custPage.selectOption('[data-testid="new-job-shop-select"]', 'shop_soho_bikeworks')
 
     await custPage.waitForFunction(() =>
       document.querySelector('[data-testid="new-job-part-results"]')?.textContent.includes('Wheel Build & True')

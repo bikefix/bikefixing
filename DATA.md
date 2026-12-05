@@ -33,7 +33,7 @@ Bikefix is **local-first** and **zero-knowledge by default**. All workshop recor
 | **Co-Editor Invite Tokens** | — | — | `job_invites/{tokenId}` | Metadata only | Owner key pinned |
 | **Public Storefront, Hours, Customer Menu & Booking Public Key** | Always | — | `shop_public/{shopId}` *(+ `chunks` if >1 MiB)* | **No** (public) | **Yes** (shop key) |
 | **Public Shop Pages (Markdown)** | Always | — | `shop_pages/{pageId}` & `shop_public/{shopId}` | **No** (public) | **Yes** (shop key) |
-| **Customer Location (`customerLocation`)** | Always *(local only)* | Never | Never public *(personal `/sync` only)* | Local / `ENC:...` | — |
+| **Customer Location (`customerLocation`)** | Always | `workshop_sync/:code/jobs` | `workshop_sync/{code}/buckets/jobs` | **Yes** (`ENC:...`) | **Yes** |
 | **Device Role (`shop` / `mechanic` / `receptionist` / `customer`)** | Always *(per-device)* | Never overwritten | Never overwritten | Local only | — |
 
 ---
@@ -42,7 +42,7 @@ Bikefix is **local-first** and **zero-knowledge by default**. All workshop recor
 
 | Storage Layer | Key / Store | Purpose |
 | :--- | :--- | :--- |
-| **`localStorage`** | `bikefix_local_first_v1` | Primary local state store for fast synchronous reads/writes. Also stores small offline retry queues (`offline_chat_outbox`, `dirty_shared_jobs`, `offline_booking_outbox`) that auto-flush on reconnect. |
+| **`localStorage`** | `habitual_tracker_v1` | Primary local state store for fast synchronous reads/writes. Also stores small offline retry queues (`bikefix_offline_chat_outbox`, `bikefix_dirty_shared_jobs`, `bikefix_offline_booking_outbox`) that auto-flush on reconnect. |
 | **IndexedDB** | Automatic spillover (`SimpleIDB`) | Automatically migrated when `localStorage` approaches browser quota limits or throws `QuotaExceededError` (hydrating cleanly on boot without onboarding flash). Also caches public CMS pages (`anywhere`) and public bike shop listings (`shop_public`) for offline use. |
 | **Web Crypto Keys** | Local key store (`CryptoKeys`) | Per-device **ECDSA P-256** signing keypair (signs shared jobs, chat, booking requests, workshop sync writes, and public storefront bundles) plus the shop's **ECDH P-256** booking encryption keypair (publishes public key in `shop_public`; keeps private JWK strictly local and inside encrypted `workshop_sync` for Receptionist devices). |
 
@@ -135,7 +135,7 @@ A bike shop will **not** appear on the public customer map until **all four** co
 
 ### Customer Verification & Location Privacy
 - Every Customer Menu item, Shop Page, and `bookingEncryptionPublicKey` is signed by the bike shop owner's **ECDSA P-256** private key and verified client-side (and by the Public MCP server) against the shop's public key before use. Tampered or forged items are automatically rejected.
-- Customers have a **separate `customerLocation`** (8-char geohash) stored only on their device. They can opt in to updating it on each visit and downloading verified public content from nearby bike shops within a chosen radius (default `15 km`).
+- Customers have a **separate `customerLocation`** (8-char geohash), distinct from the shop's location. It stays private and is included in the encrypted `jobs` bucket when workshop sync is enabled; it is never published in `shop_public`. Customers can opt in to updating it on each visit and downloading verified public content from nearby bike shops within a chosen radius (default `15 km`).
 
 ---
 

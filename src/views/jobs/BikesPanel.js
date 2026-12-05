@@ -76,7 +76,7 @@ export function renderBikesListSectionHtml({
           : `<div class="card-text">
         ${
           allBikes.length === 0
-            ? `<p class="panel-hint">No bikes saved yet. Add a bike or create a job below and your bike will be saved automatically for future reuse.</p>`
+            ? `<p class="panel-hint">No bikes yet. Add one, or create a job to save it for next time.</p>`
             : `<div class="bikes-grid">
                 ${visibleBikes
                   .map((bike) => {
@@ -205,7 +205,7 @@ export function renderBikesListSectionHtml({
                             <div class="job-logs-list" style="margin-top: 10px;">
                               ${
                                 fullHistory.length === 0
-                                  ? '<p class="panel-hint">No history entries for this bike yet.</p>'
+                                  ? '<p class="panel-hint">No bike history yet.</p>'
                                   : fullHistory
                                       .map((h) => {
                                         const jobStillExists = Boolean(

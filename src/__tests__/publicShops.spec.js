@@ -773,10 +773,10 @@ describe('Public Shops, Map & Verification', () => {
 
     expect(custContainer.querySelector('[data-testid="new-job-shop-select"]')).toBeNull()
     expect(custContainer.querySelector('[data-testid="new-job-shop-context"]').textContent).toContain(
-      'Choose a bike shop from the homepage'
+      'Choose a shop on the homepage'
     )
     expect(custContainer.querySelector('[data-testid="new-job-part-results"]').textContent).toContain(
-      'Choose a bike shop from the homepage'
+      'Choose a shop on the homepage'
     )
 
     // Shops without a Customer Menu cannot be selected by applying their bundle directly.
@@ -811,7 +811,7 @@ describe('Public Shops, Map & Verification', () => {
     localFirst.setSelectedShop('')
     expect(custContainer.querySelector('[data-testid="new-job-shop-select"]')).toBeNull()
     expect(custContainer.querySelector('[data-testid="new-job-shop-context"]').textContent).toContain(
-      'Choose a bike shop from the homepage'
+      'Choose a shop on the homepage'
     )
     const reselect = await localFirst.importPublicPartsForShop(publicBundle.shopId, publicBundle)
     expect(reselect.partCount).toBe(1)
@@ -854,10 +854,10 @@ describe('Public Shops, Map & Verification', () => {
     const cleanupShop = renderJobsView(shopContainer, {})
     const notice = shopContainer.querySelector('[data-testid="map-listing-notice"]')
     expect(notice).not.toBeNull()
-    expect(notice.textContent).toContain('Not listed on the public map yet')
+    expect(notice.textContent).toContain('Not on the public map')
     expect(notice.textContent).toContain('opening hours')
     expect(notice.textContent).toContain('Customer Menu')
-    expect(notice.textContent).toContain('synced to the cloud')
+    expect(notice.textContent).toContain('sync it to the cloud')
     cleanupShop()
 
     // Public bundle without opening hours or customer-selectable parts is NOT eligible for the map

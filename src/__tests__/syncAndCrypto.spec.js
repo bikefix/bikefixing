@@ -1870,10 +1870,10 @@ describe('Sync, Encryption, LAN & Conflict Resolution', () => {
       }
 
       // 1a. Encrypted backup without passphrase
-      await pickBackup(encryptedChannel, 'vault.json', '', /encrypted.*enter the backup passphrase/i)
+      await pickBackup(encryptedChannel, 'vault.json', '', /needs a passphrase/i)
 
       // 1b. Encrypted backup with WRONG passphrase
-      await pickBackup(encryptedChannel, 'vault.json', 'WrongBackupPass!', /wrong backup passphrase/i)
+      await pickBackup(encryptedChannel, 'vault.json', 'WrongBackupPass!', /wrong passphrase/i)
 
       // 1c. Corrupted ENC: backup
       await pickBackup('ENC:not-valid-base64!!!', 'broken.json', 'anypass', /corrupted or incomplete/i)
@@ -1901,7 +1901,7 @@ describe('Sync, Encryption, LAN & Conflict Resolution', () => {
       await vi.waitFor(() => {
         const b = syncEl.querySelector('[data-testid="sync-feedback-banner"]')
         expect(b?.getAttribute('data-feedback-type')).toBe('error')
-        expect(b?.textContent).toMatch(/wrong master passphrase/i)
+        expect(b?.textContent).toMatch(/wrong passphrase/i)
       })
       expect(syncEl.querySelector('#chk-sync-firestore').checked).toBe(false)
 
@@ -1920,7 +1920,7 @@ describe('Sync, Encryption, LAN & Conflict Resolution', () => {
       await vi.waitFor(() => {
         const b = syncEl.querySelector('[data-testid="sync-feedback-banner"]')
         expect(b?.getAttribute('data-feedback-type')).toBe('error')
-        expect(b?.textContent).toMatch(/wrong master passphrase.*ERR-TEST2/i)
+        expect(b?.textContent).toMatch(/wrong passphrase.*ERR-TEST2/i)
       })
 
       // 4. Sync Now while offline -> reports network error instead of falsely claiming success!
@@ -1954,7 +1954,7 @@ describe('Sync, Encryption, LAN & Conflict Resolution', () => {
       await vi.waitFor(() => {
         const b = syncIncompleteEl.querySelector('[data-testid="sync-feedback-banner"]')
         expect(b?.getAttribute('data-feedback-type')).toBe('error')
-        expect(b?.textContent).toMatch(/incomplete pairing link.*missing master passphrase/i)
+        expect(b?.textContent).toMatch(/incomplete pairing link.*missing passphrase/i)
       })
       cleanupIncomplete()
       syncIncompleteEl.remove()
@@ -1967,7 +1967,7 @@ describe('Sync, Encryption, LAN & Conflict Resolution', () => {
       await vi.waitFor(() => {
         const b = syncWrongQrEl.querySelector('[data-testid="sync-feedback-banner"]')
         expect(b?.getAttribute('data-feedback-type')).toBe('error')
-        expect(b?.textContent).toMatch(/wrong master passphrase/i)
+        expect(b?.textContent).toMatch(/wrong passphrase/i)
       })
       expect(syncWrongQrEl.querySelector('[data-testid="paired-device-welcome-card"]')).toBeNull()
       cleanupWrongQr()
@@ -1997,7 +1997,7 @@ describe('Sync, Encryption, LAN & Conflict Resolution', () => {
       jobEl.querySelector('#btn-download-job').click()
       await vi.waitFor(() => {
         expect(jobEl.querySelector('[data-testid="job-unlock-error"]').textContent).toMatch(
-          /wrong share password/i
+          /wrong share key/i
         )
       })
       cleanupJob()

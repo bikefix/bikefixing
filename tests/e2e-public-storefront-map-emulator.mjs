@@ -3,7 +3,7 @@
  * Verifies the Public Storefront, Map Listing Gate, Markdown XSS Defense,
  * Customer Location & Nearby Shop Download, and Owner-only Page Editing:
  * 1. Bike Shop Owner completes onboarding (without opening hours first) and sees
- *    the clear "Not listed on the public map yet" notice.
+ *    the clear "Not on the public map" notice.
  * 2. Owner adds a Markdown shop page containing valid Markdown + an XSS payload,
  *    plus a Customer Menu item, and publishes without opening hours -> Customer
  *    does NOT see the shop on the public map yet.
@@ -51,7 +51,7 @@ async function run() {
 
     // Confirm map-listing notice warns owner they are not on the map yet
     const noticeText = await shopPage.textContent('[data-testid="map-listing-notice"]')
-    assert.ok(noticeText.includes('Not listed on the public map yet'), 'Expected map listing notice')
+    assert.ok(noticeText.includes('Not on the public map'), 'Expected map listing notice')
     assert.ok(noticeText.includes('Customer Menu'), 'Expected Customer Menu in map listing notice')
 
     // Add a Customer Menu item
@@ -148,7 +148,9 @@ async function run() {
     await custPage.fill('[data-testid="input-customer-geohash"]', 'gcpvj0du')
     await custPage.click('[data-testid="btn-download-local-shops"]')
     await custPage.waitForFunction(() =>
-      document.body.textContent.includes('Downloaded verified public content from')
+      document.body.textContent.includes('Downloaded ') &&
+      document.body.textContent.includes(' page(s), ') &&
+      document.body.textContent.includes(' menu item(s).')
     )
 
     // Open Map and click the Regents Bikeworks pin
@@ -263,7 +265,7 @@ async function run() {
     await custPage.click('[data-testid="btn-clear-selected-shop"]')
     await custPage.waitForFunction(() =>
       (document.querySelector('[data-testid="new-job-shop-context"]')?.textContent || '').includes(
-        'Choose a bike shop from the homepage'
+        'Choose a shop on the homepage'
       )
     )
     await selectCustomerShopFromHome(custPage, server.baseUrl, 'shop_regents_bikeworks')
@@ -464,7 +466,7 @@ async function run() {
     await bfxPage.click('[data-testid="btn-sync-remove-public"]')
     await bfxPage.waitForFunction(() =>
       (document.querySelector('[data-testid="sync-feedback-banner"]')?.textContent || '').includes(
-        'Removed public cloud data'
+        'Removed public data'
       )
     )
     const afterDelCheck = await fetch(

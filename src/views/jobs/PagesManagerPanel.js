@@ -31,7 +31,7 @@ export function renderShopPagesPanelHtml({ displayName, editingShopPageId }) {
         <div>
           <h2>Shop Page Content</h2>
           <span class="panel-hint">
-            Add content blocks to pages. Customers who select <strong>${escapeAttr(localFirst.state.profile?.shopName || displayName || 'your shop')}</strong> will see your content on matching pages.
+            Add content to pages shown to customers who select <strong>${escapeAttr(localFirst.state.profile?.shopName || displayName || 'your shop')}</strong>.
             ${myShopId ? ` <a href="${escapeAttr(getShopStorefrontPath(myShopId))}">Preview Storefront</a> &bull; Booking URL: <a href="${escapeAttr(getShopBookingPath(myShopId))}"><code>${escapeAttr(getShopBookingPath(myShopId))}</code></a>` : ''}
           </span>
         </div>
@@ -49,12 +49,12 @@ export function renderShopPagesPanelHtml({ displayName, editingShopPageId }) {
             <button type="button" id="btn-publish-public-shop" class="btn btn-secondary btn-sm" data-testid="btn-publish-public-shop">
               Publish Public Share
             </button>
-            <button type="button" id="btn-remove-public-shop" class="btn btn-text btn-sm" data-testid="btn-remove-public-shop" title="Remove your public shop data from the cloud (requires this shop's private key)">
+            <button type="button" id="btn-remove-public-shop" class="btn btn-text btn-sm" data-testid="btn-remove-public-shop" title="Remove your public shop data from the cloud">
               Remove Public Data
             </button>
           </span>
           <span class="panel-hint" style="margin:0;">
-            <strong>Internal Shop Data (Encrypted):</strong> Unpublished draft pages, jobs, bikes, customer info &amp; part costs stay AES-256-GCM encrypted in <a href="/sync">Data Sync</a>.
+            <strong>Private shop data:</strong> Drafts, jobs, bikes, customers, and costs stay in <a href="/sync">Data Sync</a>.
           </span>
         </div>
         <div class="form-row-3">
@@ -167,7 +167,7 @@ export function renderShopPagesPanelHtml({ displayName, editingShopPageId }) {
             data-testid="shop-page-published"
             ${editingPage ? (editingPage.published !== false ? 'checked' : '') : 'checked'}
           />
-          <span><strong>Published</strong> (public on storefront &mdash; uncheck to keep private/draft in your encrypted backup)</span>
+          <span><strong>Published</strong> (public on storefront; uncheck to keep it private in your backup)</span>
         </label>
         <div class="card-actions" style="padding-top: 6px; margin-bottom: 14px;">
           ${
@@ -307,7 +307,7 @@ export function bindShopPagesEvents(
         typeof window.confirm === 'function' &&
         !window.__VITEST__ &&
         !window.confirm(
-          'Remove your bike shop’s public listing, storefront pages, and Customer Menu from the cloud? Your local & encrypted workshop data will NOT be deleted. (Verified with your private key.)'
+          'Remove your public listing, pages, and Customer Menu from the cloud? Your local workshop data will stay on this device.'
         )
       ) {
         return
@@ -317,13 +317,16 @@ export function bindShopPagesEvents(
         .then((res) => {
           setBanner(
             res.deleted
-              ? 'Removed public shop data from the cloud (verified with your private key). Local & encrypted data kept.'
+              ? 'Removed public shop data. Local workshop data kept.'
               : 'No public shop listing was found in the cloud.',
             'success'
           )
         })
         .catch((err) => {
-          setBanner(`Could not remove public data: ${err.message || err}`, 'error')
+          const reason = /private key/i.test(String(err?.message || err))
+            ? 'Only the shop owner can remove public data.'
+            : err.message || err
+          setBanner(`Could not remove public data: ${reason}`, 'error')
         })
     })
   }
@@ -449,8 +452,8 @@ export function bindShopPagesEvents(
                 ? `Updated published page "${title}"!`
                 : `Added published page "${title}" for ${url}!`
               : wasEdit
-                ? `Saved "${title}" as private draft (encrypted backup only).`
-                : `Saved "${title}" as private draft for ${url} (stored in your encrypted backup until published).`,
+                ? `Saved "${title}" as a private draft.`
+                : `Saved "${title}" as a private draft for ${url}.`,
             'success'
           )
         })
@@ -475,7 +478,7 @@ export function bindShopPagesEvents(
           setBanner(
             nextPublished
               ? `Published "${targetPage.title}"! Click "Publish Public Share" to push it to the public storefront.`
-              : `Moved "${targetPage.title}" to private draft (encrypted backup only). Click "Publish Public Share" to remove it from the public storefront.`,
+              : `Moved "${targetPage.title}" to a private draft. Publish it to add it back to the storefront.`,
             'success'
           )
         })

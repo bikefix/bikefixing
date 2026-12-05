@@ -155,7 +155,7 @@ async function run() {
 
     const bannerText = (await ffPage.textContent('[data-testid="sync-feedback-banner"]')) || ''
     assert.ok(
-      bannerText.includes('Device Connected'),
+      bannerText.includes('Device connected. Sync is ready'),
       `Expected pairing confirmation banner in Firefox, got: ${bannerText}`
     )
     assert.ok(

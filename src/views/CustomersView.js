@@ -86,7 +86,7 @@ export function renderCustomersView(container, app) {
           </div>
           <div class="card-text">
             <p class="panel-hint" style="margin-top: 0;">
-              Customer contact records and CSV imports at <code>/customers</code> are restricted to the <strong>Bike Shop Owner</strong> and <strong>Receptionist</strong> roles.
+              Only shop owners and receptionists can view customer records or import CSVs.
             </p>
             <div class="role-toggle-row">
               <button type="button" class="btn btn-primary btn-sm" data-action="open-role-switcher">

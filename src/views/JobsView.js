@@ -369,7 +369,7 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
         .then((res) => {
           if (res) {
             setBanner(
-              `Personal Device Connected! Master Passphrase & Multi-Device Sync configured (Channel ${res.code}).`,
+              `Device connected. Sync is ready (Channel ${res.code}).`,
               'success'
             )
           }
@@ -404,7 +404,7 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
         isImportingCustomerQr = true
         customerQrImportError = ''
       }
-      setBanner('Verifying ECDSA signature & decrypting shared job...', 'info')
+      setBanner('Loading shared job...', 'info')
       const preStep =
         isInvite && token
           ? localFirst.SyncTargets.Firestore.redeemShareInviteToken(docId, token)
@@ -507,7 +507,7 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
       return
     }
 
-    setBanner('Verifying cryptographic signature & decrypting shared job...', 'info')
+    setBanner('Loading shared job...', 'info')
     const preStep = token
       ? localFirst.SyncTargets.Firestore.redeemShareInviteToken(docId, token)
       : !readOnly && editorSecret
@@ -547,7 +547,7 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
           </div>
           <div class="card-text">
             <p class="panel-hint" style="margin:0;">
-              Verifying the workshop's cryptographic signature and decrypting your live repair status.
+              Loading your live repair status...
             </p>
           </div>
         </div>
@@ -772,8 +772,8 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
           ? 'Customers'
           : showCreateForm
             ? isCustomer
-              ? 'Book a Repair Job'
-              : 'Book In Bike at Reception'
+              ? 'Book a repair'
+              : 'Book in a bike'
             : isShop
               ? 'Workshop'
               : isMechanic
@@ -932,7 +932,7 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
                 return `
                   <div class="status-banner status-banner-info" data-testid="map-listing-notice" style="flex-direction: column; align-items: flex-start; gap: 6px;">
                     <div>
-                      <strong>Not listed on the public map yet:</strong> Your bike shop will not appear on the customer map until you have <strong>opening hours</strong>, at least one item on your <strong>Customer Menu</strong>, and your Customer Menu <strong>synced to the cloud</strong>.
+                      <strong>Not on the public map:</strong> Add opening hours and a Customer Menu item, then sync it to the cloud.
                     </div>
                     <div class="role-toggle-row" style="flex-wrap: wrap; gap: 6px; font-size: 0.85rem;">
                       <span>${readiness.hasLocation ? '✓' : '○'} Location ${readiness.hasLocation ? `(${escapeAttr(readiness.geohash)})` : '(<a href="/profile">set</a>)'}</span>
@@ -968,7 +968,7 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
             if (!isCustomer && hasLocalData && !hasCloudSync && !hasRecentBackup && !backupBannerDismissed) {
               return `
                 <div class="status-banner status-banner-info" data-testid="data-safety-banner">
-                  <span>&#9888;&#65039; Data is stored only on this browser. Enable Sync or export a backup to avoid losing workshop records.</span>
+                  <span>&#9888;&#65039; Data stays on this browser. Enable Sync or export a backup to protect workshop records.</span>
                   <div class="role-toggle-row">
                     <a href="/sync" class="btn btn-secondary btn-sm">Enable Sync</a>
                     <button type="button" id="btn-quick-export-backup" data-testid="btn-quick-export-backup" class="btn btn-secondary btn-sm">Export Backup</button>
@@ -989,7 +989,7 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
               type="search"
               id="jobs-search-input"
               class="jobs-search-input"
-              placeholder="Search bike make, model, customer, service..."
+              placeholder="Search bikes, customers, or services..."
               value="${searchQuery.replace(/"/g, '&quot;')}"
             />
             <div class="status-tabs">
@@ -1035,7 +1035,7 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
               type="search"
               id="jobs-search-input"
               class="jobs-search-input"
-              placeholder="Search name, phone, email, or bike..."
+              placeholder="Search customers or bikes..."
               value="${searchQuery.replace(/"/g, '&quot;')}"
             />
             <div class="status-tabs">
@@ -1190,8 +1190,7 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
           </div>
           <div class="card-text">
             <p class="panel-hint">
-              Paste the share link or enter the <strong>Share ID</strong> and <strong>Encryption Key</strong> provided by the bike shop.
-              Before saving locally, your browser verifies the writer's ECDSA P-256 signature and decrypts the AES-256-GCM payload.
+              Paste the link or enter the Share ID and key from your bike shop.
             </p>
             <label class="form-field">
               <span>Share Link or Share ID (<code>docId</code> or <code>docId:key</code>)</span>
@@ -1216,7 +1215,7 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
           ? `
         <div class="card edit-card jobs-panel" data-testid="create-job-panel">
           <div class="card-title">
-            <h2>${isShop || isReceptionist ? 'Book In Bike at Reception' : 'Book a Repair Job for My Bike'}</h2>
+            <h2>${isShop || isReceptionist ? 'Book in a bike' : 'Book a repair'}</h2>
           </div>
           <div class="card-text">
             ${
@@ -1248,12 +1247,12 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
                   allCustomers.length > 0
                     ? `
                   <label class="form-field" style="margin-bottom: 6px;">
-                    <span>Find Previous Customer (or type a new customer below)</span>
+                    <span>Find a customer</span>
                     <input
                       type="search"
                       id="new-job-customer-search"
                       data-testid="new-job-customer-search"
-                      placeholder="Search returning customers by name, phone, email, or bike..."
+                      placeholder="Search name, phone, email, or bike..."
                       value="${escapeAttr(newJobCustomerSearchQuery)}"
                     />
                   </label>
@@ -1412,24 +1411,24 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
             </div>
 
             <label class="form-field" style="margin-bottom: 10px;">
-              <span>${isCustomer ? 'When can you bring the bike in? (Preferred Drop-off Time)' : 'Customer Drop-off Time (optional)'}</span>
+              <span>${isCustomer ? 'Preferred drop-off time' : 'Drop-off time (optional)'}</span>
               <input
                 type="text"
                 id="new-job-dropoff-time"
                 data-testid="new-job-dropoff-time"
-                placeholder="e.g. Tomorrow 09:30 or 2026-11-28 10:00"
+                placeholder="e.g. Tomorrow at 9:30"
                 value="${escapeAttr(prefillDropOff)}"
               />
             </label>
 
             <div class="part-picker-box" data-testid="new-job-part-picker">
               <label class="form-field" style="margin-bottom: 6px;">
-                <span>Search &amp; Add Shop Parts (pick one or more)</span>
+                <span>Add parts from the shop</span>
                 <input
                   type="search"
                   id="new-job-part-search"
                   data-testid="new-job-part-search"
-                  placeholder="Search parts by name, make, category, part #..."
+                  placeholder="Search parts, makes, or categories..."
                   value="${escapeAttr(newJobPartSearchQuery)}"
                 />
               </label>
@@ -1439,11 +1438,11 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
 
             <div class="form-row-2">
               <label class="form-field">
-                <span>Service / Part Description</span>
+                <span>Service or part</span>
                 <input type="text" id="new-service-title" placeholder="e.g. Full Service, Brake Pads" />
               </label>
               <label class="form-field">
-                <span>Max price before contacting you (£)</span>
+                <span>Contact me before the price exceeds (£)</span>
                 <input
                   type="number"
                   id="new-service-price"
@@ -1457,8 +1456,8 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
 
             <div class="form-row-2">
               <label class="form-field">
-                <span>Additional Labour Description (optional)</span>
-                <input type="text" id="new-labour-title" placeholder="e.g. Workshop Labour / Wheel Truing" />
+                <span>Extra labour (optional)</span>
+                <input type="text" id="new-labour-title" placeholder="e.g. Wheel truing" />
               </label>
               <label class="form-field">
                 <span>Additional Labour (£)</span>
@@ -1467,8 +1466,8 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
             </div>
 
             <label class="form-field">
-              <span>Notes / Problem Description</span>
-              <textarea id="new-job-notes" rows="3" placeholder="Gears slipping, rear brake cable replacement...">${escapeAttr(prefillNotes)}</textarea>
+              <span>Problem notes</span>
+              <textarea id="new-job-notes" rows="3" placeholder="e.g. Slipping gears, rear brake cable...">${escapeAttr(prefillNotes)}</textarea>
             </label>
           </div>
           <div class="card-actions">
@@ -1629,7 +1628,7 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
                             isPreSharedShopBooking
                               ? ''
                               : isShared
-                                ? `<span class="shared-badge" title="Shared via E2EE + ECDSA P-256">
+                                ? `<span class="shared-badge" title="Shared job">
                                     &#128274; ${
                                       isCustomer && isReadOnly
                                         ? 'Live Shop Tracking'
@@ -2455,7 +2454,7 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
       const matches = filterCustomersList(cachedCustomers, q, cachedCustomerIndex).slice(0, 6)
       if (matches.length === 0) {
         resultsEl.innerHTML = q
-          ? `<div class="panel-hint" style="margin:4px 0 0;">No previous customer matches "${escapeHtml(q)}" &mdash; enter their details below to add them automatically when booking in.</div>`
+          ? `<div class="panel-hint" style="margin:4px 0 0;">No match for "${escapeHtml(q)}". Enter their details below to add them.</div>`
           : ''
         return
       }
@@ -2609,10 +2608,10 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
       if (allParts.length === 0) {
         if (localFirst.state.role === 'customer') {
           resultsEl.innerHTML = localFirst.getSelectedShopId()
-            ? `<div class="panel-hint" style="margin:0;">No Customer Menu items listed for this bike shop yet — enter a custom description below.</div>`
-            : `<div class="panel-hint" style="margin:0;">Choose a bike shop from the homepage to load its Customer Menu.</div>`
+            ? `<div class="panel-hint" style="margin:0;">No Customer Menu items yet. Enter a description below.</div>`
+            : `<div class="panel-hint" style="margin:0;">Choose a shop on the homepage to load its menu.</div>`
         } else {
-          resultsEl.innerHTML = `<div class="panel-hint" style="margin:0;">No shop parts yet — add parts in Parts or enter a custom item below.</div>`
+          resultsEl.innerHTML = `<div class="panel-hint" style="margin:0;">No shop parts yet. Add them in Parts or enter a custom item.</div>`
         }
         return
       }
@@ -2704,7 +2703,7 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
         shopMenuLoadFor = ''
         contextWrap.innerHTML = `
           <div class="panel-hint" data-testid="new-job-shop-context">
-            No bike shop selected. <a href="/">Choose a bike shop from the homepage</a> to send a booking request.
+            No shop selected. <a href="/">Choose a shop on the homepage</a> to send a booking request.
             You can still save this job locally.
           </div>
         `
@@ -3086,7 +3085,7 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
           (localFirst.state.selectedShopInfo?.shopId === chosenShopIdForJob
             ? localFirst.state.selectedShopInfo.bookingEncryptionPublicKey || ''
             : '')
-        setBanner(`Sending encrypted booking request to ${shopDisplay}...`, 'info')
+        setBanner(`Sending booking request to ${shopDisplay}...`, 'info')
         localFirst
           .submitBookingRequestToShop(newJob.id, {
             shopId: chosenShopIdForJob,

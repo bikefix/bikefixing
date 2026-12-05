@@ -148,7 +148,7 @@ export function renderPendingBookingsSectionHtml({ pendingJobs = [], bikeById, a
             &#9203; Pending Approval (${pendingJobs.length})
           </h2>
           <p class="panel-hint" style="margin: 2px 0 0;">
-            Incoming customer bookings waiting for your confirmation &mdash; accept to move into the workshop queue or reject with a reason.
+            Review customer bookings. Accept to add them to the queue, or reject with a reason.
           </p>
         </div>
       </div>

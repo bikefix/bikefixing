@@ -40,7 +40,7 @@ export function renderShareModalHtml(activeShareModalJobId, { printMode = null, 
             ${
               isQueuedOffline
                 ? `<div class="status-banner status-banner-info" data-testid="share-qr-offline-hint" style="margin-bottom: 12px;">
-                    <span>Offline &mdash; this QR code is ready to scan or print now. The encrypted job will finish uploading automatically once back online.</span>
+                    <span>Offline. Scan or print now; the job will sync when you're back online.</span>
                   </div>`
                 : ''
             }
@@ -48,7 +48,7 @@ export function renderShareModalHtml(activeShareModalJobId, { printMode = null, 
             <div class="tracking-qr-box" data-testid="customer-tracking-qr">
               <div class="tracking-qr-svg" data-testid="customer-tracking-qr-svg">${qrSvg}</div>
               <p class="tracking-qr-caption">
-                Ask the customer to scan this QR code with their phone camera to follow their repair status and message the workshop.
+                Scan to track the repair and message the workshop.
               </p>
               <div class="role-toggle-row tracking-qr-actions">
                 <button type="button" id="btn-copy-customer-url" class="btn btn-primary btn-sm">
@@ -82,15 +82,15 @@ export function renderShareModalHtml(activeShareModalJobId, { printMode = null, 
             </div>
 
             <label class="form-field">
-              <span>Customer Tracking &amp; Chat Link (Read-Only Status + Encrypted Chat)</span>
+              <span>Customer tracking &amp; chat link</span>
               <input type="text" id="share-customer-url" readonly value="${escapeAttr(links.customerUrl)}" />
             </label>
 
             <details class="staff-share-details">
-              <summary>Staff / Co-Mechanic Access &amp; Encryption Details</summary>
+              <summary>Staff access details</summary>
               <div style="margin-top: 10px;">
                 <p class="panel-hint" style="margin-top: 0;">
-                  Encrypted client-side with <strong>AES-256-GCM</strong> (<code>ENC:...</code>) and signed with your device's <strong>ECDSA P-256</strong> private key at <code>/shared_jobs/${escapeHtml(links.docId)}</code>.
+                  Share this link only with staff who need to edit the job.
                 </p>
 
                 <label class="form-field">
@@ -107,7 +107,7 @@ export function renderShareModalHtml(activeShareModalJobId, { printMode = null, 
                     <input type="text" readonly value="${escapeAttr(links.docId)}" />
                   </label>
                   <label class="form-field">
-                    <span>AES-256-GCM Encryption Key</span>
+                    <span>Job access key</span>
                     <input type="text" readonly value="${escapeAttr(links.password)}" />
                   </label>
                 </div>
@@ -121,7 +121,7 @@ export function renderShareModalHtml(activeShareModalJobId, { printMode = null, 
               </div>
             </details>
           `
-              : '<p>Initializing encrypted share document...</p>'
+              : '<p>Preparing share link...</p>'
           }
         </div>
         <div class="card-actions">

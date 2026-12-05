@@ -138,9 +138,9 @@ export function renderDeskCheckInModalHtml({
     <div class="share-modal-backdrop" data-testid="desk-checkin-qr-modal">
       <div class="card edit-card share-modal-card">
         <div class="card-title">
-          <h2>Front-Desk Walk-In Check-In QR</h2>
+          <h2>Walk-in check-in QR</h2>
           <div class="panel-hint" style="margin: 4px 0 0;">
-            Single-use QR code for the customer at your desk &mdash; changes automatically after each claimed job so you always open the exact right ticket.
+            Single-use QR. A fresh code appears after each check-in.
           </div>
         </div>
         <div class="card-text">
@@ -154,9 +154,9 @@ export function renderDeskCheckInModalHtml({
               </div>
               <div class="desk-checkin-placard-qr">${qrPrintSvg}</div>
               <ol class="desk-checkin-placard-steps">
-                <li>Point your phone camera at this QR code (no app download or account needed).</li>
-                <li>Your unique ticket <strong>#${escapeHtml(shortCode)}</strong> opens immediately on the desk screen.</li>
-                <li>Hand your bike to the team &mdash; they fill in the details and message you when it's fixed!</li>
+                <li>Scan with your phone camera. No app or account needed.</li>
+                <li>Ticket <strong>#${escapeHtml(shortCode)}</strong> opens at the desk.</li>
+                <li>Hand over your bike; the team will message you when it's ready.</li>
               </ol>
               ${
                 profile.openingHours || profile.phone
@@ -182,12 +182,12 @@ export function renderDeskCheckInModalHtml({
 
           ${
             !ready
-              ? '<p class="panel-hint">Preparing your shop encryption key for walk-in check-in&hellip;</p>'
+              ? '<p class="panel-hint">Preparing your shop for walk-in check-in&hellip;</p>'
               : `
             <div class="status-banner status-banner-info" data-testid="desk-checkin-waiting-banner" style="margin-bottom: 12px;">
               <span>
-                &#9203; <strong>Waiting for customer to scan Ticket <code data-testid="desk-checkin-code">#${escapeHtml(shortCode)}</code></strong> &mdash;
-                the moment they scan it, this job opens automatically on this screen and rotates to a fresh QR for the next walk-in.
+                &#9203; <strong>Waiting for Ticket <code data-testid="desk-checkin-code">#${escapeHtml(shortCode)}</code> to be scanned.</strong>
+                It opens here, then a fresh QR appears for the next customer.
                 ${!isPublished ? ' (Unlisted mode: booking key embedded in QR.)' : ''}
               </span>
             </div>
@@ -195,7 +195,7 @@ export function renderDeskCheckInModalHtml({
             <div class="tracking-qr-box" data-testid="desk-checkin-qr-box">
               <div class="tracking-qr-svg" data-testid="desk-checkin-qr-svg">${qrSvg}</div>
               <p class="tracking-qr-caption">
-                Ask the walk-in customer at the counter to scan <strong>Ticket #${escapeHtml(shortCode)}</strong> with their phone camera.
+                Ask the customer to scan <strong>Ticket #${escapeHtml(shortCode)}</strong> with their phone.
               </p>
               <div class="role-toggle-row tracking-qr-actions">
                 <button type="button" id="btn-copy-desk-checkin-url" data-testid="btn-copy-desk-checkin-url" class="btn btn-primary btn-sm">

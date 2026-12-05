@@ -26,8 +26,7 @@ export function renderRoleOnboarding(wrapper, onSelected, options = {}) {
       </div>
       <div class="card-text">
         <p class="onboarding-subtitle">
-          Are you a <strong>Bike Shop Owner</strong>, a <strong>Mechanic</strong>, a <strong>Receptionist</strong>, or a <strong>Customer</strong>?
-          Everything works <strong>100% locally on your device</strong> to begin with—no account or login required.
+          Choose your role. Data stays on this device; no account is needed.
         </p>
 
         <label class="form-field">
@@ -89,7 +88,7 @@ export function renderRoleOnboarding(wrapper, onSelected, options = {}) {
             <span class="role-icon">&#128690;</span>
             <span class="role-title">I'm a Customer</span>
             <span class="role-desc">
-              See only your own bikes, bike history, and repair jobs, or track a shared job link from your bike shop.
+              Manage your bikes and jobs, or track a repair link from your shop.
             </span>
           </button>
 
@@ -97,7 +96,7 @@ export function renderRoleOnboarding(wrapper, onSelected, options = {}) {
             <span class="role-icon">&#128295;</span>
             <span class="role-title">I'm a Bike Shop Owner${savedOwnerName ? ` (${escapeAttr(savedOwnerName)})` : ''}</span>
             <span class="role-desc">
-              View the full list of all workshop jobs across every status, manage shop parts, and share encrypted job links with customers.
+              Manage all jobs and shop parts, and share private links with customers.
             </span>
           </button>
 
@@ -105,7 +104,7 @@ export function renderRoleOnboarding(wrapper, onSelected, options = {}) {
             <span class="role-icon">&#128736;</span>
             <span class="role-title">I'm a Mechanic</span>
             <span class="role-desc">
-              View only the workshop <strong>To-Do list</strong> of jobs ready to work on, add shop parts, log labour, and mark jobs Ready.
+              Work through the <strong>To-Do list</strong>, add parts and labour, and mark jobs Ready.
             </span>
           </button>
 
@@ -113,7 +112,7 @@ export function renderRoleOnboarding(wrapper, onSelected, options = {}) {
             <span class="role-icon">&#128203;</span>
             <span class="role-title">I'm a Receptionist</span>
             <span class="role-desc">
-              Front-desk view of all <strong>bikes currently in the shop</strong> and their live job state (highlighting finished <strong>Ready</strong> bikes, customer details, pricing, and collection handover).
+              Track bikes in the shop, job status, customer details, prices, and collection.
             </span>
           </button>
         </div>
@@ -241,7 +240,7 @@ function renderShopOwnerSetup(wrapper, initialName, onSelected, options = {}) {
       </div>
       <div class="card-text">
         <p class="onboarding-subtitle">
-          Enter your bike shop details before continuing. Everything is stored locally on your device until you choose to publish or sync.
+          Add your shop details to continue. Data stays on this device until you publish or sync.
         </p>
 
         <div class="form-row-2">

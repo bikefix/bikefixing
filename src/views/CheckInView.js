@@ -486,7 +486,7 @@ export function renderCheckInView(container, app, params = {}) {
         <div class="card-title">
           <div class="walkin-checkin-badge-row">
             <span class="walkin-badge" data-testid="walkin-checkin-badge">
-              &#128690; Front-Desk Walk-In Check-In${deskCode ? ` &mdash; #${escapeHtml(deskCode)}` : ''}
+              &#128690; Walk-In Check-In${deskCode ? ` &mdash; #${escapeHtml(deskCode)}` : ''}
             </span>
             ${
               shopVerified
@@ -498,8 +498,8 @@ export function renderCheckInView(container, app, params = {}) {
           <p class="panel-hint" style="margin: 4px 0 0;">
             ${
               claimedJobId
-                ? `Your unique ticket${deskCode ? ` <strong>#${escapeHtml(deskCode)}</strong>` : ''} is claimed and live on the front desk screen. Add your contact details below or skip straight to your live ticket.`
-                : 'No account or app download needed. Enter your details below to claim your live repair ticket &mdash; the workshop team will fill in your bike, parts &amp; quote at the desk.'
+                ? `Ticket${deskCode ? ` <strong>#${escapeHtml(deskCode)}</strong>` : ''} is live at the desk. Add your contact details or open it now.`
+                : 'No app or account needed. Enter your details; the shop will add your bike and quote.'
             }
           </p>
           ${
@@ -529,12 +529,12 @@ export function renderCheckInView(container, app, params = {}) {
                 ? `<div class="status-banner status-banner-success" data-testid="walkin-ticket-claimed-banner" style="margin-bottom: 12px;">
                     <span>
                       &#9989; <strong>Ticket ${deskCode ? `#${escapeHtml(deskCode)} ` : ''}Claimed!</strong>
-                      It is now open on ${escapeHtml(shopName)}'s front desk computer.
+                      It is open at ${escapeHtml(shopName)}'s front desk.
                     </span>
                   </div>`
                 : loadingShop
                   ? `<div class="status-banner status-banner-info" style="margin-bottom: 12px;">
-                      <span>Connecting to ${escapeHtml(shopName)}&hellip; You can start typing your details below.</span>
+                      <span>Connecting to ${escapeHtml(shopName)}&hellip; You can enter your details below.</span>
                     </div>`
                   : ''
           }
@@ -555,7 +555,7 @@ export function renderCheckInView(container, app, params = {}) {
 
             <div class="form-row-2">
               <label class="form-field">
-                <span>Phone Number (so we can let you know when it's ready)</span>
+                <span>Phone (for repair updates)</span>
                 <input
                   type="tel"
                   id="checkin-customer-phone"
@@ -582,7 +582,7 @@ export function renderCheckInView(container, app, params = {}) {
               savedBikes.length > 0
                 ? `
               <label class="form-field">
-                <span>Or pick one of your saved bikes (optional)</span>
+                <span>Choose a saved bike (optional)</span>
                 <select id="checkin-saved-bike" data-testid="checkin-saved-bike" class="form-select">
                   <option value="">-- New bike / let the shop fill it in --</option>
                   ${savedBikes
@@ -601,7 +601,7 @@ export function renderCheckInView(container, app, params = {}) {
             }
 
             <div class="walkin-optional-box">
-              <div class="walkin-optional-title">Optional &mdash; leave blank and the shop team will fill this in for you</div>
+              <div class="walkin-optional-title">Optional &mdash; the shop can fill this in</div>
               <div class="form-row-2">
                 <label class="form-field" style="margin-bottom: 6px;">
                   <span>Bike Make</span>
@@ -667,7 +667,7 @@ export function renderCheckInView(container, app, params = {}) {
             </div>
 
             <p class="panel-hint" style="margin-top: 10px; font-size: 0.8rem;">
-              &#128274; End-to-end encrypted: your details are encrypted in your browser before being sent directly to <strong>${escapeHtml(shopName)}</strong>.
+              &#128274; Your details are sent securely to <strong>${escapeHtml(shopName)}</strong>.
             </p>
           </form>
         </div>

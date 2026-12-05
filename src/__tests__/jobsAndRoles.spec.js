@@ -47,8 +47,11 @@ describe('Jobs, Bikes, Roles & Routing', () => {
 
     const onboarding = container.querySelector('[data-testid="role-onboarding"]')
     expect(onboarding).not.toBeNull()
+    expect(onboarding.textContent).toContain('Choose your role. Data stays on this device; no account is needed.')
     expect(onboarding.textContent).toContain('Bike Shop')
     expect(onboarding.textContent).toContain('Customer')
+    expect(onboarding.textContent).toContain('Manage your bikes and jobs, or track a repair link from your shop.')
+    expect(onboarding.textContent).toContain('Manage all jobs and shop parts, and share private links with customers.')
 
     // Choose "I'm a Bike Shop" -> shows Bike Shop Owner setup step before proceeding
     const nameInput = container.querySelector('#onboarding-display-name')
@@ -58,6 +61,9 @@ describe('Jobs, Bikes, Roles & Routing', () => {
     expect(localFirst.hasRole()).toBe(false)
     const shopSetup = container.querySelector('[data-testid="shop-owner-setup"]')
     expect(shopSetup).not.toBeNull()
+    expect(shopSetup.textContent).toContain(
+      'Add your shop details to continue. Data stays on this device until you publish or sync.'
+    )
     expect(container.querySelector('#onboarding-shop-name').value).toBe('Camden Bikefix')
 
     container.querySelector('#onboarding-owner-name').value = 'Alex'
@@ -324,7 +330,7 @@ describe('Jobs, Bikes, Roles & Routing', () => {
     cleanupHome()
   })
 
-  it('auto-calculates "Max price before contacting you" as 10% above selected items until the user edits it', async () => {
+  it('auto-calculates the contact threshold as 10% above selected items until the user edits it', async () => {
     localFirst.setRole('shop', {
       displayName: 'Marcus',
       shopName: 'Camden Bikefix',
@@ -349,8 +355,8 @@ describe('Jobs, Bikes, Roles & Routing', () => {
     const container = document.createElement('div')
     const cleanup = renderJobsView(container, {}, {}, { section: 'new-job' })
 
-    // Label says "Max price before contacting you (£)"
-    expect(container.textContent).toContain('Max price before contacting you (£)')
+    // The label makes the contact threshold clear.
+    expect(container.textContent).toContain('Contact me before the price exceeds (£)')
     const maxPriceInput = container.querySelector('#new-service-price')
     expect(maxPriceInput.value).toBe('45')
 

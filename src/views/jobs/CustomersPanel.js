@@ -237,7 +237,7 @@ export function renderCustomersListHtml({
   if (filtered.length === 0) {
     return `<p class="panel-hint" data-testid="customers-empty-hint">${
       customers.length === 0
-        ? 'No customers saved yet. Click "+ Add Customer" above or book in a job and customers will be added automatically.'
+        ? 'No customers yet. Add one above, or book a job to save them automatically.'
         : `No customers match "${escapeHtml(customerSearchQuery)}".`
     }</p>`
   }
@@ -454,7 +454,7 @@ export function renderCustomersPanelHtml({
         <div>
           <h2 style="margin:0;">Customers (${customers.length})</h2>
           <p class="panel-hint" style="margin: 4px 0 0;">
-            Previous workshop customers &mdash; private to encrypted workshop sync, never published publicly.
+            Workshop customers stay private and are never published.
           </p>
         </div>
         <div class="role-toggle-row" style="flex-wrap: wrap;">
@@ -525,7 +525,7 @@ export function renderCustomersPanelHtml({
             id="customers-search-input"
             data-testid="customers-search-input"
             class="jobs-search-input"
-            placeholder="Search customers by name, phone, email, or bike..."
+            placeholder="Search name, phone, email, or bike..."
             value="${escapeAttr(customerSearchQuery)}"
           />
         </div>

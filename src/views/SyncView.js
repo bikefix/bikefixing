@@ -168,7 +168,7 @@ export function renderSyncView(container, app) {
             .filter(Boolean)
             .join(' • ')
           setFeedback(
-            `Device Connected! Master Passphrase & Multi-Device Sync configured (Channel ${res.code})${details ? ` — ${details}` : ''}.`,
+            `Device connected. Sync is ready (Channel ${res.code})${details ? ` — ${details}` : ''}.`,
             'success'
           )
           render()
@@ -297,12 +297,12 @@ export function renderSyncView(container, app) {
         </div>
         <div class="card-text">
           <p class="panel-hint">
-            Your data stays local on this device and can be synced across workshop devices with end-to-end <strong>AES-256-GCM</strong> encryption and <strong>ECDSA P-256</strong> signatures.
+            Your data stays on this device. Sync it across your devices when you're ready.
           </p>
 
           ${
             pairingInProgress
-              ? `<div class="status-banner status-banner-info" data-testid="sync-pairing-loading">Connecting &amp; syncing your encrypted data from your other device&hellip;</div>`
+              ? `<div class="status-banner status-banner-info" data-testid="sync-pairing-loading">Syncing data from your other device&hellip;</div>`
               : ''
           }
           ${
@@ -493,7 +493,7 @@ export function renderSyncView(container, app) {
                           id="btn-sync-remove-public"
                           data-testid="btn-sync-remove-public"
                           class="btn btn-secondary btn-sm"
-                          title="Cryptographically signed with your device's private key to remove your public shop listing from the cloud"
+                          title="Remove your public shop listing from the cloud"
                         >
                           Remove Public Data
                         </button>
@@ -505,9 +505,9 @@ export function renderSyncView(container, app) {
           }
 
           <div class="multi-device-sync-section" data-testid="multi-device-sync-section">
-            <h3>&#128272; Master Encryption Passphrase (E2EE)</h3>
+            <h3>&#128272; Sync Passphrase</h3>
             <p class="panel-hint">
-              Your Master Passphrase encrypts all your jobs, bikes, parts, and pages with <strong>AES-256-GCM</strong> before syncing across your devices.
+              Use the same passphrase on each device to sync your data.
             </p>
             <div class="role-toggle-row" style="align-items: center;">
               <input
@@ -515,7 +515,7 @@ export function renderSyncView(container, app) {
                 id="input-sync-passphrase"
                 data-testid="input-sync-passphrase"
                 value="${displayedPassphrase.replace(/"/g, '&quot;')}"
-                placeholder="Enter or generate Master Encryption Passphrase..."
+                placeholder="Enter or create a passphrase..."
                 style="flex: 1; min-width: 220px;"
               />
               <button type="button" id="btn-toggle-show-passphrase" class="btn btn-secondary btn-sm">
@@ -527,7 +527,7 @@ export function renderSyncView(container, app) {
                 data-testid="btn-gen-passphrase"
                 class="btn btn-secondary btn-sm"
               >
-                &#127922; Generate Key
+                &#127922; Generate Passphrase
               </button>
               <button
                 type="button"
@@ -535,7 +535,7 @@ export function renderSyncView(container, app) {
                 data-testid="btn-save-passphrase"
                 class="btn btn-primary btn-sm"
               >
-                Save Key
+                Save Passphrase
               </button>
             </div>
             <div
@@ -543,15 +543,15 @@ export function renderSyncView(container, app) {
               data-testid="passphrase-status-badge"
               style="display: ${hasPassphrase ? 'inline-flex' : 'none'}; margin-top: 8px; padding: 4px 10px; border-radius: 6px; background: rgba(46, 160, 67, 0.14); color: #7ee2a8; font-size: 0.85rem; font-weight: 600;"
             >
-              &#9989; Master Encryption Key Saved Locally (AES-256-GCM Active)
+              &#9989; Passphrase saved on this device
             </div>
 
             <div class="cloud-sync-card" style="margin-top: 16px; padding: 14px; border: 1px solid var(--border-dark); border-radius: 8px;">
               <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px;">
                 <div>
-                  <strong>&#128293; Encrypted Multi-Device Cloud Sync (Firestore)</strong>
+                  <strong>&#128293; Cloud Sync Across Devices</strong>
                   <div class="panel-hint" style="margin: 2px 0 0 0;">
-                    Real-time zero-knowledge sync across your phone, tablet, and workshop computer.
+                    Sync updates across your devices in real time.
                   </div>
                 </div>
                 <label style="display: inline-flex; align-items: center; gap: 6px; font-weight: 600; cursor: pointer;">
@@ -569,7 +569,7 @@ export function renderSyncView(container, app) {
                 <div>
                   <strong style="font-size: 0.9rem;">&#128241; Pair / Add Another Device</strong>
                   <div class="panel-hint" style="margin: 2px 0 0 0;">
-                    Reveal your Sync Channel Code, Pairing Link, and QR Code to connect another device.
+                    Show the code, link, and QR to connect another device.
                   </div>
                 </div>
                 <label style="display: inline-flex; align-items: center; gap: 6px; cursor: pointer;">
@@ -594,7 +594,7 @@ export function renderSyncView(container, app) {
                   : `
                 <div id="firestore-sharing-panel" data-testid="firestore-sharing-panel" style="margin-top: 12px; padding: 12px; border-radius: 8px; background: var(--surface-raised); border: 1px solid var(--border-dark);">
                   <label class="form-field" style="margin-bottom: 8px;">
-                    <span>Sync Channel Identifier Code (enter same code on all your devices)</span>
+                    <span>Sync code (use on each device)</span>
                     <div class="role-toggle-row">
                       <input
                         type="text"
@@ -624,7 +624,7 @@ export function renderSyncView(container, app) {
                         &#128279; Copy Device Pairing Link
                       </button>
                     `
-                        : `<span class="panel-hint">Save a Master Encryption Passphrase above to generate a one-scan QR code and pairing link.</span>`
+                        : `<span class="panel-hint">Save a passphrase to create a pairing link and QR code.</span>`
                     }
                   </div>
 
@@ -633,7 +633,7 @@ export function renderSyncView(container, app) {
                       ? `
                     <div id="firestore-sync-qr-wrapper" data-testid="firestore-sync-qr-wrapper" style="margin-top: 12px; text-align: center;">
                       <div style="font-size: 0.85rem; font-weight: 600; margin-bottom: 6px;">
-                        &#128241; Scan to Connect Another Workshop Device
+                        &#128241; Scan to pair a device
                       </div>
                       <div id="firestore-sync-qr-display" data-testid="firestore-sync-qr-display" style="display: inline-block;">
                         ${qrSvgHtml}
@@ -648,7 +648,7 @@ export function renderSyncView(container, app) {
                             .join(' · ')
                           return who
                             ? `Sets up the new device just like this one (${escapeHtml(who)}) with all your synced data ready — no retyping. They can switch role or name anytime.`
-                            : 'Configures your Master Passphrase &amp; Sync Channel automatically on the scanned device.'
+                            : 'Sets up sync automatically on the scanned device.'
                         })()}
                       </div>
                     </div>
@@ -680,7 +680,7 @@ export function renderSyncView(container, app) {
                 </label>
               </div>
               <p class="panel-hint" style="margin-top: 0;">
-                Sync all workshop tablets over local Wi-Fi using a tiny self-hosted relay (<code>npm run lan-sync</code> on the reception PC or a Raspberry Pi). Still 100% AES-256-GCM encrypted &amp; ECDSA verified.
+                Sync workshop devices over local Wi-Fi using a relay on the reception PC or a Raspberry Pi.
               </p>
               <div class="role-toggle-row">
                 <input
@@ -785,7 +785,7 @@ export function renderSyncView(container, app) {
                 <div data-testid="cached-shops-list">
                   ${
                     cachedShops.length === 0
-                      ? `<p class="panel-hint" style="margin-top: 6px;">No cached bike shops stored on this device yet. Select a shop on the home page or download nearby shops to cache them for offline use.</p>`
+                      ? `<p class="panel-hint" style="margin-top: 6px;">No cached shops. Select one on the home page or download nearby shops for offline use.</p>`
                       : cachedShops
                           .map((shop) => {
                             const canSelect =
@@ -838,7 +838,7 @@ export function renderSyncView(container, app) {
           <hr class="section-divider" />
 
           <label class="form-field">
-            <span>Device Public Key (ECDSA P-256 SPKI Base64)</span>
+            <span>Device sync ID</span>
             <input type="text" id="device-public-key" readonly value="${publicKeyStr}" />
           </label>
 
@@ -922,11 +922,11 @@ export function renderSyncView(container, app) {
                     ? `
                   <div data-testid="unlock-owner-key-box" style="margin:8px 0; padding:10px; border-radius:6px; background: rgba(56, 139, 253, 0.1); border: 1px solid rgba(56, 139, 253, 0.35);">
                     <div style="font-size:0.85rem; margin-bottom:6px;">
-                      <strong>Recover Shop Owner Signing Key:</strong> A Recovery-Code-encrypted Shop Owner key is available on this sync channel. Enter your offline 24-digit Recovery Code to restore full Owner &amp; storefront publishing rights on this device.
+                      <strong>Restore shop owner access:</strong> Enter your 24-digit recovery code to restore owner and storefront access on this device.
                     </div>
                     <div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center;">
                       <input type="password" id="input-unlock-owner-key-code" data-testid="input-unlock-owner-key-code" placeholder="24-digit Recovery Code (dashes optional)" style="flex:1; min-width:200px;" />
-                      <button type="button" id="btn-unlock-owner-key" data-testid="btn-unlock-owner-key" class="btn btn-primary btn-sm">Unlock Owner Key</button>
+                      <button type="button" id="btn-unlock-owner-key" data-testid="btn-unlock-owner-key" class="btn btn-primary btn-sm">Restore Access</button>
                     </div>
                   </div>
                 `
@@ -939,7 +939,7 @@ export function renderSyncView(container, app) {
                     <div style="font-size:0.85rem; margin-bottom:6px;">
                       <strong>Revoke ${escapeHtml(pendingRevokeTarget.label || 'Paired Device')}</strong>
                       (<code>${escapeHtml(`${pendingRevokeTarget.publicKey.slice(0, 12)}...${pendingRevokeTarget.publicKey.slice(-8)}`)}</code>):
-                      Enter your offline 24-digit Recovery Code to revoke this device and rotate the Master Passphrase.
+                      Enter your 24-digit recovery code to remove this device and update the sync passphrase.
                     </div>
                     <div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center;">
                       <input type="password" id="input-revoke-recovery-code" data-testid="input-revoke-recovery-code" placeholder="24-digit Recovery Code (dashes optional)" style="flex:1; min-width:200px;" ${revokeInProgress ? 'disabled' : ''} />
@@ -1002,10 +1002,10 @@ export function renderSyncView(container, app) {
           <hr class="section-divider" />
 
           <div class="backup-section">
-            <h3>Encrypted Local JSON Backup</h3>
+            <h3>Local JSON Backup</h3>
             <label class="form-field">
-              <span>Backup Passphrase (recommended &mdash; encrypts with AES-256-GCM <code>ENC:...</code> and also backs up your Shop Signing Key so you can manage your public map listing after restoring)</span>
-              <input type="password" id="backup-passphrase" placeholder="Optional E2EE passphrase" />
+              <span>Backup passphrase (recommended; preserves shop publishing access)</span>
+              <input type="password" id="backup-passphrase" placeholder="Optional passphrase" />
             </label>
             <div class="role-toggle-row">
               <button type="button" id="btn-export-backup" class="btn btn-secondary btn-sm">
@@ -1092,9 +1092,9 @@ export function renderSyncView(container, app) {
                         ? [
                             {
                               key: 'signingKey',
-                              label: 'Shop Signing Key (ECDSA P-256)',
+                              label: 'Shop access key',
                               available: true,
-                              detail: 'Restores cryptographic ownership of your public shop listing & shared jobs'
+                              detail: 'Restores access to your public listing and shared jobs'
                             }
                           ]
                         : [])
@@ -1232,7 +1232,7 @@ export function renderSyncView(container, app) {
       const codeInput = wrapper.querySelector('#input-unlock-owner-key-code')
       const recoveryCode = codeInput ? codeInput.value.trim() : ''
       if (!recoveryCode) {
-        setFeedback('Enter your offline 24-digit Recovery Code to unlock the Shop Owner signing key.', 'error')
+        setFeedback('Enter your 24-digit recovery code to restore shop owner access.', 'error')
         render()
         return
       }
@@ -1240,14 +1240,14 @@ export function renderSyncView(container, app) {
         .then((res) => {
           if (res?.publicKey) publicKeyStr = res.publicKey
           setFeedback(
-            'Shop Owner signing key unlocked! This device now has full Channel Owner and public storefront publishing rights.',
+            'Shop owner access restored. This device can manage the public storefront.',
             'success'
           )
           loadDeviceStatus()
           render()
         })
         .catch((err) => {
-          setFeedback(`Could not unlock Owner signing key: ${formatUserError(err)}`, 'error')
+          setFeedback(`Could not restore shop owner access: ${formatUserError(err)}`, 'error')
           render()
         })
     })
@@ -1289,7 +1289,7 @@ export function renderSyncView(container, app) {
             pendingRevokeTarget = null
             revokeInProgress = false
             setFeedback(
-              'Device revoked and workshop encryption passphrase rotated & re-encrypted. Re-pair trusted devices using the updated pairing link above.',
+              'Device removed and sync passphrase updated. Re-pair your trusted devices using the new link.',
               'success'
             )
             loadDeviceStatus()
@@ -1403,7 +1403,7 @@ export function renderSyncView(container, app) {
         typeof window.confirm === 'function' &&
         !window.__VITEST__ &&
         !window.confirm(
-          'Remove your bike shop’s public listing, storefront pages, and Customer Menu from the cloud? Your local & encrypted workshop data will stay safe on this device. (Verified with your device’s private key.)'
+          'Remove your bike shop’s public listing, pages, and Customer Menu from the cloud? Your local workshop data will stay on this device.'
         )
       ) {
         return
@@ -1414,7 +1414,7 @@ export function renderSyncView(container, app) {
           cachedIdbPublicShops = cachedIdbPublicShops.filter((b) => b && b.shopId !== res.shopId)
           setFeedback(
             res.deleted
-              ? `Removed public cloud data for "${res.shopId}" (verified with your private key). Your local & encrypted workshop data is untouched.`
+              ? `Removed public data for "${res.shopId}". Your local workshop data is unchanged.`
               : `No public cloud listing was found for "${res.shopId}".`,
             res.deleted ? 'success' : 'info'
           )
@@ -1436,7 +1436,7 @@ export function renderSyncView(container, app) {
       showMasterPassphrase = true
       localFirst.SyncManager.updatePassphrase(generated)
         .then(() => {
-          setFeedback('Generated and saved strong Master Encryption Passphrase!', 'success')
+          setFeedback('Sync passphrase created and saved.', 'success')
           render()
         })
         .catch((err) => {
@@ -1454,14 +1454,14 @@ export function renderSyncView(container, app) {
     wrapper.querySelector('#btn-save-passphrase')?.addEventListener('click', () => {
       const val = wrapper.querySelector('#input-sync-passphrase')?.value.trim() || ''
       if (!val) {
-        setFeedback('Please enter a Master Encryption Passphrase first.', 'error')
+        setFeedback('Enter a sync passphrase first.', 'error')
         render()
         return
       }
       localFirst.SyncManager.updatePassphrase(val)
         .then(() => {
           setFeedback(
-            'Master Encryption Passphrase saved and verified (AES-256-GCM)!',
+            'Sync passphrase saved.',
             'success'
           )
           render()
@@ -1486,7 +1486,7 @@ export function renderSyncView(container, app) {
           localFirst.SyncManager.settings.passphrase
         if (!currentPass) {
           e.target.checked = false
-          setFeedback('Please enter and save a Master Encryption Passphrase first!', 'error')
+          setFeedback('Enter and save a sync passphrase first.', 'error')
           render()
           return
         }
@@ -1573,7 +1573,7 @@ export function renderSyncView(container, app) {
       const currentPass = typedPass || localFirst.SyncManager.settings.passphrase
       if (!currentPass) {
         setFeedback(
-          `Sync Code set to ${formatted}. Please save a Master Passphrase to start syncing.`,
+          `Sync code set to ${formatted}. Save a sync passphrase to start syncing.`,
           'info'
         )
         render()
@@ -1757,7 +1757,7 @@ export function renderSyncView(container, app) {
       const currentPass = localFirst.SyncManager.settings.passphrase
       if (!currentPass) {
         setFeedback(
-          'Please enter and save a Master Encryption Passphrase before syncing.',
+          'Enter and save a sync passphrase before syncing.',
           'error'
         )
         render()
@@ -1819,9 +1819,7 @@ export function renderSyncView(container, app) {
           triggerFileDownload(contentStr, filename)
           const label = shopId ? payload.profile?.shopName || shopId : 'all cached bike shops'
           setFeedback(
-            pwd
-              ? `Downloaded encrypted backup for ${label} (${payload.parts.length} menu item(s), ${payload.shopPages.length} page(s)) — importable as your own data!`
-              : `Downloaded backup JSON for ${label} (${payload.parts.length} menu item(s), ${payload.shopPages.length} page(s)) — importable as your own data!`,
+            `Downloaded backup for ${label} (${payload.parts.length} menu item(s), ${payload.shopPages.length} page(s)).`,
             'success'
           )
           render()
@@ -1937,7 +1935,7 @@ export function renderSyncView(container, app) {
                 res.refreshed
                   ? `Refreshed "${res.shopName}" (${res.partsCount} menu item(s), ${res.pagesCount} page(s)).`
                   : res.invalidSignature
-                    ? `Rejected update for "${shopId}" because ECDSA signature verification failed.`
+                    ? `Rejected update for "${shopId}" because it could not be verified.`
                     : `Could not refresh "${shopId}" from the cloud right now.`,
                 res.refreshed ? 'success' : 'error'
               )
@@ -2037,10 +2035,8 @@ export function renderSyncView(container, app) {
           triggerFileDownload(contentStr, `bikefix_backup_${localFirst.getTodayKey()}.json`)
           setFeedback(
             pwd
-              ? localFirst.state?.role === 'shop'
-                ? 'Exported AES-256-GCM encrypted backup (including Shop Signing Key)!'
-                : 'Exported AES-256-GCM encrypted backup!'
-              : 'Exported local JSON backup (unencrypted — Shop Signing Key omitted for safety).',
+              ? 'Passphrase-protected backup exported.'
+              : 'Backup exported without a passphrase. Shop publishing access is not included.',
             'success'
           )
           render()
@@ -2214,7 +2210,7 @@ export function renderSyncView(container, app) {
           sel.jobs ? `${res.jobsCount} job(s)` : '',
           sel.settings ? 'preferences' : '',
           sel.syncSettings && res.syncSettingsApplied ? 'sync settings' : '',
-          sel.signingKey && res.signingKeyQueued ? 'shop signing key' : ''
+          sel.signingKey && res.signingKeyQueued ? 'shop access' : ''
         ]
           .filter(Boolean)
           .join(', ')

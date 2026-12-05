@@ -330,11 +330,11 @@ export function renderHomeView(container, app, params = {}) {
       <div class="role-toggle-row" style="margin-bottom: 8px; flex-wrap: wrap; gap: 10px;">
         <label style="display:inline-flex; align-items:center; gap:6px; font-size:0.84rem; cursor:pointer;">
           <input type="checkbox" id="toggle-customer-auto-locate" data-testid="toggle-customer-auto-locate" ${loc.autoUpdateOnVisit ? 'checked' : ''} />
-          <span>Update my location on every visit</span>
+          <span>Update location on each visit</span>
         </label>
         <label style="display:inline-flex; align-items:center; gap:6px; font-size:0.84rem; cursor:pointer;">
           <input type="checkbox" id="toggle-customer-auto-download" data-testid="toggle-customer-auto-download" ${loc.autoDownloadNearby ? 'checked' : ''} />
-          <span>Auto-download nearby shops&rsquo; public content</span>
+          <span>Download nearby shop info automatically</span>
         </label>
       </div>
       <div class="role-toggle-row" style="gap: 8px; flex-wrap: wrap;">
@@ -375,7 +375,7 @@ export function renderHomeView(container, app, params = {}) {
         .then((res) => {
           const hash = res?.geohash || resolveLocationSync(rawLoc)
           if (!hash) {
-            locationStatusMsg = `Could not find "${rawLoc}". Try a UK postcode (e.g. NW1 8AF) or Use My GPS.`
+            locationStatusMsg = `Could not find "${rawLoc}". Try a UK postcode or Use My GPS.`
             renderCustomerLocationPanel()
             return
           }
@@ -427,7 +427,7 @@ export function renderHomeView(container, app, params = {}) {
         localFirst
           .downloadLocalShopsPublicContent(remotePublicShops, { geohash: gh, radiusKm })
           .then((res) => {
-            locationStatusMsg = `Downloaded verified public content from ${res.downloadedShops.length} local shop(s) (${res.pagesCount} page(s), ${res.partsCount} part(s)).`
+            locationStatusMsg = `Downloaded ${res.downloadedShops.length} shop(s): ${res.pagesCount} page(s), ${res.partsCount} menu item(s).`
             renderShopSelectorBar()
           })
       }

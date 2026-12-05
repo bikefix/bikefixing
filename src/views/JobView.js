@@ -128,7 +128,7 @@ export function renderJobView(container, app, params = {}) {
     if (!listEl || !job) return
     const msgs = getCombinedMessages(job)
     if (msgs.length === 0) {
-      listEl.innerHTML = `<div class="panel-hint">No messages yet. Start a conversation below.</div>`
+      listEl.innerHTML = `<div class="panel-hint">No messages yet. Send one below.</div>`
       return
     }
     listEl.innerHTML = msgs
@@ -192,10 +192,10 @@ export function renderJobView(container, app, params = {}) {
           </div>
           <div class="card-text">
             <p class="panel-hint">
-              This job is not in your local storage yet. If a bike shop shared this job with you, enter the encryption key below to verify &amp; download it.
+              This job isn't saved here yet. Enter the key from your bike shop to open it.
             </p>
             <label class="form-field">
-              <span>Encryption Key for Shared Job <code>${jobId}</code></span>
+              <span>Share key for job <code>${jobId}</code></span>
               <input type="text" id="unlock-job-pwd" placeholder="Enter 16-character share key" />
             </label>
             ${statusBanner ? `<div class="status-banner status-banner-error" data-testid="job-unlock-error" role="alert">${escapeHtml(statusBanner)}</div>` : ''}
@@ -331,7 +331,7 @@ export function renderJobView(container, app, params = {}) {
               <div class="status-banner status-banner-success" data-testid="walkin-customer-status-banner">
                 <span>
                   &#9989; <strong>Checked in at ${escapeHtml(job.booking?.shopName || job.shopName || 'Bike Shop')}${job.booking?.deskCode ? ` (Ticket #${escapeHtml(job.booking.deskCode)})` : ''}!</strong>
-                  Your repair ticket is claimed and live &mdash; the workshop team is filling in your bike &amp; repair details now.
+                  Ticket claimed. The workshop is adding your bike and repair details.
                 </span>
               </div>
             `
@@ -339,7 +339,7 @@ export function renderJobView(container, app, params = {}) {
               <div class="status-banner status-banner-info" data-testid="walkin-staff-alert-banner">
                 <span>
                   &#128690; <strong>Walk-In Customer Check-In${job.booking?.deskCode ? ` <code data-testid="walkin-ticket-code-badge">#${escapeHtml(job.booking.deskCode)}</code>` : ''}:</strong>
-                  ${escapeHtml(job.customer?.name || 'Customer')} claimed this ticket at the desk. Fill out the details below to add it straight to the <strong>To-Do</strong> queue (even before adding parts).
+                  ${escapeHtml(job.customer?.name || 'Customer')} claimed this ticket. Add details below to send it to <strong>To-Do</strong>; parts can come later.
                 </span>
               </div>
             `
@@ -583,7 +583,7 @@ export function renderJobView(container, app, params = {}) {
               </button>
               ${
                 walkInNeedsDetails
-                  ? '<span class="panel-hint" style="margin: 0; font-size: 0.82rem;">Moves straight to the Mechanic To-Do queue even with no parts added yet.</span>'
+                  ? '<span class="panel-hint" style="margin: 0; font-size: 0.82rem;">Adds this job to Mechanic To-Do, even without parts.</span>'
                   : ''
               }
             </div>
@@ -658,7 +658,7 @@ export function renderJobView(container, app, params = {}) {
                   <div data-testid="shop-booking-decision-panel" style="margin-top: 10px; padding-top: 10px; border-top: 1px solid rgba(15,23,42,0.08);">
                     <div class="form-row-2" style="align-items: flex-end; gap: 8px; margin-bottom: 8px;">
                       <label class="form-field" style="margin: 0;">
-                        <span>Shop Confirmed Drop-off Time (when shop is OK with bike coming in)</span>
+                        <span>Shop confirmed drop-off time</span>
                         <input
                           type="text"
                           id="shop-confirmed-dropoff-time"
@@ -731,7 +731,7 @@ export function renderJobView(container, app, params = {}) {
           <div class="services-list">
             ${
               (job.services || []).length === 0
-                ? '<p class="panel-hint">No parts or labour added to this job yet.</p>'
+                ? '<p class="panel-hint">No parts or labour added yet.</p>'
                 : `<table class="services-table">
                     <thead>
                       <tr>
@@ -873,7 +873,7 @@ export function renderJobView(container, app, params = {}) {
             <div class="shop-signoff-panel ${isJobCompleted ? 'is-ready' : ''}" data-testid="shop-signoff-panel">
               <h4 style="margin-top: 0;">&#9997;&#65039; Bike Shop Sign-Off</h4>
               <p class="panel-hint" style="margin: 0 0 10px;">
-                Sign off this finished job with your shop&rsquo;s cryptographic signature. This locks work details and stamps a permanent verified service record into the bike&rsquo;s history.
+                Sign off to lock the work details and add a verified service record to the bike&rsquo;s history.
               </p>
               <div class="add-log-row" style="margin-bottom: 0;">
                 <input
@@ -964,7 +964,7 @@ export function renderJobView(container, app, params = {}) {
             canAddWorkshopLog
               ? `
           <div class="add-log-row" data-testid="workshop-log-editor">
-            <input type="text" id="new-log-note" placeholder="Add a progress note for today (${localFirst.getTodayKey()})..." />
+            <input type="text" id="new-log-note" placeholder="Add a progress note..." />
             <button type="button" id="btn-add-log" class="btn btn-primary btn-sm">Save Log</button>
           </div>
           `
@@ -999,7 +999,7 @@ export function renderJobView(container, app, params = {}) {
             id="btn-toggle-chat-sound"
             data-testid="btn-toggle-chat-sound"
             class="btn btn-text btn-sm"
-            title="Play bicycle freewheel ratchet sound when incoming messages arrive"
+            title="Play sound for new messages"
           >
             ${
               localFirst.NotificationService?.isSoundEnabled?.() !== false
@@ -1030,12 +1030,12 @@ export function renderJobView(container, app, params = {}) {
           </summary>
           <div class="card-text" style="padding-top: 12px;">
             <p class="panel-hint" style="margin-top: 0;">
-              &#128274; End-to-end encrypted via <code>/shared_jobs/${escapeHtml(links.docId)}</code> (<strong>AES-256-GCM</strong> + <strong>ECDSA P-256</strong>).
+              &#128274; This job syncs with your shop.
             </p>
             <div class="tracking-qr-box" data-testid="job-detail-tracking-qr">
               <div class="tracking-qr-svg">${localFirst.generateQRCodeSVG(links.customerUrl, 192)}</div>
               <p class="tracking-qr-caption">
-                Scan to open this repair &amp; encrypted chat on another device
+                Scan to open this repair and chat on another device
               </p>
             </div>
             <label class="form-field">
@@ -1060,7 +1060,7 @@ export function renderJobView(container, app, params = {}) {
         <div class="card edit-card" data-testid="shared-job-offline-notice">
           <div class="card-text">
             <p class="panel-hint" style="margin: 0;">
-              &#128225; Saved offline &mdash; this booking will automatically sync with <strong>${escapeHtml(job.booking?.shopName || job.shopName || 'the bike shop')}</strong> as soon as you&rsquo;re back online.
+              &#128225; Saved offline &mdash; this booking will sync with <strong>${escapeHtml(job.booking?.shopName || job.shopName || 'the bike shop')}</strong> when you&rsquo;re back online.
             </p>
           </div>
         </div>
@@ -1075,7 +1075,7 @@ export function renderJobView(container, app, params = {}) {
               isShared && links
                 ? `
               <p class="panel-hint">
-                &#128274; Syncing via <code>/shared_jobs/${escapeHtml(links.docId)}</code> with <strong>AES-256-GCM</strong> encryption and <strong>ECDSA P-256</strong> digital signatures.
+                &#128274; This job syncs with your other devices.
               </p>
               <div class="tracking-qr-box" data-testid="job-detail-tracking-qr">
                 <div class="tracking-qr-svg">${localFirst.generateQRCodeSVG(links.customerUrl, 192)}</div>
@@ -1100,10 +1100,10 @@ export function renderJobView(container, app, params = {}) {
             `
                 : `
               <p class="panel-hint">
-                This job currently lives <strong>100% locally on your device</strong>. Enable sharing to generate an encrypted link for the customer or another mechanic.
+                This job is only on this device. Enable sharing to create a private link for the customer or another mechanic.
               </p>
               <button type="button" id="btn-enable-job-share" class="btn btn-primary btn-sm">
-                Enable Encrypted Job Sharing
+                Enable Job Sharing
               </button>
             `
             }

@@ -109,12 +109,12 @@ async function run() {
     assert.ok(!custPickerText.includes('2026-11-20'), 'Customer must not see lastOrder')
 
     // Stage the shop's Customer Menu service (£15 item + £45 labour = £60) ->
-    // "Max price before contacting you" auto-calculates +10% (£66.00), then customer overrides to £75
+    // The contact threshold auto-calculates +10% (£66.00), then the customer sets £75.
     await custPage.click('[data-action="stage-new-job-part"]')
     assert.equal(
       await custPage.inputValue('#new-service-price'),
       '66.00',
-      'Max price before contacting you should auto-calculate +10% above £60 selected item (£66.00)'
+      'Contact threshold should be 10% above the £60 item (£66.00)'
     )
     await custPage.fill('#new-service-price', '75')
     await custPage.fill('[data-testid="new-job-dropoff-time"]', '2026-11-28 09:30')

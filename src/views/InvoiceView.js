@@ -233,7 +233,7 @@ export function buildInvoiceSheetHtml(job, app = null) {
           <tbody>
             ${
               lines.length === 0
-                ? `<tr><td colspan="7" style="text-align:center; color:#555; padding:18px;">No parts or labour items added to this job yet.</td></tr>`
+                ? `<tr><td colspan="7" style="text-align:center; color:#555; padding:18px;">No parts or labour added yet.</td></tr>`
                 : lines
                     .map(
                       (line) => `
@@ -559,7 +559,7 @@ export function renderInvoiceView(container, app, params = {}) {
                 </div>
                 <label class="form-field">
                   <span>Payment Terms &amp; Bank Details</span>
-                  <input type="text" id="inv-shop-payment-terms" data-testid="inv-shop-payment-terms" value="${escapeAttr(profile.paymentTerms || '')}" placeholder="e.g. Payment due on collection. BACS: 00-00-00 / 12345678" />
+                  <input type="text" id="inv-shop-payment-terms" data-testid="inv-shop-payment-terms" value="${escapeAttr(profile.paymentTerms || '')}" placeholder="e.g. Due on collection; BACS: 00-00-00 / 12345678" />
                 </label>
               </div>
             </details>

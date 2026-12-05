@@ -179,10 +179,10 @@ export function checkURLHashForDeviceSync() {
     if (!code || !pass) {
       const err = new Error(
         !code && !pass
-          ? 'Incomplete pairing link — missing Sync Channel Code and Master Passphrase. Please scan the QR code again.'
+          ? 'Incomplete pairing link — missing sync code and passphrase. Scan the QR code again.'
           : !code
-            ? 'Incomplete pairing link — missing Sync Channel Code. Please scan the QR code again.'
-            : 'Incomplete pairing link — missing Master Passphrase. Please scan the QR code again.'
+            ? 'Incomplete pairing link — missing sync code. Scan the QR code again.'
+            : 'Incomplete pairing link — missing passphrase. Scan the QR code again.'
       )
       err.code = 'INCOMPLETE_PAIRING_LINK'
       return Promise.reject(err)

@@ -90,7 +90,7 @@ export function buildPrintableTicketHtml(job, mode = 'receipt', app = null) {
               <div class="receipt-qr-svg">${receiptQrSvg}</div>
               <div style="font-size:0.82rem; color:#333; max-width:220px;">
                 <strong>Track Your Repair</strong>
-                <div>Scan with your phone camera to check live status &amp; message ${escapeHtml(shopName)}.</div>
+                <div>Scan to check status and message ${escapeHtml(shopName)}.</div>
               </div>
             </div>
           `

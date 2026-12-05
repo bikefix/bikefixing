@@ -54,7 +54,7 @@ export function renderLoginView(container, app) {
         if (res) {
           updateAppUser()
           setFeedback(
-            `Personal Device Connected! Master Passphrase & Multi-Device Sync configured (Channel ${res.code}).`,
+            `Device connected. Sync is ready (Channel ${res.code}).`,
             'success'
           )
           render()

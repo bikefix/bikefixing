@@ -88,7 +88,7 @@ export function renderPartsCatalogueHtml({
           </label>
         </div>
         <div class="form-field part-upload-box">
-          <span>Part Picture (optional &mdash; auto-resized to max 200&times;200 Base64, stored in Firestore)</span>
+          <span>Part picture (optional; resized to max 200&times;200)</span>
           <div class="flex-row-wrap" style="gap:10px; margin-top:4px; display:flex;">
             <img
               id="cat-part-image-preview"
@@ -144,7 +144,7 @@ export function renderPartsCatalogueHtml({
               data-testid="cat-part-job-description"
               rows="7"
               style="width: 100%; min-height: 150px; font-family: monospace; resize: vertical;"
-              placeholder="Describe what is included in this service or part using Markdown (e.g. ## What's included, **bold**, - bullet list, [links](https://...))..."
+              placeholder="Describe the service or part. Markdown supported."
             >${escapeAttr(editingPart?.jobDescription || editingPart?.content || '')}</textarea>
           </label>
           <div style="margin-top: 8px;">

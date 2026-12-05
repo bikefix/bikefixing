@@ -64,34 +64,34 @@ export function formatUserError(err, context = {}) {
 
   if (isMissingPassphraseError(err)) {
     if (kind === 'backup') {
-      return `This backup file${fileName ? ` ("${fileName}")` : ''} is encrypted. Enter the Backup Passphrase above, then select the file again.`
+      return `This backup${fileName ? ` ("${fileName}")` : ''} needs a passphrase. Enter it above, then select the file again.`
     }
     if (kind === 'shared_job') {
-      return 'Please enter the Share Key / Password from your bike shop to unlock this job.'
+      return 'Enter the share key from your bike shop to open this job.'
     }
-    return 'Please enter and save your Master Encryption Passphrase first.'
+    return 'Enter and save your sync passphrase first.'
   }
 
   if (isWrongPassphraseError(err)) {
     if (kind === 'backup') {
-      return `Wrong Backup Passphrase — could not decrypt${fileName ? ` "${fileName}"` : ' this backup file'}. Check for typos (passphrases are case-sensitive) and try again.`
+      return `Wrong passphrase${fileName ? ` for "${fileName}"` : ''}. Check for typos and try again.`
     }
     if (kind === 'shared_job') {
-      return 'Wrong Share Password — decryption failed for this shared job. Double-check the Share Key from your bike shop (case-sensitive) and try again.'
+      return 'Wrong share key. Check it with your bike shop and try again.'
     }
     if (kind === 'pairing') {
-      return `Wrong Master Passphrase in this pairing link${syncCode ? ` for channel ${syncCode}` : ''} — the workshop may have changed its passphrase. Generate a fresh QR code on the primary device.`
+      return 'Wrong passphrase in the pairing link. Ask your workshop for a new QR code.'
     }
     if (kind === 'lan') {
-      return `Wrong Master Passphrase — could not decrypt data from the Local LAN server${syncCode ? ` (channel ${syncCode})` : ''}. Make sure both devices use the exact same passphrase (case-sensitive).`
+      return 'Wrong passphrase. Check that both devices use the same one.'
     }
-    return `Wrong Master Passphrase${syncCode ? ` for Sync Channel ${syncCode}` : ''} — existing synced data was encrypted with a different passphrase. Check for typos (case-sensitive) or generate a new Sync Code.`
+    return `Wrong passphrase${syncCode ? ` for sync channel ${syncCode}` : ''}. Check for typos and try again.`
   }
 
   if (err && err.code === 'INCOMPLETE_PAIRING_LINK') {
     return (
       rawMsg ||
-      'Incomplete pairing link — missing Sync Channel Code or Master Passphrase. Please scan the QR code again.'
+      'Incomplete pairing link. Scan the QR code again.'
     )
   }
 
@@ -100,9 +100,9 @@ export function formatUserError(err, context = {}) {
     (err && err.name === 'InvalidCharacterError')
   ) {
     if (kind === 'backup') {
-      return `Could not decrypt${fileName ? ` "${fileName}"` : ' this file'} — the encrypted backup appears corrupted or incomplete.`
+      return `Could not open${fileName ? ` "${fileName}"` : ' this backup'} — it may be corrupted or incomplete.`
     }
-    return 'Encrypted sync data appears corrupted or incomplete.'
+    return 'Sync data may be corrupted or incomplete.'
   }
 
   if (
@@ -117,15 +117,18 @@ export function formatUserError(err, context = {}) {
   }
 
   if (isSignatureError(err)) {
-    return 'Security check failed: cryptographic signature verification did not pass. Refusing to load untrusted data.'
+    return 'This data could not be verified and was not loaded.'
   }
 
   if (isAuthOrPermissionError(err)) {
     if (kind === 'lan' || /lan/i.test(rawMsg)) {
-      return 'Local LAN server rejected this device (unauthorized or expired pairing code). Scan a fresh QR code from the primary workshop device.'
+      return 'This device is not paired with the local server. Scan a new QR code from the workshop device.'
+    }
+    if (/private key/i.test(rawMsg)) {
+      return 'Only the shop owner can make this change.'
     }
     if (rawMsg) return rawMsg
-    return 'Permission denied — this device is not authorized for that action.'
+    return 'This device is not allowed to perform that action.'
   }
 
   if (err && err.name === 'QuotaExceededError') {

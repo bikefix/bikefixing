@@ -1760,7 +1760,10 @@ describe('Parts Catalogue, Pictures & Storefront Pages', () => {
     expect(normalizePath('/jobs/new///')).toBe('/jobs/new')
 
     expect(matchRoute('/').route.name).toBe('home')
-    expect(matchRoute('/bike').route.name).toBe('customer-home')
+    expect(matchRoute('/bike').route).toMatchObject({
+      name: 'customer-home',
+      meta: { section: 'jobs' }
+    })
     expect(matchRoute('/people').route).toMatchObject({
       name: 'receptionist-home',
       meta: { section: 'jobs' }
@@ -1791,10 +1794,19 @@ describe('Parts Catalogue, Pictures & Storefront Pages', () => {
     const renderBikeHome = await bikeHomeRoute.load()
     const bikeHomeEl = document.createElement('div')
     const bikeHomeApp = {}
-    const cleanupBikeHome = renderBikeHome(bikeHomeEl, bikeHomeApp)
+    const cleanupBikeHome = renderBikeHome(
+      bikeHomeEl,
+      bikeHomeApp,
+      {},
+      bikeHomeRoute.meta
+    )
     expect(localFirst.state.role).toBe('customer')
     expect(bikeHomeApp.user.role).toBe('customer')
-    expect(bikeHomeEl.querySelector('.home-view')).not.toBeNull()
+    expect(bikeHomeEl.querySelector('.jobs-view')).not.toBeNull()
+    expect(bikeHomeEl.querySelector('[data-testid="active-role-badge"]')?.textContent).toContain(
+      'Customer'
+    )
+    expect(bikeHomeEl.querySelector('[data-testid="btn-add-bike"]')).not.toBeNull()
     cleanupBikeHome?.()
 
     localFirst.setRole('shop', { displayName: 'Bike Shop Owner', shopName: 'Test Shop' })

@@ -20,7 +20,7 @@ const loadAssumedRoleView = (loadView, role, fallbackName) => () =>
   })
 
 const loadCustomerHomeView = loadAssumedRoleView(
-  () => import('../views/HomeView.js').then((m) => m.renderHomeView),
+  () => import('../views/JobsView.js').then((m) => m.renderJobsView),
   'customer',
   'Customer'
 )
@@ -32,7 +32,12 @@ const loadReceptionistHomeView = loadAssumedRoleView(
 
 export const routes = [
   { path: '/', name: 'home', load: loadHomeView },
-  { path: '/bike', name: 'customer-home', load: loadCustomerHomeView },
+  {
+    path: '/bike',
+    name: 'customer-home',
+    meta: { section: 'jobs' },
+    load: loadCustomerHomeView
+  },
   {
     path: '/people',
     name: 'receptionist-home',

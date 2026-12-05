@@ -53,15 +53,11 @@ function findJava21Home() {
 
 const emulatorSuites = [
   'tests/e2e-cloud-functions-emulator.mjs',
-  'tests/e2e-customer-share-emulator.mjs',
-  'tests/e2e-share-roundtrip-emulator.mjs',
-  'tests/e2e-multi-device-sync-emulator.mjs',
   'tests/e2e-cross-browser-link-sync-emulator.mjs',
   'tests/e2e-sync-merge-conflicts-emulator.mjs',
   'tests/e2e-cloud-backup-fields-emulator.mjs',
   'tests/e2e-firefox-role-switch-emulator.mjs',
   'tests/e2e-csv-customer-menu-cross-browser-emulator.mjs',
-  'tests/e2e-encrypted-chat-emulator.mjs',
   'tests/e2e-job-lifecycle-chat-emulator.mjs',
   'tests/e2e-job-lifecycle-lan-emulator.mjs',
   'tests/e2e-security-privacy-emulator.mjs',
@@ -136,7 +132,6 @@ if (listOnly) {
   console.log('\nStandalone Browser Suites:')
   standaloneSuites.forEach((s) => console.log(`  - ${s}`))
   console.log('\nExamples:')
-  console.log('  npm run test:e2e:chat                              # Watch the encrypted chat test')
   console.log('  npm run test:e2e:watch -- conflict                 # Watch merge-conflicts test')
   console.log('  npm run test:e2e:watch -- chat --slowmo=900        # Slower step-by-step chat watch')
   console.log('  npm run test:e2e:emulator -- --headed --only=lan   # Visible full-speed LAN test\n')

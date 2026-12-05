@@ -1760,6 +1760,11 @@ describe('Parts Catalogue, Pictures & Storefront Pages', () => {
     expect(normalizePath('/jobs/new///')).toBe('/jobs/new')
 
     expect(matchRoute('/').route.name).toBe('home')
+    expect(matchRoute('/bike').route.name).toBe('customer-home')
+    expect(matchRoute('/people').route).toMatchObject({
+      name: 'receptionist-home',
+      meta: { section: 'jobs' }
+    })
     expect(matchRoute('/jobs').route.name).toBe('jobs')
     expect(matchRoute('/jobs/').route.name).toBe('jobs')
     expect(matchRoute('/jobs/new').route.name).toBe('job-new')
@@ -1780,6 +1785,33 @@ describe('Parts Catalogue, Pictures & Storefront Pages', () => {
     // Dynamic CMS / storefront slugs fall back to home
     expect(matchRoute('/servicing').route.name).toBe('home')
     expect(matchRoute('/repairs').route.name).toBe('home')
+
+    localFirst.setRole('shop', { displayName: 'Bike Shop Owner', shopName: 'Test Shop' })
+    const bikeHomeRoute = matchRoute('/bike').route
+    const renderBikeHome = await bikeHomeRoute.load()
+    const bikeHomeEl = document.createElement('div')
+    const bikeHomeApp = {}
+    const cleanupBikeHome = renderBikeHome(bikeHomeEl, bikeHomeApp)
+    expect(localFirst.state.role).toBe('customer')
+    expect(bikeHomeApp.user.role).toBe('customer')
+    expect(bikeHomeEl.querySelector('.home-view')).not.toBeNull()
+    cleanupBikeHome?.()
+
+    localFirst.setRole('shop', { displayName: 'Bike Shop Owner', shopName: 'Test Shop' })
+    const peopleRoute = matchRoute('/people').route
+    const renderPeopleHome = await peopleRoute.load()
+    const peopleHomeEl = document.createElement('div')
+    const peopleHomeApp = {}
+    const cleanupPeopleHome = renderPeopleHome(
+      peopleHomeEl,
+      peopleHomeApp,
+      {},
+      peopleRoute.meta
+    )
+    expect(localFirst.state.role).toBe('receptionist')
+    expect(peopleHomeApp.user.role).toBe('receptionist')
+    expect(peopleHomeEl.querySelector('[data-testid="receptionist-inshop-panel"]')).not.toBeNull()
+    cleanupPeopleHome?.()
 
     // 2. Bike Shop Owner: /jobs/new opens Create Job directly & prefills deep-link query params
     localFirst.setRole('shop', {

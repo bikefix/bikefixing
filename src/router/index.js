@@ -1,7 +1,44 @@
+import localFirst from '../localFirst.js'
+
 const loadHomeView = () => import('../views/HomeView.js').then((m) => m.renderHomeView)
+const loadAssumedRoleView = (loadView, role, fallbackName) => () =>
+  loadView().then((renderView) => (container, app, params, meta) => {
+    localFirst.loadState()
+    if (localFirst.state.role !== role) {
+      const displayName = localFirst.getNameForRole(role) || fallbackName
+      localFirst.setRole(role, { displayName })
+      if (app) {
+        app.user = {
+          ...(localFirst.state.profile || {}),
+          uid: localFirst.CLIENT_ID,
+          role,
+          displayName
+        }
+      }
+    }
+    return renderView(container, app, params, meta)
+  })
+
+const loadCustomerHomeView = loadAssumedRoleView(
+  () => import('../views/HomeView.js').then((m) => m.renderHomeView),
+  'customer',
+  'Customer'
+)
+const loadReceptionistHomeView = loadAssumedRoleView(
+  () => import('../views/JobsView.js').then((m) => m.renderJobsView),
+  'receptionist',
+  'Receptionist'
+)
 
 export const routes = [
   { path: '/', name: 'home', load: loadHomeView },
+  { path: '/bike', name: 'customer-home', load: loadCustomerHomeView },
+  {
+    path: '/people',
+    name: 'receptionist-home',
+    meta: { section: 'jobs' },
+    load: loadReceptionistHomeView
+  },
   {
     path: '/shop/:shopSlug/checkin',
     name: 'shop-checkin',

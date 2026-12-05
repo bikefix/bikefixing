@@ -50,7 +50,15 @@ async function run() {
     assert.ok(topOrderOk, 'Expected Customer Name & Phone at top of Receptionist Add Job')
     await page.click('#btn-cancel-create')
 
-    // 2. Add a bike with phone number and XSS attempt in notes
+    // 2. Add a bike with phone number and XSS attempt in notes from the customer garage
+    await page.click('#btn-switch-role')
+    await page.waitForSelector('#onboarding-display-name')
+    await page.fill('#onboarding-display-name', 'Test Customer')
+    await page.click('#btn-choose-customer')
+    await page.waitForFunction(() =>
+      document.querySelector('[data-testid="active-role-badge"]')?.textContent.includes('Customer')
+    )
+
     const xssPayload = '"/><img src=x onerror="window.__XSS_PWNED__=true">'
     await page.click('[data-testid="btn-add-bike"]')
     await page.fill('#bike-form-make', 'Brompton')
@@ -70,6 +78,15 @@ async function run() {
     await page.click('[data-action="save-edit-bike"]')
     await page.waitForFunction(() =>
       document.querySelector('[data-testid="bikes-list-section"]')?.textContent.includes('Brompton T Line Urban')
+    )
+
+    // Return to the front-desk role for workshop-only flows.
+    await page.click('#btn-switch-role')
+    await page.waitForSelector('#onboarding-display-name')
+    await page.fill('#onboarding-display-name', 'Sam Reception')
+    await page.click('#btn-choose-receptionist')
+    await page.waitForFunction(() =>
+      document.querySelector('[data-testid="active-role-badge"]')?.textContent.includes('Receptionist')
     )
 
     // 3. Parts CSV Import, Search, and Inline Edit
@@ -147,9 +164,10 @@ async function run() {
 
     // Hand over & mark Collected
     await page.click('[data-action="mark-collected"]')
-    await page.waitForFunction(
-      () => document.querySelector('[data-testid="receptionist-ready-count"]')?.textContent === '0'
-    )
+    await page.waitForFunction(() => {
+      const jobs = document.querySelector('[data-testid="jobs-list"]')
+      return jobs && !jobs.textContent.includes('Super Secret Repair')
+    })
 
     // Verify XSS never executed
     const xssPwned = await page.evaluate(() => Boolean(window.__XSS_PWNED__))

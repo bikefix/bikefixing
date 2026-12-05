@@ -63,12 +63,28 @@ async function run() {
     const { context: ctxA, page: pageA } = await createPlainPage(browser)
     await onboardRole(pageA, preview.baseUrl, 'shop', 'Pi Workshop')
 
+    await pageA.click('#btn-switch-role')
+    await pageA.waitForSelector('#onboarding-display-name')
+    await pageA.fill('#onboarding-display-name', 'Private Client Alpha')
+    await pageA.click('#btn-choose-customer')
+    await pageA.waitForFunction(() =>
+      document.querySelector('[data-testid="active-role-badge"]')?.textContent.includes('Customer')
+    )
+
     await pageA.click('[data-testid="btn-add-bike"]')
     await pageA.fill('#bike-form-make', 'Kona')
     await pageA.fill('#bike-form-model', 'Sutra LTD')
     await pageA.fill('#bike-form-owner', 'Private Client Alpha')
     await pageA.fill('#bike-form-phone', '+44 7700 900123')
     await pageA.click('[data-testid="btn-save-bike"]')
+
+    await pageA.click('#btn-switch-role')
+    await pageA.waitForSelector('#onboarding-display-name')
+    await pageA.fill('#onboarding-display-name', 'Pi Workshop')
+    await pageA.click('#btn-choose-shop')
+    await pageA.waitForFunction(() =>
+      document.querySelector('[data-testid="active-role-badge"]')?.textContent.includes('Bike Shop Owner')
+    )
 
     await pageA.click('[data-action="new-job-for-bike"]')
     await pageA.fill('#new-service-title', 'Bottom Bracket Overhaul')

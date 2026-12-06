@@ -6,7 +6,13 @@ import {
   renderCustomersPanelHtml,
   bindCustomersPanelEvents
 } from './jobs/CustomersPanel.js'
-import { roleLabelFor, roleIconFor, escapeHtml, syncAppUser } from './viewUtils.js'
+import {
+  roleLabelFor,
+  roleIconFor,
+  escapeHtml,
+  syncAppUser,
+  navigateApp
+} from './viewUtils.js'
 
 export function renderCustomersView(container, app) {
   const wrapper = document.createElement('div')
@@ -136,12 +142,6 @@ export function renderCustomersView(container, app) {
           </div>
         </div>
 
-        <div class="job-meta-row" style="margin-top: 10px;">
-          <span><strong>Total Customers:</strong> <span data-testid="customers-total-count">${allCustomers.length}</span></span>
-          <span><strong>Saved Bikes:</strong> ${totalLinkedBikes}</span>
-          <span><strong>Workshop Jobs:</strong> ${totalJobs}</span>
-        </div>
-
         ${
           statusBannerMsg
             ? `<div class="status-banner status-banner-${statusBannerType}" data-testid="status-banner" style="margin-top: 10px;">
@@ -159,7 +159,9 @@ export function renderCustomersView(container, app) {
         editingCustomerId,
         expandedCustomerId,
         visibleCustomersLimit,
-        customerIndex: cachedCustomerIndex
+        customerIndex: cachedCustomerIndex,
+        totalLinkedBikes,
+        totalJobs
       })}
     `
 
@@ -196,11 +198,7 @@ export function renderCustomersView(container, app) {
         qs.set('customer', customerId)
         if (resolvedBikeId) qs.set('bike', resolvedBikeId)
         const targetUrl = `/jobs/new?${qs.toString()}`
-        if (app && app.router && typeof app.router.push === 'function') {
-          app.router.push(targetUrl)
-        } else if (typeof window !== 'undefined' && window.location) {
-          window.location.assign(targetUrl)
-        }
+        navigateApp(app, targetUrl)
       },
       setBanner,
       render

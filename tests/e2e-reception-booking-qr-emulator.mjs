@@ -118,7 +118,7 @@ async function run() {
     // Verify customer was automatically saved to the Customers directory
     await shopPage.click('#btn-close-share-modal')
     await shopPage.waitForFunction(() =>
-      (document.querySelector('[data-testid="btn-customers"]')?.textContent || '').includes('Customers (1)')
+      window.BikefixCore?.state?.customers?.some((customer) => customer.name === 'Maya Patel')
     )
 
     // 3. Brand-new Customer phone (zero role, empty storage) navigates straight to decoded QR URL
@@ -243,9 +243,7 @@ async function run() {
 
     await recPage.goto(`${server.baseUrl}/jobs?emulator=1`, { waitUntil: 'domcontentloaded' })
     await recPage.waitForFunction(() =>
-      (document.querySelector('[data-testid="btn-customers"]')?.textContent || '').includes(
-        'Customers (1)'
-      )
+      window.BikefixCore?.state?.customers?.some((customer) => customer.name === 'Maya Patel')
     )
 
     // Receptionist clicks Customers -> navigates to dedicated /customers page, searches "Maya", clicks "+ Book In" -> pre-fills bike & contact
@@ -253,6 +251,9 @@ async function run() {
     await recPage.waitForFunction(() => window.location.pathname === '/customers')
     await recPage.waitForSelector('[data-testid="customers-page-header"]')
     await recPage.waitForSelector('[data-testid="customers-panel"]')
+    await recPage.waitForFunction(
+      () => document.querySelector('[data-testid="customers-total-count"]')?.textContent === '1'
+    )
     await recPage.fill('[data-testid="customers-search-input"]', 'Maya')
     await recPage.waitForSelector('[data-action="book-in-customer"]')
     await recPage.click('[data-action="book-in-customer"]')

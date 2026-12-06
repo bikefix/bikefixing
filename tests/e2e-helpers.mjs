@@ -1,6 +1,8 @@
 import { createRequire } from 'node:module'
+import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import net from 'node:net'
+import jsQR from 'jsqr'
 
 const require = createRequire(import.meta.url)
 
@@ -243,9 +245,13 @@ export async function startPreviewServer() {
   }
 }
 
-export async function createEmulatorPage(browser) {
+export async function createEmulatorPage(browser, options = {}) {
   const { slowMo } = getWatchConfig()
-  const context = await browser.newContext()
+  const contextOptions = {}
+  if (options && options.viewport) {
+    contextOptions.viewport = options.viewport
+  }
+  const context = await browser.newContext(contextOptions)
   const page = await context.newPage()
   page.setDefaultTimeout(Math.max(15000, slowMo * 60))
   await page.addInitScript(() => {
@@ -324,4 +330,114 @@ export async function waitForEmulatorDoc(collection, docId, predicate, timeoutMs
     await new Promise((r) => setTimeout(r, 200))
   }
   throw new Error(`Timed out waiting for emulator doc /${collection}/${docId}`)
+}
+
+/**
+ * Shared E2E helper: opens a shop page, completes Bike Shop Owner onboarding,
+ * adds a Customer Menu service (and optional home page), and publishes to `shop_public`.
+ */
+export async function setupAndPublishShop(
+  page,
+  baseUrl,
+  {
+    shopId,
+    shopName,
+    owner = 'Alex',
+    phone = '+44 20 7946 0001',
+    hours = 'Mon-Sat 09:00-18:00',
+    geohash = 'gcpvj0du',
+    serviceTitle = 'Full Safety Service',
+    itemPrice = '10',
+    labourPrice = '50',
+    pageTitle = '',
+    pageContent = ''
+  }
+) {
+  await page.goto(`${baseUrl}/jobs?emulator=1`, { waitUntil: 'domcontentloaded' })
+  await page.waitForSelector('#onboarding-display-name')
+  await page.fill('#onboarding-display-name', shopName)
+  await page.click('#btn-choose-shop')
+  await page.waitForSelector('[data-testid="shop-owner-setup"]')
+  await page.fill('#onboarding-shop-name', shopName)
+  await page.fill('#onboarding-owner-name', owner)
+  await page.fill('#onboarding-shop-phone', phone)
+  await page.fill('#onboarding-shop-hours', hours)
+  await page.fill('#onboarding-shop-geohash', geohash)
+  await page.click('[data-testid="btn-complete-shop-setup"]')
+  await page.waitForSelector('[data-testid="active-role-badge"]')
+
+  await page.click('[data-testid="btn-parts-catalogue"]')
+  await page.fill('#cat-part-title', serviceTitle)
+  await page.fill('#cat-part-category', 'Servicing')
+  await page.fill('#cat-part-item-price', String(itemPrice))
+  await page.fill('#cat-part-labour-price', String(labourPrice))
+  await page.check('[data-testid="cat-part-customer-selectable"]')
+  await page.click('[data-testid="btn-save-catalogue-part"]')
+  await page.waitForFunction(
+    (title) =>
+      (document.querySelector('[data-testid="parts-catalogue-table"]')?.textContent || '').includes(
+        title
+      ),
+    serviceTitle
+  )
+  await page.click('#btn-close-parts-catalogue')
+
+  if (pageTitle) {
+    await page.click('[data-testid="btn-shop-pages"]')
+    await page.fill('#shop-page-url', '/')
+    await page.fill('#shop-page-title', pageTitle)
+    await page.fill('#shop-page-content', pageContent || `Welcome to **${shopName}**.`)
+    await page.click('[data-testid="btn-save-shop-page"]')
+    await page.waitForFunction(
+      (title) =>
+        (document.querySelector('[data-testid="shop-pages-panel"]')?.textContent || '').includes(
+          title
+        ),
+      pageTitle
+    )
+    await page.click('#btn-close-shop-pages')
+  }
+
+  await page.click('[data-testid="btn-banner-publish-public"]')
+  await waitForEmulatorDoc(
+    'shop_public',
+    shopId,
+    (json) => Boolean(json?.fields?.signature?.stringValue)
+  )
+}
+
+export function decodeSvgQr(svgMarkup) {
+  const vbMatch = String(svgMarkup || '').match(/viewBox="0 0 (\d+) (\d+)"/)
+  assert.ok(vbMatch, 'Expected integer viewBox on rendered QR SVG')
+  const total = Number(vbMatch[1])
+  const dMatch = String(svgMarkup || '').match(/<path[^>]*d="([^"]+)"/)
+  assert.ok(dMatch, 'Expected <path d="..."> inside rendered QR SVG')
+  const d = dMatch[1]
+  const scale = 4
+  const imgSize = total * scale
+  const rgba = new Uint8ClampedArray(imgSize * imgSize * 4)
+  rgba.fill(255)
+  const re = /M(\d+),(\d+)h(\d+)v1/g
+  let m
+  while ((m = re.exec(d)) !== null) {
+    const x0 = Number(m[1])
+    const y0 = Number(m[2])
+    const run = Number(m[3])
+    for (let dx = 0; dx < run; dx++) {
+      for (let sy = 0; sy < scale; sy++) {
+        for (let sx = 0; sx < scale; sx++) {
+          const px = (x0 + dx) * scale + sx
+          const py = y0 * scale + sy
+          const idx = (py * imgSize + px) * 4
+          rgba[idx] = 0
+          rgba[idx + 1] = 0
+          rgba[idx + 2] = 0
+          rgba[idx + 3] = 255
+        }
+      }
+    }
+  }
+  const res = jsQR(rgba, imgSize, imgSize)
+  assert.ok(res && res.data, 'Expected jsQR to decode rendered QR SVG')
+  return res.data
 }

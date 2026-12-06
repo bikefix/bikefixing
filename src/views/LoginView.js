@@ -401,6 +401,7 @@ export function renderLoginView(container, app) {
               Install App
             </button>
             <a href="/sync" class="btn btn-secondary btn-sm">Data Sync</a>
+            <a href="/notifications" class="btn btn-secondary btn-sm" data-testid="nav-notifications-link">&#128276; Notifications</a>
             ${
               localFirst.canManageCustomers(role)
                 ? `<a href="/customers" class="btn btn-secondary btn-sm" data-testid="nav-customers-link">Customers</a>`

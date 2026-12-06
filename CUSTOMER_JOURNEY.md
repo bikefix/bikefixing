@@ -142,8 +142,10 @@ While your bike is in the workshop:
 2. **Cryptographic Shop Sign-Off (`✅ Signed Off by <Shop>`):**
    - When the bike shop clicks **Sign Off &amp; Save to Bike History**, their device signs the completed work summary, total, date, and sign-off note with **ECDSA P-256** and locks the finished work details (while still letting you chat if you have a follow-up question).
    - Your browser verifies that signature automatically (`🔐 Verified Signature`) and permanently stamps the signed-off repair into **`bikes[].history`**.
-3. **Stays on Your Bike Forever:**
-   - Even if you later archive or delete the old job card from `/jobs`, the cryptographically verified signed-off service record stays permanently attached to your bike's history on your device — so if you ever move house, visit another shop, or sell your bike, your verified maintenance history comes with it.
+3. **Stays on Your Bike Forever &amp; Hand Over When Selling (`Export` / `Import Bike History`):**
+   - Even if you later archive or delete the old job card from `/jobs`, the cryptographically verified signed-off service record stays permanently attached to your bike's history on your device.
+   - If you sell or give away the bike, open its **History** drawer (or job detail page) and click **Export Bike History**. Bikefix downloads a portable `.json` file containing the bike specs, frame number, and full service log — **without sharing your personal phone number or email** — while keeping every bike shop's **ECDSA P-256** signature intact.
+   - The new owner simply clicks **Import Bike History** under **Bikes** on `/jobs` and selects that file; their browser automatically re-verifies every shop signature (`🔐 Verified Signature`) and adds the bike and its complete verified history into their own garage.
 
 > **Where is my data at this step?**
 > - Saved permanently in your browser's local storage (`localStorage` / IndexedDB) and included in any personal backup or multi-device sync you enable.

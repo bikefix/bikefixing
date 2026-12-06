@@ -2031,4 +2031,85 @@ describe('Public Shops, Map & Verification', () => {
       localFirst.SyncTargets.Firestore.db = origDb
     }
   })
+
+  it('shows all 6 bike shops on the map while displaying only the nearest 3 in the HomeView dropdown', async () => {
+    const specs = [
+      { id: 'shop_camden_cycles', name: 'Camden Cycles', gh: 'gcpvhv8t' },
+      { id: 'shop_bloomsbury_bikeworks', name: 'Bloomsbury Bikeworks', gh: 'gcpvj5qn' },
+      { id: 'shop_hampstead_velo', name: 'Hampstead Velo', gh: 'gcpv7fnq' },
+      { id: 'shop_hackney_cycles', name: 'Hackney Marsh Cycles', gh: 'gcpvnzx1' },
+      { id: 'shop_stratford_gears', name: 'Stratford Gears', gh: 'u10j0nft' },
+      { id: 'shop_forest_gate_repairs', name: 'Forest Gate Repairs', gh: 'u10j28rq' }
+    ]
+
+    const bundles = []
+    for (const s of specs) {
+      localFirst.resetState()
+      CryptoKeys._cachedKeyPair = null
+      localFirst.setRole('shop', {
+        displayName: s.name,
+        shopName: s.name,
+        openingHours: 'Mon-Sat 09:00-18:00',
+        geohash: s.gh
+      })
+      await localFirst.savePart({
+        id: `p_${s.id}`,
+        title: `${s.name} Tune`,
+        itemPrice: 10,
+        labourPrice: 30,
+        customerSelectable: true
+      })
+      await localFirst.saveShopPage({
+        id: `pg_${s.id}`,
+        url: '/',
+        title: `${s.name} Home`,
+        content: `Welcome to ${s.name}`,
+        Weight: 1
+      })
+      bundles.push(await localFirst.buildPublicShopShareBundle())
+    }
+
+    localFirst.resetState()
+    localFirst.setRole('customer', { displayName: 'Jordan' })
+    localFirst.setCustomerLocation({ geohash: 'gcpvhv84', radiusKm: 30 })
+
+    const container = document.createElement('div')
+    const cleanup = renderHomeView(container, {
+      getPublicShops(cb) {
+        cb(bundles)
+        return () => {}
+      }
+    })
+
+    // Dropdown shows Default + nearest 3 to Camden (gcpvhv84)
+    const selectEl = container.querySelector('[data-testid="customer-shop-select"]')
+    const optionValues = Array.from(selectEl.querySelectorAll('option'))
+      .map((o) => o.value)
+      .filter(Boolean)
+    expect(optionValues).toEqual([
+      'shop_camden_cycles',
+      'shop_bloomsbury_bikeworks',
+      'shop_hampstead_velo'
+    ])
+
+    // Opening the Map renders ALL 6 eligible bike shop pins
+    container.querySelector('[data-testid="btn-toggle-shop-map"]').click()
+    const mapPins = container.querySelectorAll('[data-testid^="map-shop-pin-"]')
+    expect(mapPins.length).toBe(6)
+
+    // Moving customer location to Stratford (u10j0nf5) switches the dropdown to the new nearest 3
+    localFirst.setCustomerLocation({ geohash: 'u10j0nf5', radiusKm: 30 })
+    const selectEl2 = container.querySelector('[data-testid="customer-shop-select"]')
+    const optionValues2 = Array.from(selectEl2.querySelectorAll('option'))
+      .map((o) => o.value)
+      .filter(Boolean)
+    expect(optionValues2).toEqual([
+      'shop_stratford_gears',
+      'shop_forest_gate_repairs',
+      'shop_hackney_marsh_cycles'
+    ])
+    expect(container.querySelectorAll('[data-testid^="map-shop-pin-"]').length).toBe(6)
+
+    cleanup()
+  })
 })

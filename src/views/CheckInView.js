@@ -1,5 +1,5 @@
 import localFirst from '../localFirst.js'
-import { escapeAttr, escapeHtml, slugToShopId } from './viewUtils.js'
+import { escapeAttr, escapeHtml, slugToShopId, navigateApp } from './viewUtils.js'
 import { extractDeskCodeFromToken } from './jobs/DeskCheckInModal.js'
 import { formatUserError } from '../core/errorMessages.js'
 
@@ -126,12 +126,7 @@ export function renderCheckInView(container, app, params = {}) {
   }
 
   function navigateToJob(jobId) {
-    const targetUrl = buildJobUrl(jobId)
-    if (app && app.router && typeof app.router.replace === 'function') {
-      app.router.replace(targetUrl)
-    } else if (typeof window !== 'undefined' && window.location) {
-      window.location.href = targetUrl
-    }
+    navigateApp(app, buildJobUrl(jobId), { replace: true })
   }
 
   function ensureCustomerSession(customerName = '', customerPhone = '', customerEmail = '') {
@@ -411,13 +406,28 @@ export function renderCheckInView(container, app, params = {}) {
             ? localFirst.getBike(activeJob.bike)
             : null
 
-        if (linkedBike && (bikeMake || bikeModel || customerName || customerPhone || customerEmail || notes)) {
+        const hasWorkshopBikeDetails = Boolean(
+          activeJob &&
+            ((activeJob.booking && activeJob.booking.needsShopDetails === false) ||
+              (activeJob.theBike &&
+                activeJob.theBike.make &&
+                !(activeJob.theBike.make === 'Walk-in' && activeJob.theBike.model === 'Bike')))
+        )
+
+        if (
+          linkedBike &&
+          (bikeMake || bikeModel || customerName || customerPhone || customerEmail || notes)
+        ) {
           const isPlaceholder = linkedBike.make === 'Walk-in' && linkedBike.model === 'Bike'
           linkedBike = await localFirst.saveBike({
             ...linkedBike,
             id: linkedBike.id,
-            make: bikeMake || (isPlaceholder ? linkedBike.make : linkedBike.make),
-            model: bikeModel || (isPlaceholder ? linkedBike.model : linkedBike.model),
+            make: hasWorkshopBikeDetails
+              ? linkedBike.make
+              : bikeMake || (isPlaceholder ? linkedBike.make : linkedBike.make),
+            model: hasWorkshopBikeDetails
+              ? linkedBike.model
+              : bikeModel || (isPlaceholder ? linkedBike.model : linkedBike.model),
             phone: customerPhone || linkedBike.phone || '',
             customer: {
               ...(linkedBike.customer || {}),
@@ -425,13 +435,16 @@ export function renderCheckInView(container, app, params = {}) {
               phone: customerPhone || linkedBike.customer?.phone || '',
               email: customerEmail || linkedBike.customer?.email || ''
             },
-            notes: notes || linkedBike.notes || ''
+            notes: hasWorkshopBikeDetails
+              ? linkedBike.notes || notes || ''
+              : notes || linkedBike.notes || ''
           })
         }
 
         const existingIsWalkInTitle = String(activeJob.name || '').startsWith('Walk-In')
-        const nextTitle =
-          bikeMake || bikeModel
+        const nextTitle = hasWorkshopBikeDetails
+          ? activeJob.name
+          : bikeMake || bikeModel
             ? `${bikeMake || ''} ${bikeModel || ''}`.trim()
             : existingIsWalkInTitle && customerName
               ? deskCode
@@ -439,18 +452,23 @@ export function renderCheckInView(container, app, params = {}) {
                 : `Walk-In Check-In — ${customerName}`
               : activeJob.name
 
+        const now = Date.now()
         const updatedJob = {
           ...activeJob,
           name: nextTitle,
-          description: notes || activeJob.description || '',
+          description: hasWorkshopBikeDetails
+            ? activeJob.description || notes || ''
+            : notes || activeJob.description || '',
           bike: linkedBike ? linkedBike.id : activeJob.bike,
-          theBike: {
-            ...(activeJob.theBike || {}),
-            ...(linkedBike ? { id: linkedBike.id } : {}),
-            ...(bikeMake ? { make: bikeMake } : {}),
-            ...(bikeModel ? { model: bikeModel } : {})
-          },
-          ...(linkedBike ? { bikeRecord: linkedBike } : {}),
+          theBike: hasWorkshopBikeDetails
+            ? activeJob.theBike
+            : {
+                ...(activeJob.theBike || {}),
+                ...(linkedBike ? { id: linkedBike.id } : {}),
+                ...(bikeMake ? { make: bikeMake } : {}),
+                ...(bikeModel ? { model: bikeModel } : {})
+              },
+          ...(linkedBike && !hasWorkshopBikeDetails ? { bikeRecord: linkedBike } : {}),
           customer: {
             ...(activeJob.customer || {}),
             ...(customerName ? { name: customerName } : {}),
@@ -459,7 +477,8 @@ export function renderCheckInView(container, app, params = {}) {
           },
           phone: customerPhone || activeJob.phone || '',
           email: customerEmail || activeJob.email || '',
-          updatedAt: Date.now()
+          walkInCustomerContactSyncAt: now,
+          updatedAt: now
         }
         await localFirst.saveJob(updatedJob, { allowWalkInCustomerContactUpdate: true })
         activeJob = updatedJob

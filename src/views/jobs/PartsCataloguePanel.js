@@ -27,6 +27,7 @@ export function renderPartsCatalogueHtml({
         <button type="button" id="btn-close-parts-catalogue" class="btn btn-text btn-sm">Close</button>
       </div>
       <div class="card-text">
+        <div data-testid="parts-add-form">
         <div class="form-row-3">
           <label class="form-field">
             <span>Part</span>
@@ -171,6 +172,9 @@ export function renderPartsCatalogueHtml({
               ? `<button type="button" id="btn-cancel-edit-part" class="btn btn-secondary btn-sm" data-testid="btn-cancel-edit-part">Cancel Edit</button>`
               : ''
           }
+        </div>
+        </div>
+        <div class="card-actions" style="padding-top: 0; margin-bottom: 14px;">
           <input type="file" id="parts-csv-file" accept=".csv,text/csv" style="display:none" data-testid="parts-csv-file" />
           <button type="button" id="btn-import-parts-csv" class="btn btn-secondary btn-sm" data-testid="btn-import-parts-csv">
             Import CSV

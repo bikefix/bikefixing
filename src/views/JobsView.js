@@ -20,7 +20,9 @@ import {
   slugToShopId,
   checkURLHashForDeviceSync,
   triggerFileDownload,
-  renderPartPickerRowHtml
+  renderPartPickerRowHtml,
+  preserveEmulatorQuery,
+  navigateApp
 } from './viewUtils.js'
 import { renderShareModalHtml, bindShareModalEvents } from './jobs/ShareModal.js'
 import {
@@ -181,6 +183,7 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
   let backupBannerDismissed = false
   let statusBannerMsg = ''
   let statusBannerType = 'info'
+  let pendingNotificationPromptJob = null
   let visibleJobsLimit = 40
   let visibleBikesLimit = 24
   let bikesSectionCollapsed = null
@@ -248,6 +251,21 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
     }
   }
 
+  function navigateToNotificationsPage(jobObj = null) {
+    const targetUrl = jobObj && jobObj.id ? `/notifications?job=${encodeURIComponent(jobObj.id)}` : '/notifications'
+    const fullUrl = preserveEmulatorQuery(targetUrl)
+    const usedRouter = navigateApp(app, fullUrl, { allowLocationFallback: false })
+    if (
+      !usedRouter &&
+      typeof window !== 'undefined' &&
+      window.location &&
+      typeof window.history?.pushState === 'function'
+    ) {
+      window.history.pushState({}, '', fullUrl)
+    }
+    return usedRouter
+  }
+
   function syncRouteUrl(targetPath) {
     if (
       !app ||
@@ -261,9 +279,7 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
     const cleanTarget = String(targetPath || '/jobs').replace(/\/+$/, '') || '/'
     const curPath = (window.location.pathname || '/').replace(/\/+$/, '') || '/'
     if (curPath === cleanTarget) return
-    const curParams = new URLSearchParams(window.location.search)
-    const keepEmulator = curParams.get('emulator') === '1' ? '?emulator=1' : ''
-    window.history.pushState({}, '', `${cleanTarget}${keepEmulator}`)
+    window.history.pushState({}, '', preserveEmulatorQuery(cleanTarget))
     if (app.route) {
       app.route.path = cleanTarget
     }
@@ -680,9 +696,6 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
     }
     const isBikesCollapsed =
       bikesSectionCollapsed !== null ? bikesSectionCollapsed : allBikes.length > 12
-    const allCustomersCount = Array.isArray(localFirst.state.customers)
-      ? localFirst.state.customers.length
-      : 0
     const allCustomers = showCustomersPanel || showCreateForm ? localFirst.getCustomers() : []
     const customerIndex =
       showCustomersPanel || showCreateForm
@@ -828,7 +841,7 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
                 Desk QR
               </button>
               <button type="button" id="btn-toggle-customers" class="btn ${showCustomersPanel ? 'btn-primary' : 'btn-secondary'}" data-testid="btn-customers">
-                Customers (${allCustomersCount})
+                Customers
               </button>
             `
                 : ''
@@ -851,17 +864,16 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
             `
                 : ''
             }
-            ${
-              isCustomer
-                ? `
-              <button type="button" id="btn-toggle-add-bike" class="btn btn-secondary" data-testid="btn-add-bike">
-                + Bike
-              </button>
-              ` : ``
-            }
             <!--<button type="button" id="btn-toggle-import" class="btn btn-secondary">
               ${isCustomer ? 'Track' : 'Import'}
             </button> -->
+            ${
+              isCustomer
+                ? `
+              <a href="/notifications" class="btn btn-secondary btn-sm" data-testid="nav-notifications-link">&#128276; Notifications</a>
+            `
+                : ''
+            }
             ${
               isShop || isReceptionist || isCustomer
                 ? `
@@ -878,6 +890,32 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
             ? `<div class="status-banner status-banner-${statusBannerType}" data-testid="status-banner">
                 <span>${statusBannerMsg}</span>
                 <button type="button" id="btn-dismiss-banner" class="btn btn-text btn-sm">&times;</button>
+              </div>`
+            : ''
+        }
+        ${
+          isCustomer && pendingNotificationPromptJob
+            ? `<div class="card edit-card notification-optin-card" data-testid="notification-optin-prompt" role="region" aria-label="Bike Ready Notifications">
+                <div class="notification-optin-card-row">
+                  <div>
+                    <strong>&#128276; Would you like to be alerted when your bike is ready?</strong>
+                    <div class="panel-hint" style="margin: 4px 0 0;">
+                      ${
+                        pendingNotificationPromptJob.denied
+                          ? 'Browser notifications are currently blocked in site settings. Allow them in your browser settings to get alerts when your bike is ready, awaiting your reply, or has new messages.'
+                          : `Turn on browser notifications so we can alert you when <strong>${escapeAttr(pendingNotificationPromptJob.name)}</strong> is ready, awaiting customer reply, or has new messages.`
+                      }
+                    </div>
+                  </div>
+                  <div class="role-toggle-row">
+                    ${
+                      pendingNotificationPromptJob.denied
+                        ? `<a href="/notifications${pendingNotificationPromptJob.id ? `?job=${encodeURIComponent(pendingNotificationPromptJob.id)}` : ''}" class="btn btn-secondary btn-sm" id="btn-open-notification-settings" data-testid="btn-open-notification-settings">Notification Settings</a>`
+                        : `<button type="button" id="btn-enable-ready-notifications" data-testid="btn-enable-ready-notifications" class="btn btn-primary btn-sm">&#128276; Yes, Alert Me</button>`
+                    }
+                    <button type="button" id="btn-dismiss-notif-prompt" data-testid="btn-dismiss-notif-prompt" class="btn btn-text btn-sm">No thanks</button>
+                  </div>
+                </div>
               </div>`
             : ''
         }
@@ -1077,15 +1115,7 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
             </div>
           </div>
         `
-              : isMechanic
-                ? `
-          <div class="jobs-filters" data-testid="mechanic-todo-banner">
-            <span class="panel-hint">
-              Showing only jobs currently marked <strong>ToDo</strong> (${filteredJobs.length} job${filteredJobs.length === 1 ? '' : 's'} in queue).
-            </span>
-          </div>
-        `
-                : ''
+              : ''
         }
       </div>
 
@@ -1158,12 +1188,12 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
               editingCustomerId,
               expandedCustomerId,
               visibleCustomersLimit,
-              customerIndex
+              customerIndex,
+              totalLinkedBikes: allBikes.length,
+              totalJobs: allJobsAll.length
             })
           : ''
       }
-
-      ${showAddBikeForm ? renderAddBikePanelHtml({ isCustomer, displayName }) : ''}
 
       ${
         !isMechanic
@@ -1176,10 +1206,14 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
               jobsByBikeId,
               historyCountByBikeId,
               bikesCollapsed: isBikesCollapsed,
-              visibleBikesLimit
+              visibleBikesLimit,
+              isCustomer,
+              showAddBikeForm
             })
           : ''
       }
+
+      ${showAddBikeForm ? renderAddBikePanelHtml({ isCustomer, displayName }) : ''}
 
       ${
         showImportForm
@@ -1906,6 +1940,16 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
         }
       </div>
 
+      ${
+        isMechanic
+          ? `<div class="jobs-filters" data-testid="mechanic-todo-banner">
+              <span class="panel-hint">
+                Showing only jobs currently marked <strong>ToDo</strong> (${filteredJobs.length} job${filteredJobs.length === 1 ? '' : 's'} in queue).
+              </span>
+            </div>`
+          : ''
+      }
+
       ${renderShareModalHtml(activeShareModalJobId, {
         printMode: shareModalPrintMode,
         app
@@ -1917,6 +1961,10 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
         deskToken: activeDeskCheckInToken
       })}
     `
+
+    const partsAddForm = wrapper.querySelector('[data-testid="parts-add-form"]')
+    const partsTable = wrapper.querySelector('[data-testid="parts-catalogue-table"]')
+    if (partsAddForm && partsTable) partsTable.after(partsAddForm)
 
     bindEvents()
 
@@ -1986,6 +2034,30 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
         render()
       })
     }
+
+    wrapper
+      .querySelector('#btn-enable-ready-notifications')
+      ?.addEventListener('click', async () => {
+        const nextPerm = await localFirst.requestBrowserNotificationPermission()
+        if (nextPerm === 'granted') {
+          const targetJob = pendingNotificationPromptJob
+          pendingNotificationPromptJob = null
+          navigateToNotificationsPage(targetJob)
+          return
+        }
+        if (pendingNotificationPromptJob) {
+          pendingNotificationPromptJob = {
+            ...pendingNotificationPromptJob,
+            denied: nextPerm === 'denied'
+          }
+        }
+        render()
+      })
+
+    wrapper.querySelector('#btn-dismiss-notif-prompt')?.addEventListener('click', () => {
+      pendingNotificationPromptJob = null
+      render()
+    })
 
     const dismissSafetyBtn = wrapper.querySelector('#btn-dismiss-safety-banner')
     if (dismissSafetyBtn) {
@@ -3058,7 +3130,26 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
       newJobPartSearchQuery = ''
       userEditedMaxPrice = false
       newJobMaxPriceValue = '45'
-      syncRouteUrl('/jobs')
+
+      const isCustomerRole = localFirst.state.role === 'customer'
+      const notifPerm =
+        isCustomerRole && !openTrackingQr
+          ? localFirst.getBrowserNotificationPermission()
+          : 'unsupported'
+      const shouldRedirectToNotifications = Boolean(
+        isCustomerRole && !openTrackingQr && notifPerm === 'granted'
+      )
+
+      if (!shouldRedirectToNotifications) {
+        syncRouteUrl('/jobs')
+        if (isCustomerRole && !openTrackingQr && (notifPerm === 'default' || notifPerm === 'denied')) {
+          pendingNotificationPromptJob = {
+            id: newJob.id,
+            name: jobName,
+            denied: notifPerm === 'denied'
+          }
+        }
+      }
 
       if (openTrackingQr) {
         activeShareModalJobId = newJob.id
@@ -3075,7 +3166,7 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
           })
         setBanner(`Booked in "${jobName}" — Customer Tracking QR ready!`, 'success')
       } else if (
-        localFirst.state.role === 'customer' &&
+        isCustomerRole &&
         !isBookingIntoOwnShop &&
         chosenShopIdForJob
       ) {
@@ -3085,7 +3176,9 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
           (localFirst.state.selectedShopInfo?.shopId === chosenShopIdForJob
             ? localFirst.state.selectedShopInfo.bookingEncryptionPublicKey || ''
             : '')
-        setBanner(`Sending booking request to ${shopDisplay}...`, 'info')
+        if (!shouldRedirectToNotifications) {
+          setBanner(`Sending booking request to ${shopDisplay}...`, 'info')
+        }
         localFirst
           .submitBookingRequestToShop(newJob.id, {
             shopId: chosenShopIdForJob,
@@ -3115,8 +3208,12 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
               setBanner(`Saved job "${jobName}" locally!`, 'info')
             }
           })
-      } else {
+      } else if (!shouldRedirectToNotifications) {
         setBanner(`Saved job "${jobName}" locally!`, 'success')
+      }
+
+      if (shouldRedirectToNotifications) {
+        navigateToNotificationsPage(newJob)
       }
     }
 
@@ -3362,15 +3459,7 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
         showDeskCheckInModal = false
         deskCheckInPrintPlacard = false
         render()
-        const qs =
-          typeof window !== 'undefined' && window.location ? window.location.search || '' : ''
-        const targetUrl = `/jobs/${encodeURIComponent(claimedJob.id)}${qs}`
-        if (app && app.router && typeof app.router.navigate === 'function') {
-          app.router.navigate(targetUrl)
-          return true
-        }
-        if (typeof window !== 'undefined' && window.location) {
-          window.location.href = targetUrl
+        if (navigateApp(app, `/jobs/${encodeURIComponent(claimedJob.id)}`)) {
           return true
         }
       }

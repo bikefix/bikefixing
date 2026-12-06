@@ -44,7 +44,8 @@ import {
   LEGACY_STORAGE_KEYS,
   migrateLegacyStorageKeys,
   COLLECTIONS,
-  SIGNING_CONTRACTS
+  SIGNING_CONTRACTS,
+  DEFAULT_NOTIFICATION_PREFS
 } from './core/constants.js'
 import {
   isFreewheelSoundEnabled,
@@ -81,7 +82,8 @@ export {
   IndexedDBDriver,
   STORAGE_KEYS,
   COLLECTIONS,
-  SIGNING_CONTRACTS
+  SIGNING_CONTRACTS,
+  DEFAULT_NOTIFICATION_PREFS
 }
 
 
@@ -495,15 +497,37 @@ class LocalFirstCore extends EventTarget {
       name: 'browser_notification',
       enabled: true,
       send(notification) {
-        if (
-          typeof window !== 'undefined' &&
-          typeof window.Notification === 'function' &&
-          window.Notification.permission === 'granted'
-        ) {
+        const prefKey =
+          notification.prefKey ||
+          (notification.type === 'job_chat_message'
+            ? 'messages'
+            : notification.status === 'Ready'
+              ? 'ready'
+              : notification.status === 'AwaitingCustomer'
+                ? 'awaitingCustomer'
+                : notification.type === 'booking_decision'
+                  ? 'bookingUpdates'
+                  : '')
+        const prefs = core.getNotificationPreferences()
+        if (prefKey && prefs[prefKey] === false) {
+          return Promise.resolve({
+            adapter: 'browser_notification',
+            delivered: false,
+            reason: 'disabled_by_preference'
+          })
+        }
+        const NotificationCtor = core._getNotificationConstructor()
+        if (NotificationCtor && NotificationCtor.permission === 'granted') {
           try {
-            new window.Notification(notification.title || 'New Job Message', {
-              body: `${notification.senderName || 'Participant'}: ${notification.text || ''}`,
-              tag: `bikefix_msg_${notification.docId}_${notification.msgId}`
+            const bodyText =
+              notification.type === 'job_chat_message'
+                ? `${notification.senderName || 'Participant'}: ${notification.text || ''}`
+                : notification.text || notification.body || ''
+            new NotificationCtor(notification.title || 'Bikefix Update', {
+              body: bodyText,
+              tag:
+                notification.tag ||
+                `bikefix_${notification.type || 'msg'}_${notification.docId || notification.jobId}_${notification.msgId || notification.status || '1'}`
             })
             return Promise.resolve({
               adapter: 'browser_notification',
@@ -524,6 +548,59 @@ class LocalFirstCore extends EventTarget {
           reason: 'permission_not_granted'
         })
       }
+    }
+
+    const findTargetJob = (job, jobId, docId) =>
+      job ||
+      (core.state?.jobs || []).find(
+        (h) =>
+          h.id === jobId ||
+          (docId &&
+            h.sharing &&
+            (h.sharing.docId === docId || h.sharing.collection === docId))
+      ) ||
+      null
+
+    const markEventIdSeen = (targetJob, field, eventId, maxSize = 100) => {
+      if (!eventId) return false
+      if (targetJob) {
+        if (!Array.isArray(targetJob[field])) {
+          targetJob[field] = []
+        }
+        if (targetJob[field].includes(eventId)) return true
+        targetJob[field].push(eventId)
+        if (targetJob[field].length > maxSize) {
+          targetJob[field].shift()
+        }
+        return false
+      }
+      return false
+    }
+
+    const recordAndDispatch = (notification, { includeInAppAdapter = true } = {}) => {
+      history.unshift(notification)
+      if (history.length > 100) history.pop()
+      const adapters = [
+        ...(includeInAppAdapter ? [defaultInAppAdapter] : []),
+        defaultBrowserAdapter,
+        ...Array.from(customAdapters.values())
+      ].filter((a) => a && a.enabled !== false)
+
+      return Promise.all(
+        adapters.map((adapter) =>
+          Promise.resolve()
+            .then(() => adapter.send(notification))
+            .catch((err) => ({
+              adapter: adapter.name,
+              delivered: false,
+              error: err?.message || String(err)
+            }))
+        )
+      ).then((deliveries) => ({
+        skipped: false,
+        notification,
+        deliveries
+      }))
     }
 
     this.NotificationService = {
@@ -680,27 +757,11 @@ class LocalFirstCore extends EventTarget {
           return Promise.resolve({ skipped: true, reason: 'same_public_key' })
         }
 
-        const targetJob =
-          job ||
-          (core.state?.jobs || []).find(
-            (h) =>
-              h.id === jobId ||
-              (docId &&
-                h.sharing &&
-                (h.sharing.docId === docId || h.sharing.collection === docId))
-          ) ||
-          null
+        const targetJob = findTargetJob(job, jobId, docId)
 
         if (targetJob && msgId) {
-          if (!Array.isArray(targetJob._notifiedChatMessageIds)) {
-            targetJob._notifiedChatMessageIds = []
-          }
-          if (targetJob._notifiedChatMessageIds.includes(msgId)) {
+          if (markEventIdSeen(targetJob, '_notifiedChatMessageIds', msgId, 100)) {
             return Promise.resolve({ skipped: true, reason: 'already_notified' })
-          }
-          targetJob._notifiedChatMessageIds.push(msgId)
-          if (targetJob._notifiedChatMessageIds.length > 100) {
-            targetJob._notifiedChatMessageIds.shift()
           }
         } else if (msgId && history.some((h) => h.msgId === msgId && h.docId === docId)) {
           return Promise.resolve({ skipped: true, reason: 'already_notified' })
@@ -749,27 +810,168 @@ class LocalFirstCore extends EventTarget {
           read: false
         }
 
-        history.unshift(notification)
-        if (history.length > 100) history.pop()
+        return recordAndDispatch(notification, { includeInAppAdapter: true })
+      },
 
-        const activeAdapters = this.getAdapters().filter((a) => a && a.enabled !== false)
-        return Promise.all(
-          activeAdapters.map((adapter) =>
-            Promise.resolve()
-              .then(() => adapter.send(notification))
-              .catch((err) => ({
-                adapter: adapter.name,
-                delivered: false,
-                error: err?.message || String(err)
-              }))
-          )
-        ).then((results) => ({
-          skipped: false,
-          notification,
-          deliveries: results
-        }))
+      notifyJobStatusChange(eventPayload = {}) {
+        const {
+          job = null,
+          jobId = job?.id || '',
+          docId = job?.sharing?.docId || job?.sharing?.collection || '',
+          prevStatus = '',
+          nextStatus = '',
+          booking = null,
+          writerPublicKey = '',
+          timestamp = Date.now()
+        } = eventPayload
+
+        if (writerPublicKey && core.CLIENT_ID && writerPublicKey === core.CLIENT_ID) {
+          return Promise.resolve({ skipped: true, reason: 'same_public_key' })
+        }
+
+        const targetJob = findTargetJob(job, jobId, docId)
+        const jobName = targetJob?.name || eventPayload.jobName || 'Your Bike'
+        const shopName =
+          targetJob?.booking?.shopName || targetJob?.shopName || booking?.shopName || 'Bike Shop'
+
+        let prefKey = ''
+        let notifType = 'job_status_change'
+        let title = ''
+        let text = ''
+        let eventKey = ''
+
+        if (booking && (booking.status === 'accepted' || booking.status === 'rejected')) {
+          prefKey = 'bookingUpdates'
+          notifType = 'booking_decision'
+          eventKey = `booking_${docId || jobId}_${booking.status}_${booking.decidedAt || ''}`
+          title =
+            booking.status === 'accepted'
+              ? `Booking Accepted: ${jobName}`
+              : `Booking Rejected: ${jobName}`
+          text =
+            booking.status === 'accepted'
+              ? `${shopName} accepted your booking${booking.shopConfirmedTime ? ` (${booking.shopConfirmedTime})` : ''}.`
+              : `${shopName} could not accept: ${booking.rejectionReason || 'See job details'}`
+        } else if (nextStatus === 'Ready' && nextStatus !== prevStatus) {
+          prefKey = 'ready'
+          eventKey = `status_${docId || jobId}_Ready_${targetJob?.Ready || timestamp}`
+          title = `Bike Ready: ${jobName}`
+          text = `${jobName} is Ready for collection at ${shopName}!`
+        } else if (nextStatus === 'AwaitingCustomer' && nextStatus !== prevStatus) {
+          prefKey = 'awaitingCustomer'
+          eventKey = `status_${docId || jobId}_AwaitingCustomer_${targetJob?.AwaitingCustomer || timestamp}`
+          title = `Reply Needed: ${jobName}`
+          text = `${shopName} updated ${jobName} to Awaiting Customer — please check your messages or quote.`
+        } else {
+          return Promise.resolve({ skipped: true, reason: 'status_not_subscribed' })
+        }
+
+        if (markEventIdSeen(targetJob, '_notifiedStatusEventIds', eventKey, 50)) {
+          return Promise.resolve({ skipped: true, reason: 'already_notified' })
+        }
+
+        const notification = {
+          id: 'notif_' + eventKey,
+          type: notifType,
+          prefKey,
+          status: nextStatus,
+          title,
+          jobId: targetJob?.id || jobId || docId,
+          docId: docId || targetJob?.sharing?.docId || '',
+          jobName,
+          senderName: shopName,
+          text,
+          writerPublicKey,
+          tag: `bikefix_${eventKey}`,
+          timestamp,
+          read: false
+        }
+
+        return recordAndDispatch(notification, { includeInAppAdapter: false }).then((res) => {
+          core.emitChange('job_status_notification', { notification })
+          return res
+        })
       }
     }
+  }
+
+  _getNotificationConstructor() {
+    if (typeof window !== 'undefined' && typeof window.Notification === 'function') {
+      return window.Notification
+    }
+    if (typeof Notification === 'function') {
+      return Notification
+    }
+    return null
+  }
+
+  getBrowserNotificationPermission() {
+    const NotificationCtor = this._getNotificationConstructor()
+    if (!NotificationCtor) return 'unsupported'
+    return NotificationCtor.permission || 'default'
+  }
+
+  areBrowserNotificationsEnabled() {
+    return this.getBrowserNotificationPermission() === 'granted'
+  }
+
+  async requestBrowserNotificationPermission() {
+    const NotificationCtor = this._getNotificationConstructor()
+    if (!NotificationCtor || typeof NotificationCtor.requestPermission !== 'function') {
+      return this.getBrowserNotificationPermission()
+    }
+    try {
+      const result = await NotificationCtor.requestPermission()
+      const next = result || NotificationCtor.permission || 'default'
+      this.emitChange('notification_permission', { permission: next })
+      return next
+    } catch {
+      return this.getBrowserNotificationPermission()
+    }
+  }
+
+  getNotificationPreferences() {
+    const defaults = { ...DEFAULT_NOTIFICATION_PREFS }
+    if (typeof localStorage === 'undefined') return defaults
+    try {
+      const raw = localStorage.getItem(STORAGE_KEYS.NOTIFICATION_PREFS)
+      if (!raw) return defaults
+      const parsed = JSON.parse(raw)
+      if (!parsed || typeof parsed !== 'object') return defaults
+      return {
+        ready: parsed.ready !== false,
+        awaitingCustomer: parsed.awaitingCustomer !== false,
+        messages: parsed.messages !== false,
+        bookingUpdates: parsed.bookingUpdates !== false
+      }
+    } catch {
+      return defaults
+    }
+  }
+
+  setNotificationPreferences(partial = {}) {
+    const current = this.getNotificationPreferences()
+    const next = {
+      ready: partial.ready !== undefined ? Boolean(partial.ready) : current.ready,
+      awaitingCustomer:
+        partial.awaitingCustomer !== undefined
+          ? Boolean(partial.awaitingCustomer)
+          : current.awaitingCustomer,
+      messages: partial.messages !== undefined ? Boolean(partial.messages) : current.messages,
+      bookingUpdates:
+        partial.bookingUpdates !== undefined
+          ? Boolean(partial.bookingUpdates)
+          : current.bookingUpdates
+    }
+    if (typeof localStorage !== 'undefined') {
+      try {
+        localStorage.setItem(STORAGE_KEYS.NOTIFICATION_PREFS, JSON.stringify(next))
+      } catch {
+        // ignore storage errors
+      }
+    }
+    this.emitChange('notification_preferences', { preferences: next })
+    return next
   }
 
   registerNotificationAdapter(name, handlerOrAdapter) {
@@ -990,7 +1192,11 @@ class LocalFirstCore extends EventTarget {
       return [...allJobs]
     }
     if (role === 'mechanic') {
-      return allJobs.filter((job) => getStatus(job) === 'ToDo')
+      return allJobs.filter(
+        (job) =>
+          getStatus(job) === 'ToDo' ||
+          (getStatus(job) === 'Booked' && Boolean(job && job.booking?.walkInCheckIn))
+      )
     }
     if (role === 'receptionist') {
       const priorityOrder = {
@@ -1192,6 +1398,36 @@ class LocalFirstCore extends EventTarget {
     return this.saveHabit(job).then(() => partEntry)
   }
 
+  _normalizeBikeHistoryEntry(entry = {}) {
+    if (!entry || typeof entry !== 'object') return null
+    const id =
+      String(entry.id || '').trim() ||
+      'bh_' + Date.now().toString(36) + '_' + Math.random().toString(36).substring(2, 6)
+    const shop = String(entry.shop || entry.signOff?.shopName || '').trim()
+    const shopId = String(entry.shopId || entry.signOff?.shopId || '').trim()
+    const invoiceNumber = String(
+      entry.invoiceNumber || entry.signOff?.invoiceNumber || ''
+    ).trim()
+    return {
+      id,
+      date: String(entry.date || '').trim() || this.getTodayKey(),
+      title: String(entry.title || '').trim() || 'Service / Maintenance',
+      notes: String(entry.notes || '').trim(),
+      cost: entry.cost !== undefined && entry.cost !== '' ? Number(entry.cost) : '',
+      shop,
+      ...(shopId ? { shopId } : {}),
+      jobId: String(entry.jobId || '').trim(),
+      ...(invoiceNumber ? { invoiceNumber } : {}),
+      addedBy: String(entry.addedBy || '').trim(),
+      ...(entry.status ? { status: String(entry.status).trim() } : {}),
+      ...(entry.signedOff ? { signedOff: true } : {}),
+      ...(entry.signOff && typeof entry.signOff === 'object'
+        ? { signOff: { ...entry.signOff } }
+        : {}),
+      timestamp: Number(entry.timestamp) || Date.now()
+    }
+  }
+
   // --- REUSABLE BIKES & BIKE HISTORY API ---
   _serializeBike(bike) {
     if (!bike) return null
@@ -1219,23 +1455,7 @@ class LocalFirstCore extends EventTarget {
       customer,
       files: Array.isArray(bike.files) ? bike.files : [],
       history: Array.isArray(bike.history)
-        ? bike.history.map((entry) => ({
-            id: entry.id || 'bh_' + Date.now().toString(36),
-            date: entry.date || this.getTodayKey(),
-            title: entry.title || '',
-            notes: entry.notes || '',
-            cost: entry.cost !== undefined && entry.cost !== '' ? Number(entry.cost) : '',
-            shop: entry.shop || '',
-            ...(entry.shopId ? { shopId: entry.shopId } : {}),
-            jobId: entry.jobId || '',
-            ...(entry.invoiceNumber ? { invoiceNumber: entry.invoiceNumber } : {}),
-            addedBy: entry.addedBy || '',
-            ...(entry.signedOff ? { signedOff: true } : {}),
-            ...(entry.signOff && typeof entry.signOff === 'object'
-              ? { signOff: { ...entry.signOff } }
-              : {}),
-            timestamp: entry.timestamp || Date.now()
-          }))
+        ? bike.history.map((entry) => this._normalizeBikeHistoryEntry(entry)).filter(Boolean)
         : [],
       createdAt: bike.createdAt || this.getTodayKey(),
       updatedAt: bike.updatedAt || Date.now()
@@ -1416,6 +1636,166 @@ class LocalFirstCore extends EventTarget {
       })
       return savedBike
     })
+  }
+
+  getBikeHistoryExportFilename(bundleOrBike) {
+    const b = bundleOrBike?.bike || bundleOrBike || {}
+    const slug = `${b.make || ''}-${b.model || ''}-${b.frameNumber || ''}`
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-+|-+$/g, '')
+    return `bike-history-${slug || 'record'}-${this.getTodayKey()}.json`
+  }
+
+  /**
+   * Exports a bicycle's specs and complete service history (preserving all shop
+   * ECDSA P-256 `signOff` signatures byte-for-byte, while omitting seller PII)
+   * so the bike's verified history can be handed over when selling or gifting it.
+   */
+  exportBikeHistoryBundle(bikeId) {
+    const bike = this.getBike(bikeId)
+    if (!bike) return null
+
+    const fullHistory = this.getBikeFullHistory(bikeId)
+    const exportedHistory = fullHistory
+      .map((h) => this._normalizeBikeHistoryEntry(h))
+      .filter(Boolean)
+
+    return {
+      format: 'bikefix_bike_history_v1',
+      version: 1,
+      exportedAt: Date.now(),
+      bike: {
+        make: bike.make || '',
+        model: bike.model || '',
+        displayName: bike.displayName || `${bike.make || ''} ${bike.model || ''}`.trim() || 'Bike',
+        color: bike.color || '#33B679',
+        color2: bike.color2 || '',
+        frameNumber: bike.frameNumber || '',
+        notes: bike.notes || '',
+        files: Array.isArray(bike.files) ? bike.files : []
+      },
+      history: exportedHistory
+    }
+  }
+
+  /**
+   * Imports an exported bike history JSON bundle onto the recipient's device,
+   * verifying any ECDSA P-256 shop sign-offs and creating or updating the bike
+   * while leaving all shop signatures intact.
+   */
+  async importBikeHistoryBundle(jsonOrObj, options = {}) {
+    let parsed = jsonOrObj
+    if (typeof jsonOrObj === 'string') {
+      try {
+        parsed = JSON.parse(jsonOrObj)
+      } catch {
+        throw new Error('Invalid bike history file: expected valid JSON.')
+      }
+    }
+    if (!parsed || typeof parsed !== 'object') {
+      throw new Error('Invalid bike history file: missing bike or history data.')
+    }
+    const bikeMeta = parsed.bike && typeof parsed.bike === 'object' ? parsed.bike : null
+    const rawHistory = Array.isArray(parsed.history)
+      ? parsed.history
+      : Array.isArray(bikeMeta?.history)
+        ? bikeMeta.history
+        : null
+    if (!bikeMeta || !rawHistory) {
+      throw new Error('Invalid bike history file: missing bike details or history entries.')
+    }
+
+    let verifiedSignatures = 0
+    let invalidSignatures = 0
+    const normalizedEntries = []
+
+    for (const raw of rawHistory) {
+      const entry = this._normalizeBikeHistoryEntry(raw)
+      if (!entry) continue
+      if (entry.signedOff && entry.signOff) {
+        const check = await this.verifyJobSignOff(entry.signOff).catch(() => ({ valid: false }))
+        if (check && check.valid) {
+          verifiedSignatures += 1
+        } else {
+          invalidSignatures += 1
+        }
+      }
+      normalizedEntries.push(entry)
+    }
+
+    if (!this.state) this.state = createInitialState()
+    if (!Array.isArray(this.state.bikes)) this.state.bikes = []
+    const frameNorm = String(bikeMeta.frameNumber || '')
+      .trim()
+      .toLowerCase()
+    let targetBike = options.targetBikeId ? this.getBike(options.targetBikeId) : null
+    if (!targetBike && frameNorm) {
+      targetBike =
+        this.state.bikes.find(
+          (b) => b && String(b.frameNumber || '').trim().toLowerCase() === frameNorm
+        ) || null
+    }
+
+    const histMap = new Map()
+    ;(targetBike?.history || []).forEach((h) => {
+      if (h && h.id) histMap.set(h.id, h)
+    })
+    normalizedEntries.forEach((h) => {
+      const prev = histMap.get(h.id)
+      if (
+        !prev ||
+        (h.signedOff && !prev.signedOff) ||
+        (!prev.signedOff && (h.timestamp || 0) >= (prev.timestamp || 0))
+      ) {
+        histMap.set(h.id, h)
+      }
+    })
+    const mergedHistory = Array.from(histMap.values()).sort(
+      (a, b) => (b.timestamp || 0) - (a.timestamp || 0)
+    )
+
+    const profile = this.state?.profile || {}
+    const isNewBike = !targetBike
+    const nextBikePayload = targetBike
+      ? {
+          ...targetBike,
+          make: targetBike.make || bikeMeta.make || '',
+          model: targetBike.model || bikeMeta.model || '',
+          color: targetBike.color || bikeMeta.color || '#33B679',
+          ...(targetBike.frameNumber || bikeMeta.frameNumber
+            ? { frameNumber: targetBike.frameNumber || bikeMeta.frameNumber }
+            : {}),
+          notes: targetBike.notes || bikeMeta.notes || '',
+          history: mergedHistory
+        }
+      : {
+          make: bikeMeta.make || '',
+          model: bikeMeta.model || '',
+          displayName: bikeMeta.displayName || '',
+          color: bikeMeta.color || '#33B679',
+          color2: bikeMeta.color2 || '',
+          frameNumber: bikeMeta.frameNumber || '',
+          notes: bikeMeta.notes || '',
+          files: Array.isArray(bikeMeta.files) ? bikeMeta.files : [],
+          phone: profile.phone || '',
+          customer: {
+            name: profile.displayName || '',
+            phone: profile.phone || '',
+            email: profile.email || ''
+          },
+          history: mergedHistory
+        }
+
+    const savedBike = await this.saveBike(nextBikePayload)
+    return {
+      bike: savedBike,
+      isNewBike,
+      importedEntries: normalizedEntries.length,
+      totalHistoryCount: savedBike?.history?.length || 0,
+      verifiedSignatures,
+      invalidSignatures
+    }
   }
 
   deleteBike(bikeId) {
@@ -2958,13 +3338,24 @@ class LocalFirstCore extends EventTarget {
     )
   }
 
-  isSharedJobUploadBlockedForCurrentRole(job) {
+  _isWalkInCustomerContactPatchAllowed(job, options = {}) {
+    if (this._isWalkInCustomerSetupWindow(job)) return true
+    return Boolean(
+      options &&
+        options.allowWalkInCustomerContactUpdate &&
+        job &&
+        job.booking?.walkInCheckIn &&
+        !this.isJobSignedOff(job)
+    )
+  }
+
+  isSharedJobUploadBlockedForCurrentRole(job, options = {}) {
     if (!job || !job.sharing || !job.sharing.enabled) return true
     if (job.sharing.readOnly === true) return true
     if (this.state?.role === 'customer' && this.isJobLockedForCustomer(job, 'customer')) {
       // A freshly claimed walk-in ticket must still be able to publish its initial encrypted
-      // shared_jobs doc & customer contact details until the shop fills out the job details.
-      if (!this._isWalkInCustomerSetupWindow(job)) return true
+      // shared_jobs doc & customer contact details concurrently with the shop filling bike details.
+      if (!this._isWalkInCustomerContactPatchAllowed(job, options)) return true
     }
     return false
   }
@@ -3262,8 +3653,25 @@ class LocalFirstCore extends EventTarget {
     const existingJob = existingIdx >= 0 ? this.state.jobs[existingIdx] : null
     if (existingJob && !options.allowInternalSync) {
       if (this.isJobLockedForCustomer(existingJob)) {
-        if (!this._isWalkInCustomerSetupWindow(existingJob)) {
+        if (!this._isWalkInCustomerContactPatchAllowed(existingJob, options)) {
           return Promise.resolve(false)
+        }
+        if (!this._isWalkInCustomerSetupWindow(existingJob)) {
+          // Shop/mechanic already completed bike details concurrently: merge ONLY customer contact fields
+          const nextCustomer = {
+            ...(existingJob.customer || {}),
+            ...(habit.customer?.name ? { name: habit.customer.name } : {}),
+            ...(habit.customer?.phone ? { phone: habit.customer.phone } : {}),
+            ...(habit.customer?.email ? { email: habit.customer.email } : {})
+          }
+          habit = {
+            ...existingJob,
+            customer: nextCustomer,
+            phone: habit.phone || nextCustomer.phone || existingJob.phone || '',
+            email: habit.email || nextCustomer.email || existingJob.email || '',
+            description: existingJob.description || habit.description || '',
+            walkInCustomerContactSyncAt: habit.walkInCustomerContactSyncAt || Date.now()
+          }
         }
       }
       if (this.isJobSignedOff(existingJob) && !options.allowPostSignOffMetadataUpdate) {
@@ -3351,12 +3759,15 @@ class LocalFirstCore extends EventTarget {
       !habit.sharing.readOnly &&
       !this.isSharedJobUploadBlockedForCurrentRole(habit, options)
     ) {
-      firestorePromise = this.SyncTargets.Firestore.uploadPerHabitBackupDebounced(
-        habit,
-        600,
-        options
-      ).catch((e) => {
-        console.warn('Auto upload per-job backup error:', e)
+      const uploadCall =
+        options.allowWalkInCustomerContactUpdate &&
+        typeof this.SyncTargets.Firestore.uploadPerHabitBackup === 'function'
+          ? this.SyncTargets.Firestore.uploadPerHabitBackup(habit, true, options)
+          : this.SyncTargets.Firestore.uploadPerHabitBackupDebounced(habit, 600, options)
+      firestorePromise = uploadCall.catch((e) => {
+        if (e?.message !== 'Firestore not available in unit test environment') {
+          console.warn('Auto upload per-job backup error:', e)
+        }
       })
     }
 
@@ -3899,6 +4310,9 @@ class LocalFirstCore extends EventTarget {
         : {}),
       ...(habit.signOff && typeof habit.signOff === 'object'
         ? { signOff: { ...habit.signOff } }
+        : {}),
+      ...(habit.walkInCustomerContactSyncAt
+        ? { walkInCustomerContactSyncAt: habit.walkInCustomerContactSyncAt }
         : {}),
       ...(() => {
         const p = this.state?.profile || {}

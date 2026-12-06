@@ -136,6 +136,11 @@ export const routes = [
     load: () => import('../views/LoginView.js').then((m) => m.renderLoginView)
   },
   {
+    path: '/notifications',
+    name: 'notifications',
+    load: () => import('../views/NotificationsView.js').then((m) => m.renderNotificationsView)
+  },
+  {
     path: '/login',
     name: 'login',
     load: () => import('../views/LoginView.js').then((m) => m.renderLoginView)

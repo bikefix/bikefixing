@@ -1894,6 +1894,79 @@ body.has-selected-shop-footer {
   color: #166534;
 }
 
+/* Customer Notification Opt-In Prompt & /notifications Preferences Page */
+.notification-optin-card {
+  border-left: 4px solid var(--accent-color);
+  background: rgba(237, 104, 3, 0.12);
+}
+
+.notification-optin-card-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+
+.notification-permission-box {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+  padding: 14px 16px;
+  border-radius: 10px;
+  border: 1px solid var(--border-dark);
+  background: var(--surface-raised);
+  margin-bottom: 16px;
+}
+
+.notification-permission-box.is-enabled {
+  border-color: rgba(22, 163, 74, 0.45);
+  background: rgba(22, 163, 74, 0.12);
+}
+
+.notification-permission-box.is-blocked {
+  border-color: rgba(245, 158, 11, 0.45);
+  background: rgba(245, 158, 11, 0.1);
+}
+
+.notification-prefs-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.notification-pref-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 12px 14px;
+  border-radius: 8px;
+  border: 1px solid var(--border-dark);
+  background: var(--surface-raised);
+  cursor: pointer;
+}
+
+.notification-pref-row input[type='checkbox'] {
+  margin-top: 3px;
+  width: 18px;
+  height: 18px;
+  accent-color: var(--accent-color);
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.notification-pref-row strong {
+  display: block;
+  margin-bottom: 2px;
+}
+
+.notification-pref-row .panel-hint {
+  display: block;
+  margin: 0;
+}
+
 @media print {
   .no-print {
     display: none !important;

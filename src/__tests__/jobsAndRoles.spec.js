@@ -3,7 +3,6 @@ import { describe, it, expect, beforeEach } from 'vitest'
 import jsQR from 'jsqr'
 import { resetTestEnv } from './testSetup.js'
 import { CryptoKeys } from '../crypto.js'
-import { mergeStatePayloads } from '../core/syncMerge.js'
 import localFirst, {
   getStatus,
   STORAGE_KEYS,
@@ -23,6 +22,7 @@ import {
 } from '../views/jobs/CustomersPanel.js'
 import { renderHomeView } from '../views/HomeView.js'
 import { renderLoginView } from '../views/LoginView.js'
+import { renderNotificationsView } from '../views/NotificationsView.js'
 import { renderRoleOnboarding } from '../views/RoleOnboarding.js'
 import { matchRoute } from '../router/index.js'
 import {
@@ -1149,6 +1149,32 @@ describe('Jobs, Bikes, Roles & Routing', () => {
     expect(pageEl.querySelector('[data-testid="customers-panel"]')).not.toBeNull()
     expect(pageEl.querySelector('[data-testid="btn-import-customers-csv"]')).not.toBeNull()
     expect(pageEl.querySelector('[data-testid="btn-download-customers-csv-template"]')).not.toBeNull()
+    const customerList = pageEl.querySelector('[data-testid="customers-list-wrap"]')
+    const customerSummary = pageEl.querySelector('[data-testid="customers-summary"]')
+    expect(customerList.compareDocumentPosition(customerSummary) & 4).toBeTruthy()
+    expect(
+      customerList.compareDocumentPosition(pageEl.querySelector('[data-testid="btn-add-customer"]')) &
+        4
+    ).toBeTruthy()
+    expect(
+      customerList.compareDocumentPosition(
+        pageEl.querySelector('[data-testid="btn-import-customers-csv"]')
+      ) & 4
+    ).toBeTruthy()
+    expect(
+      customerList.compareDocumentPosition(
+        pageEl.querySelector('[data-testid="btn-download-customers-csv-template"]')
+      ) & 4
+    ).toBeTruthy()
+    expect(pageEl.querySelector('.customers-panel h2')).toBeNull()
+    pageEl.querySelector('[data-testid="btn-add-customer"]').click()
+    const addCustomerForm = pageEl.querySelector('[data-testid="add-customer-form"]')
+    expect(addCustomerForm).not.toBeNull()
+    expect(
+      pageEl
+        .querySelector('[data-testid="customers-list-wrap"]')
+        .compareDocumentPosition(addCustomerForm) & 4
+    ).toBeTruthy()
 
     pageEl.querySelector(`[data-testid="btn-book-in-customer-${cust.id}"]`).click()
     expect(pushedUrl).toBe(
@@ -1240,8 +1266,9 @@ describe('Jobs, Bikes, Roles & Routing', () => {
     )
     expect(shopEl.querySelectorAll('.bike-item-card').length).toBe(0)
     expect(shopEl.querySelector('[data-testid="btn-toggle-bikes-collapsed"]').textContent).toContain(
-      'Show Bikes (55)'
+      'Show Bikes'
     )
+    expect(shopEl.querySelector('[data-testid="bikes-summary"]').textContent).toContain('55')
 
     // Clicking Show more jobs renders the rest; expanding Bikes shows paginated first 24 bikes
     shopEl.querySelector('[data-testid="btn-show-more-jobs"]').click()
@@ -1919,5 +1946,384 @@ describe('Jobs, Bikes, Roles & Routing', () => {
         ?.getAttribute('data-verified')
     ).toBe('true')
     cleanupCustBikes()
+  })
+
+  it('asks customer for browser notification permission after saving a job, routes to /notifications when enabled (all alerts ON by default), and filters browser alerts per preference', async () => {
+    expect(matchRoute('/notifications')).toMatchObject({ route: { name: 'notifications' } })
+
+    // All notification categories default to ON
+    expect(localFirst.getNotificationPreferences()).toEqual({
+      ready: true,
+      awaitingCustomer: true,
+      messages: true,
+      bookingUpdates: true
+    })
+
+    const origNotification = window.Notification
+    const dispatchedNotifications = []
+    let requestPermissionCalls = 0
+    let currentPerm = 'default'
+    function MockNotification(title, options = {}) {
+      dispatchedNotifications.push({ title, ...options })
+    }
+    Object.defineProperty(MockNotification, 'permission', {
+      get: () => currentPerm,
+      configurable: true
+    })
+    MockNotification.requestPermission = async () => {
+      requestPermissionCalls += 1
+      currentPerm = 'granted'
+      return 'granted'
+    }
+    window.Notification = MockNotification
+
+    try {
+      // 1. Notifications NOT enabled yet (permission === 'default'):
+      //    Customer saves a new job -> asks if they want to be alerted when bike is ready ->
+      //    clicking "Yes, Alert Me" requests browser permission & then navigates to /notifications
+      localFirst.setRole('customer', { displayName: 'Jordan Rider' })
+      let pushedUrls = []
+      const mockApp = {
+        router: {
+          push: (url) => {
+            pushedUrls.push(url)
+          }
+        }
+      }
+
+      const custEl = document.createElement('div')
+      const cleanupCust = renderJobsView(custEl, mockApp)
+      custEl.querySelector('#btn-toggle-create').click()
+      custEl.querySelector('#new-bike-make').value = 'Specialized'
+      custEl.querySelector('#new-bike-model').value = 'Allez'
+      custEl.querySelector('#btn-save-job').click()
+      await new Promise((r) => setTimeout(r, 20))
+
+      // Did not jump away before asking; displays Ready notification opt-in prompt
+      expect(pushedUrls.length).toBe(0)
+      const promptEl = custEl.querySelector('[data-testid="notification-optin-prompt"]')
+      expect(promptEl).not.toBeNull()
+      expect(promptEl.textContent).toContain('alerted when your bike is ready')
+
+      // Customer says Yes -> requests browser permission -> browser grants -> redirects to /notifications
+      custEl.querySelector('[data-testid="btn-enable-ready-notifications"]').click()
+      await new Promise((r) => setTimeout(r, 20))
+      expect(requestPermissionCalls).toBe(1)
+      expect(pushedUrls.length).toBe(1)
+      expect(pushedUrls[0]).toMatch(/^\/notifications\?job=job_/)
+      cleanupCust()
+
+      // 2. When notifications ARE already ON (permission === 'granted'):
+      //    Saving another new job takes them straight to /notifications
+      pushedUrls = []
+      const custEl2 = document.createElement('div')
+      const cleanupCust2 = renderJobsView(custEl2, mockApp)
+      custEl2.querySelector('#btn-toggle-create').click()
+      custEl2.querySelector('#new-bike-make').value = 'Cannondale'
+      custEl2.querySelector('#new-bike-model').value = 'CAAD13'
+      custEl2.querySelector('#btn-save-job').click()
+      await new Promise((r) => setTimeout(r, 20))
+      expect(pushedUrls.length).toBe(1)
+      expect(pushedUrls[0]).toMatch(/^\/notifications\?job=job_/)
+      const secondJobId = new URLSearchParams(pushedUrls[0].split('?')[1]).get('job')
+      cleanupCust2()
+
+      // 3. NotificationsView renders Ready, AwaitingCustomer, Messages, BookingUpdates — all checked by default
+      const notifEl = document.createElement('div')
+      let savedReturnUrl = ''
+      const cleanupNotif = renderNotificationsView(notifEl, {
+        route: { query: { job: secondJobId } },
+        router: {
+          push: (url) => {
+            savedReturnUrl = url
+          }
+        }
+      })
+      expect(notifEl.querySelector('[data-testid="notifications-view"]')).not.toBeNull()
+      expect(notifEl.querySelector('[data-testid="pref-notif-ready"]').checked).toBe(true)
+      expect(notifEl.querySelector('[data-testid="pref-notif-awaiting-customer"]').checked).toBe(true)
+      expect(notifEl.querySelector('[data-testid="pref-notif-messages"]').checked).toBe(true)
+      expect(notifEl.querySelector('[data-testid="pref-notif-booking-updates"]').checked).toBe(true)
+
+      // Uncheck AwaitingCustomer -> persists preference and suppresses AwaitingCustomer browser notifications
+      const awaitChk = notifEl.querySelector('[data-testid="pref-notif-awaiting-customer"]')
+      awaitChk.checked = false
+      awaitChk.dispatchEvent(new Event('change', { bubbles: true }))
+      expect(localFirst.getNotificationPreferences().awaitingCustomer).toBe(false)
+      expect(localFirst.getNotificationPreferences().ready).toBe(true)
+      expect(localFirst.getNotificationPreferences().messages).toBe(true)
+
+      notifEl
+        .querySelector('[data-testid="notification-preferences-form"]')
+        .dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
+      expect(savedReturnUrl).toBe(`/jobs/${secondJobId}`)
+      cleanupNotif()
+
+      // 4. Verify NotificationService dispatches browser notifications for Ready & Messages, skips disabled AwaitingCustomer
+      const sampleJob = localFirst.state.jobs.find((j) => j.id === secondJobId)
+      localFirst.CLIENT_ID = 'cust_pub_key'
+
+      await localFirst.NotificationService.notifyJobStatusChange({
+        job: sampleJob,
+        prevStatus: 'ToDo',
+        nextStatus: 'AwaitingCustomer',
+        writerPublicKey: 'shop_pub_key'
+      })
+      expect(dispatchedNotifications.length).toBe(0)
+
+      await localFirst.NotificationService.notifyJobStatusChange({
+        job: sampleJob,
+        prevStatus: 'AwaitingCustomer',
+        nextStatus: 'Ready',
+        writerPublicKey: 'shop_pub_key'
+      })
+      expect(dispatchedNotifications.length).toBe(1)
+      expect(dispatchedNotifications[0].title).toContain('Bike Ready: Cannondale CAAD13')
+
+      await localFirst.NotificationService.notifyJobParticipants({
+        job: sampleJob,
+        jobId: sampleJob.id,
+        docId: 'doc_notif_1',
+        msgId: 'msg_notif_1',
+        writerPublicKey: 'shop_pub_key',
+        senderName: 'Alex',
+        senderRole: 'shop',
+        text: 'Ready whenever you want to swing by!'
+      })
+      expect(dispatchedNotifications.length).toBe(2)
+      expect(dispatchedNotifications[1].body).toContain('Ready whenever you want to swing by!')
+    } finally {
+      window.Notification = origNotification
+    }
+  })
+
+  it('exports portable signed bike history without seller PII and lets a new user import and cryptographically verify signatures', async () => {
+    // 1. Shop performs repair and cryptographically signs it off on seller's bike
+    localFirst.setRole('shop', {
+      displayName: 'Alex Lead Tech',
+      shopName: 'Camden Cycles',
+      shopId: 'shop_camden'
+    })
+    await localFirst.saveBike({
+      id: 'bike_sell_1',
+      make: 'Brompton',
+      model: 'C Line Explore',
+      frameNumber: 'BRM-771234',
+      color: '#1b6ca8',
+      notes: 'Brooks B17 saddle',
+      customer: {
+        id: 'cust_seller_1',
+        name: 'Maya Seller',
+        phone: '+44 7700 900111',
+        email: 'maya.seller@example.com'
+      }
+    })
+    await localFirst.addBikeHistoryEntry('bike_sell_1', {
+      id: 'hist_manual_1',
+      date: '2026-10-01',
+      title: 'Swapped Marathon tyres',
+      notes: 'Done at home',
+      addedBy: 'Owner'
+    })
+    await localFirst.saveJob({
+      id: 'job_sell_signoff_1',
+      name: 'Brompton C Line Explore',
+      bike: 'bike_sell_1',
+      theBike: {
+        id: 'bike_sell_1',
+        make: 'Brompton',
+        model: 'C Line Explore',
+        frameNumber: 'BRM-771234',
+        color: '#1b6ca8'
+      },
+      customer: {
+        name: 'Maya Seller',
+        phone: '+44 7700 900111',
+        email: 'maya.seller@example.com'
+      },
+      status: 'Ready',
+      services: [
+        {
+          id: 'srv_hub',
+          type: 'labour',
+          title: 'Sturmey Archer Hub Service',
+          labourPrice: 65,
+          price: 65,
+          num: 1
+        }
+      ]
+    })
+    await localFirst.signOffJob('job_sell_signoff_1', {
+      note: 'Hub rebuilt & test ridden'
+    })
+
+    // Export bike history bundle as Seller (Customer) and confirm filename & zero seller PII
+    localFirst.setRole('customer', { displayName: 'Maya Seller' })
+    const bundle = localFirst.exportBikeHistoryBundle('bike_sell_1')
+    const bundleJson = JSON.stringify(bundle, null, 2)
+    expect(bundle.format).toBe('bikefix_bike_history_v1')
+    expect(bundle.bike.make).toBe('Brompton')
+    expect(bundle.bike.model).toBe('C Line Explore')
+    expect(bundle.bike.frameNumber).toBe('BRM-771234')
+    expect(bundle.history.length).toBeGreaterThanOrEqual(2)
+    expect(bundle.history.some((h) => h.signedOff && h.signOff?.shopName === 'Camden Cycles')).toBe(true)
+    expect(bundleJson).not.toContain('maya.seller@example.com')
+    expect(bundleJson).not.toContain('+44 7700 900111')
+    expect(bundleJson).not.toContain('cust_seller_1')
+    expect(localFirst.getBikeHistoryExportFilename(bundle)).toMatch(
+      /^bike-history-brompton-c-line-explore-brm-771234-\d{4}-\d{2}-\d{2}\.json$/
+    )
+
+    // Check JobView Export Bike History button triggers download cleanly
+    const origCreateObjUrl = URL.createObjectURL
+    const origRevokeObjUrl = URL.revokeObjectURL
+    let downloadedBlob = null
+    URL.createObjectURL = (blob) => {
+      downloadedBlob = blob
+      return 'blob:test-bike-history'
+    }
+    URL.revokeObjectURL = () => {}
+    try {
+      const jobDetailEl = document.createElement('div')
+      const cleanupJobDetail = renderJobView(jobDetailEl, {}, { id: 'job_sell_signoff_1' })
+      jobDetailEl.querySelector('[data-testid="btn-job-export-bike-history"]').click()
+      expect(downloadedBlob).not.toBeNull()
+      expect(
+        jobDetailEl.querySelector('#job-bike-history-export-status').textContent
+      ).toContain('Exported')
+      cleanupJobDetail()
+    } finally {
+      URL.createObjectURL = origCreateObjUrl
+      URL.revokeObjectURL = origRevokeObjUrl
+    }
+
+    // 2. Brand-new user ("Sam Buyer", 0 bikes, 0 jobs, fresh device keys) imports the JSON file via /jobs UI
+    await resetTestEnv()
+    localFirst.setRole('customer', {
+      displayName: 'Sam Buyer',
+      phone: '+44 7700 900999',
+      email: 'sam.buyer@example.com'
+    })
+    expect((localFirst.state.bikes || []).length).toBe(0)
+
+    const buyerJobsEl = document.createElement('div')
+    const cleanupBuyerJobs = renderJobsView(buyerJobsEl, {})
+    const fileInput = buyerJobsEl.querySelector('[data-testid="input-import-bike-history"]')
+    expect(fileInput).not.toBeNull()
+
+    const file = new File([bundleJson], 'brompton-history.json', { type: 'application/json' })
+    Object.defineProperty(fileInput, 'files', { value: [file], configurable: true })
+    fileInput.dispatchEvent(new Event('change', { bubbles: true }))
+    await new Promise((r) => setTimeout(r, 100))
+
+    // Buyer now owns the bike under Sam Buyer, with expanded verified signed history!
+    expect(localFirst.state.bikes.length).toBe(1)
+    const importedBike = localFirst.state.bikes[0]
+    expect(importedBike.make).toBe('Brompton')
+    expect(importedBike.model).toBe('C Line Explore')
+    expect(importedBike.frameNumber).toBe('BRM-771234')
+    expect(importedBike.customer?.name).toBe('Sam Buyer')
+    expect(
+      buyerJobsEl.querySelector(`[data-testid="bike-history-drawer-${importedBike.id}"]`)
+    ).not.toBeNull()
+    expect(buyerJobsEl.querySelector('[data-testid="bike-history-signoff-badge"]').textContent).toContain(
+      'Camden Cycles'
+    )
+    expect(buyerJobsEl.querySelector('[data-testid="permanent-bike-history-badge"]')).not.toBeNull()
+    const verifyPill = buyerJobsEl.querySelector('[data-signoff-verify-badge]')
+    expect(verifyPill).not.toBeNull()
+    expect(verifyPill.getAttribute('data-verified')).toBe('true')
+    expect(verifyPill.textContent).toContain('Verified Signature')
+    cleanupBuyerJobs()
+
+    // 3. Re-importing matches by frameNumber without duplicating the bike, and detects signature tampering
+    const secondImportRes = await localFirst.importBikeHistoryBundle(bundleJson)
+    expect(secondImportRes.isNewBike).toBe(false)
+    expect(localFirst.state.bikes.length).toBe(1)
+
+    const tamperedBundle = JSON.parse(bundleJson)
+    const signedIdx = tamperedBundle.history.findIndex((h) => h.signedOff && h.signOff)
+    tamperedBundle.history[signedIdx].id = 'signoff_tampered_1'
+    tamperedBundle.history[signedIdx].signOff.totalCost = 9999
+    const tamperedRes = await localFirst.importBikeHistoryBundle(tamperedBundle)
+    expect(tamperedRes.invalidSignatures).toBe(1)
+  })
+
+  it('shows claimed Desk QR walk-in jobs immediately to mechanics and preserves concurrent bike/repair work when customer submits contact info', async () => {
+    localFirst.setRole('shop', { displayName: 'Alex Desk', shopName: 'Camden Puncture Desk' })
+    await localFirst.saveJob({
+      id: 'job_regular_booked',
+      name: 'Regular Non-WalkIn',
+      createdByRole: 'shop',
+      status: 'Booked'
+    })
+    await localFirst.saveJob({
+      id: 'job_walkin_concurrent_20',
+      name: 'Walk-In #PQ20',
+      createdByRole: 'customer',
+      status: 'Booked',
+      booking: {
+        status: 'accepted',
+        walkInCheckIn: true,
+        needsShopDetails: true,
+        deskToken: 'dsk_PQ20_1234',
+        deskCode: 'PQ20'
+      },
+      sharing: { enabled: true, docId: 'doc_walkin_pq20', password: 'pw12345678901234' },
+      customer: { name: '', phone: '', email: '' },
+      services: []
+    })
+
+    // Mechanic sees claimed Desk QR walk-in immediately, while non-walk-in Booked job remains hidden
+    const mechVisible = localFirst.getVisibleJobsForRole('mechanic').map((j) => j.id)
+    expect(mechVisible).toContain('job_walkin_concurrent_20')
+    expect(mechVisible).not.toContain('job_regular_booked')
+
+    // Mechanic fills bike & adds £20 Puncture Repair -> moves to ToDo (needsShopDetails: false)
+    localFirst.setRole('mechanic', { displayName: 'Dave Mechanic', shopName: 'Camden Puncture Desk' })
+    await localFirst.saveJob({
+      ...localFirst.state.jobs.find((j) => j.id === 'job_walkin_concurrent_20'),
+      name: 'Trek FX 2',
+      description: 'Rear wheel puncture',
+      theBike: { make: 'Trek', model: 'FX 2', color: '#1b6ca8' },
+      booking: {
+        status: 'accepted',
+        walkInCheckIn: true,
+        needsShopDetails: false,
+        deskToken: 'dsk_PQ20_1234',
+        deskCode: 'PQ20'
+      }
+    })
+    await localFirst.updateJobStatus('job_walkin_concurrent_20', 'ToDo')
+    await localFirst.addJobPart('job_walkin_concurrent_20', {
+      title: 'Puncture Repair',
+      itemPrice: 8,
+      labourPrice: 12
+    })
+
+    // Customer finishes CheckInView AFTER Mechanic has saved bike/£20 work:
+    // allowWalkInCustomerContactUpdate preserves Mechanic's bike, services (£20), & ToDo while merging contact info!
+    localFirst.setRole('customer', { displayName: 'Maya Patel' })
+    const currBeforeCustSave = localFirst.state.jobs.find((j) => j.id === 'job_walkin_concurrent_20')
+    const custOk = await localFirst.saveJob(
+      {
+        ...currBeforeCustSave,
+        customer: { name: 'Maya Patel', phone: '+44 7700 900777', email: 'maya@example.com' },
+        phone: '+44 7700 900777',
+        email: 'maya@example.com',
+        services: [], // stale client array must NOT wipe mechanic's £20 Puncture Repair
+        status: 'Booked'
+      },
+      { allowWalkInCustomerContactUpdate: true }
+    )
+    expect(custOk).not.toBe(false)
+    const mergedJob = localFirst.state.jobs.find((j) => j.id === 'job_walkin_concurrent_20')
+    expect(mergedJob.customer.name).toBe('Maya Patel')
+    expect(mergedJob.phone).toBe('+44 7700 900777')
+    expect(mergedJob.email).toBe('maya@example.com')
+    expect(mergedJob.name).toBe('Trek FX 2')
+    expect(getStatus(mergedJob)).toBe('ToDo')
+    expect(mergedJob.services.length).toBe(1)
+    expect(mergedJob.services[0].price).toBe(20)
   })
 })

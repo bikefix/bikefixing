@@ -237,7 +237,7 @@ export function renderCustomersListHtml({
   if (filtered.length === 0) {
     return `<p class="panel-hint" data-testid="customers-empty-hint">${
       customers.length === 0
-        ? 'No customers yet. Add one above, or book a job to save them automatically.'
+        ? 'No customers yet. Add one below, or book a job to save them automatically.'
         : `No customers match "${escapeHtml(customerSearchQuery)}".`
     }</p>`
   }
@@ -251,11 +251,11 @@ export function renderCustomersListHtml({
 
   const summaryHint =
     remainingCount > 0
-      ? `<p class="panel-hint" data-testid="customers-results-summary" style="margin: 0 0 10px;">Showing ${visibleCustomers.length} of ${filtered.length} ${
+      ? `<p class="panel-hint" data-testid="customers-results-summary" style="margin: 10px 0 0;">Showing ${visibleCustomers.length} of ${filtered.length} ${
           trimmedQuery ? `matching customer${filtered.length === 1 ? '' : 's'}` : 'customers'
         }${trimmedQuery ? ` for &ldquo;${escapeHtml(trimmedQuery)}&rdquo;` : ''}.</p>`
       : trimmedQuery
-        ? `<p class="panel-hint" data-testid="customers-results-summary" style="margin: 0 0 10px;">${filtered.length} match${filtered.length === 1 ? '' : 'es'} for &ldquo;${escapeHtml(trimmedQuery)}&rdquo;.</p>`
+        ? `<p class="panel-hint" data-testid="customers-results-summary" style="margin: 10px 0 0;">${filtered.length} match${filtered.length === 1 ? '' : 'es'} for &ldquo;${escapeHtml(trimmedQuery)}&rdquo;.</p>`
         : ''
 
   const cardsHtml = visibleCustomers
@@ -429,11 +429,11 @@ export function renderCustomersListHtml({
       : ''
 
   return `
-    ${summaryHint}
     <div class="bikes-grid" data-testid="customers-list">
       ${cardsHtml}
     </div>
     ${showMoreHtml}
+    ${summaryHint}
   `
 }
 
@@ -444,20 +444,46 @@ export function renderCustomersPanelHtml({
   editingCustomerId = null,
   expandedCustomerId = null,
   visibleCustomersLimit = DEFAULT_VISIBLE_CUSTOMERS_LIMIT,
-  customerIndex = null
+  customerIndex = null,
+  totalLinkedBikes = 0,
+  totalJobs = 0
 }) {
   if (!localFirst.canManageCustomers()) return ''
 
   return `
     <div class="card edit-card jobs-panel customers-panel" data-testid="customers-panel">
-      <div class="card-title job-card-header">
-        <div>
-          <h2 style="margin:0;">Customers (${customers.length})</h2>
-          <p class="panel-hint" style="margin: 4px 0 0;">
-            Workshop customers stay private and are never published.
-          </p>
+      <div class="card-text">
+        <div class="jobs-search-row" style="margin-bottom: 12px;">
+          <input
+            type="search"
+            id="customers-search-input"
+            data-testid="customers-search-input"
+            class="jobs-search-input"
+            placeholder="Search name, phone, email, or bike..."
+            value="${escapeAttr(customerSearchQuery)}"
+          />
         </div>
-        <div class="role-toggle-row" style="flex-wrap: wrap;">
+
+        <div id="customers-list-wrap" data-testid="customers-list-wrap">
+          ${renderCustomersListHtml({
+            customers,
+            customerSearchQuery,
+            editingCustomerId,
+            expandedCustomerId,
+            visibleCustomersLimit,
+            customerIndex
+          })}
+        </div>
+
+        <div class="panel-hint" style="margin: 10px 0 0;">
+          Workshop customers stay private and are never published.
+        </div>
+        <div class="job-meta-row" style="margin-top: 8px;" data-testid="customers-summary">
+          <span><strong>Total Customers:</strong> <span data-testid="customers-total-count">${customers.length}</span></span>
+          <span><strong>Saved Bikes:</strong> ${totalLinkedBikes}</span>
+          <span><strong>Workshop Jobs:</strong> ${totalJobs}</span>
+        </div>
+        <div class="role-toggle-row" style="margin-top: 12px; flex-wrap: wrap;">
           <input type="file" id="customers-csv-file" accept=".csv,text/csv" style="display:none" data-testid="customers-csv-file" />
           <button
             type="button"
@@ -484,13 +510,10 @@ export function renderCustomersPanelHtml({
             ${showAddCustomerForm ? 'Close Form' : '+ Add Customer'}
           </button>
         </div>
-      </div>
-
-      <div class="card-text">
         ${
           showAddCustomerForm
             ? `
-          <div class="bike-history-drawer" data-testid="add-customer-form" style="margin-bottom: 14px;">
+          <div class="bike-history-drawer" data-testid="add-customer-form" style="margin-top: 14px;">
             <h4 style="margin-top:0;">Add New Customer</h4>
             <div class="form-row-3">
               <label class="form-field">
@@ -518,28 +541,6 @@ export function renderCustomersPanelHtml({
         `
             : ''
         }
-
-        <div class="jobs-search-row" style="margin-bottom: 12px;">
-          <input
-            type="search"
-            id="customers-search-input"
-            data-testid="customers-search-input"
-            class="jobs-search-input"
-            placeholder="Search name, phone, email, or bike..."
-            value="${escapeAttr(customerSearchQuery)}"
-          />
-        </div>
-
-        <div id="customers-list-wrap" data-testid="customers-list-wrap">
-          ${renderCustomersListHtml({
-            customers,
-            customerSearchQuery,
-            editingCustomerId,
-            expandedCustomerId,
-            visibleCustomersLimit,
-            customerIndex
-          })}
-        </div>
       </div>
     </div>
   `

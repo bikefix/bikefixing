@@ -279,6 +279,9 @@ describe('Parts Catalogue, Pictures & Storefront Pages', () => {
     const container = document.createElement('div')
     renderJobsView(container, {})
     container.querySelector('[data-testid="btn-parts-catalogue"]').click()
+    const partsTable = container.querySelector('[data-testid="parts-catalogue-table"]')
+    const partsAddForm = container.querySelector('[data-testid="parts-add-form"]')
+    expect(partsTable.compareDocumentPosition(partsAddForm) & 4).toBeTruthy()
     const fileInput = container.querySelector('[data-testid="parts-csv-file"]')
     const importBtn = container.querySelector('[data-testid="btn-import-parts-csv"]')
     expect(importBtn).not.toBeNull()
@@ -1807,6 +1810,13 @@ describe('Parts Catalogue, Pictures & Storefront Pages', () => {
       'Customer'
     )
     expect(bikeHomeEl.querySelector('[data-testid="btn-add-bike"]')).not.toBeNull()
+    bikeHomeEl.querySelector('[data-testid="btn-add-bike"]').click()
+    expect(bikeHomeEl.querySelector('[data-testid="add-bike-panel"]')).not.toBeNull()
+    expect(
+      bikeHomeEl
+        .querySelector('[data-testid="bikes-list-section"]')
+        .compareDocumentPosition(bikeHomeEl.querySelector('[data-testid="add-bike-panel"]')) & 4
+    ).toBeTruthy()
     cleanupBikeHome?.()
 
     localFirst.setRole('shop', { displayName: 'Bike Shop Owner', shopName: 'Test Shop' })

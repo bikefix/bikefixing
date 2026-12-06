@@ -475,10 +475,11 @@ export function renderHomeView(container, app, params = {}) {
     // If a bike shop is already selected, hide the "Select Bike Shop" dropdown & map picker
     // (the persistent footer shows the selected shop with an × button to clear/switch it)
     if (!selectedShopId && shops.length > 0) {
+      const dropdownShops = shops.slice(0, 3)
       const label = document.createElement('label')
       label.className = 'customer-shop-label'
       const span = document.createElement('span')
-      span.textContent = 'Bike Shop'
+      span.textContent = shops.length > 3 ? 'Nearest 3 Bike Shops' : 'Bike Shop'
       label.appendChild(span)
 
       const select = document.createElement('select')
@@ -491,7 +492,7 @@ export function renderHomeView(container, app, params = {}) {
       defaultOpt.textContent = '-- Default Bikefix --'
       select.appendChild(defaultOpt)
 
-      shops.forEach((shop) => {
+      dropdownShops.forEach((shop) => {
         const opt = document.createElement('option')
         opt.value = shop.shopId
         opt.textContent =
@@ -500,7 +501,7 @@ export function renderHomeView(container, app, params = {}) {
       })
 
       select.addEventListener('change', () => {
-        const chosen = shops.find((s) => s.shopId === select.value)
+        const chosen = dropdownShops.find((s) => s.shopId === select.value)
         selectShop(chosen || null)
       })
 

@@ -28,6 +28,7 @@
  *      number, or chat text exist anywhere in Firestore (`shop_bookings`, `shared_jobs`, `job_chats`).
  */
 import assert from 'node:assert/strict'
+import fs from 'node:fs'
 import jsQR from 'jsqr'
 import {
   loadPlaywright,
@@ -623,6 +624,66 @@ async function run() {
           ?.getAttribute('data-verified') === 'true',
       { timeout: 15000 }
     )
+
+    // Seller Maya exports Brompton's signed bike history file (without seller PII) and hands it to Buyer Sam
+    const [historyDownload] = await Promise.all([
+      custPage.waitForEvent('download'),
+      custPage.click(`[data-testid="btn-export-bike-history-${mayaBikeState.bikeId}"]`)
+    ])
+    const downloadedPath = await historyDownload.path()
+    assert.ok(downloadedPath, 'Expected bike history download file path')
+    assert.match(
+      historyDownload.suggestedFilename(),
+      /^bike-history-brompton-c-line-explore-brm-88412-.*\.json$/
+    )
+    const exportedHistoryJson = fs.readFileSync(downloadedPath, 'utf8')
+    assert.ok(
+      !exportedHistoryJson.includes('+44 7700 900777'),
+      'Exported bike history must omit seller phone'
+    )
+    assert.ok(
+      !exportedHistoryJson.includes('maya@example.com'),
+      'Exported bike history must omit seller email'
+    )
+
+    // Brand-new owner ("Sam Buyer", fresh browser context) imports the file on /jobs with ECDSA signature intact
+    const { context: buyerCtx, page: buyerPage } = await createEmulatorPage(browser)
+    await onboardRole(buyerPage, server.baseUrl, 'customer', 'Sam Buyer')
+    await buyerPage.waitForSelector('[data-testid="input-import-bike-history"]', {
+      state: 'attached'
+    })
+    await buyerPage.setInputFiles('[data-testid="input-import-bike-history"]', {
+      name: historyDownload.suggestedFilename(),
+      mimeType: 'application/json',
+      buffer: Buffer.from(exportedHistoryJson, 'utf8')
+    })
+    await buyerPage.waitForSelector('[data-testid="bike-history-signoff-badge"]')
+    await buyerPage.waitForSelector('[data-testid="permanent-bike-history-badge"]')
+    await buyerPage.waitForFunction(
+      () =>
+        document
+          .querySelector('[data-signoff-verify-badge^="signoff_"]')
+          ?.getAttribute('data-verified') === 'true',
+      { timeout: 15000 }
+    )
+    const buyerBikeState = await buyerPage.evaluate(() => {
+      const bike = (window.HabitualCore.state.bikes || [])[0]
+      return {
+        bikeCount: (window.HabitualCore.state.bikes || []).length,
+        make: bike?.make || '',
+        model: bike?.model || '',
+        frameNumber: bike?.frameNumber || '',
+        ownerName: bike?.customer?.name || '',
+        signoffShop: (bike?.history || []).find((h) => h.signedOff)?.signOff?.shopName || ''
+      }
+    })
+    assert.equal(buyerBikeState.bikeCount, 1)
+    assert.equal(buyerBikeState.make, 'Brompton')
+    assert.equal(buyerBikeState.model, 'C Line Explore')
+    assert.equal(buyerBikeState.frameNumber, 'BRM-88412')
+    assert.equal(buyerBikeState.ownerName, 'Sam Buyer')
+    assert.equal(buyerBikeState.signoffShop, 'Camden Desk Cycles')
+    await buyerCtx.close()
 
     // ------------------------------------------------------------------
     // 6. ZERO-KNOWLEDGE ENCRYPTION AUDIT ON FIRESTORE

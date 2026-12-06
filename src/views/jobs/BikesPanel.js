@@ -1,5 +1,11 @@
 import localFirst from '../../localFirst.js'
-import { escapeAttr, escapeHtml, formatMoney } from '../viewUtils.js'
+import { formatUserError } from '../../core/errorMessages.js'
+import {
+  escapeAttr,
+  escapeHtml,
+  renderBikeHistoryEntryHtml,
+  triggerFileDownload
+} from '../viewUtils.js'
 
 export function renderAddBikePanelHtml({ isCustomer, displayName }) {
   return `
@@ -54,21 +60,47 @@ export function renderBikesListSectionHtml({
   jobsByBikeId = null,
   historyCountByBikeId = null,
   bikesCollapsed = false,
-  visibleBikesLimit = 24
+  visibleBikesLimit = 24,
+  isCustomer = false,
+  showAddBikeForm = false
 }) {
   const visibleBikes = bikesCollapsed ? [] : allBikes.slice(0, visibleBikesLimit)
   const remainingBikes = bikesCollapsed ? 0 : Math.max(0, allBikes.length - visibleBikes.length)
   return `
     <div class="card edit-card bikes-garage-card" data-testid="bikes-list-section">
       <div class="card-title job-card-header">
-        <h3>Bikes (${allBikes.length})</h3>
-        ${
-          allBikes.length > 0
-            ? `<button type="button" id="btn-toggle-bikes-collapsed" data-testid="btn-toggle-bikes-collapsed" class="btn btn-text btn-sm">
-                ${bikesCollapsed ? `Show Bikes (${allBikes.length}) &#9660;` : 'Hide &#9650;'}
-              </button>`
-            : ''
-        }
+        <h3>Bikes</h3>
+        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+          <button
+            type="button"
+            id="btn-import-bike-history"
+            data-testid="btn-import-bike-history"
+            class="btn btn-secondary btn-sm"
+          >
+            &#128229; Import Bike History
+          </button>
+          <input
+            type="file"
+            id="input-import-bike-history"
+            data-testid="input-import-bike-history"
+            accept=".json,application/json"
+            style="display:none;"
+          />
+          <input
+            type="file"
+            id="input-import-into-bike-history"
+            data-testid="input-import-into-bike-history"
+            accept=".json,application/json"
+            style="display:none;"
+          />
+          ${
+            allBikes.length > 0
+              ? `<button type="button" id="btn-toggle-bikes-collapsed" data-testid="btn-toggle-bikes-collapsed" class="btn btn-text btn-sm">
+                  ${bikesCollapsed ? 'Show Bikes &#9660;' : 'Hide &#9650;'}
+                </button>`
+              : ''
+          }
+        </div>
       </div>
       ${
         bikesCollapsed
@@ -99,6 +131,7 @@ export function renderBikesListSectionHtml({
                             <span class="bike-color-pill" style="background:${escapeAttr(bike.color || '#33B679')};color:${textFg}">
                               ${escapeAttr(bike.make || '')} ${escapeAttr(bike.model || '')}
                             </span>
+                            ${bike.frameNumber ? `<span class="local-badge">FR: ${escapeHtml(bike.frameNumber)}</span>` : ''}
                             ${bike.customer?.name ? `<span class="job-customer-name">${escapeAttr(bike.customer.name)}</span>` : ''}
                             ${bike.phone || bike.customer?.phone ? `<span class="local-badge">📞 ${escapeAttr(bike.phone || bike.customer.phone)}</span>` : ''}
                             ${bike.notes ? `<span class="local-badge">${escapeAttr(bike.notes)}</span>` : ''}
@@ -200,6 +233,24 @@ export function renderBikesListSectionHtml({
                               >
                                 + Add to Bike History
                               </button>
+                              <button
+                                type="button"
+                                class="btn btn-secondary btn-sm"
+                                data-action="export-bike-history"
+                                data-testid="btn-export-bike-history-${escapeAttr(bike.id)}"
+                                data-bike-id="${escapeAttr(bike.id)}"
+                              >
+                                &#128228; Export Bike History
+                              </button>
+                              <button
+                                type="button"
+                                class="btn btn-secondary btn-sm"
+                                data-action="import-into-bike-history"
+                                data-testid="btn-import-into-bike-history-${escapeAttr(bike.id)}"
+                                data-bike-id="${escapeAttr(bike.id)}"
+                              >
+                                &#128229; Import History File
+                              </button>
                             </div>
 
                             <div class="job-logs-list" style="margin-top: 10px;">
@@ -214,29 +265,7 @@ export function renderBikesListSectionHtml({
                                               (j) => j && j.id === h.jobId
                                             )
                                         )
-                                        return `
-                                        <div class="job-log-item ${h.signedOff ? 'job-log-item-signed' : ''}" data-history-entry-id="${escapeAttr(h.id || '')}">
-                                          <div class="chat-msg-meta">
-                                            <strong>${escapeHtml(h.date || '')}</strong>
-                                            ${
-                                              h.signedOff && h.signOff
-                                                ? `<span class="signoff-verified-badge" data-testid="bike-history-signoff-badge">&#9989; Signed Off by ${escapeHtml(h.shop || h.signOff.shopName || 'Bike Shop')}</span>
-                                                   <span class="signoff-verify-pill" data-signoff-verify-badge="${escapeAttr(h.id || '')}">&#128274; Verifying&hellip;</span>`
-                                                : `<span class="local-badge">${escapeHtml(h.type === 'job' ? `Workshop Job (${h.status})` : h.addedBy || 'Bike History')}</span>`
-                                            }
-                                            ${h.cost !== undefined && h.cost !== '' && Number(h.cost) > 0 ? `<span>${formatMoney(h.cost, app)}</span>` : ''}
-                                            ${h.invoiceNumber ? `<span class="local-badge">${escapeHtml(h.invoiceNumber)}</span>` : ''}
-                                            ${
-                                              jobStillExists
-                                                ? `<a href="/job/${escapeAttr(h.jobId)}">View Job</a>`
-                                                : h.signedOff
-                                                  ? `<span class="local-badge" data-testid="permanent-bike-history-badge">Permanent Record</span>`
-                                                  : ''
-                                            }
-                                          </div>
-                                          <div><strong>${escapeHtml(h.title || '')}</strong>${h.notes ? ` — ${escapeHtml(h.notes)}` : ''}</div>
-                                        </div>
-                                      `
+                                        return renderBikeHistoryEntryHtml(h, { app, jobStillExists })
                                       })
                                       .join('')
                               }
@@ -261,6 +290,18 @@ export function renderBikesListSectionHtml({
               }`
         }
       </div>`
+      }
+      <div class="job-meta-row" style="margin-top: 10px;" data-testid="bikes-summary">
+        <strong>Total Bikes:</strong> ${allBikes.length}
+      </div>
+      ${
+        isCustomer
+          ? `<div class="card-actions" style="padding-top: 10px;">
+              <button type="button" id="btn-toggle-add-bike" class="btn btn-secondary btn-sm" data-testid="btn-add-bike">
+                ${showAddBikeForm ? 'Close Bike Form' : '+ Add Bike'}
+              </button>
+            </div>`
+          : ''
       }
     </div>
   `
@@ -387,4 +428,96 @@ export function bindBikesPanelEvents(
       })
     })
   })
+
+  wrapper.querySelectorAll('[data-action="export-bike-history"]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const bId = btn.getAttribute('data-bike-id')
+      try {
+        const bundle = localFirst.exportBikeHistoryBundle(bId)
+        const filename = localFirst.getBikeHistoryExportFilename(bundle)
+        triggerFileDownload(JSON.stringify(bundle, null, 2), filename, 'application/json')
+        const bikeTitle = [bundle.bike?.make, bundle.bike?.model].filter(Boolean).join(' ') || 'bike'
+        setBanner(
+          `Exported ${bundle.history.length} bike history record${bundle.history.length === 1 ? '' : 's'} for "${bikeTitle}" to ${filename}.`,
+          'success'
+        )
+      } catch (err) {
+        setBanner(formatUserError(err, { fallback: 'Could not export bike history.' }), 'error')
+      }
+    })
+  })
+
+  async function readUploadedJsonText(file) {
+    if (file && typeof file.text === 'function') {
+      return await file.text()
+    }
+    return await new Promise((resolve, reject) => {
+      const reader = new FileReader()
+      reader.onload = () => resolve(String(reader.result || ''))
+      reader.onerror = () => reject(reader.error || new Error('Could not read file'))
+      reader.readAsText(file)
+    })
+  }
+
+  async function importHistoryFromFileInput(inputEl, targetBikeId = '') {
+    const file = inputEl?.files?.[0]
+    if (!file) return
+    try {
+      const rawText = await readUploadedJsonText(file)
+      const res = await localFirst.importBikeHistoryBundle(
+        rawText,
+        targetBikeId ? { targetBikeId } : {}
+      )
+      setExpandedBikeHistoryId(res.bike.id)
+      const bikeTitle = [res.bike?.make, res.bike?.model].filter(Boolean).join(' ') || 'Bike'
+      const sigSummary =
+        res.verifiedSignatures > 0
+          ? ` (${res.verifiedSignatures} signed record${res.verifiedSignatures === 1 ? '' : 's'} verified)`
+          : ''
+      if (res.invalidSignatures > 0) {
+        setBanner(
+          `Imported ${res.importedEntries} record${res.importedEntries === 1 ? '' : 's'} for "${bikeTitle}", but ${res.invalidSignatures} signature(s) failed verification.`,
+          'error'
+        )
+      } else {
+        setBanner(
+          `${res.isNewBike ? 'Imported bike' : 'Updated bike'} "${bikeTitle}" with ${res.importedEntries} history record${res.importedEntries === 1 ? '' : 's'}${sigSummary}!`,
+          'success'
+        )
+      }
+      render()
+    } catch (err) {
+      setBanner(
+        formatUserError(err, { fallback: err?.message || 'Could not import bike history file.' }),
+        'error'
+      )
+    } finally {
+      if (inputEl) inputEl.value = ''
+    }
+  }
+
+  const importBikeHistoryBtn = wrapper.querySelector('#btn-import-bike-history')
+  const importBikeHistoryInput = wrapper.querySelector('#input-import-bike-history')
+  if (importBikeHistoryBtn && importBikeHistoryInput) {
+    importBikeHistoryBtn.addEventListener('click', () => importBikeHistoryInput.click())
+    importBikeHistoryInput.addEventListener('change', () => {
+      importHistoryFromFileInput(importBikeHistoryInput)
+    })
+  }
+
+  let pendingTargetBikeId = ''
+  const importIntoBikeHistoryInput = wrapper.querySelector('#input-import-into-bike-history')
+  wrapper.querySelectorAll('[data-action="import-into-bike-history"]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      pendingTargetBikeId = btn.getAttribute('data-bike-id') || ''
+      if (importIntoBikeHistoryInput) importIntoBikeHistoryInput.click()
+    })
+  })
+  if (importIntoBikeHistoryInput) {
+    importIntoBikeHistoryInput.addEventListener('change', () => {
+      const targetId = pendingTargetBikeId
+      pendingTargetBikeId = ''
+      importHistoryFromFileInput(importIntoBikeHistoryInput, targetId)
+    })
+  }
 }

@@ -146,7 +146,7 @@ export function createFirestoreSharedJobMethods(core) {
     const self = this
     if (self._inFlightUploadPromises[docId]) {
       return self._inFlightUploadPromises[docId].then(() =>
-        self.uploadPerHabitBackup(habit, forceUpload)
+        self.uploadPerHabitBackup(habit, forceUpload, options)
       )
     }
 
@@ -507,6 +507,41 @@ export function createFirestoreSharedJobMethods(core) {
                     data.writerPublicKey === data.ownerPublicKey &&
                     data.writerPublicKey !== core.CLIENT_ID
                   ) {
+                    if (
+                      currentTargetJob.booking?.walkInCheckIn &&
+                      remoteJob.walkInCustomerContactSyncAt &&
+                      !(
+                        typeof core.isJobSignedOff === 'function' &&
+                        core.isJobSignedOff(currentTargetJob)
+                      )
+                    ) {
+                      currentTargetJob.customer = {
+                        ...(currentTargetJob.customer || {}),
+                        ...(remoteJob.customer?.name ? { name: remoteJob.customer.name } : {}),
+                        ...(remoteJob.customer?.phone ? { phone: remoteJob.customer.phone } : {}),
+                        ...(remoteJob.customer?.email ? { email: remoteJob.customer.email } : {})
+                      }
+                      currentTargetJob.phone =
+                        remoteJob.phone || currentTargetJob.customer.phone || currentTargetJob.phone || ''
+                      currentTargetJob.email =
+                        remoteJob.email || currentTargetJob.customer.email || currentTargetJob.email || ''
+                      if (!currentTargetJob.description && remoteJob.description) {
+                        currentTargetJob.description = remoteJob.description
+                      }
+                      if (typeof core._ensureCustomerForEntity === 'function') {
+                        core._ensureCustomerForEntity(currentTargetJob)
+                      }
+                      core._ensureBikeForJob(currentTargetJob)
+                      currentTargetJob.updatedAt = Math.max(
+                        Number(currentTargetJob.updatedAt || 0) || 0,
+                        Number(remoteJob.updatedAt || Date.now()) || Date.now()
+                      )
+                      core.saveState(true)
+                      if (typeof core.emitChange === 'function') {
+                        core.emitChange('multi_device_sync', { habitId: currentTargetJob.id })
+                      }
+                      return
+                    }
                     console.warn(
                       'Ignored post-acceptance job overwrite from customer key on accepted job:',
                       docId
@@ -565,36 +600,75 @@ export function createFirestoreSharedJobMethods(core) {
                   const previousChatKeys = new Set(
                     Object.keys(currentTargetJob.chat || {})
                   )
+                  const prevJobStatus = getStatus(currentTargetJob)
                   const prevBookingStatus = currentTargetJob.booking?.status || ''
                   const prevBookingDecidedAt = currentTargetJob.booking?.decidedAt || 0
 
                   const hasPendingLocalUpload = Boolean(
                     self.perHabitDebounceTimers && self.perHabitDebounceTimers[habitId]
                   )
+                  const isStaffPreservingLocalWorkOverWalkInPatch = Boolean(
+                    isStaffDevice &&
+                      currentTargetJob.booking?.walkInCheckIn &&
+                      remoteJob.walkInCustomerContactSyncAt &&
+                      data.writerPublicKey === data.ownerPublicKey &&
+                      data.writerPublicKey !== core.CLIENT_ID &&
+                      (currentTargetJob.booking?.needsShopDetails === false ||
+                        (Array.isArray(currentTargetJob.services) &&
+                          currentTargetJob.services.length > 0) ||
+                        (currentTargetJob.theBike?.make &&
+                          currentTargetJob.theBike.make !== 'Walk-in'))
+                  )
                   const syncFields = wasAlreadySignedOff
                     ? ['bikeRecord', 'shopBilling']
-                    : [
-                        'name',
-                        'description',
-                        'category',
-                        'colorTheme',
-                        'theBike',
-                        'bike',
-                        'bikeRecord',
-                        'customer',
-                        'phone',
-                        'email',
-                        'maxPrice',
-                        'due',
-                        'dueAtShop',
-                        'shopBilling'
-                      ]
+                    : isStaffPreservingLocalWorkOverWalkInPatch
+                      ? ['customer', 'phone', 'email']
+                      : [
+                          'name',
+                          'description',
+                          'category',
+                          'colorTheme',
+                          'theBike',
+                          'bike',
+                          'bikeRecord',
+                          'customer',
+                          'phone',
+                          'email',
+                          'maxPrice',
+                          'due',
+                          'dueAtShop',
+                          'shopBilling'
+                        ]
+                  const keepLocalWalkInContact = Boolean(
+                    core.state?.role === 'customer' &&
+                      currentTargetJob.walkInCustomerContactSyncAt &&
+                      (!remoteJob.walkInCustomerContactSyncAt ||
+                        Number(remoteJob.walkInCustomerContactSyncAt) <
+                          Number(currentTargetJob.walkInCustomerContactSyncAt))
+                  )
                   syncFields.forEach((f) => {
+                    if (
+                      keepLocalWalkInContact &&
+                      (f === 'customer' || f === 'phone' || f === 'email')
+                    ) {
+                      return
+                    }
                     if (remoteJob[f] !== undefined) {
                       currentTargetJob[f] = remoteJob[f]
                     }
                   })
-                  if (!wasAlreadySignedOff && Array.isArray(remoteJob.services)) {
+                  if (
+                    isStaffPreservingLocalWorkOverWalkInPatch &&
+                    !currentTargetJob.description &&
+                    remoteJob.description
+                  ) {
+                    currentTargetJob.description = remoteJob.description
+                  }
+                  if (
+                    !wasAlreadySignedOff &&
+                    !isStaffPreservingLocalWorkOverWalkInPatch &&
+                    Array.isArray(remoteJob.services)
+                  ) {
                     if (
                       hasPendingLocalUpload &&
                       Array.isArray(currentTargetJob.services) &&
@@ -671,6 +745,22 @@ export function createFirestoreSharedJobMethods(core) {
                   }
 
                   const nextBooking = currentTargetJob.booking
+                  const nextJobStatus = getStatus(currentTargetJob)
+                  const remoteWriterKey = String(data.writerPublicKey || '')
+                  if (
+                    nextJobStatus !== prevJobStatus &&
+                    (nextJobStatus === 'Ready' || nextJobStatus === 'AwaitingCustomer') &&
+                    remoteWriterKey !== core.CLIENT_ID
+                  ) {
+                    core.NotificationService.notifyJobStatusChange({
+                      job: currentTargetJob,
+                      jobId: currentTargetJob.id,
+                      docId,
+                      prevStatus: prevJobStatus,
+                      nextStatus: nextJobStatus,
+                      writerPublicKey: remoteWriterKey
+                    })
+                  }
                   if (
                     nextBooking &&
                     (nextBooking.status === 'accepted' || nextBooking.status === 'rejected') &&
@@ -678,6 +768,15 @@ export function createFirestoreSharedJobMethods(core) {
                       (nextBooking.decidedAt || 0) !== prevBookingDecidedAt) &&
                     nextBooking.decidedByPublicKey !== core.CLIENT_ID
                   ) {
+                    core.NotificationService.notifyJobStatusChange({
+                      job: currentTargetJob,
+                      jobId: currentTargetJob.id,
+                      docId,
+                      prevStatus: prevJobStatus,
+                      nextStatus: nextJobStatus,
+                      booking: { ...nextBooking },
+                      writerPublicKey: nextBooking.decidedByPublicKey || remoteWriterKey
+                    })
                     core.emitChange('booking_decision_notification', {
                       jobId: currentTargetJob.id,
                       jobName: currentTargetJob.name,

@@ -130,6 +130,76 @@ export function getShopCheckInPath(shopId) {
   return slug ? `/shop/${encodeURIComponent(slug)}/checkin` : '/checkin'
 }
 
+/**
+ * Preserves the `?emulator=1` flag across client-side navigations when active.
+ */
+export function preserveEmulatorQuery(targetUrl) {
+  const target = String(targetUrl || '/')
+  if (typeof window === 'undefined' || !window.location) return target
+  const curParams = new URLSearchParams(window.location.search || '')
+  if (curParams.get('emulator') !== '1') return target
+  if (/[?&]emulator=1(?:&|$)/.test(target)) return target
+  const sep = target.includes('?') ? '&' : '?'
+  return `${target}${sep}emulator=1`
+}
+
+/**
+ * Navigates via the SPA router when available, preserving `?emulator=1`, and
+ * falling back to full-page navigation when outside router control.
+ */
+export function navigateApp(app, targetUrl, { replace = false, allowLocationFallback = true } = {}) {
+  const fullUrl = preserveEmulatorQuery(targetUrl)
+  const routerMethod = replace ? 'replace' : 'push'
+  if (app && app.router && typeof app.router[routerMethod] === 'function') {
+    app.router[routerMethod](fullUrl)
+    return true
+  }
+  if (app && app.router && typeof app.router.navigate === 'function') {
+    app.router.navigate(fullUrl)
+    return true
+  }
+  if (allowLocationFallback && typeof window !== 'undefined' && window.location) {
+    if (replace && typeof window.location.replace === 'function') {
+      window.location.replace(fullUrl)
+    } else {
+      window.location.href = fullUrl
+    }
+    return true
+  }
+  return false
+}
+
+/**
+ * Renders a single bike history record (shared between BikesPanel and JobView)
+ * preserving shop ECDSA sign-off verification badges and permanent status.
+ */
+export function renderBikeHistoryEntryHtml(h, { app = null, jobStillExists = false } = {}) {
+  if (!h) return ''
+  return `
+    <div class="job-log-item ${h.signedOff ? 'job-log-item-signed' : ''}" data-history-entry-id="${escapeAttr(h.id || '')}">
+      <div class="chat-msg-meta">
+        <strong>${escapeHtml(h.date || '')}</strong>
+        ${
+          h.signedOff && h.signOff
+            ? `<span class="signoff-verified-badge" data-testid="bike-history-signoff-badge">&#9989; Signed Off by ${escapeHtml(h.shop || h.signOff.shopName || 'Bike Shop')}</span>
+               <span class="signoff-verify-pill" data-signoff-verify-badge="${escapeAttr(h.id || '')}">&#128274; Verifying&hellip;</span>`
+            : `<span class="local-badge">${escapeHtml(h.type === 'job' ? `Workshop Job (${h.status})` : h.addedBy || 'Bike History')}</span>`
+        }
+        ${h.cost !== undefined && h.cost !== '' && Number(h.cost) > 0 ? `<span>${formatMoney(h.cost, app)}</span>` : ''}
+        ${h.invoiceNumber ? `<span class="local-badge">${escapeHtml(h.invoiceNumber)}</span>` : ''}
+        ${
+          jobStillExists
+            ? `<a href="/job/${escapeAttr(h.jobId)}">View Job</a>`
+            : h.signedOff
+              ? `<span class="local-badge" data-testid="permanent-bike-history-badge">Permanent Record</span>`
+              : ''
+        }
+      </div>
+      <div><strong>${escapeHtml(h.title || '')}</strong>${h.notes ? ` — ${escapeHtml(h.notes)}` : ''}</div>
+    </div>
+  `
+}
+
 export function triggerFileDownload(contentStr, filename, mimeType = 'application/json') {
   const blob = new Blob([contentStr], { type: mimeType })
   const url = URL.createObjectURL(blob)

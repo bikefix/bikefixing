@@ -118,7 +118,7 @@ async function deploy() {
   if (!skipPlaywright) {
     if (
       !runStep('npm run test:e2e:emulator', 'Step 4/6: Running Playwright + Firestore & Cloud Functions Emulator E2E Suite', {
-        timeout: 300000
+        timeout: 600000
       })
     ) {
       console.error(`\n❌ Playwright / Cloud Functions E2E suite failed! Halting deployment immediately.`)

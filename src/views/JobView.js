@@ -7,7 +7,9 @@ import {
   formatMoney,
   calcPrice,
   escapeHtml,
-  renderPartPickerRowHtml
+  renderPartPickerRowHtml,
+  renderBikeHistoryEntryHtml,
+  triggerFileDownload
 } from './viewUtils.js'
 import { buildPrintableTicketHtml } from './printTicket.js'
 
@@ -921,6 +923,10 @@ export function renderJobView(container, app, params = {}) {
               <button type="button" id="btn-job-add-bike-history" class="btn btn-secondary btn-sm" data-testid="btn-job-add-bike-history">
                 + Add to Bike History
               </button>
+              <button type="button" id="btn-job-export-bike-history" class="btn btn-secondary btn-sm" data-testid="btn-job-export-bike-history">
+                &#128228; Export Bike History
+              </button>
+              <span id="job-bike-history-export-status" class="panel-hint" style="margin-left:8px;"></span>
             </div>
 
             <div class="job-logs-list" data-testid="job-bike-history-list">
@@ -928,24 +934,7 @@ export function renderJobView(container, app, params = {}) {
                 bikeFullHistory.length === 0
                   ? '<p class="panel-hint">No bike history entries yet.</p>'
                   : bikeFullHistory
-                      .map(
-                        (h) => `
-                        <div class="job-log-item ${h.signedOff ? 'job-log-item-signed' : ''}" data-history-entry-id="${escapeHtml(h.id || '')}">
-                          <div class="chat-msg-meta">
-                            <strong>${escapeHtml(h.date || '')}</strong>
-                            ${
-                              h.signedOff && h.signOff
-                                ? `<span class="signoff-verified-badge" data-testid="bike-history-signoff-badge">&#9989; Signed Off by ${escapeHtml(h.shop || h.signOff.shopName || 'Bike Shop')}</span>
-                                   <span class="signoff-verify-pill" data-signoff-verify-badge="${escapeHtml(h.id || '')}">&#128274; Verifying&hellip;</span>`
-                                : `<span class="local-badge">${escapeHtml(h.type === 'job' ? `Workshop Job (${h.status})` : h.addedBy || 'Bike History')}</span>`
-                            }
-                            ${h.cost !== undefined && h.cost !== '' && Number(h.cost) > 0 ? `<span>${formatMoney(h.cost, app)}</span>` : ''}
-                            ${h.invoiceNumber ? `<span class="local-badge">${escapeHtml(h.invoiceNumber)}</span>` : ''}
-                          </div>
-                          <div><strong>${escapeHtml(h.title || '')}</strong>${h.notes ? ` — ${escapeHtml(h.notes)}` : ''}</div>
-                        </div>
-                      `
-                      )
+                      .map((h) => renderBikeHistoryEntryHtml(h, { app, jobStillExists: true }))
                       .join('')
               }
             </div>
@@ -1508,6 +1497,25 @@ export function renderJobView(container, app, params = {}) {
         localFirst.addBikeHistoryEntry(job.bike, { date, title, notes }).then(() => {
           render()
         })
+      })
+    }
+
+    const exportBikeHistBtn = wrapper.querySelector('#btn-job-export-bike-history')
+    if (exportBikeHistBtn && job.bike) {
+      exportBikeHistBtn.addEventListener('click', () => {
+        const statusEl = wrapper.querySelector('#job-bike-history-export-status')
+        try {
+          const bundle = localFirst.exportBikeHistoryBundle(job.bike)
+          const filename = localFirst.getBikeHistoryExportFilename(bundle)
+          triggerFileDownload(JSON.stringify(bundle, null, 2), filename, 'application/json')
+          if (statusEl) {
+            statusEl.textContent = `Exported ${bundle.history.length} record${bundle.history.length === 1 ? '' : 's'} to ${filename}`
+          }
+        } catch (err) {
+          if (statusEl) {
+            statusEl.textContent = formatUserError(err, { fallback: 'Could not export bike history.' })
+          }
+        }
       })
     }
 

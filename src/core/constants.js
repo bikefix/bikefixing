@@ -18,6 +18,7 @@ export const STORAGE_KEYS = Object.freeze({
   CONFLICT_STRATEGY: 'bikefix_conflict_strategy',
   LAST_SYNCED_AT: 'bikefix_last_synced_at',
   CHAT_SOUND_ENABLED: 'bikefix_chat_sound_enabled',
+  NOTIFICATION_PREFS: 'bikefix_notification_prefs',
   LAN_SYNC_URL: 'bikefix_lan_sync_url',
   LAN_PAIR_PROOF_PREFIX: 'bikefix_lan_pair_proof_',
   LAST_BACKUP_AT: 'bikefix_last_backup_at',
@@ -41,6 +42,13 @@ export const LEGACY_STORAGE_KEYS = Object.freeze({
   SYNC_TARGETS: 'habitual_sync_targets',
   SYNC_PASSPHRASE: 'habitual_sync_passphrase',
   USE_EMULATOR: 'habitual_use_firestore_emulator'
+})
+
+export const DEFAULT_NOTIFICATION_PREFS = Object.freeze({
+  ready: true,
+  awaitingCustomer: true,
+  messages: true,
+  bookingUpdates: true
 })
 
 const LEGACY_KEY_MIGRATIONS = Object.freeze([

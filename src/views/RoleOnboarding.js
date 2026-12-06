@@ -5,7 +5,7 @@ import {
   isRawGeohashInput,
   formatGeohashAreaHint
 } from '../postcodeLookup.js'
-import { escapeAttr, createGeohashMapController } from './viewUtils.js'
+import { escapeAttr, createGeohashMapController, preserveEmulatorQuery } from './viewUtils.js'
 
 export function renderRoleOnboarding(wrapper, onSelected, options = {}) {
   const { canCancel = false, onCancel = null, onShopSetupChange = null } = options
@@ -116,7 +116,7 @@ export function renderRoleOnboarding(wrapper, onSelected, options = {}) {
             </span>
           </button>
         </div>
-        <div style="margin-top: 12px;">
+        <div style="margin-top: 12px; display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px;">
           <button
             type="button"
             id="btn-pwa-install-onboarding"
@@ -126,6 +126,14 @@ export function renderRoleOnboarding(wrapper, onSelected, options = {}) {
           >
             Install App
           </button>
+          <a
+            href="${escapeAttr(preserveEmulatorQuery('/options'))}"
+            id="link-onboarding-options"
+            data-testid="onboarding-options-link"
+            class="btn btn-secondary btn-sm"
+          >
+            &#9881;&#65039; Optional Features &amp; Sync
+          </a>
         </div>
       </div>
     </div>

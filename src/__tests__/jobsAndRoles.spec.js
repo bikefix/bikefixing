@@ -2335,7 +2335,14 @@ describe('Jobs, Bikes, Roles & Routing', () => {
   it('defaults all /options role features to OFF, lets each role toggle tools on/off, syncs options, and runs reminders, passport, bundles, bench checklist & margins', async () => {
     expect(matchRoute('/options')).toMatchObject({ route: { name: 'options' } })
 
-    // 1. All 9 feature options start OFF by default -> minimal uncluttered UI
+    // 0. Choose-role onboarding screen exposes a direct link to /options before picking a role
+    const onboardEl = document.createElement('div')
+    renderRoleOnboarding(onboardEl, () => {})
+    const onboardOptLink = onboardEl.querySelector('[data-testid="onboarding-options-link"]')
+    expect(onboardOptLink).not.toBeNull()
+    expect(onboardOptLink.getAttribute('href')).toBe('/options')
+
+    // 1. All 12 feature options start OFF by default -> minimal uncluttered UI
     localFirst.setRole('customer', { displayName: 'Maya Rider' })
     const savedBike = await localFirst.saveBike({
       id: 'bike_opt_1',

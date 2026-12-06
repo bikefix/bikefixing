@@ -32,9 +32,16 @@ async function run() {
     firefoxBrowser = await firefox.launch({ headless: true })
 
     // ------------------------------------------------------------------
-    // 1. CUSTOMER: Minimal UI by default -> Enable /options -> Chain/Oil Reminders & Passport
+    // 1. CUSTOMER: Choose Role screen links to /options -> Minimal UI -> Reminders & Passport
     // ------------------------------------------------------------------
     const { context: custCtx, page: custPage } = await createEmulatorPage(chromeBrowser)
+    await custPage.goto(`${server.baseUrl}/jobs?emulator=1`, { waitUntil: 'domcontentloaded' })
+    await custPage.waitForSelector('[data-testid="role-onboarding"]')
+    await custPage.waitForSelector('[data-testid="onboarding-options-link"]')
+    await custPage.click('[data-testid="onboarding-options-link"]')
+    await custPage.waitForSelector('[data-testid="options-view"]')
+    await custPage.click('[data-testid="btn-options-back"]')
+    await custPage.waitForSelector('[data-testid="role-onboarding"]')
     await onboardRole(custPage, server.baseUrl, 'customer', 'Maya Cycles')
 
     await custPage.click('[data-testid="btn-add-bike"]')

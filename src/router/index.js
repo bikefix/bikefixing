@@ -1,4 +1,5 @@
 import localFirst from '../localFirst.js'
+import { preserveEmulatorQuery } from '../views/viewUtils.js'
 
 const loadHomeView = () => import('../views/HomeView.js').then((m) => m.renderHomeView)
 const loadAssumedRoleView = (loadView, role, fallbackName) => () =>
@@ -233,12 +234,12 @@ export function createRouter(outlet, app) {
   }
 
   function push(url) {
-    window.history.pushState({}, '', url)
+    window.history.pushState({}, '', preserveEmulatorQuery(url))
     resolve()
   }
 
   function replace(url) {
-    window.history.replaceState({}, '', url)
+    window.history.replaceState({}, '', preserveEmulatorQuery(url))
     resolve()
   }
 

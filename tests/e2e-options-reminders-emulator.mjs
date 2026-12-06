@@ -17,7 +17,10 @@ import {
   loadPlaywright,
   startPreviewServer,
   createEmulatorPage,
-  onboardRole
+  onboardRole,
+  setupCloudSyncChannel,
+  pairWorkshopDevice,
+  waitForVerifiedSignOff
 } from './e2e-helpers.mjs'
 
 const { chromium, firefox } = loadPlaywright()
@@ -145,21 +148,7 @@ async function run() {
 
     const syncCode = 'OPT' + Math.random().toString(36).slice(2, 6).toUpperCase()
     const passphrase = 'options-cross-browser-pass-2026'
-    await shopPage.goto(`${server.baseUrl}/sync?emulator=1`, { waitUntil: 'domcontentloaded' })
-    await shopPage.fill('[data-testid="input-sync-passphrase"]', passphrase)
-    await shopPage.click('[data-testid="btn-save-passphrase"]')
-    await shopPage.waitForSelector('[data-testid="passphrase-status-badge"]')
-    const chkShare = shopPage.locator('[data-testid="chk-firestore-share-mode"]')
-    if (!(await chkShare.isChecked())) await chkShare.check()
-    await shopPage.fill('[data-testid="input-firestore-sync-code"]', syncCode)
-    await shopPage.click('[data-testid="btn-save-firestore-code"]')
-    await shopPage.waitForFunction(
-      (code) =>
-        (document.querySelector('[data-testid="sync-feedback-banner"]')?.textContent || '').includes(
-          code
-        ),
-      syncCode
-    )
+    await setupCloudSyncChannel(shopPage, server.baseUrl, syncCode, passphrase)
 
     // Seed costed part + prior visit (for consumables & customer recall) + overdue Ready job + ToDo job
     await shopPage.evaluate(async () => {
@@ -230,16 +219,10 @@ async function run() {
       )
     )
 
-    const rawPairingLink = await shopPage.evaluate(
-      () => window.HabitualCore?.SyncManager?.getDevicePairingLink?.() || ''
-    )
-    const ffPairingUrl = rawPairingLink.replace('/sync#sync?', '/sync?emulator=1#sync?')
-
     // Firefox Mechanic receives synced options + To-Do job -> uses 1-tap Puncture (£20) bundle, Bench Check, Consumables Recall, Quick Chat Template & Next-Check Sign-Off!
     const { context: mechCtx, page: mechPage } = await createEmulatorPage(firefoxBrowser)
     await onboardRole(mechPage, server.baseUrl, 'mechanic', 'Sam Mech')
-    await mechPage.goto(ffPairingUrl, { waitUntil: 'domcontentloaded' })
-    await mechPage.waitForSelector('[data-testid="sync-feedback-banner"]')
+    await pairWorkshopDevice(shopPage, mechPage)
     const ffSyncedOpts = await mechPage.evaluate(() => ({
       opts: window.HabitualCore.getFeatureOptions(),
       scopes: window.HabitualCore.getFeatureOptionSyncScopes()
@@ -279,13 +262,7 @@ async function run() {
     await mechPage.click('[data-testid="btn-copy-bench-checks"]')
     await mechPage.selectOption('[data-testid="signoff-recommended-check"]', 'Check Chain Wear|90')
     await mechPage.click('[data-testid="btn-signoff-job"]')
-    await mechPage.waitForFunction(
-      () =>
-        document
-          .querySelector('[data-testid="job-signoff-verify-badge"]')
-          ?.getAttribute('data-verified') === 'true',
-      { timeout: 15000 }
-    )
+    await waitForVerifiedSignOff(mechPage)
     const hasAutoReminder = await mechPage.evaluate(() =>
       (window.HabitualCore.getBike('bike_opt_e2e_shop')?.reminders || []).some(
         (r) => r.title === 'Check Chain Wear'
@@ -294,13 +271,7 @@ async function run() {
     assert.equal(hasAutoReminder, true, 'Sign-off recommended check must add bike maintenance reminder')
 
     // On Chromium front desk, marking the signed-off job Collected prompts Loaner handover reminder!
-    await shopPage.waitForFunction(
-      () =>
-        document
-          .querySelector('[data-testid="job-signoff-verify-badge"]')
-          ?.getAttribute('data-verified') === 'true',
-      { timeout: 15000 }
-    )
+    await waitForVerifiedSignOff(shopPage)
     await shopPage.click('[data-status-step="Collected"]')
     await shopPage.waitForFunction(() => {
       const txt = document.querySelector('[data-testid="job-status-banner"]')?.textContent || ''

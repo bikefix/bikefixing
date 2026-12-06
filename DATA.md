@@ -42,7 +42,7 @@ Bikefix is **local-first** and **zero-knowledge by default**. All workshop recor
 
 | Storage Layer | Key / Store | Purpose |
 | :--- | :--- | :--- |
-| **`localStorage`** | `bikefix_tracker_v1` | Primary local state store for fast synchronous reads/writes. Also stores small offline retry queues (`bikefix_offline_chat_outbox`, `bikefix_dirty_shared_jobs`, `bikefix_offline_booking_outbox`) that auto-flush on reconnect. On startup, legacy Habitual state and settings keys are migrated to Bikefix keys. |
+| **`localStorage`** | `bikefix_tracker_v1` | Primary local state store for fast synchronous reads/writes. Also stores small offline retry queues (`bikefix_offline_chat_outbox`, `bikefix_dirty_shared_jobs`, `bikefix_offline_booking_outbox`) and optional device-local `/options` feature toggles & sync scopes (`bikefix_feature_options`) that stay local unless marked `sync`. On startup, legacy Habitual state and settings keys are migrated to Bikefix keys. |
 | **IndexedDB** | Automatic spillover (`SimpleIDB`) | Automatically migrated when `localStorage` approaches browser quota limits or throws `QuotaExceededError` (hydrating cleanly on boot without onboarding flash). Also caches public CMS pages (`anywhere`) and public bike shop listings (`shop_public`) for offline use. |
 | **Web Crypto Keys** | Local key store (`CryptoKeys`) | Per-device **ECDSA P-256** signing keypair (signs shared jobs, chat, booking requests, workshop sync writes, and public storefront bundles) plus the shop's **ECDH P-256** booking encryption keypair (publishes public key in `shop_public`; keeps private JWK strictly local and inside encrypted `workshop_sync` for Receptionist devices). |
 
@@ -88,20 +88,37 @@ Bikefix is **local-first** and **zero-knowledge by default**. All workshop recor
   "deletedBikeIds": [],
   "deletedCustomerIds": [],
   "deletedPartIds": [],
-  "deletedShopPageIds": []
+  "deletedShopPageIds": [],
+  "allPreferences": {
+    "notificationPrefs": { "ready": true, "awaitingCustomer": true, "messages": true, "bookingUpdates": true },
+    "featureOptions": {
+      "custReminders": false,
+      "custPassport": false,
+      "custSeasonalAlerts": false,
+      "mechBundles": false,
+      "mechBenchChecklist": false,
+      "mechChatTemplates": false,
+      "recCollectionAlerts": false,
+      "recDeskSummary": false,
+      "recCustomerRecall": false,
+      "shopMargins": false,
+      "shopQueueLoad": false,
+      "shopBookingTriage": false
+    }
+  }
 }
 ```
 
 ### Core Entities
 
 1. **Jobs (`jobs`)**
-   - Fields: `id`, `name`, `description`, `status` (`Booked`, `ToDo`, `AwaitingParts`, `AwaitingCustomer`, `Ready`, `Collected`, `filed`), `due`, `maxPrice` (auto-calculated 10% above selected items until edited), `bike` (linked bike ID), `theBike`, `customer` (`name`, `phone`, `email`), `services` (parts + labour line items), `booking` (`status`, `deliveryStatus`, `bookingRequestId`, `walkInCheckIn`, `needsShopDetails`, `deskToken`, `deskCode`, `customerDropOffTime`, `shopConfirmedTime`, `rejectionReason`, `decidedAt`, `selfBooked`), `signOff` (`version`, `jobId`, `shopId`, `shopName`, `signedByName`, `signedByRole`, `signedByPublicKey`, `shopOwnerPublicKey`, `signedAt`, `signedDate`, `bikeName`, `frameNumber`, `summary`, `services`, `totalCost`, `invoiceNumber`, `note`, `payloadHash`, `signature`), `invoice` (`invoiceNumber`, `vatRate`, `discount`, `paid`, `paidDate`, `paymentMethod`, `notes`), `sharing` (`enabled`, `docId`, `password`, `editorSecret`, `readOnly`, `allowedPublicKeys`), `chat`, `logs`, `shopId`, `shopName`, `createdByRole`, `createdAt`, `updatedAt`.
+   - Fields: `id`, `name`, `description`, `status` (`Booked`, `ToDo`, `AwaitingParts`, `AwaitingCustomer`, `Ready`, `Collected`, `filed`), `due`, `maxPrice` (auto-calculated 10% above selected items until edited), `bike` (linked bike ID), `theBike`, `customer` (`name`, `phone`, `email`), `services` (parts + labour line items), `booking` (`status`, `deliveryStatus`, `bookingRequestId`, `walkInCheckIn`, `needsShopDetails`, `deskToken`, `deskCode`, `customerDropOffTime`, `shopConfirmedTime`, `rejectionReason`, `decidedAt`, `selfBooked`), `loanerTag`, `bookingTriage`, `signOff` (`version`, `jobId`, `shopId`, `shopName`, `signedByName`, `signedByRole`, `signedByPublicKey`, `shopOwnerPublicKey`, `signedAt`, `signedDate`, `bikeName`, `frameNumber`, `summary`, `services`, `totalCost`, `invoiceNumber`, `note`, `payloadHash`, `signature`), `invoice` (`invoiceNumber`, `vatRate`, `discount`, `paid`, `paidDate`, `paymentMethod`, `notes`), `sharing` (`enabled`, `docId`, `password`, `editorSecret`, `readOnly`, `allowedPublicKeys`), `chat`, `logs`, `shopId`, `shopName`, `createdByRole`, `createdAt`, `updatedAt`.
    - Once `booking.status === 'accepted'` (for non-self-booked customer jobs), the customer's edit controls and outbound `shared_jobs` writes lock automatically and staff devices reject post-acceptance customer overwrites while keeping `/job_chats/{docId}/messages` open.
    - When shop staff click **Sign Off &amp; Save to Bike History**, `signOff` is signed with ECDSA P-256 (`bikefix_job_signoff_v1:<canonicalJson>`), work fields lock (leaving only `Ready → Collected → filed` handover, invoice payment updates, and chat), and a permanent verified entry (`signoff_<jobId>`) is stamped into `bike.history[]` on both shop and customer devices.
    - Marking a job `Ready` or `Collected` automatically links the bicycle's phone number onto the job for front-desk handover, and highlights the prominent **Invoice** CTA linking to `/jobs/:id/invoice`.
 2. **Bikes (`bikes`)**
    - Stored separately from jobs so returning bikes keep a reusable lifetime service history (including permanent ECDSA-signed `signoff_<jobId>` completion entries that persist even if old job cards are later deleted).
-   - Fields: `id`, `customerId`, `make`, `model`, `color`, `frameNumber`, `phone`, `customer`, `notes`, `history` *(manual notes + permanent `signedOff: true` workshop records with `signOff` cryptographic proofs)*, `updatedAt`.
+   - Fields: `id`, `customerId`, `make`, `model`, `color`, `frameNumber`, `phone`, `customer`, `notes`, `reminders` *(optional per-bike maintenance intervals when enabled on `/options`)*, `history` *(manual notes + permanent `signedOff: true` workshop records with `signOff` cryptographic proofs and `totalCost`)*, `updatedAt`.
 3. **Customers (`customers`)** *(Bike Shop Owner & Receptionist only)*
    - Searchable, deduplicated workshop customer directory (auto-backfilled from bikes & jobs, indexed in `O(C + B + J)` and paginated for 200+ customers, and accessible at `/customers` and inside `/jobs`).
    - Fields: `id`, `name`, `phone`, `email`, `address`, `notes`, `createdAt`, `updatedAt`.
@@ -115,7 +132,7 @@ Bikefix is **local-first** and **zero-knowledge by default**. All workshop recor
    - Supports **unpublished drafts (`published: false`)**, which stay strictly inside the owner's encrypted `pages` bucket and are excluded from `shop_public` until published.
    - Fields: `id`, `shopId`, `shopName`, `url` (e.g. `/`, `/repairs`), `title`, `content` (Markdown), `Weight`, `published`, `image`, `image512`, `imageThumb`, `ownerPublicKey`, `signature`, `updatedAt`.
 6. **Tombstones (`deleted*Ids`)**
-   - Deletions of jobs, bikes, customers, parts, and pages are recorded as timestamped tombstones (`{ [id]: deletedAtMs }` / ID sets) so deleted items stay deleted across offline multi-device merges.
+   - Deletions of jobs, bikes, customers, parts, and pages are recorded in ID tombstone arrays (`deletedJobIds`, `deletedBikeIds`, `deletedCustomerIds`, `deletedPartIds`, `deletedShopPageIds`) so deleted items stay deleted across offline multi-device merges.
 
 ---
 
@@ -484,7 +501,7 @@ Because `/var/lib/bikefix/workshop-sync.json` is already end-to-end encrypted, y
 
 ## 6. Offline Conflict Resolution, Merges & Tombstones
 
-- **Per-Device Roles Preserved**: Syncing never overwrites a device's local role (`shop`, `mechanic`, `receptionist`, `customer`). A receptionist PC stays in Receptionist mode and a mechanic tablet stays in Mechanic mode while sharing the same live workshop data.
+- **Per-Device Roles & Local Options Preserved**: Syncing never overwrites a device's local role (`shop`, `mechanic`, `receptionist`, `customer`) or display name. Similarly, `/options` feature toggles default to **Just this device (`local`)** and are stripped from outbound sync payloads unless explicitly set to **All devices (`sync`)**.
 - **Unified `shopId`**: All staff devices paired to the same workshop sync channel share the same `shopId`, so parts, customers, and booking approvals sync seamlessly across devices.
 - **Last-Write-Wins, Additive Merging & Booking Decision Priority**: Concurrent offline edits to different jobs, bikes, customers, parts, or pages merge cleanly without clobbering each other; edits to the same record resolve by newest `updatedAt` (with conflict resolution modes `local`, `cloud`, or `ask` on `/sync`), and accepted/rejected booking decisions (`booking.decidedAt`) + `sharing.editorSecret` are preserved across merges so Pending Approval clears consistently on all staff screens.
 - **Deletion Tombstones (`deleted*Ids`)**: Deleting a bike, customer, part, job, or page records its ID + timestamp in tombstones. When an offline device reconnects, tombstones win over older copies so deleted records do not resurrect.

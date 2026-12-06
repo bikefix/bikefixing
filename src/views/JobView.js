@@ -9,7 +9,10 @@ import {
   escapeHtml,
   renderPartPickerRowHtml,
   renderBikeHistoryEntryHtml,
-  triggerFileDownload
+  triggerFileDownload,
+  verifySignOffBadges,
+  captureInputDrafts,
+  restoreInputDrafts
 } from './viewUtils.js'
 import { buildPrintableTicketHtml } from './printTicket.js'
 import {
@@ -171,7 +174,7 @@ export function renderJobView(container, app, params = {}) {
     }
 
     // Preserve active draft inputs across background sync re-renders
-    const draftIds = [
+    const draftState = captureInputDrafts(wrapper, [
       'chat-msg-input',
       'detail-part-search',
       'detail-catalogue-part-qty',
@@ -183,13 +186,7 @@ export function renderJobView(container, app, params = {}) {
       'add-labour-rate',
       'new-log-note',
       'signoff-note-input'
-    ]
-    const savedDrafts = {}
-    const activeElId = document.activeElement && wrapper.contains(document.activeElement) ? document.activeElement.id : ''
-    draftIds.forEach((id) => {
-      const el = wrapper.querySelector(`#${id}`)
-      if (el && el.value !== '') savedDrafts[id] = el.value
-    })
+    ])
 
     const job = findJob()
     if (!job) {
@@ -1217,54 +1214,31 @@ export function renderJobView(container, app, params = {}) {
     `
 
     // Restore any in-progress draft input values before binding events so filtered lists reflect them
-    Object.keys(savedDrafts).forEach((id) => {
-      const el = wrapper.querySelector(`#${id}`)
-      if (el) el.value = savedDrafts[id]
-    })
+    restoreInputDrafts(wrapper, draftState, { restoreFocus: false })
 
     renderChatList(job)
     bindDetailEvents(job)
 
     // Asynchronously verify ECDSA P-256 sign-off badges on the job & bike history list
-    const updateVerifyBadge = (badgeKey, check) => {
-      const badgeEl = wrapper.querySelector(
-        `[data-signoff-verify-badge="${badgeKey.replace(/"/g, '\\"')}"]`
-      )
-      if (!badgeEl) return
-      if (check && check.valid) {
-        badgeEl.textContent = '🔐 Verified Signature'
-        badgeEl.classList.add('is-verified')
-        badgeEl.classList.remove('is-invalid')
-        badgeEl.setAttribute('data-verified', 'true')
-      } else {
-        badgeEl.textContent = '⚠️ Signature Mismatch'
-        badgeEl.classList.add('is-invalid')
-        badgeEl.classList.remove('is-verified')
-        badgeEl.setAttribute('data-verified', 'false')
-      }
-    }
+    const badgeVerifyTasks = []
     if (isSignedOff && job.signOff) {
-      localFirst
-        .verifyJobSignOff(job.signOff, {
+      badgeVerifyTasks.push({
+        badgeKey: 'job_main_signoff',
+        signOff: job.signOff,
+        verifyOpts: {
           shopPublicKey: job.shopPublicKey || job.ownerPublicKey || '',
           allowedPublicKeys: job.sharing?.allowedPublicKeys || []
-        })
-        .then((res) => updateVerifyBadge('job_main_signoff', res))
-        .catch(() => updateVerifyBadge('job_main_signoff', { valid: false }))
+        }
+      })
     }
     bikeFullHistory.forEach((entry) => {
       if (entry && entry.signedOff && entry.signOff && entry.id) {
-        localFirst
-          .verifyJobSignOff(entry.signOff)
-          .then((res) => updateVerifyBadge(entry.id, res))
-          .catch(() => updateVerifyBadge(entry.id, { valid: false }))
+        badgeVerifyTasks.push({ badgeKey: entry.id, signOff: entry.signOff })
       }
     })
+    verifySignOffBadges(wrapper, badgeVerifyTasks)
 
-    if (activeElId) {
-      const refocused = wrapper.querySelector(`#${activeElId}`)
-      if (refocused) refocused.focus()
-    }
+    restoreInputDrafts(wrapper, { drafts: {}, activeElId: draftState.activeElId })
   }
 
   function bindDetailEvents(job) {
@@ -1881,48 +1855,31 @@ export function renderJobView(container, app, params = {}) {
             : `Rejected by ${b.shopName || 'Bike Shop'}. Reason: ${b.rejectionReason || 'No reason provided'}`
       }
     }
-    const activeId =
-      typeof document !== 'undefined' && document.activeElement && wrapper.contains(document.activeElement)
-        ? document.activeElement.id
-        : ''
-    const preservedInputs = {}
-    for (const fieldId of [
-      'shop-confirmed-dropoff-time',
-      'shop-rejection-reason',
-      'customer-dropoff-time-input',
-      'chat-msg-input',
-      'detail-edit-bike-make',
-      'detail-edit-bike-model',
-      'detail-edit-bike-color',
-      'detail-edit-bike-frame',
-      'detail-edit-due',
-      'detail-edit-max-price',
-      'detail-edit-customer-name',
-      'detail-edit-customer-phone',
-      'detail-edit-customer-email',
-      'detail-edit-notes',
-      'signoff-note-input',
-      'signoff-recommended-check',
-      'job-loaner-tag-input'
-    ]) {
-      const el = wrapper.querySelector(`#${fieldId}`)
-      if (el && el.value !== el.defaultValue) {
-        preservedInputs[fieldId] = el.value
-      }
-    }
+    const draftState = captureInputDrafts(
+      wrapper,
+      [
+        'shop-confirmed-dropoff-time',
+        'shop-rejection-reason',
+        'customer-dropoff-time-input',
+        'chat-msg-input',
+        'detail-edit-bike-make',
+        'detail-edit-bike-model',
+        'detail-edit-bike-color',
+        'detail-edit-bike-frame',
+        'detail-edit-due',
+        'detail-edit-max-price',
+        'detail-edit-customer-name',
+        'detail-edit-customer-phone',
+        'detail-edit-customer-email',
+        'detail-edit-notes',
+        'signoff-note-input',
+        'signoff-recommended-check',
+        'job-loaner-tag-input'
+      ],
+      { onlyDirty: true }
+    )
     render()
-    Object.entries(preservedInputs).forEach(([fieldId, val]) => {
-      const nextEl = wrapper.querySelector(`#${fieldId}`)
-      if (nextEl && nextEl.value !== val) {
-        nextEl.value = val
-      }
-    })
-    if (activeId) {
-      const refocusEl = wrapper.querySelector(`#${activeId}`)
-      if (refocusEl && typeof refocusEl.focus === 'function') {
-        refocusEl.focus()
-      }
-    }
+    restoreInputDrafts(wrapper, draftState, { onlyIfChanged: true })
   })
 
   return () => {

@@ -3,7 +3,7 @@
  *
  * Workflow:
  *  1. Bumps application version using `bump-version.js` (skipped with `--no-bump`)
- *  2. Builds production bundle using `npm run build` (`vite build` -> `dist/`)
+ *  2. Runs ESLint across `src` and `tests` (`--max-warnings=0`) and builds Vite (`dist/`) + Cloud Functions (`functions/`)
  *  3. Runs Vitest unit test suite (`npx vitest run`)
  *  4. Runs Playwright + Firestore Emulator E2E suite (`npm run test:e2e:emulator`)
  *  5. Stages changes (`git add .`), commits, and pushes to GitHub (skipped with `--no-push`)
@@ -101,8 +101,13 @@ async function deploy() {
   const newVersion = getVersion()
   console.log(`\n[✓] Active version: v${newVersion} (was v${oldVersion})`)
 
-  // 2. Build Production Assets (Vite -> dist/ & Cloud Functions TypeScript)
-  if (!runStep('npm run build && (cd functions && npm run build)', 'Step 2/6: Building Production Assets (Vite & Cloud Functions)')) {
+  // 2. Lint & Build Production Assets (ESLint + Vite -> dist/ & Cloud Functions TypeScript)
+  if (
+    !runStep(
+      'npx eslint src tests --ext .js,.cjs,.mjs --max-warnings=0 && npm run build && (cd functions && npm run build)',
+      'Step 2/6: Linting & Building Production Assets (ESLint, Vite & Cloud Functions)'
+    )
+  ) {
     console.error('\n❌ Production build failed! Halting deployment.')
     process.exit(1)
   }

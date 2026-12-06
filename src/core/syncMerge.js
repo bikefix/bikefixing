@@ -177,6 +177,51 @@ export function assembleBucketsIntoPayload(bucketMap = {}, currentYear = CURRENT
 }
 
 
+function mergeJobServices(primarySvcs, secondarySvcs) {
+  const svcMap = new Map()
+  ;(secondarySvcs || []).forEach((s, idx) => {
+    if (!s) return
+    const key = s.id || `${s.title || ''}_${s.type || ''}_${idx}`
+    svcMap.set(key, s)
+  })
+  ;(primarySvcs || []).forEach((s, idx) => {
+    if (!s) return
+    const key = s.id || `${s.title || ''}_${s.type || ''}_${idx}`
+    svcMap.set(key, s)
+  })
+  return Array.from(svcMap.values())
+}
+
+function mergeJobBooking(primaryB, secondaryB) {
+  if (!primaryB && !secondaryB) return undefined
+  if (!primaryB) return { ...secondaryB }
+  if (!secondaryB) return { ...primaryB }
+  const pDec = Number(primaryB.decidedAt || 0) || 0
+  const sDec = Number(secondaryB.decidedAt || 0) || 0
+  return sDec > pDec ? { ...primaryB, ...secondaryB } : { ...secondaryB, ...primaryB }
+}
+
+function mergeJobSharing(primaryS, secondaryS) {
+  if (!primaryS && !secondaryS) return undefined
+  const base = { ...(secondaryS || {}), ...(primaryS || {}) }
+  const editorSecret = primaryS?.editorSecret || secondaryS?.editorSecret || ''
+  if (editorSecret) base.editorSecret = editorSecret
+  return base
+}
+
+function mergeJobSignOff(primarySo, secondarySo) {
+  const pValid = Boolean(primarySo && primarySo.signedAt && primarySo.signature)
+  const sValid = Boolean(secondarySo && secondarySo.signedAt && secondarySo.signature)
+  if (pValid && sValid) {
+    return Number(secondarySo.signedAt) < Number(primarySo.signedAt)
+      ? { ...secondarySo }
+      : { ...primarySo }
+  }
+  if (pValid) return { ...primarySo }
+  if (sValid) return { ...secondarySo }
+  return undefined
+}
+
 export function mergeStatePayloads(
   localPayload,
   remotePayload,
@@ -640,60 +685,17 @@ export function mergeStatePayloads(
           }
         })
 
-        const mergeServices = (primarySvcs, secondarySvcs) => {
-          const svcMap = new Map()
-          ;(secondarySvcs || []).forEach((s, idx) => {
-            if (!s) return
-            const key = s.id || `${s.title || ''}_${s.type || ''}_${idx}`
-            svcMap.set(key, s)
-          })
-          ;(primarySvcs || []).forEach((s, idx) => {
-            if (!s) return
-            const key = s.id || `${s.title || ''}_${s.type || ''}_${idx}`
-            svcMap.set(key, s)
-          })
-          return Array.from(svcMap.values())
-        }
-
-        const mergeBooking = (primaryB, secondaryB) => {
-          if (!primaryB && !secondaryB) return undefined
-          if (!primaryB) return { ...secondaryB }
-          if (!secondaryB) return { ...primaryB }
-          const pDec = Number(primaryB.decidedAt || 0) || 0
-          const sDec = Number(secondaryB.decidedAt || 0) || 0
-          return sDec > pDec ? { ...primaryB, ...secondaryB } : { ...secondaryB, ...primaryB }
-        }
-        const mergeSharing = (primaryS, secondaryS) => {
-          if (!primaryS && !secondaryS) return undefined
-          const base = { ...(secondaryS || {}), ...(primaryS || {}) }
-          const editorSecret = primaryS?.editorSecret || secondaryS?.editorSecret || ''
-          if (editorSecret) base.editorSecret = editorSecret
-          return base
-        }
-        const mergeSignOff = (primarySo, secondarySo) => {
-          const pValid = Boolean(primarySo && primarySo.signedAt && primarySo.signature)
-          const sValid = Boolean(secondarySo && secondarySo.signedAt && secondarySo.signature)
-          if (pValid && sValid) {
-            return Number(secondarySo.signedAt) < Number(primarySo.signedAt)
-              ? { ...secondarySo }
-              : { ...primarySo }
-          }
-          if (pValid) return { ...primarySo }
-          if (sValid) return { ...secondarySo }
-          return undefined
-        }
-
         if (preferIncoming) {
-          const mergedBooking = mergeBooking(h.booking, existing.booking)
-          const mergedSharing = mergeSharing(h.sharing, existing.sharing)
-          const mergedSignOff = mergeSignOff(h.signOff, existing.signOff)
+          const mergedBooking = mergeJobBooking(h.booking, existing.booking)
+          const mergedSharing = mergeJobSharing(h.sharing, existing.sharing)
+          const mergedSignOff = mergeJobSignOff(h.signOff, existing.signOff)
           const updatedHabit = {
             ...existing,
             ...JSON.parse(JSON.stringify(h)),
             ...(mergedBooking ? { booking: mergedBooking } : {}),
             ...(mergedSharing ? { sharing: mergedSharing } : {}),
             ...(mergedSignOff ? { signOff: mergedSignOff } : {}),
-            services: mergeServices(h.services, existing.services),
+            services: mergeJobServices(h.services, existing.services),
             chat: { ...(existing.chat || {}), ...(h.chat || {}) },
             logs: mergedLogs
           }
@@ -707,14 +709,14 @@ export function mergeStatePayloads(
           }
           habitMap.set(h.id, updatedHabit)
         } else {
-          const mergedBooking = mergeBooking(existing.booking, h.booking)
-          const mergedSharing = mergeSharing(existing.sharing, h.sharing)
-          const mergedSignOff = mergeSignOff(existing.signOff, h.signOff)
+          const mergedBooking = mergeJobBooking(existing.booking, h.booking)
+          const mergedSharing = mergeJobSharing(existing.sharing, h.sharing)
+          const mergedSignOff = mergeJobSignOff(existing.signOff, h.signOff)
           if (mergedBooking) existing.booking = mergedBooking
           if (mergedSharing) existing.sharing = mergedSharing
           if (mergedSignOff) existing.signOff = mergedSignOff
           existing.logs = mergedLogs
-          existing.services = mergeServices(existing.services, h.services)
+          existing.services = mergeJobServices(existing.services, h.services)
           existing.chat = { ...(h.chat || {}), ...(existing.chat || {}) }
           if (conflictStrategy === 'latest' || !localDirty) {
             STATUSES.forEach((st) => {
@@ -839,70 +841,33 @@ export function mergeStatePayloads(
       }
     } else if (evt.type === 'habit_upsert' && evt.habitId && evt.habitData) {
       const existing = habitMap.get(evt.habitId)
-      const mergeSvcs = (a, b) => {
-        const m = new Map()
-        ;(b || []).forEach((s, i) => {
-          if (s) m.set(s.id || `${s.title || ''}_${s.type || ''}_${i}`, s)
-        })
-        ;(a || []).forEach((s, i) => {
-          if (s) m.set(s.id || `${s.title || ''}_${s.type || ''}_${i}`, s)
-        })
-        return Array.from(m.values())
-      }
-      const mergeEvtBooking = (primaryB, secondaryB) => {
-        if (!primaryB && !secondaryB) return undefined
-        if (!primaryB) return { ...secondaryB }
-        if (!secondaryB) return { ...primaryB }
-        const pDec = Number(primaryB.decidedAt || 0) || 0
-        const sDec = Number(secondaryB.decidedAt || 0) || 0
-        return sDec > pDec ? { ...primaryB, ...secondaryB } : { ...secondaryB, ...primaryB }
-      }
-      const mergeEvtSharing = (primaryS, secondaryS) => {
-        if (!primaryS && !secondaryS) return undefined
-        const base = { ...(secondaryS || {}), ...(primaryS || {}) }
-        const editorSecret = primaryS?.editorSecret || secondaryS?.editorSecret || ''
-        if (editorSecret) base.editorSecret = editorSecret
-        return base
-      }
-      const mergeEvtSignOff = (primarySo, secondarySo) => {
-        const pValid = Boolean(primarySo && primarySo.signedAt && primarySo.signature)
-        const sValid = Boolean(secondarySo && secondarySo.signedAt && secondarySo.signature)
-        if (pValid && sValid) {
-          return Number(secondarySo.signedAt) < Number(primarySo.signedAt)
-            ? { ...secondarySo }
-            : { ...primarySo }
-        }
-        if (pValid) return { ...primarySo }
-        if (sValid) return { ...secondarySo }
-        return undefined
-      }
       if (
         !existing ||
         (!strategyResolved.job.has(evt.habitId) && evt.timestamp >= (existing.updatedAt || 0))
       ) {
-        const mergedBooking = mergeEvtBooking(evt.habitData.booking, existing?.booking)
-        const mergedSharing = mergeEvtSharing(evt.habitData.sharing, existing?.sharing)
-        const mergedSignOff = mergeEvtSignOff(evt.habitData.signOff, existing?.signOff)
+        const mergedBooking = mergeJobBooking(evt.habitData.booking, existing?.booking)
+        const mergedSharing = mergeJobSharing(evt.habitData.sharing, existing?.sharing)
+        const mergedSignOff = mergeJobSignOff(evt.habitData.signOff, existing?.signOff)
         const updated = {
           ...(existing || {}),
           ...evt.habitData,
           ...(mergedBooking ? { booking: mergedBooking } : {}),
           ...(mergedSharing ? { sharing: mergedSharing } : {}),
           ...(mergedSignOff ? { signOff: mergedSignOff } : {}),
-          services: mergeSvcs(evt.habitData.services, existing?.services),
+          services: mergeJobServices(evt.habitData.services, existing?.services),
           chat: { ...(existing?.chat || {}), ...(evt.habitData.chat || {}) },
           logs: { ...(existing?.logs || {}), ...(evt.habitData.logs || {}) },
           updatedAt: evt.timestamp
         }
         habitMap.set(evt.habitId, updated)
       } else {
-        const mergedBooking = mergeEvtBooking(existing.booking, evt.habitData.booking)
-        const mergedSharing = mergeEvtSharing(existing.sharing, evt.habitData.sharing)
-        const mergedSignOff = mergeEvtSignOff(existing.signOff, evt.habitData.signOff)
+        const mergedBooking = mergeJobBooking(existing.booking, evt.habitData.booking)
+        const mergedSharing = mergeJobSharing(existing.sharing, evt.habitData.sharing)
+        const mergedSignOff = mergeJobSignOff(existing.signOff, evt.habitData.signOff)
         if (mergedBooking) existing.booking = mergedBooking
         if (mergedSharing) existing.sharing = mergedSharing
         if (mergedSignOff) existing.signOff = mergedSignOff
-        existing.services = mergeSvcs(existing.services, evt.habitData.services)
+        existing.services = mergeJobServices(existing.services, evt.habitData.services)
         existing.chat = { ...(evt.habitData.chat || {}), ...(existing.chat || {}) }
       }
     }

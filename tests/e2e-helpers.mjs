@@ -441,3 +441,50 @@ export function decodeSvgQr(svgMarkup) {
   assert.ok(res && res.data, 'Expected jsQR to decode rendered QR SVG')
   return res.data
 }
+
+/**
+ * Configures encrypted Cloud Workshop Sync on `/sync?emulator=1` for an onboarded page.
+ */
+export async function setupCloudSyncChannel(page, baseUrl, syncCode, passphrase) {
+  await page.goto(`${baseUrl}/sync?emulator=1`, { waitUntil: 'domcontentloaded' })
+  await page.fill('[data-testid="input-sync-passphrase"]', passphrase)
+  await page.click('[data-testid="btn-save-passphrase"]')
+  await page.waitForSelector('[data-testid="passphrase-status-badge"]')
+  const chkShare = page.locator('[data-testid="chk-firestore-share-mode"]')
+  if (!(await chkShare.isChecked())) await chkShare.check()
+  await page.fill('[data-testid="input-firestore-sync-code"]', syncCode)
+  await page.click('[data-testid="btn-save-firestore-code"]')
+  await page.waitForFunction(
+    (code) =>
+      (document.querySelector('[data-testid="sync-feedback-banner"]')?.textContent || '').includes(
+        code
+      ),
+    syncCode
+  )
+}
+
+/**
+ * Pairs a secondary workshop page using the owner's active pairing link and waits for sync feedback.
+ */
+export async function pairWorkshopDevice(sourcePage, targetPage) {
+  const rawPairingLink = await sourcePage.evaluate(
+    () => window.HabitualCore?.SyncManager?.getDevicePairingLink?.() || ''
+  )
+  const pairingUrl = rawPairingLink.replace('/sync#sync?', '/sync?emulator=1#sync?')
+  await targetPage.goto(pairingUrl, { waitUntil: 'domcontentloaded' })
+  await targetPage.waitForSelector('[data-testid="sync-feedback-banner"]')
+  return pairingUrl
+}
+
+/**
+ * Waits for a signed-off job page badge to verify its ECDSA P-256 signature (`data-verified="true"`).
+ */
+export async function waitForVerifiedSignOff(page, timeout = 15000) {
+  await page.waitForFunction(
+    () =>
+      document
+        .querySelector('[data-testid="job-signoff-verify-badge"]')
+        ?.getAttribute('data-verified') === 'true',
+    { timeout }
+  )
+}

@@ -1,10 +1,10 @@
-# Bikefix Customer Journey & Where Your Data Lives
+# Bikefix Cyclist Journey & Where Your Data Lives
 
-> **TL;DR:** You do not need an account or password to use Bikefix. Your bikes and repair history live on your own phone or computer and stay yours forever — even if you switch bike shops. To book a repair, pick a nearby shop and tap book, or just scan the unique QR code at the shop's front desk when you walk in. Once the shop accepts your job, only the shop can edit the job details while you can still watch live progress and chat together. When the repair is finished, the shop digitally signs it off and stamps a verified record permanently into your bike's history. All personal details are scrambled before going online, so only you and the shop fixing your bike can read them. Turn on Sync or save a backup file if you ever want to move your history to a new phone.
+> **TL;DR:** You do not need an account or password to use Bikefix. Your bikes and repair history live on your own phone or computer and stay yours forever — even if you switch bike shops. To book a repair, pick a nearby shop and tap book, or just scan the unique QR code at the shop's front desk when you walk in. Once the shop accepts your job, only the shop can edit the job details while you can still watch live progress and chat together. When the repair is finished, the shop digitally signs it off and stamps a verified record permanently into your bike's history. You can also turn on optional reminders, Bike Passport, and browser alerts in `/options` and `/notifications`. All personal details are scrambled before going online, so only you and the shop fixing your bike can read them. Turn on Sync or save a backup file if you ever want to move your history to a new phone.
 
 Welcome to **Bikefix**. Unlike traditional booking portals that lock your bike history behind an account and store all your personal details on someone else's server, Bikefix is **local-first** and **zero-knowledge by default**.
 
-This guide walks you through the entire customer experience — from finding a local bike shop and sending a zero-touch encrypted booking, to chatting with reception & mechanics, viewing your final invoice, and keeping your bike's lifetime service record — and explains **exactly where your data lives at every step**.
+This guide walks you through the entire cyclist experience — from finding a local bike shop and sending a zero-touch encrypted booking, to chatting with reception & mechanics, viewing your final invoice, turning on maintenance reminders & browser alerts, and keeping your bike's lifetime service record — and explains **exactly where your data lives at every step**.
 
 > **Related Documentation:** [README](./README.md) · [Bike Shop Owner Journey](./SHOP_OWNER_JOURNEY.md) · [Technical Data Architecture (`DATA.md`)](./DATA.md)
 
@@ -67,26 +67,28 @@ flowchart LR
 
 ---
 
-### Step 2: Set Up Your Customer Role & Add Your Bike (`/jobs`)
+### Step 2: Set Up Your Cyclist Role & Add Your Bike (`/jobs` & `/options`)
 
-1. Navigate to **`/jobs`** and select the **Customer** role (you can switch roles anytime by clicking the role badge in the header; in Customer mode the page shows **My Bikes**).
-2. Click **`+ Bike`** and save your bicycle's details:
+1. Navigate to **`/jobs`** (or click **Options** directly on the Choose Role screen) and select **I'm a Cyclist** (you can switch roles anytime by clicking the role badge in the header; in Cyclist mode the page shows **My Bikes**, with your **Jobs** list shown first and **Bikes** underneath).
+2. Click **`+ Add Bike`** under **Bikes** and save your bicycle's details:
    - Make, model, nickname/display name, primary & secondary colour, frame number, your contact details (name, phone, email), notes, and any existing maintenance history.
 3. Because bikes are stored separately from jobs, you never have to re-type your bike's details for future repairs.
+4. *(Optional)* Open **`/options`** from the header or Choose Role screen to toggle **Bike Maintenance Reminders & Care Log** (per-bike intervals like oiling your chain or checking wear), **Printable Bike Passport & Spend Summary**, or **Seasonal Care Tips**. Every option starts **OFF** and stays on **Just this device** unless you switch it to **All devices (Sync)**.
 
 > **Where is my data at this step?**
-> - **100% on your device only** (`bikefix_local_first_v1` in `localStorage`, automatically migrating to IndexedDB if storage grows large).
+> - **100% on your device only** (`bikefix_tracker_v1` in `localStorage`, automatically migrating to IndexedDB if storage grows large).
 > - **Zero bytes** have been uploaded to any server or shared with any bike shop.
 
 ---
 
 ### Step 3: Book a Repair & Send It Automatically to the Bike Shop (`/jobs` or `/jobs/new`)
 
-1. Click **`+ Job`** (`Book a Repair Job for My Bike`) — or open a shop's direct booking URL (`/shop/:shopSlug/book`).
+1. Click **`+ Job`** — or open a shop's direct booking URL (`/shop/:shopSlug/book`).
 2. Choose a **Bike Shop** from the dropdown.
-   - Customers do **not** have to maintain a personal parts list. Selecting a shop automatically loads that shop's ECDSA-verified **Customer Menu** — only the services and parts that shop has published for customers, complete with prices, thumbnails, and formatted descriptions.
+   - Cyclists do **not** have to maintain a personal parts list. Selecting a shop automatically loads that shop's ECDSA-verified **Customer Menu** — only the services and parts that shop has published, complete with prices, thumbnails, and formatted descriptions.
 3. Select one of your saved bikes (or create a new one), pick the services or parts you need, review the auto-calculated **Max price before contacting you** (default 10% above selected items until you edit it), add any notes about the issue, and enter **When can you bring the bike in?** (your requested drop-off time).
 4. Click **Send Booking Request**:
+   - After saving a job, Bikefix also offers browser alerts via **`/notifications`** so you can choose which alerts to receive (`Bike Ready`, `Awaiting Cyclist`, `Messages`, `Booking Confirmation & Sign-Off`, and bicycle freewheel sound).
    - **Automatic Zero-Touch Delivery:** Your browser encrypts the repair job (`shared_jobs/{docId}`) with a unique per-job Share Key, then **seals** that Share Key using the shop's ECDSA-verified public **ECDH P-256** booking key (`bookingEncryptionPublicKey`) and delivers it straight into the shop's **Pending Approval** queue (`shop_bookings/{shopId}/requests/{requestId}`).
    - **Offline-Ready:** If you have no signal when booking, Bikefix saves the job locally and queues the sealed request in your offline outbox — sending it automatically the moment you reconnect.
    - **No redundant Share clutter:** Because the job is already pre-shared with the shop, `/jobs` shows a clean **Sent to &lt;Shop&gt;** badge without a redundant `Share` button (a collapsed **Backup Sync Link &amp; QR** toggle stays available inside `/job/:id` if you ever want to open it on another device). If you create a personal local job *without* choosing a shop, it stays 100% on your device and keeps the manual **Share** button.
@@ -112,7 +114,7 @@ flowchart LR
   - Point your phone camera at the unique single-use QR code shown on the front desk screen (`/shop/:shopSlug/checkin?t=...`). Even if you have never used Bikefix before, there is no account creation or role picker — scanning immediately claims your unique ticket (e.g. `#K4M9`) and pops it open on the front desk computer!
   - Optionally enter your **Name** and **Phone Number** on your phone (or let the desk fill everything in while you hold your bike) and tap **Save My Details &amp; Open Live Ticket** — as the shop fills in your bike details and sends it to the workshop `To-Do` queue, your phone and permanent bike garage update live.
 - **Or if reception already typed up a job for you:**
-  - Scan the shop's printed or on-screen **Tracking QR** code (`ro=1`). Even on a brand-new phone, Bikefix automatically sets up Customer mode and opens your live repair ticket straight away — or click **Track** on `/jobs` to paste a Tracking Link manually.
+  - Scan the shop's printed or on-screen **Tracking QR** code (`ro=1`). Even on a brand-new phone, Bikefix automatically sets up Cyclist mode and opens your live repair ticket straight away.
   - **View & Chat (`ro=1`)** links let you watch live status updates, view parts/labour totals & invoices, and chat with the workshop without accidentally overwriting workshop fields.
 
 ---
@@ -145,7 +147,7 @@ While your bike is in the workshop:
 3. **Stays on Your Bike Forever &amp; Hand Over When Selling (`Export` / `Import Bike History`):**
    - Even if you later archive or delete the old job card from `/jobs`, the cryptographically verified signed-off service record stays permanently attached to your bike's history on your device.
    - If you sell or give away the bike, open its **History** drawer (or job detail page) and click **Export Bike History**. Bikefix downloads a portable `.json` file containing the bike specs, frame number, and full service log — **without sharing your personal phone number or email** — while keeping every bike shop's **ECDSA P-256** signature intact.
-   - The new owner simply clicks **Import Bike History** under **Bikes** on `/jobs` and selects that file; their browser automatically re-verifies every shop signature (`🔐 Verified Signature`) and adds the bike and its complete verified history into their own garage.
+   - The new owner simply clicks **Import Bike History** under **Bikes** on `/jobs` (below the Jobs list) and selects that file; their browser automatically re-verifies every shop signature (`🔐 Verified Signature`) and adds the bike and its complete verified history into their own garage.
 
 > **Where is my data at this step?**
 > - Saved permanently in your browser's local storage (`localStorage` / IndexedDB) and included in any personal backup or multi-device sync you enable.
@@ -170,7 +172,7 @@ Because Bikefix stores your data on your device by default, clearing your browse
 
 ---
 
-## At-a-Glance: Where Every Piece of Customer Data Lives
+## At-a-Glance: Where Every Piece of Cyclist Data Lives
 
 | Your Data | Stored on Your Device? | Sent to a Bike Shop? | Stored in Cloud (Firestore)? | Readable by Bikefix / Firebase? |
 | :--- | :---: | :---: | :---: | :---: |

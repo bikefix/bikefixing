@@ -212,6 +212,75 @@ export function triggerFileDownload(contentStr, filename, mimeType = 'applicatio
   URL.revokeObjectURL(url)
 }
 
+/**
+ * Verifies signed-off records asynchronously and updates matching `[data-signoff-verify-badge]` pills.
+ */
+export function verifySignOffBadges(wrapper, items = [], core = localFirst) {
+  if (!wrapper || !Array.isArray(items) || items.length === 0) return
+  const updateVerifyBadge = (badgeKey, check) => {
+    const badgeEl = wrapper.querySelector(
+      `[data-signoff-verify-badge="${String(badgeKey).replace(/"/g, '\\"')}"]`
+    )
+    if (!badgeEl) return
+    if (check && check.valid) {
+      badgeEl.textContent = '🔐 Verified Signature'
+      badgeEl.classList.add('is-verified')
+      badgeEl.classList.remove('is-invalid')
+      badgeEl.setAttribute('data-verified', 'true')
+    } else {
+      badgeEl.textContent = '⚠️ Signature Mismatch'
+      badgeEl.classList.add('is-invalid')
+      badgeEl.classList.remove('is-verified')
+      badgeEl.setAttribute('data-verified', 'false')
+    }
+  }
+  items.forEach(({ badgeKey, signOff, verifyOpts }) => {
+    if (!badgeKey || !signOff) return
+    core
+      .verifyJobSignOff(signOff, verifyOpts)
+      .then((res) => updateVerifyBadge(badgeKey, res))
+      .catch(() => updateVerifyBadge(badgeKey, { valid: false }))
+  })
+}
+
+/** Snapshots active focus and matching input values across a DOM re-render. */
+export function captureInputDrafts(wrapper, fieldIds = [], { onlyDirty = false } = {}) {
+  const drafts = {}
+  const activeElId =
+    typeof document !== 'undefined' &&
+    document.activeElement &&
+    wrapper &&
+    wrapper.contains(document.activeElement)
+      ? document.activeElement.id
+      : ''
+  if (!wrapper) return { drafts, activeElId }
+  fieldIds.forEach((id) => {
+    const el = wrapper.querySelector(`#${id}`)
+    if (!el) return
+    if (onlyDirty ? el.value !== el.defaultValue : el.value !== '') {
+      drafts[id] = el.value
+    }
+  })
+  return { drafts, activeElId }
+}
+
+/** Restores snapshotted draft input values and focus after a DOM re-render. */
+export function restoreInputDrafts(wrapper, snapshot, { restoreFocus = true, onlyIfChanged = false } = {}) {
+  if (!wrapper || !snapshot) return
+  Object.entries(snapshot.drafts || {}).forEach(([id, val]) => {
+    const el = wrapper.querySelector(`#${id}`)
+    if (el && (!onlyIfChanged || el.value !== val)) {
+      el.value = val
+    }
+  })
+  if (restoreFocus && snapshot.activeElId) {
+    const refocused = wrapper.querySelector(`#${snapshot.activeElId}`)
+    if (refocused && typeof refocused.focus === 'function') {
+      refocused.focus()
+    }
+  }
+}
+
 export function checkURLHashForDeviceSync() {
   if (typeof window === 'undefined' || !window.location) return null
   const hash = String(window.location.hash || '').trim()

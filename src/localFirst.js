@@ -2959,31 +2959,57 @@ class LocalFirstCore extends EventTarget {
     }
   }
 
-  _serializeHabit(habit, cutoffKey) {
-    const h = {
+  /** Builds the shared domain fields serialized for both workshop state and per-job shares. */
+  _serializeJobBase(habit) {
+    const base = {
       id: habit.id,
       updatedAt: habit.updatedAt || Date.now(),
-      name: habit.name || this.deriveNameFromId(habit.id),
       type: habit.type || 'positive',
       description: habit.description || '',
       category: habit.category || 'Repair',
+      createdAt: habit.createdAt || this.getTodayKey()
+    }
+    if (habit.createdByRole) base.createdByRole = habit.createdByRole
+    if (habit.shopId) base.shopId = habit.shopId
+    if (habit.shopName) base.shopName = habit.shopName
+    if (habit.shopPublicKey) base.shopPublicKey = habit.shopPublicKey
+    if (Number.isFinite(Number(habit.maxPrice)) && Number(habit.maxPrice) > 0) {
+      base.maxPrice = Number(habit.maxPrice)
+    }
+    if (habit.signOff && typeof habit.signOff === 'object') {
+      base.signOff = { ...habit.signOff }
+    }
+    if (habit.invoice && typeof habit.invoice === 'object') {
+      base.invoice = { ...habit.invoice }
+    }
+    if (habit.walkInCustomerContactSyncAt) {
+      base.walkInCustomerContactSyncAt = habit.walkInCustomerContactSyncAt
+    }
+    if (habit.loanerTag) {
+      base.loanerTag = String(habit.loanerTag)
+    }
+    if (Array.isArray(habit.bookingTriage) && habit.bookingTriage.length > 0) {
+      base.bookingTriage = habit.bookingTriage.map((t) => String(t))
+    }
+    STATUSES.forEach((st) => {
+      if (habit[st]) base[st] = habit[st]
+    })
+    return base
+  }
+
+  _serializeHabit(habit, cutoffKey) {
+    const h = {
+      ...this._serializeJobBase(habit),
+      name: habit.name || this.deriveNameFromId(habit.id),
       colorTheme:
         habit.colorTheme ||
         (habit.theBike && habit.theBike.color) ||
-        this.getDefaultColorForId(habit.id),
-      createdAt: habit.createdAt || this.getTodayKey()
+        this.getDefaultColorForId(habit.id)
     }
 
-    if (habit.createdByRole) h.createdByRole = habit.createdByRole
-    if (habit.shopId) h.shopId = habit.shopId
-    if (habit.shopName) h.shopName = habit.shopName
-    if (habit.shopPublicKey) h.shopPublicKey = habit.shopPublicKey
     if (habit.ownerPublicKey) h.ownerPublicKey = habit.ownerPublicKey
     if (habit.dailyTarget !== undefined && habit.dailyTarget !== 1) {
       h.dailyTarget = habit.dailyTarget
-    }
-    if (Number.isFinite(Number(habit.maxPrice)) && Number(habit.maxPrice) > 0) {
-      h.maxPrice = Number(habit.maxPrice)
     }
     if (habit.theBike) h.theBike = habit.theBike
     if (habit.bike) h.bike = habit.bike
@@ -2998,28 +3024,10 @@ class LocalFirstCore extends EventTarget {
     if (habit.booking && typeof habit.booking === 'object') {
       h.booking = { ...habit.booking }
     }
-    if (habit.signOff && typeof habit.signOff === 'object') {
-      h.signOff = { ...habit.signOff }
-    }
-    if (habit.invoice && typeof habit.invoice === 'object') {
-      h.invoice = { ...habit.invoice }
-    }
     if (habit.shopBilling && typeof habit.shopBilling === 'object') {
       h.shopBilling = { ...habit.shopBilling }
     }
-    if (habit.walkInCustomerContactSyncAt) {
-      h.walkInCustomerContactSyncAt = habit.walkInCustomerContactSyncAt
-    }
-    if (habit.loanerTag) {
-      h.loanerTag = String(habit.loanerTag)
-    }
-    if (Array.isArray(habit.bookingTriage) && habit.bookingTriage.length > 0) {
-      h.bookingTriage = habit.bookingTriage.map((t) => String(t))
-    }
     if (habit.status !== undefined) h.status = habit.status
-    STATUSES.forEach((st) => {
-      if (habit[st]) h[st] = habit[st]
-    })
     if (habit.chat && typeof habit.chat === 'object') h.chat = habit.chat
     if (habit.parentId) h.parentId = habit.parentId
     if (habit.parentDependency && habit.parentDependency !== 'none') {
@@ -4743,25 +4751,17 @@ class LocalFirstCore extends EventTarget {
 
   getPerHabitPayload(habit) {
     if (!habit) return null
-    const todayStr = this.getTodayKey()
     const linkedBike = habit.bike ? this.getBike(habit.bike) : null
     const payload = {
+      ...this._serializeJobBase(habit),
       habitId: habit.id,
-      id: habit.id,
-      updatedAt: habit.updatedAt || Date.now(),
       name: habit.name,
-      type: habit.type || 'positive',
-      description: habit.description || '',
-      category: habit.category || 'Repair',
       dailyTarget: habit.dailyTarget || 1,
       colorTheme: habit.colorTheme || (habit.theBike && habit.theBike.color) || '#33B679',
       enableChat: Boolean(habit.enableChat || (habit.sharing && habit.sharing.enableChat)),
-      ...(habit.createdByRole ? { createdByRole: habit.createdByRole } : {}),
-      createdAt: habit.createdAt || todayStr,
       logs: habit.logs || {},
       shopId: habit.shopId || this.getActiveShopId(),
       shopName: habit.shopName || (this.state.profile && this.state.profile.shopName) || '',
-      ...(habit.shopPublicKey ? { shopPublicKey: habit.shopPublicKey } : {}),
       // Never leak private shop part costs/order info in shared customer job payloads,
       // and avoid bloating every shared job with megabytes of unrelated Base64 part thumbnails.
       shopPartsCatalogue: (() => {
@@ -4801,9 +4801,6 @@ class LocalFirstCore extends EventTarget {
       phone: habit.phone || (habit.customer && habit.customer.phone) || '',
       email: habit.email || (habit.customer && habit.customer.email) || '',
       services: Array.isArray(habit.services) ? habit.services : [],
-      ...(Number.isFinite(Number(habit.maxPrice)) && Number(habit.maxPrice) > 0
-        ? { maxPrice: Number(habit.maxPrice) }
-        : {}),
       due: habit.due || '',
       dueAtShop: habit.dueAtShop || '',
       ...(habit.booking && typeof habit.booking === 'object'
@@ -4815,19 +4812,6 @@ class LocalFirstCore extends EventTarget {
             delete cleanedBooking.bookingRequestId
             return { booking: cleanedBooking }
           })()
-        : {}),
-      ...(habit.invoice && typeof habit.invoice === 'object'
-        ? { invoice: { ...habit.invoice } }
-        : {}),
-      ...(habit.signOff && typeof habit.signOff === 'object'
-        ? { signOff: { ...habit.signOff } }
-        : {}),
-      ...(habit.walkInCustomerContactSyncAt
-        ? { walkInCustomerContactSyncAt: habit.walkInCustomerContactSyncAt }
-        : {}),
-      ...(habit.loanerTag ? { loanerTag: String(habit.loanerTag) } : {}),
-      ...(Array.isArray(habit.bookingTriage) && habit.bookingTriage.length > 0
-        ? { bookingTriage: habit.bookingTriage.map((t) => String(t)) }
         : {}),
       ...(() => {
         const p = this.state?.profile || {}
@@ -4846,10 +4830,6 @@ class LocalFirstCore extends EventTarget {
       status: getStatus(habit),
       chat: habit.chat || {}
     }
-
-    STATUSES.forEach((st) => {
-      if (habit[st]) payload[st] = habit[st]
-    })
 
     return payload
   }

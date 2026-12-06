@@ -22,7 +22,8 @@ import {
   triggerFileDownload,
   renderPartPickerRowHtml,
   preserveEmulatorQuery,
-  navigateApp
+  navigateApp,
+  verifySignOffBadges
 } from './viewUtils.js'
 import { renderShareModalHtml, bindShareModalEvents } from './jobs/ShareModal.js'
 import {
@@ -876,9 +877,6 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
             `
                 : ''
             }
-            <!--<button type="button" id="btn-toggle-import" class="btn btn-secondary">
-              ${isCustomer ? 'Track' : 'Import'}
-            </button> -->
             ${
               isCustomer
                 ? `
@@ -1575,7 +1573,7 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
                     ? 'Click "+Job" above to book in a bike locally, or move a job to ToDo for the mechanic.'
                     : isMechanic
                       ? 'When a job is marked "ToDo", it will appear here ready for you to add parts, labour, and workshop notes.'
-                      : 'Click "Track Shared Job" to open a job link from your bike shop, or "+ Book Job for My Bike" to start one for your bike.'
+                      : 'Scan a Tracking QR link from your bike shop, or click "+ Job" above to book a repair for your bike.'
                 }
               </p>
             </div>
@@ -2007,30 +2005,10 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
 
     if (expandedBikeHistoryId) {
       const expandedHistory = localFirst.getBikeFullHistory(expandedBikeHistoryId)
-      expandedHistory.forEach((entry) => {
-        if (entry && entry.signedOff && entry.signOff && entry.id) {
-          localFirst
-            .verifyJobSignOff(entry.signOff)
-            .then((res) => {
-              const badgeEl = wrapper.querySelector(
-                `[data-signoff-verify-badge="${String(entry.id).replace(/"/g, '\\"')}"]`
-              )
-              if (!badgeEl) return
-              if (res && res.valid) {
-                badgeEl.textContent = '🔐 Verified Signature'
-                badgeEl.classList.add('is-verified')
-                badgeEl.classList.remove('is-invalid')
-                badgeEl.setAttribute('data-verified', 'true')
-              } else {
-                badgeEl.textContent = '⚠️ Signature Mismatch'
-                badgeEl.classList.add('is-invalid')
-                badgeEl.classList.remove('is-verified')
-                badgeEl.setAttribute('data-verified', 'false')
-              }
-            })
-            .catch(() => {})
-        }
-      })
+      const badgeVerifyTasks = expandedHistory
+        .filter((entry) => entry && entry.signedOff && entry.signOff && entry.id)
+        .map((entry) => ({ badgeKey: entry.id, signOff: entry.signOff }))
+      verifySignOffBadges(wrapper, badgeVerifyTasks)
     }
   }
 

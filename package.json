@@ -1,6 +1,6 @@
 {
   "name": "bikefix",
-  "version": "3.2.4",
+  "version": "3.2.5",
   "private": true,
   "type": "module",
   "scripts": {
@@ -20,7 +20,7 @@
     "test:e2e:options": "node tests/run-e2e-emulator.mjs --watch --only=options-reminders",
     "test:e2e:six-shops": "node tests/run-e2e-emulator.mjs --watch --only=six-shops-map-nearest",
     "test:functions:emulator": "node tests/run-e2e-emulator.mjs --functions-only",
-    "test:production": "npm run build && (cd functions && npm run build) && npx vitest run && npm run test:e2e:emulator",
+    "test:production": "npx eslint src tests --ext .js,.cjs,.mjs --max-warnings=0 && npm run build && (cd functions && npm run build) && npx vitest run && npm run test:e2e:emulator",
     "build-only": "vite build",
     "lint": "eslint . --ext .js,.cjs,.mjs --fix --ignore-path .gitignore",
     "format": "prettier --write src/",

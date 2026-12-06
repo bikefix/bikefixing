@@ -189,7 +189,7 @@ export function renderLoginView(container, app) {
                 class="btn ${role === 'customer' ? 'btn-primary' : 'btn-secondary'}"
                 data-testid="select-role-customer"
               >
-                &#128690; Customer
+                &#128690; Cyclist
               </button>
             </div>
           </div>

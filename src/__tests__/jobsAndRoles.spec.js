@@ -40,7 +40,7 @@ describe('Jobs, Bikes, Roles & Routing', () => {
     resetTestEnv()
   })
 
-  it('prompts first-time visitors on /jobs to choose Bike Shop or Customer', () => {
+  it('prompts first-time visitors on /jobs to choose Bike Shop or Cyclist', () => {
     const container = document.createElement('div')
     expect(localFirst.hasRole()).toBe(false)
 
@@ -50,7 +50,7 @@ describe('Jobs, Bikes, Roles & Routing', () => {
     expect(onboarding).not.toBeNull()
     expect(onboarding.textContent).toContain('Choose your role. Data stays on this device; no account is needed.')
     expect(onboarding.textContent).toContain('Bike Shop')
-    expect(onboarding.textContent).toContain('Customer')
+    expect(onboarding.textContent).toContain('Cyclist')
     expect(onboarding.textContent).toContain('Manage your bikes and jobs, or track a repair link from your shop.')
     expect(onboarding.textContent).toContain('Manage all jobs and shop parts, and share private links with customers.')
 

@@ -101,7 +101,7 @@ export const FEATURE_OPTION_DEFS = Object.freeze([
     role: 'mechanic',
     title: 'Bench Safety Checklist, Spec Recall & Next-Check Sign-Off',
     description:
-      'Brakes/chain/tyres quick checks, past parts fitted on the bike, and optional customer next-check reminder on Sign-Off.'
+      'Brakes/chain/tyres quick checks, past parts fitted on the bike, and optional cyclist next-check reminder on Sign-Off.'
   },
   {
     key: 'mechChatTemplates',

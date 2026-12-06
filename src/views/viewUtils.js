@@ -65,7 +65,7 @@ export function roleLabelFor(role) {
   if (role === 'shop') return 'Bike Shop Owner'
   if (role === 'mechanic') return 'Mechanic'
   if (role === 'receptionist') return 'Receptionist'
-  return 'Customer'
+  return 'Cyclist'
 }
 
 export function roleIconFor(role) {

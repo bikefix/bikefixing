@@ -88,7 +88,9 @@ export function renderCheckInView(container, app, params = {}) {
   const savedBikes = isReturningCustomer ? localFirst.state?.bikes || [] : []
 
   let draftName =
-    isReturningCustomer && existingProfile.displayName !== 'Walk-In Customer'
+    isReturningCustomer &&
+    existingProfile.displayName !== 'Walk-In Cyclist' &&
+    existingProfile.displayName !== 'Walk-In Customer'
       ? String(existingProfile.displayName || '').trim()
       : ''
   let draftPhone = isReturningCustomer ? String(existingProfile.phone || '').trim() : ''
@@ -133,13 +135,18 @@ export function renderCheckInView(container, app, params = {}) {
     const cleanName = String(customerName || '').trim()
     if (!localFirst.hasRole()) {
       localFirst.setRole('customer', {
-        displayName: cleanName || 'Walk-In Customer',
+        displayName: cleanName || 'Walk-In Cyclist',
         phone: customerPhone,
         email: customerEmail
       })
     } else if (localFirst.state.role === 'customer') {
       const nextProfile = { ...(localFirst.state.profile || {}) }
-      if (cleanName && (!nextProfile.displayName || nextProfile.displayName === 'Walk-In Customer')) {
+      if (
+        cleanName &&
+        (!nextProfile.displayName ||
+          nextProfile.displayName === 'Walk-In Cyclist' ||
+          nextProfile.displayName === 'Walk-In Customer')
+      ) {
         nextProfile.displayName = cleanName
       }
       if (customerPhone && !nextProfile.phone) nextProfile.phone = customerPhone
@@ -153,7 +160,7 @@ export function renderCheckInView(container, app, params = {}) {
         uid: localFirst.CLIENT_ID,
         role: localFirst.state.role || 'customer',
         displayName:
-          localFirst.state.profile?.displayName || cleanName || 'Walk-In Customer'
+          localFirst.state.profile?.displayName || cleanName || 'Walk-In Cyclist'
       }
     }
 

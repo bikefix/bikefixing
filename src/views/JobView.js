@@ -251,7 +251,7 @@ export function renderJobView(container, app, params = {}) {
           ? '&#128736; Mechanic'
           : role === 'receptionist'
             ? '&#128203; Receptionist'
-            : '&#128690; Customer'
+            : '&#128690; Cyclist'
     const st = getStatus(job)
     const isReadOnly = Boolean(job.sharing && job.sharing.readOnly)
     const isShared = Boolean(job.sharing && job.sharing.enabled)
@@ -370,7 +370,7 @@ export function renderJobView(container, app, params = {}) {
                 <span>
                   &#9989; <strong>Accepted</strong> by ${escapeHtml(job.booking.shopName || job.shopName || 'Bike Shop')}!
                   ${job.booking.shopConfirmedTime ? `Confirmed drop-off time: <strong>${escapeHtml(job.booking.shopConfirmedTime)}</strong>.` : ''}
-                  ${job.booking.customerDropOffTime ? ` (Customer requested: ${escapeHtml(job.booking.customerDropOffTime)})` : ''}
+                  ${job.booking.customerDropOffTime ? ` (${isCustomer ? 'You requested' : 'Customer requested'}: ${escapeHtml(job.booking.customerDropOffTime)})` : ''}
                 </span>
               </div>
             `
@@ -390,7 +390,7 @@ export function renderJobView(container, app, params = {}) {
           <div>
             <h2>${job.name}</h2>
             <div class="job-detail-sub">
-              ${job.customer?.name ? `<span><strong>Customer:</strong> ${job.customer.name}</span>` : ''}
+              ${job.customer?.name ? `<span><strong>${isCustomer ? 'Cyclist' : 'Customer'}:</strong> ${job.customer.name}</span>` : ''}
               ${job.phone || job.customer?.phone ? `<span><strong>Phone:</strong> ${job.phone || job.customer.phone}</span>` : ''}
               ${job.due ? `<span><strong>Due:</strong> ${job.due}</span>` : ''}
               ${!showBookingWorkflow && directDropOffTime ? `<span><strong>Drop-off:</strong> ${escapeHtml(directDropOffTime)}</span>` : ''}
@@ -978,7 +978,7 @@ export function renderJobView(container, app, params = {}) {
                 featureOptions.mechBenchChecklist
                   ? `
                 <label class="form-field" style="margin: 0; font-size: 0.85rem;">
-                  <span>Optional Recommended Next Customer Check (attaches a reminder to customer&rsquo;s bike)</span>
+                  <span>Optional Recommended Next Cyclist Check (attaches a reminder to cyclist&rsquo;s bike)</span>
                   <select id="signoff-recommended-check" data-testid="signoff-recommended-check" class="form-select">
                     <option value="">None</option>
                     <option value="Check Chain Wear|90">Check Chain Wear (90 days)</option>
@@ -1142,7 +1142,7 @@ export function renderJobView(container, app, params = {}) {
               </p>
             </div>
             <label class="form-field">
-              <span>Customer Tracking &amp; Chat Link</span>
+              <span>${isCustomer ? 'Cyclist Tracking &amp; Chat Link' : 'Customer Tracking &amp; Chat Link'}</span>
               <input type="text" readonly value="${escapeHtml(links.customerUrl)}" />
             </label>
             ${
@@ -1187,7 +1187,7 @@ export function renderJobView(container, app, params = {}) {
                 </p>
               </div>
               <label class="form-field">
-                <span>Customer Tracking &amp; Chat Link</span>
+                <span>${isCustomer ? 'Cyclist Tracking &amp; Chat Link' : 'Customer Tracking &amp; Chat Link'}</span>
                 <input type="text" readonly value="${escapeHtml(links.customerUrl)}" />
               </label>
               ${
@@ -1778,7 +1778,7 @@ export function renderJobView(container, app, params = {}) {
             ? 'Mechanic'
             : localFirst.state.role === 'receptionist'
               ? 'Receptionist'
-              : 'Customer')
+              : 'Cyclist')
       const currentJob = findJob() || job
       const now = Date.now()
       const msgId = `msg_${now}_${Math.random().toString(36).substring(2, 8)}`

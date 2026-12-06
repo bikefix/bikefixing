@@ -68,7 +68,7 @@ async function run() {
     await pageA.fill('#onboarding-display-name', 'Private Client Alpha')
     await pageA.click('#btn-choose-customer')
     await pageA.waitForFunction(() =>
-      document.querySelector('[data-testid="active-role-badge"]')?.textContent.includes('Customer')
+      document.querySelector('[data-testid="active-role-badge"]')?.textContent.includes('Cyclist')
     )
 
     await pageA.click('[data-testid="btn-add-bike"]')

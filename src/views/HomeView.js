@@ -296,7 +296,7 @@ export function renderHomeView(container, app, params = {}) {
     locPanelEl.style.display = ''
     locPanelEl.innerHTML = `
       <div class="job-card-header" style="margin-bottom: 8px;">
-        <strong>&#128205; Your Location (Customer)</strong>
+        <strong>&#128205; Your Location (Cyclist)</strong>
         <button type="button" id="btn-close-customer-loc" class="btn btn-text btn-sm">Close</button>
       </div>
       <div class="form-row-3" style="margin-bottom: 8px;">

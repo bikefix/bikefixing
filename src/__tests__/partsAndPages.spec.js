@@ -1807,7 +1807,7 @@ describe('Parts Catalogue, Pictures & Storefront Pages', () => {
     expect(bikeHomeApp.user.role).toBe('customer')
     expect(bikeHomeEl.querySelector('.jobs-view')).not.toBeNull()
     expect(bikeHomeEl.querySelector('[data-testid="active-role-badge"]')?.textContent).toContain(
-      'Customer'
+      'Cyclist'
     )
     expect(bikeHomeEl.querySelector('[data-testid="btn-add-bike"]')).not.toBeNull()
     bikeHomeEl.querySelector('[data-testid="btn-add-bike"]').click()

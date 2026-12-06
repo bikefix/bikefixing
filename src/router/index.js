@@ -22,7 +22,7 @@ const loadAssumedRoleView = (loadView, role, fallbackName) => () =>
 const loadCustomerHomeView = loadAssumedRoleView(
   () => import('../views/JobsView.js').then((m) => m.renderJobsView),
   'customer',
-  'Customer'
+  'Cyclist'
 )
 const loadReceptionistHomeView = loadAssumedRoleView(
   () => import('../views/JobsView.js').then((m) => m.renderJobsView),

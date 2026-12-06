@@ -449,7 +449,7 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
           if (!decryptedJob) throw new Error('Could not load shared job')
           if (!localFirst.hasRole() && isCustomerTrackingQrScan) {
             const custDisplayName =
-              String(decryptedJob.customer?.name || '').trim() || 'Customer'
+              String(decryptedJob.customer?.name || '').trim() || 'Cyclist'
             localFirst.setRole('customer', { displayName: custDisplayName })
             if (app) {
               app.user = {
@@ -915,7 +915,7 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
                       ${
                         pendingNotificationPromptJob.denied
                           ? 'Browser notifications are currently blocked in site settings. Allow them in your browser settings to get alerts when your bike is ready, awaiting your reply, or has new messages.'
-                          : `Turn on browser notifications so we can alert you when <strong>${escapeAttr(pendingNotificationPromptJob.name)}</strong> is ready, awaiting customer reply, or has new messages.`
+                          : `Turn on browser notifications so we can alert you when <strong>${escapeAttr(pendingNotificationPromptJob.name)}</strong> is ready, awaiting your reply, or has new messages.`
                       }
                     </div>
                   </div>
@@ -1316,7 +1316,7 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
 
               <div class="form-row-3" data-testid="receptionist-top-customer-fields">
                 <label class="form-field">
-                  <span>Customer Name</span>
+                  <span>${isCustomer ? 'Your Name' : 'Customer Name'}</span>
                   <input type="text" id="new-customer-name" placeholder="Name" value="${escapeAttr(
                     selectedCustomerForCreate?.name || selectedBikeForCreate?.customer?.name || ''
                   )}" />
@@ -1421,7 +1421,7 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
                 ? `
               <div class="form-row-3">
                 <label class="form-field">
-                  <span>Customer Name</span>
+                  <span>${isCustomer ? 'Your Name' : 'Customer Name'}</span>
                   <input type="text" id="new-customer-name" placeholder="Name" value="${escapeAttr(
                     selectedBikeForCreate?.customer?.name || (isCustomer ? displayName : '')
                   )}" />

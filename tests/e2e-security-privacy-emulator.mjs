@@ -56,7 +56,7 @@ async function run() {
     await page.fill('#onboarding-display-name', 'Test Customer')
     await page.click('#btn-choose-customer')
     await page.waitForFunction(() =>
-      document.querySelector('[data-testid="active-role-badge"]')?.textContent.includes('Customer')
+      document.querySelector('[data-testid="active-role-badge"]')?.textContent.includes('Cyclist')
     )
 
     const xssPayload = '"/><img src=x onerror="window.__XSS_PWNED__=true">'

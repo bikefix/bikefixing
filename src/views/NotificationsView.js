@@ -13,7 +13,7 @@ const NOTIFICATION_PREF_ROWS = [
     id: 'pref-notif-awaiting-customer',
     testId: 'pref-notif-awaiting-customer',
     key: 'awaitingCustomer',
-    title: 'Awaiting Customer (<code>AwaitingCustomer</code>)',
+    title: 'Awaiting Cyclist (<code>AwaitingCustomer</code>)',
     description:
       'Alert me when the workshop needs my reply or approval on extra parts/quotes.'
   },

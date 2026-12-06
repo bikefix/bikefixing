@@ -86,7 +86,7 @@ export function renderRoleOnboarding(wrapper, onSelected, options = {}) {
         <div class="role-choice-grid">
           <button type="button" id="btn-choose-customer" class="role-choice-btn" data-role="customer">
             <span class="role-icon">&#128690;</span>
-            <span class="role-title">I'm a Customer</span>
+            <span class="role-title">I'm a Cyclist</span>
             <span class="role-desc">
               Manage your bikes and jobs, or track a repair link from your shop.
             </span>
@@ -199,7 +199,7 @@ export function renderRoleOnboarding(wrapper, onSelected, options = {}) {
   }
   bindQuickRole('#btn-choose-mechanic', 'mechanic', 'Mechanic')
   bindQuickRole('#btn-choose-receptionist', 'receptionist', 'Receptionist')
-  bindQuickRole('#btn-choose-customer', 'customer', 'Customer')
+  bindQuickRole('#btn-choose-customer', 'customer', 'Cyclist')
 
   const onboardingInstallBtn = wrapper.querySelector('#btn-pwa-install-onboarding')
   if (onboardingInstallBtn) {

@@ -2,7 +2,7 @@ import localFirst, { FEATURE_OPTION_DEFS } from '../localFirst.js'
 import { escapeAttr, escapeHtml, navigateApp, preserveEmulatorQuery } from './viewUtils.js'
 
 const ROLE_SECTIONS = [
-  { role: 'customer', title: '&#128690; Customer Options' },
+  { role: 'customer', title: '&#128690; Cyclist Options' },
   { role: 'mechanic', title: '&#128736; Mechanic Options' },
   { role: 'receptionist', title: '&#128203; Receptionist Options' },
   { role: 'shop', title: '&#127978; Bike Shop Owner Options' }

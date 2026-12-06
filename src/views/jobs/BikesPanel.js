@@ -31,7 +31,7 @@ export function renderAddBikePanelHtml({ isCustomer, displayName }) {
         </div>
         <div class="form-row-3">
           <label class="form-field">
-            <span>Owner / Customer Name</span>
+            <span>${isCustomer ? 'Owner / Cyclist Name' : 'Owner / Customer Name'}</span>
             <input type="text" id="bike-form-owner" value="${isCustomer ? displayName : ''}" placeholder="Owner name" />
           </label>
           <label class="form-field">
@@ -209,7 +209,7 @@ export function renderBikesListSectionHtml({
                             </div>
                             <div class="form-row-3">
                               <label class="form-field">
-                                <span>Owner / Customer Name</span>
+                                <span>${isCustomer ? 'Owner / Cyclist Name' : 'Owner / Customer Name'}</span>
                                 <input type="text" id="edit-bike-owner-${bike.id}" value="${escapeAttr(bike.customer?.name || '')}" />
                               </label>
                               <label class="form-field">

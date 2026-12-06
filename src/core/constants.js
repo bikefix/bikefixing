@@ -19,6 +19,7 @@ export const STORAGE_KEYS = Object.freeze({
   LAST_SYNCED_AT: 'bikefix_last_synced_at',
   CHAT_SOUND_ENABLED: 'bikefix_chat_sound_enabled',
   NOTIFICATION_PREFS: 'bikefix_notification_prefs',
+  FEATURE_OPTIONS: 'bikefix_feature_options',
   LAN_SYNC_URL: 'bikefix_lan_sync_url',
   LAN_PAIR_PROOF_PREFIX: 'bikefix_lan_pair_proof_',
   LAST_BACKUP_AT: 'bikefix_last_backup_at',
@@ -50,6 +51,108 @@ export const DEFAULT_NOTIFICATION_PREFS = Object.freeze({
   messages: true,
   bookingUpdates: true
 })
+
+export const DEFAULT_FEATURE_OPTIONS = Object.freeze({
+  custReminders: false,
+  custPassport: false,
+  custSeasonalAlerts: false,
+  mechBundles: false,
+  mechBenchChecklist: false,
+  mechChatTemplates: false,
+  recCollectionAlerts: false,
+  recDeskSummary: false,
+  recCustomerRecall: false,
+  shopMargins: false,
+  shopQueueLoad: false,
+  shopBookingTriage: false
+})
+
+export const FEATURE_OPTION_DEFS = Object.freeze([
+  {
+    key: 'custReminders',
+    role: 'customer',
+    title: 'Bike Maintenance Reminders & Care Log',
+    description:
+      'Interval reminders per bike (oil chain, check chain wear, tyre pressure), quick 1-tap care logs, and overdue alerts.'
+  },
+  {
+    key: 'custPassport',
+    role: 'customer',
+    title: 'Printable Bike Passport & Spend Summary',
+    description:
+      'Shows total logged maintenance spend and lets you print a framed ownership & verified history passport.'
+  },
+  {
+    key: 'custSeasonalAlerts',
+    role: 'customer',
+    title: 'Seasonal Care Tips & Annual Spend Insights',
+    description:
+      'Shows a gentle seasonal maintenance tip (winter wet-lube / summer wear check) and this-year spend.'
+  },
+  {
+    key: 'mechBundles',
+    role: 'mechanic',
+    title: '1-Tap Repair Bundles & Macros',
+    description:
+      'Quick workshop buttons (Puncture £20, Gear Tune £25, Brake Service £30, Safety Check £35) inside job detail.'
+  },
+  {
+    key: 'mechBenchChecklist',
+    role: 'mechanic',
+    title: 'Bench Safety Checklist, Spec Recall & Next-Check Sign-Off',
+    description:
+      'Brakes/chain/tyres quick checks, past parts fitted on the bike, and optional customer next-check reminder on Sign-Off.'
+  },
+  {
+    key: 'mechChatTemplates',
+    role: 'mechanic',
+    title: 'Quick Reply Templates & Voice Dictation',
+    description:
+      '1-tap quote & status reply chips in Job Chat plus microphone voice-to-note dictation on workshop logs.'
+  },
+  {
+    key: 'recCollectionAlerts',
+    role: 'receptionist',
+    title: 'Overdue Collection Follow-Ups & Courtesy Loaner Tag',
+    description:
+      'Highlights bikes waiting Ready for 3+ days and tracks shop loaner bikes or courtesy locks during handover.'
+  },
+  {
+    key: 'recDeskSummary',
+    role: 'receptionist',
+    title: 'Daily Front-Desk Counter Summary',
+    description:
+      'Shows a compact strip for today’s check-ins, unpaid vs. paid Ready jobs, and completed collections.'
+  },
+  {
+    key: 'recCustomerRecall',
+    role: 'receptionist',
+    title: 'Returning Customer Visit Recall & Loaner Handover Prompt',
+    description:
+      'Highlights prior workshop visits on jobs and reminds staff to collect courtesy loaners at handover.'
+  },
+  {
+    key: 'shopMargins',
+    role: 'shop',
+    title: 'Wholesale Margin Insights on Parts Catalogue',
+    description:
+      'Displays gross profit and margin percentage (price minus cost) per catalogue item and across your shop.'
+  },
+  {
+    key: 'shopQueueLoad',
+    role: 'shop',
+    title: 'Workshop Queue Busyness Badge',
+    description:
+      'Displays a live To-Do workload indicator (Light / Moderate / Busy Queue) on your workshop dashboard.'
+  },
+  {
+    key: 'shopBookingTriage',
+    role: 'shop',
+    title: 'Pre-Booking Triage Questions',
+    description:
+      'Adds quick equipment questions (Tubeless tyres, E-Bike battery key, Lock included) to the new-job booking form.'
+  }
+])
 
 const LEGACY_KEY_MIGRATIONS = Object.freeze([
   [STORAGE_KEYS.STATE, LEGACY_STORAGE_KEYS.STATE],

@@ -17,6 +17,24 @@ export function renderPartsCatalogueHtml({
     : null
   const q = partsSearchQuery.trim()
   const filteredParts = filterPartsList(partsCatalogue, q)
+  const showMargins = localFirst.state?.role === 'shop' && localFirst.isFeatureEnabled('shopMargins')
+  let marginTracked = 0
+  let totalProfitSum = 0
+  let totalRevenueSum = 0
+  if (showMargins) {
+    filteredParts.forEach((p) => {
+      const priv = localFirst.getPrivatePart(p.id)
+      const costNum = Number(priv?.cost || 0)
+      const revNum = (+p.itemPrice || 0) + (+p.labourPrice || 0)
+      if (costNum > 0 && revNum > 0) {
+        marginTracked += 1
+        totalProfitSum += revNum - costNum
+        totalRevenueSum += revNum
+      }
+    })
+  }
+  const avgMarginPct =
+    totalRevenueSum > 0 ? Math.round((totalProfitSum / totalRevenueSum) * 100) : 0
   return `
     <div class="card edit-card jobs-panel" data-testid="parts-catalogue-panel">
       <div class="card-title job-card-header">
@@ -201,6 +219,13 @@ export function renderPartsCatalogueHtml({
             value="${escapeAttr(partsSearchQuery)}"
           />
         </div>
+        ${
+          showMargins
+            ? `<div class="status-banner status-banner-info" data-testid="shop-margins-summary" style="margin-bottom: 10px;">
+                <span>&#128200; <strong>Wholesale Margins (${marginTracked} costed items):</strong> Avg Margin ${avgMarginPct}% · Est. Unit Profit Sum ${formatMoney(totalProfitSum, app)}</span>
+              </div>`
+            : ''
+        }
 
         <div class="part-picker-results" data-testid="parts-catalogue-table" style="max-height: 440px;">
           ${
@@ -214,9 +239,15 @@ export function renderPartsCatalogueHtml({
                     .join(' · ')
                   const total = (+p.itemPrice || 0) + (+p.labourPrice || 0)
                   const priv = localFirst.getPrivatePart(p.id)
+                  const privCostNum = Number(priv?.cost || 0)
+                  const marginText =
+                    showMargins && privCostNum > 0 && total > 0
+                      ? `Profit ${formatMoney(total - privCostNum, app)} (${Math.round(((total - privCostNum) / total) * 100)}%)`
+                      : ''
                   const privBits = priv
                     ? [
                         priv.cost ? `Cost ${formatMoney(priv.cost, app)}` : '',
+                        marginText,
                         priv.lastOrder ? `Last ordered: ${priv.lastOrder}` : '',
                         priv.orderedBy ? `By: ${priv.orderedBy}` : '',
                         priv.internalNotes ? priv.internalNotes : ''

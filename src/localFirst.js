@@ -45,7 +45,9 @@ import {
   migrateLegacyStorageKeys,
   COLLECTIONS,
   SIGNING_CONTRACTS,
-  DEFAULT_NOTIFICATION_PREFS
+  DEFAULT_NOTIFICATION_PREFS,
+  DEFAULT_FEATURE_OPTIONS,
+  FEATURE_OPTION_DEFS
 } from './core/constants.js'
 import {
   isFreewheelSoundEnabled,
@@ -83,7 +85,9 @@ export {
   STORAGE_KEYS,
   COLLECTIONS,
   SIGNING_CONTRACTS,
-  DEFAULT_NOTIFICATION_PREFS
+  DEFAULT_NOTIFICATION_PREFS,
+  DEFAULT_FEATURE_OPTIONS,
+  FEATURE_OPTION_DEFS
 }
 
 
@@ -932,6 +936,15 @@ class LocalFirstCore extends EventTarget {
 
   getNotificationPreferences() {
     const defaults = { ...DEFAULT_NOTIFICATION_PREFS }
+    const statePrefs = this.state?.allPreferences?.notificationPrefs
+    if (statePrefs && typeof statePrefs === 'object') {
+      return {
+        ready: statePrefs.ready !== false,
+        awaitingCustomer: statePrefs.awaitingCustomer !== false,
+        messages: statePrefs.messages !== false,
+        bookingUpdates: statePrefs.bookingUpdates !== false
+      }
+    }
     if (typeof localStorage === 'undefined') return defaults
     try {
       const raw = localStorage.getItem(STORAGE_KEYS.NOTIFICATION_PREFS)
@@ -970,8 +983,164 @@ class LocalFirstCore extends EventTarget {
         // ignore storage errors
       }
     }
-    this.emitChange('notification_preferences', { preferences: next })
+    if (!this.state) this.state = createInitialState()
+    if (!this.state.allPreferences || typeof this.state.allPreferences !== 'object') {
+      this.state.allPreferences = {
+        sortOrder: 'manual',
+        sortReverse: false,
+        showStreak: false,
+        showCount: true,
+        showDuration: false,
+        description: ''
+      }
+    }
+    this.state.allPreferences.notificationPrefs = { ...next, updatedAt: Date.now() }
+    this.state.updatedAt = Date.now()
+    this.saveState()
+  this.emitChange('notification_preferences', { preferences: next })
     return next
+  }
+
+  _defaultFeatureOptionStore() {
+    const syncScopes = {}
+    Object.keys(DEFAULT_FEATURE_OPTIONS).forEach((k) => {
+      syncScopes[k] = 'local'
+    })
+    return {
+      values: { ...DEFAULT_FEATURE_OPTIONS },
+      syncScopes,
+      keyUpdatedAt: {},
+      updatedAt: 0
+    }
+  }
+
+  _normalizeFeatureOptionStore(raw) {
+    const base = this._defaultFeatureOptionStore()
+    if (!raw || typeof raw !== 'object') return base
+    const srcValues = raw.values && typeof raw.values === 'object' ? raw.values : raw
+    const srcScopes = raw.syncScopes && typeof raw.syncScopes === 'object' ? raw.syncScopes : {}
+    const srcTimestamps =
+      raw.keyUpdatedAt && typeof raw.keyUpdatedAt === 'object' ? raw.keyUpdatedAt : {}
+    Object.keys(DEFAULT_FEATURE_OPTIONS).forEach((k) => {
+      if (srcValues[k] !== undefined) base.values[k] = Boolean(srcValues[k])
+      base.syncScopes[k] = srcScopes[k] === 'sync' ? 'sync' : 'local'
+      if (Number(srcTimestamps[k]) > 0) base.keyUpdatedAt[k] = Number(srcTimestamps[k])
+    })
+    base.updatedAt = Number(raw.updatedAt) || 0
+    return base
+  }
+
+  _readFeatureOptionStore() {
+    const stateOpts = this.state?.allPreferences?.featureOptions
+    if (stateOpts && typeof stateOpts === 'object') {
+      return this._normalizeFeatureOptionStore(stateOpts)
+    }
+    if (typeof localStorage !== 'undefined') {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEYS.FEATURE_OPTIONS)
+        if (raw) {
+          return this._normalizeFeatureOptionStore(JSON.parse(raw))
+        }
+      } catch {
+        // ignore storage parse error
+      }
+    }
+    return this._defaultFeatureOptionStore()
+  }
+
+  _serializeFeatureOptionsForSync() {
+    const store = this._readFeatureOptionStore()
+    const synced = { syncScopes: {}, keyUpdatedAt: {}, updatedAt: 0 }
+    let hasAnySynced = false
+    Object.keys(DEFAULT_FEATURE_OPTIONS).forEach((k) => {
+      if (store.syncScopes[k] === 'sync') {
+        hasAnySynced = true
+        synced[k] = Boolean(store.values[k])
+        synced.syncScopes[k] = 'sync'
+        synced.keyUpdatedAt[k] = store.keyUpdatedAt[k] || store.updatedAt || Date.now()
+        if (synced.keyUpdatedAt[k] > synced.updatedAt) {
+          synced.updatedAt = synced.keyUpdatedAt[k]
+        }
+      }
+    })
+    return hasAnySynced ? synced : undefined
+  }
+
+  _persistFeatureOptionStore(store) {
+    const normalized = this._normalizeFeatureOptionStore(store)
+    const flatStorage = {
+      ...normalized.values,
+      syncScopes: normalized.syncScopes,
+      keyUpdatedAt: normalized.keyUpdatedAt,
+      updatedAt: normalized.updatedAt
+    }
+    if (typeof localStorage !== 'undefined') {
+      try {
+        localStorage.setItem(STORAGE_KEYS.FEATURE_OPTIONS, JSON.stringify(flatStorage))
+      } catch {
+        // ignore storage errors
+      }
+    }
+    if (!this.state) this.state = createInitialState()
+    if (!this.state.allPreferences || typeof this.state.allPreferences !== 'object') {
+      this.state.allPreferences = {
+        sortOrder: 'manual',
+        sortReverse: false,
+        showStreak: false,
+        showCount: true,
+        showDuration: false,
+        description: ''
+      }
+    }
+    const hasCustomFeatureOpts =
+      normalized.updatedAt > 0 ||
+      Object.values(normalized.syncScopes).includes('sync') ||
+      Object.values(normalized.values).some(Boolean)
+    if (hasCustomFeatureOpts) {
+      this.state.allPreferences.featureOptions = flatStorage
+    } else if (this.state.allPreferences.featureOptions) {
+      delete this.state.allPreferences.featureOptions
+    }
+    return normalized
+  }
+
+  getFeatureOptions() {
+    return { ...this._readFeatureOptionStore().values }
+  }
+
+  getFeatureOptionSyncScopes() {
+    return { ...this._readFeatureOptionStore().syncScopes }
+  }
+
+  isFeatureEnabled(key) {
+    if (!key) return false
+    return Boolean(this.getFeatureOptions()[key])
+  }
+
+  setFeatureOptionSync(key, scope = 'local') {
+    if (!Object.prototype.hasOwnProperty.call(DEFAULT_FEATURE_OPTIONS, key)) return null
+    return this.setFeatureOptions({}, { [key]: scope === 'sync' ? 'sync' : 'local' })
+  }
+
+  setFeatureOptions(partialValues = {}, partialSyncScopes = {}) {
+    const store = this._readFeatureOptionStore()
+    const now = Date.now()
+    Object.keys(DEFAULT_FEATURE_OPTIONS).forEach((k) => {
+      if (partialValues && partialValues[k] !== undefined) {
+        store.values[k] = Boolean(partialValues[k])
+        store.keyUpdatedAt[k] = now
+      }
+      if (partialSyncScopes && partialSyncScopes[k] !== undefined) {
+        store.syncScopes[k] = partialSyncScopes[k] === 'sync' ? 'sync' : 'local'
+        store.keyUpdatedAt[k] = now
+      }
+    })
+    store.updatedAt = now
+    const saved = this._persistFeatureOptionStore(store)
+    this.state.updatedAt = now
+    this.saveState()
+    this.emitChange('feature_options', { options: saved.values, syncScopes: saved.syncScopes })
+    return { ...saved.values }
   }
 
   registerNotificationAdapter(name, handlerOrAdapter) {
@@ -1457,8 +1626,243 @@ class LocalFirstCore extends EventTarget {
       history: Array.isArray(bike.history)
         ? bike.history.map((entry) => this._normalizeBikeHistoryEntry(entry)).filter(Boolean)
         : [],
+      reminders: Array.isArray(bike.reminders)
+        ? bike.reminders.map((r) => this._normalizeBikeReminder(r)).filter(Boolean)
+        : [],
       createdAt: bike.createdAt || this.getTodayKey(),
       updatedAt: bike.updatedAt || Date.now()
+    }
+  }
+
+  _addDaysToDateKey(dateKey, days) {
+    const clean = String(dateKey || this.getTodayKey()).trim()
+    const baseMs = Date.parse(`${clean}T12:00:00Z`)
+    const safeBase = Number.isFinite(baseMs) ? baseMs : Date.now()
+    const offsetDays = Math.max(1, Number(days || 14) || 14)
+    const dt = new Date(safeBase + offsetDays * 86400000)
+    return dt.toISOString().slice(0, 10)
+  }
+
+  _normalizeBikeReminder(rem) {
+    if (!rem || typeof rem !== 'object') return null
+    const title = String(rem.title || '').trim()
+    if (!title) return null
+    const intervalDays = Math.max(1, Math.min(3650, Math.round(Number(rem.intervalDays || 30) || 30)))
+    const lastDoneDate = String(rem.lastDoneDate || this.getTodayKey()).trim()
+    const nextDueDate = String(
+      rem.nextDueDate || this._addDaysToDateKey(lastDoneDate, intervalDays)
+    ).trim()
+    return {
+      id:
+        String(rem.id || '').trim() ||
+        'rem_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 6),
+      title,
+      intervalDays,
+      lastDoneDate,
+      nextDueDate,
+      notes: String(rem.notes || '').trim(),
+      addedBy: String(rem.addedBy || '').trim(),
+      updatedAt: Number(rem.updatedAt) || Date.now()
+    }
+  }
+
+  async saveBikeReminder(bikeId, reminder = {}) {
+    const bike = this.getBike(bikeId)
+    if (!bike) return null
+    const normalized = this._normalizeBikeReminder(reminder)
+    if (!normalized) return null
+    if (!Array.isArray(bike.reminders)) bike.reminders = []
+    const idx = bike.reminders.findIndex((r) => r && r.id === normalized.id)
+    if (idx >= 0) bike.reminders[idx] = normalized
+    else bike.reminders.unshift(normalized)
+    bike.updatedAt = Date.now()
+    return await this.saveBike(bike)
+  }
+
+  async completeBikeReminder(bikeId, reminderId, { logToHistory = true } = {}) {
+    const bike = this.getBike(bikeId)
+    if (!bike || !Array.isArray(bike.reminders)) return null
+    const idx = bike.reminders.findIndex((r) => r && r.id === reminderId)
+    if (idx < 0) return null
+    const today = this.getTodayKey()
+    const existing = bike.reminders[idx]
+    const intervalDays = Math.max(1, Number(existing.intervalDays || 30) || 30)
+    bike.reminders[idx] = {
+      ...existing,
+      lastDoneDate: today,
+      nextDueDate: this._addDaysToDateKey(today, intervalDays),
+      updatedAt: Date.now()
+    }
+    if (logToHistory) {
+      await this.addBikeHistoryEntry(bikeId, {
+        date: today,
+        title: existing.title,
+        notes: existing.notes || `Maintenance reminder completed (every ${intervalDays}d)`,
+        addedBy: this.state?.profile?.displayName || 'Owner'
+      })
+      return this.getBike(bikeId)
+    }
+    bike.updatedAt = Date.now()
+    return await this.saveBike(bike)
+  }
+
+  async deleteBikeReminder(bikeId, reminderId) {
+    const bike = this.getBike(bikeId)
+    if (!bike || !Array.isArray(bike.reminders)) return null
+    bike.reminders = bike.reminders.filter((r) => r && r.id !== reminderId)
+    bike.updatedAt = Date.now()
+    return await this.saveBike(bike)
+  }
+
+  getDueBikeReminders(asOfDate = this.getTodayKey()) {
+    const bikes = Array.isArray(this.state?.bikes) ? this.state.bikes : []
+    const asOfMs = Date.parse(`${asOfDate}T12:00:00Z`) || Date.now()
+    const dueList = []
+    bikes.forEach((bike) => {
+      if (!bike || !Array.isArray(bike.reminders)) return
+      bike.reminders.forEach((r) => {
+        if (!r || !r.nextDueDate) return
+        if (r.nextDueDate <= asOfDate) {
+          const dueMs = Date.parse(`${r.nextDueDate}T12:00:00Z`) || asOfMs
+          const daysOverdue = Math.max(0, Math.round((asOfMs - dueMs) / 86400000))
+          dueList.push({
+            bike,
+            reminder: r,
+            daysOverdue,
+            isDueToday: daysOverdue === 0
+          })
+        }
+      })
+    })
+    return dueList.sort((a, b) => b.daysOverdue - a.daysOverdue)
+  }
+
+  getBikeConsumablesRecall(bikeId, excludeJobId = '') {
+    if (!bikeId) return []
+    const jobs = this.getJobsForBike(bikeId).filter((j) => j && j.id !== excludeJobId)
+    const items = []
+    const seen = new Set()
+    jobs.forEach((j) => {
+      const dateStr = j.createdAt || ''
+      ;(j.services || []).forEach((s) => {
+        const title = String(s?.title || '').trim()
+        if (!title) return
+        const key = `${title.toLowerCase()}|${s.type || ''}`
+        if (seen.has(key)) return
+        seen.add(key)
+        items.push({ title, type: s.type || 'part', date: dateStr })
+      })
+    })
+    return items.slice(0, 8)
+  }
+
+  getWorkshopQueueLoad() {
+    const jobs = Array.isArray(this.state?.jobs) ? this.state.jobs : []
+    const todoCount = jobs.filter((j) => j && getStatus(j) === 'ToDo').length
+    const level = todoCount >= 5 ? 'busy' : todoCount >= 2 ? 'moderate' : 'light'
+    const label =
+      level === 'busy'
+        ? `Busy Queue (${todoCount} in To-Do)`
+        : level === 'moderate'
+          ? `Moderate Queue (${todoCount} in To-Do)`
+          : `Light Queue (${todoCount} in To-Do)`
+    return { todoCount, level, label }
+  }
+
+  getDailyDeskSummary(todayKey = this.getTodayKey()) {
+    const jobs = Array.isArray(this.state?.jobs) ? this.state.jobs : []
+    let checkedInToday = 0
+    let readyUnpaid = 0
+    let readyPaid = 0
+    let collectedToday = 0
+    const overdueReady = []
+    const now = Date.now()
+    const THREE_DAYS_MS = 3 * 86400000
+
+    jobs.forEach((j) => {
+      if (!j) return
+      const st = getStatus(j)
+      if (j.createdAt === todayKey) checkedInToday += 1
+      if (st === 'Ready') {
+        if (j.invoice?.paid || j.invoice?.status === 'paid') readyPaid += 1
+        else readyUnpaid += 1
+        const readyTs =
+          j.Ready && typeof j.Ready === 'string' && !Number.isNaN(parseInt(j.Ready, 36))
+            ? parseInt(j.Ready, 36)
+            : Number(j.updatedAt || now)
+        const waitMs = now - readyTs
+        if (waitMs >= THREE_DAYS_MS || j.loanerTag) {
+          overdueReady.push({
+            job: j,
+            daysWaiting: Math.max(0, Math.floor(waitMs / 86400000)),
+            loanerTag: String(j.loanerTag || '').trim()
+          })
+        }
+      } else if (st === 'Collected') {
+        const colTs =
+          j.Collected && typeof j.Collected === 'string' && !Number.isNaN(parseInt(j.Collected, 36))
+            ? parseInt(j.Collected, 36)
+            : Number(j.updatedAt || 0)
+        if (colTs > 0 && new Date(colTs).toISOString().slice(0, 10) === todayKey) {
+          collectedToday += 1
+        }
+      }
+    })
+    return { checkedInToday, readyUnpaid, readyPaid, collectedToday, overdueReady }
+  }
+
+  getCustomerVisitHistory(job) {
+    if (!job || !Array.isArray(this.state?.jobs)) {
+      return { totalVisits: 0, lastVisit: null }
+    }
+    const custId = String(job.customerId || job.customer?.id || '').trim()
+    const custPhone = String(job.phone || job.customer?.phone || '')
+      .replace(/\s+/g, '')
+      .trim()
+    const custEmail = String(job.email || job.customer?.email || '')
+      .trim()
+      .toLowerCase()
+    const custName = String(job.customer?.name || '')
+      .trim()
+      .toLowerCase()
+    if (!custId && !custPhone && !custEmail && !custName) {
+      return { totalVisits: 0, lastVisit: null }
+    }
+    const prior = this.state.jobs
+      .filter((other) => {
+        if (!other || other.id === job.id) return false
+        const oId = String(other.customerId || other.customer?.id || '').trim()
+        const oPhone = String(other.phone || other.customer?.phone || '')
+          .replace(/\s+/g, '')
+          .trim()
+        const oEmail = String(other.email || other.customer?.email || '')
+          .trim()
+          .toLowerCase()
+        const oName = String(other.customer?.name || '')
+          .trim()
+          .toLowerCase()
+        return Boolean(
+          (custId && oId && custId === oId) ||
+            (custPhone && oPhone && custPhone === oPhone) ||
+            (custEmail && oEmail && custEmail === oEmail) ||
+            (custName && oName && custName === oName)
+        )
+      })
+      .sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0))
+    const latest = prior[0] || null
+    const latestCost = latest
+      ? (latest.services || []).reduce((s, srv) => s + +(srv?.price || 0) * +(srv?.num || 1), 0)
+      : 0
+    return {
+      totalVisits: prior.length,
+      lastVisit: latest
+        ? {
+            id: latest.id,
+            name: latest.name || 'Service',
+            date: latest.createdAt || '',
+            cost: latestCost
+          }
+        : null
     }
   }
 
@@ -2603,6 +3007,15 @@ class LocalFirstCore extends EventTarget {
     if (habit.shopBilling && typeof habit.shopBilling === 'object') {
       h.shopBilling = { ...habit.shopBilling }
     }
+    if (habit.walkInCustomerContactSyncAt) {
+      h.walkInCustomerContactSyncAt = habit.walkInCustomerContactSyncAt
+    }
+    if (habit.loanerTag) {
+      h.loanerTag = String(habit.loanerTag)
+    }
+    if (Array.isArray(habit.bookingTriage) && habit.bookingTriage.length > 0) {
+      h.bookingTriage = habit.bookingTriage.map((t) => String(t))
+    }
     if (habit.status !== undefined) h.status = habit.status
     STATUSES.forEach((st) => {
       if (habit[st]) h[st] = habit[st]
@@ -2738,17 +3151,26 @@ class LocalFirstCore extends EventTarget {
       backgroundSync: Boolean(this.state && this.state.backgroundSync),
       dayBoundaryMode:
         this.state && this.state.dayBoundaryMode ? this.state.dayBoundaryMode : 'midnight',
-      allPreferences:
-        this.state && this.state.allPreferences
-          ? { ...this.state.allPreferences }
-          : {
-              sortOrder: 'manual',
-              sortReverse: false,
-              showStreak: false,
-              showCount: true,
-              showDuration: false,
-              description: ''
-            }
+      allPreferences: (() => {
+        const basePrefs =
+          this.state && this.state.allPreferences
+            ? { ...this.state.allPreferences }
+            : {
+                sortOrder: 'manual',
+                sortReverse: false,
+                showStreak: false,
+                showCount: true,
+                showDuration: false,
+                description: ''
+              }
+        const syncedFeatureOpts = this._serializeFeatureOptionsForSync()
+        if (syncedFeatureOpts) {
+          basePrefs.featureOptions = syncedFeatureOpts
+        } else {
+          delete basePrefs.featureOptions
+        }
+        return basePrefs
+      })()
     }
   }
 
@@ -3029,6 +3451,10 @@ class LocalFirstCore extends EventTarget {
         ...(h.shopBilling && typeof h.shopBilling === 'object'
           ? { shopBilling: { ...h.shopBilling } }
           : {}),
+        ...(h.loanerTag ? { loanerTag: String(h.loanerTag) } : {}),
+        ...(Array.isArray(h.bookingTriage) && h.bookingTriage.length > 0
+          ? { bookingTriage: h.bookingTriage.map((t) => String(t)) }
+          : {}),
         logs: restoredLogs,
         theBike,
         bike: h.bike || theBike.id || '',
@@ -3085,6 +3511,7 @@ class LocalFirstCore extends EventTarget {
       this.state.dayBoundaryMode = String(parsed.dayBoundaryMode || 'midnight')
     }
     if (parsed.allPreferences && typeof parsed.allPreferences === 'object') {
+      const existingLocalStore = this._readFeatureOptionStore()
       this.state.allPreferences = {
         ...(this.state.allPreferences || {
           sortOrder: 'manual',
@@ -3096,6 +3523,55 @@ class LocalFirstCore extends EventTarget {
         }),
         ...parsed.allPreferences
       }
+      const syncedNotif = this.state.allPreferences.notificationPrefs
+      if (syncedNotif && typeof syncedNotif === 'object' && typeof localStorage !== 'undefined') {
+        try {
+          localStorage.setItem(
+            STORAGE_KEYS.NOTIFICATION_PREFS,
+            JSON.stringify({
+              ready: syncedNotif.ready !== false,
+              awaitingCustomer: syncedNotif.awaitingCustomer !== false,
+              messages: syncedNotif.messages !== false,
+              bookingUpdates: syncedNotif.bookingUpdates !== false
+            })
+          )
+        } catch {
+          // ignore storage errors
+        }
+      }
+      const incomingFeatureOpts = parsed.allPreferences.featureOptions
+      const mergedStore = this._normalizeFeatureOptionStore(existingLocalStore)
+      if (incomingFeatureOpts && typeof incomingFeatureOpts === 'object') {
+        const inScopes =
+          incomingFeatureOpts.syncScopes && typeof incomingFeatureOpts.syncScopes === 'object'
+            ? incomingFeatureOpts.syncScopes
+            : {}
+        const inTs =
+          incomingFeatureOpts.keyUpdatedAt && typeof incomingFeatureOpts.keyUpdatedAt === 'object'
+            ? incomingFeatureOpts.keyUpdatedAt
+            : {}
+        Object.keys(DEFAULT_FEATURE_OPTIONS).forEach((k) => {
+          const isIncomingSynced = inScopes[k] === 'sync' && incomingFeatureOpts[k] !== undefined
+          if (!isIncomingSynced) return
+          const rTs = Number(inTs[k] || incomingFeatureOpts.updatedAt || 0) || 0
+          const lTs = Number(mergedStore.keyUpdatedAt[k] || 0) || 0
+          if (mergedStore.syncScopes[k] === 'sync') {
+            if (rTs >= lTs) {
+              mergedStore.values[k] = Boolean(incomingFeatureOpts[k])
+              mergedStore.keyUpdatedAt[k] = Math.max(lTs, rTs)
+            }
+          } else if (lTs === 0) {
+            mergedStore.values[k] = Boolean(incomingFeatureOpts[k])
+            mergedStore.syncScopes[k] = 'sync'
+            mergedStore.keyUpdatedAt[k] = rTs
+          }
+        })
+        mergedStore.updatedAt = Math.max(
+          Number(mergedStore.updatedAt || 0) || 0,
+          Number(incomingFeatureOpts.updatedAt || 0) || 0
+        )
+      }
+      this._persistFeatureOptionStore(mergedStore)
     }
     this.state.updatedAt =
       typeof parsed.updatedAt === 'number' ? parsed.updatedAt : Date.now()
@@ -3385,7 +3861,15 @@ class LocalFirstCore extends EventTarget {
       services: normalizedServices,
       totalCost: Math.round((Number(s.totalCost || 0) || 0) * 100) / 100,
       invoiceNumber: String(s.invoiceNumber || ''),
-      note: String(s.note || '')
+      note: String(s.note || ''),
+      ...(s.recommendedCheck && s.recommendedCheck.title
+        ? {
+            recommendedCheck: {
+              title: String(s.recommendedCheck.title || '').trim(),
+              intervalDays: Math.max(1, Number(s.recommendedCheck.intervalDays || 90) || 90)
+            }
+          }
+        : {})
     })
   }
 
@@ -3465,6 +3949,25 @@ class LocalFirstCore extends EventTarget {
     } else {
       bike.history.unshift(stampedEntry)
     }
+    if (s.recommendedCheck && s.recommendedCheck.title) {
+      const remId = `rem_signoff_${job.id}`
+      if (!Array.isArray(bike.reminders)) bike.reminders = []
+      if (!bike.reminders.some((r) => r && r.id === remId)) {
+        const intervalDays = Math.max(1, Number(s.recommendedCheck.intervalDays || 90) || 90)
+        const baseDate = s.signedDate || this.getTodayKey()
+        bike.reminders.unshift(
+          this._normalizeBikeReminder({
+            id: remId,
+            title: s.recommendedCheck.title,
+            intervalDays,
+            lastDoneDate: baseDate,
+            nextDueDate: this._addDaysToDateKey(baseDate, intervalDays),
+            notes: s.shopName ? `Recommended by ${s.shopName}` : '',
+            addedBy: s.shopName || 'Bike Shop'
+          })
+        )
+      }
+    }
     bike.updatedAt = Math.max(Number(bike.updatedAt || 0), Number(s.signedAt || 0), Date.now())
     this.recordUpdateEvent({
       type: 'bike_upsert',
@@ -3474,7 +3977,7 @@ class LocalFirstCore extends EventTarget {
     return stampedEntry
   }
 
-  async signOffJob(jobId, { note = '', targetStatus = '' } = {}) {
+  async signOffJob(jobId, { note = '', targetStatus = '', recommendedCheck = null } = {}) {
     if (!this.state || !Array.isArray(this.state.jobs)) return null
     if (this.state.role === 'customer' || !this.hasRole()) {
       throw new Error('Only bike shop staff can sign off a completed job.')
@@ -3569,7 +4072,15 @@ class LocalFirstCore extends EventTarget {
       services: normalizedServices,
       totalCost,
       invoiceNumber,
-      note: cleanNote
+      note: cleanNote,
+      ...(recommendedCheck && recommendedCheck.title
+        ? {
+            recommendedCheck: {
+              title: String(recommendedCheck.title).trim(),
+              intervalDays: Math.max(1, Number(recommendedCheck.intervalDays || 90) || 90)
+            }
+          }
+        : {})
     }
 
     const canonical = this.buildCanonicalSignOffPayload(unsignedSignOff)
@@ -4313,6 +4824,10 @@ class LocalFirstCore extends EventTarget {
         : {}),
       ...(habit.walkInCustomerContactSyncAt
         ? { walkInCustomerContactSyncAt: habit.walkInCustomerContactSyncAt }
+        : {}),
+      ...(habit.loanerTag ? { loanerTag: String(habit.loanerTag) } : {}),
+      ...(Array.isArray(habit.bookingTriage) && habit.bookingTriage.length > 0
+        ? { bookingTriage: habit.bookingTriage.map((t) => String(t)) }
         : {}),
       ...(() => {
         const p = this.state?.profile || {}

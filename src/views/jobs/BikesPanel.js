@@ -6,6 +6,7 @@ import {
   renderBikeHistoryEntryHtml,
   triggerFileDownload
 } from '../viewUtils.js'
+import { renderBikeMaintenanceHtml, buildBikePassportPrintHtml } from './RoleExtrasPanel.js'
 
 export function renderAddBikePanelHtml({ isCustomer, displayName }) {
   return `
@@ -66,6 +67,9 @@ export function renderBikesListSectionHtml({
 }) {
   const visibleBikes = bikesCollapsed ? [] : allBikes.slice(0, visibleBikesLimit)
   const remainingBikes = bikesCollapsed ? 0 : Math.max(0, allBikes.length - visibleBikes.length)
+  const custRemindersOn = localFirst.isFeatureEnabled('custReminders')
+  const custPassportOn = localFirst.isFeatureEnabled('custPassport')
+  const custSeasonalOn = localFirst.isFeatureEnabled('custSeasonalAlerts')
   return `
     <div class="card edit-card bikes-garage-card" data-testid="bikes-list-section">
       <div class="card-title job-card-header">
@@ -109,7 +113,8 @@ export function renderBikesListSectionHtml({
         ${
           allBikes.length === 0
             ? `<p class="panel-hint">No bikes yet. Add one, or create a job to save it for next time.</p>`
-            : `<div class="bikes-grid">
+            : `<div id="bike-passport-print-container"></div>
+              <div class="bikes-grid">
                 ${visibleBikes
                   .map((bike) => {
                     const bikeJobs = jobsByBikeId
@@ -171,6 +176,17 @@ export function renderBikesListSectionHtml({
                             }
                           </div>
                         </div>
+
+                        ${
+                          custPassportOn || custRemindersOn || custSeasonalOn
+                            ? renderBikeMaintenanceHtml(bike, {
+                                app,
+                                passportEnabled: custPassportOn,
+                                remindersEnabled: custRemindersOn,
+                                seasonalEnabled: custSeasonalOn
+                              })
+                            : ''
+                        }
 
                         ${
                           isEditingBike
@@ -520,4 +536,86 @@ export function bindBikesPanelEvents(
       importHistoryFromFileInput(importIntoBikeHistoryInput, targetId)
     })
   }
+
+  wrapper.querySelectorAll('[data-action="quick-care-log"]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const bId = btn.getAttribute('data-bike-id')
+      const title = btn.getAttribute('data-care-title') || ''
+      const notes = btn.getAttribute('data-care-notes') || ''
+      if (!bId || !title) return
+      localFirst.addBikeHistoryEntry(bId, { date: localFirst.getTodayKey(), title, notes }).then(() => {
+        setBanner(`Logged "${title}" to bike history!`, 'success')
+        render()
+      })
+    })
+  })
+
+  wrapper.querySelectorAll('[data-action="add-preset-reminder"]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const bId = btn.getAttribute('data-bike-id')
+      const title = btn.getAttribute('data-rem-title') || ''
+      const intervalDays = parseInt(btn.getAttribute('data-rem-days') || '30', 10)
+      if (!bId || !title) return
+      localFirst.saveBikeReminder(bId, { title, intervalDays }).then(() => {
+        setBanner(`Added maintenance reminder: "${title}" (every ${intervalDays}d).`, 'success')
+        render()
+      })
+    })
+  })
+
+  wrapper.querySelectorAll('[data-action="add-custom-reminder"]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const bId = btn.getAttribute('data-bike-id')
+      const title = wrapper.querySelector(`#rem-title-${bId}`)?.value.trim() || ''
+      const intervalDays = parseInt(wrapper.querySelector(`#rem-days-${bId}`)?.value || '30', 10)
+      if (!bId || !title) return
+      localFirst.saveBikeReminder(bId, { title, intervalDays }).then(() => {
+        setBanner(`Added maintenance reminder: "${title}" (every ${intervalDays}d).`, 'success')
+        render()
+      })
+    })
+  })
+
+  wrapper.querySelectorAll('[data-action="complete-bike-reminder"]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const bId = btn.getAttribute('data-bike-id')
+      const rId = btn.getAttribute('data-reminder-id')
+      if (!bId || !rId) return
+      localFirst.completeBikeReminder(bId, rId).then(() => {
+        setBanner('Completed maintenance reminder & logged to bike history!', 'success')
+        render()
+      })
+    })
+  })
+
+  wrapper.querySelectorAll('[data-action="delete-bike-reminder"]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const bId = btn.getAttribute('data-bike-id')
+      const rId = btn.getAttribute('data-reminder-id')
+      if (!bId || !rId) return
+      localFirst.deleteBikeReminder(bId, rId).then(() => render())
+    })
+  })
+
+  wrapper.querySelectorAll('[data-action="print-bike-passport"]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const bId = btn.getAttribute('data-bike-id')
+      const bike = localFirst.getBike(bId)
+      const slot = wrapper.querySelector('#bike-passport-print-container')
+      if (!bike || !slot) return
+      slot.innerHTML = buildBikePassportPrintHtml(bike)
+      slot.querySelector('#btn-passport-print-now')?.addEventListener('click', () => {
+        if (typeof window !== 'undefined' && typeof window.print === 'function') {
+          try {
+            window.print()
+          } catch {
+            // ignore in headless/jsdom
+          }
+        }
+      })
+      slot.querySelector('#btn-passport-close')?.addEventListener('click', () => {
+        slot.innerHTML = ''
+      })
+    })
+  })
 }

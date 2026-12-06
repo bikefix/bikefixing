@@ -23,6 +23,7 @@ import {
 import { renderHomeView } from '../views/HomeView.js'
 import { renderLoginView } from '../views/LoginView.js'
 import { renderNotificationsView } from '../views/NotificationsView.js'
+import { renderOptionsView } from '../views/OptionsView.js'
 import { renderRoleOnboarding } from '../views/RoleOnboarding.js'
 import { matchRoute } from '../router/index.js'
 import {
@@ -2214,7 +2215,11 @@ describe('Jobs, Bikes, Roles & Routing', () => {
     const file = new File([bundleJson], 'brompton-history.json', { type: 'application/json' })
     Object.defineProperty(fileInput, 'files', { value: [file], configurable: true })
     fileInput.dispatchEvent(new Event('change', { bubbles: true }))
-    await new Promise((r) => setTimeout(r, 100))
+    for (let i = 0; i < 60; i++) {
+      const badge = buyerJobsEl.querySelector('[data-signoff-verify-badge]')
+      if (badge && badge.getAttribute('data-verified') === 'true') break
+      await new Promise((r) => setTimeout(r, 25))
+    }
 
     // Buyer now owns the bike under Sam Buyer, with expanded verified signed history!
     expect(localFirst.state.bikes.length).toBe(1)
@@ -2325,5 +2330,209 @@ describe('Jobs, Bikes, Roles & Routing', () => {
     expect(getStatus(mergedJob)).toBe('ToDo')
     expect(mergedJob.services.length).toBe(1)
     expect(mergedJob.services[0].price).toBe(20)
+  })
+
+  it('defaults all /options role features to OFF, lets each role toggle tools on/off, syncs options, and runs reminders, passport, bundles, bench checklist & margins', async () => {
+    expect(matchRoute('/options')).toMatchObject({ route: { name: 'options' } })
+
+    // 1. All 9 feature options start OFF by default -> minimal uncluttered UI
+    localFirst.setRole('customer', { displayName: 'Maya Rider' })
+    const savedBike = await localFirst.saveBike({
+      id: 'bike_opt_1',
+      make: 'Brompton',
+      model: 'C Line',
+      frameNumber: 'BR-OPT-01',
+      customer: { name: 'Maya Rider' }
+    })
+    await localFirst.saveBikeReminder(savedBike.id, {
+      id: 'rem_overdue_chain',
+      title: 'Oil & Wipe Chain',
+      intervalDays: 14,
+      lastDoneDate: '2020-01-01',
+      nextDueDate: '2020-01-15'
+    })
+
+    const minimalCustEl = document.createElement('div')
+    const cleanupMinimalCust = renderJobsView(minimalCustEl, {})
+    expect(minimalCustEl.querySelector('[data-testid="nav-options-pill"]')).not.toBeNull()
+    expect(minimalCustEl.querySelector('[data-testid="due-reminders-banner"]')).toBeNull()
+    expect(minimalCustEl.querySelector('[data-testid="bike-reminders-panel-bike_opt_1"]')).toBeNull()
+    expect(minimalCustEl.querySelector('[data-testid="bike-passport-summary-bike_opt_1"]')).toBeNull()
+    cleanupMinimalCust()
+
+    // 2. Customer opens /options and enables Customer features (Reminders & Passport)
+    const optEl = document.createElement('div')
+    const cleanupOpts = renderOptionsView(optEl, {})
+    expect(optEl.querySelector('[data-testid="options-view"]')).not.toBeNull()
+    optEl.querySelector('[data-testid="btn-options-enable-role"]').click()
+    expect(localFirst.isFeatureEnabled('custReminders')).toBe(true)
+    expect(localFirst.isFeatureEnabled('custPassport')).toBe(true)
+    expect(localFirst.isFeatureEnabled('mechBundles')).toBe(false)
+    cleanupOpts()
+
+    // Re-render JobsView -> overdue reminder banner & passport summary now appear cleanly!
+    const enabledCustEl = document.createElement('div')
+    const cleanupEnabledCust = renderJobsView(enabledCustEl, {})
+    expect(enabledCustEl.querySelector('[data-testid="due-reminders-banner"]')).not.toBeNull()
+    expect(enabledCustEl.querySelector('[data-testid="due-reminders-banner"]').textContent).toContain(
+      'Oil & Wipe Chain'
+    )
+    expect(enabledCustEl.querySelector('[data-testid="seasonal-care-banner"]')).not.toBeNull()
+    expect(enabledCustEl.querySelector('[data-testid="bike-annual-spend-bike_opt_1"]')).not.toBeNull()
+    expect(enabledCustEl.querySelector('[data-testid="bike-passport-summary-bike_opt_1"]')).not.toBeNull()
+    expect(enabledCustEl.querySelector('[data-testid="bike-reminders-panel-bike_opt_1"]')).not.toBeNull()
+
+    // Test shopBookingTriage checkboxes on Create Job form
+    localFirst.setFeatureOptions({ shopBookingTriage: true })
+    const triageEl = document.createElement('div')
+    const cleanupTriage = renderJobsView(triageEl, {})
+    triageEl.querySelector('#btn-toggle-create').click()
+    expect(triageEl.querySelector('[data-testid="booking-triage-section"]')).not.toBeNull()
+    triageEl.querySelector('#new-bike-make').value = 'Specialized'
+    triageEl.querySelector('#new-bike-model').value = 'Turbo Vado'
+    triageEl.querySelector('[data-testid="chk-triage-ebike_key"]').click()
+    triageEl.querySelector('#btn-save-job').click()
+    await new Promise((r) => setTimeout(r, 20))
+    const triageJob = localFirst.state.jobs.find((j) => j.name === 'Specialized Turbo Vado')
+    expect(triageJob.description).toContain('E-Bike battery key included')
+    expect(triageJob.bookingTriage).toEqual(['E-Bike battery key included'])
+    cleanupTriage()
+    localFirst.setFeatureOptions({ shopBookingTriage: false })
+
+    // Mark Done from banner -> resets nextDueDate into the future & stamps bike.history[]
+    enabledCustEl.querySelector('[data-testid="btn-banner-complete-reminder"]').click()
+    await new Promise((r) => setTimeout(r, 30))
+    expect(localFirst.getDueBikeReminders().length).toBe(0)
+    expect(localFirst.getBike('bike_opt_1').history.some((h) => h.title === 'Oil & Wipe Chain')).toBe(
+      true
+    )
+
+    // Printable passport opens on click
+    enabledCustEl.querySelector('[data-testid="btn-print-bike-passport-bike_opt_1"]').click()
+    expect(enabledCustEl.querySelector('[data-testid="bike-passport-print-sheet"]')).not.toBeNull()
+    cleanupEnabledCust()
+
+    // 3. Seed an earlier job for consumables recall, then test Mechanic toggles + Sign-Off recommended check
+    localFirst.setRole('shop', { displayName: 'Alex Owner', shopName: 'Camden Cycles' })
+    await localFirst.savePart({
+      id: 'part_margin_1',
+      title: 'KMC X11 Chain',
+      itemPrice: 20,
+      labourPrice: 10
+    })
+    localFirst.savePrivatePart('part_margin_1', { cost: 12 })
+    await localFirst.saveJob({
+      id: 'job_prev_consumable',
+      name: 'Brompton C Line',
+      bike: 'bike_opt_1',
+      status: 'Collected',
+      services: [{ title: 'Schwalbe Marathon Rear Tyre', type: 'part', num: 1, price: 38 }]
+    })
+    await localFirst.saveJob({
+      id: 'job_opt_mech_1',
+      name: 'Brompton C Line',
+      bike: 'bike_opt_1',
+      status: 'ToDo',
+      services: []
+    })
+
+    // Shop Margins option
+    localFirst.setFeatureOptions({ shopMargins: true, shopQueueLoad: true })
+    const shopPartsEl = document.createElement('div')
+    const cleanupShopParts = renderJobsView(shopPartsEl, {
+      route: { path: '/parts', meta: { section: 'parts' } }
+    })
+    expect(shopPartsEl.querySelector('[data-testid="workshop-queue-load-badge"]')).not.toBeNull()
+    expect(shopPartsEl.querySelector('[data-testid="shop-margins-summary"]')).not.toBeNull()
+    expect(shopPartsEl.querySelector('[data-testid="shop-margins-summary"]').textContent).toContain('60%')
+    cleanupShopParts()
+
+    // Receptionist Daily Summary, Returning Customer Recall & Loaner Handover Alert
+    localFirst.setRole('receptionist', { displayName: 'Claire Desk' })
+    localFirst.setFeatureOptions({
+      recDeskSummary: true,
+      recCollectionAlerts: true,
+      recCustomerRecall: true
+    })
+    const recJobsEl = document.createElement('div')
+    const cleanupRecJobs = renderJobsView(recJobsEl, {})
+    expect(recJobsEl.querySelector('[data-testid="desk-daily-summary"]')).not.toBeNull()
+    cleanupRecJobs()
+
+    const recDetailEl = document.createElement('div')
+    const cleanupRecDetail = renderJobView(recDetailEl, {}, { id: 'job_opt_mech_1' })
+    expect(recDetailEl.querySelector('[data-testid="returning-customer-recall-banner"]')).not.toBeNull()
+    recDetailEl.querySelector('[data-testid="job-loaner-tag-input"]').value = 'Loaner #2'
+    recDetailEl.querySelector('[data-testid="btn-save-loaner-tag"]').click()
+    await new Promise((r) => setTimeout(r, 20))
+    expect(localFirst.state.jobs.find((j) => j.id === 'job_opt_mech_1').loanerTag).toBe('Loaner #2')
+    cleanupRecDetail()
+
+    // Mechanic Bundles, Bench Checklist, Consumables Recall & Recommended Check at Sign-Off
+    localFirst.setRole('mechanic', { displayName: 'Dave Mech', shopName: 'Camden Cycles' })
+    localFirst.setFeatureOptions({
+      mechBundles: true,
+      mechBenchChecklist: true,
+      mechChatTemplates: true
+    })
+    const mechJobEl = document.createElement('div')
+    const cleanupMechJob = renderJobView(mechJobEl, {}, { id: 'job_opt_mech_1' })
+    expect(mechJobEl.querySelector('[data-testid="mech-repair-bundles"]')).not.toBeNull()
+    expect(mechJobEl.querySelector('[data-testid="mech-bench-checklist"]')).not.toBeNull()
+    expect(mechJobEl.querySelector('[data-testid="bike-consumables-recall"]').textContent).toContain(
+      'Schwalbe Marathon Rear Tyre'
+    )
+    expect(mechJobEl.querySelector('[data-testid="chat-quick-templates"]')).not.toBeNull()
+    expect(mechJobEl.querySelector('[data-testid="job-loaner-tag-input"]')).not.toBeNull()
+
+    // Click 1-Tap Puncture Repair (£20) bundle -> adds £20.00 service
+    mechJobEl.querySelector('[data-testid="btn-mech-bundle-puncture_20"]').click()
+    await new Promise((r) => setTimeout(r, 40))
+    expect(mechJobEl.querySelector('[data-testid="job-overall-total"]').textContent).toContain('20.00')
+
+    // Toggle Front Brake -> Copy Bench Checks to Sign-Off Note -> Select Recommended Check -> Sign Off
+    mechJobEl.querySelector('[data-testid="bench-check-frontBrake"]').click()
+    mechJobEl.querySelector('[data-testid="btn-copy-bench-checks"]').click()
+    expect(mechJobEl.querySelector('[data-testid="signoff-note-input"]').value).toContain(
+      'Front Brake: Watch'
+    )
+    mechJobEl.querySelector('[data-testid="signoff-recommended-check"]').value = 'Check Chain Wear|90'
+    mechJobEl.querySelector('[data-testid="btn-signoff-job"]').click()
+    await new Promise((r) => setTimeout(r, 80))
+
+    // Sign-off signature verifies cleanly AND auto-created "Check Chain Wear" reminder on bike!
+    const signedOptJob = localFirst.state.jobs.find((j) => j.id === 'job_opt_mech_1')
+    expect((await localFirst.verifyJobSignOff(signedOptJob.signOff)).valid).toBe(true)
+    expect(
+      localFirst.getBike('bike_opt_1').reminders.some((r) => r.title === 'Check Chain Wear')
+    ).toBe(true)
+    cleanupMechJob()
+
+    // 4. Per-feature sync scope defaults to 'local' ("Just this device"), keeping local features off remote payloads
+    //    while syncing ONLY features switched to 'sync' ("All devices")!
+    const resetOptEl = document.createElement('div')
+    const cleanupResetOpt = renderOptionsView(resetOptEl, {})
+    expect(resetOptEl.querySelector('[data-testid="opt-sync-custReminders"]').value).toBe('local')
+    expect(resetOptEl.querySelector('[data-testid="opt-sync-mechBundles"]').value).toBe('local')
+
+    // Enable shopMargins as 'local' (default) and mechBundles switched to 'sync'
+    resetOptEl.querySelector('[data-testid="opt-toggle-shopMargins"]').click()
+    resetOptEl.querySelector('[data-testid="opt-toggle-mechBundles"]').click()
+    const mechSyncSel = resetOptEl.querySelector('[data-testid="opt-sync-mechBundles"]')
+    mechSyncSel.value = 'sync'
+    mechSyncSel.dispatchEvent(new Event('change', { bubbles: true }))
+
+    const serializedPayload = localFirst.getPayloadFromState()
+    expect(serializedPayload.allPreferences.featureOptions.mechBundles).toBe(true)
+    expect(serializedPayload.allPreferences.featureOptions.shopMargins).toBeUndefined()
+
+    // Receiving an empty remote payload preserves local-only shopMargins on this device
+    localFirst.applyPayloadToState({ ...serializedPayload, allPreferences: { ...serializedPayload.allPreferences } })
+    expect(localFirst.isFeatureEnabled('shopMargins')).toBe(true)
+
+    // Turn All Off resets UI back to clean minimal state
+    resetOptEl.querySelector('[data-testid="btn-options-reset-all"]').click()
+    expect(Object.values(localFirst.getFeatureOptions()).every((v) => v === false)).toBe(true)
+    cleanupResetOpt()
   })
 })

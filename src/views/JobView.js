@@ -12,6 +12,11 @@ import {
   triggerFileDownload
 } from './viewUtils.js'
 import { buildPrintableTicketHtml } from './printTicket.js'
+import {
+  MECH_REPAIR_BUNDLES,
+  BENCH_CHECK_ITEMS,
+  CHAT_QUICK_TEMPLATES
+} from './jobs/RoleExtrasPanel.js'
 
 export { buildPrintableTicketHtml }
 
@@ -30,6 +35,7 @@ export function renderJobView(container, app, params = {}) {
   let showDetailEditForm = null
   let myPublicKey = localFirst.CLIENT_ID || ''
   const localSentMsgIds = new Set()
+  const benchChecks = {}
 
   if (localFirst.CryptoKeys && typeof localFirst.CryptoKeys.getOrCreateUserKeyPair === 'function') {
     localFirst.CryptoKeys.getOrCreateUserKeyPair()
@@ -289,6 +295,15 @@ export function renderJobView(container, app, params = {}) {
     const canEditJobDetails = !isCustomer && !isReadOnly && !isSignedOff
     const canAddWorkshopLog = !isWorkLocked
     const canSignOff = !isCustomer && !isReadOnly && !isSignedOff
+    const featureOptions = localFirst.getFeatureOptions()
+    const bikeConsumablesRecall =
+      !isCustomer && featureOptions.mechBenchChecklist && job.bike
+        ? localFirst.getBikeConsumablesRecall(job.bike, job.id)
+        : []
+    const customerVisitRecall =
+      !isCustomer && featureOptions.recCustomerRecall
+        ? localFirst.getCustomerVisitHistory(job)
+        : { totalVisits: 0, lastVisit: null }
     const isDetailEditOpen = canEditJobDetails
       ? showDetailEditForm !== null
         ? showDetailEditForm
@@ -459,6 +474,18 @@ export function renderJobView(container, app, params = {}) {
                 : ''
           }
           ${job.description ? `<p class="job-desc">${job.description}</p>` : ''}
+          ${
+            !isCustomer && featureOptions.recCustomerRecall && customerVisitRecall.totalVisits > 0
+              ? `
+            <div class="status-banner status-banner-info" data-testid="returning-customer-recall-banner" style="margin-bottom: 10px;">
+              <span>
+                &#128257; <strong>Returning Customer (${customerVisitRecall.totalVisits} prior visit${customerVisitRecall.totalVisits === 1 ? '' : 's'}):</strong>
+                Last visit ${escapeHtml(customerVisitRecall.lastVisit?.date || '')} &mdash; ${escapeHtml(customerVisitRecall.lastVisit?.name || '')}${customerVisitRecall.lastVisit?.cost > 0 ? ` (${formatMoney(customerVisitRecall.lastVisit.cost, app)})` : ''}
+              </span>
+            </div>
+          `
+              : ''
+          }
 
           ${
             isDetailEditOpen
@@ -707,6 +734,18 @@ export function renderJobView(container, app, params = {}) {
               : ''
           }
 
+          ${
+            !isCustomer && featureOptions.recCollectionAlerts
+              ? `
+            <div class="job-meta-row" data-testid="job-loaner-tag-row" style="margin-bottom: 10px; padding: 8px 10px; border: 1px solid var(--border-dark); border-radius: 6px; align-items:center;">
+              <label for="job-loaner-tag-input" style="font-weight:600; font-size:0.85rem;">Courtesy / Loaner Tag:</label>
+              <input type="text" id="job-loaner-tag-input" data-testid="job-loaner-tag-input" value="${escapeHtml(job.loanerTag || '')}" placeholder="e.g. Shop Loaner #2 / Lock" style="max-width: 220px;" />
+              <button type="button" id="btn-save-loaner-tag" data-testid="btn-save-loaner-tag" class="btn btn-secondary btn-sm">Save Loaner Tag</button>
+            </div>
+          `
+              : ''
+          }
+
           <div class="status-pipeline">
             ${STATUSES.map((s) => {
               const stepAllowed = localFirst.canUpdateJobStatusTo(job, s, role)
@@ -813,6 +852,48 @@ export function renderJobView(container, app, params = {}) {
             canEditPartsLabour
               ? `
             <div class="bike-history-drawer" data-testid="job-parts-labour-editor">
+              ${
+                !isCustomer && featureOptions.mechBundles
+                  ? `
+                <div data-testid="mech-repair-bundles" style="margin-bottom: 12px; padding-bottom: 10px; border-bottom: 1px solid var(--border-dark);">
+                  <div style="font-weight:600; font-size:0.88rem; margin-bottom:6px;">&#9889; 1-Tap Repair Bundles</div>
+                  <div style="display:flex; gap:6px; flex-wrap:wrap;">
+                    ${MECH_REPAIR_BUNDLES.map(
+                      (b) =>
+                        `<button type="button" class="btn btn-secondary btn-sm" data-mech-bundle="${escapeHtml(b.id)}" data-testid="btn-mech-bundle-${escapeHtml(b.id)}">${escapeHtml(b.label)}</button>`
+                    ).join('')}
+                  </div>
+                </div>
+              `
+                  : ''
+              }
+              ${
+                !isCustomer && featureOptions.mechBenchChecklist
+                  ? `
+                <div data-testid="mech-bench-checklist" style="margin-bottom: 12px; padding-bottom: 10px; border-bottom: 1px solid var(--border-dark);">
+                  <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px; margin-bottom:6px;">
+                    <strong style="font-size:0.88rem;">&#128736; Bench Safety Checklist</strong>
+                    <button type="button" id="btn-copy-bench-checks" data-testid="btn-copy-bench-checks" class="btn btn-text btn-sm">
+                      Copy to Sign-Off Note
+                    </button>
+                  </div>
+                  <div style="display:flex; gap:6px; flex-wrap:wrap;">
+                    ${BENCH_CHECK_ITEMS.map((item) => {
+                      const val = benchChecks[item.key] || 'Pass'
+                      return `<button type="button" class="btn btn-secondary btn-sm" data-bench-check="${escapeHtml(item.key)}" data-testid="bench-check-${escapeHtml(item.key)}">${escapeHtml(item.label)}: ${escapeHtml(val)}</button>`
+                    }).join('')}
+                  </div>
+                  ${
+                    bikeConsumablesRecall.length > 0
+                      ? `<div class="panel-hint" data-testid="bike-consumables-recall" style="margin-top:6px; font-size:0.82rem;">
+                          <strong>Previously fitted on this bike:</strong> ${bikeConsumablesRecall.map((c) => escapeHtml(c.title)).join(', ')}
+                        </div>`
+                      : ''
+                  }
+                </div>
+              `
+                  : ''
+              }
               <h4>Add Shop Parts</h4>
               <div class="part-picker-box" style="margin-bottom: 10px;">
                 <div class="form-row-2" style="margin-bottom: 6px;">
@@ -877,7 +958,7 @@ export function renderJobView(container, app, params = {}) {
               <p class="panel-hint" style="margin: 0 0 10px;">
                 Sign off to lock the work details and add a verified service record to the bike&rsquo;s history.
               </p>
-              <div class="add-log-row" style="margin-bottom: 0;">
+              <div class="add-log-row" style="margin-bottom: 8px;">
                 <input
                   type="text"
                   id="signoff-note-input"
@@ -893,6 +974,22 @@ export function renderJobView(container, app, params = {}) {
                   &#9997;&#65039; ${isJobCompleted ? 'Sign Off &amp; Save to Bike History' : 'Finish &amp; Sign Off Job'}
                 </button>
               </div>
+              ${
+                featureOptions.mechBenchChecklist
+                  ? `
+                <label class="form-field" style="margin: 0; font-size: 0.85rem;">
+                  <span>Optional Recommended Next Customer Check (attaches a reminder to customer&rsquo;s bike)</span>
+                  <select id="signoff-recommended-check" data-testid="signoff-recommended-check" class="form-select">
+                    <option value="">None</option>
+                    <option value="Check Chain Wear|90">Check Chain Wear (90 days)</option>
+                    <option value="Oil &amp; Wipe Chain|14">Oil &amp; Wipe Chain (14 days)</option>
+                    <option value="Check Tyre Pressure|30">Check Tyre Pressure (30 days)</option>
+                    <option value="Brake &amp; Safety Check|180">Brake &amp; Safety Check (180 days)</option>
+                  </select>
+                </label>
+              `
+                  : ''
+              }
             </div>
           `
               : ''
@@ -954,6 +1051,11 @@ export function renderJobView(container, app, params = {}) {
               ? `
           <div class="add-log-row" data-testid="workshop-log-editor">
             <input type="text" id="new-log-note" placeholder="Add a progress note..." />
+            ${
+              featureOptions.mechChatTemplates
+                ? `<button type="button" id="btn-dictate-log" data-testid="btn-dictate-log" class="btn btn-secondary btn-sm" title="Dictate log note">&#127908; Dictate</button>`
+                : ''
+            }
             <button type="button" id="btn-add-log" class="btn btn-primary btn-sm">Save Log</button>
           </div>
           `
@@ -999,6 +1101,18 @@ export function renderJobView(container, app, params = {}) {
         </div>
         <div class="card-text">
           <div id="job-chat-messages" class="job-chat-messages"></div>
+          ${
+            !isCustomer && featureOptions.mechChatTemplates
+              ? `
+            <div data-testid="chat-quick-templates" style="display:flex; gap:6px; flex-wrap:wrap; margin: 8px 0;">
+              ${CHAT_QUICK_TEMPLATES.map(
+                (t) =>
+                  `<button type="button" class="btn btn-text btn-sm" data-chat-template="${escapeHtml(t.text)}">${escapeHtml(t.label)}</button>`
+              ).join('')}
+            </div>
+          `
+              : ''
+          }
           <div class="chat-input-row">
             <input type="text" id="chat-msg-input" placeholder="Write a message about this bike..." />
             <button type="button" id="btn-send-chat" class="btn btn-primary btn-sm">Send</button>
@@ -1317,8 +1431,17 @@ export function renderJobView(container, app, params = {}) {
     wrapper.querySelectorAll('[data-status-step]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const nextSt = btn.getAttribute('data-status-step')
-        if (!localFirst.canUpdateJobStatusTo(job, nextSt)) return
-        localFirst.updateJobStatus(job.id, nextSt)
+        const currentJob = findJob() || job
+        if (!localFirst.canUpdateJobStatusTo(currentJob, nextSt)) return
+        if (
+          nextSt === 'Collected' &&
+          currentJob.loanerTag &&
+          (localFirst.isFeatureEnabled('recCollectionAlerts') ||
+            localFirst.isFeatureEnabled('recCustomerRecall'))
+        ) {
+          statusBanner = `Handover Alert: Remember to collect courtesy loaner item (${currentJob.loanerTag})!`
+        }
+        localFirst.updateJobStatus(currentJob.id, nextSt)
         render()
       })
     })
@@ -1329,8 +1452,14 @@ export function renderJobView(container, app, params = {}) {
         if (signOffBtn.disabled) return
         signOffBtn.disabled = true
         const note = wrapper.querySelector('#signoff-note-input')?.value.trim() || ''
+        const recRaw = wrapper.querySelector('#signoff-recommended-check')?.value || ''
+        let recommendedCheck = null
+        if (recRaw && recRaw.includes('|')) {
+          const [recTitle, recDays] = recRaw.split('|')
+          recommendedCheck = { title: recTitle, intervalDays: parseInt(recDays, 10) || 90 }
+        }
         try {
-          const signOff = await localFirst.signOffJob(job.id, { note })
+          const signOff = await localFirst.signOffJob(job.id, { note, recommendedCheck })
           if (signOff) {
             statusBanner = `Signed off by ${signOff.signedByName} (${signOff.shopName}) and saved permanently to this bike's history!`
           }
@@ -1340,6 +1469,93 @@ export function renderJobView(container, app, params = {}) {
         render()
       })
     }
+
+    wrapper.querySelector('#btn-save-loaner-tag')?.addEventListener('click', () => {
+      const val = wrapper.querySelector('#job-loaner-tag-input')?.value.trim() || ''
+      const currentJob = findJob() || job
+      currentJob.loanerTag = val
+      localFirst.saveJob(currentJob, { allowPostSignOffMetadataUpdate: true }).then(() => {
+        statusBanner = val ? `Saved courtesy loaner tag: ${val}` : 'Cleared courtesy loaner tag.'
+        render()
+      })
+    })
+
+    wrapper.querySelectorAll('[data-mech-bundle]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const bId = btn.getAttribute('data-mech-bundle')
+        const bundle = MECH_REPAIR_BUNDLES.find((b) => b.id === bId)
+        if (!bundle) return
+        await localFirst.addJobPart(job.id, {
+          title: bundle.title,
+          itemPrice: bundle.itemPrice,
+          labourPrice: bundle.labourPrice,
+          num: 1
+        })
+        if (bundle.log) {
+          const today = localFirst.getTodayKey()
+          const curr = (job.logs && job.logs[today]) || { count: 0, note: '' }
+          const combined = curr.note ? `${curr.note} | ${bundle.log}` : bundle.log
+          await localFirst.saveLog(job.id, today, (curr.count || 0) + 1, combined, false, getStatus(job))
+        }
+        statusBanner = `Added bundle: ${bundle.label}`
+        render()
+      })
+    })
+
+    wrapper.querySelectorAll('[data-bench-check]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const k = btn.getAttribute('data-bench-check')
+        if (!k) return
+        const order = ['Pass', 'Watch', 'Fix']
+        const cur = benchChecks[k] || 'Pass'
+        benchChecks[k] = order[(order.indexOf(cur) + 1) % order.length]
+        render()
+      })
+    })
+
+    wrapper.querySelector('#btn-copy-bench-checks')?.addEventListener('click', () => {
+      const summaryText = BENCH_CHECK_ITEMS.map(
+        (item) => `${item.label}: ${benchChecks[item.key] || 'Pass'}`
+      ).join(', ')
+      const signOffEl = wrapper.querySelector('#signoff-note-input')
+      if (signOffEl) signOffEl.value = summaryText
+    })
+
+    wrapper.querySelectorAll('[data-chat-template]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const txt = btn.getAttribute('data-chat-template') || ''
+        const inp = wrapper.querySelector('#chat-msg-input')
+        if (inp) {
+          inp.value = txt
+          inp.focus()
+        }
+      })
+    })
+
+    wrapper.querySelector('#btn-dictate-log')?.addEventListener('click', () => {
+      const SR =
+        typeof window !== 'undefined' &&
+        (window.SpeechRecognition || window.webkitSpeechRecognition)
+      if (!SR) {
+        statusBanner = 'Voice dictation is not supported in this browser.'
+        render()
+        return
+      }
+      const recognition = new SR()
+      recognition.lang = 'en-GB'
+      recognition.onresult = (evt) => {
+        const spoken = evt?.results?.[0]?.[0]?.transcript || ''
+        const noteEl = wrapper.querySelector('#new-log-note')
+        if (noteEl && spoken) {
+          noteEl.value = noteEl.value ? `${noteEl.value} ${spoken}` : spoken
+        }
+      }
+      recognition.onerror = () => {
+        statusBanner = 'Could not capture voice dictation.'
+        render()
+      }
+      recognition.start()
+    })
 
     const renderDetailPartResults = (query = '') => {
       const resultsEl = wrapper.querySelector('#detail-part-results')
@@ -1685,7 +1901,9 @@ export function renderJobView(container, app, params = {}) {
       'detail-edit-customer-phone',
       'detail-edit-customer-email',
       'detail-edit-notes',
-      'signoff-note-input'
+      'signoff-note-input',
+      'signoff-recommended-check',
+      'job-loaner-tag-input'
     ]) {
       const el = wrapper.querySelector(`#${fieldId}`)
       if (el && el.value !== el.defaultValue) {

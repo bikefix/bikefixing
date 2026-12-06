@@ -54,6 +54,8 @@ function findJava21Home() {
 const emulatorSuites = [
   'tests/e2e-cloud-functions-emulator.mjs',
   'tests/e2e-cross-browser-link-sync-emulator.mjs',
+  'tests/e2e-cross-browser-three-engines-sync-emulator.mjs',
+  'tests/e2e-customer-multi-device-sync-backup-emulator.mjs',
   'tests/e2e-sync-merge-conflicts-emulator.mjs',
   'tests/e2e-cloud-backup-fields-emulator.mjs',
   'tests/e2e-firefox-role-switch-emulator.mjs',
@@ -65,6 +67,7 @@ const emulatorSuites = [
   'tests/e2e-booking-reject-emulator.mjs',
   'tests/e2e-booking-inbox-emulator.mjs',
   'tests/e2e-customer-notifications-emulator.mjs',
+  'tests/e2e-options-reminders-emulator.mjs',
   'tests/e2e-walkin-desk-checkin-emulator.mjs',
   'tests/e2e-walkin-three-devices-puncture-emulator.mjs',
   'tests/e2e-reception-booking-qr-emulator.mjs',

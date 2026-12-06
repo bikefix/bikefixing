@@ -390,6 +390,54 @@ export function mergeStatePayloads(
   const secondaryPrefs = remoteIsNewer
     ? localPayload.allPreferences || {}
     : remotePayload.allPreferences || {}
+  const localNotifPrefs = localPayload.allPreferences?.notificationPrefs
+  const remoteNotifPrefs = remotePayload.allPreferences?.notificationPrefs
+  let mergedNotifPrefs
+  if (localNotifPrefs || remoteNotifPrefs) {
+    const lTs = Number(localNotifPrefs?.updatedAt || 0) || 0
+    const rTs = Number(remoteNotifPrefs?.updatedAt || 0) || 0
+    mergedNotifPrefs =
+      rTs > lTs || (rTs === lTs && remoteIsNewer && remoteNotifPrefs)
+        ? { ...remoteNotifPrefs }
+        : { ...(localNotifPrefs || remoteNotifPrefs) }
+  }
+  const localFeatureOpts = localPayload.allPreferences?.featureOptions
+  const remoteFeatureOpts = remotePayload.allPreferences?.featureOptions
+  let mergedFeatureOpts
+  if (localFeatureOpts || remoteFeatureOpts) {
+    const out = { syncScopes: {}, keyUpdatedAt: {}, updatedAt: 0 }
+    const lScopes = localFeatureOpts?.syncScopes || {}
+    const rScopes = remoteFeatureOpts?.syncScopes || {}
+    const lTsMap = localFeatureOpts?.keyUpdatedAt || {}
+    const rTsMap = remoteFeatureOpts?.keyUpdatedAt || {}
+    const candidateKeys = new Set([
+      ...Object.keys(localFeatureOpts || {}),
+      ...Object.keys(remoteFeatureOpts || {}),
+      ...Object.keys(lScopes),
+      ...Object.keys(rScopes)
+    ])
+    candidateKeys.forEach((k) => {
+      if (k === 'syncScopes' || k === 'keyUpdatedAt' || k === 'updatedAt' || k === 'values') return
+      const lSynced = lScopes[k] === 'sync' && localFeatureOpts?.[k] !== undefined
+      const rSynced = rScopes[k] === 'sync' && remoteFeatureOpts?.[k] !== undefined
+      if (!lSynced && !rSynced) return
+      const lTs = Number(lTsMap[k] || localFeatureOpts?.updatedAt || 0) || 0
+      const rTs = Number(rTsMap[k] || remoteFeatureOpts?.updatedAt || 0) || 0
+      if (rSynced && (!lSynced || rTs > lTs || (rTs === lTs && remoteIsNewer))) {
+        out[k] = Boolean(remoteFeatureOpts[k])
+        out.syncScopes[k] = 'sync'
+        out.keyUpdatedAt[k] = rTs
+      } else {
+        out[k] = Boolean(localFeatureOpts[k])
+        out.syncScopes[k] = 'sync'
+        out.keyUpdatedAt[k] = lTs
+      }
+      out.updatedAt = Math.max(out.updatedAt, out.keyUpdatedAt[k])
+    })
+    if (Object.keys(out.syncScopes).length > 0) {
+      mergedFeatureOpts = out
+    }
+  }
   const mergedAllPreferences =
     localPayload.allPreferences || remotePayload.allPreferences
       ? {
@@ -400,7 +448,9 @@ export function mergeStatePayloads(
           showDuration: false,
           description: '',
           ...secondaryPrefs,
-          ...primaryPrefs
+          ...primaryPrefs,
+          ...(mergedNotifPrefs ? { notificationPrefs: mergedNotifPrefs } : {}),
+          ...(mergedFeatureOpts ? { featureOptions: mergedFeatureOpts } : {})
         }
       : undefined
 

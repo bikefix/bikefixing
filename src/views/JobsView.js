@@ -26,6 +26,10 @@ import {
 } from './viewUtils.js'
 import { renderShareModalHtml, bindShareModalEvents } from './jobs/ShareModal.js'
 import {
+  renderOptionalDashboardBannersHtml,
+  BOOKING_TRIAGE_ITEMS
+} from './jobs/RoleExtrasPanel.js'
+import {
   renderDeskCheckInModalHtml,
   bindDeskCheckInModalEvents,
   getOrCreateActiveDeskToken,
@@ -826,6 +830,14 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
               >
                 Sync
               </a>
+              <a
+                href="/options"
+                class="local-first-pill"
+                data-testid="nav-options-pill"
+                title="Optional Features &amp; Role Tools"
+              >
+                Options
+              </a>
               ${
                 showCreateForm || showPartsCatalogue || showShopPages || showCustomersPanel
                   ? `<a href="/jobs" class="local-first-pill" data-testid="nav-all-jobs-pill">&larr; All Jobs</a>`
@@ -1018,6 +1030,12 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
             return ''
           })()
         }
+
+        ${renderOptionalDashboardBannersHtml({
+          isCustomer,
+          featureOptions: localFirst.getFeatureOptions(),
+          preserveUrl: preserveEmulatorQuery
+        })}
 
         ${
           isShop
@@ -1503,6 +1521,25 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
               <span>Problem notes</span>
               <textarea id="new-job-notes" rows="3" placeholder="e.g. Slipping gears, rear brake cable...">${escapeAttr(prefillNotes)}</textarea>
             </label>
+            ${
+              localFirst.isFeatureEnabled('shopBookingTriage')
+                ? `
+              <div data-testid="booking-triage-section" style="margin-top: 8px; padding: 10px; border: 1px solid var(--border-dark); border-radius: 8px;">
+                <div style="font-weight:600; font-size:0.88rem; margin-bottom:6px;">&#128221; Quick Equipment Triage</div>
+                <div style="display:flex; flex-wrap:wrap; gap:10px;">
+                  ${BOOKING_TRIAGE_ITEMS.map(
+                    (item) => `
+                    <label style="display:inline-flex; align-items:center; gap:6px; font-size:0.86rem; cursor:pointer;">
+                      <input type="checkbox" data-booking-triage-label="${escapeAttr(item.label)}" data-testid="chk-triage-${escapeAttr(item.id)}" />
+                      <span>${escapeHtml(item.label)}</span>
+                    </label>
+                  `
+                  ).join('')}
+                </div>
+              </div>
+            `
+                : ''
+            }
           </div>
           <div class="card-actions">
             <button type="button" id="btn-cancel-create" class="btn btn-secondary">Cancel</button>
@@ -2927,7 +2964,16 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
       const servicePrice = parseFloat(wrapper.querySelector('#new-service-price')?.value || '0')
       const labourTitle = wrapper.querySelector('#new-labour-title')?.value.trim() || ''
       const labourPrice = parseFloat(wrapper.querySelector('#new-labour-price')?.value || '0')
-      const notes = wrapper.querySelector('#new-job-notes')?.value.trim() || ''
+      const rawNotes = wrapper.querySelector('#new-job-notes')?.value.trim() || ''
+      const checkedTriage = Array.from(
+        wrapper.querySelectorAll('[data-booking-triage-label]:checked')
+      )
+        .map((chk) => chk.getAttribute('data-booking-triage-label') || '')
+        .filter(Boolean)
+      const notes =
+        checkedTriage.length > 0
+          ? [rawNotes, `[Triage: ${checkedTriage.join(', ')}]`].filter(Boolean).join(' ')
+          : rawNotes
 
       let customerIdToUse = preselectedCustomerId || ''
       if (custName || custPhone || custEmail) {
@@ -3076,6 +3122,7 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
         id: 'job_' + Date.now().toString(36) + '_' + Math.random().toString(36).substring(2, 7),
         name: jobName,
         description: notes,
+        ...(checkedTriage.length > 0 ? { bookingTriage: checkedTriage } : {}),
         category: 'Repair',
         colorTheme: color,
         createdByRole: localFirst.state.role || 'customer',

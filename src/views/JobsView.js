@@ -1167,7 +1167,7 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
           </div>
           <div class="card-text">
             <p class="panel-hint" style="margin-top: 0;">
-              Customers don&rsquo;t need a personal parts list &mdash; choose a bike shop when booking a job to browse their verified Customer Menu.
+              Cyclists don&rsquo;t need a personal parts list &mdash; choose a bike shop when booking a job to browse their verified Customer Menu.
             </p>
             <div class="role-toggle-row">
               <a href="/jobs/new" class="btn btn-primary btn-sm">Book a Repair Job</a>
@@ -1212,26 +1212,6 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
             })
           : ''
       }
-
-      ${
-        !isMechanic
-          ? renderBikesListSectionHtml({
-              allBikes,
-              expandedBikeHistoryId,
-              editingBikeId,
-              isShop,
-              app,
-              jobsByBikeId,
-              historyCountByBikeId,
-              bikesCollapsed: isBikesCollapsed,
-              visibleBikesLimit,
-              isCustomer,
-              showAddBikeForm
-            })
-          : ''
-      }
-
-      ${showAddBikeForm ? renderAddBikePanelHtml({ isCustomer, displayName }) : ''}
 
       ${
         showImportForm
@@ -1986,6 +1966,26 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
             </div>`
           : ''
       }
+
+      ${
+        !isMechanic
+          ? renderBikesListSectionHtml({
+              allBikes,
+              expandedBikeHistoryId,
+              editingBikeId,
+              isShop,
+              app,
+              jobsByBikeId,
+              historyCountByBikeId,
+              bikesCollapsed: isBikesCollapsed,
+              visibleBikesLimit,
+              isCustomer,
+              showAddBikeForm
+            })
+          : ''
+      }
+
+      ${showAddBikeForm ? renderAddBikePanelHtml({ isCustomer, displayName }) : ''}
 
       ${renderShareModalHtml(activeShareModalJobId, {
         printMode: shareModalPrintMode,

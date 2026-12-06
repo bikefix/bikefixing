@@ -1814,6 +1814,11 @@ describe('Parts Catalogue, Pictures & Storefront Pages', () => {
     expect(bikeHomeEl.querySelector('[data-testid="add-bike-panel"]')).not.toBeNull()
     expect(
       bikeHomeEl
+        .querySelector('[data-testid="jobs-list"]')
+        .compareDocumentPosition(bikeHomeEl.querySelector('[data-testid="bikes-list-section"]')) & 4
+    ).toBeTruthy()
+    expect(
+      bikeHomeEl
         .querySelector('[data-testid="bikes-list-section"]')
         .compareDocumentPosition(bikeHomeEl.querySelector('[data-testid="add-bike-panel"]')) & 4
     ).toBeTruthy()

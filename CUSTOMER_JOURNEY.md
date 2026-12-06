@@ -112,7 +112,7 @@ flowchart LR
   - You see the shop's response live on `/jobs` and `/job/:id`.
 - **If you walked in off the street (Front-Desk Check-In QR):**
   - Point your phone camera at the unique single-use QR code shown on the front desk screen (`/shop/:shopSlug/checkin?t=...`). Even if you have never used Bikefix before, there is no account creation or role picker — scanning immediately claims your unique ticket (e.g. `#K4M9`) and pops it open on the front desk computer!
-  - Optionally enter your **Name** and **Phone Number** on your phone (or let the desk fill everything in while you hold your bike) and tap **Save My Details &amp; Open Live Ticket** — as the shop fills in your bike details and sends it to the workshop `To-Do` queue, your phone and permanent bike garage update live.
+  - Optionally enter your **Name** and **Phone Number** on your phone (or let the desk fill everything in while you hold your bike) and tap **Save My Details &amp; Open Live Ticket** — as the shop fills in your bike details and sends it to the workshop `To-Do` queue, your phone and saved bike records update live.
 - **Or if reception already typed up a job for you:**
   - Scan the shop's printed or on-screen **Tracking QR** code (`ro=1`). Even on a brand-new phone, Bikefix automatically sets up Cyclist mode and opens your live repair ticket straight away.
   - **View & Chat (`ro=1`)** links let you watch live status updates, view parts/labour totals & invoices, and chat with the workshop without accidentally overwriting workshop fields.
@@ -147,7 +147,7 @@ While your bike is in the workshop:
 3. **Stays on Your Bike Forever &amp; Hand Over When Selling (`Export` / `Import Bike History`):**
    - Even if you later archive or delete the old job card from `/jobs`, the cryptographically verified signed-off service record stays permanently attached to your bike's history on your device.
    - If you sell or give away the bike, open its **History** drawer (or job detail page) and click **Export Bike History**. Bikefix downloads a portable `.json` file containing the bike specs, frame number, and full service log — **without sharing your personal phone number or email** — while keeping every bike shop's **ECDSA P-256** signature intact.
-   - The new owner simply clicks **Import Bike History** under **Bikes** on `/jobs` (below the Jobs list) and selects that file; their browser automatically re-verifies every shop signature (`🔐 Verified Signature`) and adds the bike and its complete verified history into their own garage.
+   - The new owner simply clicks **Import Bike History** under **Bikes** on `/jobs` (below the Jobs list) and selects that file; their browser automatically re-verifies every shop signature (`🔐 Verified Signature`) so they can keep the bike and its complete signed service log for their own records.
 
 > **Where is my data at this step?**
 > - Saved permanently in your browser's local storage (`localStorage` / IndexedDB) and included in any personal backup or multi-device sync you enable.

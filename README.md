@@ -40,7 +40,7 @@ Click the active role badge in the header to switch roles (each device preserves
 - **Automatic Customer → Shop Delivery (`shop_bookings/{shopId}/requests`)**: When a customer books into a published shop, their browser creates the encrypted `shared_jobs/{docId}` ticket and seals its access credentials with the shop's public **ECDH P-256** booking key (`bookingEncryptionPublicKey`, published in `shop_public/{shopId}`). Offline bookings queue automatically and flush on reconnect.
 - **Live Pending Approval Queue & Accepted Edit-Lock**: Incoming bookings decrypt locally on **Bike Shop Owner** and **Receptionist** devices (using the shop's private booking key synced inside the encrypted workshop vault), play a bicycle freewheel alert sound, and appear in **Pending Approval** with inline confirmed drop-off time + Accept / Reject. Once accepted by any front-desk staff member, Accept/Reject controls disappear across all roles and the job becomes **shop-editable only** (customer status/parts/edit/log controls and `shared_jobs` writes lock automatically while E2EE **Job Chat** stays wide open); self-booked bikes at your own shop skip Pending Approval automatically.
 - **Front-Desk Walk-In Check-In QR (`Desk QR`)**: Bike Shop Owners and Receptionists display a **unique single-use QR code** (`/shop/:shopSlug/checkin?t=dsk_...`, matching ticket `#XXXX`) that automatically rotates after every claimed job. The moment a brand-new walk-in customer scans it (zero role onboarding), their phone immediately claims that exact unique ticket, the front desk computer automatically closes the QR modal and opens that claimed job with **Fill Out Walk-In Job Details** ready, and clicking **Save &amp; Send to To-Do Queue** moves it straight into the Mechanic's `To-Do` queue even with zero parts added yet.
-- **Cryptographic Shop Sign-Off & Portable Verified Bike History**: Once a repair is finished, shop staff click **Sign Off &amp; Save to Bike History** to sign a canonical completion snapshot (`job.signOff`) with ECDSA P-256. Sign-off locks work/parts/details/logs (while keeping `Ready → Collected → filed` handover, invoice payment status, and **Job Chat** open) and permanently stamps a cryptographically verified record into `bike.history[]` that stays on the customer's bike forever — even if the old job card is later removed. Owners can also **Export Bike History** to a portable `.json` file (omitting seller phone/email while keeping every shop's **ECDSA P-256** signature intact) and a new owner can click **Import Bike History** to load and verify the full signed service record into their own garage.
+- **Cryptographic Shop Sign-Off & Portable Verified Bike History**: Once a repair is finished, shop staff click **Sign Off &amp; Save to Bike History** to sign a canonical completion snapshot (`job.signOff`) with ECDSA P-256. Sign-off locks work/parts/details/logs (while keeping `Ready → Collected → filed` handover, invoice payment status, and **Job Chat** open) and permanently stamps a cryptographically verified record into `bike.history[]` that stays on the customer's bike forever — even if the old job card is later removed. Owners can also **Export Bike History** to a portable `.json` file (omitting seller phone/email while keeping every shop's **ECDSA P-256** signature intact) and a new owner can click **Import Bike History** to keep the full signed service log for their own records.
 - **Streamlined Sharing UI**: Pre-shared online & walk-in check-in bookings omit redundant `Share` buttons on `/jobs` cards and collapse backup share details on `/job/:id`, while reception-created jobs keep the one-click **Tracking QR** (auto-onboarding customers on scan) and local personal customer jobs keep manual **Share**.
 - **Prominent Completed Invoices**: Once a job reaches `Ready`, `Collected`, or `filed`, a highlighted **Job Completed — Invoice Ready / Paid** callout banner on `/job/:id` and a primary **View Invoice** button on `/jobs` link straight to `/jobs/:id/invoice` (which also displays the shop's sign-off stamp).
 
@@ -69,7 +69,7 @@ bikefixing/
 │   ├── sw.js                    # Offline service worker (precaches all lazy chunks)
 │   └── parts-template.csv       # Header-only Parts CSV template (with Visible to Customer)
 ├── scripts/
-│   ├── lan-sync-server.js       # Zero-dependency local Wi-Fi sync relay (no Firebase needed)
+│   ├── lan-sync-server.js       # Zero-dependency local Wi-Fi sync relay (no internet needed for local sync)
 │   └── mcp-public-server.mjs    # Read-only stdio MCP bridge for public bike shop discovery
 ├── src/
 │   ├── localFirst.js            # Core local-first state store, jobs/bikes/customers & sync wiring
@@ -135,7 +135,7 @@ npm run build
 # Lint source files
 npm run lint
 
-# Local Wi-Fi sync server (no Firebase/cloud required)
+# Local Wi-Fi sync server (sync local workshop devices with no internet needed)
 npm run lan-sync
 
 # Public Storefront MCP stdio bridge
@@ -171,11 +171,11 @@ npm run deploy -- bugfix
 
 ---
 
-## Local Wi-Fi Sync Server (Bike Shop LAN — No Firebase Required)
+## Local Wi-Fi Sync Server (Sync Local Devices With No Internet Needed)
 
-Bike shops can sync reception PCs, owner laptops, and mechanic tablets over their **local shop Wi-Fi** without sending private workshop data to Firebase/Firestore. The local server is **zero-knowledge** (it only stores and relays AES-256-GCM `ENC:...` encrypted payloads split into 4 separate buckets — `jobs`, `bikes`, `parts`, and `pages` — so blobs stay small even with 800+ parts and images), verifies **ECDSA P-256 public-key signatures** on every write (rejecting unsigned, tampered, or revoked devices with `401`/`403`), and has **zero external npm dependencies**.
+Bike shops can sync reception PCs, owner laptops, and mechanic tablets over their **local shop Wi-Fi** with **no internet connection needed** for device-to-device syncing—keeping private workshop data inside the shop rather than sending it to Firebase/Firestore. The local server is **zero-knowledge** (it only stores and relays AES-256-GCM `ENC:...` encrypted payloads split into 4 separate buckets — `jobs`, `bikes`, `parts`, and `pages` — so blobs stay small even with 800+ parts and images), verifies **ECDSA P-256 public-key signatures** on every write (rejecting unsigned, tampered, or revoked devices with `401`/`403`), and has **zero external npm dependencies**.
 
-> **Hybrid Mode:** You can run internal staff sync (Owner, Receptionist, Mechanic) 100% over your Local LAN Server while still publishing your public Customer Menu and accepting/chatting on customer bookings over Firebase. Run `npm run test:e2e:lifecycleLAN` to watch all 4 roles operate together live.
+> **When you still need the internet:** Local device syncing over your shop Wi-Fi works completely offline from the outside internet. However, you will still need an internet connection if you want to use online features like Cloud Sync, publishing your public storefront & Customer Menu, receiving online cyclist bookings, or chatting live with cyclists. You can also use both together: run staff syncing (Owner, Receptionist, Mechanic) privately over your shop Wi-Fi while online cyclist bookings and chat run over Firebase (`npm run test:e2e:lifecycleLAN` demonstrates all 4 roles together).
 
 ### 1. Prerequisites
 - Any always-on computer on the bike shop's Wi-Fi (reception PC/Mac or a Raspberry Pi).

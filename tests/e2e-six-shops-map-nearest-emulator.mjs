@@ -174,6 +174,13 @@ async function run() {
     if (camdenCheck.leafletMarkers > 0) {
       assert.equal(camdenCheck.leafletMarkers, 6, 'Leaflet canvas must render 6 markers')
     }
+    await custPage.waitForSelector('[data-testid="map-directory-summary"]')
+    const dirSummaryText = await custPage.textContent('[data-testid="map-directory-summary"]')
+    assert.ok(
+      dirSummaryText?.includes('6 active Bikefix shop(s)') &&
+        dirSummaryText?.includes('UK independent bike shops on map'),
+      `Expected UK independent directory summary alongside active shops, got: ${dirSummaryText}`
+    )
     assert.deepEqual(
       camdenCheck.opts.map((o) => o.value),
       ['shop_camden_cycles', 'shop_bloomsbury_bikeworks', 'shop_hampstead_velo'],

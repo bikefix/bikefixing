@@ -152,6 +152,82 @@ export function getDistanceBetweenGeohashesKm(gh1, gh2) {
   return haversineDistanceKm(p1.lat, p1.lng, p2.lat, p2.lng)
 }
 
+/** Normalizes a bike shop display name for directory deduplication matching. */
+export function normalizeDirectoryShopName(name) {
+  return String(name || '')
+    .toLowerCase()
+    .replace(/\b(ltd|limited|llp|plc|inc)\b/g, '')
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim()
+}
+
+/**
+ * Parses compact line-based directory text (`<8-char-geohash> <Shop Name>` per line)
+ * into `[{ name, geohash }]` objects.
+ */
+export function parseDirectoryShopsText(text = '') {
+  if (!text || typeof text !== 'string') return []
+  const result = []
+  const lines = text.split(/\r?\n/)
+  for (const rawLine of lines) {
+    const line = rawLine.trim()
+    if (!line || line.startsWith('#')) continue
+    const match = line.match(/^([0-9b-hjkmnp-z]{8})\s+(.+)$/i)
+    if (!match) continue
+    const geohash = normalizeGeohash(match[1], 8)
+    const name = match[2].trim()
+    if (geohash && name) {
+      result.push({ name, geohash })
+    }
+  }
+  return result
+}
+
+/**
+ * Filters a directory list (`[{ name, geohash }]` or raw `<geohash> <name>` text) against active Bikefix shops so
+ * shops already live on Bikefix (by normalized name within 25 km or within ~50 m)
+ * are never duplicated on the map even before removal from the directory file.
+ */
+export function deduplicateDirectoryShops(directoryShops = [], activeShops = []) {
+  const normalizedList =
+    typeof directoryShops === 'string' ? parseDirectoryShopsText(directoryShops) : directoryShops
+  if (!Array.isArray(normalizedList) || normalizedList.length === 0) return []
+  const activeEntries = (Array.isArray(activeShops) ? activeShops : [])
+    .filter((s) => s && (s.shopName || s.name || s.geohash))
+    .map((s) => ({
+      normName: normalizeDirectoryShopName(s.shopName || s.name || ''),
+      geohash: normalizeGeohash(s.geohash || '', 8)
+    }))
+
+  const seenKeys = new Set()
+  const result = []
+  for (const raw of normalizedList) {
+    if (!raw || typeof raw !== 'object') continue
+    const name = String(raw.name || '').trim()
+    const geohash = normalizeGeohash(raw.geohash || '', 8)
+    if (!name || !geohash) continue
+    const normName = normalizeDirectoryShopName(name)
+    if (!normName) continue
+
+    const isActiveDuplicate = activeEntries.some((active) => {
+      const distKm =
+        active.geohash && geohash ? getDistanceBetweenGeohashesKm(active.geohash, geohash) : Infinity
+      if (Number.isFinite(distKm) && distKm <= 0.05) return true
+      if (active.normName && active.normName === normName) {
+        return !active.geohash || !Number.isFinite(distKm) || distKm <= 25
+      }
+      return false
+    })
+    if (isActiveDuplicate) continue
+
+    const dedupeKey = `${normName}|${geohash.slice(0, 6)}`
+    if (seenKeys.has(dedupeKey)) continue
+    seenKeys.add(dedupeKey)
+    result.push({ name, geohash })
+  }
+  return result
+}
+
 export const DEFAULT_PARTS_CATALOGUE = [
   {
     id: 'part_inner_tube',

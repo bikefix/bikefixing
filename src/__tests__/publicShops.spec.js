@@ -10,6 +10,9 @@ import { renderSyncView } from '../views/SyncView.js'
 import { renderHomeView } from '../views/HomeView.js'
 import { computeTargetDimensions } from '../imageProcessor.js'
 import { getFreewheelPlayCount, resetFreewheelPlayState } from '../core/freewheelSound.js'
+import { deduplicateDirectoryShops, parseDirectoryShopsText } from '../core/geoPricing.js'
+import fs from 'node:fs'
+import path from 'node:path'
 
 describe('Public Shops, Map & Verification', () => {
   beforeEach(() => {
@@ -2110,6 +2113,57 @@ describe('Public Shops, Map & Verification', () => {
     ])
     expect(container.querySelectorAll('[data-testid^="map-shop-pin-"]').length).toBe(6)
 
+    cleanup()
+  })
+
+  it('loads compact geohash-first UK independent bike shops text list and deduplicates against active Bikefix shops on the map', async () => {
+    const txtPath = path.resolve(process.cwd(), 'public/uk-independent-bike-shops.txt')
+    const rawText = fs.readFileSync(txtPath, 'utf8')
+    const directory = parseDirectoryShopsText(rawText)
+    expect(directory.length).toBeGreaterThan(500)
+    const rawLines = rawText.trim().split('\n')
+    expect(directory.length).toBe(rawLines.length)
+    expect(directory.every((s) => typeof s.name === 'string' && s.name.trim() && /^[0-9b-hjkmnp-z]{8}$/.test(s.geohash))).toBe(true)
+
+    localFirst.setRole('shop', {
+      displayName: 'Alex',
+      shopName: 'Camden Cycles',
+      geohash: 'gcpvhv84',
+      openingHours: 'Mon-Sat 9:00-18:00'
+    })
+    await localFirst.savePart({
+      id: 'p_camden',
+      title: 'Puncture Repair',
+      itemPrice: 5,
+      labourPrice: 15,
+      customerSelectable: true
+    })
+    const activeBundle = await localFirst.buildPublicShopShareBundle()
+
+    // Text format: `<8-char-geohash> <Shop Name>` per line
+    const sampleDirText = [
+      'gcpvhv88 Camden Cycles Ltd',
+      'gcpvhv84 Renamed Same Address Shop',
+      'gcvj2s1b Biggar Bike Shed'
+    ].join('\n')
+    const deduped = deduplicateDirectoryShops(sampleDirText, [activeBundle])
+    expect(deduped).toEqual([{ name: 'Biggar Bike Shed', geohash: 'gcvj2s1b' }])
+
+    localFirst.setRole('customer', { displayName: 'Pat' })
+    localFirst.setSelectedShop('')
+    const homeEl = document.createElement('div')
+    const cleanup = renderHomeView(homeEl, {
+      ukDirectoryShops: parseDirectoryShopsText(sampleDirText),
+      getPublicShops(cb) {
+        cb([activeBundle])
+        return () => {}
+      }
+    })
+    homeEl.querySelector('[data-testid="btn-toggle-shop-map"]').click()
+    expect(homeEl.querySelectorAll('[data-testid^="map-shop-pin-"]').length).toBe(1)
+    expect(homeEl.querySelector('[data-testid="map-directory-summary"]')?.textContent).toContain(
+      '1 active Bikefix shop(s) · 1 UK independent bike shops'
+    )
     cleanup()
   })
 })

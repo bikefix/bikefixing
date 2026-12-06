@@ -687,8 +687,16 @@ describe('Public Shops, Map & Verification', () => {
         }
       })
 
-      // autoUpdateOnVisit triggered geolocation on visit
+      // Geolocation must NOT be requested on initial page load before opening the map
+      expect(mockGeo).not.toHaveBeenCalled()
+
+      // Opening the Map asks for location and centralizes the map on the cyclist's location
+      homeContainer.querySelector('[data-testid="btn-toggle-shop-map"]').click()
       expect(mockGeo).toHaveBeenCalledTimes(1)
+      await new Promise((r) => setTimeout(r, 20))
+      expect(
+        homeContainer.querySelector('[data-testid="customer-shop-map"]')?.getAttribute('data-center-geohash')
+      ).toBe(localFirst.getCustomerLocation().geohash)
 
       // Open Location panel & click Download Local Shops
       homeContainer.querySelector('[data-testid="btn-toggle-customer-location"]').click()

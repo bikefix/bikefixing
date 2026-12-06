@@ -130,10 +130,25 @@ export function renderHomeView(container, app, params = {}) {
   }
   ensureUkDirectoryLoaded()
 
-  // If the customer opted in to updating their location on every visit, refresh via geolocation
-  const initialCustomerLoc = localFirst.getCustomerLocation()
-  if (initialCustomerLoc.autoUpdateOnVisit) {
-    localFirst.requestBrowserCustomerLocation().catch(() => {})
+  let mapGeoRequested = false
+  function maybeRequestMapLocation() {
+    if (mapGeoRequested) return
+    const loc = localFirst.getCustomerLocation()
+    if (loc.geohash && !loc.autoUpdateOnVisit) return
+    mapGeoRequested = true
+    localFirst
+      .requestBrowserCustomerLocation()
+      .then((res) => {
+        if (!showShopMap || !res || !res.geohash || !viewEl.isConnected) return
+        const canvasEl = shopMapWrapEl.querySelector('#customer-shop-map')
+        if (canvasEl) {
+          canvasEl.setAttribute('data-center-geohash', res.geohash)
+        }
+        if (leafletMap && typeof leafletMap.setView === 'function') {
+          leafletMap.setView([res.lat, res.lng], 12)
+        }
+      })
+      .catch(() => {})
   }
 
   function getAllExtraPages() {
@@ -235,6 +250,7 @@ export function renderHomeView(container, app, params = {}) {
     }
 
     const selectedShopId = localFirst.getSelectedShopId()
+    const custLoc = localFirst.getCustomerLocation()
     shopMapWrapEl.style.display = ''
     destroyLeafletMap()
     shopMapWrapEl.innerHTML = ''
@@ -242,6 +258,9 @@ export function renderHomeView(container, app, params = {}) {
     const mapCanvas = document.createElement('div')
     mapCanvas.id = 'customer-shop-map'
     mapCanvas.setAttribute('data-testid', 'customer-shop-map')
+    if (custLoc.geohash) {
+      mapCanvas.setAttribute('data-center-geohash', custLoc.geohash)
+    }
     mapCanvas.className = 'customer-shop-map-canvas'
     shopMapWrapEl.appendChild(mapCanvas)
 
@@ -280,18 +299,30 @@ export function renderHomeView(container, app, params = {}) {
         .then(([leafletMod]) => {
           const L = leafletMod.default || leafletMod
           if (!L || !mapCanvas.isConnected) return
-          const custLoc = localFirst.getCustomerLocation()
-          const centerBounds =
-            mappedShops.length > 0
+          const hasCustLoc = Boolean(custLoc.geohash)
+          const centerBounds = hasCustLoc
+            ? decodeGeohashBounds(custLoc.geohash)
+            : mappedShops.length > 0
               ? decodeGeohashBounds(mappedShops[0].geohash)
-              : custLoc.geohash
-                ? decodeGeohashBounds(custLoc.geohash)
-                : { lat: 54.2, lng: -2.5 }
-          const defaultZoom = mappedShops.length > 0 ? 12 : custLoc.geohash ? 11 : 6
+              : { lat: 54.2, lng: -2.5 }
+          const defaultZoom = hasCustLoc ? 12 : mappedShops.length > 0 ? 12 : 6
           leafletMap = L.map(mapCanvas).setView([centerBounds.lat, centerBounds.lng], defaultZoom)
           L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
             attribution: '&copy; OpenStreetMap contributors'
           }).addTo(leafletMap)
+
+          if (hasCustLoc) {
+            const userLocRenderer = L.canvas({ padding: 0.5 })
+            L.circleMarker([centerBounds.lat, centerBounds.lng], {
+              renderer: userLocRenderer,
+              interactive: false,
+              radius: 7,
+              weight: 2,
+              color: '#7c3aed',
+              fillColor: '#a855f7',
+              fillOpacity: 0.85
+            }).addTo(leafletMap)
+          }
 
           if (directoryPins.length > 0) {
             const canvasRenderer = L.canvas({ padding: 0.5 })
@@ -355,7 +386,7 @@ export function renderHomeView(container, app, params = {}) {
               selectShop(shop)
             })
           })
-          if (latLngs.length > 1) {
+          if (!hasCustLoc && latLngs.length > 1) {
             leafletMap.fitBounds(latLngs, { padding: [24, 24] })
           }
         })
@@ -600,6 +631,9 @@ export function renderHomeView(container, app, params = {}) {
       mapBtn.textContent = showShopMap ? 'Hide Map' : 'Map'
       mapBtn.addEventListener('click', () => {
         showShopMap = !showShopMap
+        if (showShopMap) {
+          maybeRequestMapLocation()
+        }
         renderShopSelectorBar()
       })
       shopBarEl.appendChild(mapBtn)

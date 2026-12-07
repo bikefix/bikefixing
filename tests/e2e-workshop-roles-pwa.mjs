@@ -89,18 +89,33 @@ async function run() {
     assert.ok(mechJobsText.includes('Canyon Grail'), 'Mechanic should see ToDo job')
     assert.ok(!mechJobsText.includes('Giant Defy'), 'Mechanic must NOT see Booked job in To-Do queue')
 
-    // Open JobView, add KMC X11 Chain part + extra labour, print Frame Tag & Receipt
+    // Open JobView, add KMC X11 Chain part + follow link to /parts to add Hanger Alignment (£20) and pick it on the job
     await page.click('.job-card a[href^="/job/"]')
     await page.waitForSelector('[data-testid="detail-part-search"]')
     await page.fill('[data-testid="detail-part-search"]', 'KMC')
     await page.click('[data-detail-quick-add-part]')
+    await page.waitForFunction(() =>
+      document.querySelector('[data-testid="job-overall-total"]')?.textContent.includes('90.00')
+    )
 
-    await page.fill('#add-labour-title', 'Hanger Alignment')
-    await page.fill('#add-labour-hours', '0.5')
-    await page.fill('#add-labour-rate', '40')
-    await page.click('[data-testid="btn-add-labour"]')
+    const jobDetailUrl = page.url()
+    await page.click('[data-testid="link-manage-parts"]')
+    await page.waitForSelector('#cat-part-title')
+    await page.fill('#cat-part-title', 'Hanger Alignment')
+    await page.fill('#cat-part-category', 'Workshop Labour')
+    await page.fill('#cat-part-item-price', '0')
+    await page.fill('#cat-part-labour-price', '20')
+    await page.click('[data-testid="btn-save-catalogue-part"]')
+    await page.waitForFunction(() =>
+      document.querySelector('[data-testid="parts-catalogue-table"]')?.textContent.includes('Hanger Alignment')
+    )
 
-    // Expected total: 50 + (30 + 10) + (0.5 * 40) = 110.00
+    await page.goto(jobDetailUrl, { waitUntil: 'domcontentloaded' })
+    await page.waitForSelector('[data-testid="detail-part-search"]')
+    await page.fill('[data-testid="detail-part-search"]', 'Hanger Alignment')
+    await page.click('[data-detail-quick-add-part]')
+
+    // Expected total: 50 + (30 + 10) + 20 = 110.00
     await page.waitForFunction(() =>
       document.querySelector('[data-testid="job-overall-total"]')?.textContent.includes('110.00')
     )

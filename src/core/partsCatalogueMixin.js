@@ -155,7 +155,20 @@ export class PartsCatalogueMethods {
         return true
       })
     }
-    return this.getPartsCatalogue(shopIdOverride)
+    const activeShopId = this.getActiveShopId()
+    const activeCatalogue = this.getPartsCatalogue(activeShopId)
+    if (!shopIdOverride || shopIdOverride === activeShopId) {
+      return activeCatalogue
+    }
+    const overrideCatalogue = this.getPartsCatalogue(shopIdOverride)
+    if (overrideCatalogue.length === 0) {
+      return activeCatalogue
+    }
+    if (activeCatalogue.length === 0) {
+      return overrideCatalogue
+    }
+    const seenIds = new Set(activeCatalogue.map((p) => p.id))
+    return [...activeCatalogue, ...overrideCatalogue.filter((p) => p && !seenIds.has(p.id))]
   }
 
   togglePartCustomerSelectable(partId) {

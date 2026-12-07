@@ -11,6 +11,7 @@ import {
   formatMoney,
   calcPrice,
   escapeHtml,
+  preserveEmulatorQuery,
   renderPartPickerRowHtml,
   renderBikeHistoryEntryHtml,
   triggerFileDownload,
@@ -183,12 +184,6 @@ export function renderJobView(container, app, params = {}) {
       'chat-msg-input',
       'detail-part-search',
       'detail-catalogue-part-qty',
-      'add-part-title',
-      'add-part-item-price',
-      'add-part-labour-price',
-      'add-labour-title',
-      'add-labour-hours',
-      'add-labour-rate',
       'new-log-note',
       'signoff-note-input'
     ])
@@ -261,7 +256,6 @@ export function renderJobView(container, app, params = {}) {
     const linkedBike = job.bike ? localFirst.getBike(job.bike) : null
     const bikeColor = linkedBike?.color || job.colorTheme || job.theBike?.color || '#33B679'
     const bikeFullHistory = linkedBike ? localFirst.getBikeFullHistory(linkedBike.id) : []
-    const partsCatalogue = localFirst.getSelectablePartsForRole(job.shopId)
     const pricing = getJobPricingBreakdown(job.services)
     const logDates = Object.keys(job.logs || {}).sort().reverse()
     const isSelfBookedOwnShop =
@@ -896,8 +890,15 @@ export function renderJobView(container, app, params = {}) {
               `
                   : ''
               }
-              <h4>Add Shop Parts</h4>
-              <div class="part-picker-box" style="margin-bottom: 10px;">
+              <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom: 8px;">
+                <h4 style="margin: 0;">Add from Parts List</h4>
+                ${
+                  !isCustomer
+                    ? `<a href="${escapeHtml(preserveEmulatorQuery('/parts'))}" class="btn btn-secondary btn-sm" data-testid="link-manage-parts">+ Add / Manage Parts &rarr;</a>`
+                    : ''
+                }
+              </div>
+              <div class="part-picker-box" style="margin-bottom: 0;">
                 <div class="form-row-2" style="margin-bottom: 6px;">
                   <input
                     type="search"
@@ -908,44 +909,6 @@ export function renderJobView(container, app, params = {}) {
                   <input type="number" id="detail-catalogue-part-qty" value="1" min="1" step="1" placeholder="Qty" />
                 </div>
                 <div id="detail-part-results" class="part-picker-results" data-testid="detail-part-results"></div>
-              </div>
-              <div class="form-row-2 add-bike-history-form">
-                <select id="detail-catalogue-part-select" class="form-select" data-testid="detail-catalogue-part-select">
-                  <option value="">-- Select Shop Part --</option>
-                  ${partsCatalogue
-                    .map(
-                      (p) =>
-                        `<option value="${p.id}">${escapeHtml(p.title)} (Part ${formatMoney(p.itemPrice, app)} + Labour ${formatMoney(p.labourPrice, app)})</option>`
-                    )
-                    .join('')}
-                </select>
-                <button type="button" id="btn-detail-add-catalogue-part" class="btn btn-secondary btn-sm" data-testid="btn-detail-add-catalogue-part">
-                  + Add Part
-                </button>
-              </div>
-
-              <h4 style="margin-top: 14px;">Add Custom Part</h4>
-              <div class="form-row-3 add-bike-history-form">
-                <input type="text" id="add-part-title" placeholder="Part name..." />
-                <input type="number" id="add-part-item-price" placeholder="Part Price (£)" step="0.01" min="0" />
-                <input type="number" id="add-part-labour-price" placeholder="Fitting Labour (£)" step="0.01" min="0" value="0" />
-              </div>
-              <div class="card-actions" style="padding-top: 6px;">
-                <button type="button" id="btn-add-custom-part" class="btn btn-secondary btn-sm" data-testid="btn-add-custom-part">
-                  + Add Custom Part
-                </button>
-              </div>
-
-              <h4 style="margin-top: 14px;">Add Workshop Labour</h4>
-              <div class="form-row-3 add-bike-history-form">
-                <input type="text" id="add-labour-title" placeholder="Labour description (e.g. Wheel Truing)" value="Workshop Labour" />
-                <input type="number" id="add-labour-hours" placeholder="Hours / Qty" step="0.25" min="0.25" value="1" />
-                <input type="number" id="add-labour-rate" placeholder="Rate / Price (£)" step="0.5" min="0" value="40" />
-              </div>
-              <div class="card-actions" style="padding-top: 6px;">
-                <button type="button" id="btn-add-labour" class="btn btn-secondary btn-sm" data-testid="btn-add-labour">
-                  + Add Labour
-                </button>
               </div>
             </div>
           `
@@ -1539,9 +1502,12 @@ export function renderJobView(container, app, params = {}) {
     const renderDetailPartResults = (query = '') => {
       const resultsEl = wrapper.querySelector('#detail-part-results')
       if (!resultsEl) return
+      const isCustomerRole = localFirst.state.role === 'customer'
       const allParts = localFirst.getSelectablePartsForRole(job.shopId)
       if (allParts.length === 0) {
-        resultsEl.innerHTML = `<div class="panel-hint" style="margin:0;">No shop parts in catalogue yet.</div>`
+        resultsEl.innerHTML = !isCustomerRole
+          ? `<div class="panel-hint" style="margin:0;">No parts in your parts list yet. <a href="${escapeHtml(preserveEmulatorQuery('/parts'))}" data-testid="link-empty-manage-parts">Add parts on the Parts page &rarr;</a></div>`
+          : `<div class="panel-hint" style="margin:0;">No shop parts in catalogue yet.</div>`
         return
       }
       const linkedBike = job.bike ? localFirst.getBike(job.bike) : null
@@ -1551,7 +1517,7 @@ export function renderJobView(container, app, params = {}) {
         resultsEl.innerHTML = `<div class="panel-hint" style="margin:0;">No parts match "${escapeHtml(query)}".</div>`
         return
       }
-      const hideDescInTree = localFirst.state.role === 'customer'
+      const hideDescInTree = isCustomerRole
       resultsEl.innerHTML = renderGroupedPartResultsHtml(
         matches,
         bikeMake,
@@ -1625,54 +1591,6 @@ export function renderJobView(container, app, params = {}) {
           wrapper.querySelector('#shop-rejection-reason')?.value.trim() || ''
         localFirst.rejectJobBooking(job.id, { rejectionReason }).then(() => {
           statusBanner = `Rejected job. Reason: ${rejectionReason || 'Unable to accept booking at this time'}`
-          render()
-        })
-      })
-    }
-
-    const addCatPartBtn = wrapper.querySelector('#btn-detail-add-catalogue-part')
-    if (addCatPartBtn) {
-      addCatPartBtn.addEventListener('click', () => {
-        const partId = wrapper.querySelector('#detail-catalogue-part-select')?.value || ''
-        const qty = parseInt(
-          wrapper.querySelector('#detail-catalogue-part-qty')?.value || '1',
-          10
-        )
-        if (!partId) return
-        localFirst.addJobPart(job.id, { partId, num: qty }).then(() => {
-          render()
-        })
-      })
-    }
-
-    const addCustomPartBtn = wrapper.querySelector('#btn-add-custom-part')
-    if (addCustomPartBtn) {
-      addCustomPartBtn.addEventListener('click', () => {
-        const title = wrapper.querySelector('#add-part-title')?.value.trim() || ''
-        const itemPrice = parseFloat(
-          wrapper.querySelector('#add-part-item-price')?.value || '0'
-        )
-        const labourPrice = parseFloat(
-          wrapper.querySelector('#add-part-labour-price')?.value || '0'
-        )
-        if (!title) return
-        const titleEl = wrapper.querySelector('#add-part-title')
-        if (titleEl) titleEl.value = ''
-        localFirst.addJobPart(job.id, { title, itemPrice, labourPrice, num: 1 }).then(() => {
-          render()
-        })
-      })
-    }
-
-    const addLabourBtn = wrapper.querySelector('#btn-add-labour')
-    if (addLabourBtn) {
-      addLabourBtn.addEventListener('click', () => {
-        const title =
-          wrapper.querySelector('#add-labour-title')?.value.trim() || 'Workshop Labour'
-        const hours = parseFloat(wrapper.querySelector('#add-labour-hours')?.value || '1')
-        const rate = parseFloat(wrapper.querySelector('#add-labour-rate')?.value || '0')
-        if (!title) return
-        localFirst.addJobLabour(job.id, { title, hours, rate }).then(() => {
           render()
         })
       })

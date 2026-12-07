@@ -233,11 +233,24 @@ async function run() {
     // ------------------------------------------------------------------
     // 5. STAGE 4: AwaitingParts -> AwaitingCustomer
     // ------------------------------------------------------------------
-    await watchBeat('Stage 4 (AwaitingCustomer): Parts arrived — Shop adds quote & moves status to AwaitingCustomer...')
-    await shopPage.fill('#add-part-title', 'Shimano HG500 11-34T Cassette & Chain')
-    await shopPage.fill('#add-part-item-price', '48')
-    await shopPage.fill('#add-part-labour-price', '15')
-    await shopPage.click('[data-testid="btn-add-custom-part"]')
+    await watchBeat('Stage 4 (AwaitingCustomer): Parts arrived — Shop adds cassette & chain via /parts + parts picker & moves status to AwaitingCustomer...')
+    const shopJobDetailUrl = shopPage.url()
+    await shopPage.click('[data-testid="link-manage-parts"]')
+    await shopPage.waitForSelector('#cat-part-title')
+    await shopPage.fill('#cat-part-title', 'Shimano HG500 11-34T Cassette & Chain')
+    await shopPage.fill('#cat-part-category', 'Drivetrain')
+    await shopPage.fill('#cat-part-item-price', '48')
+    await shopPage.fill('#cat-part-labour-price', '15')
+    await shopPage.click('[data-testid="btn-save-catalogue-part"]')
+    await shopPage.waitForFunction(() =>
+      (document.querySelector('[data-testid="parts-catalogue-table"]')?.textContent || '').includes(
+        'Shimano HG500 11-34T Cassette & Chain'
+      )
+    )
+    await shopPage.goto(shopJobDetailUrl, { waitUntil: 'domcontentloaded' })
+    await shopPage.waitForSelector('[data-testid="detail-part-search"]')
+    await shopPage.fill('#detail-part-search', 'HG500')
+    await shopPage.click('[data-testid="detail-part-results"] [data-detail-quick-add-part]')
     await shopPage.waitForFunction(() =>
       (document.querySelector('[data-testid="job-overall-total"]')?.textContent || '').includes(
         '113.00'

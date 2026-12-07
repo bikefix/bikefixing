@@ -657,9 +657,17 @@ describe('Parts Catalogue, Pictures & Storefront Pages', () => {
     expect(tubeSvc).toBeDefined()
     expect(tubeSvc.num).toBe(1)
 
-    // 2. Job Detail page: search for "kmc" and add chain via quick-add button
+    // 2. Job Detail page: shows link to /parts (without redundant custom/select forms),
+    //    searches for "kmc" in the new parts picker, and adds chain via quick-add button
     const detailContainer = document.createElement('div')
     renderJobView(detailContainer, {}, { id: createdJob.id })
+    const managePartsLink = detailContainer.querySelector('[data-testid="link-manage-parts"]')
+    expect(managePartsLink).not.toBeNull()
+    expect(managePartsLink.getAttribute('href')).toBe('/parts')
+    expect(detailContainer.querySelector('#detail-catalogue-part-select')).toBeNull()
+    expect(detailContainer.querySelector('#add-part-title')).toBeNull()
+    expect(detailContainer.querySelector('#add-labour-title')).toBeNull()
+
     const detailSearch = detailContainer.querySelector('[data-testid="detail-part-search"]')
     detailSearch.value = 'kmc'
     detailSearch.dispatchEvent(new Event('input', { bubbles: true }))
@@ -953,9 +961,10 @@ describe('Parts Catalogue, Pictures & Storefront Pages', () => {
     expect(custJob).toBeDefined()
     expect(custJob.services.some((s) => s.partId === 'p_toggled_on')).toBe(true)
 
-    // 3. Customer opens JobView, clicks the "General" category button, and can also search & add "Full Safety Service", still not seeing shop-only parts
+    // 3. Customer opens JobView, clicks the "General" category button, and can also search & add "Full Safety Service", still not seeing shop-only parts or staff /parts link
     const detailContainer = document.createElement('div')
     renderJobView(detailContainer, {}, { id: custJob.id })
+    expect(detailContainer.querySelector('[data-testid="link-manage-parts"]')).toBeNull()
     detailContainer
       .querySelector('[data-testid="detail-part-results"] button.part-picker-cat-btn[data-part-category="General"]')
       ?.click()
@@ -2106,5 +2115,50 @@ describe('Parts Catalogue, Pictures & Storefront Pages', () => {
     })
     expect(custHomeAfter.textContent).toContain('Secret Winter Sale Draft')
     cleanupCustAfter()
+  })
+
+  it('shows active workshop parts on JobView even when the job carries a different or legacy shopId', async () => {
+    localFirst.setRole('shop', {
+      displayName: 'Marcus',
+      shopName: 'Camden Cycles'
+    })
+    await localFirst.savePart({
+      id: 'p_active_1',
+      title: 'KMC X11 Waxed Chain',
+      category: 'Drivetrain',
+      itemPrice: 32,
+      labourPrice: 12
+    })
+    await localFirst.savePart({
+      id: 'p_active_2',
+      title: 'SwissStop FlashPro Pads',
+      category: 'Brakes',
+      itemPrice: 18,
+      labourPrice: 10
+    })
+
+    // Job already has existing services and a different/legacy shopId (e.g. pre-rename or imported job)
+    await localFirst.saveJob({
+      id: 'job_legacy_shop_id',
+      shopId: 'shop_legacy_default',
+      name: 'Brompton P Line',
+      status: 'ToDo',
+      services: [{ id: 'srv_existing', title: 'Initial Safety Check', price: 25, num: 1 }]
+    })
+
+    const detailEl = document.createElement('div')
+    const cleanup = renderJobView(detailEl, {}, { id: 'job_legacy_shop_id' })
+
+    expect(detailEl.querySelector('[data-testid="link-empty-manage-parts"]')).toBeNull()
+    const pickerEl = detailEl.querySelector('[data-testid="detail-part-results"]')
+    expect(pickerEl.textContent).toContain('KMC X11 Waxed Chain')
+    expect(pickerEl.textContent).toContain('SwissStop FlashPro Pads')
+
+    // Staff can click + Add on the part picker row and update the job total
+    detailEl.querySelector('[data-detail-quick-add-part="p_active_1"]').click()
+    await new Promise((r) => setTimeout(r, 20))
+    const updated = localFirst.state.jobs.find((j) => j.id === 'job_legacy_shop_id')
+    expect(updated.services.some((s) => s.partId === 'p_active_1')).toBe(true)
+    cleanup()
   })
 })

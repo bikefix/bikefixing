@@ -1,6 +1,10 @@
 import localFirst, { STATUSES, getStatus, getJobPricingBreakdown } from '../localFirst.js'
 import { renderRoleOnboarding } from './RoleOnboarding.js'
-import { filterPartsList, renderGroupedPartResultsHtml } from '../partPicker.js'
+import {
+  filterPartsList,
+  renderGroupedPartResultsHtml,
+  bindPartPickerNavigation
+} from '../partPicker.js'
 import { renderSafeMarkdown } from '../markdown.js'
 import { formatUserError } from '../core/errorMessages.js'
 import {
@@ -39,6 +43,7 @@ export function renderJobView(container, app, params = {}) {
   let myPublicKey = localFirst.CLIENT_ID || ''
   const localSentMsgIds = new Set()
   const benchChecks = {}
+  let detailPartCatPath = ''
 
   if (localFirst.CryptoKeys && typeof localFirst.CryptoKeys.getOrCreateUserKeyPair === 'function') {
     localFirst.CryptoKeys.getOrCreateUserKeyPair()
@@ -1547,15 +1552,23 @@ export function renderJobView(container, app, params = {}) {
         return
       }
       const hideDescInTree = localFirst.state.role === 'customer'
-      resultsEl.innerHTML = renderGroupedPartResultsHtml(matches, bikeMake, (p, showCat) =>
-        renderPartPickerRowHtml(p, {
-          showCat,
-          bikeMake,
-          app,
-          hideDesc: hideDescInTree,
-          buttonAttrs: `data-detail-quick-add-part="${escapeHtml(p.id)}"`
-        })
+      resultsEl.innerHTML = renderGroupedPartResultsHtml(
+        matches,
+        bikeMake,
+        (p, showCat) =>
+          renderPartPickerRowHtml(p, {
+            showCat,
+            bikeMake,
+            app,
+            hideDesc: hideDescInTree,
+            buttonAttrs: `data-detail-quick-add-part="${escapeHtml(p.id)}"`
+          }),
+        { catPath: detailPartCatPath }
       )
+      bindPartPickerNavigation(resultsEl, (nextPath) => {
+        detailPartCatPath = nextPath
+        renderDetailPartResults(detailPartSearchInput?.value || '')
+      })
 
       resultsEl.querySelectorAll('[data-detail-quick-add-part]').forEach((btn) => {
         btn.addEventListener('click', () => {

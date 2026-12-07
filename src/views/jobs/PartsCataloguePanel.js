@@ -1,5 +1,9 @@
 import localFirst from '../../localFirst.js'
-import { filterPartsList, renderGroupedPartResultsHtml } from '../../partPicker.js'
+import {
+  filterPartsList,
+  renderGroupedPartResultsHtml,
+  bindPartPickerNavigation
+} from '../../partPicker.js'
 import { renderSafeMarkdown } from '../../markdown.js'
 import { loadImageFromFile, processImageSource } from '../../imageProcessor.js'
 import { escapeAttr, formatMoney, sanitizePartImageSrc } from '../viewUtils.js'
@@ -9,7 +13,8 @@ export function renderPartsCatalogueHtml({
   shopOwnerName,
   app,
   editingPartId,
-  partsSearchQuery
+  partsSearchQuery,
+  partsCatPath = ''
 }) {
   const shopLabel = localFirst.state?.profile?.shopName || shopOwnerName || 'Bike Shop'
   const editingPart = editingPartId
@@ -233,30 +238,33 @@ export function renderPartsCatalogueHtml({
               ? `<div class="panel-hint" style="margin:0;">${
                   q ? `No parts match "${escapeAttr(partsSearchQuery)}".` : 'No parts yet.'
                 }</div>`
-              : renderGroupedPartResultsHtml(filteredParts, '', (p, showCat) => {
-                  const meta = [p.make, showCat ? p.category : '', p.supplierPartNo]
-                    .filter(Boolean)
-                    .join(' · ')
-                  const total = (+p.itemPrice || 0) + (+p.labourPrice || 0)
-                  const priv = localFirst.getPrivatePart(p.id)
-                  const privCostNum = Number(priv?.cost || 0)
-                  const marginText =
-                    showMargins && privCostNum > 0 && total > 0
-                      ? `Profit ${formatMoney(total - privCostNum, app)} (${Math.round(((total - privCostNum) / total) * 100)}%)`
+              : renderGroupedPartResultsHtml(
+                  filteredParts,
+                  '',
+                  (p, showCat) => {
+                    const meta = [p.make, showCat ? p.category : '', p.supplierPartNo]
+                      .filter(Boolean)
+                      .join(' · ')
+                    const total = (+p.itemPrice || 0) + (+p.labourPrice || 0)
+                    const priv = localFirst.getPrivatePart(p.id)
+                    const privCostNum = Number(priv?.cost || 0)
+                    const marginText =
+                      showMargins && privCostNum > 0 && total > 0
+                        ? `Profit ${formatMoney(total - privCostNum, app)} (${Math.round(((total - privCostNum) / total) * 100)}%)`
+                        : ''
+                    const privBits = priv
+                      ? [
+                          priv.cost ? `Cost ${formatMoney(priv.cost, app)}` : '',
+                          marginText,
+                          priv.lastOrder ? `Last ordered: ${priv.lastOrder}` : '',
+                          priv.orderedBy ? `By: ${priv.orderedBy}` : '',
+                          priv.internalNotes ? priv.internalNotes : ''
+                        ]
+                          .filter(Boolean)
+                          .join(' · ')
                       : ''
-                  const privBits = priv
-                    ? [
-                        priv.cost ? `Cost ${formatMoney(priv.cost, app)}` : '',
-                        marginText,
-                        priv.lastOrder ? `Last ordered: ${priv.lastOrder}` : '',
-                        priv.orderedBy ? `By: ${priv.orderedBy}` : '',
-                        priv.internalNotes ? priv.internalNotes : ''
-                      ]
-                        .filter(Boolean)
-                        .join(' · ')
-                    : ''
-                  const safePartImg = sanitizePartImageSrc(p.image)
-                  return `
+                    const safePartImg = sanitizePartImageSrc(p.image)
+                    return `
                     <div class="part-picker-row" data-catalogue-part-id="${escapeAttr(p.id)}">
                       <div class="flex-row-start">
                         ${
@@ -300,7 +308,9 @@ export function renderPartsCatalogueHtml({
                       </div>
                     </div>
                   `
-                })
+                  },
+                  { catPath: partsCatPath }
+                )
           }
         </div>
       </div>
@@ -314,11 +324,19 @@ export function bindPartsCatalogueEvents(
     getEditingPartId,
     setEditingPartId,
     setPartsSearchQuery,
+    setPartsCatPath,
     onClose,
     setBanner,
     render
   }
 ) {
+  const partsTableEl = wrapper.querySelector('[data-testid="parts-catalogue-table"]')
+  if (partsTableEl) {
+    bindPartPickerNavigation(partsTableEl, (nextPath) => {
+      if (typeof setPartsCatPath === 'function') setPartsCatPath(nextPath)
+      render()
+    })
+  }
   const closePartsBtn = wrapper.querySelector('#btn-close-parts-catalogue')
   if (closePartsBtn) {
     closePartsBtn.addEventListener('click', () => {

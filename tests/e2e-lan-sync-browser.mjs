@@ -228,6 +228,13 @@ async function run() {
 
     await pageB.waitForFunction(
       () =>
+        document.querySelector('[data-testid="parts-catalogue-table"] button.part-picker-cat-btn')
+          ?.textContent.includes('2 items'),
+      { timeout: 15000 }
+    )
+    await pageB.click('[data-testid="parts-catalogue-table"] button.part-picker-cat-btn')
+    await pageB.waitForFunction(
+      () =>
         document
           .querySelector('[data-testid="parts-catalogue-table"]')
           ?.textContent.includes('Phil Wood Grease'),

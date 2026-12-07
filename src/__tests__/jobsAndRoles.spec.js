@@ -363,6 +363,11 @@ describe('Jobs, Bikes, Roles & Routing', () => {
     const maxPriceInput = container.querySelector('#new-service-price')
     expect(maxPriceInput.value).toBe('45')
 
+    // Both items share the default Parts category button -> click it to view them
+    container
+      .querySelector('[data-testid="new-job-part-results"] button.part-picker-cat-btn')
+      ?.click()
+
     // Adding a £60 item -> automatically sets max price to £66.00 (+10%)
     container.querySelector('[data-action="stage-new-job-part"][data-part-id="p_max_1"]').click()
     expect(maxPriceInput.value).toBe('66.00')

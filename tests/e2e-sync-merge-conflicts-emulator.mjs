@@ -209,6 +209,8 @@ async function run() {
     await ffPage.goto(`${server.baseUrl}/jobs?emulator=1`, { waitUntil: 'domcontentloaded' })
     await ffPage.waitForSelector('[data-testid="btn-parts-catalogue"]')
     await ffPage.click('[data-testid="btn-parts-catalogue"]')
+    await ffPage.waitForSelector('[data-testid="parts-catalogue-table"] button.part-picker-cat-btn')
+    await ffPage.click('[data-testid="parts-catalogue-table"] button.part-picker-cat-btn')
     await ffPage.waitForFunction(() => {
       const t = document.querySelector('[data-testid="parts-catalogue-table"]')?.textContent || ''
       return t.includes('Central Shimano Cable Kit') && t.includes('North Ceramic Bearings')
@@ -248,6 +250,8 @@ async function run() {
     )
 
     await chromePage.click('[data-testid="btn-parts-catalogue"]')
+    await chromePage.waitForSelector('[data-testid="parts-catalogue-table"] button.part-picker-cat-btn')
+    await chromePage.click('[data-testid="parts-catalogue-table"] button.part-picker-cat-btn')
     await chromePage.waitForFunction(() => {
       const t = document.querySelector('[data-testid="parts-catalogue-table"]')?.textContent || ''
       return t.includes('Central Shimano Cable Kit') && t.includes('North Ceramic Bearings')

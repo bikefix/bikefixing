@@ -178,6 +178,12 @@ async function run() {
     await ownerPage.fill('#cat-part-labour-price', '15')
     await ownerPage.fill('#cat-part-cost', '41.00')
     await ownerPage.click('[data-testid="btn-save-catalogue-part"]')
+    await ownerPage.waitForSelector(
+      '[data-testid="parts-catalogue-table"] button.part-picker-cat-btn[data-part-category="Drivetrain"]'
+    )
+    await ownerPage.click(
+      '[data-testid="parts-catalogue-table"] button.part-picker-cat-btn[data-part-category="Drivetrain"]'
+    )
     await ownerPage.waitForFunction(() =>
       (document.querySelector('[data-testid="parts-catalogue-table"]')?.textContent || '').includes(
         'Shimano Ultegra 11-34T Cassette'

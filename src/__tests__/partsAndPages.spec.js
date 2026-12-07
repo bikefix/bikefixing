@@ -291,6 +291,9 @@ describe('Parts Catalogue, Pictures & Storefront Pages', () => {
     Object.defineProperty(fileInput, 'files', { value: [mockFile], configurable: true })
     fileInput.dispatchEvent(new Event('change'))
     await new Promise((r) => setTimeout(r, 10))
+    container
+      .querySelector('[data-testid="parts-catalogue-table"] button.part-picker-cat-btn[data-part-category="Transmission"]')
+      ?.click()
     expect(container.querySelector('[data-testid="parts-catalogue-table"]').textContent).toContain('XTR Rear Mech M970SGS')
   })
 
@@ -696,7 +699,8 @@ describe('Parts Catalogue, Pictures & Storefront Pages', () => {
       labourPrice: 12
     })
 
-    // 1. In Create Job form, typing "Brompton" into Bike Make immediately puts Brompton parts first
+    // 1. In Create Job form, typing "Brompton" into Bike Make puts the Brompton category button first,
+    //    and clicking it drills down so only the Brompton parts are shown
     const jobsContainer = document.createElement('div')
     renderJobsView(jobsContainer, {})
     jobsContainer.querySelector('#btn-toggle-create').click()
@@ -705,15 +709,37 @@ describe('Parts Catalogue, Pictures & Storefront Pages', () => {
     makeInp.value = 'Brompton'
     makeInp.dispatchEvent(new Event('input', { bubbles: true }))
 
-    const newJobRows = Array.from(
+    const newJobCatBtns = Array.from(
+      jobsContainer.querySelectorAll('[data-testid="new-job-part-results"] button.part-picker-cat-btn')
+    )
+    expect(newJobCatBtns[0].getAttribute('data-part-category')).toBe('Brompton - General')
+    expect(newJobCatBtns[0].classList.contains('part-picker-cat-btn-make')).toBe(true)
+    expect(newJobCatBtns[0].textContent).toContain('2 items')
+    expect(jobsContainer.querySelector('[data-testid="new-job-part-results"]').textContent).toContain(
+      'Generic Inner Tube'
+    )
+
+    newJobCatBtns[0].click()
+    const newJobDrilledRows = Array.from(
       jobsContainer.querySelectorAll('[data-testid="new-job-part-results"] .part-picker-row')
     ).map((r) => r.textContent)
-    expect(newJobRows[0]).toContain('Hinge Clamp Plate')
-    expect(newJobRows[0]).toContain('Brompton match')
-    expect(newJobRows[1]).toContain('Brompton Rear Mudguard')
-    expect(newJobRows[2]).toContain('Generic Inner Tube')
+    expect(newJobDrilledRows.length).toBe(2)
+    expect(newJobDrilledRows[0]).toContain('Hinge Clamp Plate')
+    expect(newJobDrilledRows[0]).toContain('Brompton match')
+    expect(newJobDrilledRows[1]).toContain('Brompton Rear Mudguard')
+    expect(
+      jobsContainer.querySelector('[data-testid="new-job-part-results"]').textContent
+    ).not.toContain('Generic Inner Tube')
 
-    // 2. On JobView for a Brompton job, Brompton parts appear at the top by default
+    // Breadcrumb "All" returns back to the root category view
+    jobsContainer
+      .querySelector('[data-testid="new-job-part-results"] [data-part-cat-path=""]')
+      .click()
+    expect(jobsContainer.querySelector('[data-testid="new-job-part-results"]').textContent).toContain(
+      'Generic Inner Tube'
+    )
+
+    // 2. On JobView for a Brompton job, Brompton category button appears first at the top
     await localFirst.saveJob({
       id: 'job_brompton_rank',
       name: 'Brompton C Line',
@@ -722,14 +748,22 @@ describe('Parts Catalogue, Pictures & Storefront Pages', () => {
     })
     const detailContainer = document.createElement('div')
     renderJobView(detailContainer, {}, { id: 'job_brompton_rank' })
+    const detailCatBtns = Array.from(
+      detailContainer.querySelectorAll('[data-testid="detail-part-results"] button.part-picker-cat-btn')
+    )
+    expect(detailCatBtns[0].getAttribute('data-part-category')).toBe('Brompton - General')
+    detailCatBtns[0].click()
     const detailRows = Array.from(
       detailContainer.querySelectorAll('[data-testid="detail-part-results"] .part-picker-row')
     ).map((r) => r.textContent)
     expect(detailRows[0]).toContain('Hinge Clamp Plate')
     expect(detailRows[1]).toContain('Brompton Rear Mudguard')
-    expect(detailRows[2]).toContain('Generic Inner Tube')
+    detailContainer
+      .querySelector('[data-testid="detail-part-results"] [data-part-cat-path=""]')
+      .click()
 
-    // 3. Verify categories include ALL matching items (>6), start collapsed as <details>, and concertina open
+    // 3. Multi-item categories become small category buttons and drill down to only their items;
+    //    single-item categories render flat
     for (let i = 1; i <= 8; i++) {
       await localFirst.savePart({
         id: `p_cat_tyre_${i}`,
@@ -750,34 +784,34 @@ describe('Parts Catalogue, Pictures & Storefront Pages', () => {
     detailSearch.value = ''
     detailSearch.dispatchEvent(new Event('input', { bubbles: true }))
 
-    // Bike-make matches are categorized at the very top (collapsed when >1 item)
-    const allGroups = Array.from(
-      detailContainer.querySelectorAll('[data-testid="detail-part-results"] > details.part-picker-group')
+    // Multi-item category (Tyres) renders as a compact category button in the grid
+    const tyresBtn = detailContainer.querySelector(
+      '[data-testid="detail-part-results"] button.part-picker-cat-btn[data-part-category="Tyres"]'
     )
-    expect(allGroups[0].getAttribute('data-part-category')).toBe('Brompton - General')
-    expect(allGroups[0].open).toBe(false)
-    expect(allGroups[0].querySelectorAll('.part-picker-row').length).toBe(2)
-
-    // Multi-item category (Tyres) has all 8 items and starts collapsed
-    const tyresGroup = detailContainer.querySelector(
-      '[data-testid="detail-part-results"] details.part-picker-group[data-part-category="Tyres"]'
-    )
-    expect(tyresGroup).not.toBeNull()
-    expect(tyresGroup.open).toBe(false)
-    expect(tyresGroup.querySelectorAll('.part-picker-row').length).toBe(8)
-    expect(tyresGroup.querySelector('summary').textContent).toContain('(8)')
-
-    // Single-item category (Brakes) is rendered flat without a <details> group
+    expect(tyresBtn).not.toBeNull()
+    expect(tyresBtn.textContent).toContain('8 items')
+    // Single-item category (Brakes) is rendered flat without a category button
     expect(
       detailContainer.querySelector(
-        '[data-testid="detail-part-results"] details.part-picker-group[data-part-category="Brakes"]'
+        '[data-testid="detail-part-results"] button.part-picker-cat-btn[data-part-category="Brakes"]'
       )
     ).toBeNull()
     expect(detailContainer.querySelector('[data-testid="detail-part-results"]').textContent).toContain(
       'KoolStop Brake Pads'
     )
 
-    // 4. Verify hyphen-segmented categories build a nested tree
+    // Clicking Tyres hides Brompton/Brakes and shows ONLY the 8 Tyres + All / Tyres breadcrumbs
+    tyresBtn.click()
+    expect(detailContainer.querySelectorAll('[data-testid="detail-part-results"] .part-picker-row').length).toBe(8)
+    expect(detailContainer.querySelector('[data-testid="detail-part-results"]').textContent).not.toContain(
+      'KoolStop Brake Pads'
+    )
+    expect(
+      detailContainer.querySelector('[data-testid="detail-part-results"] [data-testid="part-picker-breadcrumbs"]')
+        .textContent
+    ).toContain('Tyres')
+
+    // 4. Verify hyphen-segmented categories drill down level by level (Drivetrain -> Chains / Cassettes)
     await localFirst.savePart({
       id: 'p_tree_1',
       title: 'Shimano B05S Pads',
@@ -809,25 +843,41 @@ describe('Parts Catalogue, Pictures & Storefront Pages', () => {
     detailSearch.value = 'Drivetrain'
     detailSearch.dispatchEvent(new Event('input', { bubbles: true }))
 
-    const drivetrainRoot = detailContainer.querySelector(
-      '[data-testid="detail-part-results"] > details.part-picker-group[data-part-category="Drivetrain"]'
+    const drivetrainBtn = detailContainer.querySelector(
+      '[data-testid="detail-part-results"] button.part-picker-cat-btn[data-part-category="Drivetrain"]'
     )
-    expect(drivetrainRoot).not.toBeNull()
-    expect(drivetrainRoot.open).toBe(false)
-    expect(drivetrainRoot.querySelector('summary').textContent).toContain('(4)')
+    expect(drivetrainBtn).not.toBeNull()
+    expect(drivetrainBtn.textContent).toContain('4 items')
+    drivetrainBtn.click()
 
-    const chainsSub = drivetrainRoot.querySelector(
-      'details.part-picker-subgroup[data-part-category="Drivetrain - Chains"]'
+    const chainsBtn = detailContainer.querySelector(
+      '[data-testid="detail-part-results"] button.part-picker-cat-btn[data-part-category="Drivetrain - Chains"]'
     )
-    const cassettesSub = drivetrainRoot.querySelector(
-      'details.part-picker-subgroup[data-part-category="Drivetrain - Cassettes"]'
+    const cassettesBtn = detailContainer.querySelector(
+      '[data-testid="detail-part-results"] button.part-picker-cat-btn[data-part-category="Drivetrain - Cassettes"]'
     )
-    expect(chainsSub).not.toBeNull()
-    expect(chainsSub.open).toBe(false)
-    expect(chainsSub.querySelectorAll('.part-picker-row').length).toBe(2)
-    expect(cassettesSub).not.toBeNull()
-    expect(cassettesSub.open).toBe(false)
-    expect(cassettesSub.querySelectorAll('.part-picker-row').length).toBe(2)
+    expect(chainsBtn).not.toBeNull()
+    expect(chainsBtn.textContent).toContain('2 items')
+    expect(cassettesBtn).not.toBeNull()
+    expect(cassettesBtn.textContent).toContain('2 items')
+
+    chainsBtn.click()
+    const chainRows = Array.from(
+      detailContainer.querySelectorAll('[data-testid="detail-part-results"] .part-picker-row')
+    ).map((r) => r.textContent)
+    expect(chainRows.length).toBe(2)
+    expect(chainRows.join(' ')).toContain('KMC X11 Chain')
+    expect(chainRows.join(' ')).not.toContain('Cassette')
+
+    // Clicking the parent breadcrumb steps back up to Drivetrain subcategories
+    detailContainer
+      .querySelector('[data-testid="detail-part-results"] [data-part-cat-path="Drivetrain"]')
+      .click()
+    expect(
+      detailContainer.querySelector(
+        '[data-testid="detail-part-results"] button.part-picker-cat-btn[data-part-category="Drivetrain - Cassettes"]'
+      )
+    ).not.toBeNull()
   })
 
   it('toggles whether parts are customer-selectable and shows only customer-selectable parts in the customer search box', async () => {
@@ -858,10 +908,13 @@ describe('Parts Catalogue, Pictures & Storefront Pages', () => {
       customerSelectable: false
     })
 
-    // Shop owner toggles "Puncture Repair" on in 1 click inside the Parts panel
+    // Shop owner clicks into the "General" category button and toggles "Puncture Repair" on in 1 click
     const shopContainer = document.createElement('div')
     renderJobsView(shopContainer, {})
     shopContainer.querySelector('[data-testid="btn-parts-catalogue"]').click()
+    shopContainer
+      .querySelector('[data-testid="parts-catalogue-table"] button.part-picker-cat-btn[data-part-category="General"]')
+      ?.click()
 
     const toggleCb = shopContainer.querySelector('[data-testid="toggle-customer-part-p_toggled_on"]')
     expect(toggleCb).not.toBeNull()
@@ -879,6 +932,9 @@ describe('Parts Catalogue, Pictures & Storefront Pages', () => {
     const custContainer = document.createElement('div')
     renderJobsView(custContainer, {})
     custContainer.querySelector('#btn-toggle-create').click()
+    custContainer
+      .querySelector('[data-testid="new-job-part-results"] button.part-picker-cat-btn[data-part-category="General"]')
+      ?.click()
 
     const custResults = custContainer.querySelector('[data-testid="new-job-part-results"]').textContent
     expect(custResults).toContain('Full Safety Service')
@@ -897,9 +953,12 @@ describe('Parts Catalogue, Pictures & Storefront Pages', () => {
     expect(custJob).toBeDefined()
     expect(custJob.services.some((s) => s.partId === 'p_toggled_on')).toBe(true)
 
-    // 3. Customer opens JobView and can also search & add "Full Safety Service", still not seeing shop-only parts
+    // 3. Customer opens JobView, clicks the "General" category button, and can also search & add "Full Safety Service", still not seeing shop-only parts
     const detailContainer = document.createElement('div')
     renderJobView(detailContainer, {}, { id: custJob.id })
+    detailContainer
+      .querySelector('[data-testid="detail-part-results"] button.part-picker-cat-btn[data-part-category="General"]')
+      ?.click()
     const detailResults = detailContainer.querySelector('[data-testid="detail-part-results"]').textContent
     expect(detailResults).toContain('Full Safety Service')
     expect(detailResults).not.toContain('Internal Frame Alignment Tooling')

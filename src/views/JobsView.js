@@ -5,7 +5,11 @@ import localFirst, {
   getJobPricingBreakdown
 } from '../localFirst.js'
 import { renderRoleOnboarding } from './RoleOnboarding.js'
-import { filterPartsList, renderGroupedPartResultsHtml } from '../partPicker.js'
+import {
+  filterPartsList,
+  renderGroupedPartResultsHtml,
+  bindPartPickerNavigation
+} from '../partPicker.js'
 import { renderSafeMarkdown } from '../markdown.js'
 import { renderProfileConflictCardHtml, bindProfileConflictEvents } from '../conflictPrompt.js'
 import { formatUserError } from '../core/errorMessages.js'
@@ -156,6 +160,7 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
       : []
   let pendingNewJobParts = []
   let newJobPartSearchQuery = ''
+  let newJobPartCatPath = ''
   let userEditedMaxPrice = false
   let newJobMaxPriceValue = '45'
   let remotePublicShops = []
@@ -164,12 +169,14 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
   let shopMenuLoadFor = ''
   let syncCreateFormShopContext = null
   const quickPartSearchByJobId = {}
+  const quickPartCatPathByJobId = {}
   let showAddBikeForm = false
   let showPartsCatalogue = initialRouteSection === 'parts'
   let showShopPages = initialRouteSection === 'pages'
   let editingShopPageId =
     initialRouteSection === 'pages' ? (initialQuery.edit || '').trim() || null : null
   let partsSearchQuery = ''
+  let partsCatPath = ''
   let editingBikeId = null
   let editingPartId = null
   let editingJobId = null
@@ -1190,7 +1197,8 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
               shopOwnerName: displayName,
               app,
               editingPartId,
-              partsSearchQuery
+              partsSearchQuery,
+              partsCatPath
             })
           : ''
       }
@@ -2231,8 +2239,12 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
       setPartsSearchQuery: (q) => {
         partsSearchQuery = q
       },
+      setPartsCatPath: (p) => {
+        partsCatPath = p
+      },
       onClose: () => {
         showPartsCatalogue = false
+        partsCatPath = ''
         syncRouteUrl('/jobs')
         render()
       },
@@ -2430,15 +2442,23 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
         return
       }
       const hideDescInTree = localFirst.state.role === 'customer'
-      resultsEl.innerHTML = renderGroupedPartResultsHtml(matches, bikeMake, (p, showCat) =>
-        renderPartPickerRowHtml(p, {
-          showCat,
-          bikeMake,
-          app,
-          hideDesc: hideDescInTree,
-          buttonAttrs: `data-action="quick-pick-part" data-job-id="${escapeAttr(jId)}" data-part-id="${escapeAttr(p.id)}"`
-        })
+      resultsEl.innerHTML = renderGroupedPartResultsHtml(
+        matches,
+        bikeMake,
+        (p, showCat) =>
+          renderPartPickerRowHtml(p, {
+            showCat,
+            bikeMake,
+            app,
+            hideDesc: hideDescInTree,
+            buttonAttrs: `data-action="quick-pick-part" data-job-id="${escapeAttr(jId)}" data-part-id="${escapeAttr(p.id)}"`
+          }),
+        { catPath: quickPartCatPathByJobId[jId] || '' }
       )
+      bindPartPickerNavigation(resultsEl, (nextPath) => {
+        quickPartCatPathByJobId[jId] = nextPath
+        renderQuickPartResults(jId)
+      })
 
       resultsEl.querySelectorAll('[data-action="quick-pick-part"]').forEach((btn) => {
         btn.addEventListener('click', () => {
@@ -2709,16 +2729,24 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
         return
       }
       const hideDescInTree = localFirst.state.role === 'customer'
-      resultsEl.innerHTML = renderGroupedPartResultsHtml(matches, bikeMake, (p, showCat) =>
-        renderPartPickerRowHtml(p, {
-          showCat,
-          bikeMake,
-          app,
-          hideDesc: hideDescInTree,
-          descTestId: `part-picker-desc-${p.id}`,
-          buttonAttrs: `data-action="stage-new-job-part" data-part-id="${escapeAttr(p.id)}"`
-        })
+      resultsEl.innerHTML = renderGroupedPartResultsHtml(
+        matches,
+        bikeMake,
+        (p, showCat) =>
+          renderPartPickerRowHtml(p, {
+            showCat,
+            bikeMake,
+            app,
+            hideDesc: hideDescInTree,
+            descTestId: `part-picker-desc-${p.id}`,
+            buttonAttrs: `data-action="stage-new-job-part" data-part-id="${escapeAttr(p.id)}"`
+          }),
+        { catPath: newJobPartCatPath }
       )
+      bindPartPickerNavigation(resultsEl, (nextPath) => {
+        newJobPartCatPath = nextPath
+        renderNewJobPartResults()
+      })
 
       resultsEl.querySelectorAll('[data-action="stage-new-job-part"]').forEach((btn) => {
         btn.addEventListener('click', () => {
@@ -3153,6 +3181,7 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
       prefillNotes = ''
       pendingNewJobParts = []
       newJobPartSearchQuery = ''
+      newJobPartCatPath = ''
       userEditedMaxPrice = false
       newJobMaxPriceValue = '45'
 

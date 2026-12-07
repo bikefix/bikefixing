@@ -49,10 +49,18 @@ export function renderSyncView(container, app) {
   let revokeInProgress = false
   let enablingFirestoreInFlight = false
   let destroyed = false
+  let feedbackEpoch = 0
 
-  function setFeedback(msg, type = 'info') {
+  function setFeedback(msg, type = 'info', expectedEpoch = null) {
+    if (expectedEpoch !== null && expectedEpoch !== feedbackEpoch) {
+      return false
+    }
+    if (expectedEpoch === null) {
+      feedbackEpoch += 1
+    }
     feedbackMsg = msg
     feedbackType = type
+    return true
   }
 
   function loadStorageStatus() {
@@ -1599,6 +1607,7 @@ export function renderSyncView(container, app) {
       const lanActive = localFirst.SyncManager.isTargetEnabled('localLan')
       // Pull & merge FIRST so joining an existing sync code downloads the shop details
       // (name, phone, email, opening hours, location, and owner name) before any write-back.
+      const actionEpoch = ++feedbackEpoch
       localFirst.SyncManager.pullAndMergeAll({ detectConflicts: true, throwOnTargetError: true })
         .then(() => {
           if (fsActive) {
@@ -1608,12 +1617,20 @@ export function renderSyncView(container, app) {
             localFirst.SyncTargets.LocalLAN.startLiveSync()
           }
           updateAppUser()
-          setFeedback(`Saved & synced with multi-device channel ${formatted}!`, 'success')
+          setFeedback(
+            `Saved & synced with multi-device channel ${formatted}!`,
+            'success',
+            actionEpoch
+          )
           render({ resetSyncCodeInput: true })
         })
         .catch((err) => {
           if (isWrongPassphraseError(err)) {
-            setFeedback(formatUserError(err, { kind: 'channel', syncCode: formatted }), 'error')
+            setFeedback(
+              formatUserError(err, { kind: 'channel', syncCode: formatted }),
+              'error',
+              actionEpoch
+            )
             render()
             return
           }
@@ -1626,12 +1643,14 @@ export function renderSyncView(container, app) {
           if (isNetworkOrOfflineError(err)) {
             setFeedback(
               `Sync Code saved (${formatted}), but could not reach ${fsActive ? 'Cloud Sync' : 'Local LAN Sync'} right now — check your connection. Your local data is safe and will sync once reachable.`,
-              'error'
+              'error',
+              actionEpoch
             )
           } else {
             setFeedback(
               formatUserError(err, { kind: fsActive ? 'channel' : 'lan', syncCode: formatted }),
-              'error'
+              'error',
+              actionEpoch
             )
           }
           render()
@@ -1725,6 +1744,7 @@ export function renderSyncView(container, app) {
         render()
         return
       }
+      const lanActionEpoch = ++feedbackEpoch
       localFirst.SyncTargets.LocalLAN.setServerUrl(urlVal)
       localFirst.SyncTargets.LocalLAN.testConnection(urlVal)
         .then(() => {
@@ -1741,7 +1761,11 @@ export function renderSyncView(container, app) {
           })
         })
         .then(() => {
-          setFeedback(`Connected to Local LAN Sync Server (${urlVal})!`, 'success')
+          setFeedback(
+            `Connected to Local LAN Sync Server (${urlVal})!`,
+            'success',
+            lanActionEpoch
+          )
           render()
         })
         .catch((err) => {
@@ -1751,7 +1775,8 @@ export function renderSyncView(container, app) {
               syncCode: localFirst.SyncTargets.Firestore.getExistingSyncCode(),
               lanUrl: urlVal
             }),
-            'error'
+            'error',
+            lanActionEpoch
           )
           render()
         })

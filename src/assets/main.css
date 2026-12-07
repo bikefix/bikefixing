@@ -924,67 +924,87 @@ body {
   text-align: right;
 }
 
-.part-picker-group {
-  border: 1px solid rgba(15, 23, 42, 0.08);
-  border-radius: 6px;
-  background: rgba(248, 250, 252, 0.7);
-}
-
-.part-picker-group-make {
-  border-color: rgba(51, 182, 121, 0.35);
-  background: rgba(51, 182, 121, 0.07);
-}
-
-.part-picker-subgroup {
-  margin-left: 10px;
-  border-left: 2px solid rgba(15, 23, 42, 0.14);
-  background: rgba(255, 255, 255, 0.75);
-}
-
-.part-picker-category-header {
+.part-picker-breadcrumbs {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 6px;
-  font-size: 0.78rem;
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-  color: #334155;
-  padding: 7px 9px;
+  margin-bottom: 4px;
+}
+
+.part-picker-breadcrumb-btn {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 10px;
+  border-radius: 6px;
+  border: 1px solid var(--border-dark);
+  background: var(--surface-raised);
+  color: var(--text-primary);
+  font-size: 0.8rem;
+  font-weight: 600;
   cursor: pointer;
-  user-select: none;
-  list-style: none;
 }
 
-.part-picker-category-header::-webkit-details-marker {
-  display: none;
+.part-picker-breadcrumb-btn:hover,
+.part-picker-breadcrumb-btn:focus-visible {
+  border-color: var(--accent-color);
 }
 
-.part-picker-category-header::before {
-  content: '▸';
-  font-size: 0.85rem;
-  color: #64748b;
-  transition: transform 0.15s ease;
+.part-picker-breadcrumb-btn.active {
+  background: var(--accent-color);
+  border-color: var(--accent-color);
+  color: #fff;
 }
 
-.part-picker-group[open] > .part-picker-category-header::before {
-  content: '▾';
+.part-picker-breadcrumb-sep {
+  font-size: 0.8rem;
+  color: var(--text-secondary);
 }
 
-.part-picker-group[open] > .part-picker-category-header {
-  border-bottom: 1px solid rgba(15, 23, 42, 0.08);
-}
-
-.part-picker-group-items {
+.part-picker-cat-grid {
   display: flex;
-  flex-direction: column;
-  gap: 5px;
-  padding: 6px;
+  flex-wrap: wrap;
+  gap: 6px;
 }
 
-.part-picker-category-count {
-  font-weight: 500;
-  color: #64748b;
+.part-picker-cat-btn {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 2px;
+  min-width: 110px;
+  max-width: 220px;
+  padding: 8px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--border-dark);
+  background: var(--surface-raised);
+  color: var(--text-primary);
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.part-picker-cat-btn:hover,
+.part-picker-cat-btn:focus-visible {
+  border-color: var(--accent-color);
+  background: rgba(237, 104, 3, 0.14);
+}
+
+.part-picker-cat-btn-make {
+  border-color: rgba(51, 182, 121, 0.55);
+  background: rgba(51, 182, 121, 0.14);
+}
+
+.part-picker-cat-btn-name {
+  font-size: 0.84rem;
+  font-weight: 700;
+  line-height: 1.25;
+}
+
+.part-picker-cat-btn-count {
+  font-size: 0.74rem;
+  color: var(--text-secondary);
 }
 
 /* Customer Bike Shop Selector & Shop Page Content */

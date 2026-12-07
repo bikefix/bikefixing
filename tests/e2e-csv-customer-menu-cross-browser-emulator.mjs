@@ -86,11 +86,11 @@ async function run() {
     })
 
     // Verify HTML-to-Markdown conversion & automatic Customer Menu marking in the Parts editor
-    const servicingSummary = shopPage.locator(
-      '[data-testid="parts-catalogue-table"] summary.part-picker-category-header:has-text("Servicing")'
+    const servicingCatBtn = shopPage.locator(
+      '[data-testid="parts-catalogue-table"] button.part-picker-cat-btn:has-text("Servicing")'
     )
-    if ((await servicingSummary.count()) > 0) {
-      await servicingSummary.first().click()
+    if ((await servicingCatBtn.count()) > 0) {
+      await servicingCatBtn.first().click()
     }
     await shopPage.click(
       '[data-catalogue-part-id]:has-text("Full Drivetrain Service") [data-edit-catalogue-part]'
@@ -181,18 +181,12 @@ async function run() {
       return txt.includes('Full Drivetrain Service') && txt.includes('Puncture & Tube Replacement')
     })
 
-    // Expand category details if collapsed so rendered descriptions are visible in the DOM
-    const custSummaries = custPage.locator(
-      '[data-testid="new-job-part-results"] summary.part-picker-category-header'
+    // Drill into category button if present so any grouped items are visible in the DOM
+    const custCatBtns = custPage.locator(
+      '[data-testid="new-job-part-results"] button.part-picker-cat-btn'
     )
-    const summaryCount = await custSummaries.count()
-    for (let i = 0; i < summaryCount; i++) {
-      const parentOpen = await custSummaries
-        .nth(i)
-        .evaluate((el) => Boolean(el.closest('details')?.open))
-      if (!parentOpen) {
-        await custSummaries.nth(i).click()
-      }
+    if ((await custCatBtns.count()) > 0) {
+      await custCatBtns.first().click()
     }
 
     const pickerHtml = await custPage.innerHTML('[data-testid="new-job-part-results"]')

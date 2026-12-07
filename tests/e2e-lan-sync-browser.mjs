@@ -87,6 +87,7 @@ async function run() {
     )
 
     await pageA.click('[data-action="new-job-for-bike"]')
+    await pageA.fill('#new-job-notes', 'Bottom Bracket Overhaul')
     await pageA.selectOption('#new-job-status', 'ToDo')
     await pageA.click('[data-testid="btn-save-new-job"]')
 

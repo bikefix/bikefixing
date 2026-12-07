@@ -248,6 +248,7 @@ const startAppAndSync = () => {
           }
           if (
             localFirst.SyncManager &&
+            !localFirst.SyncManager._pairingInFlight &&
             typeof localFirst.SyncManager.isTargetEnabled === 'function' &&
             localFirst.SyncManager.settings.passphrase
           ) {

@@ -265,6 +265,12 @@ async function run() {
     await mechPage.click('#btn-send-chat')
     await mechPage.click('[data-status-step="Ready"]')
     await mechPage.waitForSelector('[data-testid="shop-signoff-panel"]')
+
+    // Open WebKit Customer JobView BEFORE sign-off so we deterministically verify the accepted
+    // customer edit-lock notice (which transitions live to job-signoff-banner once signed off)
+    await custPage.click(`.job-card[data-job-id="${pendingJobId}"] a[href^="/job/"]`)
+    await custPage.waitForSelector('[data-testid="customer-job-locked-notice"]')
+
     await mechPage.fill('[data-testid="signoff-note-input"]', 'Safety checked in Firefox workshop')
     await mechPage.click('[data-testid="btn-signoff-job"]')
     await mechPage.waitForFunction(
@@ -278,8 +284,6 @@ async function run() {
     // ------------------------------------------------------------------
     // 4. WEBKIT (Customer): Verifies Ready, £62, Chat, Sign-Off & Exports Signed Bike History
     // ------------------------------------------------------------------
-    await custPage.click(`.job-card[data-job-id="${pendingJobId}"] a[href^="/job/"]`)
-    await custPage.waitForSelector('[data-testid="customer-job-locked-notice"]')
     await custPage.waitForFunction(
       () => {
         const badge = document.querySelector('[data-testid="job-current-status"]')?.textContent?.trim()

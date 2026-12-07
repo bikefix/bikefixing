@@ -712,60 +712,65 @@ export function createSyncManager(core) {
         this.setFirestoreEnabled(true, { skipAutoSync: true })
       }
       this.saveSyncSettings()
+      this._pairingInFlight = true
       return this.pullAndMergeAll({
         detectConflicts: true,
         skipEmptyUpload: !hadLocalRole,
         skipKeyAdoption: Boolean(hintRole && hintRole !== 'shop'),
         throwOnTargetError: true
-      }).then((res) => {
-        this.registerCurrentDevice().catch(() => {})
-        // When a brand-new device scans a QR code, mirror the exact role & name of the device
-        // they were just using (while keeping already-configured devices' local role & name intact).
-        if (!hadLocalRole && (hintRole || hintName)) {
-          let identityUpdated = false
-          const targetRole = hintRole || core.state.role || null
-          if (targetRole && core.state.role !== targetRole) {
-            core.state.role = targetRole
-            identityUpdated = true
-          }
-          if (!hadLocalName && hintName && !isBlankOrGenericDisplayName(hintName)) {
-            if (!core.state.profile || typeof core.state.profile !== 'object') {
-              core.state.profile = {}
-            }
-            if (core.state.profile.displayName !== hintName) {
-              core.state.profile.displayName = hintName
-              identityUpdated = true
-            }
-            const nextRoleNames = normalizeRoleNames(core.state.profile.roleNames)
-            if (targetRole && nextRoleNames[targetRole] !== hintName) {
-              nextRoleNames[targetRole] = hintName
-              core.state.profile.roleNames = nextRoleNames
-              identityUpdated = true
-            }
-            if (targetRole === 'shop' && !String(core.state.profile.ownerName || '').trim()) {
-              core.state.profile.ownerName = hintName
-              identityUpdated = true
-            }
-          }
-          if (identityUpdated) {
-            core.saveState(true)
-            core.emitChange('multi_device_sync', { hasChanges: true, paired: true })
-          }
-        }
-        if (this.isTargetEnabled('firestore') && core.SyncTargets?.Firestore?.startLiveSync) {
-          core.SyncTargets.Firestore.startLiveSync()
-        }
-        if (this.isTargetEnabled('localLan') && core.SyncTargets?.LocalLAN?.startLiveSync) {
-          core.SyncTargets.LocalLAN.startLiveSync()
-        }
-        return {
-          ...res,
-          syncCode: formattedCode,
-          hadLocalRole,
-          pairedRole: core.state?.role || null,
-          pairedDisplayName: core.state?.profile?.displayName || ''
-        }
       })
+        .then((res) => {
+          this.registerCurrentDevice().catch(() => {})
+          // When a brand-new device scans a QR code, mirror the exact role & name of the device
+          // they were just using (while keeping already-configured devices' local role & name intact).
+          if (!hadLocalRole && (hintRole || hintName)) {
+            let identityUpdated = false
+            const targetRole = hintRole || core.state.role || null
+            if (targetRole && core.state.role !== targetRole) {
+              core.state.role = targetRole
+              identityUpdated = true
+            }
+            if (!hadLocalName && hintName && !isBlankOrGenericDisplayName(hintName)) {
+              if (!core.state.profile || typeof core.state.profile !== 'object') {
+                core.state.profile = {}
+              }
+              if (core.state.profile.displayName !== hintName) {
+                core.state.profile.displayName = hintName
+                identityUpdated = true
+              }
+              const nextRoleNames = normalizeRoleNames(core.state.profile.roleNames)
+              if (targetRole && nextRoleNames[targetRole] !== hintName) {
+                nextRoleNames[targetRole] = hintName
+                core.state.profile.roleNames = nextRoleNames
+                identityUpdated = true
+              }
+              if (targetRole === 'shop' && !String(core.state.profile.ownerName || '').trim()) {
+                core.state.profile.ownerName = hintName
+                identityUpdated = true
+              }
+            }
+            if (identityUpdated) {
+              core.saveState(true)
+              core.emitChange('multi_device_sync', { hasChanges: true, paired: true })
+            }
+          }
+          if (this.isTargetEnabled('firestore') && core.SyncTargets?.Firestore?.startLiveSync) {
+            core.SyncTargets.Firestore.startLiveSync()
+          }
+          if (this.isTargetEnabled('localLan') && core.SyncTargets?.LocalLAN?.startLiveSync) {
+            core.SyncTargets.LocalLAN.startLiveSync()
+          }
+          return {
+            ...res,
+            syncCode: formattedCode,
+            hadLocalRole,
+            pairedRole: core.state?.role || null,
+            pairedDisplayName: core.state?.profile?.displayName || ''
+          }
+        })
+        .finally(() => {
+          this._pairingInFlight = false
+        })
     },
 
     broadcastWriteDebounced(payload, delayMs = 300) {

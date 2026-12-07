@@ -158,13 +158,13 @@ async function run() {
     await shopPage.goto(`${server.baseUrl}${shopJobHref}`, { waitUntil: 'domcontentloaded' })
     await shopPage.waitForSelector('[data-testid="shop-booking-decision-panel"]')
 
-    // Bike shop sees the customer's requested time, max price (£75.00), AND its own associated private part details
+    // Bike shop sees the customer's requested time, auto-calculated max price (£66.00 = £60 + 10%), AND its own associated private part details
     const shopDetailText = await shopPage.textContent('.job-detail-view')
     assert.ok(shopDetailText.includes('2026-11-28 09:30'), 'Shop should see customer drop-off time')
     const maxPriceDisplay = await shopPage.textContent('[data-testid="job-max-price-display"]')
     assert.ok(
-      maxPriceDisplay && maxPriceDisplay.includes('£75.00'),
-      `Shop JobView should display customer max price £75.00, got: ${maxPriceDisplay}`
+      maxPriceDisplay && maxPriceDisplay.includes('£66.00'),
+      `Shop JobView should display customer max price £66.00, got: ${maxPriceDisplay}`
     )
     assert.ok(
       shopDetailText.includes('Shelf B3 wholesale') && shopDetailText.includes('2026-11-20'),

@@ -126,6 +126,7 @@ async function run() {
 
     // 4. Create a job for the bike, edit it, mark Ready, share it (check zero-knowledge), then mark Collected
     await page.click('[data-action="new-job-for-bike"]')
+    await page.fill('#new-job-notes', 'Super Secret Repair')
     await page.click('[data-testid="btn-save-new-job"]')
 
     await page.waitForFunction(() =>
@@ -157,7 +158,8 @@ async function run() {
     assert.ok(outboundBodies.length > 0, 'Expected at least one outbound Firestore request')
     for (const body of outboundBodies) {
       assert.ok(!body.includes('Secret VIP Customer'), 'Outbound Firestore body leaked customer name')
-      assert.ok(!body.includes('Super Secret Repair'), 'Outbound Firestore body leaked service title')
+      assert.ok(!body.includes('Super Secret Repair'), 'Outbound Firestore body leaked initial job notes')
+      assert.ok(!body.includes('Updated job notes for reception'), 'Outbound Firestore body leaked updated job notes')
       assert.ok(!body.includes('+44 7700 900999'), 'Outbound Firestore body leaked phone number')
     }
 
@@ -165,7 +167,11 @@ async function run() {
     await page.click('[data-action="mark-collected"]')
     await page.waitForFunction(() => {
       const jobs = document.querySelector('[data-testid="jobs-list"]')
-      return jobs && !jobs.textContent.includes('Super Secret Repair')
+      return (
+        jobs &&
+        !jobs.textContent.includes('Updated job notes for reception') &&
+        !jobs.textContent.includes('Brompton T Line Urban')
+      )
     })
 
     // Verify XSS never executed

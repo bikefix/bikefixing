@@ -92,7 +92,7 @@ async function run() {
     await page.fill('[data-testid="detail-part-search"]', 'KMC')
     await page.click('[data-detail-quick-add-part]')
     await page.waitForFunction(() =>
-      document.querySelector('[data-testid="job-overall-total"]')?.textContent.includes('90.00')
+      document.querySelector('[data-testid="job-overall-total"]')?.textContent.includes('40.00')
     )
 
     const jobDetailUrl = page.url()
@@ -112,9 +112,9 @@ async function run() {
     await page.fill('[data-testid="detail-part-search"]', 'Hanger Alignment')
     await page.click('[data-detail-quick-add-part]')
 
-    // Expected total: 50 + (30 + 10) + 20 = 110.00
+    // Expected total: (30 + 10) + 20 = 60.00
     await page.waitForFunction(() =>
-      document.querySelector('[data-testid="job-overall-total"]')?.textContent.includes('110.00')
+      document.querySelector('[data-testid="job-overall-total"]')?.textContent.includes('60.00')
     )
 
     // Render printable Frame Tag & Customer Receipt
@@ -130,7 +130,7 @@ async function run() {
     await page.click('[data-testid="btn-print-receipt"]')
     await page.waitForFunction(() => {
       const sheet = document.querySelector('[data-testid="print-ticket-sheet"]')
-      return sheet && sheet.textContent.includes('Customer Receipt') && sheet.textContent.includes('110.00')
+      return sheet && sheet.textContent.includes('Customer Receipt') && sheet.textContent.includes('60.00')
     })
 
     // Mark Ready -> returns to /jobs -> To-Do queue is now empty!
@@ -145,7 +145,7 @@ async function run() {
     await page.reload({ waitUntil: 'domcontentloaded' })
     await page.waitForFunction(() =>
       document.querySelector('[data-testid="job-current-status"]')?.textContent.trim() === 'Ready' &&
-      document.querySelector('[data-testid="job-overall-total"]')?.textContent.includes('110.00')
+      document.querySelector('[data-testid="job-overall-total"]')?.textContent.includes('60.00')
     )
 
     await page.goto(`${server.baseUrl}/jobs`, { waitUntil: 'domcontentloaded' })

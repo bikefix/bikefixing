@@ -31,6 +31,30 @@ export function renderCustomersView(container, app) {
   let statusBannerType = 'info'
   let cachedCustomers = []
   let cachedCustomerIndex = null
+  let lastRenderSignature = ''
+
+  function buildRenderSignature() {
+    const role = localFirst.state?.role || ''
+    const displayName = localFirst.state?.profile?.displayName || ''
+    const customers = localFirst.getCustomers()
+    const bikes = localFirst.state?.bikes || []
+    const jobs = localFirst.state?.jobs || []
+    return JSON.stringify({
+      role,
+      displayName,
+      customers,
+      bikes: bikes.map((b) => [
+        b.id,
+        b.customerId,
+        b.make,
+        b.model,
+        b.color,
+        b.frameNumber,
+        b.updatedAt
+      ]),
+      jobs: jobs.map((j) => [j.id, j.customerId, j.bike, j.name, j.status, j.updatedAt])
+    })
+  }
 
   function setBanner(msg, type = 'info') {
     statusBannerMsg = msg
@@ -39,6 +63,7 @@ export function renderCustomersView(container, app) {
   }
 
   function render() {
+    lastRenderSignature = buildRenderSignature()
     if (!localFirst.hasRole() || showRoleSwitcher) {
       renderRoleOnboarding(
         wrapper,
@@ -235,7 +260,10 @@ export function renderCustomersView(container, app) {
       Boolean(editingCustomerId) ||
       Boolean(customerSearchQuery.trim())
     if (!isEditing) {
-      render()
+      const nextSignature = buildRenderSignature()
+      if (nextSignature !== lastRenderSignature) {
+        render()
+      }
     }
   })
 

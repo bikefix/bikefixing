@@ -6,6 +6,7 @@ import { renderLoginView } from '../views/LoginView.js'
 import { renderRoleOnboarding } from '../views/RoleOnboarding.js'
 import { renderHomeView } from '../views/HomeView.js'
 import { resolveLocationInput, resolveLocationSync, isRawGeohashInput, lookupOfflineUkPostcode, formatGeohashAreaHint } from '../postcodeLookup.js'
+import { findUkDirectoryMatchesByName, findNearestUkDirectoryShops } from '../core/ukDirectoryLookup.js'
 
 describe('Postcode & Area Lookup', () => {
   beforeEach(() => {
@@ -204,5 +205,98 @@ describe('Postcode & Area Lookup', () => {
     } finally {
       globalThis.fetch = origFetch
     }
+  })
+
+  it('autocompletes bike shop names with geohashes and guesses shop name from geolocation in RoleOnboarding and Profile', async () => {
+    const sampleDirectory = [
+      { name: 'ZELO - Hackney', geohash: 'gcpvnxrh' },
+      { name: 'ZELO - White City', geohash: 'gcpv4cdr' },
+      { name: 'Camden Cycles', geohash: 'gcpvhv84' },
+      { name: 'Canal Side Mechanics', geohash: 'gcpvhv85' }
+    ]
+
+    // Pure helpers rank name matches and nearest workshops within 250m
+    expect(findUkDirectoryMatchesByName('zelo', sampleDirectory).map((s) => s.name)).toEqual([
+      'ZELO - Hackney',
+      'ZELO - White City'
+    ])
+    expect(findNearestUkDirectoryShops('gcpvhv84', sampleDirectory, { maxDistanceKm: 0.25 }).map((s) => s.name)).toEqual([
+      'Camden Cycles',
+      'Canal Side Mechanics'
+    ])
+
+    // 1. RoleOnboarding: Name -> Autocomplete -> Auto-fills geohash when location was empty
+    const el1 = document.createElement('div')
+    renderRoleOnboarding(el1, vi.fn(), { directoryShops: sampleDirectory })
+    el1.querySelector('#btn-choose-shop').click()
+
+    const nameInput1 = el1.querySelector('#onboarding-shop-name')
+    const hashInput1 = el1.querySelector('#onboarding-shop-geohash')
+    nameInput1.value = 'zelo'
+    nameInput1.dispatchEvent(new Event('input', { bubbles: true }))
+
+    await vi.waitFor(() => {
+      expect(el1.querySelectorAll('[data-testid="shop-directory-suggestion"]').length).toBe(2)
+    })
+    el1.querySelector('[data-testid="shop-directory-suggestion"]').click()
+    expect(nameInput1.value).toBe('ZELO - Hackney')
+    expect(hashInput1.value).toBe('gcpvnxrh')
+
+    // 2. RoleOnboarding: Location (Find / 8-char geohash) first -> Guesses nearest shop name when blank
+    localFirst.resetState()
+    const el2 = document.createElement('div')
+    renderRoleOnboarding(el2, vi.fn(), { directoryShops: sampleDirectory })
+    el2.querySelector('#btn-choose-shop').click()
+
+    const nameInput2 = el2.querySelector('#onboarding-shop-name')
+    const hashInput2 = el2.querySelector('#onboarding-shop-geohash')
+    hashInput2.value = 'gcpvhv84'
+    el2.querySelector('#btn-onboarding-lookup').click()
+
+    await vi.waitFor(() => {
+      expect(nameInput2.value).toBe('Camden Cycles')
+    })
+    expect(el2.querySelector('[data-testid="shop-directory-guess"]').textContent).toContain('Camden Cycles')
+    // Alternative nearby workshop chip updates guess; Clear resets it
+    el2.querySelector('[data-testid="shop-directory-guess-alt"]').click()
+    expect(nameInput2.value).toBe('Canal Side Mechanics')
+
+    // Custom typed shop name must NOT be overwritten when location changes
+    nameInput2.value = 'My Custom Shop'
+    nameInput2.dispatchEvent(new Event('input', { bubbles: true }))
+    hashInput2.value = 'gcpvnxrh'
+    el2.querySelector('#btn-onboarding-lookup').click()
+    await new Promise((r) => setTimeout(r, 20))
+    expect(nameInput2.value).toBe('My Custom Shop')
+
+    // 3. LoginView (/profile): Geohash lookup guesses blank shop name, and name autocomplete fills blank geohash
+    localFirst.resetState()
+    localFirst.setRole('shop', { displayName: 'Alex', shopName: '', geohash: '' })
+    const profEl = document.createElement('div')
+    renderLoginView(profEl, { navigate: vi.fn(), render: vi.fn(), ukDirectoryShops: sampleDirectory })
+
+    const profName = profEl.querySelector('#identity-shop-name')
+    const profHash = profEl.querySelector('#identity-geohash')
+    profName.value = ''
+    profHash.value = 'gcpvnxrh'
+    profEl.querySelector('#btn-lookup-geohash').click()
+
+    await vi.waitFor(() => {
+      expect(profName.value).toBe('ZELO - Hackney')
+    })
+
+    // Clear guessed name and clear location -> pick another shop by typing
+    profEl.querySelector('[data-testid="btn-clear-guessed-shop"]').click()
+    profHash.value = ''
+    profHash.dispatchEvent(new Event('input', { bubbles: true }))
+    profName.value = 'Camden'
+    profName.dispatchEvent(new Event('input', { bubbles: true }))
+
+    await vi.waitFor(() => {
+      expect(profEl.querySelectorAll('[data-testid="shop-directory-suggestion"]').length).toBe(1)
+    })
+    profEl.querySelector('[data-testid="shop-directory-suggestion"]').click()
+    expect(profName.value).toBe('Camden Cycles')
+    expect(profHash.value).toBe('gcpvhv84')
   })
 })

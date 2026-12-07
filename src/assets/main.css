@@ -813,6 +813,60 @@ body {
   color: var(--text-primary);
 }
 
+/* UK Bike Shop Directory Autocomplete & Location Guess */
+.shop-directory-suggestions {
+  display: none;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 4px;
+  max-height: 220px;
+  overflow-y: auto;
+}
+
+.shop-directory-option {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  width: 100%;
+  padding: 6px 10px;
+  text-align: left;
+  background: var(--surface-raised);
+  color: var(--text-primary);
+  border: 1px solid var(--border-dark);
+  border-radius: 6px;
+  cursor: pointer;
+  font-size: 0.86rem;
+}
+
+.shop-directory-option:hover,
+.shop-directory-option:focus-visible {
+  border-color: var(--accent, #2196f3);
+}
+
+.shop-directory-option-meta {
+  font-size: 0.76rem;
+  color: var(--text-secondary);
+}
+
+.shop-directory-guess {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 10px;
+  background: rgba(33, 150, 243, 0.1);
+  border: 1px solid rgba(33, 150, 243, 0.35);
+  border-radius: 6px;
+  font-size: 0.82rem;
+}
+
+.shop-directory-guess-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+
 .part-picker-more {
   font-size: 0.78rem;
   color: var(--text-secondary);

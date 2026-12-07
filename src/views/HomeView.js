@@ -6,7 +6,8 @@ import localFirst, {
   getDistanceBetweenGeohashesKm
 } from '../localFirst.js'
 import { renderSafeMarkdown } from '../markdown.js'
-import { deduplicateDirectoryShops, parseDirectoryShopsText } from '../core/geoPricing.js'
+import { deduplicateDirectoryShops } from '../core/geoPricing.js'
+import { loadUkDirectoryShops } from '../core/ukDirectoryLookup.js'
 import { slugToShopId, getShopBookingPath, escapeHtml } from './viewUtils.js'
 import {
   resolveLocationInput,
@@ -112,13 +113,10 @@ export function renderHomeView(container, app, params = {}) {
   let directoryLoaded = Array.isArray(app?.ukDirectoryShops)
 
   function ensureUkDirectoryLoaded() {
-    if (directoryLoaded || (typeof window !== 'undefined' && window.__VITEST__)) return
+    if (directoryLoaded) return
     directoryLoaded = true
-    if (typeof fetch !== 'function') return
-    fetch('/uk-independent-bike-shops.txt')
-      .then((res) => (res && res.ok ? res.text() : ''))
-      .then((rawText) => {
-        const list = parseDirectoryShopsText(rawText)
+    loadUkDirectoryShops({ preloaded: app?.ukDirectoryShops })
+      .then((list) => {
         if (list.length > 0 && viewEl.isConnected) {
           ukDirectoryShops = list
           if (!localFirst.getSelectedShopId()) {

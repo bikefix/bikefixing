@@ -6,6 +6,7 @@ import {
   formatGeohashAreaHint
 } from '../postcodeLookup.js'
 import { escapeAttr, createGeohashMapController, preserveEmulatorQuery } from './viewUtils.js'
+import { attachShopDirectoryAssist } from '../core/ukDirectoryLookup.js'
 
 export function renderRoleOnboarding(wrapper, onSelected, options = {}) {
   const { canCancel = false, onCancel = null, onShopSetupChange = null } = options
@@ -233,11 +234,16 @@ function renderShopOwnerSetup(wrapper, initialName, onSelected, options = {}) {
 
   let mapController = null
   let mapVisible = false
+  let directoryAssist = null
 
   function destroyMap() {
     if (mapController) {
       mapController.destroy()
       mapController = null
+    }
+    if (directoryAssist) {
+      directoryAssist.destroy()
+      directoryAssist = null
     }
   }
 
@@ -260,7 +266,13 @@ function renderShopOwnerSetup(wrapper, initialName, onSelected, options = {}) {
               data-testid="onboarding-shop-name"
               placeholder="e.g. Camden Bikefix"
               value="${escapeAttr(prefillShopName)}"
+              autocomplete="off"
             />
+            <div
+              id="onboarding-shop-suggestions"
+              data-testid="onboarding-shop-suggestions"
+              class="shop-directory-suggestions"
+            ></div>
           </label>
           <label class="form-field">
             <span>Your Name</span>
@@ -389,14 +401,30 @@ function renderShopOwnerSetup(wrapper, initialName, onSelected, options = {}) {
   const locationStatus = wrapper.querySelector('#onboarding-location-status')
   const mapDrawer = wrapper.querySelector('#onboarding-map-drawer')
   const mapReadout = wrapper.querySelector('#onboarding-map-readout')
+  const shopSuggestionsEl = wrapper.querySelector('#onboarding-shop-suggestions')
 
-  function applyHash(hash, label = 'Shop location') {
+  function applyHash(hash, label = 'Shop location', { notifyDirectory = true } = {}) {
     geohashInput.value = hash
     const hint = formatGeohashAreaHint(hash)
     const pretty = hint ? `${hint} (${hash})` : hash
     if (mapReadout) mapReadout.innerHTML = `Selected location: <strong>${escapeAttr(pretty)}</strong>`
     if (locationStatus) locationStatus.textContent = `${label} set to ${pretty}.`
+    if (notifyDirectory && directoryAssist) {
+      directoryAssist.notifyLocationResolved(hash, { manual: true })
+    }
   }
+
+  directoryAssist = attachShopDirectoryAssist({
+    shopNameInput,
+    geohashInput,
+    suggestionsEl: shopSuggestionsEl,
+    preloadedShops: options.directoryShops || null,
+    fetchFn: options.directoryFetch || null,
+    onApplyGeohash: (hash, matchedLabel) => {
+      applyHash(hash, matchedLabel || 'Directory location', { notifyDirectory: false })
+      if (mapController) mapController.updateOverlay(hash)
+    }
+  })
 
   async function lookupOnboardingLocation() {
     const raw = geohashInput.value.trim()
@@ -407,13 +435,7 @@ function renderShopOwnerSetup(wrapper, initialName, onSelected, options = {}) {
     if (locationStatus) locationStatus.textContent = `Looking up "${raw}"...`
     const res = await resolveLocationInput(raw)
     if (res && res.geohash) {
-      geohashInput.value = res.geohash
-      if (mapReadout) {
-        mapReadout.innerHTML = `Selected location: <strong>${escapeAttr(res.label)}</strong> (<code>${escapeAttr(res.geohash)}</code>)`
-      }
-      if (locationStatus) {
-        locationStatus.textContent = `Location set to ${res.label} (${res.geohash}).`
-      }
+      applyHash(res.geohash, res.label)
       if (mapController) mapController.updateOverlay(res.geohash)
       return res.geohash
     }

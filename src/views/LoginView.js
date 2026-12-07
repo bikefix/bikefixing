@@ -7,6 +7,7 @@ import {
 } from '../postcodeLookup.js'
 import { renderProfileConflictCardHtml, bindProfileConflictEvents } from '../conflictPrompt.js'
 import { formatUserError } from '../core/errorMessages.js'
+import { attachShopDirectoryAssist } from '../core/ukDirectoryLookup.js'
 import {
   escapeHtml,
   escapeAttr,
@@ -30,6 +31,7 @@ export function renderLoginView(container, app) {
   let feedbackType = 'info'
   let showGeohashMap = false
   let mapController = null
+  let directoryAssist = null
 
   function setFeedback(msg, type = 'info') {
     feedbackMsg = msg
@@ -40,6 +42,13 @@ export function renderLoginView(container, app) {
     if (mapController) {
       mapController.destroy()
       mapController = null
+    }
+  }
+
+  function destroyDirectoryAssist() {
+    if (directoryAssist) {
+      directoryAssist.destroy()
+      directoryAssist = null
     }
   }
 
@@ -205,7 +214,13 @@ export function renderLoginView(container, app) {
                 data-testid="input-shop-name"
                 value="${escapeAttr(profile.shopName || '')}"
                 placeholder="e.g. Camden Bikefix"
+                autocomplete="off"
               />
+              <div
+                id="profile-shop-suggestions"
+                data-testid="profile-shop-suggestions"
+                class="shop-directory-suggestions"
+              ></div>
             </label>
           `
               : ''
@@ -562,7 +577,7 @@ export function renderLoginView(container, app) {
       })
     }
 
-    const applyGeohashValue = (rawVal, explicitLabel = '') => {
+    const applyGeohashValue = (rawVal, explicitLabel = '', { notifyDirectory = true } = {}) => {
       const hash = normalizeGeohash(rawVal, 8)
       if (!hash) return ''
       const input = wrapper.querySelector('#identity-geohash')
@@ -584,7 +599,26 @@ export function renderLoginView(container, app) {
         localFirst.state.profile.geohash = hash
       }
       if (mapController) mapController.updateOverlay(hash)
+      if (notifyDirectory && directoryAssist) {
+        directoryAssist.notifyLocationResolved(hash, { manual: true })
+      }
       return hash
+    }
+
+    destroyDirectoryAssist()
+    const profileRole = localFirst.state.role || 'customer'
+    const profileShopNameInput = wrapper.querySelector('#identity-shop-name')
+    const profileSuggestionsEl = wrapper.querySelector('#profile-shop-suggestions')
+    if (profileRole === 'shop' && profileShopNameInput && profileSuggestionsEl) {
+      directoryAssist = attachShopDirectoryAssist({
+        shopNameInput: profileShopNameInput,
+        geohashInput: wrapper.querySelector('#identity-geohash'),
+        suggestionsEl: profileSuggestionsEl,
+        preloadedShops: app?.ukDirectoryShops || null,
+        onApplyGeohash: (hash, matchedLabel) => {
+          applyGeohashValue(hash, matchedLabel || 'Directory location', { notifyDirectory: false })
+        }
+      })
     }
 
     const runProfileLocationLookup = async () => {
@@ -669,6 +703,7 @@ export function renderLoginView(container, app) {
   return () => {
     unsubSyncChange()
     destroyLeafletMap()
+    destroyDirectoryAssist()
     wrapper.removeEventListener('pointerdown', onWrapperPointerDown, true)
     wrapper.removeEventListener('mousedown', onWrapperPointerDown, true)
     if (typeof window !== 'undefined') {

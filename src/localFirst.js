@@ -1552,13 +1552,29 @@ class LocalFirstCore extends EventTarget {
           : 0
       : 0
     const qty = Number(num) > 0 ? Number(num) : 1
+    const resolvedPartId = cataloguePart ? cataloguePart.id : partId
+
+    if (
+      resolvedPartId &&
+      !(title || '').trim() &&
+      itemPrice === undefined &&
+      labourPrice === undefined
+    ) {
+      const existing = job.services.find(
+        (s) => s && s.type !== 'labour' && s.partId === resolvedPartId
+      )
+      if (existing) {
+        existing.num = (Number(existing.num) > 0 ? Number(existing.num) : 1) + qty
+        return this.saveHabit(job).then(() => existing)
+      }
+    }
 
     const resolvedDescription =
       (cataloguePart && (cataloguePart.jobDescription || cataloguePart.content)) || ''
     const partEntry = {
       id: 'prt_' + Date.now().toString(36) + '_' + Math.random().toString(36).substring(2, 6),
       type: 'part',
-      partId: cataloguePart ? cataloguePart.id : partId,
+      partId: resolvedPartId,
       title: resolvedTitle,
       ...(resolvedDescription ? { description: resolvedDescription } : {}),
       itemPrice: resolvedItemPrice,
@@ -1569,6 +1585,32 @@ class LocalFirstCore extends EventTarget {
 
     job.services.push(partEntry)
     return this.saveHabit(job).then(() => partEntry)
+  }
+
+  decrementJobPart(jobId, partId, step = 1) {
+    const job = (this.state.jobs || []).find((h) => h.id === jobId)
+    if (!job || this.isJobWorkLocked(job) || !partId) return Promise.resolve(null)
+    if (!Array.isArray(job.services)) return Promise.resolve(null)
+
+    let idx = -1
+    for (let i = job.services.length - 1; i >= 0; i -= 1) {
+      const s = job.services[i]
+      if (s && s.type !== 'labour' && s.partId === partId) {
+        idx = i
+        break
+      }
+    }
+    if (idx < 0) return Promise.resolve(null)
+
+    const entry = job.services[idx]
+    const currentQty = Number(entry.num) > 0 ? Number(entry.num) : 1
+    const dec = Number(step) > 0 ? Number(step) : 1
+    if (currentQty > dec) {
+      entry.num = currentQty - dec
+    } else {
+      job.services.splice(idx, 1)
+    }
+    return this.saveHabit(job).then(() => job)
   }
 
   _normalizeBikeHistoryEntry(entry = {}) {

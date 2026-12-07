@@ -8,7 +8,8 @@ import { renderRoleOnboarding } from './RoleOnboarding.js'
 import {
   filterPartsList,
   renderGroupedPartResultsHtml,
-  bindPartPickerNavigation
+  bindPartPickerNavigation,
+  getPartQtyMap
 } from '../partPicker.js'
 import { renderSafeMarkdown } from '../markdown.js'
 import { renderProfileConflictCardHtml, bindProfileConflictEvents } from '../conflictPrompt.js'
@@ -1845,7 +1846,7 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
                           <div class="bike-history-drawer" data-testid="job-parts-labour-drawer-${job.id}">
                             <h4>Add Part or Labour</h4>
                             <div class="part-picker-box" style="margin-bottom: 8px;">
-                              <div class="form-row-2" style="margin-bottom: 6px;">
+                              <div style="margin-bottom: 6px;">
                                 <input
                                   type="search"
                                   id="quick-part-search-${job.id}"
@@ -1853,8 +1854,8 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
                                   data-quick-part-search="${job.id}"
                                   placeholder="Search parts to add..."
                                   value="${escapeAttr(quickPartSearchByJobId[job.id] || '')}"
+                                  style="width: 100%;"
                                 />
-                                <input type="number" id="quick-part-qty-${job.id}" value="1" min="1" step="1" placeholder="Qty" />
                               </div>
                               <div
                                 id="quick-part-results-${job.id}"
@@ -2441,7 +2442,7 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
         resultsEl.innerHTML = `<div class="panel-hint" style="margin:0;">No parts match "${escapeAttr(q)}".</div>`
         return
       }
-      const hideDescInTree = localFirst.state.role === 'customer'
+      const qtyByPartId = getPartQtyMap(job?.services)
       resultsEl.innerHTML = renderGroupedPartResultsHtml(
         matches,
         bikeMake,
@@ -2450,8 +2451,9 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
             showCat,
             bikeMake,
             app,
-            hideDesc: hideDescInTree,
-            buttonAttrs: `data-action="quick-pick-part" data-job-id="${escapeAttr(jId)}" data-part-id="${escapeAttr(p.id)}"`
+            selectedQty: qtyByPartId.get(p.id) || 0,
+            buttonAttrs: `data-action="quick-pick-part" data-job-id="${escapeAttr(jId)}" data-part-id="${escapeAttr(p.id)}"`,
+            minusButtonAttrs: `data-action="quick-dec-part" data-job-id="${escapeAttr(jId)}" data-part-id="${escapeAttr(p.id)}"`
           }),
         { catPath: quickPartCatPathByJobId[jId] || '' }
       )
@@ -2463,9 +2465,18 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
       resultsEl.querySelectorAll('[data-action="quick-pick-part"]').forEach((btn) => {
         btn.addEventListener('click', () => {
           const partId = btn.getAttribute('data-part-id') || ''
-          const qty = parseInt(wrapper.querySelector(`#quick-part-qty-${jId}`)?.value || '1', 10)
           if (!partId) return
-          localFirst.addJobPart(jId, { partId, num: Math.max(1, qty || 1) }).then(() => {
+          localFirst.addJobPart(jId, { partId, num: 1 }).then(() => {
+            render()
+          })
+        })
+      })
+
+      resultsEl.querySelectorAll('[data-action="quick-dec-part"]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const partId = btn.getAttribute('data-part-id') || ''
+          if (!partId) return
+          localFirst.decrementJobPart(jId, partId).then(() => {
             render()
           })
         })
@@ -2485,9 +2496,8 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
       btn.addEventListener('click', () => {
         const jId = btn.getAttribute('data-job-id')
         const partId = wrapper.querySelector(`#quick-part-select-${jId}`)?.value || ''
-        const qty = parseInt(wrapper.querySelector(`#quick-part-qty-${jId}`)?.value || '1', 10)
         if (!partId) return
-        localFirst.addJobPart(jId, { partId, num: qty }).then(() => {
+        localFirst.addJobPart(jId, { partId, num: 1 }).then(() => {
           render()
         })
       })
@@ -2696,6 +2706,7 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
           if (pendingNewJobParts[idx]) {
             pendingNewJobParts[idx].num = nextQty
             renderNewJobStagedParts()
+            renderNewJobPartResults()
           }
         })
       })
@@ -2704,6 +2715,7 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
           const idx = parseInt(remBtn.getAttribute('data-remove-staged-part'), 10)
           pendingNewJobParts.splice(idx, 1)
           renderNewJobStagedParts()
+          renderNewJobPartResults()
         })
       })
     }
@@ -2728,7 +2740,7 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
         resultsEl.innerHTML = `<div class="panel-hint" style="margin:0;">No parts match "${escapeAttr(newJobPartSearchQuery)}".</div>`
         return
       }
-      const hideDescInTree = localFirst.state.role === 'customer'
+      const qtyByPartId = getPartQtyMap(pendingNewJobParts)
       resultsEl.innerHTML = renderGroupedPartResultsHtml(
         matches,
         bikeMake,
@@ -2737,9 +2749,9 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
             showCat,
             bikeMake,
             app,
-            hideDesc: hideDescInTree,
-            descTestId: `part-picker-desc-${p.id}`,
-            buttonAttrs: `data-action="stage-new-job-part" data-part-id="${escapeAttr(p.id)}"`
+            selectedQty: qtyByPartId.get(p.id) || 0,
+            buttonAttrs: `data-action="stage-new-job-part" data-part-id="${escapeAttr(p.id)}"`,
+            minusButtonAttrs: `data-action="unstage-new-job-part" data-part-id="${escapeAttr(p.id)}"`
           }),
         { catPath: newJobPartCatPath }
       )
@@ -2768,6 +2780,23 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
             })
           }
           renderNewJobStagedParts()
+          renderNewJobPartResults()
+        })
+      })
+
+      resultsEl.querySelectorAll('[data-action="unstage-new-job-part"]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const partId = btn.getAttribute('data-part-id') || ''
+          const idx = pendingNewJobParts.findIndex((item) => item.partId === partId)
+          if (idx < 0) return
+          const curQty = +pendingNewJobParts[idx].num || 1
+          if (curQty > 1) {
+            pendingNewJobParts[idx].num = curQty - 1
+          } else {
+            pendingNewJobParts.splice(idx, 1)
+          }
+          renderNewJobStagedParts()
+          renderNewJobPartResults()
         })
       })
     }

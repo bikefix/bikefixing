@@ -1190,23 +1190,24 @@ describe('Parts Catalogue, Pictures & Storefront Pages', () => {
     // Plain part without HTML description stays workshop-only
     expect(intPart.customerSelectable).toBe(false)
 
-    // Opening Create Job shows the rendered Markdown description in the picker AND when staged
+    // Opening Create Job MUST NOT show HTML/Markdown description in the parts picker, only once staged
     const container = document.createElement('div')
     const cleanupJobs = renderJobsView(container, {})
     container.querySelector('#btn-toggle-create').click()
 
-    const pickerDesc = container.querySelector('[data-testid="part-picker-desc-SVC_STD"]')
-    expect(pickerDesc).not.toBeNull()
-    expect(pickerDesc.innerHTML).toContain('<strong>wheel truing</strong>')
-    expect(pickerDesc.querySelector('script')).toBeNull()
+    expect(container.querySelector('[data-testid="part-picker-desc-SVC_STD"]')).toBeNull()
+    expect(container.querySelector('[data-testid="new-job-part-results"]').textContent).not.toContain(
+      'wheel truing'
+    )
 
     // Stage the service -> description is displayed as part of the job being added!
     container.querySelector('[data-action="stage-new-job-part"][data-part-id="SVC_STD"]').click()
     const stagedDesc = container.querySelector('[data-testid="staged-part-desc-SVC_STD"]')
     expect(stagedDesc).not.toBeNull()
     expect(stagedDesc.innerHTML).toContain('<strong>wheel truing</strong>')
+    expect(stagedDesc.querySelector('script')).toBeNull()
 
-    // Save job -> description is persisted on the service and rendered safely on JobView
+    // Save job -> description is persisted on the service and rendered safely on JobView, while still omitted from the JobView parts picker
     container.querySelector('#new-bike-make').value = 'Brompton'
     container.querySelector('#new-bike-model').value = 'C Line'
     container.querySelector('#btn-save-job').click()
@@ -1221,6 +1222,9 @@ describe('Parts Catalogue, Pictures & Storefront Pages', () => {
     const jobSvcDesc = jobViewEl.querySelector('[data-testid="job-service-desc-SVC_STD"]')
     expect(jobSvcDesc).not.toBeNull()
     expect(jobSvcDesc.innerHTML).toContain('<strong>wheel truing</strong>')
+    expect(jobViewEl.querySelector('[data-testid="detail-part-results"]').textContent).not.toContain(
+      'wheel truing'
+    )
     cleanupJobView()
 
     // In Customer mode: tree-style picker MUST NOT show part info until the customer adds the part
@@ -2215,5 +2219,98 @@ describe('Parts Catalogue, Pictures & Storefront Pages', () => {
     expect(tyreRows[0]).toContain('Tyre Light')
     expect(tyreRows[1]).toContain('Tyre Heavy')
     cleanupJobs()
+  })
+
+  it('shows inline quantity in the Add button with a minus button in JobView and Create Job instead of top qty inputs', async () => {
+    localFirst.setRole('shop', { displayName: 'Alex', shopName: 'Camden Cycles' })
+    await localFirst.savePart({
+      id: 'p_step_1',
+      title: 'Continental Ultra Sport Tyre',
+      itemPrice: 22,
+      labourPrice: 10
+    })
+
+    // 1. Create Job form: starts as "+ Add" with no minus button, switches to "−" + "+ Add (1)" -> "+ Add (2)" and back down
+    const jobsEl = document.createElement('div')
+    const cleanupJobs = renderJobsView(jobsEl, {})
+    jobsEl.querySelector('#btn-toggle-create').click()
+
+    let stageAddBtn = jobsEl.querySelector('[data-action="stage-new-job-part"][data-part-id="p_step_1"]')
+    expect(stageAddBtn.textContent.trim()).toBe('+ Add')
+    expect(jobsEl.querySelector('[data-action="unstage-new-job-part"][data-part-id="p_step_1"]')).toBeNull()
+
+    stageAddBtn.click()
+    stageAddBtn = jobsEl.querySelector('[data-action="stage-new-job-part"][data-part-id="p_step_1"]')
+    let stageDecBtn = jobsEl.querySelector('[data-action="unstage-new-job-part"][data-part-id="p_step_1"]')
+    expect(stageAddBtn.textContent.trim()).toBe('+ Add (1)')
+    expect(stageDecBtn).not.toBeNull()
+
+    stageAddBtn.click()
+    expect(
+      jobsEl.querySelector('[data-action="stage-new-job-part"][data-part-id="p_step_1"]').textContent.trim()
+    ).toBe('+ Add (2)')
+
+    jobsEl.querySelector('[data-action="unstage-new-job-part"][data-part-id="p_step_1"]').click()
+    expect(
+      jobsEl.querySelector('[data-action="stage-new-job-part"][data-part-id="p_step_1"]').textContent.trim()
+    ).toBe('+ Add (1)')
+
+    jobsEl.querySelector('[data-action="unstage-new-job-part"][data-part-id="p_step_1"]').click()
+    expect(
+      jobsEl.querySelector('[data-action="stage-new-job-part"][data-part-id="p_step_1"]').textContent.trim()
+    ).toBe('+ Add')
+    expect(jobsEl.querySelector('[data-action="unstage-new-job-part"][data-part-id="p_step_1"]')).toBeNull()
+    cleanupJobs()
+
+    // 2. Job Detail page: top qty input is removed, Add button increments existing row and minus decrements/removes
+    await localFirst.saveJob({
+      id: 'job_stepper_detail',
+      name: 'Trek Domane',
+      status: 'ToDo',
+      services: []
+    })
+
+    const detailEl = document.createElement('div')
+    const cleanupDetail = renderJobView(detailEl, {}, { id: 'job_stepper_detail' })
+    expect(detailEl.querySelector('#detail-catalogue-part-qty')).toBeNull()
+
+    let quickAddBtn = detailEl.querySelector('[data-detail-quick-add-part="p_step_1"]')
+    expect(quickAddBtn.textContent.trim()).toBe('+ Add')
+    expect(detailEl.querySelector('[data-detail-quick-dec-part="p_step_1"]')).toBeNull()
+
+    quickAddBtn.click()
+    await new Promise((r) => setTimeout(r, 20))
+    expect(
+      detailEl.querySelector('[data-detail-quick-add-part="p_step_1"]').textContent.trim()
+    ).toBe('+ Add (1)')
+    expect(detailEl.querySelector('[data-detail-quick-dec-part="p_step_1"]')).not.toBeNull()
+
+    detailEl.querySelector('[data-detail-quick-add-part="p_step_1"]').click()
+    await new Promise((r) => setTimeout(r, 20))
+    expect(
+      detailEl.querySelector('[data-detail-quick-add-part="p_step_1"]').textContent.trim()
+    ).toBe('+ Add (2)')
+    let job = localFirst.state.jobs.find((j) => j.id === 'job_stepper_detail')
+    expect(job.services.length).toBe(1)
+    expect(job.services[0].num).toBe(2)
+
+    detailEl.querySelector('[data-detail-quick-dec-part="p_step_1"]').click()
+    await new Promise((r) => setTimeout(r, 20))
+    expect(
+      detailEl.querySelector('[data-detail-quick-add-part="p_step_1"]').textContent.trim()
+    ).toBe('+ Add (1)')
+    job = localFirst.state.jobs.find((j) => j.id === 'job_stepper_detail')
+    expect(job.services.length).toBe(1)
+    expect(job.services[0].num).toBe(1)
+
+    detailEl.querySelector('[data-detail-quick-dec-part="p_step_1"]').click()
+    await new Promise((r) => setTimeout(r, 20))
+    expect(
+      detailEl.querySelector('[data-detail-quick-add-part="p_step_1"]').textContent.trim()
+    ).toBe('+ Add')
+    expect(detailEl.querySelector('[data-detail-quick-dec-part="p_step_1"]')).toBeNull()
+    job = localFirst.state.jobs.find((j) => j.id === 'job_stepper_detail')
+    expect(job.services.length).toBe(0)
+    cleanupDetail()
   })
 })

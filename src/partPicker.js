@@ -27,6 +27,16 @@ export function partMatchesBikeMake(part, bikeMake) {
   return 0
 }
 
+export function getPartQtyMap(services = []) {
+  const counts = new Map()
+  ;(services || []).forEach((s) => {
+    if (!s || s.type === 'labour' || !s.partId) return
+    const qty = Number(s.num) > 0 ? Number(s.num) : 1
+    counts.set(s.partId, (counts.get(s.partId) || 0) + qty)
+  })
+  return counts
+}
+
 export function getPartSortWeight(part) {
   if (!part || part.weight === undefined || part.weight === null || part.weight === '') {
     return Infinity

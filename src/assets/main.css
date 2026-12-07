@@ -795,6 +795,24 @@ body {
   border-radius: 6px;
 }
 
+.part-picker-stepper {
+  display: inline-flex;
+  align-items: stretch;
+  flex-shrink: 0;
+  gap: 4px;
+}
+
+.part-picker-stepper-minus {
+  min-width: 30px;
+  padding-left: 8px;
+  padding-right: 8px;
+  font-weight: 700;
+}
+
+.part-picker-stepper-add {
+  white-space: nowrap;
+}
+
 .part-picker-info {
   display: flex;
   flex-direction: column;

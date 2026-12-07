@@ -3,7 +3,8 @@ import { renderRoleOnboarding } from './RoleOnboarding.js'
 import {
   filterPartsList,
   renderGroupedPartResultsHtml,
-  bindPartPickerNavigation
+  bindPartPickerNavigation,
+  getPartQtyMap
 } from '../partPicker.js'
 import { renderSafeMarkdown } from '../markdown.js'
 import { formatUserError } from '../core/errorMessages.js'
@@ -183,7 +184,6 @@ export function renderJobView(container, app, params = {}) {
     const draftState = captureInputDrafts(wrapper, [
       'chat-msg-input',
       'detail-part-search',
-      'detail-catalogue-part-qty',
       'new-log-note',
       'signoff-note-input'
     ])
@@ -899,14 +899,14 @@ export function renderJobView(container, app, params = {}) {
                 }
               </div>
               <div class="part-picker-box" style="margin-bottom: 0;">
-                <div class="form-row-2" style="margin-bottom: 6px;">
+                <div style="margin-bottom: 6px;">
                   <input
                     type="search"
                     id="detail-part-search"
                     data-testid="detail-part-search"
                     placeholder="Search parts by name, make, category, part #..."
+                    style="width: 100%;"
                   />
-                  <input type="number" id="detail-catalogue-part-qty" value="1" min="1" step="1" placeholder="Qty" />
                 </div>
                 <div id="detail-part-results" class="part-picker-results" data-testid="detail-part-results"></div>
               </div>
@@ -1517,7 +1517,7 @@ export function renderJobView(container, app, params = {}) {
         resultsEl.innerHTML = `<div class="panel-hint" style="margin:0;">No parts match "${escapeHtml(query)}".</div>`
         return
       }
-      const hideDescInTree = isCustomerRole
+      const qtyByPartId = getPartQtyMap(job.services)
       resultsEl.innerHTML = renderGroupedPartResultsHtml(
         matches,
         bikeMake,
@@ -1526,8 +1526,9 @@ export function renderJobView(container, app, params = {}) {
             showCat,
             bikeMake,
             app,
-            hideDesc: hideDescInTree,
-            buttonAttrs: `data-detail-quick-add-part="${escapeHtml(p.id)}"`
+            selectedQty: qtyByPartId.get(p.id) || 0,
+            buttonAttrs: `data-detail-quick-add-part="${escapeHtml(p.id)}"`,
+            minusButtonAttrs: `data-detail-quick-dec-part="${escapeHtml(p.id)}"`
           }),
         { catPath: detailPartCatPath }
       )
@@ -1539,12 +1540,18 @@ export function renderJobView(container, app, params = {}) {
       resultsEl.querySelectorAll('[data-detail-quick-add-part]').forEach((btn) => {
         btn.addEventListener('click', () => {
           const partId = btn.getAttribute('data-detail-quick-add-part') || ''
-          const qty = parseInt(
-            wrapper.querySelector('#detail-catalogue-part-qty')?.value || '1',
-            10
-          )
           if (!partId) return
-          localFirst.addJobPart(job.id, { partId, num: Math.max(1, qty || 1) }).then(() => {
+          localFirst.addJobPart(job.id, { partId, num: 1 }).then(() => {
+            render()
+          })
+        })
+      })
+
+      resultsEl.querySelectorAll('[data-detail-quick-dec-part]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const partId = btn.getAttribute('data-detail-quick-dec-part') || ''
+          if (!partId) return
+          localFirst.decrementJobPart(job.id, partId).then(() => {
             render()
           })
         })

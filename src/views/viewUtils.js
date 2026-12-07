@@ -4,7 +4,6 @@ import localFirst, {
   decodeGeohashBounds
 } from '../localFirst.js'
 import { partMatchesBikeMake } from '../partPicker.js'
-import { renderSafeMarkdown } from '../markdown.js'
 
 const gbpFormatter = new Intl.NumberFormat('en-GB', {
   style: 'currency',
@@ -377,17 +376,27 @@ export function renderPartPickerRowHtml(part, options = {}) {
     showCat = false,
     bikeMake = '',
     app = null,
-    hideDesc = false,
-    descTestId = '',
-    buttonAttrs = ''
+    buttonAttrs = '',
+    minusButtonAttrs = '',
+    selectedQty = 0
   } = options
   const meta = [part.make, showCat ? part.category : '', part.supplierPartNo]
     .filter(Boolean)
     .join(' · ')
   const isMakeMatch = partMatchesBikeMake(part, bikeMake) > 0
-  const descMd = hideDesc ? '' : part.jobDescription || part.content || ''
-  const descAttr = descTestId ? ` data-testid="${escapeAttr(descTestId)}"` : ''
   const safeImg = sanitizePartImageSrc(part.image)
+  const qty = Number(selectedQty) > 0 ? Math.floor(Number(selectedQty)) : 0
+  const actionHtml =
+    qty > 0
+      ? `<div class="part-picker-stepper" role="group" aria-label="${escapeAttr(part.title || 'Part')} quantity">
+          ${
+            minusButtonAttrs
+              ? `<button type="button" class="btn btn-secondary btn-sm part-picker-stepper-minus" ${minusButtonAttrs} aria-label="Remove one ${escapeAttr(part.title || 'part')}" title="Remove one">&minus;</button>`
+              : ''
+          }
+          <button type="button" class="btn btn-primary btn-sm part-picker-stepper-add" ${buttonAttrs} aria-label="Add another ${escapeAttr(part.title || 'part')} (${qty} added)" title="Add another">+ Add (${qty})</button>
+        </div>`
+      : `<button type="button" class="btn btn-secondary btn-sm" ${buttonAttrs}>+ Add</button>`
 
   return `
     <div class="part-picker-row">
@@ -413,10 +422,9 @@ export function renderPartPickerRowHtml(part, options = {}) {
           </div>
           ${meta ? `<span class="part-picker-meta">${escapeHtml(meta)}</span>` : ''}
           <span class="part-picker-price">Part ${formatMoney(part.itemPrice, app)} + Labour ${formatMoney(part.labourPrice, app)}</span>
-          ${descMd ? `<div class="part-picker-meta"${descAttr} style="margin-top: 4px;">${renderSafeMarkdown(descMd)}</div>` : ''}
         </div>
       </div>
-      <button type="button" class="btn btn-secondary btn-sm" ${buttonAttrs}>+ Add</button>
+      ${actionHtml}
     </div>
   `
 }

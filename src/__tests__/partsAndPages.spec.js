@@ -2161,4 +2161,59 @@ describe('Parts Catalogue, Pictures & Storefront Pages', () => {
     expect(updated.services.some((s) => s.partId === 'p_active_1')).toBe(true)
     cleanup()
   })
+
+  it('orders categories and parts by ascending numeric weight (0 and negative supported, unweighted last) and exposes Weight in Parts panel', async () => {
+    localFirst.setRole('shop', { displayName: 'Alex', shopName: 'Camden Cycles' })
+
+    // Create parts via the Parts panel UI including Weight = 0
+    const setupEl = document.createElement('div')
+    const cleanupSetup = renderJobsView(setupEl, {}, {}, { section: 'parts' })
+    setupEl.querySelector('#cat-part-title').value = 'Safety Check'
+    setupEl.querySelector('#cat-part-category').value = 'Servicing'
+    setupEl.querySelector('#cat-part-weight').value = '0'
+    setupEl.querySelector('[data-testid="btn-save-catalogue-part"]').click()
+    await new Promise((r) => setTimeout(r, 20))
+    cleanupSetup()
+
+    const savedSafety = localFirst.getPartsCatalogue().find((p) => p.title === 'Safety Check')
+    expect(savedSafety.weight).toBe(0)
+
+    await localFirst.savePart({ id: 'w_srv_2', title: 'Full Service', category: 'Servicing', weight: 10 })
+    await localFirst.savePart({ id: 'w_acc_1', title: 'Bell Classic', category: 'Accessories' })
+    await localFirst.savePart({ id: 'w_acc_2', title: 'Bottle Cage', category: 'Accessories' })
+    await localFirst.savePart({ id: 'w_tyre_1', title: 'Tyre Heavy', category: 'Tyres', weight: 30 })
+    await localFirst.savePart({ id: 'w_tyre_2', title: 'Tyre Light', category: 'Tyres', weight: 15 })
+    await localFirst.savePart({ id: 'w_brk_1', title: 'Brake Pads', category: 'Brakes', weight: 5 })
+    await localFirst.savePart({ id: 'w_brk_2', title: 'Brake Cable', category: 'Brakes', weight: 20 })
+    await localFirst.savePart({ id: 'w_flat_2', title: 'Flat Unweighted', category: 'MiscB' })
+    await localFirst.savePart({ id: 'w_flat_1', title: 'Flat Priority', category: 'MiscA', weight: -5 })
+
+    const jobsEl = document.createElement('div')
+    const cleanupJobs = renderJobsView(jobsEl, {}, {}, { section: 'parts' })
+
+    // Category buttons sort by min descendant weight: Servicing (0), Brakes (5), Tyres (15), Accessories (unweighted)
+    const rootCatOrder = Array.from(
+      jobsEl.querySelectorAll('[data-testid="parts-catalogue-table"] button.part-picker-cat-btn')
+    ).map((btn) => btn.getAttribute('data-part-category'))
+    expect(rootCatOrder).toEqual(['Servicing', 'Brakes', 'Tyres', 'Accessories'])
+
+    // Flat single-item rows also sort by weight (-5 before unweighted)
+    const flatRowTitles = Array.from(
+      jobsEl.querySelectorAll('[data-testid="parts-catalogue-table"] .part-picker-row')
+    ).map((r) => r.textContent)
+    expect(flatRowTitles[0]).toContain('Flat Priority')
+    expect(flatRowTitles[0]).toContain('Weight -5')
+    expect(flatRowTitles[1]).toContain('Flat Unweighted')
+
+    // Drilling into Tyres orders items by weight ascending (Tyre Light weight 15 before Tyre Heavy weight 30)
+    jobsEl
+      .querySelector('[data-testid="parts-catalogue-table"] button.part-picker-cat-btn[data-part-category="Tyres"]')
+      .click()
+    const tyreRows = Array.from(
+      jobsEl.querySelectorAll('[data-testid="parts-catalogue-table"] .part-picker-row')
+    ).map((r) => r.textContent)
+    expect(tyreRows[0]).toContain('Tyre Light')
+    expect(tyreRows[1]).toContain('Tyre Heavy')
+    cleanupJobs()
+  })
 })

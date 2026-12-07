@@ -1006,7 +1006,45 @@ export function renderJobView(container, app, params = {}) {
           : ''
       }
 
-      <div class="card edit-card">
+      <div class="card edit-card" data-testid="job-chat-card">
+        <div class="card-title job-card-header">
+          <h3>Job Chat</h3>
+          <button
+            type="button"
+            id="btn-toggle-chat-sound"
+            data-testid="btn-toggle-chat-sound"
+            class="btn btn-text btn-sm"
+            title="Play sound for new messages"
+          >
+            ${
+              localFirst.NotificationService?.isSoundEnabled?.() !== false
+                ? '&#128266; Freewheel Sound: On'
+                : '&#128263; Freewheel Sound: Off'
+            }
+          </button>
+        </div>
+        <div class="card-text">
+          <div id="job-chat-messages" class="job-chat-messages"></div>
+          ${
+            !isCustomer && featureOptions.mechChatTemplates
+              ? `
+            <div data-testid="chat-quick-templates" style="display:flex; gap:6px; flex-wrap:wrap; margin: 8px 0;">
+              ${CHAT_QUICK_TEMPLATES.map(
+                (t) =>
+                  `<button type="button" class="btn btn-text btn-sm" data-chat-template="${escapeHtml(t.text)}">${escapeHtml(t.label)}</button>`
+              ).join('')}
+            </div>
+          `
+              : ''
+          }
+          <div class="chat-input-row">
+            <input type="text" id="chat-msg-input" placeholder="Write a message about this bike..." />
+            <button type="button" id="btn-send-chat" class="btn btn-primary btn-sm">Send</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="card edit-card" data-testid="job-activity-logs-card">
         <div class="card-title">
           <h3>Activity &amp; Workshop Logs</h3>
         </div>
@@ -1043,44 +1081,6 @@ export function renderJobView(container, app, params = {}) {
                     })
                     .join('')
             }
-          </div>
-        </div>
-      </div>
-
-      <div class="card edit-card">
-        <div class="card-title job-card-header">
-          <h3>Job Chat</h3>
-          <button
-            type="button"
-            id="btn-toggle-chat-sound"
-            data-testid="btn-toggle-chat-sound"
-            class="btn btn-text btn-sm"
-            title="Play sound for new messages"
-          >
-            ${
-              localFirst.NotificationService?.isSoundEnabled?.() !== false
-                ? '&#128266; Freewheel Sound: On'
-                : '&#128263; Freewheel Sound: Off'
-            }
-          </button>
-        </div>
-        <div class="card-text">
-          <div id="job-chat-messages" class="job-chat-messages"></div>
-          ${
-            !isCustomer && featureOptions.mechChatTemplates
-              ? `
-            <div data-testid="chat-quick-templates" style="display:flex; gap:6px; flex-wrap:wrap; margin: 8px 0;">
-              ${CHAT_QUICK_TEMPLATES.map(
-                (t) =>
-                  `<button type="button" class="btn btn-text btn-sm" data-chat-template="${escapeHtml(t.text)}">${escapeHtml(t.label)}</button>`
-              ).join('')}
-            </div>
-          `
-              : ''
-          }
-          <div class="chat-input-row">
-            <input type="text" id="chat-msg-input" placeholder="Write a message about this bike..." />
-            <button type="button" id="btn-send-chat" class="btn btn-primary btn-sm">Send</button>
           </div>
         </div>
       </div>

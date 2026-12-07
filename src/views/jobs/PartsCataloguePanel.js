@@ -79,6 +79,19 @@ export function renderPartsCatalogueHtml({
             <input type="number" id="cat-part-cost" value="${editingPart ? editingPart.cost ?? 0 : 10}" min="0" step="0.01" />
           </label>
         </div>
+        <div class="form-row-3" style="margin-top: 6px;">
+          <label class="form-field">
+            <span>Weight (order)</span>
+            <input
+              type="number"
+              id="cat-part-weight"
+              data-testid="cat-part-weight"
+              placeholder="e.g. 10 (lower first)"
+              step="any"
+              value="${editingPart && editingPart.weight !== undefined && editingPart.weight !== '' ? escapeAttr(editingPart.weight) : ''}"
+            />
+          </label>
+        </div>
         <div class="form-row-3" data-testid="private-part-fields" style="margin-top: 6px;">
           <label class="form-field">
             <span>Last Ordered (private)</span>
@@ -242,7 +255,9 @@ export function renderPartsCatalogueHtml({
                   filteredParts,
                   '',
                   (p, showCat) => {
-                    const meta = [p.make, showCat ? p.category : '', p.supplierPartNo]
+                    const weightLabel =
+                      p.weight !== undefined && p.weight !== '' ? `Weight ${p.weight}` : ''
+                    const meta = [p.make, showCat ? p.category : '', weightLabel, p.supplierPartNo]
                       .filter(Boolean)
                       .join(' · ')
                     const total = (+p.itemPrice || 0) + (+p.labourPrice || 0)
@@ -355,6 +370,9 @@ export function bindPartsCatalogueEvents(
         wrapper.querySelector('#cat-part-labour-price')?.value || '0'
       )
       const cost = parseFloat(wrapper.querySelector('#cat-part-cost')?.value || '0') || 0
+      const rawWeight = wrapper.querySelector('#cat-part-weight')?.value?.trim() ?? ''
+      const weightVal =
+        rawWeight !== '' && Number.isFinite(Number(rawWeight)) ? Number(rawWeight) : ''
       const lastOrder = wrapper.querySelector('#cat-part-last-order')?.value.trim() || ''
       const orderedBy = wrapper.querySelector('#cat-part-ordered-by')?.value.trim() || ''
       const internalNotes = wrapper.querySelector('#cat-part-internal-notes')?.value.trim() || ''
@@ -378,6 +396,7 @@ export function bindPartsCatalogueEvents(
             itemPrice,
             labourPrice,
             cost,
+            weight: weightVal,
             lastOrder,
             orderedBy,
             internalNotes,
@@ -392,6 +411,7 @@ export function bindPartsCatalogueEvents(
             itemPrice,
             labourPrice,
             cost,
+            weight: weightVal,
             lastOrder,
             orderedBy,
             internalNotes,

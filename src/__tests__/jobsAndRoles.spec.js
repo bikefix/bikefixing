@@ -1543,6 +1543,12 @@ describe('Jobs, Bikes, Roles & Routing', () => {
     const syncDetails = custDetailEl.querySelector('[data-testid="shared-job-sync-details"]')
     expect(syncDetails).not.toBeNull()
     expect(syncDetails.open).toBe(false)
+    const chatCard = custDetailEl.querySelector('[data-testid="job-chat-card"]')
+    const logsCard = custDetailEl.querySelector('[data-testid="job-activity-logs-card"]')
+    expect(chatCard).not.toBeNull()
+    expect(logsCard).not.toBeNull()
+    expect(chatCard.compareDocumentPosition(logsCard) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(logsCard.compareDocumentPosition(syncDetails) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     cleanupCustDetail()
 
     // 2. Shop Owner view: accepted online booking hides redundant Tracking QR button on card,

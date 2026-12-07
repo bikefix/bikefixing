@@ -27,6 +27,14 @@ export function partMatchesBikeMake(part, bikeMake) {
   return 0
 }
 
+export function getPartSortWeight(part) {
+  if (!part || part.weight === undefined || part.weight === null || part.weight === '') {
+    return Infinity
+  }
+  const num = Number(part.weight)
+  return Number.isFinite(num) ? num : Infinity
+}
+
 export function filterPartsList(parts, query, bikeMake = '') {
   const q = String(query || '')
     .trim()
@@ -51,9 +59,14 @@ export function filterPartsList(parts, query, bikeMake = '') {
           .toLowerCase()
         return tokens.every((tok) => haystack.includes(tok))
       })
-  if (String(bikeMake || '').trim().length >= 2) {
-    filtered.sort((a, b) => partMatchesBikeMake(b, bikeMake) - partMatchesBikeMake(a, bikeMake))
-  }
+  const hasMake = String(bikeMake || '').trim().length >= 2
+  filtered.sort((a, b) => {
+    if (hasMake) {
+      const makeDiff = partMatchesBikeMake(b, bikeMake) - partMatchesBikeMake(a, bikeMake)
+      if (makeDiff !== 0) return makeDiff
+    }
+    return getPartSortWeight(a) - getPartSortWeight(b)
+  })
   return filtered
 }
 
@@ -70,7 +83,8 @@ function createTreeNode(name, fullPath) {
     fullPath,
     children: new Map(),
     items: [],
-    totalCount: 0
+    totalCount: 0,
+    minWeight: Infinity
   }
 }
 
@@ -90,8 +104,10 @@ function buildCategoryTree(list, makeLabel, isMakeSection) {
       segments = ['Other']
     }
 
+    const partWeight = getPartSortWeight(part)
     let curr = root
     curr.totalCount += 1
+    if (partWeight < curr.minWeight) curr.minWeight = partWeight
     let pathSoFar = ''
     segments.forEach((seg) => {
       const key = seg.toLowerCase()
@@ -101,6 +117,7 @@ function buildCategoryTree(list, makeLabel, isMakeSection) {
       }
       curr = curr.children.get(key)
       curr.totalCount += 1
+      if (partWeight < curr.minWeight) curr.minWeight = partWeight
     })
     curr.items.push(part)
   })
@@ -151,11 +168,36 @@ function renderBreadcrumbsHtml(segments) {
   return `<div class="part-picker-breadcrumbs" data-testid="part-picker-breadcrumbs">${parts.join('')}</div>`
 }
 
+function getEntryWeight(entry) {
+  if (entry.isDirectItem) return getPartSortWeight(entry.item)
+  return entry.node?.minWeight ?? Infinity
+}
+
+function getEntryLabel(entry) {
+  if (entry.isDirectItem) {
+    return String(entry.item?.title || entry.item?.displayName || '').toLowerCase()
+  }
+  return String(entry.node?.name || '').toLowerCase()
+}
+
 function renderLevelContents(entries, showCatOnFlatRows, depth, renderRow) {
+  const sortedEntries = [...entries].sort((a, b) => {
+    const aMake = a.isMakeSection ? 1 : 0
+    const bMake = b.isMakeSection ? 1 : 0
+    if (aMake !== bMake) return bMake - aMake
+    const wa = getEntryWeight(a)
+    const wb = getEntryWeight(b)
+    if (wa !== wb) return wa - wb
+    if (Number.isFinite(wa)) {
+      return getEntryLabel(a).localeCompare(getEntryLabel(b))
+    }
+    return 0
+  })
+
   const categoryButtons = []
   const flatItemsHtml = []
 
-  entries.forEach(({ node, isMakeSection, isDirectItem, item }) => {
+  sortedEntries.forEach(({ node, isMakeSection, isDirectItem, item }) => {
     if (isDirectItem) {
       flatItemsHtml.push(renderRow(item, showCatOnFlatRows))
       return

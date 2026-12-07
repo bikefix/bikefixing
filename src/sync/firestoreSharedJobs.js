@@ -85,12 +85,25 @@ export function createFirestoreSharedJobMethods(core) {
     ).then(() => ({ attempted: jobsToSync.length, flushed }))
   },
 
+  _clearPerHabitDebounce(habitId) {
+    if (this.perHabitDebounceTimers && this.perHabitDebounceTimers[habitId]) {
+      clearTimeout(this.perHabitDebounceTimers[habitId])
+      delete this.perHabitDebounceTimers[habitId]
+    }
+    if (this.perHabitDebounceResolvers && this.perHabitDebounceResolvers[habitId]) {
+      const pendingResolve = this.perHabitDebounceResolvers[habitId]
+      delete this.perHabitDebounceResolvers[habitId]
+      pendingResolve(null)
+    }
+  },
+
   uploadPerHabitBackupDebounced(habit, delayMs = 600, options = {}) {
     if (!habit || !habit.id) return Promise.resolve(null)
     if (
       typeof core.isSharedJobUploadBlockedForCurrentRole === 'function' &&
       core.isSharedJobUploadBlockedForCurrentRole(habit, options)
     ) {
+      this._clearPerHabitDebounce(habit.id)
       clearSharedJobDirty(habit.id)
       return Promise.resolve(null)
     }
@@ -100,13 +113,20 @@ export function createFirestoreSharedJobMethods(core) {
     const self = this
     const habitId = habit.id
 
-    if (self.perHabitDebounceTimers[habitId]) {
-      clearTimeout(self.perHabitDebounceTimers[habitId])
-    }
+    // Resolve any superseded debounced promise immediately so callers awaiting saveJob() never deadlock.
+    self._clearPerHabitDebounce(habitId)
 
     return new Promise((resolve) => {
+      if (!self.perHabitDebounceResolvers) self.perHabitDebounceResolvers = {}
+      self.perHabitDebounceResolvers[habitId] = resolve
       self.perHabitDebounceTimers[habitId] = setTimeout(() => {
         delete self.perHabitDebounceTimers[habitId]
+        if (
+          self.perHabitDebounceResolvers &&
+          self.perHabitDebounceResolvers[habitId] === resolve
+        ) {
+          delete self.perHabitDebounceResolvers[habitId]
+        }
         const freshHabit =
           (core.state && Array.isArray(core.state.jobs)
             ? core.state.jobs.find((h) => h.id === habitId)
@@ -883,7 +903,9 @@ export function createFirestoreSharedJobMethods(core) {
   },
 
   stopPerHabitLiveSync(habitId) {
-    if (this.perHabitDebounceTimers && this.perHabitDebounceTimers[habitId]) {
+    if (typeof this._clearPerHabitDebounce === 'function') {
+      this._clearPerHabitDebounce(habitId)
+    } else if (this.perHabitDebounceTimers && this.perHabitDebounceTimers[habitId]) {
       clearTimeout(this.perHabitDebounceTimers[habitId])
       delete this.perHabitDebounceTimers[habitId]
     }
@@ -899,8 +921,17 @@ export function createFirestoreSharedJobMethods(core) {
 
   stopAllPerHabitLiveSyncs() {
     Object.keys(this.perHabitDebounceTimers || {}).forEach((id) => {
-      clearTimeout(this.perHabitDebounceTimers[id])
-      delete this.perHabitDebounceTimers[id]
+      if (typeof this._clearPerHabitDebounce === 'function') {
+        this._clearPerHabitDebounce(id)
+      } else {
+        clearTimeout(this.perHabitDebounceTimers[id])
+        delete this.perHabitDebounceTimers[id]
+      }
+    })
+    Object.keys(this.perHabitDebounceResolvers || {}).forEach((id) => {
+      if (typeof this._clearPerHabitDebounce === 'function') {
+        this._clearPerHabitDebounce(id)
+      }
     })
     Object.keys(this.perHabitListeners || {}).forEach((id) => {
       this.stopPerHabitLiveSync(id)

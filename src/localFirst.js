@@ -437,9 +437,13 @@ class LocalFirstCore extends EventTarget {
       clearTimeout(this._saveStateDebounceTimer)
       this._saveStateDebounceTimer = null
     }
-    if (this.SyncManager && this.SyncManager.writeDebounceTimer) {
-      clearTimeout(this.SyncManager.writeDebounceTimer)
-      this.SyncManager.writeDebounceTimer = null
+    if (this.SyncManager) {
+      if (typeof this.SyncManager.clearWriteDebounce === 'function') {
+        this.SyncManager.clearWriteDebounce()
+      } else if (this.SyncManager.writeDebounceTimer) {
+        clearTimeout(this.SyncManager.writeDebounceTimer)
+        this.SyncManager.writeDebounceTimer = null
+      }
     }
     this.localStorageQuotaThresholdBytes = 4 * 1024 * 1024
     this._idbHydrated = false
@@ -1603,6 +1607,9 @@ class LocalFirstCore extends EventTarget {
     const id = bike.id || 'bike_' + Date.now().toString(36)
     const make = (bike.make || '').trim()
     const model = (bike.model || '').trim()
+    const bikeName = String(bike.name || bike.bikeName || '').trim()
+    const bikeYear = String(bike.year || bike.bikeYear || '').trim()
+    const bikeType = String(bike.bikeType || bike.type || '').trim()
     const color = bike.color || this.getDefaultColorForId(id)
     const phone = (bike.phone || bike.customer?.phone || '').trim()
     const customer = {
@@ -1614,7 +1621,10 @@ class LocalFirstCore extends EventTarget {
       id,
       make,
       model,
-      displayName: bike.displayName || `${make} ${model}`.trim() || 'Bike',
+      displayName: bike.displayName || bikeName || `${make} ${model}`.trim() || 'Bike',
+      ...(bikeName ? { name: bikeName } : {}),
+      ...(bikeYear ? { year: bikeYear } : {}),
+      ...(bikeType ? { bikeType } : {}),
       color,
       color2: bike.color2 || '',
       frameNumber: bike.frameNumber || '',
@@ -2251,19 +2261,37 @@ class LocalFirstCore extends EventTarget {
 
   _serializeCustomer(cust) {
     if (!cust || typeof cust !== 'object') return null
-    const name = String(cust.name || '').trim()
-    const phone = String(cust.phone || '').trim()
+    const firstName = String(cust.firstName || '').trim()
+    const lastName = String(cust.lastName || '').trim()
+    const name =
+      String(cust.name || '').trim() || [firstName, lastName].filter(Boolean).join(' ')
+    const rawPhone = String(cust.phone || '').trim()
+    const landline = String(cust.landline || '').trim()
+    const phone = rawPhone || landline
     const email = String(cust.email || '').trim()
     const notes = String(cust.notes || '').trim()
+    const externalId = String(cust.externalId || '').trim()
+    const addressLine1 = String(cust.addressLine1 || '').trim()
+    const addressLine2 = String(cust.addressLine2 || '').trim()
+    const town = String(cust.town || '').trim()
+    const postcode = String(cust.postcode || '').trim()
     if (!name && !phone && !email) return null
     const id =
       cust.id ||
       'cust_' + Date.now().toString(36) + '_' + Math.random().toString(36).substring(2, 7)
     return {
       id,
+      ...(externalId ? { externalId } : {}),
+      ...(firstName ? { firstName } : {}),
+      ...(lastName ? { lastName } : {}),
       name,
       phone,
+      ...(landline ? { landline } : {}),
       email,
+      ...(addressLine1 ? { addressLine1 } : {}),
+      ...(addressLine2 ? { addressLine2 } : {}),
+      ...(town ? { town } : {}),
+      ...(postcode ? { postcode } : {}),
       notes,
       createdAt: cust.createdAt !== undefined ? cust.createdAt : Date.now(),
       updatedAt: typeof cust.updatedAt === 'number' ? cust.updatedAt : Date.now()
@@ -2284,16 +2312,24 @@ class LocalFirstCore extends EventTarget {
     return this.state.customers.find((c) => c && c.id === customerId) || null
   }
 
-  findMatchingCustomer({ id = '', name = '', phone = '', email = '' } = {}) {
+  findMatchingCustomer({ id = '', externalId = '', name = '', phone = '', email = '' } = {}) {
     if (!this.state || !Array.isArray(this.state.customers)) return null
     if (id) {
       const byId = this.state.customers.find((c) => c && c.id === id)
       if (byId) return byId
     }
+    const cleanExternalId = String(externalId || '').trim()
+    if (cleanExternalId) {
+      const byExt = this.state.customers.find((c) => c && c.externalId === cleanExternalId)
+      if (byExt) return byExt
+    }
     const normPhone = this._normalizeCustomerPhone(phone)
     if (normPhone.length >= 5) {
       const byPhone = this.state.customers.find(
-        (c) => c && this._normalizeCustomerPhone(c.phone) === normPhone
+        (c) =>
+          c &&
+          (this._normalizeCustomerPhone(c.phone) === normPhone ||
+            this._normalizeCustomerPhone(c.landline) === normPhone)
       )
       if (byPhone) return byPhone
     }
@@ -2308,7 +2344,7 @@ class LocalFirstCore extends EventTarget {
     if (normName) {
       const byName = this.state.customers.find((c) => {
         if (!c || this._normalizeCustomerName(c.name) !== normName) return false
-        const cPhone = this._normalizeCustomerPhone(c.phone)
+        const cPhone = this._normalizeCustomerPhone(c.phone || c.landline)
         const cEmail = this._normalizeCustomerEmail(c.email)
         if (normPhone && cPhone && normPhone !== cPhone) return false
         if (normEmail && cEmail && normEmail !== cEmail) return false
@@ -2324,19 +2360,37 @@ class LocalFirstCore extends EventTarget {
     if (!this.state) this.state = createInitialState()
     if (!Array.isArray(this.state.customers)) this.state.customers = []
 
-    const cleanName = String(custData.name || '').trim()
+    const cleanFirstName =
+      custData.firstName !== undefined ? String(custData.firstName || '').trim() : undefined
+    const cleanLastName =
+      custData.lastName !== undefined ? String(custData.lastName || '').trim() : undefined
+    const cleanName =
+      String(custData.name || '').trim() ||
+      [cleanFirstName, cleanLastName].filter(Boolean).join(' ')
     const cleanPhone = String(custData.phone || '').trim()
+    const cleanLandline =
+      custData.landline !== undefined ? String(custData.landline || '').trim() : undefined
     const cleanEmail = String(custData.email || '').trim()
     const cleanNotes = custData.notes !== undefined ? String(custData.notes || '').trim() : undefined
-    if (!cleanName && !cleanPhone && !cleanEmail) return Promise.resolve(null)
+    const cleanExternalId =
+      custData.externalId !== undefined ? String(custData.externalId || '').trim() : undefined
+    const cleanAddress1 =
+      custData.addressLine1 !== undefined ? String(custData.addressLine1 || '').trim() : undefined
+    const cleanAddress2 =
+      custData.addressLine2 !== undefined ? String(custData.addressLine2 || '').trim() : undefined
+    const cleanTown = custData.town !== undefined ? String(custData.town || '').trim() : undefined
+    const cleanPostcode =
+      custData.postcode !== undefined ? String(custData.postcode || '').trim() : undefined
+    if (!cleanName && !cleanPhone && !cleanLandline && !cleanEmail) return Promise.resolve(null)
 
     const existing = custData.id
       ? this.getCustomer(custData.id)
       : options.forceNew
         ? null
         : this.findMatchingCustomer({
+            externalId: cleanExternalId || '',
             name: cleanName,
-            phone: cleanPhone,
+            phone: cleanPhone || cleanLandline || '',
             email: cleanEmail
           })
 
@@ -2346,21 +2400,38 @@ class LocalFirstCore extends EventTarget {
       custData.id ||
       'cust_' + now.toString(36) + '_' + Math.random().toString(36).substring(2, 7)
 
+    const pickField = (incoming, fallback = '') => (incoming !== undefined ? incoming : fallback)
     const mergedRaw = existing
       ? {
           ...existing,
           id,
+          externalId: pickField(cleanExternalId, existing.externalId || ''),
+          firstName: pickField(cleanFirstName, existing.firstName || ''),
+          lastName: pickField(cleanLastName, existing.lastName || ''),
           name: cleanName || existing.name || '',
           phone: custData.phone !== undefined ? cleanPhone : existing.phone || '',
+          landline: pickField(cleanLandline, existing.landline || ''),
           email: custData.email !== undefined ? cleanEmail : existing.email || '',
-          notes: cleanNotes !== undefined ? cleanNotes : existing.notes || '',
+          addressLine1: pickField(cleanAddress1, existing.addressLine1 || ''),
+          addressLine2: pickField(cleanAddress2, existing.addressLine2 || ''),
+          town: pickField(cleanTown, existing.town || ''),
+          postcode: pickField(cleanPostcode, existing.postcode || ''),
+          notes: pickField(cleanNotes, existing.notes || ''),
           updatedAt: now
         }
       : {
           id,
+          externalId: cleanExternalId || '',
+          firstName: cleanFirstName || '',
+          lastName: cleanLastName || '',
           name: cleanName,
           phone: cleanPhone,
+          landline: cleanLandline || '',
           email: cleanEmail,
+          addressLine1: cleanAddress1 || '',
+          addressLine2: cleanAddress2 || '',
+          town: cleanTown || '',
+          postcode: cleanPostcode || '',
           notes: cleanNotes || '',
           createdAt: custData.createdAt !== undefined ? custData.createdAt : now,
           updatedAt: now
@@ -2633,20 +2704,97 @@ class LocalFirstCore extends EventTarget {
     return r === 'shop' || r === 'receptionist'
   }
 
+  _getCustomersCsvHeaders() {
+    const bikeCols = []
+    for (let n = 1; n <= 6; n++) {
+      bikeCols.push(
+        `Bike Name ${n}`,
+        `Bike Make ${n}`,
+        `Bike Model ${n}`,
+        `Bike Year ${n}`,
+        `Bike Type ${n}`
+      )
+    }
+    return [
+      'Workshop ID',
+      'External ID',
+      'First Name',
+      'Last Name',
+      'Email',
+      'Phone Number',
+      'Landline',
+      'Address Line 1',
+      'Address Line 2',
+      'Town',
+      'Postcode',
+      'Notes',
+      ...bikeCols
+    ]
+  }
+
+  _escapeCsvCell(value) {
+    const str = String(value ?? '')
+    return /[",\r\n]/.test(str) ? `"${str.replace(/"/g, '""')}"` : str
+  }
+
   getCustomersCsvTemplate() {
-    return (
-      [
-        'Id',
-        'Name',
-        'Phone',
-        'Email',
-        'Notes',
-        'Bike Make',
-        'Bike Model',
-        'Frame Number',
-        'Bike Notes'
-      ].join(',') + '\n'
-    )
+    return this._getCustomersCsvHeaders().join(',') + '\n'
+  }
+
+  exportCustomersToCsv() {
+    if (!this.canManageCustomers()) {
+      throw new Error('Only the Bike Shop Owner or Receptionist can export customers.')
+    }
+    const headers = this._getCustomersCsvHeaders()
+    const customers = this.getCustomers()
+    const lines = [headers.join(',')]
+
+    for (const cust of customers) {
+      const storedFirst = String(cust.firstName || '').trim()
+      const storedLast = String(cust.lastName || '').trim()
+      let firstName = storedFirst
+      let lastName = storedLast
+      if (!firstName && !lastName && cust.name) {
+        const parts = String(cust.name).trim().split(/\s+/)
+        firstName = parts[0] || ''
+        lastName = parts.slice(1).join(' ')
+      }
+
+      const row = [
+        cust.id || '',
+        cust.externalId || '',
+        firstName,
+        lastName,
+        cust.email || '',
+        cust.phone && cust.phone === cust.landline ? '' : cust.phone || '',
+        cust.landline || '',
+        cust.addressLine1 || '',
+        cust.addressLine2 || '',
+        cust.town || '',
+        cust.postcode || '',
+        cust.notes || ''
+      ]
+
+      const custBikes = this.getBikesForCustomer(cust.id).slice(0, 6)
+      for (let n = 0; n < 6; n++) {
+        const bike = custBikes[n]
+        if (bike) {
+          row.push(
+            bike.name || (bike.make || bike.model ? '' : bike.displayName || ''),
+            bike.make || '',
+            bike.model || '',
+            bike.year || '',
+            bike.bikeType || ''
+          )
+        } else {
+          row.push('', '', '', '', '')
+        }
+      }
+
+      lines.push(row.map((v) => this._escapeCsvCell(v)).join(','))
+    }
+
+    return lines.join('\n') + '\n'
   }
 
   importCustomersFromCsv(csvText) {
@@ -2683,17 +2831,46 @@ class LocalFirstCore extends EventTarget {
     }
 
     const col = {
-      id: idxOf('id', 'customerid'),
+      id: idxOf('workshopid', 'id', 'customerid'),
+      externalId: idxOf('externalid', 'extid'),
       name: idxOf('name', 'customername', 'fullname', 'customer'),
       firstName: idxOf('firstname', 'givenname'),
       lastName: idxOf('lastname', 'surname', 'familyname'),
-      phone: idxOf('phone', 'phonenumber', 'mobile', 'tel', 'telephone', 'contactnumber'),
       email: idxOf('email', 'emailaddress', 'mail'),
-      notes: idxOf('notes', 'customernotes', 'receptionnotes', 'comments', 'memo'),
-      bikeMake: idxOf('bikemake', 'make', 'brand'),
-      bikeModel: idxOf('bikemodel', 'model'),
-      frameNumber: idxOf('framenumber', 'frameno', 'serialnumber', 'serial', 'serialno'),
-      bikeNotes: idxOf('bikenotes', 'bikedescription')
+      phone: idxOf('phonenumber', 'phone', 'mobile', 'tel', 'telephone', 'contactnumber'),
+      landline: idxOf('landline', 'homenumber', 'homephone', 'landlinenumber'),
+      addressLine1: idxOf('addressline1', 'address1', 'streetaddress', 'address'),
+      addressLine2: idxOf('addressline2', 'address2'),
+      town: idxOf('town', 'city', 'locality'),
+      postcode: idxOf('postcode', 'postalcode', 'zip', 'zipcode'),
+      notes: idxOf('notes', 'customernotes', 'receptionnotes', 'comments', 'memo')
+    }
+
+    const bikeSlots = []
+    for (let n = 1; n <= 6; n++) {
+      const slot = {
+        name: idxOf(`bikename${n}`),
+        make: idxOf(`bikemake${n}`),
+        model: idxOf(`bikemodel${n}`),
+        year: idxOf(`bikeyear${n}`),
+        type: idxOf(`biketype${n}`),
+        frameNumber: idxOf(`framenumber${n}`, `frameno${n}`, `serialnumber${n}`, `serialno${n}`),
+        notes: idxOf(`bikenotes${n}`, `bikedescription${n}`)
+      }
+      if (n === 1) {
+        if (slot.name < 0) slot.name = idxOf('bikename')
+        if (slot.make < 0) slot.make = idxOf('bikemake', 'make', 'brand')
+        if (slot.model < 0) slot.model = idxOf('bikemodel', 'model')
+        if (slot.year < 0) slot.year = idxOf('bikeyear', 'year')
+        if (slot.type < 0) slot.type = idxOf('biketype', 'type')
+        if (slot.frameNumber < 0) {
+          slot.frameNumber = idxOf('framenumber', 'frameno', 'serialnumber', 'serial', 'serialno')
+        }
+        if (slot.notes < 0) slot.notes = idxOf('bikenotes', 'bikedescription')
+      }
+      if (Object.values(slot).some((idx) => idx >= 0)) {
+        bikeSlots.push(slot)
+      }
     }
 
     const cell = (r, index) => (index >= 0 && index < r.length ? String(r[index] || '').trim() : '')
@@ -2708,11 +2885,20 @@ class LocalFirstCore extends EventTarget {
     for (let i = 1; i < rows.length; i++) {
       const r = rows[i]
       const rawId = cell(r, col.id)
+      const externalId = cell(r, col.externalId)
+      const firstName = cell(r, col.firstName)
+      const lastName = cell(r, col.lastName)
       const directName = cell(r, col.name)
-      const combinedName = [cell(r, col.firstName), cell(r, col.lastName)].filter(Boolean).join(' ')
+      const combinedName = [firstName, lastName].filter(Boolean).join(' ')
       const name = directName || combinedName
-      const phone = cell(r, col.phone)
+      const rawPhone = cell(r, col.phone)
+      const landline = cell(r, col.landline)
+      const phone = rawPhone || landline
       const email = cell(r, col.email)
+      const addressLine1 = cell(r, col.addressLine1)
+      const addressLine2 = cell(r, col.addressLine2)
+      const town = cell(r, col.town)
+      const postcode = cell(r, col.postcode)
       const notes = cell(r, col.notes)
 
       if (!name && !phone && !email) {
@@ -2722,7 +2908,7 @@ class LocalFirstCore extends EventTarget {
 
       const existing = rawId
         ? this.getCustomer(rawId)
-        : this.findMatchingCustomer({ name, phone, email })
+        : this.findMatchingCustomer({ externalId, name, phone, email })
 
       const id =
         existing?.id ||
@@ -2733,17 +2919,33 @@ class LocalFirstCore extends EventTarget {
         ? {
             ...existing,
             id,
+            externalId: externalId || existing.externalId || '',
+            firstName: firstName || existing.firstName || '',
+            lastName: lastName || existing.lastName || '',
             name: name || existing.name || '',
             phone: phone || existing.phone || '',
+            landline: landline || existing.landline || '',
             email: email || existing.email || '',
+            addressLine1: addressLine1 || existing.addressLine1 || '',
+            addressLine2: addressLine2 || existing.addressLine2 || '',
+            town: town || existing.town || '',
+            postcode: postcode || existing.postcode || '',
             notes: notes || existing.notes || '',
             updatedAt: now + i
           }
         : {
             id,
+            externalId,
+            firstName,
+            lastName,
             name,
             phone,
+            landline,
             email,
+            addressLine1,
+            addressLine2,
+            town,
+            postcode,
             notes,
             createdAt: now + i,
             updatedAt: now + i
@@ -2774,27 +2976,44 @@ class LocalFirstCore extends EventTarget {
         customerData: serialized
       })
 
-      const bikeMake = cell(r, col.bikeMake)
-      const bikeModel = cell(r, col.bikeModel)
-      const frameNumber = cell(r, col.frameNumber)
-      const bikeNotes = cell(r, col.bikeNotes)
-      if (bikeMake || bikeModel) {
-        const custBikes = this.getBikesForCustomer(serialized.id)
+      const custBikes = this.getBikesForCustomer(serialized.id)
+      for (let sIdx = 0; sIdx < bikeSlots.length; sIdx++) {
+        const slot = bikeSlots[sIdx]
+        const bikeName = cell(r, slot.name)
+        const bikeMake = cell(r, slot.make)
+        const bikeModel = cell(r, slot.model)
+        const bikeYear = cell(r, slot.year)
+        const bikeType = cell(r, slot.type)
+        const frameNumber = cell(r, slot.frameNumber)
+        const bikeNotes = cell(r, slot.notes)
+        if (!bikeName && !bikeMake && !bikeModel && !frameNumber) continue
+
         const matchingBike = custBikes.find(
           (b) =>
             String(b.make || '').trim().toLowerCase() === bikeMake.toLowerCase() &&
             String(b.model || '').trim().toLowerCase() === bikeModel.toLowerCase() &&
+            String(b.name || '').trim().toLowerCase() === bikeName.toLowerCase() &&
             (!frameNumber ||
               !b.frameNumber ||
               String(b.frameNumber).trim().toLowerCase() === frameNumber.toLowerCase())
         )
         if (!matchingBike) {
           const bikeId =
-            'bike_' + now.toString(36) + '_' + i + '_' + Math.random().toString(36).substring(2, 5)
+            'bike_' +
+            now.toString(36) +
+            '_' +
+            i +
+            '_' +
+            (sIdx + 1) +
+            '_' +
+            Math.random().toString(36).substring(2, 5)
           const serializedBike = this._serializeBike({
             id: bikeId,
+            name: bikeName,
             make: bikeMake,
             model: bikeModel,
+            year: bikeYear,
+            bikeType,
             frameNumber,
             notes: bikeNotes,
             phone: serialized.phone,
@@ -2809,6 +3028,7 @@ class LocalFirstCore extends EventTarget {
           })
           if (serializedBike) {
             this.state.bikes.push(serializedBike)
+            custBikes.push(serializedBike)
             this.recordUpdateEvent({
               type: 'bike_upsert',
               bikeId: serializedBike.id,

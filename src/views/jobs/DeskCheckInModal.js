@@ -93,19 +93,30 @@ export function buildDeskCheckInUrl({
   deskToken = getOrCreateActiveDeskToken(),
   bookingEncryptionPublicKey = localFirst.state?.profile?.bookingEncryptionPublicKey || '',
   ownerPublicKey = localFirst.CLIENT_ID || '',
-  isPublished = Boolean(localFirst.state?.profile?.lastPublicPublishAt)
+  isPublished = Boolean(localFirst.state?.profile?.lastPublicPublishAt),
+  lanUrl = ''
 } = {}) {
   const path = getShopCheckInPath(shopId)
   const cleanOrigin = String(origin || '').replace(/\/+$/, '')
   const query = deskToken ? `?t=${encodeURIComponent(deskToken)}` : ''
   const baseUrl = `${cleanOrigin}${path}${query}`
-  if (isPublished) {
+  const cleanLanUrl = /^https?:\/\/[^/\s]+/i.test(String(lanUrl || '').trim())
+    ? String(lanUrl).trim().replace(/\/+$/, '')
+    : ''
+  if (isPublished && !cleanLanUrl) {
     return baseUrl
   }
   const params = new URLSearchParams()
-  if (shopName) params.set('n', shopName)
-  if (ownerPublicKey) params.set('pk', ownerPublicKey)
-  if (bookingEncryptionPublicKey) params.set('bk', bookingEncryptionPublicKey)
+  if (!isPublished) {
+    if (shopName) params.set('n', shopName)
+    if (ownerPublicKey) params.set('pk', ownerPublicKey)
+  }
+  if (!isPublished || cleanLanUrl) {
+    if (bookingEncryptionPublicKey) params.set('bk', bookingEncryptionPublicKey)
+  }
+  if (cleanLanUrl) {
+    params.set('lan', cleanLanUrl)
+  }
   const hashStr = params.toString()
   return hashStr ? `${baseUrl}#${hashStr}` : baseUrl
 }
@@ -123,13 +134,19 @@ export function renderDeskCheckInModalHtml({
   const isPublished = Boolean(profile.lastPublicPublishAt)
   const activeToken = deskToken || getOrCreateActiveDeskToken()
   const shortCode = extractDeskCodeFromToken(activeToken)
+  const lanEnabled = Boolean(
+    localFirst.SyncManager?.isTargetEnabled?.('localLan') &&
+      localFirst.SyncTargets?.LocalLAN?.getServerUrl?.()
+  )
+  const lanUrl = lanEnabled ? localFirst.SyncTargets.LocalLAN.getServerUrl() : ''
   const checkInUrl = buildDeskCheckInUrl({
     shopId,
     shopName,
     deskToken: activeToken,
     bookingEncryptionPublicKey: profile.bookingEncryptionPublicKey || '',
     ownerPublicKey: localFirst.CLIENT_ID || '',
-    isPublished
+    isPublished,
+    lanUrl
   })
   const qrSvg = ready && checkInUrl ? localFirst.generateQRCodeSVG(checkInUrl, 260) : ''
   const qrPrintSvg = ready && checkInUrl ? localFirst.generateQRCodeSVG(checkInUrl, 300) : ''

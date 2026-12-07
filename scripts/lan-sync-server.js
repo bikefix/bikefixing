@@ -127,6 +127,17 @@ export function buildLanRecoveryHashPayload(code, recoveryKeyHash) {
   return `${String(code || '').trim().toUpperCase()}:set_recovery:${recoveryKeyHash}`
 }
 
+export function buildLanBookingRequestPayload(shopId, requestId, ciphertext) {
+  return `shop_booking:${String(shopId || '').trim()}:${String(requestId || '').trim()}:${String(ciphertext || '')}`
+}
+
+export function buildLanBookingAckPayload(shopId, requestId, status) {
+  return `shop_booking_ack:${String(shopId || '').trim()}:${String(requestId || '').trim()}:${String(status || '').trim()}`
+}
+
+const MAX_BOOKING_BODY_BYTES = 2 * 1024 * 1024
+const MAX_BOOKINGS_PER_SHOP = 200
+
 export const DEFAULT_MAX_BODY_BYTES = 50 * 1024 * 1024
 
 export function createLanSyncServer(options = {}) {
@@ -140,6 +151,9 @@ export function createLanSyncServer(options = {}) {
   // Each channel stores: { ownerPublicKey, allowedPublicKeys, buckets: { jobs, bikes, parts, pages }, ciphertext?, updatedAt }
   const channels = new Map()
   const sseClients = new Map()
+  // Walk-in / customer zero-knowledge booking dropbox keyed by shopId (isolated from staff sync channels)
+  const bookingInboxes = new Map()
+  const bookingSseClients = new Map()
 
   if (dataFile && fs.existsSync(dataFile)) {
     try {
@@ -182,6 +196,50 @@ export function createLanSyncServer(options = {}) {
         clientRes.write(msg)
       } catch {
         clients.delete(clientRes)
+      }
+    })
+  }
+
+  function broadcastBookingSse(shopId, record) {
+    const clients = bookingSseClients.get(shopId)
+    if (!clients || clients.size === 0) return
+    const msg = `data: ${JSON.stringify(record)}\n\n`
+    clients.forEach((clientRes) => {
+      try {
+        clientRes.write(msg)
+      } catch {
+        clients.delete(clientRes)
+      }
+    })
+  }
+
+  function readJsonBody(req, res, limitBytes, onJson) {
+    const chunks = []
+    let totalBytes = 0
+    let tooLarge = false
+    req.on('data', (chunk) => {
+      if (tooLarge) return
+      const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk)
+      totalBytes += buf.length
+      if (totalBytes > limitBytes) {
+        tooLarge = true
+        req.resume()
+        return
+      }
+      chunks.push(buf)
+    })
+    req.on('end', () => {
+      if (tooLarge) {
+        sendJson(res, 413, { error: 'Request body too large' })
+        return
+      }
+      try {
+        const parsed = JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}')
+        Promise.resolve(onJson(parsed)).catch(() => {
+          sendJson(res, 500, { error: 'Internal server error' })
+        })
+      } catch {
+        sendJson(res, 400, { error: 'Invalid JSON body' })
       }
     })
   }
@@ -386,10 +444,142 @@ export function createLanSyncServer(options = {}) {
         service: 'bikefix-lan-sync',
         ecdsaVerified: true,
         shardedBuckets: VALID_SYNC_BUCKETS,
+        bookingInbox: true,
         maxBodyBytes,
         channels: channels.size
       })
       return
+    }
+
+    // Isolated zero-knowledge walk-in booking dropbox: /booking_inbox/:shopId[/events|/:requestId/ack]
+    const bookingEventsMatch = pathname.match(/^\/booking_inbox\/([A-Za-z0-9_-]{3,80})\/events$/)
+    if (req.method === 'GET' && bookingEventsMatch) {
+      const shopId = bookingEventsMatch[1]
+      res.writeHead(200, {
+        'Content-Type': 'text/event-stream',
+        'Cache-Control': 'no-cache',
+        Connection: 'keep-alive'
+      })
+      res.write(': connected\n\n')
+      if (!bookingSseClients.has(shopId)) bookingSseClients.set(shopId, new Set())
+      bookingSseClients.get(shopId).add(res)
+
+      const pending = (bookingInboxes.get(shopId) || []).filter((r) => r && r.status === 'pending')
+      pending.forEach((rec) => {
+        res.write(`data: ${JSON.stringify(rec)}\n\n`)
+      })
+
+      const heartbeat = setInterval(() => {
+        try {
+          res.write(': ping\n\n')
+        } catch {
+          clearInterval(heartbeat)
+        }
+      }, 25000)
+
+      req.on('close', () => {
+        clearInterval(heartbeat)
+        const set = bookingSseClients.get(shopId)
+        if (set) set.delete(res)
+      })
+      return
+    }
+
+    const bookingAckMatch = pathname.match(
+      /^\/booking_inbox\/([A-Za-z0-9_-]{3,80})\/([A-Za-z0-9_-]{3,80})\/ack$/
+    )
+    if (req.method === 'POST' && bookingAckMatch) {
+      const shopId = bookingAckMatch[1]
+      const requestId = bookingAckMatch[2]
+      readJsonBody(req, res, 64 * 1024, async (parsed) => {
+        const status = String(parsed.status || 'imported').trim() || 'imported'
+        const ackPublicKey = String(parsed.ackPublicKey || '').trim()
+        const ackSignature = String(parsed.ackSignature || '').trim()
+        if (!ackPublicKey || !ackSignature) {
+          sendJson(res, 400, { error: 'ECDSA ackPublicKey and ackSignature are required' })
+          return
+        }
+        const ackPayload = buildLanBookingAckPayload(shopId, requestId, status)
+        if (!(await verifyEcdsaSignature(ackPublicKey, ackSignature, ackPayload))) {
+          sendJson(res, 403, { error: 'Invalid booking ack ECDSA signature' })
+          return
+        }
+        const list = bookingInboxes.get(shopId) || []
+        const rec = list.find((r) => r && r.requestId === requestId)
+        if (rec) {
+          rec.status = status
+          rec.ackPublicKey = ackPublicKey
+          rec.ackAt = Date.now()
+        }
+        sendJson(res, 200, { ok: true, shopId, requestId, status })
+      })
+      return
+    }
+
+    const bookingShopMatch = pathname.match(/^\/booking_inbox\/([A-Za-z0-9_-]{3,80})$/)
+    if (bookingShopMatch) {
+      const shopId = bookingShopMatch[1]
+      if (req.method === 'GET') {
+        const pending = (bookingInboxes.get(shopId) || []).filter((r) => r && r.status === 'pending')
+        sendJson(res, 200, { shopId, requests: pending })
+        return
+      }
+      if (req.method === 'POST') {
+        readJsonBody(req, res, MAX_BOOKING_BODY_BYTES, async (parsed) => {
+          const requestId = String(parsed.requestId || '').trim()
+          const ciphertext = typeof parsed.ciphertext === 'string' ? parsed.ciphertext : ''
+          const writerPublicKey = String(parsed.writerPublicKey || '').trim()
+          const signature = String(parsed.signature || '').trim()
+          if (!requestId || !/^[A-Za-z0-9_-]{3,80}$/.test(requestId)) {
+            sendJson(res, 400, { error: 'Valid requestId is required' })
+            return
+          }
+          if (!ciphertext.startsWith('ENC:')) {
+            sendJson(res, 400, {
+              error: 'Zero-knowledge requirement: ciphertext must start with ENC:'
+            })
+            return
+          }
+          if (!writerPublicKey || !signature) {
+            sendJson(res, 401, { error: 'ECDSA writerPublicKey and signature are required' })
+            return
+          }
+          const sigPayload = buildLanBookingRequestPayload(shopId, requestId, ciphertext)
+          if (!(await verifyEcdsaSignature(writerPublicKey, signature, sigPayload))) {
+            sendJson(res, 403, { error: 'Invalid ECDSA P-256 booking signature' })
+            return
+          }
+
+          const list = bookingInboxes.get(shopId) || []
+          const existingIdx = list.findIndex((r) => r && r.requestId === requestId)
+          if (existingIdx !== -1 && list[existingIdx].writerPublicKey !== writerPublicKey) {
+            sendJson(res, 403, { error: 'Cannot overwrite booking request from another key' })
+            return
+          }
+
+          const record = {
+            shopId,
+            requestId,
+            ciphertext,
+            writerPublicKey,
+            signature,
+            status: 'pending',
+            createdAt: Date.now()
+          }
+          if (existingIdx !== -1) {
+            list[existingIdx] = record
+          } else {
+            list.push(record)
+            if (list.length > MAX_BOOKINGS_PER_SHOP) {
+              list.splice(0, list.length - MAX_BOOKINGS_PER_SHOP)
+            }
+          }
+          bookingInboxes.set(shopId, list)
+          broadcastBookingSse(shopId, record)
+          sendJson(res, 200, { ok: true, shopId, requestId, status: 'pending', viaLan: true })
+        })
+        return
+      }
     }
 
     const eventsMatch = pathname.match(/^\/workshop_sync\/([A-Za-z0-9_-]{3,64})\/events$/)
@@ -669,15 +859,18 @@ export function createLanSyncServer(options = {}) {
       })
     },
     close() {
-      sseClients.forEach((clients) => {
-        clients.forEach((clientRes) => {
-          try {
-            clientRes.end()
-          } catch {
-            // ignore
-          }
+      const clientMaps = [sseClients, bookingSseClients]
+      clientMaps.forEach((clientMap) => {
+        clientMap.forEach((clients) => {
+          clients.forEach((clientRes) => {
+            try {
+              clientRes.end()
+            } catch {
+              // ignore
+            }
+          })
+          clients.clear()
         })
-        clients.clear()
       })
       return new Promise((resolve) => server.close(() => resolve()))
     }

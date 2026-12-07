@@ -142,21 +142,34 @@ export function buildCustomerIndex(
     if (!c) continue
     const cBikes = bikesByCustomerId.get(c.id) || []
     const phoneCompact = custNormById.get(c.id)?.phone ?? normalizePhone(c.phone)
+    const landlineCompact = normalizePhone(c.landline)
     let haystack = ''
     if (c.name) haystack += c.name + ' '
     if (c.phone) haystack += c.phone + ' '
     if (phoneCompact) haystack += phoneCompact + ' '
+    if (c.landline) haystack += c.landline + ' '
+    if (landlineCompact) haystack += landlineCompact + ' '
     if (c.email) haystack += c.email + ' '
+    if (c.externalId) haystack += c.externalId + ' '
+    if (c.addressLine1) haystack += c.addressLine1 + ' '
+    if (c.addressLine2) haystack += c.addressLine2 + ' '
+    if (c.town) haystack += c.town + ' '
+    if (c.postcode) haystack += c.postcode + ' '
     if (c.notes) haystack += c.notes + ' '
     for (let j = 0; j < cBikes.length; j++) {
       const b = cBikes[j]
+      if (b.name) haystack += b.name + ' '
+      if (b.displayName) haystack += b.displayName + ' '
       if (b.make) haystack += b.make + ' '
       if (b.model) haystack += b.model + ' '
+      if (b.year) haystack += b.year + ' '
+      if (b.bikeType) haystack += b.bikeType + ' '
       if (b.frameNumber) haystack += b.frameNumber + ' '
     }
     const entry = {
       customer: c,
       phoneCompact,
+      landlineCompact,
       haystack: haystack.toLowerCase()
     }
     searchEntries[entryCount++] = entry
@@ -183,14 +196,17 @@ export function filterCustomersList(customers, query = '', customerIndex = null)
   const index = customerIndex || buildCustomerIndex(safeCustomers, localFirst.state?.bikes || [], [])
 
   const matches = []
+  const matchesEntry = (entry) =>
+    entry.haystack.includes(q) ||
+    (useCompact &&
+      ((entry.phoneCompact && entry.phoneCompact.includes(qCompact)) ||
+        (entry.landlineCompact && entry.landlineCompact.includes(qCompact))))
+
   if (index.customers === safeCustomers) {
     const entries = index.searchEntries
     for (let i = 0; i < entries.length; i++) {
       const entry = entries[i]
-      if (
-        entry.haystack.includes(q) ||
-        (useCompact && entry.phoneCompact && entry.phoneCompact.includes(qCompact))
-      ) {
+      if (matchesEntry(entry)) {
         matches.push(entry.customer)
       }
     }
@@ -202,20 +218,35 @@ export function filterCustomersList(customers, query = '', customerIndex = null)
     if (!c) continue
     const entry = index.entryByCustomerId.get(c.id)
     if (entry) {
-      if (
-        entry.haystack.includes(q) ||
-        (useCompact && entry.phoneCompact && entry.phoneCompact.includes(qCompact))
-      ) {
+      if (matchesEntry(entry)) {
         matches.push(c)
       }
       continue
     }
     const phoneCompact = normalizePhone(c.phone)
-    const haystack = [c.name, c.phone, phoneCompact, c.email, c.notes]
+    const landlineCompact = normalizePhone(c.landline)
+    const haystack = [
+      c.name,
+      c.phone,
+      phoneCompact,
+      c.landline,
+      landlineCompact,
+      c.email,
+      c.addressLine1,
+      c.addressLine2,
+      c.town,
+      c.postcode,
+      c.notes
+    ]
       .filter(Boolean)
       .join(' ')
       .toLowerCase()
-    if (haystack.includes(q) || (useCompact && phoneCompact && phoneCompact.includes(qCompact))) {
+    if (
+      haystack.includes(q) ||
+      (useCompact &&
+        ((phoneCompact && phoneCompact.includes(qCompact)) ||
+          (landlineCompact && landlineCompact.includes(qCompact))))
+    ) {
       matches.push(c)
     }
   }
@@ -270,7 +301,15 @@ export function renderCustomersListHtml({
             <div class="customer-card-summary">
               <strong class="customer-card-name">${escapeHtml(cust.name || cust.phone || cust.email || 'Unnamed Customer')}</strong>
               ${cust.phone ? `<span class="local-badge">&#128222; ${escapeHtml(cust.phone)}</span>` : ''}
+              ${cust.landline && cust.landline !== cust.phone ? `<span class="local-badge">&#9742; ${escapeHtml(cust.landline)}</span>` : ''}
               ${cust.email ? `<span class="local-badge">&#9993; ${escapeHtml(cust.email)}</span>` : ''}
+              ${
+                cust.addressLine1 || cust.town || cust.postcode
+                  ? `<span class="local-badge">&#128205; ${escapeHtml(
+                      [cust.addressLine1, cust.town, cust.postcode].filter(Boolean).join(', ')
+                    )}</span>`
+                  : ''
+              }
               <span class="local-badge">${custBikes.length} Bike${custBikes.length === 1 ? '' : 's'}</span>
               <span class="local-badge">${custJobs.length} Job${custJobs.length === 1 ? '' : 's'}</span>
               ${cust.notes ? `<span class="panel-hint" style="margin:0;">${escapeHtml(cust.notes)}</span>` : ''}
@@ -358,10 +397,18 @@ export function renderCustomersListHtml({
                     ? '<p class="panel-hint" style="margin:0;">No bikes recorded for this customer yet.</p>'
                     : `<div class="customer-sublist">
                         ${custBikes
-                          .map(
-                            (b) => `
+                          .map((b) => {
+                            const makeModel = `${b.make || ''} ${b.model || ''}`.trim()
+                            const primaryLabel =
+                              String(b.displayName || b.name || '').trim() || makeModel || 'Bike'
+                            const extraMakeModel =
+                              makeModel && makeModel.toLowerCase() !== primaryLabel.toLowerCase()
+                                ? ` (${makeModel})`
+                                : ''
+                            const metaBits = [b.year, b.bikeType, b.notes].filter(Boolean).join(' · ')
+                            return `
                           <div class="job-log-item customer-subrow">
-                            <span><strong>${escapeHtml(`${b.make || ''} ${b.model || ''}`.trim() || 'Bike')}</strong>${b.notes ? ` &mdash; ${escapeHtml(b.notes)}` : ''}</span>
+                            <span><strong>${escapeHtml(primaryLabel)}</strong>${escapeHtml(extraMakeModel)}${metaBits ? ` &mdash; ${escapeHtml(metaBits)}` : ''}</span>
                             <button
                               type="button"
                               class="btn btn-secondary btn-sm"
@@ -373,7 +420,7 @@ export function renderCustomersListHtml({
                             </button>
                           </div>
                         `
-                          )
+                          })
                           .join('')}
                       </div>`
                 }
@@ -503,6 +550,14 @@ export function renderCustomersPanelHtml({
           </button>
           <button
             type="button"
+            id="btn-export-customers-csv"
+            class="btn btn-secondary btn-sm"
+            data-testid="btn-export-customers-csv"
+          >
+            Export CSV
+          </button>
+          <button
+            type="button"
             id="btn-toggle-add-customer"
             class="btn btn-primary btn-sm"
             data-testid="btn-add-customer"
@@ -614,20 +669,31 @@ export function bindCustomersPanelEvents(
     })
   }
 
+  const downloadCsvFile = (filename, csvText) => {
+    const blob = new Blob([csvText], { type: 'text/csv;charset=utf-8' })
+    const url = URL.createObjectURL(blob)
+    const a = document.createElement('a')
+    a.href = url
+    a.download = filename
+    document.body.appendChild(a)
+    a.click()
+    a.remove()
+    setTimeout(() => URL.revokeObjectURL(url), 1000)
+  }
+
   const downloadCsvTemplateBtn = wrapper.querySelector('#btn-download-customers-csv-template')
   if (downloadCsvTemplateBtn) {
     downloadCsvTemplateBtn.addEventListener('click', () => {
       if (!localFirst.canManageCustomers()) return
-      const csv = localFirst.getCustomersCsvTemplate()
-      const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' })
-      const url = URL.createObjectURL(blob)
-      const a = document.createElement('a')
-      a.href = url
-      a.download = 'customers-template.csv'
-      document.body.appendChild(a)
-      a.click()
-      a.remove()
-      setTimeout(() => URL.revokeObjectURL(url), 1000)
+      downloadCsvFile('customers-template.csv', localFirst.getCustomersCsvTemplate())
+    })
+  }
+
+  const exportCsvBtn = wrapper.querySelector('#btn-export-customers-csv')
+  if (exportCsvBtn) {
+    exportCsvBtn.addEventListener('click', () => {
+      if (!localFirst.canManageCustomers()) return
+      downloadCsvFile('customers-export.csv', localFirst.exportCustomersToCsv())
     })
   }
 

@@ -3,22 +3,30 @@ import { escapeAttr, escapeHtml, slugToShopId, navigateApp } from './viewUtils.j
 import { extractDeskCodeFromToken } from './jobs/DeskCheckInModal.js'
 import { formatUserError } from '../core/errorMessages.js'
 
+function sanitizeLanUrl(rawUrl) {
+  const clean = String(rawUrl || '').trim().replace(/\/+$/, '')
+  return /^https?:\/\/[^/\s]+/i.test(clean) ? clean : ''
+}
+
 function parseCheckInHashFallback() {
   if (typeof window === 'undefined' || !window.location) {
-    return { shopName: '', ownerPublicKey: '', bookingEncryptionPublicKey: '' }
+    return { shopName: '', ownerPublicKey: '', bookingEncryptionPublicKey: '', lanUrl: '' }
   }
   const rawHash = String(window.location.hash || '').replace(/^#/, '')
-  if (!rawHash) return { shopName: '', ownerPublicKey: '', bookingEncryptionPublicKey: '' }
+  if (!rawHash) {
+    return { shopName: '', ownerPublicKey: '', bookingEncryptionPublicKey: '', lanUrl: '' }
+  }
   try {
     const queryStr = rawHash.includes('?') ? rawHash.slice(rawHash.indexOf('?') + 1) : rawHash
     const params = new URLSearchParams(queryStr)
     return {
       shopName: String(params.get('n') || '').trim(),
       ownerPublicKey: String(params.get('pk') || '').trim(),
-      bookingEncryptionPublicKey: String(params.get('bk') || '').trim()
+      bookingEncryptionPublicKey: String(params.get('bk') || '').trim(),
+      lanUrl: sanitizeLanUrl(params.get('lan') || '')
     }
   } catch {
-    return { shopName: '', ownerPublicKey: '', bookingEncryptionPublicKey: '' }
+    return { shopName: '', ownerPublicKey: '', bookingEncryptionPublicKey: '', lanUrl: '' }
   }
 }
 
@@ -40,6 +48,8 @@ export function renderCheckInView(container, app, params = {}) {
   const deskCode = deskToken ? extractDeskCodeFromToken(deskToken) : ''
   const shopId = slugToShopId(rawSlug) || String(localFirst.getSelectedShopId() || '').trim()
   const hashFallback = parseCheckInHashFallback()
+  // Keep LAN server URL purely ephemeral in memory for this check-in session (never persisted or trusted as user sync server)
+  const temporaryLanUrl = hashFallback.lanUrl || sanitizeLanUrl(mergedQuery.lan || '')
 
   const fallbackNameFromSlug = rawSlug
     ? String(rawSlug)
@@ -123,6 +133,7 @@ export function renderCheckInView(container, app, params = {}) {
     )
     safeParams.delete('t')
     safeParams.delete('token')
+    safeParams.delete('lan')
     const qs = safeParams.toString()
     return `/jobs/${encodeURIComponent(jobId)}${qs ? `?${qs}` : ''}`
   }
@@ -282,7 +293,8 @@ export function renderCheckInView(container, app, params = {}) {
     if (typeof localFirst.submitBookingRequestToShop === 'function') {
       await localFirst.submitBookingRequestToShop(newJob.id, {
         shopId,
-        ...(bookingEncryptionPublicKey ? { bookingEncryptionPublicKey } : {})
+        ...(bookingEncryptionPublicKey ? { bookingEncryptionPublicKey } : {}),
+        ...(temporaryLanUrl ? { lanUrl: temporaryLanUrl } : {})
       })
     }
 
@@ -489,6 +501,17 @@ export function renderCheckInView(container, app, params = {}) {
         }
         await localFirst.saveJob(updatedJob, { allowWalkInCustomerContactUpdate: true })
         activeJob = updatedJob
+        if (temporaryLanUrl && typeof localFirst.submitBookingRequestToShop === 'function') {
+          await localFirst
+            .submitBookingRequestToShop(updatedJob.id, {
+              shopId,
+              ...(bookingEncryptionPublicKey ? { bookingEncryptionPublicKey } : {}),
+              lanUrl: temporaryLanUrl,
+              lanOnly: true,
+              isContactUpdate: true
+            })
+            .catch(() => {})
+        }
       }
 
       navigateToJob(activeJob.id)

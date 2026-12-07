@@ -420,6 +420,168 @@ export function createLocalLanSyncTarget(core) {
     }, 5000)
   },
 
+  bookingInboxEventSource: null,
+  bookingInboxPollTimer: null,
+
+  _fetchWithTimeout(url, fetchOptions = {}, timeoutMs = 1500) {
+    if (typeof fetch !== 'function') {
+      return Promise.reject(new Error('Fetch API unavailable'))
+    }
+    if (typeof AbortController === 'undefined' || !timeoutMs || timeoutMs <= 0) {
+      return fetch(url, fetchOptions)
+    }
+    const controller = new AbortController()
+    const timer = setTimeout(() => controller.abort(), timeoutMs)
+    return fetch(url, { ...fetchOptions, signal: controller.signal }).finally(() => {
+      clearTimeout(timer)
+    })
+  },
+
+  /**
+   * Ephemeral, best-effort post of an encrypted booking envelope directly to a shop's LAN server URL
+   * without storing that URL or toggling localLan sync in user settings.
+   */
+  postBookingRequest(lanUrlOverride, shopId, requestDoc, { timeoutMs = 1500 } = {}) {
+    const base = String(lanUrlOverride || '')
+      .trim()
+      .replace(/\/+$/, '')
+    const cleanShopId = String(shopId || '').trim()
+    if (
+      !/^https?:\/\/[^/\s]+/i.test(base) ||
+      !cleanShopId ||
+      !requestDoc ||
+      typeof requestDoc.ciphertext !== 'string' ||
+      !requestDoc.ciphertext.startsWith('ENC:')
+    ) {
+      return Promise.resolve({ sent: false, reason: 'INVALID_ARGS' })
+    }
+    return this._fetchWithTimeout(
+      `${base}/booking_inbox/${encodeURIComponent(cleanShopId)}`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(requestDoc)
+      },
+      timeoutMs
+    )
+      .then((res) => {
+        if (!res || !res.ok) return { sent: false, status: res?.status || 0 }
+        return res
+          .json()
+          .catch(() => ({}))
+          .then((body) => ({ sent: true, viaLan: true, ...body }))
+      })
+      .catch((err) => ({
+        sent: false,
+        reason: 'LAN_UNREACHABLE',
+        error: String(err?.message || err || '')
+      }))
+  },
+
+  acknowledgeBookingRequest(shopId, requestId, status = 'imported') {
+    const base = this.getServerUrl()
+    const cleanShopId = String(shopId || '').trim()
+    const cleanReqId = String(requestId || '').trim()
+    const cleanStatus = String(status || 'imported').trim()
+    if (!base || !cleanShopId || !cleanReqId) return Promise.resolve(false)
+    return core.CryptoKeys.getOrCreateUserKeyPair()
+      .then((userKey) => {
+        const ackPayload = SIGNING_CONTRACTS.shopBookingAck(cleanShopId, cleanReqId, cleanStatus)
+        return core.CryptoKeys.signPayload(userKey.privateKey, ackPayload).then((ackSignature) =>
+          this._fetchWithTimeout(
+            `${base}/booking_inbox/${encodeURIComponent(cleanShopId)}/${encodeURIComponent(cleanReqId)}/ack`,
+            {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                status: cleanStatus,
+                ackPublicKey: userKey.publicKeyBase64,
+                ackSignature
+              })
+            },
+            2000
+          )
+        )
+      })
+      .then((res) => Boolean(res && res.ok))
+      .catch(() => false)
+  },
+
+  startBookingInboxSync(shopId, onRequest) {
+    this.stopBookingInboxSync()
+    const base = this.getServerUrl()
+    const cleanShopId = String(shopId || '').trim()
+    if (!base || !cleanShopId || typeof onRequest !== 'function') return null
+
+    const dispatchRequests = (list) => {
+      if (!Array.isArray(list)) return
+      list.forEach((rec) => {
+        if (rec && rec.requestId && rec.status === 'pending') {
+          onRequest(rec)
+        }
+      })
+    }
+
+    const pollOnce = () => {
+      this._fetchWithTimeout(
+        `${base}/booking_inbox/${encodeURIComponent(cleanShopId)}`,
+        {},
+        2500
+      )
+        .then((res) => (res && res.ok ? res.json() : null))
+        .then((data) => {
+          if (data && Array.isArray(data.requests)) {
+            dispatchRequests(data.requests)
+          }
+        })
+        .catch(() => {})
+    }
+
+    pollOnce()
+
+    if (typeof EventSource !== 'undefined') {
+      try {
+        const es = new EventSource(
+          `${base}/booking_inbox/${encodeURIComponent(cleanShopId)}/events`
+        )
+        es.onmessage = (evt) => {
+          try {
+            const rec = JSON.parse(evt.data || '{}')
+            if (rec && rec.requestId && rec.status === 'pending') {
+              onRequest(rec)
+            }
+          } catch {
+            // ignore malformed SSE event
+          }
+        }
+        this.bookingInboxEventSource = es
+      } catch {
+        // fall through to polling
+      }
+    }
+
+    if (!this.bookingInboxEventSource) {
+      this.bookingInboxPollTimer = setInterval(pollOnce, 2500)
+    }
+
+    return () => this.stopBookingInboxSync()
+  },
+
+  stopBookingInboxSync() {
+    if (this.bookingInboxEventSource) {
+      try {
+        this.bookingInboxEventSource.close()
+      } catch {
+        // ignore
+      }
+      this.bookingInboxEventSource = null
+    }
+    if (this.bookingInboxPollTimer) {
+      clearInterval(this.bookingInboxPollTimer)
+      this.bookingInboxPollTimer = null
+    }
+  },
+
   stopLiveSync() {
     if (this.eventSource) {
       try {

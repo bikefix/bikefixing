@@ -71,6 +71,7 @@ function persistProcessedBookingRequestId(requestId) {
 export function createFirestoreBookingInboxMethods(core) {
   return {
     bookingInboxUnsubscribe: null,
+    bookingInboxLanUnsubscribe: null,
     bookingInboxShopId: '',
     bookingInboxKeyPub: '',
     _processedBookingReqIds: null,
@@ -155,6 +156,10 @@ export function createFirestoreBookingInboxMethods(core) {
       }
 
       const isOffline = typeof navigator !== 'undefined' && navigator.onLine === false
+      const rawLanUrl = String(options.lanUrl || '').trim().replace(/\/+$/, '')
+      const ephemeralLanUrl = /^https?:\/\/[^/\s]+/i.test(rawLanUrl) ? rawLanUrl : ''
+      const lanOnly = Boolean(options.lanOnly && ephemeralLanUrl)
+      const isContactUpdate = Boolean(options.isContactUpdate)
       const resolved = await this._resolveShopBookingKey(
         shopId,
         options.bookingEncryptionPublicKey || ''
@@ -166,6 +171,9 @@ export function createFirestoreBookingInboxMethods(core) {
       }
 
       if (!bookingEncKey) {
+        if (lanOnly) {
+          return { sent: false, reason: 'NO_SHOP_BOOKING_KEY', shopId }
+        }
         if (isOffline) {
           this._enqueueOfflineBookingRequest({
             jobId: job.id,
@@ -186,13 +194,12 @@ export function createFirestoreBookingInboxMethods(core) {
       // Ensure shared_jobs/{docId} exists (with shop's ownerPublicKey pre-authorized in allowedPublicKeys)
       await core.enableJobSharing(job.id, { allowOfflineFallback: true })
       const freshJob = (core.state?.jobs || []).find((j) => j && j.id === job.id) || job
-      if (
-        !freshJob.sharing ||
-        !freshJob.sharing.docId ||
-        !freshJob.sharing.password ||
-        isOffline ||
-        freshJob._shareQueuedOffline
-      ) {
+      const missingSharing =
+        !freshJob.sharing || !freshJob.sharing.docId || !freshJob.sharing.password
+      if (missingSharing || (!ephemeralLanUrl && (isOffline || freshJob._shareQueuedOffline))) {
+        if (lanOnly) {
+          return { sent: false, reason: 'NO_SHARED_JOB', shopId }
+        }
         this._enqueueOfflineBookingRequest({
           jobId: freshJob.id,
           shopId,
@@ -208,13 +215,30 @@ export function createFirestoreBookingInboxMethods(core) {
       }
 
       const requestId =
-        String(freshJob.booking?.bookingRequestId || '').trim() ||
-        'breq_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 8)
+        !isContactUpdate && String(freshJob.booking?.bookingRequestId || '').trim()
+          ? String(freshJob.booking.bookingRequestId).trim()
+          : 'breq_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 8)
+
+      let requestDoc = null
+      let envelopeSealed = false
+      let lanSent = false
+      let firestoreSent = false
+      let lastFirestoreErr = null
 
       try {
-        await this.init()
         const userKey = await core.CryptoKeys.getOrCreateUserKeyPair()
         core.CLIENT_ID = userKey.publicKeyBase64
+
+        // Include E2EE snapshot encrypted with the job password when sending over LAN/offline
+        // so the workshop can import the booking even with zero internet/Firestore access.
+        const shouldAttachSnapshot = Boolean(ephemeralLanUrl || isOffline || freshJob._shareQueuedOffline)
+        const sharedJobCiphertext =
+          shouldAttachSnapshot && core.E2EE && typeof core.getPerHabitPayload === 'function'
+            ? await core.E2EE.encrypt(
+                core.getPerHabitPayload(freshJob),
+                freshJob.sharing.password
+              ).catch(() => '')
+            : ''
 
         const envelope = {
           v: 1,
@@ -224,32 +248,82 @@ export function createFirestoreBookingInboxMethods(core) {
           jobId: freshJob.id,
           shopId,
           ...(freshJob.booking?.deskToken ? { deskToken: freshJob.booking.deskToken } : {}),
+          ...(isContactUpdate ? { isContactUpdate: true } : {}),
+          ...(sharedJobCiphertext ? { sharedJobCiphertext } : {}),
           submittedAt: Date.now()
         }
         const ciphertext = await core.CryptoKeys.sealForBookingPublicKey(envelope, bookingEncKey)
         const sigPayload = SIGNING_CONTRACTS.shopBookingRequest(shopId, requestId, ciphertext)
         const signature = await core.CryptoKeys.signPayload(userKey.privateKey, sigPayload)
+        envelopeSealed = true
 
-        await this.db
-          .collection(COLLECTIONS.SHOP_BOOKINGS)
-          .doc(shopId)
-          .collection(COLLECTIONS.SHOP_BOOKING_REQUESTS)
-          .doc(requestId)
-          .set({
+        requestDoc = {
+          shopId,
+          requestId,
+          ciphertext,
+          writerPublicKey: userKey.publicKeyBase64,
+          signature,
+          status: 'pending'
+        }
+
+        // Best-effort temporary LAN delivery (never blocks or breaks Firestore booking flow)
+        if (ephemeralLanUrl && typeof core.SyncTargets?.LocalLAN?.postBookingRequest === 'function') {
+          const lanRes = await core.SyncTargets.LocalLAN.postBookingRequest(
+            ephemeralLanUrl,
             shopId,
-            requestId,
-            ciphertext,
-            writerPublicKey: userKey.publicKeyBase64,
-            signature,
-            status: 'pending',
-            createdAt: getServerTimestamp()
-          })
+            requestDoc
+          ).catch(() => ({ sent: false }))
+          lanSent = Boolean(lanRes && lanRes.sent)
+        }
 
+        if (!lanOnly && !isOffline && !freshJob._shareQueuedOffline) {
+          try {
+            await this.init()
+            await this.db
+              .collection(COLLECTIONS.SHOP_BOOKINGS)
+              .doc(shopId)
+              .collection(COLLECTIONS.SHOP_BOOKING_REQUESTS)
+              .doc(requestId)
+              .set({
+                ...requestDoc,
+                createdAt: getServerTimestamp()
+              })
+            firestoreSent = true
+          } catch (fsErr) {
+            lastFirestoreErr = fsErr
+          }
+        }
+      } catch (err) {
+        lastFirestoreErr = err
+      }
+
+      if (lanOnly) {
+        return {
+          sent: lanSent,
+          viaLan: lanSent,
+          viaFirestore: false,
+          shopId,
+          requestId,
+          docId: freshJob.sharing.docId
+        }
+      }
+
+      if (firestoreSent) {
         this._removeOfflineBookingRequest(freshJob.id)
+      } else {
+        this._enqueueOfflineBookingRequest({
+          jobId: freshJob.id,
+          shopId,
+          bookingEncryptionPublicKey: bookingEncKey
+        })
+      }
+
+      if (firestoreSent || (envelopeSealed && lanSent)) {
         freshJob.booking = {
           ...(freshJob.booking || { status: 'pending' }),
           deliveryStatus: 'sent',
           bookingRequestId: requestId,
+          ...(lanSent && !firestoreSent ? { deliveredVia: 'lan' } : {}),
           sentAt: Date.now()
         }
         core.saveState(true)
@@ -257,31 +331,36 @@ export function createFirestoreBookingInboxMethods(core) {
           jobId: freshJob.id,
           shopId,
           requestId,
-          docId: freshJob.sharing.docId
-        })
-        return { sent: true, shopId, requestId, docId: freshJob.sharing.docId }
-      } catch (err) {
-        this._enqueueOfflineBookingRequest({
-          jobId: freshJob.id,
-          shopId,
-          bookingEncryptionPublicKey: bookingEncKey
-        })
-        freshJob.booking = {
-          ...(freshJob.booking || { status: 'pending' }),
-          deliveryStatus: 'queued_offline'
-        }
-        core.saveState(true)
-        core.emitChange('booking_request_queued', {
-          jobId: freshJob.id,
-          shopId,
-          error: String(err?.message || err || '')
+          docId: freshJob.sharing.docId,
+          viaLan: lanSent,
+          viaFirestore: firestoreSent
         })
         return {
-          sent: false,
-          queuedOffline: true,
+          sent: true,
+          viaLan: lanSent,
+          viaFirestore: firestoreSent,
           shopId,
-          error: String(err?.message || err || '')
+          requestId,
+          docId: freshJob.sharing.docId
         }
+      }
+
+      freshJob.booking = {
+        ...(freshJob.booking || { status: 'pending' }),
+        deliveryStatus: 'queued_offline'
+      }
+      core.saveState(true)
+      const errMsg = String(lastFirestoreErr?.message || lastFirestoreErr || '')
+      core.emitChange('booking_request_queued', {
+        jobId: freshJob.id,
+        shopId,
+        error: errMsg
+      })
+      return {
+        sent: false,
+        queuedOffline: true,
+        shopId,
+        error: errMsg
       }
     },
 
@@ -309,11 +388,23 @@ export function createFirestoreBookingInboxMethods(core) {
       return { attempted: entries.length, flushed }
     },
 
-    async acknowledgeShopBookingRequest(shopId, requestId, status = 'imported') {
+    async acknowledgeShopBookingRequest(
+      shopId,
+      requestId,
+      status = 'imported',
+      { viaLan = false } = {}
+    ) {
       const cleanShopId = String(shopId || '').trim()
       const cleanReqId = String(requestId || '').trim()
       const cleanStatus = String(status || 'imported').trim()
       if (!cleanShopId || !cleanReqId) return false
+      if (viaLan && typeof core.SyncTargets?.LocalLAN?.acknowledgeBookingRequest === 'function') {
+        await core.SyncTargets.LocalLAN.acknowledgeBookingRequest(
+          cleanShopId,
+          cleanReqId,
+          cleanStatus
+        ).catch(() => false)
+      }
       try {
         await this.init()
         const userKey = await core.CryptoKeys.getOrCreateUserKeyPair()
@@ -332,7 +423,7 @@ export function createFirestoreBookingInboxMethods(core) {
           })
         return true
       } catch {
-        return false
+        return viaLan
       }
     },
 
@@ -351,7 +442,13 @@ export function createFirestoreBookingInboxMethods(core) {
       return core.CryptoKeys.getOrCreateBookingKeyPair()
     },
 
-    async _processIncomingBookingRequest(shopId, requestId, data, bookingPrivateKey) {
+    async _processIncomingBookingRequest(
+      shopId,
+      requestId,
+      data,
+      bookingPrivateKey,
+      { viaLan = false } = {}
+    ) {
       if (!data || data.status !== 'pending') return { skipped: true }
       if (!this._processedBookingReqIds) {
         this._processedBookingReqIds = readProcessedBookingRequestIds()
@@ -397,10 +494,36 @@ export function createFirestoreBookingInboxMethods(core) {
               (envelopeDeskToken && j.booking?.deskToken === envelopeDeskToken))
         )
         if (existingLocal) {
+          if (envelope.isContactUpdate && envelope.sharedJobCiphertext && core.E2EE) {
+            const contactSnap = await core.E2EE.decrypt(
+              envelope.sharedJobCiphertext,
+              password
+            ).catch(() => null)
+            if (contactSnap && typeof contactSnap === 'object') {
+              await core.saveJob(
+                {
+                  ...existingLocal,
+                  ...(contactSnap.name ? { name: contactSnap.name } : {}),
+                  ...(contactSnap.description ? { description: contactSnap.description } : {}),
+                  ...(contactSnap.customer ? { customer: contactSnap.customer } : {}),
+                  ...(contactSnap.phone ? { phone: contactSnap.phone } : {}),
+                  ...(contactSnap.email ? { email: contactSnap.email } : {}),
+                  ...(contactSnap.theBike ? { theBike: contactSnap.theBike } : {}),
+                  ...(contactSnap.bikeRecord ? { bikeRecord: contactSnap.bikeRecord } : {}),
+                  walkInCustomerContactSyncAt:
+                    contactSnap.walkInCustomerContactSyncAt || Date.now(),
+                  updatedAt: Math.max(existingLocal.updatedAt || 0, contactSnap.updatedAt || Date.now())
+                },
+                { allowWalkInCustomerContactUpdate: true }
+              )
+            }
+          }
           this._processedBookingReqIds.add(requestId)
           persistProcessedBookingRequestId(requestId)
-          this.acknowledgeShopBookingRequest(shopId, requestId, 'imported').catch(() => {})
-          if (existingLocal.sharing?.enabled) {
+          this.acknowledgeShopBookingRequest(shopId, requestId, 'imported', { viaLan }).catch(
+            () => {}
+          )
+          if (existingLocal.sharing?.enabled && !existingLocal._shareQueuedOffline) {
             this.startPerHabitLiveSync(existingLocal)
           }
           return { alreadyImported: true, jobId: existingLocal.id }
@@ -410,7 +533,16 @@ export function createFirestoreBookingInboxMethods(core) {
         const userKey = await core.CryptoKeys.getOrCreateUserKeyPair()
         core.CLIENT_ID = userKey.publicKeyBase64
 
-        const decryptedJob = await this.downloadPerHabitBackup(docId, password, { readOnly: false })
+        let decryptedJob = await this.downloadPerHabitBackup(docId, password, {
+          readOnly: false
+        }).catch(() => null)
+        let importedViaLanSnapshot = false
+        if (!decryptedJob && envelope.sharedJobCiphertext && core.E2EE) {
+          decryptedJob = await core.E2EE.decrypt(envelope.sharedJobCiphertext, password).catch(
+            () => null
+          )
+          if (decryptedJob) importedViaLanSnapshot = true
+        }
         if (!decryptedJob) {
           return { skipped: true, reason: 'DOWNLOAD_FAILED' }
         }
@@ -421,7 +553,7 @@ export function createFirestoreBookingInboxMethods(core) {
         const isAlreadyAuthorized =
           decryptedJob.sharing?.ownerPublicKey === userKey.publicKeyBase64 ||
           allowedKeys.includes(userKey.publicKeyBase64)
-        if (!isAlreadyAuthorized && editorSecret) {
+        if (!isAlreadyAuthorized && editorSecret && !importedViaLanSnapshot) {
           await this.registerUserPublicKeyForChat(docId, password, {
             mode: 'editor',
             editorSecret
@@ -471,16 +603,21 @@ export function createFirestoreBookingInboxMethods(core) {
         }
 
         await core.saveJob(decryptedJob)
-        this.startPerHabitLiveSync(decryptedJob)
-        this.acknowledgeShopBookingRequest(shopId, requestId, 'imported').catch(() => {})
+        if (!importedViaLanSnapshot) {
+          this.startPerHabitLiveSync(decryptedJob)
+        }
+        this.acknowledgeShopBookingRequest(shopId, requestId, 'imported', { viaLan }).catch(
+          () => {}
+        )
 
         core.emitChange('incoming_booking', {
           jobId: decryptedJob.id,
           job: decryptedJob,
           requestId,
-          shopId
+          shopId,
+          viaLan
         })
-        return { imported: true, jobId: decryptedJob.id, requestId }
+        return { imported: true, jobId: decryptedJob.id, requestId, viaLan }
       } catch (err) {
         if (err?.message !== 'Firestore not available in unit test environment') {
           console.warn('[ShopBookingInbox] Could not process incoming booking request:', err)
@@ -493,8 +630,8 @@ export function createFirestoreBookingInboxMethods(core) {
 
     /**
      * Shop Owner / Receptionist-side: listens in real time to `shop_bookings/{shopId}/requests`
-     * for incoming sealed customer bookings, decrypts them locally, imports them into Pending Approval,
-     * and plays an audible freewheel alert.
+     * AND any configured Local LAN booking inbox for incoming sealed customer bookings, decrypts them
+     * locally, imports them, and plays an audible freewheel alert.
      */
     async startShopBookingInboxListener(shopIdOverride = '') {
       if (typeof core.canManageCustomers === 'function' && !core.canManageCustomers()) {
@@ -504,13 +641,6 @@ export function createFirestoreBookingInboxMethods(core) {
       const shopId = String(shopIdOverride || core.getActiveShopId() || '').trim()
       if (!shopId) return null
 
-      try {
-        await this.init()
-      } catch {
-        return null
-      }
-      if (!this.db) return null
-
       let bookingKeyPair
       try {
         bookingKeyPair = await this._ensureShopBookingKeyPair()
@@ -519,18 +649,60 @@ export function createFirestoreBookingInboxMethods(core) {
       }
       if (!bookingKeyPair || !bookingKeyPair.privateKey) return null
 
+      const wantsLan = Boolean(
+        core.SyncManager?.isTargetEnabled?.('localLan') &&
+          core.SyncTargets?.LocalLAN?.getServerUrl?.()
+      )
+      const lanSatisfied = wantsLan
+        ? Boolean(this.bookingInboxLanUnsubscribe)
+        : !this.bookingInboxLanUnsubscribe
+
       if (
-        this.bookingInboxUnsubscribe &&
+        (this.bookingInboxUnsubscribe || this.bookingInboxLanUnsubscribe) &&
+        lanSatisfied &&
         this.bookingInboxShopId === shopId &&
         this.bookingInboxKeyPub === bookingKeyPair.publicKeyBase64
       ) {
-        return this.bookingInboxUnsubscribe
+        return this.bookingInboxUnsubscribe || this.bookingInboxLanUnsubscribe
       }
 
       this.stopShopBookingInboxListener()
 
       this.bookingInboxShopId = shopId
       this.bookingInboxKeyPub = bookingKeyPair.publicKeyBase64
+
+      const enqueueIncoming = (reqId, rec, { viaLan = false } = {}) => {
+        const task = () =>
+          this._processIncomingBookingRequest(shopId, reqId, rec, bookingKeyPair.privateKey, {
+            viaLan
+          }).catch(() => {})
+        const next = (this._bookingQueueChain || Promise.resolve()).then(task, task)
+        this._bookingQueueChain = next
+        return next
+      }
+
+      if (
+        core.SyncManager?.isTargetEnabled?.('localLan') &&
+        core.SyncTargets?.LocalLAN?.getServerUrl?.() &&
+        typeof core.SyncTargets?.LocalLAN?.startBookingInboxSync === 'function'
+      ) {
+        this.bookingInboxLanUnsubscribe = core.SyncTargets.LocalLAN.startBookingInboxSync(
+          shopId,
+          (rec) => {
+            const reqId = String(rec?.requestId || '').trim()
+            if (!reqId) return
+            enqueueIncoming(reqId, rec, { viaLan: true })
+          }
+        )
+      }
+
+      try {
+        await this.init()
+      } catch {
+        return this.bookingInboxLanUnsubscribe || null
+      }
+      if (!this.db) return this.bookingInboxLanUnsubscribe || null
+
       const query = this.db
         .collection(COLLECTIONS.SHOP_BOOKINGS)
         .doc(shopId)
@@ -544,9 +716,7 @@ export function createFirestoreBookingInboxMethods(core) {
             const d = doc.data() || {}
             const reqId = String(d.requestId || doc.id || '').trim()
             if (!reqId) return
-            this._processIncomingBookingRequest(shopId, reqId, d, bookingKeyPair.privateKey).catch(
-              () => {}
-            )
+            enqueueIncoming(reqId, d)
           })
         },
         (err) => {
@@ -568,7 +738,15 @@ export function createFirestoreBookingInboxMethods(core) {
           // ignore
         }
       }
+      if (typeof this.bookingInboxLanUnsubscribe === 'function') {
+        try {
+          this.bookingInboxLanUnsubscribe()
+        } catch {
+          // ignore
+        }
+      }
       this.bookingInboxUnsubscribe = null
+      this.bookingInboxLanUnsubscribe = null
       this.bookingInboxShopId = ''
       this.bookingInboxKeyPub = ''
     }

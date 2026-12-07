@@ -12,6 +12,7 @@ export function createFirestoreSyncTarget(core) {
     perHabitListeners: {},
     perHabitChatListeners: {},
     perHabitDebounceTimers: {},
+    perHabitDebounceResolvers: {},
     _inFlightUploadPromises: {},
 
     init() {

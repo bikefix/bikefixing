@@ -27,6 +27,19 @@ export function createSyncManager(core) {
       passphrase: initialPassphrase
     },
     writeDebounceTimer: null,
+    _writeDebounceResolve: null,
+
+    clearWriteDebounce() {
+      if (this.writeDebounceTimer) {
+        clearTimeout(this.writeDebounceTimer)
+        this.writeDebounceTimer = null
+      }
+      if (this._writeDebounceResolve) {
+        const pendingResolve = this._writeDebounceResolve
+        this._writeDebounceResolve = null
+        pendingResolve(null)
+      }
+    },
 
     saveSyncSettings() {
       if (typeof localStorage !== 'undefined') {
@@ -757,12 +770,14 @@ export function createSyncManager(core) {
 
     broadcastWriteDebounced(payload, delayMs = 300) {
       const self = this
-      if (self.writeDebounceTimer) {
-        clearTimeout(self.writeDebounceTimer)
-      }
+      self.clearWriteDebounce()
       return new Promise((resolve) => {
+        self._writeDebounceResolve = resolve
         self.writeDebounceTimer = setTimeout(() => {
           self.writeDebounceTimer = null
+          if (self._writeDebounceResolve === resolve) {
+            self._writeDebounceResolve = null
+          }
           self.broadcastWrite(payload).then(resolve).catch(resolve)
         }, delayMs)
       })

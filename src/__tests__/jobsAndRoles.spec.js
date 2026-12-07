@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { describe, it, expect, beforeEach } from 'vitest'
+import { describe, it, expect, beforeEach, vi } from 'vitest'
 import jsQR from 'jsqr'
 import { resetTestEnv } from './testSetup.js'
 import { CryptoKeys } from '../crypto.js'
@@ -25,6 +25,8 @@ import { renderLoginView } from '../views/LoginView.js'
 import { renderNotificationsView } from '../views/NotificationsView.js'
 import { renderOptionsView } from '../views/OptionsView.js'
 import { renderRoleOnboarding } from '../views/RoleOnboarding.js'
+import { buildDeskCheckInUrl } from '../views/jobs/DeskCheckInModal.js'
+import { createLanSyncServer } from '../../scripts/lan-sync-server.js'
 import { matchRoute } from '../router/index.js'
 import {
   shopIdToSlug,
@@ -727,6 +729,8 @@ describe('Jobs, Bikes, Roles & Routing', () => {
     } finally {
       if (origOnlineDesc) {
         Object.defineProperty(navigator, 'onLine', origOnlineDesc)
+      } else {
+        delete navigator.onLine
       }
     }
 
@@ -1034,26 +1038,29 @@ describe('Jobs, Bikes, Roles & Routing', () => {
     cleanupExtDetail()
   })
 
-  it('provides a customer CSV template and CSV import (with optional bikes & deduplication) restricted strictly to shop owner and receptionist', async () => {
+  it('provides a customer CSV template, export, and CSV import (with 6 bike slots, address/landline, & deduplication) restricted strictly to shop owner and receptionist', async () => {
     const template = localFirst.getCustomersCsvTemplate()
     const templateLines = template.trim().split('\n')
     expect(templateLines.length).toBe(1)
     expect(templateLines[0]).toBe(
-      'Id,Name,Phone,Email,Notes,Bike Make,Bike Model,Frame Number,Bike Notes'
+      'Workshop ID,External ID,First Name,Last Name,Email,Phone Number,Landline,Address Line 1,Address Line 2,Town,Postcode,Notes,Bike Name 1,Bike Make 1,Bike Model 1,Bike Year 1,Bike Type 1,Bike Name 2,Bike Make 2,Bike Model 2,Bike Year 2,Bike Type 2,Bike Name 3,Bike Make 3,Bike Model 3,Bike Year 3,Bike Type 3,Bike Name 4,Bike Make 4,Bike Model 4,Bike Year 4,Bike Type 4,Bike Name 5,Bike Make 5,Bike Model 5,Bike Year 5,Bike Type 5,Bike Name 6,Bike Make 6,Bike Model 6,Bike Year 6,Bike Type 6'
     )
 
     const sampleCsv = [
       templateLines[0],
-      'cust_csv_1,"Alice ""Al"" Green",07700 900401,alice@example.com,"Prefers SMS, rides daily",Brompton,C Line,BR-101,6-speed',
-      ',,,,',
-      ',,,,Placeholder note without contact,,,,',
-      ',Bob Carter,07700 900402,bob@example.com,Weekend gravel rider,Trek,Checkpoint,TR-202,Tubeless'
+      'cus_e7c7862dbad9b226622a9ad9,EXT-101,"Alice ""Al""",Green,alice@example.com,+447700900401,02079460111,20 Saint Thomas Street,Flat 2,London,SE1 9RS,"Prefers SMS\nrides daily",Commuter,Brompton,C Line,2022,GenericBike,Weekend Ride,,,,ElectricBike,,,,,,,,,,,,,,,,,,,,',
+      ',,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,',
+      ',,,,,,,,,,,Placeholder note without contact,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,',
+      'cus_dd6d20ed19a96887162a45bc,,Bob,Carter,bob@example.com,,02079460222,3a Solway Road,,London,se22 9bg,Landline only contact,Brompton Electric,,,,ElectricBike,Soul Rig,Cotic,Soul,2021,MountainBike,Town Bike,Surly,Steamroller,2019,SingleSpeed,Cargo Mule,Tern,GSD,2023,ECargo,,,,,,,,,,'
     ].join('\n')
 
     // 1. Blocked for mechanic, customer, and unset role (both API and UI!)
     for (const blockedRole of [null, 'mechanic', 'customer']) {
       localFirst.setRole(blockedRole, { displayName: blockedRole || 'Anon' })
       expect(() => localFirst.importCustomersFromCsv(sampleCsv)).toThrow(
+        /Only the Bike Shop Owner or Receptionist/i
+      )
+      expect(() => localFirst.exportCustomersToCsv()).toThrow(
         /Only the Bike Shop Owner or Receptionist/i
       )
       expect(renderCustomersPanelHtml({ customers: [] })).toBe('')
@@ -1063,25 +1070,53 @@ describe('Jobs, Bikes, Roles & Routing', () => {
         expect(el.querySelector('[data-testid="btn-customers"]')).toBeNull()
         expect(el.querySelector('[data-testid="btn-import-customers-csv"]')).toBeNull()
         expect(el.querySelector('[data-testid="btn-download-customers-csv-template"]')).toBeNull()
+        expect(el.querySelector('[data-testid="btn-export-customers-csv"]')).toBeNull()
         cleanup()
       }
     }
 
-    // 2. Allowed for Bike Shop Owner: imports customers + bikes, skips blank rows, dedupes on re-import
+    // 2. Allowed for Bike Shop Owner: imports customers + up to 6 bikes, preserves multiline notes/landline/address, dedupes on re-import
     localFirst.setRole('shop', { displayName: 'Marcus', shopName: 'Camden Cycles' })
     const res1 = localFirst.importCustomersFromCsv(sampleCsv)
     expect(res1.importedCount).toBe(2)
     expect(res1.updatedCount).toBe(0)
     expect(res1.skippedCount).toBe(1)
-    expect(res1.bikesImportedCount).toBe(2)
+    expect(res1.bikesImportedCount).toBe(6)
 
-    const alice = localFirst.getCustomer('cust_csv_1')
+    const alice = localFirst.getCustomer('cus_e7c7862dbad9b226622a9ad9')
+    expect(alice.externalId).toBe('EXT-101')
+    expect(alice.firstName).toBe('Alice "Al"')
+    expect(alice.lastName).toBe('Green')
     expect(alice.name).toBe('Alice "Al" Green')
-    expect(alice.notes).toBe('Prefers SMS, rides daily')
-    const aliceBikes = localFirst.getBikesForCustomer('cust_csv_1')
-    expect(aliceBikes.length).toBe(1)
+    expect(alice.phone).toBe('+447700900401')
+    expect(alice.landline).toBe('02079460111')
+    expect(alice.addressLine1).toBe('20 Saint Thomas Street')
+    expect(alice.addressLine2).toBe('Flat 2')
+    expect(alice.town).toBe('London')
+    expect(alice.postcode).toBe('SE1 9RS')
+    expect(alice.notes).toBe('Prefers SMS\nrides daily')
+
+    const aliceBikes = localFirst.getBikesForCustomer('cus_e7c7862dbad9b226622a9ad9')
+    expect(aliceBikes.length).toBe(2)
+    expect(aliceBikes[0].name).toBe('Commuter')
     expect(aliceBikes[0].make).toBe('Brompton')
-    expect(aliceBikes[0].frameNumber).toBe('BR-101')
+    expect(aliceBikes[0].year).toBe('2022')
+    expect(aliceBikes[0].bikeType).toBe('GenericBike')
+    expect(aliceBikes[1].displayName).toBe('Weekend Ride')
+    expect(aliceBikes[1].bikeType).toBe('ElectricBike')
+
+    const bob = localFirst.getCustomer('cus_dd6d20ed19a96887162a45bc')
+    expect(bob.phone).toBe('02079460222')
+    expect(bob.landline).toBe('02079460222')
+    expect(bob.postcode).toBe('se22 9bg')
+    const bobBikes = localFirst.getBikesForCustomer('cus_dd6d20ed19a96887162a45bc')
+    expect(bobBikes.length).toBe(4)
+    expect(bobBikes.map((b) => b.displayName)).toEqual([
+      'Brompton Electric',
+      'Soul Rig',
+      'Town Bike',
+      'Cargo Mule'
+    ])
 
     // Re-importing the exact same CSV updates existing customers and does NOT duplicate bikes
     const res2 = localFirst.importCustomersFromCsv(sampleCsv)
@@ -1089,27 +1124,39 @@ describe('Jobs, Bikes, Roles & Routing', () => {
     expect(res2.updatedCount).toBe(2)
     expect(res2.bikesImportedCount).toBe(0)
     expect(localFirst.getCustomers().length).toBe(2)
-    expect(localFirst.getBikesForCustomer('cust_csv_1').length).toBe(1)
+    expect(localFirst.getBikesForCustomer('cus_e7c7862dbad9b226622a9ad9').length).toBe(2)
+    expect(localFirst.getBikesForCustomer('cus_dd6d20ed19a96887162a45bc').length).toBe(4)
 
-    // 3. Allowed for Receptionist too, including First Name + Last Name CSVs via UI file input
+    // Exporting back to CSV produces the same 42-column format and round-trips without duplicating
+    const exportedCsv = localFirst.exportCustomersToCsv()
+    expect(exportedCsv.split('\n')[0]).toBe(templateLines[0])
+    const resExportRoundTrip = localFirst.importCustomersFromCsv(exportedCsv)
+    expect(resExportRoundTrip.importedCount).toBe(0)
+    expect(resExportRoundTrip.updatedCount).toBe(2)
+    expect(resExportRoundTrip.bikesImportedCount).toBe(0)
+
+    // 3. Allowed for Receptionist too, including legacy single-bike headers & UI file input
     localFirst.setRole('receptionist', { displayName: 'Jo Desk', shopName: 'Camden Cycles' })
     const recEl = document.createElement('div')
     const cleanupRec = renderJobsView(recEl, {})
     recEl.querySelector('[data-testid="btn-customers"]').click()
     expect(recEl.querySelector('[data-testid="btn-download-customers-csv-template"]')).not.toBeNull()
+    expect(recEl.querySelector('[data-testid="btn-export-customers-csv"]')).not.toBeNull()
     expect(recEl.querySelector('[data-testid="btn-import-customers-csv"]')).not.toBeNull()
 
-    const splitNameCsv = [
-      'First Name,Last Name,Mobile,Email Address,Customer Notes',
-      'Sam,Osei,07700 900403,sam.osei@example.com,Calls before pickup'
+    const legacySingleBikeCsv = [
+      'First Name,Last Name,Mobile,Email Address,Customer Notes,Bike Make,Bike Model,Frame Number,Bike Notes',
+      'Sam,Osei,07700 900403,sam.osei@example.com,Calls before pickup,Trek,Checkpoint,TR-202,Tubeless'
     ].join('\n')
     const fileInput = recEl.querySelector('[data-testid="customers-csv-file"]')
-    const fakeFile = { text: async () => splitNameCsv }
+    const fakeFile = { text: async () => legacySingleBikeCsv }
     Object.defineProperty(fileInput, 'files', { value: [fakeFile], configurable: true })
     fileInput.dispatchEvent(new Event('change', { bubbles: true }))
     await new Promise((r) => setTimeout(r, 30))
 
-    expect(localFirst.getCustomers().some((c) => c.name === 'Sam Osei')).toBe(true)
+    const sam = localFirst.getCustomers().find((c) => c.name === 'Sam Osei')
+    expect(sam).toBeTruthy()
+    expect(localFirst.getBikesForCustomer(sam.id)[0].frameNumber).toBe('TR-202')
     expect(recEl.querySelector('[data-testid="customers-list"]').textContent).toContain('Sam Osei')
     expect(recEl.querySelector('[data-testid="status-banner"]').textContent).toContain('Imported 1 new')
     cleanupRec()
@@ -2541,5 +2588,202 @@ describe('Jobs, Bikes, Roles & Routing', () => {
     resetOptEl.querySelector('[data-testid="btn-options-reset-all"]').click()
     expect(Object.values(localFirst.getFeatureOptions()).every((v) => v === false)).toBe(true)
     cleanupResetOpt()
+  })
+
+  it('exposes optional LAN node in Front-Desk QR hash, delivers offline walk-ins ephemerally over LAN without persisting localLan, and falls back when LAN is unreachable', async () => {
+    const lanServer = createLanSyncServer()
+    const { port } = await lanServer.listen(0, '127.0.0.1')
+    const lanUrl = `http://127.0.0.1:${port}`
+
+    try {
+      // 1. Desk QR includes #bk=...&lan=... when localLan is enabled, and omits lan when disabled
+      localFirst.setRole('shop', {
+        displayName: 'Alex',
+        shopName: 'Camden Cycles',
+        shopId: 'shop_camden_cycles',
+        openingHours: 'Mon-Sat 9:00-18:00'
+      })
+      localFirst.state.profile.lastPublicPublishAt = Date.now()
+      const bookingKp = await CryptoKeys.getOrCreateBookingKeyPair()
+      localFirst.state.profile.bookingEncryptionPublicKey = bookingKp.publicKeyBase64
+      localFirst.state.profile.bookingEncryptionPrivateKeyJwk = bookingKp.privateKeyJwk
+      localFirst.saveState(true)
+
+      const urlWithoutLan = buildDeskCheckInUrl({
+        origin: 'https://bikefix.example',
+        shopId: 'shop_camden_cycles',
+        deskToken: 'dsk_AAAA_1234',
+        bookingEncryptionPublicKey: bookingKp.publicKeyBase64,
+        isPublished: true
+      })
+      expect(urlWithoutLan).toBe('https://bikefix.example/shop/camden-cycles/checkin?t=dsk_AAAA_1234')
+
+      localFirst.SyncTargets.LocalLAN.setServerUrl(lanUrl)
+      localFirst.SyncManager.toggleTarget('localLan', true, { skipAutoSync: true })
+
+      const shopJobsEl = document.createElement('div')
+      const cleanupShopJobs = renderJobsView(shopJobsEl, {})
+      shopJobsEl.querySelector('[data-testid="btn-desk-checkin-qr"]').click()
+      await new Promise((r) => setTimeout(r, 20))
+      const qrUrlWithLan = shopJobsEl.querySelector('[data-testid="desk-checkin-url"]').value
+      const parsedQrUrl = new URL(qrUrlWithLan)
+      const qrHashParams = new URLSearchParams(parsedQrUrl.hash.replace(/^#/, ''))
+      expect(qrHashParams.get('lan')).toBe(lanUrl)
+      expect(qrHashParams.get('bk')).toBe(bookingKp.publicKeyBase64)
+      cleanupShopJobs()
+
+      // Rejects unencrypted or bad-signature booking requests on LAN node
+      const badBodyRes = await fetch(`${lanUrl}/booking_inbox/shop_camden_cycles`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          requestId: 'breq_bad',
+          ciphertext: 'PLAINTEXT',
+          writerPublicKey: 'pk',
+          signature: 'sig'
+        })
+      })
+      expect(badBodyRes.status).toBe(400)
+
+      // 2. Customer scans Desk QR with ONLY shop Wi-Fi (Firestore offline) -> claims over LAN ephemerally!
+      resetTestEnv()
+      window.location.hash = `#${qrHashParams.toString()}`
+      const deskToken = parsedQrUrl.searchParams.get('t')
+
+      const origInit = localFirst.SyncTargets.Firestore.init
+      localFirst.SyncTargets.Firestore.init = () =>
+        Promise.reject(new Error('Firestore not available in unit test environment'))
+
+      let navigatedTo = ''
+      try {
+        const checkInEl = document.createElement('div')
+        const cleanupCheckIn = renderCheckInView(
+          checkInEl,
+          {
+            route: { query: { t: deskToken } },
+            router: {
+              replace: (url) => {
+                navigatedTo = url
+              }
+            }
+          },
+          { shopSlug: 'camden-cycles' }
+        )
+
+        await new Promise((r) => setTimeout(r, 120))
+        expect(checkInEl.querySelector('[data-testid="walkin-ticket-claimed-banner"]')).not.toBeNull()
+        // Temporary LAN check-in must NEVER persist LAN URL or enable localLan on the customer's device!
+        expect(localStorage.getItem(STORAGE_KEYS.LAN_SYNC_URL)).toBeNull()
+        expect(localFirst.SyncManager.isTargetEnabled('localLan')).toBe(false)
+
+        const lanPendingRes = await fetch(`${lanUrl}/booking_inbox/shop_camden_cycles`).then((r) =>
+          r.json()
+        )
+        expect(lanPendingRes.requests.length).toBe(1)
+        expect(lanPendingRes.requests[0].ciphertext.startsWith('ENC:')).toBe(true)
+
+        // Customer adds name + bike -> updates over temporary LAN node too
+        checkInEl.querySelector('[data-testid="checkin-customer-name"]').value = 'Samira'
+        checkInEl.querySelector('[data-testid="checkin-bike-make"]').value = 'Brompton'
+        checkInEl.querySelector('[data-testid="checkin-bike-model"]').value = 'C Line'
+        checkInEl
+          .querySelector('[data-testid="walkin-checkin-form"]')
+          .dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
+        await new Promise((r) => setTimeout(r, 120))
+        expect(navigatedTo).toMatch(/^\/jobs\/job_/)
+        cleanupCheckIn()
+      } finally {
+        window.location.hash = ''
+        localFirst.SyncTargets.Firestore.init = origInit
+      }
+
+      // 3. Shop front desk (with localLan enabled) pulls & decrypts the walk-in + contact info from LAN!
+      resetTestEnv()
+      localFirst.setRole('shop', {
+        displayName: 'Alex',
+        shopName: 'Camden Cycles',
+        shopId: 'shop_camden_cycles'
+      })
+      localFirst.state.profile.bookingEncryptionPublicKey = bookingKp.publicKeyBase64
+      localFirst.state.profile.bookingEncryptionPrivateKeyJwk = bookingKp.privateKeyJwk
+      localFirst.SyncTargets.LocalLAN.setServerUrl(lanUrl)
+      localFirst.SyncManager.toggleTarget('localLan', true, { skipAutoSync: true })
+
+      const origShopInit = localFirst.SyncTargets.Firestore.init
+      localFirst.SyncTargets.Firestore.init = () =>
+        Promise.reject(new Error('Firestore not available in unit test environment'))
+      try {
+        await localFirst.startShopBookingInboxListener('shop_camden_cycles')
+        await vi.waitFor(
+          async () => {
+            const importedJob = localFirst.state.jobs.find(
+              (j) => j.booking?.deskToken === deskToken
+            )
+            expect(importedJob).toBeDefined()
+            expect(importedJob.customer.name).toBe('Samira')
+            expect(importedJob.name).toContain('Brompton C Line')
+            const afterAck = await fetch(`${lanUrl}/booking_inbox/shop_camden_cycles`).then((r) =>
+              r.json()
+            )
+            expect(afterAck.requests.length).toBe(0)
+          },
+          { timeout: 5000 }
+        )
+        localFirst.stopShopBookingInboxListener()
+      } finally {
+        localFirst.SyncTargets.Firestore.init = origShopInit
+      }
+
+      // 4. Customer with an unreachable/blocked LAN URL falls back seamlessly without relying on LAN!
+      resetTestEnv()
+      const origInit2 = localFirst.SyncTargets.Firestore.init
+      const origDbSet = localFirst.SyncTargets.Firestore.db
+      let firestoreFallbackCalled = false
+      localFirst.SyncTargets.Firestore.init = async () => true
+      localFirst.SyncTargets.Firestore.db = {
+        collection: () => ({
+          doc: () => ({
+            collection: () => ({
+              doc: () => ({
+                set: async () => {
+                  firestoreFallbackCalled = true
+                }
+              })
+            })
+          })
+        })
+      }
+      const origUpload = localFirst.SyncTargets.Firestore.uploadPerHabitBackup
+      const origStartLive = localFirst.SyncTargets.Firestore.startPerHabitLiveSync
+      localFirst.SyncTargets.Firestore.uploadPerHabitBackup = async (job) => ({
+        docId: job.sharing.docId
+      })
+      localFirst.SyncTargets.Firestore.startPerHabitLiveSync = () => {}
+      try {
+        await localFirst.saveJob({
+          id: 'job_lan_unreachable_test',
+          name: 'Fallback Job',
+          status: 'Booked',
+          shopId: 'shop_camden_cycles'
+        })
+        const res = await localFirst.submitBookingRequestToShop('job_lan_unreachable_test', {
+          shopId: 'shop_camden_cycles',
+          bookingEncryptionPublicKey: bookingKp.publicKeyBase64,
+          lanUrl: 'http://127.0.0.1:1'
+        })
+        expect(res).toMatchObject({ sent: true, viaLan: false, viaFirestore: true })
+        expect(firestoreFallbackCalled).toBe(true)
+        expect(localStorage.getItem(STORAGE_KEYS.LAN_SYNC_URL)).toBeNull()
+        expect(localFirst.SyncManager.isTargetEnabled('localLan')).toBe(false)
+      } finally {
+        localFirst.SyncTargets.Firestore.init = origInit2
+        localFirst.SyncTargets.Firestore.db = origDbSet
+        localFirst.SyncTargets.Firestore.uploadPerHabitBackup = origUpload
+        localFirst.SyncTargets.Firestore.startPerHabitLiveSync = origStartLive
+      }
+    } finally {
+      localFirst.stopShopBookingInboxListener()
+      await lanServer.close()
+    }
   })
 })

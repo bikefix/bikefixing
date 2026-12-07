@@ -1124,7 +1124,7 @@ describe('Public Shops, Map & Verification', () => {
     expect(DEFAULT_SHOP_ID).toBe('shop_bikefix')
     expect(DEFAULT_SHOP_NAME).toBe('bikefix')
     expect(DEFAULT_SHOP_PUBLIC_KEY).toBe(
-      'MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEXg2+VdFg8YqMsbxwFd/6XQg3RT5HM3cQ4EM6Li1Y2anmV7/qHYCnPfp4jkdqyzbkk4dnKWzfjI6XH03HoXXI6g=='
+      'MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEZtNQHxbkCKV7ejq7FB97guUDNMI7q48qRnydy6iIs6sjZcJ97IZnbyYPkjKC2x1T38LzIXJk47YMxJ7tZhuwvw=='
     )
     const verifiedSpki = await CryptoKeys.verifySignature(
       DEFAULT_SHOP_PUBLIC_KEY,
@@ -1182,6 +1182,10 @@ describe('Public Shops, Map & Verification', () => {
 
     // 4. Fresh visitor (role unset) automatically selects the pinned bikefix shop & loads its Customer Menu
     localFirst.resetState()
+    expect(
+      await localFirst.maybeAutoSelectDefaultShop([spoofedBundle], realBikefixPk, false)
+    ).toBe(false)
+    expect(localFirst.getSelectedShopId()).toBe('')
     const autoApplied = await localFirst.maybeAutoSelectDefaultShop(
       [spoofedBundle, realBikefixBundle],
       realBikefixPk

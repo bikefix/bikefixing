@@ -277,14 +277,18 @@ export class ShopPagesMethods {
    * Requires a cryptographically valid bundle signed by DEFAULT_SHOP_PUBLIC_KEY
    * with at least 1 verified Customer Menu item.
    */
-  async maybeAutoSelectDefaultShop(publicShops = [], expectedPubKey = DEFAULT_SHOP_PUBLIC_KEY) {
+  async maybeAutoSelectDefaultShop(
+    publicShops = [],
+    expectedPubKey = DEFAULT_SHOP_PUBLIC_KEY,
+    allowUnpinnedFallback = this.isLocalTestOrEmulatorEnv()
+  ) {
     if (!this.state) this.loadState()
     if (this.getSelectedShopId()) return false
     if (this.isDefaultShopDismissed()) return false
     const role = this.state?.role
     if (role === 'shop' || role === 'mechanic' || role === 'receptionist') return false
 
-    const bundle = this.findDefaultBikefixBundle(publicShops, expectedPubKey, false)
+    const bundle = this.findDefaultBikefixBundle(publicShops, expectedPubKey, allowUnpinnedFallback)
     if (!bundle || !this.hasCustomerMenu(bundle)) return false
     return this.applyPublicShopBundleForCustomer(bundle)
   }

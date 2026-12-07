@@ -14,7 +14,7 @@ export const ROLES = ['shop', 'mechanic', 'receptionist', 'customer']
 export const DEFAULT_SHOP_ID = 'shop_bikefix'
 export const DEFAULT_SHOP_NAME = 'bikefix'
 export const DEFAULT_SHOP_PUBLIC_KEY =
-  'MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEXg2+VdFg8YqMsbxwFd/6XQg3RT5HM3cQ4EM6Li1Y2anmV7/qHYCnPfp4jkdqyzbkk4dnKWzfjI6XH03HoXXI6g=='
+  'MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEZtNQHxbkCKV7ejq7FB97guUDNMI7q48qRnydy6iIs6sjZcJ97IZnbyYPkjKC2x1T38LzIXJk47YMxJ7tZhuwvw=='
 export const IN_SHOP_STATUSES = ['Ready', 'AwaitingCustomer', 'AwaitingParts', 'ToDo', 'Booked']
 export const SYNC_BUCKETS = ['jobs', 'bikes', 'parts', 'pages']
 

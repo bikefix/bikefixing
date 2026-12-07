@@ -1,12 +1,13 @@
 /**
- * Fetches UK workshops from Bikebook's public search API, filters out national/multi-branch
- * chains, encodes 8-character geohashes matching Bikefix's map (`src/core/geoPricing.js`),
+ * Fetches UK workshops from Bikebook's public search API and Green Commute Initiative's
+ * registered shop directory, filters out national/multi-branch chains & online-only stores,
+ * encodes 8-character geohashes matching Bikefix's map (`src/core/geoPricing.js`),
  * deduplicates overlapping entries, and writes compact `public/uk-independent-bike-shops.txt`
  * (`<8-char-geohash> <name>` per line).
  *
  * Usage:
  *   node scripts/fetch-uk-bike-shops.mjs
- *   node scripts/fetch-uk-bike-shops.mjs --from=/path/to/cached.json
+ *   node scripts/fetch-uk-bike-shops.mjs --from=/path/to/bikebook.json --gci-from=/path/to/gci.json
  */
 import fs from 'node:fs'
 import path from 'node:path'
@@ -17,8 +18,10 @@ import {
   normalizeDirectoryShopName
 } from '../src/core/geoPricing.js'
 
-const DEFAULT_SOURCE_URL =
+const DEFAULT_BIKEBOOK_URL =
   'https://search-api.bikebook.co.uk/v2/Business/SearchBusiness?orderBy=Relevance&postcode=&radius=5000&pageNumber=1&pageSize=2000&location=UK&category=Workshop'
+const DEFAULT_GCI_URL =
+  'https://cdn.storelocatorwidgets.com/json/985171d7acfc9898987e6d13e3d140b9'
 
 const CHAIN_NAME_PATTERNS = [
   /\bhalfords\b/i,
@@ -33,11 +36,42 @@ const CHAIN_NAME_PATTERNS = [
   /\bleisure lakes\b/i,
   /\btrek bicycle\b/i,
   /\bspecialized concept\b/i,
+  /\bspecialized (leicester|rutland)\b/i,
   /\bgiant store\b/i,
+  /^giant\s+/i,
   /\bfettle\b/i,
   /\bthe electric bike shop\b/i,
-  /\bhawk cycles\b/i
+  /\bhawk cycles\b/i,
+  /\bwilco\b/i,
+  /\balpine bikes\b/i,
+  /\btiso\b/i,
+  /\bribble cycles\b/i,
+  /\bfully charged\b/i,
+  /\bonlinebikes\b/i,
+  /^the online cycle shop$/i,
+  /-\s*online\s*$/i
 ]
+
+const STOP_WORDS = new Set([
+  'the',
+  'and',
+  'cycle',
+  'cycles',
+  'bike',
+  'bikes',
+  'bicycle',
+  'bicycles',
+  'shop',
+  'workshop',
+  'centre',
+  'repair',
+  'repairs',
+  'cic',
+  'uk',
+  'co',
+  't',
+  'a'
+])
 
 function isChainShop(name) {
   const clean = String(name || '').trim()
@@ -45,36 +79,139 @@ function isChainShop(name) {
   return CHAIN_NAME_PATTERNS.some((re) => re.test(clean))
 }
 
-async function loadRawBusinesses(fromFile) {
-  if (fromFile) {
-    return JSON.parse(fs.readFileSync(path.resolve(fromFile), 'utf8'))
+function cleanShopName(rawName) {
+  return String(rawName || '')
+    .replace(/&#x([0-9a-f]+);/gi, (_, hex) => String.fromCharCode(parseInt(hex, 16)))
+    .replace(/&#(\d+);/g, (_, dec) => String.fromCharCode(parseInt(dec, 10)))
+    .replace(/&amp;/gi, '&')
+    .replace(/&apos;/gi, "'")
+    .replace(/&quot;/gi, '"')
+    .replace(/[\r\n\t]+/g, ' ')
+    .replace(/\s*\(\+\s*online\)/gi, '')
+    .replace(/\s*\(min\.\s*£\d+\s*order\)/gi, '')
+    .replace(/\s*\((?:please\s+add|reseller\s+adds)[^)]*\)/gi, '')
+    .replace(/\s*\[reseller[^\]]*\]/gi, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+}
+
+function stripCoreForMatch(name) {
+  return normalizeDirectoryShopName(
+    String(name || '')
+      .replace(/\([^)]*\)/g, ' ')
+      .replace(/\bthe\b/gi, ' ')
+  )
+}
+
+function significantWords(name) {
+  return normalizeDirectoryShopName(name)
+    .split(' ')
+    .filter((w) => w.length >= 2 && !STOP_WORDS.has(w))
+}
+
+function parseJsonOrJsonp(rawText) {
+  const trimmed = String(rawText || '').trim()
+  if (!trimmed) return {}
+  if (trimmed.startsWith('slw(')) {
+    return JSON.parse(trimmed.slice(4).replace(/\);?\s*$/, ''))
   }
-  const res = await fetch(DEFAULT_SOURCE_URL, {
+  return JSON.parse(trimmed)
+}
+
+async function fetchOrReadJson(url, fromFile) {
+  if (fromFile) {
+    return parseJsonOrJsonp(fs.readFileSync(path.resolve(fromFile), 'utf8'))
+  }
+  const res = await fetch(url, {
     headers: { 'User-Agent': 'BikefixDirectoryBuilder/1.0' }
   })
   if (!res.ok) {
-    throw new Error(`HTTP ${res.status} fetching ${DEFAULT_SOURCE_URL}`)
+    throw new Error(`HTTP ${res.status} fetching ${url}`)
   }
-  return res.json()
+  return parseJsonOrJsonp(await res.text())
+}
+
+function isDuplicateEntry(candidate, existing) {
+  const distKm = getDistanceBetweenGeohashesKm(candidate.geohash, existing.geohash)
+  if (
+    candidate.norm === existing.norm &&
+    (candidate.geohash.slice(0, 6) === existing.geohash.slice(0, 6) || distKm <= 0.5)
+  ) {
+    return true
+  }
+  if (candidate.compact && candidate.compact === existing.compact && distKm <= 1.0) {
+    return true
+  }
+  if (
+    distKm <= 0.6 &&
+    candidate.core &&
+    existing.core &&
+    Math.min(candidate.core.length, existing.core.length) >= 4 &&
+    (candidate.core === existing.core ||
+      candidate.core.startsWith(`${existing.core} `) ||
+      existing.core.startsWith(`${candidate.core} `))
+  ) {
+    return true
+  }
+  if (distKm <= 0.05) {
+    return candidate.words.some((w) => w.length >= 3 && existing.words.includes(w))
+  }
+  return false
+}
+
+function collectNormalizedCandidates(bikebookRaw, gciRaw) {
+  const candidates = []
+
+  const bikebookItems = Array.isArray(bikebookRaw?.data)
+    ? bikebookRaw.data
+    : Array.isArray(bikebookRaw)
+      ? bikebookRaw
+      : []
+  for (const item of bikebookItems) {
+    if (!item || item.disabled) continue
+    const isUk = item.isoCountry === 'GBR' || item.country === 'United Kingdom'
+    if (!isUk) continue
+    candidates.push({
+      name: item.displayName,
+      lat: Number(item.latitude),
+      lng: Number(item.longitude)
+    })
+  }
+
+  const gciStores = Array.isArray(gciRaw?.stores) ? gciRaw.stores : Array.isArray(gciRaw) ? gciRaw : []
+  for (const store of gciStores) {
+    if (!store) continue
+    const country = String(store.country || '').trim().toUpperCase()
+    if (country && country !== 'GB' && country !== 'UK') continue
+    candidates.push({
+      name: store.name,
+      lat: Number(store.data?.map_lat),
+      lng: Number(store.data?.map_lng)
+    })
+  }
+
+  return candidates
 }
 
 async function main() {
   const fromArg = process.argv.find((a) => a.startsWith('--from='))
-  const fromFile = fromArg ? fromArg.slice('--from='.length) : ''
-  const raw = await loadRawBusinesses(fromFile)
-  const items = Array.isArray(raw?.data) ? raw.data : Array.isArray(raw) ? raw : []
+  const gciFromArg = process.argv.find((a) => a.startsWith('--gci-from='))
+  const skipGci = process.argv.includes('--no-gci')
 
+  const bikebookRaw = await fetchOrReadJson(
+    DEFAULT_BIKEBOOK_URL,
+    fromArg ? fromArg.slice('--from='.length) : ''
+  )
+  const gciRaw = skipGci
+    ? null
+    : await fetchOrReadJson(DEFAULT_GCI_URL, gciFromArg ? gciFromArg.slice('--gci-from='.length) : '')
+
+  const candidates = collectNormalizedCandidates(bikebookRaw, gciRaw)
   const seen = []
-  const byNameAndArea = new Set()
 
-  for (const item of items) {
-    if (!item || item.disabled) continue
-    const isUk = item.isoCountry === 'GBR' || item.country === 'United Kingdom'
-    if (!isUk) continue
-
-    const name = String(item.displayName || '').trim()
-    const lat = Number(item.latitude)
-    const lng = Number(item.longitude)
+  for (const raw of candidates) {
+    const name = cleanShopName(raw.name)
+    const { lat, lng } = raw
     if (!name || !Number.isFinite(lat) || !Number.isFinite(lng)) continue
     if (lat < 49 || lat > 61 || lng < -9 || lng > 2.5) continue
     if (isChainShop(name)) continue
@@ -83,22 +220,21 @@ async function main() {
     const norm = normalizeDirectoryShopName(name)
     if (!norm || !geohash) continue
 
-    const areaKey = `${norm}|${geohash.slice(0, 6)}`
-    if (byNameAndArea.has(areaKey)) continue
+    const entry = {
+      name,
+      geohash,
+      norm,
+      compact: norm.replace(/\s+/g, ''),
+      core: stripCoreForMatch(name),
+      words: significantWords(name)
+    }
 
-    const nearDup = seen.some(
-      (existing) =>
-        existing._norm === norm &&
-        getDistanceBetweenGeohashesKm(existing.geohash, geohash) <= 0.25
-    )
-    if (nearDup) continue
-
-    byNameAndArea.add(areaKey)
-    seen.push({ name, geohash, _norm: norm })
+    if (seen.some((existing) => isDuplicateEntry(entry, existing))) continue
+    seen.push(entry)
   }
 
   seen.sort((a, b) => a.name.localeCompare(b.name, 'en-GB', { sensitivity: 'base' }))
-  const outputLines = seen.map(({ name, geohash }) => `${geohash} ${name.replace(/[\r\n]+/g, ' ').trim()}`)
+  const outputLines = seen.map(({ name, geohash }) => `${geohash} ${name}`)
 
   const __dirname = path.dirname(fileURLToPath(import.meta.url))
   const outPath = path.resolve(__dirname, '../public/uk-independent-bike-shops.txt')
@@ -107,6 +243,6 @@ async function main() {
 }
 
 main().catch((err) => {
-  console.error('Failed to build UK bike shops JSON:', err)
+  console.error('Failed to build UK bike shops list:', err)
   process.exit(1)
 })

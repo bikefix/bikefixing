@@ -1,54 +1,114 @@
 gcqz2rf8 18 Bikes
-gcpvnxr7 22 Bishopsgate Zelo Pop-Up
+gcqg36jm 2 Wheels Only
+gfnhwczm 20twenty Store
+gcw7s4yh 3 Peaks Cycles
 gcwuggmx 360cycleworx
+gcpsf5dm 700 Seven Hundred
+gcnhrpwp 73Degrees Bicycle Shop
 gfjck22g 77 Cycles
 gcwdy9jh 93 Cycles
+gcpsq6pq 99 Bikes (Walton Upon Thames)
+gcpvqbdk A & S Cycles
 gcqzw986 A Different Gear
 gcpf2xkc A.D.Cycles
 u10rhs2t A1 Braintree
 gcngmtpb A2B Cycles
 gcpchkeu Aarons Bicycle Shop
+gcku92rh Abersoch Watersports
 gcpvq2n3 About the Bike Limited
 gcpeee4t Ace Bicycles
+gcvy62m4 Ace Bike Co
 gfj272r5 ACSR Cycle Hub
 u10dupg8 Activ Cycles
+u10fddr7 ACTiV Cycles (Folkestone)
+gcp3hwnr ActiveBike Co
+gcqwuxed Activesport
+gcqnuu1y Adapt-e
+gcn3scj9 Adaptiv-Sports
 gcnbm6rp Adrian’s Bike Shop
+gcqye7d0 Adventure Bikes
+gcv3ynv3 Ae Bike Shop
+u1224r8f Aerocycles
+gcm4h59r Afan Outdoor Leisure
 gcjmg8yg Afan Valley
+gctqpvn1 Ainfield Cycles
 gcxceqc9 AJ`S BikeShed
+gcw0s56y Alans BMX Wigan
+gcqfj5nm Albany Cycles
+gcw8zdds Albion Cycling Co
+gcmyh2p6 Alf Jones Cycles
 gcr5hmnt Alfano Frameworks
+u10fdfcy Alford Brothers (Folkestone) Ltd (Yamaha Ebikes)
 u10k5xpp All Bike Servicing
-gcpchu85 All Bikes  Electric
+gcpchu85 All Bikes Electric
+gcp6p1sg All Ride Now
 gcwdr2y9 All Terrain Cycles
+gcwdr314 All Terraincycles Bike Store
 gcpx2gju Allens Ebikes
 gcpy8rh5 Allied Cycles LTD
-gcvwpr1b Alpine Bikes - Marchmont
+gcr5mjm4 Alpine Electric Bikes
+gcrjdtnh Alpkit Group Ltd
+gfjdn7zy Alyth Cyclery
+gctvst47 Ambleside Cycles
+gbuw6ysh Amped E-Motion Cycles
+gbvxc6b6 Ampere Electric
+gcnrzeeb AMS Motorcycles
+gfmu3xs9 AMS Motorcycles Wick
 gcqvx6yp Andy Lester Home Cycle Mechanic
 u10q5wuv Andy's Cycles
+gckyvz43 Anglesey Bikes
 gcnm0uvc Angry Panda Cycles
+gfn1v0ps Angus Bike Chain
 gcpz2kqk Apps Cycle Works
+u120mnxu ARCC Innovations
+gbuyzd61 ArmaUrto
 gcwncr9u Arragons Cycles
 gcw3mq2c Arrow Wheels
+gcwv835z Arthur Caygill Cycles
 gcpx2cqv Artisan Cycle Workshop
 gcqujn7f ASA Cycles
 gcn8wsjb Ascend Cycle Workshop
+gcm70qgp Atherton Bikes
+gcm70t9s Atherton Bikes
+gcpm5mum Athlete Service
+gcevpwqp Athlos Triathlon
 gcn09789 Atlas Adventure Store
 gcrb090h Attitude bikes ltd
 gfjr86f8 Auldearn Bike Repairs And Servicing
+u10grgsc Autobase
+gcnrybyz Autospares Tewkesbury
+gcnk6353 Avon Valley Cyclery
 gcpkf1vr AW Cycles
+gcptkbvp Axon Rides
+u12uk7rc Aylsham Cycles
+gcuexpfb Ayrshire Cycle Services
 gcpvpdg9 Aztec's Bikes
 u10dy4t6 B & I Cycles
+gcvy3464 B G Cycles
+gcr4bsw6 B Page & Son
 gcrhh87x B-BUDDIES CIC
 gcq6rvc9 Bache Brothers Cycles
 gcpub47x Back In The Saddle Bikes
+gcq2dbhz Back on Track Bikes
 gcexw2hu Back Yard Bike Co
 gcxcbfkp Backroombikes
 gcvwjsd4 Backyard Bikes
+u103kdyn Backyard BMX
+gcn5crgt Bad Ass Bikes
 gcnfnbsj Baddesley Bike Repairs
+gcpchvj0 Baker St Bikes
 gcuwx6nm Balloch Bicycle Repairs
+u10j033k Bamboo Bicycle Club
 gcpsq0e5 Bananas About Bikes
+gfnhx1ge Banchory Cycles
+gcph6hvp Banjo Cycles Newbury
 gcpug123 Barnes Bikes
 gcjurfrq Barry's Cycle Shed
+gcnthwu3 Bassett Bikes
+gcnk63qb Bath Outdoors
+gcrx0gzz Batribike Electric Bicycles
 gcqewtzp Bavs Bike Works
+gbvrpy46 Bay Cycles
 gcvbjx8y BBSR BIKES
 gcpy2v1z BC Cycles
 gfjqjfm2 BC Suspension
@@ -56,17 +116,27 @@ gcpu6ujb BCycles
 gcj9syen Beacon CycleWorks
 gcpjfwrc Behind Bars Cycles
 gcey8gr8 Belfast City Centre Cycles
+gcynwdf2 Belhaven Bikes
+u10hcn29 Bell's Bicycles
+u10h46ff Ben-efit
 gcpuk124 Ben's Bicycle clinic
+gcpvjwm5 Benchmark
+gcpkjznn Berkshire Cycle Co (Crowthorne)
 gcpketdj Berkshire Cycle Co. (Woodley)
 u10hbv0w Besbike
 gcpc5uw1 Bespoke Bicycle
+gf77nqtm Bespoke Bicycles (Stornoway)
 gcp46psu Bespoke Biking CIC
+gcpvj7qe Bespoke Cycling (London)
 gcpvnq14 Better Health Bikes
 gcpdgy51 Beyond Bikes
+gcr37079 Beyond PEV
 gcpku744 Bia Cycling
 gcpu8hsy Bici Bike Club
 gcnrjet6 Bickos Bike Shack
+u121592y Bicycle Ambulance
 gcey8upk Bicycle Coffee shop
+gcey9g7w Bicycle Coffee Shop
 gcw2jhnj Bicycle garage ltd
 gcwc6x77 Bicycle Guru Dewsbury
 gcnbubz7 Bicycle Jack's
@@ -79,6 +149,7 @@ gcn8eg2h bicyclerepair2u.com
 gcq724zy Bicycles By Design & The Tandem Shop
 gcpvj344 BICYCLEWORX
 gcerxzq8 Big Al's Bikes Repairs
+gcxkw4zr Big Bear Bikes
 gcpvnq8c Big Fun Bikes
 gcn5yuqv Big Leaf Bikes
 gcqvqdn4 Big on Bikes Ltd
@@ -88,132 +159,257 @@ gcvwqg01 Bike & Spanner
 gcpvkrb3 Bike and Run Ltd
 gctv7mj6 Bike Barn Cycleworks
 gcr21ekq Bike Barn Workshop
+u10t0nky Bike Base Southend
 gcpc4ypt Bike Boom!
+gfnjw9cb Bike Bothy Pitfichie
 gcnhwpcw Bike Bristol
+gcped9t9 Bike Bros
+gbumc7h8 Bike Chain Ricci
 gcpueeng Bike Clinique LTD
 gcns3dgb Bike D
+gcjte71j Bike Doctor
 gcj2rwhc Bike Fit Exeter
 gcxbwrnz Bike fix
+gcuvy3up Bike for Good
 gcjns37x Bike Geeks
 gcqvj2xd Bike Guru Derby
 gcpsk6ne Bike Hero
+gcjmnnt0 Bike It Cycles
 gcvwnuzp Bike Morningside
 gcqdkctt Bike Pro Racing
 gcqzwm5y Bike Rehab
 gcmx6308 Bike Repairs 4U Limited
 gcqztz19 Bike Revive Sheffield ltd
+gcxnrb5c Bike Scene Specialized Guisborough
+gcnq423d Bike Science
 gcpvj344 Bike Services UK Ltd.
+gcmvgdvc Bike Shop Wrexham
 u10w8zqw Bike SOS
 gcpv52sj BIKE SPORT
 gcpufqn5 Bike Stamford Brook
+gfjudc9s Bike Station Ballater
 gcp0zt3m Bike u like
+gcrn5z58 Bike Yard Online (by appt. only)
+gcn7b396 Bike-It Radstock
+gcpm5qh1 Bikeable
+u10t0nky BikeBase
+gck8mcze bikebikebike.bike
 gcp9pqru BikeBuddy
+gcuvvh5c Bikechain
 gcpvj71z Bikefix
 gcpkp54n bikefixer.co.uk
 gcp38veu Bikefixers
+u104kkf5 Bikegoo
 gcj2wbzc Bikehavn- Excellent bike repairs
 gcw159gv Bikeinghams
 gcuvyudb Bikelove
+gcwgvr4g Bikemonger
 gcpchjzy BikeMonkey
 gcj8hkzf BikeOlogy
 gcpvj344 Bikeology
+gcjw5pth BikePark Wales
 gfnkj9yn Bikeremedy
 u10190r8 Bikerepairbox
+gcmxxe4q Bikes & Boards
+gcr4ck46 Bikes and sports
 gcp6z31j Bikes at Pathways
+gcpg2qft Bikes Direct U.K (BDUK)
+gcqr4p94 Bikes n Gear
+gfhzp8u0 Bikes of Inverness
 gcvbunxb Bikeseven Cycle Service
 gcvbm1t4 Bikeseven Market Street Service Centre
+gcjtrh5p Bikeshredz
+gcpv4bwv Bikesoup
 gbvn8ft1 Bikespace C I C
 gcp7weud Bikestart
 gcsu41g8 Bikestyle
 u10g4n4k Biketart
 gcj4d6b4 Biketrail Fremington
+u10j2t5c Biketrax (London)
+gctvr5d7 Biketreks
+gctv5hqt Biketreks Grizedale
 gcwbw8fq Biketyke
+gcptmg4t Bikewise
+gcm07p58 BikeWise & Run
+gcpvnszn Bikeworks
+gcnhszky Bikeworkshop
 gcp46psg Bikex
+gcuvxrup Billy Bilsland Cycles
+gcy8jfxb Bird Cycleworks
 gcpsx87n Birdie Bikes
 gctc5s29 Birkdale Cycle Works
+gcmzg017 Birkenhead Cycles
+gcqdhr88 Birmingham Bike Foundry
+gcwcdekk Bisaggio Premium Traders Ltd t/a Romet UK
 gcq99hz2 Bizzy Bikes
 gbvqyud4 BJP Cycles
 u12v5wh0 Black Bikes Adventure Hub
+gcnhu3zk Black Boy Hill Cycles
 gcpg16rm Blackbrook Cycleworks
+gcmfxtzr Blazing Bikes (Church Stretton)
+gcw9dpm0 Blazing Saddles
 gcp9h3u5 Blazing Saddles Bike Repairs
 gcpvnxre Blike
+gcpvm6fj Blike
 gcpuxxzp Blike CIC
 gcpuw0ek Blue Door Bicycles
 gcprw30y Blue Horse Bikes
 gcpvnzbu Bohemia Bikes
+gcputwwz Bon Velo
 gcq04h7q Boneshaker cycle repairs
+gcnhyefz Bool's Bicycles
 gcpuv2en Boost - Brixton
 gcnch5md Boost Bike Hub
+gfjhez5q Bothy Bikes
 gcw63xpp Bowlandbikescic.co.uk
 gcp1rc1j Boysies Cycle Repairs
 gcdxvfzx BP Cycles & Repairs
 gcpzh5wb Bragbury End Cycle Service
 gfj994ts BrawBikes
 gcpuch0u Brentford Bicycle Works
+gcekpv93 Bridge End Bikes
+gcjkyxs6 Bridgend Cycle Centre
+gcpchx2z Brighton E-bikes
 gcpchn1n Brighton Outdoors Life
+gcpckg7j Brightoncargobikes
+gcps3ey2 Brilliant Bikes
+gcr8nz9k Brink
 u10k5wz6 Britten's bicycle repairs
+gcr01tm8 Broadribb Cycles (Banbury)
+gcppmb06 Broadribb Cycles Bicester
 u11h0v16 Broadstairs cycle hire
 gcmy5bez Broken spoke cycle repairs
 gcj2pxfh Broken Spoke Cycle Repairs
+gcrhk2qp Bromakin
+u10h2qhr Bromley Bike Co
 gcwdhy45 Bronte cycles
+gcw268kd Brookes Cycles
+gcmg86s4 Brooks Cycles
 gcj8tqcq Browns Motorcycles
 gcnhsjpt Brunel Bike Worx
 gcxcfqxf BUCKS BICYCLE REPAIRS
 gcw2qxc5 Bulat Bikes
+gcrjjqdr Bunneys Bikes
+gcqqmtxm Burns Garages
+gcpsxcet Burts Cycles
 gcpvmjq5 Butternut Bikes Ltd
+gcw15j14 Buy A Bike
+gctsg4zg Buzz Cycles
+gcnhsmc9 BW Cycling
+gcybe15c By The River Brewery T/A Backyard Bike Shop
 gcpgs0jb C and N Cycles
+gcnt2q0q C H White & Son
 gcr6pe25 C&D Cycles
+gcnk3ds2 Cadence Bike Shop
 gcw3xmsq Cadence CycleWorks
+gcpuw0xm Cadence Performance (Giant Crystal Palace)
+u1070ubx Cadence Performance (Giant Paddock Wood)
+gcpu8m79 Cadence Performance (Giant Twickenham)
+gcpc1tuf Cadence Performance Shoreham Ltd
 gcvm2k96 Cairney Cycles
 gcdy9dvt Caldwell Cycles
+gbyrbhur Camber Cycle Works
+u1207yt5 Cambridge Cycle Company
 u120g4mt Cambridge Electric Transport
 u120gduy Cambridge Wheel Building
 gcpvhv7s Camden Cycles
+gcqs5518 Cannock Chase Cycle Centre
 gcpchte4 Cannonballbikes Ltd
+u10k8jhp Captivair Pneumatics Ltd
+gcnndpu0 Car Care
 gcdmvbr0 Carl Sullivan Cycles LTD
 gcybjuq6 CARLOS CYCLES
+gcpvq8zd CarryMe Bikes C.I.C.
+gcv0w9d0 Castle Douglas Cycles
 gcn69ez2 CB Bike Services
 gcp9e2uy CBS
+gbuyzdy6 Certini Bicycle Co.
+gcqkrvn4 Certini Stafford
+gcn5xxbu Chained and Charged
+gcpryp1c Chaineys Cycles
 gcner01f Chains Cycles 101
 gcyfdfd6 Changing the cycle
 gcvn1rpn Chapeau Cycles
+u1291jd5 Charged Electric Bike Store (Bury St Edmunds)
+u10q5r70 Charged Electric Bike Store (Chelmsford)
 gcpf57ww Charlies Pedal Shed
+gcp43zyx Chase Cycles
 gcpugun5 Chelsea Bikes
+gcpugktn Chelsea Yamaha (Yamaha Ebikes)
+gcnx2b7w Cheltenham Cycles
 gcqx8pxd Cheshire Cycle Care
 gcqpqr8t Cheshirecycles
+gcmyemdg Chester Cycle Hub
+gcwghxrr Chevin Cycles (Harrogate)
+gcwf9sbu Chevin Cycles (Otley)
 gcmc3bts Chris's Cycles
+gcer0k2s Cicli Sport
 gcjbdjmk Ciclo
+gcnw5nzg Cirencester Bike Drop
+u124n514 City Cycle Centre
+gcpvj1v7 City Cycle London
+gcr5m3hh City Cycles
+gctf6zgx CJ's Cycles
+gcybu0ss CJPerformance Cycles Ltd
+gcpuu2bb Clapham Cycle
 gcpty4e7 Claremont Cycles Ltd
+gcuvqy6m Clarkston Cycle Centre
 u103chgz Classiccyclemaintenance
+gcfbmx46 Claudy Cycles
+gcq6bgjj Clee Cycles
+gcryh5dr Cleveland Cycles
+gcxcb08y Cliff Pratt
+gbuqw8qn Clive Mitchell Cycles (Summercourt)
+gbumuypc Clive Mitchell Cycles (Truro)
 gcpdpe4j CogDog Mobile Bicycle Workshop
 gcpg2qhd Cogs Workshop
 gckyr3d6 Cogs Y Gogs
-gckyr64b Cogs Y Gogs
+u10xhmvh Colchester Cycle Stores
+gcqz3v68 Colina
 gcpvj344 Collect 4 Reuse
 u101q3cn Colwood Wheel Works
+gcp1vmry Common Rider
+gcp4jtfx Common Rider
 gcwd5xwz Community Focus Cycles
+gcpuxkuh Compton Cycles
 gfj0y26r Comrie Croft Bikes
 gcpvj344 Concept Company CC UK Ltd
+gcpvj7m1 Condor Cycles
 u10h0p9h Coney Hall Cycle Works
 gcnb9ztm Contained Cycles
+gcpz5trj Contour Cycles Ltd
 gcybzk72 Conway's Cycle's
 gcmq12z5 Conwy Valley Bicycle Workshop
+gcw2eu1c Cookson Cycles
+gceny02p Cookstown Cycles
+gcpvjur2 Cooler King eBikes
 gcpvj344 Copplestone Crankworks
 gcj834st CORE Bike Fit
 gbujxj8x Cornwall Life Recycle
+gcqz49eq Cotic Bikes
 gcp4dsu6 Cottage Cycles
 gcw1x9vp Cotton Town Bikes
+gcuyu0t7 Country Cycles (Killearn)
 u104ujgu Countrybike ltd
+gcjnek99 County Cycles
+gcngmduc County eBikes Limited T/A Mark 2 Bikes
+gcwvpkh6 Cowley Cycles
+u10f96kq Craft Bikes
 gcqym10u Crafted Cycles
 gcpv72ws Crank Doctors
 gcr3jwg6 Crankhead Repairs
 gcwgjjyp CRANKIT CYCLES HARROGATE
+u12dz07j Cranks Bicycles
 gcpcj5b7 Cranks Bikes
 gcprzyw3 Crankworkshop Ltd
 gcrj91vx Crankys
 gcpsq6rv CRANQ CYCLES LTD
 gcw12bg2 croston cycles
+gcpu8wzf Crown Cycles
+gcnhsu47 Crucial
 gcvwcr2d Crush Cycles
+gcvx54n2 Crush Cycles
+gcqx9n2q Cruz Bikes
 gcw2xs00 CT Bikes
 u100ge27 Cuckmere Bike Barn Ltd
 gcvbk845 Cumbria Bike Works
@@ -222,49 +418,107 @@ gcmzqp2k CYCAL Bicycle Repairs
 gcpw4h62 Cychemistry
 u10q6cu9 Cycld King - Chelmsford
 gcw3n925 Cycle Addicts UK LTD
+gcy8tw1x Cycle Art
+gcpmwxk8 Cycle Care (High Wycombe)
 gcpufcqr Cycle Central Putney Ltd
 gce7nrsd Cycle Centre
+gcybu07e Cycle Centre Newcastle
 gc7x3txx Cycle Clinic
 gcrhvuf9 Cycle Clinic Ruddington
+gcqu0v92 Cycle Division
 gcp1b95r Cycle Doctor
+gcpu3pgc Cycle Exchange
 gcw9s9ed Cycle Fast Service & Repair
 gcpuvkyf Cycle Fix London
 gcx4zkqz Cycle Heaven
 u10kh2h6 Cycle Hub Medway
+gcrjh62w Cycle Inn
 u12gms74 Cycle Medic Norwich
+gfmzs95n Cycle Orkney
+gcpu690f Cycle Power
+gcpucbv5 Cycle Race
 u101vy40 Cycle Revival
+u10x5k4r Cycle Revolution Colchester
+u12b57dh Cycle Revolution Ipswich
+gcptw9mv Cycle Right
 gcr2jg8s Cycle Saviours
+gcppyn2t Cycle Services
+gcqx6u7x Cycle Space Bikes
 gcqx99ez Cycle Space Bikes Ltd
 gcp6u2cf Cycle Sphere Limited
+gcpvrtph Cycle Spirit London
+gcx0qrng Cycle Supreme
 gcw2cpnd Cycle Surgeon
 gcn8t5c1 Cycle Surgeon Dorset
 gcn8tst4 Cycle Tech Bournemouth
 gcp6sqtb Cycle Tech UK - Bordon
+gcw2k87e Cycle Waggle
 gcpdvj2d Cycle Wizard
+gcw9pxve Cycle Works Yorkshire Ltd
 gcpf8bws Cycle Workshop Ltd
+gcp1ps6m Cycle World Wessex
 u105q0pv Cycle-Ops Ltd
+gcm8dt6e CYCLE-TEC
+gcntmx2f Cyclecare Swindon
+u1213j1y Cyclecentric
+gcpz98kz Cycledealia
+gcpv424f Cycledelik
+gcpvj4k6 Cyclefit
 gcn8xjhs Cyclefix christchurch
+gcybk15j Cyclefix Ltd
+gcn8s4c4 Cyclefix, Poole
 u10f8c2y Cyclefixit Hythe
+gcpw070y CycleFleet Ltd
+gfjudc3b Cyclehighlands
+gcpux1mw CycleHoop
 gcqpubje Cyclehouse
+gcuvwbtk Cyclelane
+gcv3m8gx Cyclelife DG2 Wheels
 gcjb6ns9 CycleLife East Devon
 gcpu27mv Cyclelink
 gcn12rm5 Cyclelogical
+gcych2xp Cyclelogical
 gcp90tzd Cyclemandr
 gcm11e0r Cyclemart
+gcem0w4c Cycleology
 gcpu3635 Cycleopedia
 gcq6xe39 Cycles 4u Direct / Midland eBikes
+gcq20c72 Cycles Clements
 gcj42211 Cycles Scuderia
+gcqruej6 Cycles Shark - Bike Store
+u10g8wsv Cycles UK (Canterbury)
+u10q6fth Cycles UK (Chelmsford)
+gcpuzec7 Cycles UK (Greenwich)
+u10mppvh Cycles UK (Leigh-on-Sea)
+u107evwq Cycles UK (Maidstone)
+gcx4e30w Cyclesense
+u101n5y4 Cycleshack (Polegate)
+gcqqmqm1 Cyclestore
 gcx4zxd3 CycleStreet York
+gcpchvwj CycleWand
+gctwgqur Cyclewise Cockermouth
+gctwwk6z Cyclewise Whinlatter
+gcnk3shn Cycleworks
 gcpuve9r Cycleworks London
+gcpxug3w Cycleworx Flitwick
 gcnch4t4 Cyclexperience (Brockenhurst)
 gcn815f0 Cyclexperience (Purbeck)
 gcqeffkt Cycling 2000
+gcqu6s0c Cycling 2000
+gcnhsyz7 Cycling Position
+gcqmv9n6 Cyclist Discount Centre
 gcp9nwry Cyclo Analysis
 gcqvpc21 Cyclo Monster
 gcjszweq Cyclopaedia
 u10hejdr CyCMech
+gcnkzb3z Cycology Bikes (Chippenham)
 gcx19kf8 Cykel House Ltd
 gcp91mtk D&D CYCLES LIMITED
+gcxkx96j Dalby Bike Barn
+gcwtkh6r Dales Bike Centre
+gcuvz66s Dales Cycles
+gcmzu0t8 Dam Group UK
+gcjtnc2x Damian Harris Cycles
 gcqdn81w Damn Dirty Bikes
 gcpc4rsb Dan's Bike Services
 gcz02ede Darke Cycles
@@ -272,287 +526,570 @@ gcpsght1 Datchet cycle repair
 gcq5c5vc Dave Mellor Cycles
 gcrvjxcj Daveraynercyclesport
 gcr0jfsb David Pentz
+gcp18m3q DC Cycles
+u1012xgs DCR Wheels (Lewes)
+gcpkmncp De Novo Velo
+gcpumpv8 De Ver Cycles
 gcpu7z6t Dead Slow Cycles
 gcnnmzf6 Dean Forest Cycles
+gcnnmts0 Dean Forest Cycles
 gcqpy59m Dec's Bikes
+gcpurq29 Deens Garage
+gcptfpmd Dees Cycles
 gcr35g22 Delapre Bike Doctor
+gcnq42nx Delta Bikes
 gcpwkzed DENS Bike Project
+gcpg9dks Destination Bike
 gcqvwc19 Detail Bike Tech
+gcq26zp0 Detour Cycles
+gcvpy553 Deviate Cycles
 gcpchjcj Devils Bykes
 gbvp994g Devon Cycle Repairs
+gbvqzp83 Dialled In Bikes
+gcvurvsc Diamond Cycle Centre
+gcqxc7p5 Dirt Factory Bike Shop
+gcq26wg8 Dirt Works Bikes
+gcq5b6yd Discounted Bikes (appointment only)
 gcntutgd Discover Bikes
+gcntqv48 Discover Bikes Swindon
 u1069d0w Discovery Cycles
+gcqd8qxu DMC Motorcycles (Yamaha Ebikes)
 gcwce4b0 DML Cycle Repairs
+gctbyv42 Dolan Bikes
 gcrcezs0 Dombuildbikes
+gcjv08zn Don Skene Cycles
+gcx0qw7x Don Valley Cycles
+gcuvemdr Dooleys Cycles
 gcpx2g4c Dorvic Cycles
+gcpx2g4c Dorvics Cycles
 gcngrhqv Downamics
 gcpvp2kv Dr NipNip Ltd - Canary Wharf
 gcpuvz2s Dr NipNip Ltd. - Borough
 gcpuyr6h Dr NipNip Ltd. - Tower Bridge
 gcqzyv3k Dr.Bike
+gcrcs5qf Draft Wheelchairs
 gcrwg8kv Drag On Cycles
 gcjtp0p2 Dragon Cycles Limited
+gcp32475 Drayton Cycles
+gcmb0zh3 Drover Cycles
+gfhzejpb Dryburgh Cycles
 gcjfu56f DT Cycle Services
 gc7x3yst Dublin2bike
+gcn9h3hq Ducati Bournemouth
+gcqrgnz2 Ducati Manchester
 u10kjwy1 Duff Cycles
+gfnxpkqr Duncans Cycles
 gfjchq9m Dundee Cycle Hub
+u134xcwe Dunx Cycles
+gcnq42km Dursley Meccanica
 gcrjqpc7 DW Cycle Spares
+gcq9zd39 Dynamic Rides
+gcps5bm3 E Movement
+gcmz9qv7 E Rider Bikes
+gcqrxt51 E-Beic
+gcpm1xge E-Bike Barn
 gcteydkb E-Bike Motor Repairs
+gcp7mgy8 E-Bike Shop (UK Electric Bike Company Ltd)
+gcn8tt56 E-bikes Express
+gcr3zy65 E-Bikes Sales & Repair
 u1065uw2 E-BikesDirect
+gcr88n0d E-Champ Electric Bikes Olney
+u106840v E-go Bikes
+gcntrtdj E-Motion
+gcrpgvvr E-mule
 gcw5bynw E-Radicals
+gcty87zn E-venture Bikes
+gcw9pjnr Earnshaws Cycles
 gcxp3pyh East Durham Cycles Repairs
 gcpvng49 East End Cycles
 u101pcyz Eastbourne Cycles
 gcp1cnj5 Eastleigh Cycle Repairs
+u100ysy9 Easy Pedal Bikes
 gcut3jhc Eat Cycling
+gbyrbhvc Ebike Cafe
+gcr5qm6z Ebike Centres
+gcn2kdkf Ebike Exchange
 u1034n37 Ebike Repairs
+gcpc4rkq Ebike Sussex
+gcjuh76m Ebike UFO
 gcp2vr30 ebike-centre.co.uk
+gbvqqd96 Ebikeist
+gcg0f6ht EBikesNI.com
+gcjw6v4m EC Cycles
 u10xjj4q eCargoBike Colchester
+gcq88cjr Echelon Cycles
 u134x9d6 Echelon Cycleworks
+gcqwurw3 Eco Republic
+gcqzp0v9 Eco Voltz Electric Bikes
 gcnhsqpg EcoMove Bristol
 gcpv9evc Edgware Cycles
+gcvwpp5t Edinburgh Bicycle Coop (Bruntsfield, HQ and online)
+gcybu0kv Edinburgh Bicycle Coop (Newcastle)
+gcvwrucu Edinburgh Bike Fitting
 gcvpnxdv Eds Cycles
+gcpuvg5v Edwardes Camberwell
+gcjjygxg Eelo Folding Electric Bikes
+gcw9pxku ELECTREK
+gcpv6ebs Electric Bicycle Company
+gcnhu99y Electric Bike Sales Bristol
+u12150m0 Electric Bike Sales Cambridge (The Electric Transport Shop)
+gcpn7gw1 Electric Bike Sales Oxford
 gce84245 Electric Bike Store Ltd (ireland)
+gcmy3ud7 Electric Bike Supermarket
+gfjchws5 Electric Bikes Scotland
 gcqdxr0v Electric Life
+gcptb1nr Electric Motorcycles Ltd.
+u12vjc0r Electrifying Cycles
 gcp9p4m3 Element22
+gcvqqn1n Elevation Cycles
+gcpvm6hm Eleven Bikes
+gbumby9g Elm Farm Cycles
+u12b4kxf Elmy Cycles
 u12b4u91 Elmy Cycles Ipswich
 gcpufcqq Elswood Cycleworks
 gcjfn0ns Elswood Velo
+gcp1697v Elves Bike UK and Europe
+gcp169me Elves Bikes UK Ltd
+u1290nxx Emu Electric Bike Company
 gcw90m7q Endurance Hub
 gcmz9dvn Energise Cycles CIC
 gcpguy6d Energise E-bikes
+u104vvvu Energise E-bikes (Tunbridge Wells)
+u101mdss Enigma Bicycle Works
+gchqpqfz Enterprise Cycles
 u10q6d3z Enviro Electric Bikes Ltd
+gcq1fjme Epic Cycle Works
 gcpumb0y EPLUS 9
 gcqdqjer eRIDEJUNCTION
 gcseezdv Erin Bike Hut
 gcwhnu4u Escape Bike Shop
+gfj6e4hq Escape Route
+gcqfwk9n Eskuta
 gct0s4dj Espokes
+gcp5xy37 Espokes (Basingstoke)
+gcn62vs9 Espokes (Wincanton)
+u10m76zn Essex Bicycles
+gcpwdb0f Estarli
+gcpym5fd Evari Bikes
+gcmn9m1v Evolution Bikes (Bangor)
 u100wpfy Evolution Cycles
+gcnrhqf2 Ewatt Tech
 gcmyd7se Ewloe cycles
 gcw1xmdm Ewood Bikes ltd
+gcj7me9v Exmoor Adventures
 u10h4h9x ExN Social Cycle Servicing and Coffee
+gcp46psu Exo - Winchester Bike Hub
+u10h6340 FAB Cycle Services
 u10h1ttr FAB Cycle Services Ltd
+gcpvmuvx Fairlight Cycles
+gbum7frc Falmouth Cycles
 gcnvggv4 Farcycles Bike Shop
 u10p5d5r Farehammobilecyclerepairs
 gcjujj3h Fast Fix Cycles
+gcuuc0r8 Fastrider Cycles
 gcxp3148 Fenland Cycleworks
+u1242c9v Fenland Ebikes
 gfjbwpzp Fife Cycle Centre
+gcnbubqv Figgures Cycles
 gcpuwu69 Finches Emporium
 gctuwdyx Fine tune cycles
+gcpvmd8j Finsbury Cycles
+gcq6y7f6 Fishface Cycles
 gcn88c32 Fit To Ride
+gcvtg7p2 Five Land Bikes
 gcpvjg2r Fix This Bike
+gcpuvy1u Fix Your Cycle (Elephant Park)
 gcpvt2yx Fixlosophy Ltd
 gcw01dwh FL Mechanics
 gcpmr25n Flat Harry's
+gcpmrfht Flat Harry's Cycles
+u1214vn6 Flit
 gcw4hxpf Flow Cycles Ltd
+gcpvhvhz Flying Dutchman Bikes
 gcnqzv6y FlyUp Bikes @ 417 Bike Park
 gcr5q1se FMB Cycles
 gcrfvrvq Foot to pedal bike fit
+gcnc1k8y Forest Leisure Cycling
+gcpucbys Forge 1860
 gcp73ggh Fork in the Road Ltd
 u10kb0r4 Forward Motion Cycle Hub Thurrock
+gcncwuqz Forwards Cycling
 gcuv74jq Fox Cycle Shop
 gcqzwkxw Fox Valley Bikes
+gcwb7b0u Fox Valley Bikes
+gcpvprkg Frankenbike
 gcq7ps5y Fred Williams Cycles
+gcpvntjp Freddie Grubb
+gcpf8cp6 Freeborn
+gcj90cew Freetrike Rehab Cycling
+gcnhsu9g Friction Cycles
 gcpv5k4d Fudge & Sons
+gcpu410u Fudge & Sons - EPSOM
+gcpv48qt Fudge Cycles (Shepherd's Bush)
+gcpshzgt Fudges Cycles (Addlestone)
+gcpufjyr Fudges Cycles (Chiswick)
 gcpnqk3g Fulcycle
 gcpu3v9u Full Cycle Community Bike Project
 gcnkh25p Full Factory Suspension
 gcpvnxjc Fullcity Cycles
+gceyygs3 FUSTLE
+u10xhhs3 Future Bikes
 gctcywen Fylde Cycles Ltd
+gcpchkj5 G-Whizz Cycles
 gcpspxz0 G!RO Bikes & Workshop
+gcv3mbgn G&G Cycle Centre
 gcv00w9d Galloway Cycle Works Ltd
 gcvwqf9z Gamma Transport Division
 u10j4bss Garage 35 Cycles
 gcnhyrvw Gary Harris Cycles
+gcjyg4qy Gateway Cycles
 gcp0ywf6 GC Bike Repairs - Gosport
 gcp1pg0w GC Bike Repairs - Portsmouth
 gcp0znyy GC Bike Repairs - Southsea
+gcuvye38 Gear Bikes
 gcqdkh34 Gear Up Birmingham
+gcx02pfk Geared Up Cycles (Barnsley)
 gcpedzw6 Geared Up Cycles Ltd
 gcpvj344 Geezer bike
+gcp3jdrm Generation Electric (was Electric Avenues)
+gcnnfuyr GeoMetron
 gcr6e14m George Halls Cycle Centre
+gcpuu91s Get A Grip Bicycle Workshop
 gcx4zkr7 Get Cycling
 gcrjdshm GForce Ride Repair
 gcwzfg5y GGear Bike Sales and Servicing
 gctvssfh Ghyllside Cycles
-u120ghfd Giant Cambridge
-u10x5k4e Giant Colchester
-gcpe7px9 Giant Guildford
-u12b57d5 Giant Ipswich
-u12gm2f4 Giant Norwich
-gcpc1tuf Giant Shoreham
-gcx4zrw1 Giant York
+gcpk998s GIN Electric Bikes
 gcnfbs4y Ginges Cycle Repairs
+gcpspxzd GIRO Cycles
 u10qww48 GK Motor Factors
 gcrmvt00 GLC Bicycle technician
 gcrsknjk Glen Valley Cycles
 gcpu5jkq Glides
+gcpfyq07 Gloria
+gcnrhcd0 Gloucestershire Bike Project
 gcwncjum Go Outdoors Penrith
+gcpu0ujr Gocycle
+gcpvpyyu Golden Ride
+gcpvhxhh Goldhawk Bikes
 gcqdkcjb Gorilla Cafe
 gcrdt6vy Gorilla Firm Cycling
 gcybgj79 Gosforth Bike Works
-gfj8cnen Graham Tiso Ltd T/A Alpine Bikes Ltd
 gcn5nqq5 Grand Tor Cycling
 gcrt44wg Grantham (Servicing & Repairs)
 gfjqjue7 Grantown Bike Kitchen
+gcvw0677 Grease Monkey Cycles
 u100y3xh Green Cycles
 gcw0vvz1 Green Machine Bike Shop
-gcrytq3y Greenan Cycles -  Horncastle
 gcry8wy9 Greenan Cycles - Bardney
+gcrytq3y Greenan Cycles - Horncastle
+u1016gsd Greene Wheels
 u10j1vvt Greenlance
 gcvq8bh3 Greenrig Cycles
+u10mmy7e Grips
+gcre57hh Grounds Cycle Centre (Fineshade)
+u121kp61 Grounds Cycle Centre (Hicks Lodge)
 u10h87tg Grove Park Bike Hub
 gcn8xht7 Guardhouse Sports
 u10mm8sz Hadleigh Park Cycles CIC
 u101mfc7 Hailshambikehut.com
 gcn6nprm Hammoon Cycles Ltd
+gcpypjqx Hancocks Cycles
 gcpucwx3 Handlebars Haynes
+gcp6g88p Handsling Bikes
 u103m1ym HANDSOME BICYCLE LTD
 gcq26yxk Happy Bike Malvern
 gcw9ts4v Happy Days UK
 u11h022q Harbour Bikes
 gcqyxu6r hardie's cycles
+gcyh61k1 Hardies Bikes
 gcjf1rkz Hardtail Heaven
 gcj2x933 Hardy Cycles
+gcwc6z5b Hargreaves Cycles
 gcncwm3r Hargroves Cycles
+gcpy8pju Harpenden Cycles
+gbvx2pcd Harrop & Associates (De) Ltd
 gcvwm21b Hart's Cyclery
 gcp6dw8f Hartley’s mobile cycle servicing & repairs
 gcpcswt8 Hassocks Cycle Works
+u103m4rt Hastings Cycles
 u10gt8eu hay cycle engineering
+gcpfjs74 Haywards Heath Cycle Centre
+gcpg2q7r Head For The Hills
+u10j848z Heales Cycles
+gcuws703 Helensburgh Cycles
 gcwnrrxx Helmwind Cycles
 gcpm5qj2 Henley Cycles
+u10spm6m Herberts Cycles
+gcvw0d41 Herbies Bikes
 gcpp7mnx Heyford Bike Service & Repair
 gcew6cmy Hickland Cycles
+gfhzp8x2 Highland Bikes
+gfjxuwdu Highland Bikes (Elgin)
 gcpywjsz Highway Cycles
+gcqcmjvr Hiplok
 gcjdn4jx Hobbs Cycles
 u10gkrpw Holden Cycles
 gcnhtwx4 Holy Spokes! Barton Hill
 gcnhwvbw Holy Spokes! Southville
+gcp7m2vp Hoops Velo Farnham
+gcp64thv Hoops Velo Petersfield
+gcpsq6qb Hoops Velo Walton-on-Thames
+gcp4d8bu Hoops Velo Winchester
+gcpkuycn Horizon Micromobility
+gbvrw58r Hot Pursuit Cycles
+gcpchj99 Hove Cycles
+u12g168p Howards Cycles
 gcpvq9xh HUB VELO LTD
 gcpvjydy Hungry Bikes
+gcpvjupr Hygge Bikes
+gcpsgj7e Hygge Bikes
 gcmzspuk Hype Urban Bikes
 gcwztn5n HYPT Bike Performance
+gcw1vjhz I Cycle Electric Ltd
 gcw63xkw I Cycle Ltd
 u12gmvu3 Icecoldbikes
 gcpvhrf2 Impressed London
 u1048y2e In-Gear Cyclesport
+gcnw5ny5 Independent Bikeworks
+gcwz7rv7 Infinity Cycles Specialized Durham
 gcnhu5c8 Insight Cycles
+gcwycysn Inspiral Cycles
+gcpt974y Intense Cycles UK Ltd
+gcvwrftn Interlaced Cycles
+gcusmub0 Irvine Cycles
 gcpvnhrh Island Bikes
+gcwbwm1c J E James Cycles (Barnsley)
+gcqyzx8x J E James Cycles (Chesterfield)
+gcx01215 J E James Cycles (Rotherham)
 gcx0120k J E James Rotherham
 gcqh1b4c J-Tech Suspension Ltd
-gctbzq6u Jack Parker Cycles
+gcxbx19r J.C. Cook Cycles (Grimsby)
+gcx8bx36 J.C. Cook Cycles (Scunthorpe)
+gcwe05y4 J.D. Tandems
+gcr7xmfh J.Laverack Bicycles
 gctbzq6u Jack Parkers cogs and coffee
+gcpu8z26 JAIMEBIKE
 gcpvn633 Javi Cycle Repair
 gcnzu07p JB bicycle parts & repairs
 gcqzwe0t JeJames Cycles Sheffield
+u10rhk28 JIM AIM MOTORCYCLES
 gcnumrh3 Jim The Bike Guy
+gfj8cfzg JM Richards Cycles
+gcxcbcec Jobes Cycles (East Hull)
+gcx9wzzs Jobes Cycles (West Hull)
+gcrpmfst Joe's Bikes
 gcqcmjud John Atkins Cycles (Leamington) Ltd
+gcqp9gj5 John Geddes Cycles
 gcewn76u John M Hanna Cycles
+gcnhwwp0 John Wood's Cycle Repair Centre
 gcpvgcbk Johns Cycles
 gcx69fbf Jorvik Tricycles
+gcx4zybr Jorvik Tricycles
+gcj8v88r Joshuas Harvest (was Hikobike UK)
 gcpvj344 JP Cycle Recycles
 gcjf22ey JPL Active
 gcpzd57t Js mechanics
 u10rhs2m Judd Cycles
+gcqznf2w Juicy Bike
 gcnk632b Julian House Bike Workshop Bath
+gcr5q6pq Julie's Cycles
+gcngq67j Just Bikes
 gcx70utu Just Riding Along
 gcp3ceee JustRide Bike Doctor
+gcuzgjp2 Katrine Wheelz
+gcmzk92e kcycles
+gcw2m0jv Keep Pedalling
 gcpw3wug Keith Bikes
+gcqne17h Kelsall Cycles
 gcx9z6wu Ken Ellerker Cycles
+gcw2h0pg Ken Fosters Cycle Logic
+gcnb8sq7 Kids & Family Cycles
 gcrnfceq Kierens Bike Tech
+gcuvyud6 Kinetics of Glasgow
 gcp16r3p King of the Mountain Bike Repairs
 gcjdn83h Kings Cycles
 gcppjr7w Kingsmere Bikes
+u120fzz8 Kingsway Cycles
+u12k11my KL Cycles
+u101js45 Kontour Cycles
 gcjdb3vr Kustom Bikes
 gcnhe61y LA Bikesmiths
 gcqdmk8m LADYPOOL CYCLES
 gcpuxx3v Ladywell Village Cycles
+gcvwnzs7 Laid Back Bikes
+gcpvn3sw Laka Trade LTD
 gctu9vwd LAKE DISTRICT BIKE HIRE LTD
 gbujpb6b Lakeside Cycles
 gcvkdp4k Lanark Cycles
+gcqbbxm4 Land Rover Bikes
 gcpuuevw Lap Bikes
+gcpvjdx7 LAP Bikes
+u107f4bg Larkfield Cycles
+gchbh2xv Launceston Cycles
+gcnnf1bq Launch Bikes
+gcrvrs24 Launchburys Cycles & Motorcycles
+gcpur8eq Le Bicycle
 gcqntz45 Leadout Cycles Ltd
 gcwugepd Leadout Performance LTD
 u10nd97e Lee Valley Cycles
 gcqw1gsy Leek Cycle Solutions
 gcpfwp39 leeli cycles
+gcpvp81y Leftfield Bikes (Canary Wharf)
+gcpuc01t Leftfield Bikes (Richmond)
+gcrhgyfy Leisure Outlet
+gcpwmnxy Leisure Wheels
+gcj894hz Leisure-life South West
 gcqn8yv6 Leon Cycle Repair
 u10mhfve Les's Cycles
+gcvz87pv Leslie Bike Shop
 gcpvnpf3 Lestro Cycles Ltd
 gcpzdyu4 Letchworth (Servicing & Repairs)
 u1012mk6 Lewes Cycleshack
 gcnhv5dj Life Cycle
+u128ktvg Lifecycle UK (Bildeston)
 u128ktvg LifecycleUK
 gcrwemwv Lincoln Cycle Centre
 gcpvj344 Lion Plaza Bike Service
+gcp1h9g8 LIOS Bikes
 gcp6tdr3 Liphook Cycles
+gcx4zrxq Liv Store York
 gcnv2evb LJB Cycles
 gcpstcnm LKY7 Sports
 u10rw2pt Lobbs Cycles
+u10gww0j Locks of Sandwich Cycles LTD
 gcptpfux London Bike Hub
+gcpvq398 London Bike Studio
+gcpvhsw8 London Green Cycles
+gcpuwjed London Recumbents
 gcpus30z London Spokes Ltd
 gcrhgj9e Long Eaton Cycles
 gcne8qct Long Hollow Cycles
+u12p8h19 Louth Cycle Centre
 gcpkncxp Love My Bike Shop
+gcuvvdyp Love-ebikes
+gcpw7nsd Lovelo Cycle Works
 gcnx0tpu Lucky 13 Bikes - Bespoke Workshop
+gcpvhxuz Lunar Cycles
+gcr4ktkg Lutterworth Cycle Centre
 gcx29zgy M Check Cycles
+gcmygc9z M.E.S. Marine & Powersports Centre (Yamaha Ebikes)
 gcpsrksv M.G. Cycles
 gcjf1n8u M.J. Cycleworks
+u12ccpju Madgetts Cycles
 gcpmpdu3 Maidenhead Cycle Hub
 gcpg7qye MAISON DU VELO
+gcpvrpm8 Mamachari London
 gcpvj344 Manchester Bike Kitchen
+gcw2k87e Manchester Bikes
+u134xb02 Mandarin Cycles Lowestoft
+u12gmpxv Mandarin Cycles Norwich
 gctydh8t Manuka Cycleworks
+gctydwj9 Manuka Cycleworks Limited
 gcwj1thu Mapdec Cycle Works
 gcumpv6n Mapes of Millport
+gcpusqr2 Marcus' Bikes
 gctchqu1 Mark Ackers
 gcpmqw33 Marlow Cycles
+gcpc314q Mason Progressive Cycles
 gfnkvuzr Massey's bike repairs
+gcr5bweh Matt Bottrill Performance Coaching
 gcqentjb Matthew Clarke
 gcqf9n7g Matts Cycle Repairs
+gcqd3hf3 MB Bikes
+gcp6xu6n MB Cyclery
+gcey90z0 Mc Convey Cycles
 gcey2qf4 Mech Monkey
 gctbfvcj Mecycle Cafe & Bike Workshop
+gcnkr30b Melksham Cycle Centre
 gcpcdxv0 MeloVelo
 gcqcmrn7 Mercia Cycles
 gcw17e69 Merlin Cycles
+gcsexr28 Michael Blast (Motosyko)
+u1347tdu Michaels Cycles
+u1290pqq Micks Cycle Centre
 gcqkyzez Midlands Cycles
+gcqkyzgz Midlands MTB & Leisure
 gcvxwzmb Mighty Cycles
+gcqcu1bx Mike Vaughan Cycles
 gcpduf76 Mike's Bike Workshop
+gchqxp0w Mikes Bikes
+gfjm2gsp Mikes Bikes Aviemore
+gcxdq4q3 Minster Cycles
+gcw0ejmn MiRiDER
+gcntrepu Mitchell Cycles
+gcnrj0pj Mitchell Cycles
+gcy8n3cy Mo-Tech Bikes
+gctbvgt3 MODA Bikes
+gcexm7wg Modmo
 gcpuf1uy Moloko Cycling
 u10jwubr MOMENTUM CYCLES
 gfhyzrbb Monsterbike
+gcp64yhk Montague Sports
 gcwgvr24 Moonglu
+gcpu8bb5 Moore's Cycles (Teddington)
+gcpu8mzv Moore's Cycles (Twickenham)
+gcvbjrf7 Moov Electric
 gcpvhcqf Morton cycles
+gcn8uzym Motabitz Cycles and Leisure (Ferndown)
+gcndx0ww Motabitz Cycles and Leisure (Salisbury)
+gcn8tm8q Motabitz Cycles and Leisure (Winton)
 gcvnwups Motion Cycle Repairs
+gcw0uxu0 MotoGB
 gcjsz6zw Motorlegs Cycle Workshop
 gcpje6kz Mountain Mania
 gcny7wqs Mountain Mania Cycles
 gcpw8u2s MOUNTAIN MANIA CYCLES
+gceu98ne Mourne Cycles
+u100f6fc Mr Cycles
+gbum8rs5 MT3 Cycles
+gcw1yrju MTB Monster
 gcnv1kcn Mud Dynamics Ltd
+gbypznpr Mud Sweat and Gears
 gcmudw3p mule cycles
+gcjf3b2x N D Cycles
 gcjf1xbh nationwide ebikes
+gcqryydm Never Mind The Bike Shops
 gfh7k09r Nevis Cycles (Fort William)
-gfh7k09r Nevis Cycles Ltd
 gcxcf4z7 New Life Cycle's hull
+gcmfeu1c New Street Cycles
 gcrmvtuj Newark Cycles
+u10pvqrp Newdales
 gcnr86pm Newent Bicycle Maintenance
+gcr35jwv Newlec Cycles
+gcnbv02j NF Bikes Limited
 gcjjvn9d Nicks Bike Services
 gcwtn6rp Nigel’s Cycle Shed
+gcpuvz2s Nip Nip
+gcqenb9b Nippon e-bikes
 gcperthz Nirvana Cycles
 gcrkwvbm No Two Cycles
 u12gywjt Norfolk Cycle Workshop
 u12gg0d6 Norfolk Electric Adventure
+gcey8gyv Norm's Bikes
+gcpvjugg North Sports Group
+gcqrvbsy North West Mountain Bike Centre
+gcpvkxtn Northern Heights Bikes
+gcx7vz4c Northern Ride
 gcqd5j5k Northfield Cycles
 gcr5qqw2 Northside Bikes
 gcyctegp Northumbria cycle services
+gcqnyx56 Northwich Cycles (G&B Accessories Ltd)
+gcptwd2g Northwood Cycle Depot
 u12gk797 Norwich Bicycle Repair Co-operative
 gcrjnt4h Nottingham Bikeworks
-gcr7x7yv Oakham (Fittings)
 gcr7x7yt Oakham (Servicing & Repairs)
+gcr7xk8b Oakham Cycle Centre
+gfh0gqne Oban Cycles
 gcqr1zh5 OBRIENBIKES
 gcvrkruy Ochil Bike Tech
 gcqx99ew Odlin MTB
+gfh75xhm Off Beat Bikes
+gcn3qdr9 Offcamber
+gcj07wgb Okehampton Cycles
+gcpv5s7y Olive
+u1012mch Olsen Bikes
 gcpug550 Oma Bikes Ltd
-gcpug550 Oma Cargo Bikes
 gcpvq1rh On & On Cycles
 u10mpp4j On The Brakes
 gcw3uzfm On Yer Bike Cycles
@@ -560,75 +1097,155 @@ gcw582zm On Yer Bike Lancaster
 gcxn7egt On Yer' Bike!
 gcqdyn55 On Your Bike - Birmingham
 gcpvn02k On Your Bike - London
+gcpfzjsk On Your Bike (East Grinstead)
 gcjfgeq9 On Your Bike Recycled Cycles
 gcpu6dpf On Your Bike Repairs
+gcq2vqs4 OnBike Electric Bikes
+gcmvbeu8 One Planet Adventure
+u10hb7mc OneSixSix Velo
 gcjkggdj ONITsports
 u12mkbcq Open Sky Cycles
+gfhz4stv OrangeFox Bikes
 gcewneg1 Orba
 gcpqq671 OTEC BIKES
+gcg37bb3 Outdoor Life
 gcsvh2gy Outdoors Ramsey Ltd
+gcr8e78z OutnAbout
 u1215sh4 Outspoken Cycles
+u12141bh Outspoken Cycles (Eddington)
+u12gmqmc Outspoken Cycles (Norwich)
+gcpn7evx OxBykes - Iffley
+gcpne2ts OxBykes - Wolfson
+gcxkx96h Pace Cycles
+gcwddub5 Paceline Cycles
 gcr1ggyy Paddox Cycles
+gcwcdbws Padgetts (Yamaha Ebikes)
+gcvbm27c Palace Cycles
+u10h23hw Panagua Bikes
 gcphz7g8 Pankhurst Cycles
+gcpvngb8 Paradise Cycles
+gcpe506r Parcours Velo
 u1215kf3 Park Mobility Cycle Hub
 gcjfr6z3 Parrett Trail Bikes
+gcj2prpp Partridge Cycles
+gcpuz61c Parts and Labour Cycles
+gcqbbwx1 Pashley Cycles
 gcqu7434 Past & Present
+gcqmmcrt Pau Run and Ride (Trentham)
 gcw16zdz Paul Hewitt Cycles
+gcwdpujr Paul Milnes Cycles
+gcw7cefd Paul Pedals
 gcybyyxu Paul TheBikeWizard
+gcpz9ckz Pauls Bikes
+u12ett39 Pauls Cycles
 gcyb98rh Peach's Cyclery
 gcqwurmv Peak Ascent Cycles
+gcqqzxg0 Peak Cyclesport
+gcqycfeb Peak eBikes
 gfnr2511 Peak Performance Cycle Solutions
 gcqxpery Peak Tri Store
+gcqy6f69 PeakePedals
 gcqy9zdw Peakland Cycles
+gcq4428u Pearce Cycles
 gcpucbys Pearson Cycles
 gcpc5qyd Pebble & Spoke
 gcqzm61e Pedal
+gcjf60f2 Pedal & Chain
 gcpj3p7u Pedal & Watts
 gcpug8mt Pedal Back Cycling Wandsworth
 gcpugsbh Pedal Back Cycling West Brompton
+gcrwgdrr Pedal Electric Cycles
 gcp7sybn Pedal Heaven
+gcphjtnk Pedal On
 gcp408bm Pedal Pitstop
+gcjszjrd Pedal Power Cardiff
+gfnmf5b1 Pedal Power Cycle Centre
+gcpjfyux Pedal Power Cycles
 u12b56m4 Pedal Power Cycles Ltd
 gcx0qngk Pedal Power Doncaster
+gcrhhquy Pedal Power Loughborough
 gcvmwxmu Pedal Power Scotland Limited
+gcnhevnc Pedal Progression
 u12gmkdx Pedal Revolution
+gcnntx8g Pedal Syndicate
+gcnntx1m Pedalabikeaway (Forest of Dean Cycle Centre)
 gcjt5hp7 Pedaling Dreams
 gcpcjm8m Pedalmoore
+gcvwppde Pedals Bike Care (Edinburgh)
+gcvwcr2d Pedals Bike Care (Fife)
 gcjve9ye Pedals Newport Bike Shop
+gcpxhjs2 Pedalworks Bike Shop
 u134xcrq Pedalz
+u1347wrm Pedalz
+gcxnxq8z Peddlers Cycles
+gcpsybvj Pedibal
+gcqmwfkt Peloton Rebel
 gcq7qg5g Pendeford Bike Hub
 gcmz4k77 Peninsular Cycle Services
+gcwdnc4c Pennine Cycles
 gcvtz62n Pentland Cycles
 gcpvnyun Perlie Rides
+gcpugquz Personal Bikefit
+gcrg403n Peterborough Cycle Hub
+gcuvz830 Philip Lang Cycles
+gcewj4hu Phillip McCallen Ebikes
+u100yg9m Phoenix Cycles (Eastbourne)
 gcqujn4x PICKERINGS BIKES
 gcmzv900 Picton Cycles
 gcpg8d8b Pilgrim Cycles
+gcpvhbyf Pinarello
+gcvm457y Pipedream Cycles
+gcj4ehn1 Planet Bike
+gcq5xt91 Plush Hill Cycles
 gcey6ps6 Podium4Sport
 gcw2m16m Popup Bikes Manchester
 gcnhcfzb Port Velo Cycle Works
 gcemtuw7 Portadown Cycle Hub
 gcvqgymf Portbikes
 gcpc5vn4 Porteur Bikes + Coffee
+gcn5yw2g Powabyke UK
+gctc5myw Power Station Electric Bikes
 u12gm20c Power2Cycle
 gcngdfwh PowerCycle
+gcrhgjmg Powered Bicycles
+gcp724sn Precise Performance
 gcychb77 Premium Cycle Workshop LTD
 gcw1f5dg Preston Cycles
 gcr5npb7 Prime Pedals
+u12148rb PRIMO Cycles Jesus Lane
 u120fxrv PRIMO Cycles, Grand Arcade
 gcxger3d Priory Cycleworks
 gcx4zf2g Procycle
+gfj3y3sd Progression Bikes
 gcvvbhuu Project Canni Bicycle Workshop
 gcvwpxje ProjektRide
+gcwghuce Prologue Performance Cycling
+gcn77nm3 Pronto Bikes
+gcpfgbym Propain Bikes
 u10442fh Propel Bikes
+gcwf4ehq Proper Bike Shop
 u101fprn Proper Cycling
 gcpf956n PT Bike Services
 gcwcfw46 Push Bike Workshop
+gcpvq0f3 Push Cycles
+gcnquhyf Quella
+gcmzv754 Quinn Cycles
 gcjn9v57 R-T-S Cycles Ltd
+gcpv4q5n R.S.I.(Cycles & Motors)Limited
+gcqd3hf1 Race Co Cycles UK
+gcrk22c8 Race Hub
 gfjp02qb Racecraft Bikes Limited
+gcpvrwcb Racer Rosa Bicycles
+gcwbt6gw Racescene UK
 u12b1ubs Ranelagh cycle warehouse
 gcmzeq89 Raphael Tommasini
 gcpv7d2q Rapid Scooter Master
+gcpug13n Raptor Bikes
+gcpuy9nk Rat Race Cycles
 gcw0qf9t Ratcliffe sports
+gcp6781m Raw Bike Co
+gcpchvfj Rayment cycles
+gcpuk5zv Rayvolt UK
 gcm15y01 Re_cycle Cycles
 gcpj6kk2 Re-Biked Ltd
 gcnm0s4b REALLY USEFUL BIKES, cargobike specialist since 2006
@@ -639,30 +1256,62 @@ gcp9hfc5 Recycled Cycles Ltd
 gcmytec4 Recyclist
 gcvpqg60 Recyke-a-bike Repair
 gbvn9ufw Red Brick Cycles
+gcqf9nmt Red Rocket Lifestyle
 u10jdft4 Redbridge Cycling Centre
+gcjbggfy Redchilli Bikes
 gcq9e8wp Redditch Bicycle Repairs
+gcxh3q2s RedSky Bikes
 gcp32pxj Refresh Cycles
 gcnt6f5q Refurbished Frog Bikes
+gcpnk8uy Reg Taylor Cycles
 u105cw3k Reilly The Titanium Bike Co
+gfnhx1b5 REMbikes
 u10jg7cs Remedy Cycleworks
+u10fdg5e Renhams Cycles
+gcn8w6up Renovatio Bikes
 gcqjb3tq Repair and Ride
 gcx9ynr5 Repair2ride
 gcrr6jp1 Retford Cycles
 gcnhzh6z Revivedcyclesbristol
 gcpdjv7b Revolution Cycle Sport - Service & Repair
+gcnpm4z7 Revolutions
+gcnht0tz Revolutionworks
 gcpvdtfz RGcycleworks
 gcpcjn5z Rhythm & Bikes
+gcw63q0k Ribble Valley E-Bikes
 gcr1221e Rich Repairs
 gcpvseuw Richard's Bike Service
+gcrcexq3 Richardsons Cycles (Huntingdon/Pell&Parker)
+gcxsyf4q Richardsons Cycles (Scarborough)
+u10mnzk6 Richardsons Cycles Leigh-on-Sea
 gcpuc0eu Richmond Cycle Centre
+gcpu8zqg Richmond Cycles
+gcqrmxd8 Rick Green Cycles
+gcn0979w Ride
 gcw8dp2e Ride & Roam
+gcnw5km0 Ride 24/7
+gcp9nrrt Ride and Glide
+gctu3d5c Ride Bikes
+gcjt4t8z Ride Bikes Wales
+gcvu6hze Ride Innerleithen
+gchc0t70 Ride It Cycles
+gcpvhf8k Ride LEV
+gbuj457q Ride On E-Bikes
+gfjmdter Ride Scotland
+gcpwpzb4 Ride St Albans
+gcz02ed6 Ride Sunderland - Cycle World
+gcw3kpvm Ride-On
 gcpvj344 Rideit.co
 gbuj4h4k RideOn Penzance
 gcncz8rs rideride Cycle Workshop, Bassett, Southampton
 gcp18wtf rideride Cycle Workshop, Bitterne Park Southampton
+gcpwzbxs Riders in Gear
+gcpjw3k8 Rides on Air Cycles
 gcnvrx1k Ridgeway Cycles
+gcp66293 Rightbike Petersfield (Owens Cycles)
 gcpcvq42 Rik´s Bikes
 gfnt07q6 Ring Cycle
+gce7y00p Ring Of Gullion Cycles
 u10qr922 Riverside Cycle Centre
 gcptyc7x Riverside cycles
 gcwf30y5 Riverside Ebikes & Cycles
@@ -670,39 +1319,73 @@ gcp3rf21 RJW Cycle Works
 gcvbhwzz RM Cycleworks
 u10d2r8m Rmcycles Ltd
 gcmygwn8 Road and Trail
+gcjvs64t Roam Bikes
 gcpcukwn Rob's Cycle Repairs
 gcpq5mjz Robin’s Bicycle Workshop
 gcpsr6ds robsbikeshack
+gcpy2kyy Rock & Road Bikes Ltd
 gcmzfw33 Rock Bike Servicing and Repairs
+gcn87xpj Rockets & Rascals
+gbvp4zuw Rockinbikes
+gcg11v93 Roe Valley Cycles
 gcph6jg5 Rokitcyclery
 gfhbtdfu Roll Outdoors
 gcq7rx5h Rollin Recreation
 gcnhv5d2 Rollquicker Ltd
 gcnhburs Roltec Cycles Limited
 u10dj3y4 Romney Cycles Kent Ltd
+gcqptptn Ron Spencer Cycles
+gcxfems1 RooDog eBikes
+gfj2kvpw Root EV
+gcvpetx7 Roots Cycles
 gcpgv9p6 Ross Cycles
+gcqmwps2 Rourke Cycles
 gcxnxwvr Route 1
 gcj834jr Route 2 bikes
 gcrnk88v Route 6 Cycles
+gcnx0wve Roylan Cycles
+gcrbp6z1 Royston Cycles
 gcqs5uub Rugeley Bicycle Repairs
+gcn63nkx Rulle #65
+gcqs39ce Run And Ride
 gcpsvgv2 Runway Cycling
+gcpsv9kw Runway Cycling
 gctgbgr5 Rusland Velo
 gcqzwtpm Russell's Bicycle Shed
 gcputpnq Rustbucket Bicycles
 gcmvgc0s Ryan Morley Cycle Centre
+gcvwdxu9 Ryan's Bike Surgery
+gcjtec6x RyanBuildsWheels
+u109bcjx Rye Bay E-bikes
 gcr2jtf4 Sabbath Cycles
+gcpmqkdm Saddle Safari
 gcj2x9j0 Saddles & Paddles
+gcw8d6ju Saddleworth E bikes
+gcn8fzqm Samways and Son
 gcrhfd8j SawleyCycles
+gcpvjvq1 SBC Cycles
 gcvtbk68 Scot Cycles
+gcez1esq Scribe Cycling
+gcydssdr SCRUB Cycles
 u109c1bq ScrumpE-bikes
+gcpz72qf Scuff Wheels
+gcpuqzbp Se20cycles
 gcpuv9nj SE5 Cycles Ltd
+gcpuy90n Seabass Cycles
 gcp06tce Sean the Cyclist Cycling Services
 u107s9z2 Senacre Cycles
+gcp1ehdq Service de Velo
 gcnt80s8 Servizio Workshop
+gcqxd6yd Sett Valley Cycles
 gcq27bcn Severn Cycleworks
 gcyt4p8d Shab2fab
+gcxdq676 Shark Bikes
+u10jxr41 Shenfield Cycles
 gcrjmsyu Sherwood Cycle Repair
+gcrnrqc4 Sherwood Pines Cycles
 gcq7d580 Shifnal Cycles
+gcpmezmp Shift eBikes
+gcmydygf Shotton Cycles Ltd
 gcvqmtw6 SHRALP Bicycle Repairs
 gcp7xnu1 Shred Cycles
 gfnkdxn5 Shred it Cycles
@@ -712,17 +1395,30 @@ gcvj1hfu Sick Cycles
 gcpvj344 Sidcup Cycles Workshop
 gcj8qk3r Sidmouth Cycles
 u104vurg Sigma Mobile Cycle Maintenance
+gcpu2zmk Sigma Sports (Hampton Wick & online)
+gcqrm5sw Sigma Sports (Wilmslow)
 gcyb0ds0 Sigscycleservices
 gcj2rw5w Silk Cycles
 gcqqzxum Silk Road CC
+gcqh1cmh Silver E Riders Limited
 gcjv999t Silverfish Service Centre
 gcp7y9e6 Silvester Brothers
+gcyk29hr Simon Porteous Cycles
+gcpwukmh Singular Cycles
 gcxn6hc9 Skinnergate Cycles
 gfnkytfy Skyline Cycles
+gcnqysuz Slam69
 gcewrwgd Slane Cycles
+gfmbhe9k Slater Sports
 gcrtw8m1 Sleaford Spokes
 gcpv5r2r Smartrideuk
+u134cwem Smilebikes
+gcjbdj4c Soanes Cycles
 gcvwnvrp Society Cycles
+gcpvqzpz Soigneur Bike Fitting
+gcp1kcqu Solent Cycles (Fareham)
+gcp1h872 Solent Cycles (Lee-on-the-Solent)
+gcvn47kw Solid Rock Cycles
 gcw9dpqg Sort My Ride
 gcq6rh2u Soul Bikes
 gcvwr0j1 Soul Cycles
@@ -730,84 +1426,167 @@ gcpc5ku1 South Coast Bikes
 gcp9tt7u South Downs Bikes
 gcp9pmne South Downs Bikes - Broadwater
 gcp9n6hc South Downs Bikes - Goring
-gcpvj344 South Downs Service Centre
 u10h8pep South London Cycles
+gcj49tz9 Southfork Cycles
 gcnhsskv Southville Bikesmiths
+gcwc37pk Sowerby Brothers Cycles
 u11h0rhm SP Cycles
 gcpv4mfm Sparks
-gbuyzdvj Specialized  Concept Store - Saltash
 gcr4ku2t Speedhub
 gchwmw7f Spin Doctor Bike Repairs
 gcnkw6bt Spindles Bikes - Corsham
 gcnkqs7g Spindles Bikes Whitley
 gcqzp0n2 Spire Bikes
 gcn9fqm0 Spire Cycleworks
+gcnhsyf2 Spoke & Stringer
+u1290scr Spoke and Motor Electric Bikes
 gcp53s9k Spoke Mechanic
+gcutzb8c Spokes - Inverclyde & Renfrewshire
+gcqms7hf Spokes Bikeshop
 u10q5pk5 Spokes Cycle Care and Repair
 gcp959w2 spokes cycles
+gfjc5yhu Spokes Cycles (Dundee)
+gfn082r1 Spokes Cycles (Fife)
 gcx53bz0 Spokey Dokey Bikes
 gcuu1qem Sprockets Cycles
+gcpv11b6 ST3IKE
 gcwkyjg7 Stage 1 Cycles
 gcw27cpv Stakeys cycles
+gcqrdwcb Stamford Cycle Co.
 gcret418 Stamford Cycleworks
+gcpc5y7e Stanforth Bikes
+gcpyphnh Stanley Bridge Cycles
+gcqyk99x Stanley Fearn Cycles
+gcx9y9qt Star Bikes
+gcnhv3fc Starling Cycles
+gcyber2w Start Fitness
+gcw1xjm6 Static Bikes
 gcpvrzn9 Station Bicycles
+u10j21vx Stayer Cycles
 gcybgbtv Steel Town Cycles @ NE6
 gcnhskyg Sterlands Cycles
 gcpkwcf9 Steve's Bike Repair
 gcpc82hg Steyning Bicycle Repair
 gcvpnm08 Stirling bike surgery ltd
 gcvpqey9 Stirling Cycles
+gcndx102 Stonehenge Cycles
+u10n9grb Stort Valley Cycles
 gcq3u2jz stourportcycles
 gcpt43j9 Stows Cycles
+gctvst4v STRADA
+gcp94v68 Strada Hand Built Wheels
 gcq8ctyv Strata Cycles Limited
 gfj9twr3 Strathmore Cycle Hub
 gcpuexq4 Stratton Cycles
 gcjurekv Strawberry line cafe and cycle project
 gcqund2v Stretton Bikes
+gcpvn62h Strype Street Cycles
 gcw3mvuj Stubbylee community project
+gcv0w92h Studio Velo
 gcn58tuw Stuntman Mechanix
+gcvwrhbr Substance Cycles
+gcvwd8gb Substance Cycles (Queensferry)
 gcnhmy2t Sully's Workshop
 gcpne1x8 Summertown Cycles Ltd
+gcm45nh9 Summit Cycles
+gcjtq2cc Sunset Cycles
+gcnx0pw2 Super 7 Bikes
+gcp2u746 SUPER73
 gcw2chup Superior Cycles LTD
 gcrjqepq Supermechanich
-gcrjqds4 SuperMechanicH
+u12k1ssz Surf 55
 gcpfbuf4 Surrey Hills Bikes
+u10xwvwv Sussed Out Suspension
+gcxhs6pw Sutton Bank Bikes
 gcpu6yvv SW Bicycle Company
+gcnbubyt Sway Cycles
+gcr2jh26 Sweatband.com
+gcr20xf5 Swift Carbon UK
+gcntrwvq Swindon Cycles
+gcpkr4u2 Swinley Bike Hub
 gcqmwbdj Swinnerton Cycles
+gcps5bm5 Swish Cycles
 gcp1jpbm SymesBikes
+gcn88c1q Synch
+gfj27868 Synergy Cycles
+gcemzg30 T McCabrey Cycle Centre
+gcnk3cxn Take Charge Bikes
+gcwfhuez Talio Electric Bikes Europe
+gcqg36jt Tamworth Yamaha (Yamaha Ebikes)
+gcp0td90 TAV Cycles
 gcr5wr3n TCG Cycles
+gcybdcrj Team Cycles
+u10pvy0u Tekmotiv
+gcpd87x6 Terra Cycling
 gcrg38zg Terry wright cycles
+gcnm0y8w Terry's Cycles (Bike Shops Bristol)
 gcw3vngk Testa MTB Servicing
 gcpq3gpj Thame Cycles Ltd
 gcqpcpwc Thatto Cycles
 u104epvg THE AEIGHT BIKE COMPANY
+gcjmuzh8 The Afan Valley Bike Shed
+gcnqnnxq The Ark Cycles
+gcdtfk4f The Autopart centre / Wray Cycles
 gcx77bv4 The Beard Cycleworks
 gcpf01vc The Bicycle Barn
+gcp3nw2u The Bicycle Chain - Chichester
+gcncwm3x The Bicycle Chain - Southampton
+gcjfgfcz The Bicycle Chain (Bridgwater)
+gcq04m00 The Bicycle Chain (Hereford)
+gcjf1xbg The Bicycle Chain (Taunton)
+gcjuhfzr The Bicycle Chain (Weston Super Mare)
+gcn1g2qq The Bicycle Chain (Yeovil)
 gcx59xqh The Bicycle Clinic
 gcp9xp7r The Bicycle Exchange
+gctbwrs2 The Bicycle Lounge
 gcpu3pgc The Bicycle Service
 gcvwpr7g The Bicycle Works
 gcjfgg8p The Bicycle Workshop
 gcpus2d6 The Bicycle Workshop
+gbvn6zds The Bike Cellar
+gcpsf562 The Bike Company
+u1215s5f The Bike Depot
 gcxhxdzj The Bike Doctor
+gcnqnp65 The Bike Drop (Stroud)
+gcmyweke The Bike Factory
 gcfcjfm5 The Bike General
 gctbnqjs The bike guys
 gcp6qvtb The Bike Guys
+gceyycdu The Bike House
 gcjv15wv The bike hut st mellons
+gcwnrrxx The Bike Inn
+gcrjh78n The Bike Lounge
 gcw9yh43 The Bike Mill
 gcr8t6uh The Bike Racks
 gcpjwv0r The Bike Repair Man
 gcnqkh34 The Bike Shack
 gcpkc2p7 The Bike Shack
 gcpvrccd The Bike Shack Leyton
+gcj4eds8 The Bike Shed (Barnstaple)
+gcj2uvgq The Bike Shed (Crediton)
+gcj2x9dg The Bike Shed (Exeter)
+gcj88cyr The Bike Shed (Outta Town)
 u10ur4kk The Bike Shed Kent
 gcns3dwj The Bike Shed Wiltshire
 u103tfx5 The Bike Shed.
+gceq0861 The Bike Shop
+gcptrxre the BIKE shop (North Harrow)
+gcyg1tcg The Bike Shop Alnwick
+gcmzbb7y The Bike Shop Moreton
+gcrjw2c3 The Bike Shop Nottingham
 gcyb9esp The Bike Shop Swalwell
+gcjszdqb The Bike Shop Wales (Cardiff)
+gcjsxu85 The Bike Shop Wales (Penarth)
 gcpcdhrv The Bike Side Ltd.
 gcvwpx59 The Bike Smith Causewayside
 gcpcmsum The Bike Tailor
+u10eum28 The Bike Warehouse (Faversham)
+u10kk6gz The Bike Warehouse (Gillingham)
+u105smk8 The Bike Warehouse (Sevenoaks)
+gcw08ecb The Bike Works (Skelmersdale)
+gcnqjnqg The Bike Works (Stroud)
 gcwfh0ps The Bikes College
+gcubekk1 The Break Pad
 gcqfsq3d The Broom Wagon Cyclery
 u1045633 The Buxted Bike Workshop
 gcu2qfjn The Chainline Biycle Repair
@@ -815,24 +1594,38 @@ gcpkc2ng The City Cycle Company
 gcpcumwn The Cogfather
 gcpgqb82 The Cogfather (South Godstone)
 gcpusjrx The Common Cyclist
+gbumg183 The Custom Bicycle Company
 gcpz98x4 The Cycle Agents
+gcqp3y84 The CYCLE Centre
+gcpg2qwv The Cycle Collective
+gcp43b38 The Cycle Company (Shawford)
 gcnfjfjg The Cycle Company Romsey
+gcp5wfku The Cycle Emporium incorporating Winklebury Cycles
 gcybezh4 The Cycle Hub
 u127x9y4 The Cycle Hub Swaffham
 gcpvrxse The Cycle MOT
 gcpvj344 The Cycle Project UK
 gcqcu6hp The Cycle Recycler
 u10x5k4q The Cycle Room
+u12ccqb7 The Cycle Shack
 gcr545e1 The Cycle Shed
+u124fn2s The Cycle Shop
 u10j6du9 The Cycle Store
+gcq9een1 The Cycle Studio Redditch
 gcewn7qx The Cycle Zone
 gcpuxxmz The Cyclery Lewisham LTD
 gcenwgum The Cyclery Service Centre
+gcpvs7g2 The Cyclestore
 gcpxke7u The Cycling Hub
 gcycujv3 The Cycling Institute
 gcnhtk29 The Cyclo Analyst
+gcpp9yuc The Cyclogical Shop
 gcjtjvp7 The Dropbar Workshop
+gcw52r9e The Edge Cycleworks
+gcybz7dc The Electric Bike Shed
+gcpyc24p The Electric Bike Vault
 gcpvvgjw The Family Bike Club
+gcn9r0t2 The Forge Cycleworks
 gcmvgn01 The Friendly Bike Mechanic
 gcv3quy1 The Frothy Bike Co
 gcpuc0jr the good life.bike
@@ -841,87 +1634,162 @@ gcpvq3r6 The Hackney Peddler
 u10hb8x1 The Halcyon Cycle Clinic Limited
 gcrjtd5k The Hub Cycle Workshop
 gcp18x8q The Hub Cycleworks
+gcncxsmd The Hub Cycleworks
+gcwyhtfh The Ironhorse Cyclery
 gcpugqzg The Kensington Cyclery LTD
 gcp2zkpy The Local Spokes Man
 gcpuvxfr The London Bicycle Repair Shop
+gcpvj7r0 The London Bicycle Workshop
 gcpuccjt The London Cycle Workshop
 gcpuu00v The London Cycle Workshop
 gcpv113m The London Cycle Workshop
 gcpufqnf The London Cycle Workshop
+gcnu89h1 The Marlborough Bike Company
 gcptfrvu The Mobile Bike Doctor
+u124n53c The Motorist Centre
 gcpx5z1f The Pedal Pro
 gbuw7zf2 The Performance Room - Threezero12
+gcpgs0y1 The Plan Group (Yellow Jersey)
 gcp0zt7t The Pompey Cycle Hub
 gcrbp5sz The Pure Bicycle Company LTD
 gcpejz4m The Riders Hub
+gcp3nqks The Riders' Guild Ltd
 gcmzutm3 The Rolling Fix Liverpool Cycles
+u120gpku The School Run Centre
+gcjvs01q The South Wales Bicycle Company
 gcpemj4k The Spokesman Bicycle Workshop
 gcp7zuj4 The Surrey Bike Mechanic
 gcq5c5y1 The Trailhead Bicycle Company
+gcp7m3f4 The UK Electric Bike Company (E-Bike Shop)
 gcpuk0jf The Village Bike Shop
 gcqe5453 The Walsall Cycle Hub
 gcp0zkzg The Wheelhouse
 gcpu1jze The Wheelie Good Bike Guy
 gcn09k42 The Wheelie Good Bike Shop
+gcnckjjc The Woods Cyclery
 gcwzsb5b The Works Cycle Repair and Servicing
 gfj0y27n The Workshop
 gcybb8ku The Workshop by Mario
+gcpe6u1s The YT Mill, Surrey Hills
 gcqdhwvf Thecycleguys
 gcybfvwb theSHED
+gcjfggef Thorn Cycles (aka SJS Cycles)
+gbyrbjkx Tilleys
 gcjjv8h0 TJ CycleWorx LTD
+gcnhv06p TLD Cycles
 gcpvnh48 tokoyobike
+gcpvnh48 Tokyobike (Shoreditch)
 gcjcwn6y Tom's Bike Shed Ltd
+gcnqyqyg Tomcat
 gcptdz1n Toni Granola Cycles
 gcqzvg2c Tony Butterworth Cycles
 gcnepbd3 Toolbox Cycles Uk
+gbum7uz5 Top Gear Electric Bikes
+u12802vw Torque Bikes
 u10qzztk Torque Collective Ltd
 gcpu2gxf Torque Electric
 gcuvz53z Torvelo
+gctvmgsq Total Adventure Bike Hire
+gcfch5np Total Cycling
 gfnmq8u4 Total Endurance Cycles
+gcnk6638 Total Fitness Bath
 gcpucp13 Town Bikes
+gcp0ynwn Town Bikes
+u1214cmh Townsends Light Blue Cycle Centre
+gcqzv9qb Towsure
 gbumbmkm Tr1Cycles
 gcqfybxx Trail Surge UK
+u10199zd trainSharp Cycling
 u101dsx1 Trainsharp Cycling Limited
+gcr8te0z Transition Cycles
+u10t8kd2 Travers Bikes
+gcpzx8dp Trax Cycles
 gcp0ywbw Trent's Bike Shack
+u12etsuu Tri Harder
+gcn1uddq Tri UK (Evans/Yeovil)
+gcwf3pu4 Triangle by J's Cycles - Guiseley
 gfnkqyqd Trinity Frameworks
+u10jf1c8 Triton Cycles
+gcwbhr7v True North Cycle Hub
+gcpumfme Try Before You Bike **T/A PedalUK
+gcnkh9ys TT Cycles
 gcqjd60g Tushingham Electric Bikes
+gcvu6m0s Tweed Valley Bikes
+gcmvv26x Tweeks Cycles
 gcpmzm6g Twenty-2 Cycleworks
+gcpu982b Twisted Wheels - visits by prior appointment only
+gcq6qzzx Two Wheels
+gcnzs85j TY Cycles
+u107n8tu UK Electric Bike Centre
 gfk36ed9 ULLAPOOL BIKE HIRE REPAIRS
+gcey951u UMove
 gcrhk2r5 Unicycles
 gcpvj46b Unit 5 Cycles
 gcrk7vy0 Unit 9 cycle works
+gcnx25jf Unity Moto
+gcnjngmr Uprise Bikes (Bristol)
+gcjjv1xp Uprise Electric (Swansea)
+gcjjtszf Uprise x Trek
 gcybtrrq Urban cycles
 gcpvjhwq Urban Cycology Ltd
+u109bfnb Urban eFleet
+gcp8bz4j VAARU Cycles
 gcrkgcnm Valecycles
 u10j69pt Vandome Cycles Limited
 gcpkkz45 Vanguard Cycles
+gcw176c7 Velduro UK
 gcqc6pj4 Velo Atelier
+gcqvw33m Velo Bavarian
 gcncv34u Velo Care Ltd
+gcg61b9b Velo Culture
+gcn8wdef Velo Domestique
 gcqrjp53 Velo Edge
 gcy8jcm9 Velo Electric
+gcy8n33n Velo Electric
 gcq5cd80 Velo Fit
 u10q7teu Velo Love
 gcprcd6w VELO ROOM LTD
+u10x1u7e Velo Schils Interbike
 gbvnekyd Velo-smith Ltd
 gcyckq8p Velo28 Bike Services
+gcpueg4c Velobello
 u104yjhq Velocipede Cycles Ltd
 gcqp8gbf VeloClean Bicycle Services
 gcp6c29g Veloline LTD
+u12ccqj1 Velomont
 gcrn5ezm Velony Cycle Workshop
 gcqkz788 Velorunner
+gcpnf0sz Velospeed Electric Bikes (Oxford)
 gcphu8sk Velospeed Electric Bikes Ltd
+gcxbxq1b VeloSport (Cleethorpes)
+gcpug021 Velosport (London)
+gcnmyb5z Veloton
+gcr804nr Veloworx
 gcqdk0px Venture Bikes
 gcpvjnhc VIA
 gcyb9vep Vielo Sports
 gcndwm3f Virago Trail Co.
+u12ffz3e Vires Velo
+gcx9s7zy Vive le Velo
 gcuy5mxs Volt & Spoke Glasgow
+gcpuvz3k Volt Electric Bikes
+gcrnnd7h Voltz Bikes
 u104yp1v Vousden’s Velos
 gcpv5y1s VRIDE
 gbux3un6 Wadebridge Bike Shop
+gcqzw30d Waller BMX
+gcpuht7f Wallington Cycles
+gcw1ezcc Wallis Cycles
+gcpvrmb6 Walthamstow Cycles
+gcpn7nue Walton Street Cycles
 gcqe0c9h Wardys Cycle Ltd
+gcn2ru7d Wareham Cycleworks
+gcpn6vjq Warlands Botley Road Cycles
 gcqptp8m Warrington Cycle Hub
 gcp1697v Warsash Cycles
 gcqc6rg1 Warwickshire Cyces
+gcqc6pz6 Warwickshire Cycles
+gcqbbyp1 Warwickshire eBikes
 gcyc2j01 WATBike Cycling Services
 gcpvq3cw Way Cycles
 gcwxqwff Weardale Cycle Workshop
@@ -930,33 +1798,64 @@ gcpexrfu WeFixYourBike
 gcjm6pdb Welsh Coast Cycles
 gcp408br Wessex Bike Repairs
 gcuyju2t West End Outdoors
+gcxjv4t6 Westbrook Cycles
+gcj9uc3g Westhill Electric Bikes
 gcxph64r WET ROCK N RIDE
 gcpsm8mk Weybridge Cycles
+gctvrgn4 Wheelbase Cycles (HQ)
+gcwdy2uq Wheelbase Yorkshire
 gcpcb82t Wheelhouse Bikes
 gcn8dtkd Wheelie Bike Shop
+gfnxpkzb Wheelie World
+gfnxmyr7 Wheelie World
 gby1w0kz Wheels & Co Ltd
+gcn6k68w Wheels Cycles
+gcuzzm3f Wheels Cycling Centre
+gcw9pk6j Wheelspin Cycles
 gcxu814k Wheely Active CIC
+gcp3phyf Whizzbikes
+u103s84m Whyte Bikes
 gcpvpx2s Wicked Bikes
+gcw6qkhu Wicked Bikez
+gcp05x7v Wight Bike Eco Solutions
+gcp06t1n Wight Mountain
 gcns4suf Wilbur’s.Wacky.Workshop
+u104yhgx Wildside Cycles
 gcnx2bhe WILLIAMS CYCLES
+gcvq0zc3 Willow Bike
+gcy529u9 Willow eBikes
+gcrkpjkt Windmill Wheels
+gcp1jg04 Windwave
+gcjky0hv Winspace UK
+gcw0dvqb Winstanleys Bikes
 gcmz3kpq WIRRAL BIKE SHOP
 gcmz2qtr Wirral Way Bikes
+gcqrvpnm Withington Cycles
 u1015zbg WLDLFE bikes
 gcpegq7m Woking Bikes
+gcpegnh9 Woking Yamaha Centre
 gcwf5gnq Woodrup Cycles
 gcw8uq19 Woods Bicycle Service and Repair
+u13hbdm6 Woods Cycles Ltd
+gcqry9qp Woodsons Cycles
+u10t0n7w Woosh Bikes
 gcq3hem8 Worcester Cycle Centre
 gcjsyuhm Workhorse
-gfj0y27n Workshop Cycles
 gcpsrwfx Woven Velo
 gcwf0ns2 Wrose Cycling Services
 gctfkz7b Wyre Cyclefix
+gcpuz8r6 XO Bikes (Lewisham)
+gcpuex7d XO Bikes (Wandsworth)
+gcp17hww Xtremity Sports
 u10m9w3n Yellow Jersey Cycles
+gcw2q5dj Yelo Bike Club
 gcqsh4u2 YMracing
+gcpv2mug YOIKOTO
 gcx4zwhv York Cycleworks
 gcx0mfmt Yorkshire Bike Shack CIC
 gcxsykpq Yorkshire Coast Cycles
 gcpsm9gp Zabikes Pro Cycle Repair Workshop
 gcpvnxrh ZELO - Hackney
 gcpv4cdr ZELO - White City
-gcpv4cdp Zelo Mobile Workshop
+gcqy7wcu Zepnat Cycles
+gcnpz1kh Zerobikes

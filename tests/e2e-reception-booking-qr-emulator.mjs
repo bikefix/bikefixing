@@ -81,7 +81,6 @@ async function run() {
     await shopPage.fill('#new-customer-email', 'maya@example.com')
     await shopPage.fill('#new-bike-make', 'Brompton')
     await shopPage.fill('#new-bike-model', 'P Line')
-    await shopPage.fill('#new-service-title', 'Full Service & Cable Replacement')
     await shopPage.fill('#new-job-notes', 'Rear gear cable frayed')
     await shopPage.click('[data-testid="btn-book-in-qr"]')
 
@@ -265,7 +264,6 @@ async function run() {
     assert.equal(await recPage.inputValue('#new-bike-make'), 'Brompton')
     assert.equal(await recPage.inputValue('#new-bike-model'), 'P Line')
 
-    await recPage.fill('#new-service-title', 'Puncture Repair')
     await recPage.click('[data-testid="btn-book-in-qr"]')
     await recPage.waitForSelector('[data-testid="customer-tracking-qr-svg"] svg')
     const secondQrSvg = await recPage.innerHTML('[data-testid="customer-tracking-qr-svg"]')

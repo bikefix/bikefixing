@@ -2313,4 +2313,198 @@ describe('Parts Catalogue, Pictures & Storefront Pages', () => {
     expect(job.services.length).toBe(0)
     cleanupDetail()
   })
+
+  it('renders part picker and catalogue items in rounded-square tile grids with make-match and selected states', async () => {
+    localFirst.setRole('shop', { displayName: 'Alex', shopName: 'Camden Cycles' })
+    await localFirst.savePart({
+      id: 'p_tile_1',
+      title: 'Brompton Hinge Clamp',
+      make: 'Brompton',
+      category: 'Frame',
+      itemPrice: 18,
+      labourPrice: 5
+    })
+    await localFirst.savePart({
+      id: 'p_tile_2',
+      title: 'Schwalbe Marathon Plus',
+      make: 'Schwalbe',
+      category: 'Tyres',
+      itemPrice: 38,
+      labourPrice: 15
+    })
+    await localFirst.savePart({
+      id: 'p_tile_3',
+      title: 'Continental Gatorskin',
+      make: 'Continental',
+      category: 'Tyres',
+      itemPrice: 42,
+      labourPrice: 15
+    })
+
+    // 1. Parts Catalogue renders category grid and item tile grid
+    const catEl = document.createElement('div')
+    const cleanupCat = renderJobsView(catEl, {}, {}, { section: 'parts' })
+    const catItemGrid = catEl.querySelector(
+      '[data-testid="parts-catalogue-table"] [data-testid="part-picker-item-grid"]'
+    )
+    expect(catItemGrid).not.toBeNull()
+    expect(catItemGrid.classList.contains('part-picker-item-grid')).toBe(true)
+    const flatCatTile = catItemGrid.querySelector('.part-picker-row.part-picker-row-catalogue')
+    expect(flatCatTile).not.toBeNull()
+    expect(flatCatTile.querySelector('.part-picker-catalogue-actions')).not.toBeNull()
+
+    // Drilling into Tyres renders both tyre tiles inside part-picker-item-grid
+    catEl
+      .querySelector('[data-testid="parts-catalogue-table"] button.part-picker-cat-btn[data-part-category="Tyres"]')
+      .click()
+    const drilledCatTiles = catEl.querySelectorAll(
+      '[data-testid="parts-catalogue-table"] [data-testid="part-picker-item-grid"] .part-picker-row'
+    )
+    expect(drilledCatTiles.length).toBe(2)
+    cleanupCat()
+
+    // 2. JobView part picker renders make-match & selected tile classes inside part-picker-item-grid
+    await localFirst.saveJob({
+      id: 'job_tile_grid',
+      name: 'Brompton C Line',
+      theBike: { make: 'Brompton', model: 'C Line' },
+      status: 'ToDo',
+      services: []
+    })
+    const detailEl = document.createElement('div')
+    const cleanupDetail = renderJobView(detailEl, {}, { id: 'job_tile_grid' })
+    const detailItemGrid = detailEl.querySelector(
+      '[data-testid="detail-part-results"] [data-testid="part-picker-item-grid"]'
+    )
+    expect(detailItemGrid).not.toBeNull()
+    const bromptonTile = detailItemGrid.querySelector('.part-picker-row')
+    expect(bromptonTile.classList.contains('part-picker-row-make')).toBe(true)
+    expect(bromptonTile.classList.contains('part-picker-row-selected')).toBe(false)
+
+    // Clicking + Add highlights the tile as selected, and clicking minus clears it
+    detailEl.querySelector('[data-detail-quick-add-part="p_tile_1"]').click()
+    await new Promise((r) => setTimeout(r, 20))
+    const selectedTile = detailEl.querySelector(
+      '[data-testid="detail-part-results"] [data-testid="part-picker-item-grid"] .part-picker-row'
+    )
+    expect(selectedTile.classList.contains('part-picker-row-selected')).toBe(true)
+
+    detailEl.querySelector('[data-detail-quick-dec-part="p_tile_1"]').click()
+    await new Promise((r) => setTimeout(r, 20))
+    const unselectedTile = detailEl.querySelector(
+      '[data-testid="detail-part-results"] [data-testid="part-picker-item-grid"] .part-picker-row'
+    )
+    expect(unselectedTile.classList.contains('part-picker-row-selected')).toBe(false)
+
+    // 3. Selecting an item inside a category marks its category (and ancestor categories) as selected
+    await localFirst.savePart({
+      id: 'p_tile_chain_1',
+      title: 'KMC X11 Chain',
+      category: 'Drivetrain - Chains',
+      itemPrice: 28,
+      labourPrice: 10
+    })
+    await localFirst.savePart({
+      id: 'p_tile_chain_2',
+      title: 'Shimano 11s Chain',
+      category: 'Drivetrain - Chains',
+      itemPrice: 32,
+      labourPrice: 10
+    })
+    await localFirst.savePart({
+      id: 'p_tile_cass_1',
+      title: 'Shimano 11-32 Cassette',
+      category: 'Drivetrain - Cassettes',
+      itemPrice: 45,
+      labourPrice: 15
+    })
+    await localFirst.savePart({
+      id: 'p_tile_cass_2',
+      title: 'Shimano 11-34 Cassette',
+      category: 'Drivetrain - Cassettes',
+      itemPrice: 49,
+      labourPrice: 15
+    })
+
+    // Re-render JobView to pick up new parts, drill into Drivetrain -> Chains, add 2x chain
+    cleanupDetail()
+    const detailEl2 = document.createElement('div')
+    const cleanupDetail2 = renderJobView(detailEl2, {}, { id: 'job_tile_grid' })
+    expect(
+      detailEl2
+        .querySelector('[data-testid="detail-part-results"] button.part-picker-cat-btn[data-part-category="Drivetrain"]')
+        .classList.contains('part-picker-cat-btn-selected')
+    ).toBe(false)
+
+    detailEl2
+      .querySelector('[data-testid="detail-part-results"] button.part-picker-cat-btn[data-part-category="Drivetrain"]')
+      .click()
+    detailEl2
+      .querySelector(
+        '[data-testid="detail-part-results"] button.part-picker-cat-btn[data-part-category="Drivetrain - Chains"]'
+      )
+      .click()
+    detailEl2.querySelector('[data-detail-quick-add-part="p_tile_chain_1"]').click()
+    await new Promise((r) => setTimeout(r, 20))
+    detailEl2.querySelector('[data-detail-quick-add-part="p_tile_chain_1"]').click()
+    await new Promise((r) => setTimeout(r, 20))
+
+    // Stepping up to Drivetrain: Chains is highlighted as selected, Cassettes is not
+    detailEl2
+      .querySelector('[data-testid="detail-part-results"] [data-part-cat-path="Drivetrain"]')
+      .click()
+    const chainsCatBtn = detailEl2.querySelector(
+      '[data-testid="detail-part-results"] button.part-picker-cat-btn[data-part-category="Drivetrain - Chains"]'
+    )
+    const cassettesCatBtn = detailEl2.querySelector(
+      '[data-testid="detail-part-results"] button.part-picker-cat-btn[data-part-category="Drivetrain - Cassettes"]'
+    )
+    expect(chainsCatBtn.classList.contains('part-picker-cat-btn-selected')).toBe(true)
+    expect(chainsCatBtn.textContent).toContain('2 items · 2 added')
+    expect(cassettesCatBtn.classList.contains('part-picker-cat-btn-selected')).toBe(false)
+
+    // Stepping up to All: Drivetrain is highlighted as selected, Tyres is not
+    detailEl2.querySelector('[data-testid="detail-part-results"] [data-part-cat-path=""]').click()
+    const drivetrainRootBtn = detailEl2.querySelector(
+      '[data-testid="detail-part-results"] button.part-picker-cat-btn[data-part-category="Drivetrain"]'
+    )
+    const tyresRootBtn = detailEl2.querySelector(
+      '[data-testid="detail-part-results"] button.part-picker-cat-btn[data-part-category="Tyres"]'
+    )
+    expect(drivetrainRootBtn.classList.contains('part-picker-cat-btn-selected')).toBe(true)
+    expect(drivetrainRootBtn.textContent).toContain('4 items · 2 added')
+    expect(tyresRootBtn.classList.contains('part-picker-cat-btn-selected')).toBe(false)
+
+    // Removing the chain clears the selected highlight on Drivetrain
+    drivetrainRootBtn.click()
+    detailEl2
+      .querySelector(
+        '[data-testid="detail-part-results"] button.part-picker-cat-btn[data-part-category="Drivetrain - Chains"]'
+      )
+      .click()
+    detailEl2.querySelector('[data-detail-quick-dec-part="p_tile_chain_1"]').click()
+    await new Promise((r) => setTimeout(r, 20))
+    detailEl2.querySelector('[data-detail-quick-dec-part="p_tile_chain_1"]').click()
+    await new Promise((r) => setTimeout(r, 20))
+    detailEl2.querySelector('[data-testid="detail-part-results"] [data-part-cat-path=""]').click()
+    expect(
+      detailEl2
+        .querySelector('[data-testid="detail-part-results"] button.part-picker-cat-btn[data-part-category="Drivetrain"]')
+        .classList.contains('part-picker-cat-btn-selected')
+    ).toBe(false)
+    cleanupDetail2()
+
+    // 4. Quick Add drawer on JobsView omits the legacy dropdown and Add Part button
+    const jobsListEl = document.createElement('div')
+    const cleanupJobsList = renderJobsView(jobsListEl, {})
+    jobsListEl
+      .querySelector('[data-action="toggle-job-parts-labour"][data-job-id="job_tile_grid"]')
+      .click()
+    const quickDrawer = jobsListEl.querySelector('[data-testid="job-parts-labour-drawer-job_tile_grid"]')
+    expect(quickDrawer).not.toBeNull()
+    expect(quickDrawer.querySelector('#quick-part-select-job_tile_grid')).toBeNull()
+    expect(quickDrawer.querySelector('[data-action="quick-add-catalogue-part"]')).toBeNull()
+    expect(quickDrawer.querySelector('[data-testid="quick-part-results-job_tile_grid"]')).not.toBeNull()
+    cleanupJobsList()
+  })
 })

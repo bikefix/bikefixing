@@ -55,6 +55,7 @@ const emulatorSuites = [
   'tests/e2e-cloud-functions-emulator.mjs',
   'tests/e2e-cross-browser-link-sync-emulator.mjs',
   'tests/e2e-cross-browser-three-engines-sync-emulator.mjs',
+  'tests/e2e-parts-customers-multi-device-sync-emulator.mjs',
   'tests/e2e-customer-multi-device-sync-backup-emulator.mjs',
   'tests/e2e-sync-merge-conflicts-emulator.mjs',
   'tests/e2e-cloud-backup-fields-emulator.mjs',

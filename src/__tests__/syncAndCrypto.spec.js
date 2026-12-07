@@ -3458,4 +3458,119 @@ describe('Sync, Encryption, LAN & Conflict Resolution', () => {
     expect(resWithCustomers.customersCount).toBe(2)
     expect(localFirst.getCustomers().length).toBe(2)
   })
+
+  it('syncs batch CSV customers, respects part/customer tombstones against updateLog replay, clears removed fields, and merges single LAN buckets safely', async () => {
+    localFirst.resetState()
+    localFirst.setRole('shop', {
+      displayName: 'Alice Owner',
+      shopName: 'Thames Cycles',
+      openingHours: 'Mon-Sat 9-6',
+      geohash: 'gcpvj0du'
+    })
+
+    // 1. Synchronous customer CSV import creates distinct customer_upsert events for EVERY row (not dropped by 500ms dedup)
+    const custCsv = [
+      'First Name,Last Name,Email,Phone,Address 1,Town,Post Code',
+      'Sam,Hill,sam@example.com,07700900111,10 High St,London,NW1 8QH',
+      'Jo,Reed,jo@example.com,07700900222,22 Canal Rd,London,E2 9AA'
+    ].join('\n')
+    const custImport = localFirst.importCustomersFromCsv(custCsv)
+    expect(custImport.importedCount).toBe(2)
+    const custUpsertEvents = (localFirst.state.updateLog || []).filter(
+      (e) => e.type === 'customer_upsert'
+    )
+    expect(custUpsertEvents.length).toBe(2)
+
+    // 2. Booking/job saving with customer contact also records customer_upsert
+    await localFirst.saveJob({
+      id: 'job_auto_cust',
+      name: 'Brompton C Line',
+      customer: { name: 'Max Rider', phone: '07700900333', email: 'max@example.com' },
+      services: []
+    })
+    const maxCust = localFirst.findMatchingCustomer({ phone: '07700900333' })
+    expect(maxCust).not.toBeNull()
+    expect(
+      (localFirst.state.updateLog || []).some(
+        (e) => e.type === 'customer_upsert' && e.customerId === maxCust.id
+      )
+    ).toBe(true)
+
+    // 3. Clearing optional fields (customer postcode, part weight) stays cleared on merge,
+    //    and deletePart tombstone prevents stale remote part_upsert in updateLog from resurrecting the part
+    const savedPart = await localFirst.savePart({
+      id: 'part_sync_tomb',
+      title: 'KMC X11 Chain',
+      itemPrice: 28,
+      labourPrice: 12,
+      weight: 5
+    })
+    expect(savedPart.weight).toBe(5)
+
+    const beforeDeletePayload = JSON.parse(JSON.stringify(localFirst.getPayloadFromState()))
+    localFirst.deletePart('part_sync_tomb')
+    // Clear Sam's postcode and ensure later updatedAt
+    const sam = localFirst.findMatchingCustomer({ email: 'sam@example.com' })
+    await localFirst.saveCustomer({
+      ...sam,
+      postcode: ''
+    })
+    await localFirst.saveCustomer({
+      ...localFirst.findMatchingCustomer({ email: 'jo@example.com' })
+    })
+    const samUpdated = localFirst.findMatchingCustomer({ email: 'sam@example.com' })
+    samUpdated.updatedAt = (beforeDeletePayload.updatedAt || Date.now()) + 10000
+    const localAfterEdits = localFirst.getPayloadFromState()
+
+    // Simulate remote side still holding stale Sam with old postcode + stale part_upsert in updateLog
+    const remoteSam = beforeDeletePayload.customers.find((c) => c.id === sam.id)
+    remoteSam.updatedAt = samUpdated.updatedAt - 5000
+    beforeDeletePayload.updateLog = [
+      ...(beforeDeletePayload.updateLog || []),
+      {
+        id: 'evt_stale_part',
+        type: 'part_upsert',
+        partId: 'part_sync_tomb',
+        partData: { ...savedPart, updatedAt: Date.now() + 20000 },
+        timestamp: Date.now() + 20000
+      }
+    ]
+    const merged = localFirst.mergeStatePayloads(localAfterEdits, beforeDeletePayload)
+    expect(merged.parts.some((p) => p.id === 'part_sync_tomb')).toBe(false)
+    expect(merged.deletedPartIds).toContain('part_sync_tomb')
+    const mergedSam = merged.customers.find((c) => c.id === sam.id)
+    expect(mergedSam.postcode).toBeUndefined()
+
+    // Re-saving a part with a previously deleted ID removes it from deletedPartIds
+    await localFirst.savePart({ id: 'part_sync_tomb', title: 'KMC X11 Waxed', itemPrice: 34 })
+    expect(localFirst.state.deletedPartIds).not.toContain('part_sync_tomb')
+
+    // 4. Single-bucket LAN SSE merge for parts preserves existing local jobs & settings
+    localFirst.SyncManager.settings.passphrase = 'lan-bucket-secret-2026'
+    const senderState = {
+      ...localFirst.getPayloadFromState(),
+      parts: [
+        {
+          id: 'part_lan_only',
+          shopId: localFirst.getActiveShopId(),
+          title: 'LAN Synced Rotor',
+          itemPrice: 30,
+          labourPrice: 15,
+          updatedAt: Date.now() + 5000
+        }
+      ],
+      deletedPartIds: []
+    }
+    const partsBucket = localFirst.splitPayloadIntoBuckets(senderState).parts
+    const encPartsBucket = await E2EE.encrypt(partsBucket, 'lan-bucket-secret-2026')
+    const applied = await localFirst.SyncTargets.LocalLAN._applyIncomingCiphertext(
+      encPartsBucket,
+      'other_device_writer',
+      'parts'
+    )
+    expect(applied).toBe(true)
+    expect(localFirst.state.parts.some((p) => p.id === 'part_lan_only')).toBe(true)
+    expect(localFirst.state.jobs.some((j) => j.id === 'job_auto_cust')).toBe(true)
+    expect(localFirst.getCustomers().length).toBeGreaterThanOrEqual(3)
+  })
 })

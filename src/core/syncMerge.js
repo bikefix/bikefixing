@@ -94,13 +94,13 @@ export function assembleBucketsIntoPayload(bucketMap = {}, currentYear = CURRENT
   const bikesB = bucketMap.bikes || {}
   const partsB = bucketMap.parts || {}
   const pagesB = bucketMap.pages || {}
-  const updatedAt = Math.max(
-    jobsB.updatedAt || 0,
-    bikesB.updatedAt || 0,
-    partsB.updatedAt || 0,
-    pagesB.updatedAt || 0,
-    Date.now()
-  )
+  const updatedAt =
+    Math.max(
+      jobsB.updatedAt || 0,
+      bikesB.updatedAt || 0,
+      partsB.updatedAt || 0,
+      pagesB.updatedAt || 0
+    ) || Date.now()
   const jobsProfile = jobsB.profile || {}
   const partsProfile = partsB.profile || {}
   const pickBucketProfile = (key) => {
@@ -607,9 +607,21 @@ export function mergeStatePayloads(
           strategyResolved.customer.add(c.id)
         }
         if (preferIncoming) {
-          customerMap.set(c.id, { ...existing, ...c })
+          const isFullRecord =
+            c.name !== undefined || c.phone !== undefined || c.email !== undefined
+          customerMap.set(
+            c.id,
+            isFullRecord ? JSON.parse(JSON.stringify(c)) : { ...existing, ...c }
+          )
         } else {
-          customerMap.set(c.id, { ...c, ...existing })
+          const isFullRecord =
+            existing.name !== undefined ||
+            existing.phone !== undefined ||
+            existing.email !== undefined
+          customerMap.set(
+            c.id,
+            isFullRecord ? JSON.parse(JSON.stringify(existing)) : { ...c, ...existing }
+          )
         }
       }
     })
@@ -631,14 +643,20 @@ export function mergeStatePayloads(
       } else if (isRemoteSide && conflictStrategy !== 'latest') {
         strategyResolved.part.add(p.id)
         const preferRemote = shouldPreferRemote(eTs, pTs)
-        const winner = preferRemote ? { ...existing, ...p } : { ...p, ...existing }
-        if (!winner.signature && existing.signature) winner.signature = existing.signature
-        if (!winner.ownerPublicKey && existing.ownerPublicKey) {
-          winner.ownerPublicKey = existing.ownerPublicKey
+        const winnerSrc = preferRemote ? p : existing
+        const olderSrc = preferRemote ? existing : p
+        const isFullWinner = winnerSrc.title !== undefined
+        const winner = isFullWinner ? { ...winnerSrc } : { ...olderSrc, ...winnerSrc }
+        if (eTs === pTs) {
+          if (!winner.signature && olderSrc.signature) winner.signature = olderSrc.signature
+          if (!winner.ownerPublicKey && olderSrc.ownerPublicKey) {
+            winner.ownerPublicKey = olderSrc.ownerPublicKey
+          }
         }
         partMap.set(p.id, winner)
       } else if (pTs > eTs) {
-        partMap.set(p.id, { ...existing, ...p })
+        const isFullIncoming = p.title !== undefined
+        partMap.set(p.id, isFullIncoming ? { ...p } : { ...existing, ...p })
       } else if (pTs === eTs) {
         const mergedPart = { ...existing, ...p }
         if (!mergedPart.signature && existing.signature) mergedPart.signature = existing.signature
@@ -768,13 +786,18 @@ export function mergeStatePayloads(
           (!strategyResolved.customer.has(evt.customerId) &&
             evt.timestamp >= (existingCust.updatedAt || 0))
         ) {
-          customerMap.set(evt.customerId, {
-            ...(existingCust || {}),
-            ...evt.customerData
-          })
+          const isFullEvt =
+            evt.customerData.name !== undefined ||
+            evt.customerData.phone !== undefined ||
+            evt.customerData.email !== undefined
+          customerMap.set(
+            evt.customerId,
+            isFullEvt ? { ...evt.customerData } : { ...(existingCust || {}), ...evt.customerData }
+          )
         }
       }
     } else if (evt.type === 'bike_upsert' && evt.bikeId && evt.bikeData) {
+      if (!deletedBikeSet || !deletedBikeSet.has(evt.bikeId)) {
       const existingBike = bikeMap.get(evt.bikeId)
       const histMap = new Map()
       ;[...(existingBike?.history || []), ...(evt.bikeData.history || [])].forEach((entry) => {
@@ -802,16 +825,22 @@ export function mergeStatePayloads(
           history: mergedHistory
         })
       }
+      }
     } else if (evt.type === 'part_delete' && evt.partId) {
       partMap.delete(evt.partId)
     } else if (evt.type === 'part_upsert' && evt.partId && evt.partData) {
+      if (!deletedPartSet || !deletedPartSet.has(evt.partId)) {
       const existingPart = partMap.get(evt.partId)
       const evtUpdatedAt = evt.partData.updatedAt || evt.timestamp || 0
       const existingUpdatedAt = existingPart?.updatedAt || 0
       if (existingPart && strategyResolved.part.has(evt.partId)) {
         // Respect conflictStrategy winner already chosen between local and remote
       } else if (!existingPart || evtUpdatedAt > existingUpdatedAt) {
-        partMap.set(evt.partId, { ...(existingPart || {}), ...evt.partData })
+        const isFullEvt = evt.partData.title !== undefined
+        partMap.set(
+          evt.partId,
+          isFullEvt ? { ...evt.partData } : { ...(existingPart || {}), ...evt.partData }
+        )
       } else if (evtUpdatedAt === existingUpdatedAt) {
         const mergedPart = { ...existingPart, ...evt.partData }
         if (!mergedPart.signature && existingPart.signature) {
@@ -821,6 +850,7 @@ export function mergeStatePayloads(
           mergedPart.ownerPublicKey = existingPart.ownerPublicKey
         }
         partMap.set(evt.partId, mergedPart)
+      }
       }
     } else if (evt.type === 'log_update' && evt.habitId && evt.dateKey) {
       const habit = habitMap.get(evt.habitId)
@@ -840,6 +870,7 @@ export function mergeStatePayloads(
         }
       }
     } else if (evt.type === 'habit_upsert' && evt.habitId && evt.habitData) {
+      if (!deletedSet || !deletedSet.has(evt.habitId)) {
       const existing = habitMap.get(evt.habitId)
       if (
         !existing ||
@@ -869,6 +900,7 @@ export function mergeStatePayloads(
         if (mergedSignOff) existing.signOff = mergedSignOff
         existing.services = mergeJobServices(existing.services, evt.habitData.services)
         existing.chat = { ...(evt.habitData.chat || {}), ...(existing.chat || {}) }
+      }
       }
     }
   })
@@ -989,6 +1021,7 @@ function itemComparableSignature(kind, item) {
       labourPrice: Number(item.labourPrice || 0),
       price: Number(item.price || 0),
       customerSelectable: Boolean(item.customerSelectable),
+      weight: item.weight !== undefined && item.weight !== '' ? Number(item.weight) : null,
       jobDescription: String(item.jobDescription || item.content || '').trim(),
       image: String(item.image || '').trim()
     })

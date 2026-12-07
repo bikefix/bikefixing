@@ -126,7 +126,6 @@ async function run() {
 
     // 4. Create a job for the bike, edit it, mark Ready, share it (check zero-knowledge), then mark Collected
     await page.click('[data-action="new-job-for-bike"]')
-    await page.fill('#new-service-title', 'Super Secret Repair')
     await page.click('[data-testid="btn-save-new-job"]')
 
     await page.waitForFunction(() =>

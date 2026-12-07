@@ -307,6 +307,7 @@ export function renderJobView(container, app, params = {}) {
       : false
     const directDropOffTime =
       job.booking?.shopConfirmedTime || job.booking?.customerDropOffTime || ''
+    const chatSoundOn = localFirst.NotificationService?.isSoundEnabled?.() !== false
 
     wrapper.innerHTML = `
       <div class="job-detail-nav">
@@ -381,7 +382,49 @@ export function renderJobView(container, app, params = {}) {
             : ''
       }
 
-      <div class="card edit-card" style="border-top: 5px solid ${bikeColor};">
+      <div class="card edit-card" data-testid="job-chat-card">
+        <div class="card-text" style="padding: 0;">
+          <div id="job-chat-messages" class="job-chat-messages"></div>
+          ${
+            !isCustomer && featureOptions.mechChatTemplates
+              ? `
+            <div data-testid="chat-quick-templates" style="display:flex; gap:6px; flex-wrap:wrap; margin: 8px 0;">
+              ${CHAT_QUICK_TEMPLATES.map(
+                (t) =>
+                  `<button type="button" class="btn btn-text btn-sm" data-chat-template="${escapeHtml(t.text)}">${escapeHtml(t.label)}</button>`
+              ).join('')}
+            </div>
+          `
+              : ''
+          }
+          <div class="chat-input-row" style="align-items: center; margin-top: 8px; margin-bottom: 0;">
+            <input type="text" id="chat-msg-input" placeholder="Write a message about this bike..." />
+            <button
+              type="button"
+              id="btn-toggle-chat-sound"
+              data-testid="btn-toggle-chat-sound"
+              class="btn btn-text btn-sm"
+              style="padding: 6px 8px; flex-shrink: 0;"
+              aria-label="${chatSoundOn ? 'Mute chat sound' : 'Unmute chat sound'}"
+              aria-pressed="${chatSoundOn ? 'true' : 'false'}"
+              data-sound-enabled="${chatSoundOn ? 'true' : 'false'}"
+              title="${chatSoundOn ? 'Chat sound on (click to mute)' : 'Chat sound off (click to unmute)'}"
+            >
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="display:block;">
+                <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+                ${
+                  chatSoundOn
+                    ? '<path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path><path d="M19.07 4.93a10 10 0 0 1 0 14.14"></path>'
+                    : '<line x1="22" y1="2" x2="2" y2="22" data-testid="chat-sound-off-slash"></line>'
+                }
+              </svg>
+            </button>
+            <button type="button" id="btn-send-chat" class="btn btn-primary btn-sm" style="flex-shrink: 0;">Send</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="card edit-card" data-testid="job-main-card" style="border-top: 5px solid ${bikeColor};">
         <div class="card-title job-detail-header">
           <div>
             <h2>${job.name}</h2>
@@ -456,7 +499,7 @@ export function renderJobView(container, app, params = {}) {
                 : ''
             }
             <div class="panel-hint" style="margin: 6px 0 0; font-size: 0.82rem;">
-              Work details are locked and permanently saved in this bike&rsquo;s service history. You can still message each other in Job Chat below.
+              Work details are locked and permanently saved in this bike&rsquo;s service history. You can still message each other in Job Chat above.
             </div>
           </div>
           `
@@ -464,7 +507,7 @@ export function renderJobView(container, app, params = {}) {
                 ? `
           <div class="customer-locked-notice" data-testid="customer-job-locked-notice">
             &#128274; <strong>Managed by ${escapeHtml(job.booking?.shopName || job.shopName || 'the bike shop')}:</strong>
-            Only the bike shop can edit this job now that it has been accepted. You can follow live progress and chat with the workshop below.
+            Only the bike shop can edit this job now that it has been accepted. You can message the workshop in Job Chat above and follow live progress below.
           </div>
           `
                 : ''
@@ -1006,44 +1049,6 @@ export function renderJobView(container, app, params = {}) {
           : ''
       }
 
-      <div class="card edit-card" data-testid="job-chat-card">
-        <div class="card-title job-card-header">
-          <h3>Job Chat</h3>
-          <button
-            type="button"
-            id="btn-toggle-chat-sound"
-            data-testid="btn-toggle-chat-sound"
-            class="btn btn-text btn-sm"
-            title="Play sound for new messages"
-          >
-            ${
-              localFirst.NotificationService?.isSoundEnabled?.() !== false
-                ? '&#128266; Freewheel Sound: On'
-                : '&#128263; Freewheel Sound: Off'
-            }
-          </button>
-        </div>
-        <div class="card-text">
-          <div id="job-chat-messages" class="job-chat-messages"></div>
-          ${
-            !isCustomer && featureOptions.mechChatTemplates
-              ? `
-            <div data-testid="chat-quick-templates" style="display:flex; gap:6px; flex-wrap:wrap; margin: 8px 0;">
-              ${CHAT_QUICK_TEMPLATES.map(
-                (t) =>
-                  `<button type="button" class="btn btn-text btn-sm" data-chat-template="${escapeHtml(t.text)}">${escapeHtml(t.label)}</button>`
-              ).join('')}
-            </div>
-          `
-              : ''
-          }
-          <div class="chat-input-row">
-            <input type="text" id="chat-msg-input" placeholder="Write a message about this bike..." />
-            <button type="button" id="btn-send-chat" class="btn btn-primary btn-sm">Send</button>
-          </div>
-        </div>
-      </div>
-
       <div class="card edit-card" data-testid="job-activity-logs-card">
         <div class="card-title">
           <h3>Activity &amp; Workshop Logs</h3>
@@ -1530,7 +1535,7 @@ export function renderJobView(container, app, params = {}) {
             buttonAttrs: `data-detail-quick-add-part="${escapeHtml(p.id)}"`,
             minusButtonAttrs: `data-detail-quick-dec-part="${escapeHtml(p.id)}"`
           }),
-        { catPath: detailPartCatPath }
+        { catPath: detailPartCatPath, qtyByPartId }
       )
       bindPartPickerNavigation(resultsEl, (nextPath) => {
         detailPartCatPath = nextPath

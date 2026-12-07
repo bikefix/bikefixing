@@ -94,11 +94,20 @@ function createTreeNode(name, fullPath) {
     children: new Map(),
     items: [],
     totalCount: 0,
+    selectedQty: 0,
     minWeight: Infinity
   }
 }
 
-function buildCategoryTree(list, makeLabel, isMakeSection) {
+function getSelectedQtyForPart(qtyByPartId, partId) {
+  if (!qtyByPartId || !partId) return 0
+  const raw =
+    typeof qtyByPartId.get === 'function' ? qtyByPartId.get(partId) : qtyByPartId[partId]
+  const num = Number(raw)
+  return Number.isFinite(num) && num > 0 ? num : 0
+}
+
+function buildCategoryTree(list, makeLabel, isMakeSection, qtyByPartId = null) {
   const root = createTreeNode('', '')
 
   list.forEach((part) => {
@@ -115,8 +124,10 @@ function buildCategoryTree(list, makeLabel, isMakeSection) {
     }
 
     const partWeight = getPartSortWeight(part)
+    const partSelectedQty = getSelectedQtyForPart(qtyByPartId, part?.id)
     let curr = root
     curr.totalCount += 1
+    curr.selectedQty += partSelectedQty
     if (partWeight < curr.minWeight) curr.minWeight = partWeight
     let pathSoFar = ''
     segments.forEach((seg) => {
@@ -127,6 +138,7 @@ function buildCategoryTree(list, makeLabel, isMakeSection) {
       }
       curr = curr.children.get(key)
       curr.totalCount += 1
+      curr.selectedQty += partSelectedQty
       if (partWeight < curr.minWeight) curr.minWeight = partWeight
     })
     curr.items.push(part)
@@ -219,12 +231,17 @@ function renderLevelContents(entries, showCatOnFlatRows, depth, renderRow) {
       return
     }
     const { node: target, displayName } = compressSingleChildChain(node)
+    const hasSelected = target.selectedQty > 0
     const btnClasses = [
       'part-picker-cat-btn',
-      isMakeSection && depth === 0 ? 'part-picker-cat-btn-make' : ''
+      isMakeSection && depth === 0 ? 'part-picker-cat-btn-make' : '',
+      hasSelected ? 'part-picker-cat-btn-selected' : ''
     ]
       .filter(Boolean)
       .join(' ')
+    const countLabel = hasSelected
+      ? `${target.totalCount} items · ${target.selectedQty} added`
+      : `${target.totalCount} items`
 
     categoryButtons.push(`
       <button
@@ -234,7 +251,7 @@ function renderLevelContents(entries, showCatOnFlatRows, depth, renderRow) {
         data-tree-depth="${depth}"
       >
         <span class="part-picker-cat-btn-name">${escapeHtml(displayName)}</span>
-        <span class="part-picker-cat-btn-count">${target.totalCount} items</span>
+        <span class="part-picker-cat-btn-count">${countLabel}</span>
       </button>
     `)
   })
@@ -244,7 +261,12 @@ function renderLevelContents(entries, showCatOnFlatRows, depth, renderRow) {
       ? `<div class="part-picker-cat-grid" data-testid="part-picker-cat-grid">${categoryButtons.join('')}</div>`
       : ''
 
-  return gridHtml + flatItemsHtml.join('')
+  const itemsGridHtml =
+    flatItemsHtml.length > 0
+      ? `<div class="part-picker-item-grid" data-testid="part-picker-item-grid">${flatItemsHtml.join('')}</div>`
+      : ''
+
+  return gridHtml + itemsGridHtml
 }
 
 /**
@@ -265,12 +287,19 @@ export function renderGroupedPartResultsHtml(matches, bikeMake, renderRow, optio
     }
   })
 
+  const qtyByPartId = options?.qtyByPartId || null
   const trees = []
   if (makeMatches.length > 0) {
-    trees.push({ root: buildCategoryTree(makeMatches, makeLabel, true), isMakeSection: true })
+    trees.push({
+      root: buildCategoryTree(makeMatches, makeLabel, true, qtyByPartId),
+      isMakeSection: true
+    })
   }
   if (rest.length > 0) {
-    trees.push({ root: buildCategoryTree(rest, makeLabel, false), isMakeSection: false })
+    trees.push({
+      root: buildCategoryTree(rest, makeLabel, false, qtyByPartId),
+      isMakeSection: false
+    })
   }
 
   const rawPath = String(options?.catPath || '').trim()

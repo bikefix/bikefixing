@@ -777,28 +777,93 @@ body {
 }
 
 .part-picker-results {
-  max-height: 260px;
+  max-height: 340px;
   overflow-y: auto;
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 8px;
+}
+
+.part-picker-item-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(152px, 100%), 1fr));
+  gap: 8px;
+}
+
+[data-testid='parts-catalogue-table'] .part-picker-item-grid {
+  grid-template-columns: repeat(auto-fill, minmax(min(176px, 100%), 1fr));
 }
 
 .part-picker-row {
   display: flex;
-  align-items: center;
+  flex-direction: column;
+  align-items: stretch;
   justify-content: space-between;
-  gap: 10px;
-  padding: 6px 8px;
+  gap: 8px;
+  min-height: 116px;
+  padding: 10px;
   background: var(--surface-raised);
   border: 1px solid var(--border-dark);
+  border-radius: 8px;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.part-picker-row:hover,
+.part-picker-row:focus-within {
+  border-color: var(--accent-color);
+  background: rgba(237, 104, 3, 0.1);
+}
+
+.part-picker-row-make {
+  border-color: rgba(51, 182, 121, 0.55);
+  background: rgba(51, 182, 121, 0.14);
+}
+
+.part-picker-row-make:hover,
+.part-picker-row-make:focus-within {
+  border-color: var(--accent-color);
+  background: rgba(51, 182, 121, 0.2);
+}
+
+.part-picker-row-selected,
+.part-picker-row-selected:hover,
+.part-picker-row-selected:focus-within {
+  border-color: var(--accent-color);
+  background: rgba(237, 104, 3, 0.16);
+}
+
+.part-picker-item-body {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  flex: 1;
+}
+
+.part-picker-thumb {
+  width: 100%;
+  height: 76px;
+  object-fit: cover;
   border-radius: 6px;
+  border: 1px solid var(--border-dark);
+  display: block;
+}
+
+.part-picker-item-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: auto;
+}
+
+.part-picker-add-btn {
+  width: 100%;
 }
 
 .part-picker-stepper {
-  display: inline-flex;
+  display: flex;
   align-items: stretch;
-  flex-shrink: 0;
+  width: 100%;
   gap: 4px;
 }
 
@@ -807,28 +872,102 @@ body {
   padding-left: 8px;
   padding-right: 8px;
   font-weight: 700;
+  flex-shrink: 0;
 }
 
 .part-picker-stepper-add {
+  flex: 1;
+  min-width: 0;
+  padding-left: 8px;
+  padding-right: 8px;
   white-space: nowrap;
+}
+
+.part-picker-catalogue-actions {
+  justify-content: space-between;
+  flex-wrap: wrap;
+  padding-top: 6px;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.part-picker-catalogue-actions .btn-sm {
+  padding: 4px 6px;
+}
+
+.part-picker-menu-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 0.78rem;
+  cursor: pointer;
+  margin-right: auto;
 }
 
 .part-picker-info {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 3px;
   min-width: 0;
-  font-size: 0.88rem;
+  font-size: 0.84rem;
+}
+
+.part-picker-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px;
+  line-height: 1.25;
+  overflow-wrap: break-word;
+}
+
+.part-picker-title strong {
+  font-weight: 700;
+}
+
+.part-picker-make-badge {
+  padding: 2px 6px;
+  font-size: 0.68rem;
+  line-height: 1.2;
 }
 
 .part-picker-meta {
-  font-size: 0.78rem;
+  font-size: 0.74rem;
+  line-height: 1.3;
   color: var(--text-secondary);
+  overflow-wrap: anywhere;
 }
 
 .part-picker-price {
-  font-size: 0.8rem;
+  font-size: 0.76rem;
+  line-height: 1.3;
   color: var(--text-primary);
+}
+
+@media (max-width: 520px) {
+  .part-picker-item-grid {
+    grid-template-columns: repeat(auto-fill, minmax(min(118px, 100%), 1fr));
+    gap: 6px;
+  }
+
+  [data-testid='parts-catalogue-table'] .part-picker-item-grid {
+    grid-template-columns: repeat(auto-fill, minmax(min(130px, 100%), 1fr));
+  }
+
+  .part-picker-row {
+    min-height: 104px;
+    padding: 8px;
+  }
+
+  .part-picker-stepper-minus {
+    min-width: 24px;
+    padding: 5px 5px;
+  }
+
+  .part-picker-stepper-add {
+    padding: 5px 5px;
+    font-size: 0.7rem;
+    letter-spacing: 0.02em;
+  }
 }
 
 /* UK Bike Shop Directory Autocomplete & Location Guess */
@@ -1012,6 +1151,28 @@ body {
 .part-picker-cat-btn-make {
   border-color: rgba(51, 182, 121, 0.55);
   background: rgba(51, 182, 121, 0.14);
+}
+
+.part-picker-cat-btn-make:hover,
+.part-picker-cat-btn-make:focus-visible {
+  border-color: var(--accent-color);
+  background: rgba(51, 182, 121, 0.22);
+}
+
+.part-picker-cat-btn-selected {
+  border-color: var(--accent-color);
+  background: #6e3004;
+  color: #ffffff;
+}
+
+.part-picker-cat-btn-selected:hover,
+.part-picker-cat-btn-selected:focus-visible {
+  border-color: var(--accent-color);
+  background: #873a05;
+}
+
+.part-picker-cat-btn-selected .part-picker-cat-btn-count {
+  color: rgba(255, 255, 255, 0.84);
 }
 
 .part-picker-cat-btn-name {
@@ -2080,4 +2241,7 @@ body.has-selected-shop-footer {
     border: none;
     box-shadow: none;
   }
+}
+.role-toggle-row {
+    float: right;
 }

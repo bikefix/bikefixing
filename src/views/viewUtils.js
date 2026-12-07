@@ -396,11 +396,19 @@ export function renderPartPickerRowHtml(part, options = {}) {
           }
           <button type="button" class="btn btn-primary btn-sm part-picker-stepper-add" ${buttonAttrs} aria-label="Add another ${escapeAttr(part.title || 'part')} (${qty} added)" title="Add another">+ Add (${qty})</button>
         </div>`
-      : `<button type="button" class="btn btn-secondary btn-sm" ${buttonAttrs}>+ Add</button>`
+      : `<button type="button" class="btn btn-secondary btn-sm part-picker-add-btn" ${buttonAttrs}>+ Add</button>`
+
+  const tileClasses = [
+    'part-picker-row',
+    qty > 0 ? 'part-picker-row-selected' : '',
+    isMakeMatch ? 'part-picker-row-make' : ''
+  ]
+    .filter(Boolean)
+    .join(' ')
 
   return `
-    <div class="part-picker-row">
-      <div style="display:flex; align-items:flex-start; gap:10px; min-width:0; flex:1;">
+    <div class="${tileClasses}">
+      <div class="part-picker-item-body">
         ${
           safeImg
             ? `<img
@@ -411,20 +419,21 @@ export function renderPartPickerRowHtml(part, options = {}) {
                 loading="lazy"
                 decoding="async"
                 onerror="this.style.display='none'"
-                style="width:48px; height:48px; object-fit:cover; border-radius:6px; flex-shrink:0; border:1px solid rgba(15,23,42,0.14);"
               />`
             : ''
         }
         <div class="part-picker-info">
-          <div>
+          <div class="part-picker-title">
             <strong>${escapeHtml(part.title)}</strong>
-            ${isMakeMatch ? `<span class="local-badge" style="margin-left:4px; font-size:0.72rem;">${escapeHtml(bikeMake)} match</span>` : ''}
+            ${isMakeMatch ? `<span class="local-badge part-picker-make-badge">${escapeHtml(bikeMake)} match</span>` : ''}
           </div>
           ${meta ? `<span class="part-picker-meta">${escapeHtml(meta)}</span>` : ''}
           <span class="part-picker-price">Part ${formatMoney(part.itemPrice, app)} + Labour ${formatMoney(part.labourPrice, app)}</span>
         </div>
       </div>
-      ${actionHtml}
+      <div class="part-picker-item-actions">
+        ${actionHtml}
+      </div>
     </div>
   `
 }

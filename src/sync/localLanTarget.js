@@ -327,11 +327,14 @@ export function createLocalLanSyncTarget(core) {
     return core.E2EE.decrypt(ciphertext, passphrase)
       .then((decoded) => {
         if (!decoded) return false
+        const currentLocal = core.getPayloadFromState()
         const remotePayload =
           bucket && SYNC_BUCKETS.includes(bucket)
-            ? core.assembleBucketsIntoPayload({ [bucket]: decoded })
+            ? core.assembleBucketsIntoPayload({
+                ...core.splitPayloadIntoBuckets(currentLocal),
+                [bucket]: decoded
+              })
             : decoded
-        const currentLocal = core.getPayloadFromState()
         const mergeOpts = core.SyncManager?.buildMergeOptions
           ? core.SyncManager.buildMergeOptions(currentLocal)
           : {}

@@ -280,15 +280,15 @@ export function renderPartsCatalogueHtml({
                       : ''
                     const safePartImg = sanitizePartImageSrc(p.image)
                     return `
-                    <div class="part-picker-row" data-catalogue-part-id="${escapeAttr(p.id)}">
-                      <div class="flex-row-start">
+                    <div class="part-picker-row part-picker-row-catalogue" data-catalogue-part-id="${escapeAttr(p.id)}">
+                      <div class="part-picker-item-body">
                         ${
                           safePartImg
                             ? `<img
                                 src="${escapeAttr(safePartImg)}"
                                 alt="${escapeAttr(p.title || 'Part photo')}"
                                 data-testid="catalogue-part-thumb-${escapeAttr(p.id)}"
-                                class="thumb-48"
+                                class="part-picker-thumb"
                                 loading="lazy"
                                 decoding="async"
                                 onerror="this.style.display='none'"
@@ -296,7 +296,7 @@ export function renderPartsCatalogueHtml({
                             : ''
                         }
                         <div class="part-picker-info">
-                          <div><strong>${escapeAttr(p.title)}</strong></div>
+                          <div class="part-picker-title"><strong>${escapeAttr(p.title)}</strong></div>
                           ${meta ? `<span class="part-picker-meta">${escapeAttr(meta)}</span>` : ''}
                           <span class="part-picker-price">
                             Part ${formatMoney(p.itemPrice, app)} + Labour ${formatMoney(p.labourPrice, app)} = <strong>${formatMoney(total, app)}</strong>
@@ -308,8 +308,8 @@ export function renderPartsCatalogueHtml({
                           }
                         </div>
                       </div>
-                      <div style="display:inline-flex; align-items:center; gap:6px; flex-wrap:wrap;">
-                        <label style="display:inline-flex; align-items:center; gap:4px; font-size:0.8rem; cursor:pointer;" title="Show on Customer Menu">
+                      <div class="part-picker-item-actions part-picker-catalogue-actions">
+                        <label class="part-picker-menu-toggle" title="Show on Customer Menu">
                           <input
                             type="checkbox"
                             data-toggle-customer-part="${escapeAttr(p.id)}"

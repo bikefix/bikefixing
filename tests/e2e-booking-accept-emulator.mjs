@@ -108,15 +108,8 @@ async function run() {
     assert.ok(!custPickerText.includes('Shelf B3 wholesale'), 'Customer must not see private notes')
     assert.ok(!custPickerText.includes('2026-11-20'), 'Customer must not see lastOrder')
 
-    // Stage the shop's Customer Menu service (£15 item + £45 labour = £60) ->
-    // The contact threshold auto-calculates +10% (£66.00), then the customer sets £75.
+    // Stage the shop's Customer Menu service (£15 item + £45 labour = £60).
     await custPage.click('[data-action="stage-new-job-part"]')
-    assert.equal(
-      await custPage.inputValue('#new-service-price'),
-      '66.00',
-      'Contact threshold should be 10% above the £60 item (£66.00)'
-    )
-    await custPage.fill('#new-service-price', '75')
     await custPage.fill('[data-testid="new-job-dropoff-time"]', '2026-11-28 09:30')
     await custPage.fill('#new-job-notes', 'Rear gear indexing feels stiff')
     await custPage.click('[data-testid="btn-save-new-job"]')

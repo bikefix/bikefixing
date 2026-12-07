@@ -118,8 +118,6 @@ describe('Jobs, Bikes, Roles & Routing', () => {
     container.querySelector('#new-bike-make').value = 'Brompton'
     container.querySelector('#new-bike-model').value = 'C Line'
     container.querySelector('#new-customer-name').value = 'Sarah'
-    container.querySelector('#new-service-title').value = 'Full Service'
-    container.querySelector('#new-service-price').value = '85'
     container.querySelector('#new-job-notes').value = 'Replace rear brake cable'
 
     container.querySelector('[data-testid="btn-save-new-job"]').click()
@@ -128,7 +126,8 @@ describe('Jobs, Bikes, Roles & Routing', () => {
     const job = localFirst.state.habits[0]
     expect(job.name).toBe('Brompton C Line')
     expect(job.customer.name).toBe('Sarah')
-    expect(job.services[0].price).toBe(85)
+    expect(job.services).toEqual([])
+    expect(job.maxPrice).toBe(45)
     expect(getStatus(job)).toBe('Booked')
 
     // Update status locally to Ready
@@ -333,7 +332,7 @@ describe('Jobs, Bikes, Roles & Routing', () => {
     cleanupHome()
   })
 
-  it('auto-calculates the contact threshold as 10% above selected items until the user edits it', async () => {
+  it('auto-calculates the contact threshold as 10% above selected items', async () => {
     localFirst.setRole('shop', {
       displayName: 'Marcus',
       shopName: 'Camden Bikefix',
@@ -358,41 +357,19 @@ describe('Jobs, Bikes, Roles & Routing', () => {
     const container = document.createElement('div')
     const cleanup = renderJobsView(container, {}, {}, { section: 'new-job' })
 
-    // The label makes the contact threshold clear.
-    expect(container.textContent).toContain('Contact me before the price exceeds (£)')
-    const maxPriceInput = container.querySelector('#new-service-price')
-    expect(maxPriceInput.value).toBe('45')
-
     // Both items share the default Parts category button -> click it to view them
     container
       .querySelector('[data-testid="new-job-part-results"] button.part-picker-cat-btn')
       ?.click()
 
-    // Adding a £60 item -> automatically sets max price to £66.00 (+10%)
+    // Adding a £60 item -> the saved max price is £66.00 (+10%)
     container.querySelector('[data-action="stage-new-job-part"][data-part-id="p_max_1"]').click()
-    expect(maxPriceInput.value).toBe('66.00')
-
-    // Adding a £20 item (£80 total) -> automatically updates to £88.00 (+10%)
     container.querySelector('[data-action="stage-new-job-part"][data-part-id="p_max_2"]').click()
-    expect(maxPriceInput.value).toBe('88.00')
 
     // Changing quantity of first item to 2 (£120 + £20 = £140) -> £154.00 (+10%)
     const qtyInput = container.querySelector('[data-stage-qty-idx="0"]')
     qtyInput.value = '2'
     qtyInput.dispatchEvent(new Event('change', { bubbles: true }))
-    expect(maxPriceInput.value).toBe('154.00')
-
-    // Adding £10 additional labour (£150 total) -> £165.00 (+10%)
-    const labourInput = container.querySelector('#new-labour-price')
-    labourInput.value = '10'
-    labourInput.dispatchEvent(new Event('input', { bubbles: true }))
-    expect(maxPriceInput.value).toBe('165.00')
-
-    // Once user manually edits the max price, further item changes do NOT overwrite it!
-    maxPriceInput.value = '200'
-    maxPriceInput.dispatchEvent(new Event('input', { bubbles: true }))
-    container.querySelector('[data-action="stage-new-job-part"][data-part-id="p_max_2"]').click()
-    expect(maxPriceInput.value).toBe('200')
 
     // Saving the job persists maxPrice through serialization & displays it on JobView
     container.querySelector('#new-bike-make').value = 'Brompton'
@@ -401,17 +378,17 @@ describe('Jobs, Bikes, Roles & Routing', () => {
     cleanup()
 
     const savedJob = localFirst.state.jobs.find((j) => j.name === 'Brompton C Line')
-    expect(savedJob.maxPrice).toBe(200)
+    expect(savedJob.maxPrice).toBe(154)
 
     const payload = localFirst.getPayloadFromState()
     localFirst.resetState()
     localFirst.applyPayloadToState(payload)
-    expect(localFirst.state.jobs.find((j) => j.id === savedJob.id)?.maxPrice).toBe(200)
+    expect(localFirst.state.jobs.find((j) => j.id === savedJob.id)?.maxPrice).toBe(154)
 
     const detailEl = document.createElement('div')
     const cleanupDetail = renderJobView(detailEl, {}, { id: savedJob.id })
     expect(detailEl.querySelector('[data-testid="job-max-price-display"]').textContent).toContain(
-      '£200.00'
+      '£154.00'
     )
     cleanupDetail()
   })
@@ -698,7 +675,6 @@ describe('Jobs, Bikes, Roles & Routing', () => {
       el.querySelector('#new-customer-email').value = 'priya@example.com'
       el.querySelector('#new-bike-make').value = 'Specialized'
       el.querySelector('#new-bike-model').value = 'Sirrus X'
-      el.querySelector('#new-service-title').value = 'Gear Tune & Brake Bleed'
       el.querySelector('#new-job-notes').value = 'Rear derailleur skipping in 5th'
 
       el.querySelector('[data-testid="btn-book-in-qr"]').click()
@@ -1544,11 +1520,25 @@ describe('Jobs, Bikes, Roles & Routing', () => {
     expect(syncDetails).not.toBeNull()
     expect(syncDetails.open).toBe(false)
     const chatCard = custDetailEl.querySelector('[data-testid="job-chat-card"]')
+    const mainCard = custDetailEl.querySelector('[data-testid="job-main-card"]')
     const logsCard = custDetailEl.querySelector('[data-testid="job-activity-logs-card"]')
     expect(chatCard).not.toBeNull()
+    expect(chatCard.querySelector('h3')).toBeNull()
+    expect(mainCard).not.toBeNull()
     expect(logsCard).not.toBeNull()
-    expect(chatCard.compareDocumentPosition(logsCard) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(chatCard.compareDocumentPosition(mainCard) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(mainCard.compareDocumentPosition(logsCard) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     expect(logsCard.compareDocumentPosition(syncDetails) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    let soundBtn = custDetailEl.querySelector('[data-testid="btn-toggle-chat-sound"]')
+    expect(soundBtn).not.toBeNull()
+    expect(soundBtn.textContent.trim()).toBe('')
+    expect(soundBtn.querySelector('svg')).not.toBeNull()
+    expect(soundBtn.querySelector('[data-testid="chat-sound-off-slash"]')).toBeNull()
+    soundBtn.click()
+    soundBtn = custDetailEl.querySelector('[data-testid="btn-toggle-chat-sound"]')
+    expect(soundBtn.textContent.trim()).toBe('')
+    expect(soundBtn.querySelector('[data-testid="chat-sound-off-slash"]')).not.toBeNull()
+    soundBtn.click()
     cleanupCustDetail()
 
     // 2. Shop Owner view: accepted online booking hides redundant Tracking QR button on card,

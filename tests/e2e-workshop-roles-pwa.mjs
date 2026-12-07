@@ -67,15 +67,12 @@ async function run() {
     await page.fill('#new-bike-make', 'Giant')
     await page.fill('#new-bike-model', 'Defy')
     await page.selectOption('#new-job-status', 'Booked')
-    await page.fill('#new-service-title', 'Booked Only Job')
     await page.click('[data-testid="btn-save-new-job"]')
 
     await page.click('#btn-toggle-create')
     await page.fill('#new-bike-make', 'Canyon')
     await page.fill('#new-bike-model', 'Grail')
     await page.selectOption('#new-job-status', 'ToDo')
-    await page.fill('#new-service-title', 'Drivetrain Overhaul')
-    await page.fill('#new-service-price', '50')
     await page.click('[data-testid="btn-save-new-job"]')
 
     // Switch role to Mechanic via Profile (/login)

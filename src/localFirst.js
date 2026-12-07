@@ -1483,6 +1483,7 @@ class LocalFirstCore extends EventTarget {
         existing.type === evt.type &&
         existing.habitId === evt.habitId &&
         existing.bikeId === evt.bikeId &&
+        existing.customerId === evt.customerId &&
         existing.partId === evt.partId &&
         existing.dateKey === evt.dateKey &&
         existing.count === evt.count &&
@@ -2604,9 +2605,29 @@ class LocalFirstCore extends EventTarget {
       email
     })
     if (existing) {
-      if (!existing.name && name) existing.name = name
-      if (!existing.phone && phone) existing.phone = phone
-      if (!existing.email && email) existing.email = email
+      let modified = false
+      if (!existing.name && name) {
+        existing.name = name
+        modified = true
+      }
+      if (!existing.phone && phone) {
+        existing.phone = phone
+        modified = true
+      }
+      if (!existing.email && email) {
+        existing.email = email
+        modified = true
+      }
+      if (modified) {
+        existing.updatedAt = Date.now()
+        if (!deterministicId) {
+          this.recordUpdateEvent({
+            type: 'customer_upsert',
+            customerId: existing.id,
+            customerData: { ...existing }
+          })
+        }
+      }
       entity.customerId = existing.id
       return existing
     }
@@ -2636,6 +2657,13 @@ class LocalFirstCore extends EventTarget {
     })
     if (!created) return null
     this.state.customers.push(created)
+    if (!deterministicId) {
+      this.recordUpdateEvent({
+        type: 'customer_upsert',
+        customerId: created.id,
+        customerData: created
+      })
+    }
     entity.customerId = created.id
     return created
   }

@@ -162,7 +162,6 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
   let pendingNewJobParts = []
   let newJobPartSearchQuery = ''
   let newJobPartCatPath = ''
-  let userEditedMaxPrice = false
   let newJobMaxPriceValue = '45'
   let remotePublicShops = []
   let newJobShopImportStatus = ''
@@ -1475,35 +1474,6 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
               <div id="new-job-staged-parts" class="staged-parts-list" data-testid="new-job-staged-parts"></div>
             </div>
 
-            <div class="form-row-2">
-              <label class="form-field">
-                <span>Service or part</span>
-                <input type="text" id="new-service-title" placeholder="e.g. Full Service, Brake Pads" />
-              </label>
-              <label class="form-field">
-                <span>Contact me before the price exceeds (£)</span>
-                <input
-                  type="number"
-                  id="new-service-price"
-                  data-testid="new-job-max-price"
-                  value="${escapeAttr(newJobMaxPriceValue)}"
-                  step="0.01"
-                  min="0"
-                />
-              </label>
-            </div>
-
-            <div class="form-row-2">
-              <label class="form-field">
-                <span>Extra labour (optional)</span>
-                <input type="text" id="new-labour-title" placeholder="e.g. Wheel truing" />
-              </label>
-              <label class="form-field">
-                <span>Additional Labour (£)</span>
-                <input type="number" id="new-labour-price" value="0" step="0.01" min="0" />
-              </label>
-            </div>
-
             <label class="form-field">
               <span>Problem notes</span>
               <textarea id="new-job-notes" rows="3" placeholder="e.g. Slipping gears, rear brake cable...">${escapeAttr(prefillNotes)}</textarea>
@@ -1862,21 +1832,6 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
                                 class="part-picker-results"
                                 data-testid="quick-part-results-${job.id}"
                               ></div>
-                            </div>
-                            <div class="form-row-2 add-bike-history-form">
-                              <select id="quick-part-select-${job.id}" class="form-select">
-                                <option value="">-- Select Shop Part --</option>
-                                ${localFirst
-                                  .getSelectablePartsForRole(job.shopId)
-                                  .map(
-                                    (p) =>
-                                      `<option value="${p.id}">${escapeAttr(p.title)} (Part ${formatMoney(p.itemPrice, app)} + Labour ${formatMoney(p.labourPrice, app)})</option>`
-                                  )
-                                  .join('')}
-                              </select>
-                              <button type="button" class="btn btn-secondary btn-sm" data-action="quick-add-catalogue-part" data-job-id="${job.id}">
-                                + Add Part
-                              </button>
                             </div>
 
                             <div class="form-row-3 add-bike-history-form" style="margin-top: 8px;">
@@ -2455,7 +2410,7 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
             buttonAttrs: `data-action="quick-pick-part" data-job-id="${escapeAttr(jId)}" data-part-id="${escapeAttr(p.id)}"`,
             minusButtonAttrs: `data-action="quick-dec-part" data-job-id="${escapeAttr(jId)}" data-part-id="${escapeAttr(p.id)}"`
           }),
-        { catPath: quickPartCatPathByJobId[jId] || '' }
+        { catPath: quickPartCatPathByJobId[jId] || '', qtyByPartId }
       )
       bindPartPickerNavigation(resultsEl, (nextPath) => {
         quickPartCatPathByJobId[jId] = nextPath
@@ -2489,17 +2444,6 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
       inp.addEventListener('input', (e) => {
         quickPartSearchByJobId[jId] = e.target.value
         renderQuickPartResults(jId)
-      })
-    })
-
-    wrapper.querySelectorAll('[data-action="quick-add-catalogue-part"]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const jId = btn.getAttribute('data-job-id')
-        const partId = wrapper.querySelector(`#quick-part-select-${jId}`)?.value || ''
-        if (!partId) return
-        localFirst.addJobPart(jId, { partId, num: 1 }).then(() => {
-          render()
-        })
       })
     })
 
@@ -2644,19 +2588,14 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
     }
 
     const syncMaxPriceFromSelectedItems = () => {
-      if (userEditedMaxPrice) return
       const partsTotal = pendingNewJobParts.reduce(
         (acc, item) => acc + ((+item.itemPrice || 0) + (+item.labourPrice || 0)) * (+item.num || 1),
         0
       )
-      const labourInputVal = parseFloat(wrapper.querySelector('#new-labour-price')?.value || '0')
-      const extraLabour = Number.isFinite(labourInputVal) && labourInputVal > 0 ? labourInputVal : 0
-      const baseTotal = partsTotal + extraLabour
+      const baseTotal = partsTotal
       const nextVal =
         baseTotal > 0 ? (Math.round(baseTotal * 1.1 * 100) / 100).toFixed(2) : '45'
       newJobMaxPriceValue = nextVal
-      const priceInp = wrapper.querySelector('#new-service-price')
-      if (priceInp) priceInp.value = nextVal
     }
 
     const renderNewJobStagedParts = () => {
@@ -2753,7 +2692,7 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
             buttonAttrs: `data-action="stage-new-job-part" data-part-id="${escapeAttr(p.id)}"`,
             minusButtonAttrs: `data-action="unstage-new-job-part" data-part-id="${escapeAttr(p.id)}"`
           }),
-        { catPath: newJobPartCatPath }
+        { catPath: newJobPartCatPath, qtyByPartId }
       )
       bindPartPickerNavigation(resultsEl, (nextPath) => {
         newJobPartCatPath = nextPath
@@ -2815,22 +2754,6 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
           renderNewJobPartResults()
         })
       }
-    }
-
-    const newServicePriceInput = wrapper.querySelector('#new-service-price')
-    if (newServicePriceInput) {
-      const markUserEditedPrice = (e) => {
-        userEditedMaxPrice = true
-        newJobMaxPriceValue = e.target.value
-      }
-      newServicePriceInput.addEventListener('input', markUserEditedPrice)
-      newServicePriceInput.addEventListener('change', markUserEditedPrice)
-    }
-
-    const newLabourPriceInput = wrapper.querySelector('#new-labour-price')
-    if (newLabourPriceInput) {
-      newLabourPriceInput.addEventListener('input', () => syncMaxPriceFromSelectedItems())
-      newLabourPriceInput.addEventListener('change', () => syncMaxPriceFromSelectedItems())
     }
 
     const renderNewJobShopContext = () => {
@@ -2916,7 +2839,6 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
           newJobCustomerSearchQuery = ''
           preselectedCustomerId = ''
           preselectedBikeId = ''
-          userEditedMaxPrice = false
           newJobMaxPriceValue = '45'
           prefillMake = ''
           prefillModel = ''
@@ -2960,7 +2882,6 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
         prefillNotes = ''
         pendingNewJobParts = []
         newJobPartSearchQuery = ''
-        userEditedMaxPrice = false
         newJobMaxPriceValue = '45'
         syncRouteUrl('/jobs')
         render()
@@ -2995,10 +2916,7 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
       const color = wrapper.querySelector('#new-bike-color')?.value || '#33B679'
       const due = wrapper.querySelector('#new-job-due')?.value || localFirst.getTodayKey()
       const initialStatus = wrapper.querySelector('#new-job-status')?.value || 'Booked'
-      const serviceTitle = wrapper.querySelector('#new-service-title')?.value.trim() || ''
-      const servicePrice = parseFloat(wrapper.querySelector('#new-service-price')?.value || '0')
-      const labourTitle = wrapper.querySelector('#new-labour-title')?.value.trim() || ''
-      const labourPrice = parseFloat(wrapper.querySelector('#new-labour-price')?.value || '0')
+      const maxPrice = parseFloat(newJobMaxPriceValue)
       const rawNotes = wrapper.querySelector('#new-job-notes')?.value.trim() || ''
       const checkedTriage = Array.from(
         wrapper.querySelectorAll('[data-booking-triage-label]:checked')
@@ -3085,28 +3003,6 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
         })
       }
 
-      if (serviceTitle) {
-        services.push({
-          id: 'srv_' + Date.now(),
-          type: 'service',
-          title: serviceTitle,
-          price: servicePrice || 0,
-          num: 1
-        })
-      }
-
-      if (labourTitle || labourPrice > 0) {
-        services.push({
-          id: 'lab_' + Date.now(),
-          type: 'labour',
-          title: labourTitle || 'Workshop Labour',
-          itemPrice: 0,
-          labourPrice: labourPrice || 0,
-          price: labourPrice || 0,
-          num: 1
-        })
-      }
-
       const chosenShopIdForJob =
         localFirst.state.role === 'customer'
           ? localFirst.getSelectedShopId() || ''
@@ -3172,7 +3068,7 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
         phone: custPhone,
         email: custEmail,
         services,
-        ...(Number.isFinite(servicePrice) && servicePrice > 0 ? { maxPrice: servicePrice } : {}),
+        ...(Number.isFinite(maxPrice) && maxPrice > 0 ? { maxPrice } : {}),
         due,
         status: initialStatus,
         createdAt: todayKey,
@@ -3211,7 +3107,6 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
       pendingNewJobParts = []
       newJobPartSearchQuery = ''
       newJobPartCatPath = ''
-      userEditedMaxPrice = false
       newJobMaxPriceValue = '45'
 
       const isCustomerRole = localFirst.state.role === 'customer'
@@ -3512,7 +3407,6 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
         newJobShopImportStatus = ''
         shopMenuLoadFor = ''
         pendingNewJobParts = []
-        userEditedMaxPrice = false
         newJobMaxPriceValue = '45'
         if (typeof syncCreateFormShopContext === 'function') {
           syncCreateFormShopContext()

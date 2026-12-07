@@ -255,6 +255,9 @@ export class PartsCatalogueMethods {
 
     // Persist immediately for instant local-first UI responsiveness
     upsertInState(serialized)
+    if (Array.isArray(this.state.deletedPartIds)) {
+      this.state.deletedPartIds = this.state.deletedPartIds.filter((d) => d !== serialized.id)
+    }
     if (this.state.role !== 'customer') {
       if (!this.state.privateParts || typeof this.state.privateParts !== 'object') {
         this.state.privateParts = {}
@@ -554,6 +557,9 @@ export class PartsCatalogueMethods {
       if (priv) {
         this.state.privateParts[serialized.id] = priv
       }
+      if (Array.isArray(this.state.deletedPartIds)) {
+        this.state.deletedPartIds = this.state.deletedPartIds.filter((d) => d !== serialized.id)
+      }
       importedParts.push(serialized)
     }
 
@@ -579,7 +585,7 @@ export class PartsCatalogueMethods {
             signedAny = true
           }
           if (signedAny) {
-            this.saveState(true)
+            this.saveState()
           }
         })
         .catch(() => {})

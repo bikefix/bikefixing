@@ -189,6 +189,14 @@ async function run() {
     await mechPage.waitForFunction(() =>
       (document.querySelector('[data-testid="job-overall-total"]')?.textContent || '').includes('20.00')
     )
+    // Activity & Workshop Logs card is hidden by default until enabled in Options
+    assert.equal(
+      await mechPage.locator('[data-testid="job-activity-logs-card"]').count(),
+      0,
+      'Activity & Workshop Logs must be OFF by default on Job page'
+    )
+    await mechPage.evaluate(() => window.HabitualCore.setFeatureOptions({ jobActivityLogs: true }))
+    await mechPage.waitForSelector('#new-log-note')
     await mechPage.fill('#new-log-note', 'Pulled rear wheel, swapped 700c tube & checked tyre')
     await mechPage.click('#btn-add-log')
     await mechPage.waitForFunction(() =>

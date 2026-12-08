@@ -8,6 +8,12 @@ import { renderJobView } from '../views/JobView.js'
 import { renderSyncView } from '../views/SyncView.js'
 import { renderHomeView } from '../views/HomeView.js'
 import { matchRoute, normalizePath } from '../router/index.js'
+import {
+  serializeNewJobDraftToHash,
+  parseNewJobDraftFromHash,
+  writeNewJobDraftToUrlHash,
+  checkURLHashForDeviceSync
+} from '../views/viewUtils.js'
 import { parseAspectRatio, computeCropRect, computeTargetDimensions, applyGrayscaleToImageData } from '../imageProcessor.js'
 
 describe('Parts Catalogue, Pictures & Storefront Pages', () => {
@@ -2658,5 +2664,154 @@ describe('Parts Catalogue, Pictures & Storefront Pages', () => {
       findPickerTile(mechEl, 'data-detail-quick-add-part', 'p_free_item')?.querySelector('.part-picker-price')
     ).toBeNull()
     cleanupMech()
+  })
+
+  it('stores in-progress new job form values behind the URL #draft fragment and restores them cleanly on reload without leaking to HTTP query params', async () => {
+    localFirst.setRole('shop', {
+      displayName: 'Alex Owner',
+      shopName: 'Draft Test Cycles'
+    })
+    localFirst.setFeatureOptions({ shopBookingTriage: true })
+    await localFirst.savePart({
+      id: 'part_draft_chain',
+      title: 'KMC X11 Chain',
+      category: 'Drivetrain',
+      itemPrice: 28,
+      labourPrice: 12,
+      customerSelectable: true
+    })
+    await localFirst.savePart({
+      id: 'part_draft_tube',
+      title: 'Schwalbe Inner Tube',
+      category: 'Tyres',
+      itemPrice: 7.5,
+      labourPrice: 5,
+      customerSelectable: true
+    })
+
+    const origHref = window.location.href
+    window.history.replaceState(null, '', '/jobs/new')
+    try {
+      // 1. Direct helper round-trip & safety against device-sync hash collision
+      const sampleHash = serializeNewJobDraftToHash({
+        make: 'Brompton',
+        model: 'P Line',
+        notes: 'Check code=1234 lock',
+        parts: [{ partId: 'part_draft_chain', num: 2 }],
+        triage: ['ebike_key']
+      })
+      expect(sampleHash.startsWith('#draft?')).toBe(true)
+      const parsedSample = parseNewJobDraftFromHash(sampleHash)
+      expect(parsedSample).toMatchObject({
+        make: 'Brompton',
+        model: 'P Line',
+        notes: 'Check code=1234 lock',
+        parts: [{ partId: 'part_draft_chain', num: 2 }],
+        triage: ['ebike_key']
+      })
+      window.history.replaceState(null, '', `/jobs/new${sampleHash}`)
+      expect(checkURLHashForDeviceSync()).toBeNull()
+
+      // Must never overwrite an active #sync? fragment
+      window.history.replaceState(null, '', '/jobs/new#sync?code=ABC&pass=XYZ')
+      writeNewJobDraftToUrlHash({ make: 'ShouldNotOverwrite' })
+      expect(window.location.hash).toBe('#sync?code=ABC&pass=XYZ')
+
+      // 2. Live form typing + part staging writes strictly into URL hash (#draft?...)
+      window.history.replaceState(null, '', '/jobs/new')
+      const el1 = document.createElement('div')
+      document.body.appendChild(el1)
+      const cleanup1 = renderJobsView(el1, {}, {}, { section: 'new-job' })
+
+      const setInput = (root, sel, val, evt = 'input') => {
+        const input = root.querySelector(sel)
+        expect(input).not.toBeNull()
+        input.value = val
+        input.dispatchEvent(new Event(evt, { bubbles: true }))
+      }
+
+      setInput(el1, '#new-customer-name', 'Sam Rider')
+      setInput(el1, '#new-customer-phone', '07700 900123')
+      setInput(el1, '#new-customer-email', 'sam@rider.example')
+      setInput(el1, '#new-bike-make', 'Brompton')
+      setInput(el1, '#new-bike-model', 'C Line Explore')
+      setInput(el1, '#new-bike-color', '#1e40af', 'change')
+      setInput(el1, '#new-job-due', '2026-12-22', 'change')
+      setInput(el1, '#new-job-status', 'ToDo', 'change')
+      setInput(el1, '#new-job-dropoff-time', 'Friday 09:30')
+      setInput(el1, '#new-job-notes', 'Rear gear cable frayed; code=99')
+
+      const triageChk = el1.querySelector('[data-testid="chk-triage-ebike_key"]')
+      expect(triageChk).not.toBeNull()
+      triageChk.checked = true
+      triageChk.dispatchEvent(new Event('change', { bubbles: true }))
+
+      // Stage chain x2 and tube x1
+      el1.querySelector('[data-action="stage-new-job-part"][data-part-id="part_draft_chain"]').click()
+      el1.querySelector('[data-action="stage-new-job-part"][data-part-id="part_draft_chain"]').click()
+      el1.querySelector('[data-action="stage-new-job-part"][data-part-id="part_draft_tube"]').click()
+
+      const savedUrl = new URL(window.location.href)
+      expect(savedUrl.pathname).toBe('/jobs/new')
+      expect(savedUrl.search).toBe('')
+      expect(savedUrl.hash.startsWith('#draft?')).toBe(true)
+      expect(savedUrl.hash).toContain('Sam+Rider')
+      expect(savedUrl.hash).toContain('Brompton')
+      expect(savedUrl.hash).toContain('part_draft_chain%3A2')
+      expect(savedUrl.hash).toContain('part_draft_tube')
+
+      // 3. Simulate full page reload by unmounting and remounting JobsView from the same URL
+      cleanup1()
+      el1.remove()
+
+      const el2 = document.createElement('div')
+      document.body.appendChild(el2)
+      const cleanup2 = renderJobsView(el2, {}, {}, { section: 'new-job' })
+
+      expect(el2.querySelector('#new-customer-name').value).toBe('Sam Rider')
+      expect(el2.querySelector('#new-customer-phone').value).toBe('07700 900123')
+      expect(el2.querySelector('#new-customer-email').value).toBe('sam@rider.example')
+      expect(el2.querySelector('#new-bike-make').value).toBe('Brompton')
+      expect(el2.querySelector('#new-bike-model').value).toBe('C Line Explore')
+      expect(el2.querySelector('#new-bike-color').value).toBe('#1e40af')
+      expect(el2.querySelector('#new-job-due').value).toBe('2026-12-22')
+      expect(el2.querySelector('#new-job-status').value).toBe('ToDo')
+      expect(el2.querySelector('#new-job-dropoff-time').value).toBe('Friday 09:30')
+      expect(el2.querySelector('#new-job-notes').value).toBe('Rear gear cable frayed; code=99')
+      expect(el2.querySelector('[data-testid="chk-triage-ebike_key"]').checked).toBe(true)
+
+      const stagedText = el2.querySelector('[data-testid="new-job-staged-parts"]').textContent
+      expect(stagedText).toContain('KMC X11 Chain')
+      expect(stagedText).toContain('Schwalbe Inner Tube')
+      expect(stagedText).toContain('Selected Parts (3)')
+
+      // 4. Saving clears the #draft fragment and persists the restored job
+      el2.querySelector('[data-testid="btn-save-new-job"]').click()
+      expect(window.location.hash).toBe('')
+      const savedJob = localFirst.state.jobs.find((j) => j.name === 'Brompton C Line Explore')
+      expect(savedJob).toBeTruthy()
+      expect(savedJob.customer?.name).toBe('Sam Rider')
+      expect(savedJob.phone).toBe('07700 900123')
+      expect(savedJob.status).toBe('ToDo')
+      expect(savedJob.services.find((s) => s.partId === 'part_draft_chain')?.num).toBe(2)
+      expect(savedJob.services.find((s) => s.partId === 'part_draft_tube')?.num).toBe(1)
+
+      cleanup2()
+      el2.remove()
+
+      // 5. Cancelling clears the #draft fragment too
+      window.history.replaceState(null, '', '/jobs/new')
+      const el3 = document.createElement('div')
+      document.body.appendChild(el3)
+      const cleanup3 = renderJobsView(el3, {}, {}, { section: 'new-job' })
+      setInput(el3, '#new-bike-make', 'Canyon')
+      expect(window.location.hash).toBe('#draft?make=Canyon')
+      el3.querySelector('#btn-cancel-create').click()
+      expect(window.location.hash).toBe('')
+      cleanup3()
+      el3.remove()
+    } finally {
+      window.history.replaceState(null, '', origHref)
+    }
   })
 })

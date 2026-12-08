@@ -155,8 +155,53 @@ async function run() {
     assert.equal(await page.inputValue('#new-job-notes'), 'Offline brake tune')
 
     await page.fill('#new-customer-name', 'Clara Offline')
+    await page.fill('#new-customer-phone', '07700 900555')
+    await page.fill('#new-customer-email', 'clara@offline.example')
+    await page.selectOption('#new-job-status', 'ToDo')
+    await page.click('[data-action="stage-new-job-part"]')
+
+    // Verify all in-progress form values live strictly behind the URL #draft fragment
+    // (never leaving the local device in HTTP requests) and restore cleanly after a full offline reload!
+    const draftUrlBeforeReload = new URL(page.url())
+    assert.ok(
+      draftUrlBeforeReload.hash.startsWith('#draft?'),
+      `Expected #draft? URL fragment while filling form, got: ${draftUrlBeforeReload.href}`
+    )
+    assert.ok(
+      draftUrlBeforeReload.hash.includes('Clara+Offline') &&
+        draftUrlBeforeReload.hash.includes('07700+900555'),
+      `Expected typed customer details in #draft fragment, got: ${draftUrlBeforeReload.hash}`
+    )
+    assert.ok(
+      !draftUrlBeforeReload.search.includes('Clara') &&
+        !draftUrlBeforeReload.search.includes('07700'),
+      'Typed draft values must stay strictly behind # and never be added to query params'
+    )
+
+    await page.reload({ waitUntil: 'domcontentloaded' })
+    await page.waitForSelector('[data-testid="create-job-panel"]')
+    assert.equal(await page.inputValue('#new-customer-name'), 'Clara Offline')
+    assert.equal(await page.inputValue('#new-customer-phone'), '07700 900555')
+    assert.equal(await page.inputValue('#new-customer-email'), 'clara@offline.example')
+    assert.equal(await page.inputValue('#new-bike-make'), 'Brompton')
+    assert.equal(await page.inputValue('#new-bike-model'), 'C Line')
+    assert.equal(await page.inputValue('#new-job-status'), 'ToDo')
+    assert.equal(await page.inputValue('#new-job-dropoff-time'), 'Tomorrow 10am')
+    assert.equal(await page.inputValue('#new-job-notes'), 'Offline brake tune')
+    assert.ok(
+      ((await page.textContent('[data-testid="new-job-staged-parts"]')) || '').includes(
+        'Offline Brake Cable'
+      ),
+      'Staged part must restore automatically after offline page reload'
+    )
+
     await page.click('[data-testid="btn-save-new-job"]')
     await page.waitForFunction(() => window.location.pathname === '/jobs')
+    assert.equal(
+      new URL(page.url()).hash,
+      '',
+      'URL #draft fragment must be cleared once the job is saved'
+    )
     await page.waitForFunction(() =>
       (document.querySelector('[data-testid="jobs-list"]')?.textContent || '').includes('Brompton C Line')
     )

@@ -1051,6 +1051,9 @@ export function renderJobView(container, app, params = {}) {
           : ''
       }
 
+      ${
+        featureOptions.jobActivityLogs
+          ? `
       <div class="card edit-card" data-testid="job-activity-logs-card">
         <div class="card-title">
           <h3>Activity &amp; Workshop Logs</h3>
@@ -1091,6 +1094,9 @@ export function renderJobView(container, app, params = {}) {
           </div>
         </div>
       </div>
+      `
+          : ''
+      }
 
       ${
         isShared && links && isPreSharedShopBooking

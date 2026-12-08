@@ -59,6 +59,7 @@ export const DEFAULT_FEATURE_OPTIONS = Object.freeze({
   mechBundles: false,
   mechBenchChecklist: false,
   mechChatTemplates: false,
+  jobActivityLogs: false,
   recCollectionAlerts: false,
   recDeskSummary: false,
   recCustomerRecall: false,
@@ -109,6 +110,13 @@ export const FEATURE_OPTION_DEFS = Object.freeze([
     title: 'Quick Reply Templates & Voice Dictation',
     description:
       '1-tap quote & status reply chips in Job Chat plus microphone voice-to-note dictation on workshop logs.'
+  },
+  {
+    key: 'jobActivityLogs',
+    role: 'mechanic',
+    title: 'Activity & Workshop Logs on Job Page',
+    description:
+      'Shows the Activity & Workshop Logs card on each job page for recording and viewing workshop progress notes.'
   },
   {
     key: 'recCollectionAlerts',

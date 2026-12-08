@@ -128,9 +128,11 @@ async function run() {
 
     await shopPage.click('[data-testid="nav-options-pill"]')
     await shopPage.waitForSelector('[data-testid="options-view"]')
-    // By default every option is set to "Just this device" ('local')
+    // By default every option is OFF and set to "Just this device" ('local')
+    assert.equal(await shopPage.isChecked('[data-testid="opt-toggle-jobActivityLogs"]'), false)
     assert.equal(await shopPage.inputValue('[data-testid="opt-sync-shopMargins"]'), 'local')
     assert.equal(await shopPage.inputValue('[data-testid="opt-sync-mechBundles"]'), 'local')
+    assert.equal(await shopPage.inputValue('[data-testid="opt-sync-jobActivityLogs"]'), 'local')
 
     // Keep shop & desk tools local to Chromium, while marking mechanic tools as "All devices (Sync)"!
     await shopPage.check('[data-testid="opt-toggle-shopMargins"]')
@@ -141,9 +143,11 @@ async function run() {
     await shopPage.check('[data-testid="opt-toggle-mechBundles"]')
     await shopPage.check('[data-testid="opt-toggle-mechBenchChecklist"]')
     await shopPage.check('[data-testid="opt-toggle-mechChatTemplates"]')
+    await shopPage.check('[data-testid="opt-toggle-jobActivityLogs"]')
     await shopPage.selectOption('[data-testid="opt-sync-mechBundles"]', 'sync')
     await shopPage.selectOption('[data-testid="opt-sync-mechBenchChecklist"]', 'sync')
     await shopPage.selectOption('[data-testid="opt-sync-mechChatTemplates"]', 'sync')
+    await shopPage.selectOption('[data-testid="opt-sync-jobActivityLogs"]', 'sync')
     await shopPage.click('[data-testid="btn-options-done"]')
 
     const syncCode = 'OPT' + Math.random().toString(36).slice(2, 6).toUpperCase()
@@ -231,6 +235,12 @@ async function run() {
     assert.equal(ffSyncedOpts.scopes.mechBundles, 'sync', 'Synced mechBundles must keep sync scope in Firefox')
     assert.equal(ffSyncedOpts.opts.mechBenchChecklist, true, 'Synced mechBenchChecklist must be ON in Firefox')
     assert.equal(ffSyncedOpts.opts.mechChatTemplates, true, 'Synced mechChatTemplates must be ON in Firefox')
+    assert.equal(ffSyncedOpts.opts.jobActivityLogs, true, 'Synced jobActivityLogs must be ON in Firefox')
+    assert.equal(
+      ffSyncedOpts.scopes.jobActivityLogs,
+      'sync',
+      'Synced jobActivityLogs must keep sync scope in Firefox'
+    )
     assert.equal(ffSyncedOpts.opts.shopMargins, false, 'Device-local shopMargins must NOT sync to Firefox')
     assert.equal(ffSyncedOpts.opts.shopQueueLoad, false, 'Device-local shopQueueLoad must NOT sync to Firefox')
     assert.equal(ffSyncedOpts.opts.recDeskSummary, false, 'Device-local recDeskSummary must NOT sync to Firefox')
@@ -248,6 +258,7 @@ async function run() {
       'Consumables recall must surface previously fitted tyre'
     )
     await mechPage.waitForSelector('[data-testid="chat-quick-templates"]')
+    await mechPage.waitForSelector('[data-testid="job-activity-logs-card"]')
     await mechPage.waitForSelector('[data-testid="btn-dictate-log"]')
     await mechPage.click('[data-testid="chat-quick-templates"] button:first-child')
     assert.ok(

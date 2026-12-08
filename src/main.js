@@ -145,7 +145,7 @@ export const app = {
       <div class="app-shell">
         <main class="app-main">
           <div class="app-container">
-            <header class="app-header">
+            <header class="app-header" data-testid="app-header">
               <a href="/" class="logo">
                 <img alt="bikefix logo" class="logo" src="/bikefix.png" width="300" height="125" />
               </a>
@@ -166,11 +166,27 @@ export const app = {
       </div>
     `
 
+    const shellEl = root.querySelector('.app-shell')
+    const headerEl = root.querySelector('.app-header')
     const footerEl = root.querySelector('#selected-shop-footer')
+    const isBookingRoute = (pathname = '') => {
+      const clean = String(pathname || '/').replace(/\/+$/, '') || '/'
+      return clean === '/jobs/new' || /^\/shop\/[^/]+\/(book|jobs\/new)$/.test(clean)
+    }
+    const syncChrome = () => {
+      const onBookingPage =
+        typeof window !== 'undefined' && isBookingRoute(window.location.pathname)
+      if (headerEl) headerEl.style.display = onBookingPage ? 'none' : ''
+      if (shellEl) shellEl.classList.toggle('is-booking-page', onBookingPage)
+    }
     const syncFooter = () => renderSelectedShopFooter(footerEl, localFirst)
-    syncFooter()
+    const syncLayout = () => {
+      syncChrome()
+      syncFooter()
+    }
+    syncLayout()
     if (typeof window !== 'undefined') {
-      window.addEventListener('bikefix-route-change', syncFooter)
+      window.addEventListener('bikefix-route-change', syncLayout)
     }
     localFirst.subscribe((detail) => {
       if (

@@ -282,6 +282,18 @@ body {
   gap: 8px;
 }
 
+.app-shell.is-booking-page .app-header {
+  display: none;
+}
+
+#app:has(.app-shell.is-booking-page) {
+  padding-top: 12px;
+}
+
+.booking-page-card {
+  margin-top: 0;
+}
+
 .btn-sm {
   padding: 6px 12px;
   font-size: 0.78rem;
@@ -799,9 +811,9 @@ body {
   flex-direction: column;
   align-items: stretch;
   justify-content: space-between;
-  gap: 8px;
-  min-height: 116px;
-  padding: 10px;
+  gap: 6px;
+  min-height: 82px;
+  padding: 8px;
   background: var(--surface-raised);
   border: 1px solid var(--border-dark);
   border-radius: 8px;
@@ -883,24 +895,52 @@ body {
   white-space: nowrap;
 }
 
-.part-picker-catalogue-actions {
+.part-picker-catalogue-head {
+  display: flex;
+  align-items: flex-start;
   justify-content: space-between;
-  flex-wrap: wrap;
-  padding-top: 6px;
-  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  gap: 4px;
 }
 
-.part-picker-catalogue-actions .btn-sm {
-  padding: 4px 6px;
+.part-picker-catalogue-head .part-picker-title {
+  flex: 1;
+  min-width: 0;
+}
+
+.part-picker-catalogue-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  flex-shrink: 0;
+  margin-top: -2px;
+  margin-right: -4px;
+}
+
+.part-picker-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 3px 4px;
+  min-width: 22px;
+  min-height: 22px;
+  line-height: 1;
+}
+
+.part-picker-catalogue-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  margin-top: auto;
 }
 
 .part-picker-menu-toggle {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  font-size: 0.78rem;
+  font-size: 0.74rem;
   cursor: pointer;
-  margin-right: auto;
+  flex-shrink: 0;
 }
 
 .part-picker-info {
@@ -954,8 +994,8 @@ body {
   }
 
   .part-picker-row {
-    min-height: 104px;
-    padding: 8px;
+    min-height: 76px;
+    padding: 7px;
   }
 
   .part-picker-stepper-minus {

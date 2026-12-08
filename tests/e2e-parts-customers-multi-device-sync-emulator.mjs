@@ -209,15 +209,19 @@ async function run() {
       { timeout: 15000 }
     )
 
-    // Verify Firefox Receptionist sees parts too
+    // Verify Firefox Receptionist sees parts too (compact tiles show title + price; make stays synced in state)
     await recepPage.goto(`${server.baseUrl}/parts?emulator=1`, { waitUntil: 'domcontentloaded' })
     await recepPage.waitForFunction(
       () => {
         const txt = document.querySelector('[data-testid="parts-catalogue-table"]')?.textContent || ''
+        const syncedCsvPart = (window.HabitualCore?.state?.parts || []).find(
+          (p) => p.id === 'csv_sync_cable'
+        )
         return (
           txt.includes('Safety Check') &&
           txt.includes('Weight 0') &&
-          txt.includes('Shimano') &&
+          txt.includes('Optislick Gear Cable') &&
+          syncedCsvPart?.make === 'Shimano' &&
           txt.includes('Scratch Sync Part')
         )
       },

@@ -254,12 +254,9 @@ export function renderPartsCatalogueHtml({
               : renderGroupedPartResultsHtml(
                   filteredParts,
                   '',
-                  (p, showCat) => {
+                  (p) => {
                     const weightLabel =
                       p.weight !== undefined && p.weight !== '' ? `Weight ${p.weight}` : ''
-                    const meta = [p.make, showCat ? p.category : '', weightLabel, p.supplierPartNo]
-                      .filter(Boolean)
-                      .join(' · ')
                     const total = (+p.itemPrice || 0) + (+p.labourPrice || 0)
                     const priv = localFirst.getPrivatePart(p.id)
                     const privCostNum = Number(priv?.cost || 0)
@@ -279,6 +276,7 @@ export function renderPartsCatalogueHtml({
                           .join(' · ')
                       : ''
                     const safePartImg = sanitizePartImageSrc(p.image)
+                    const priceHtml = formatPartPriceHtml(p, app, { includeTotal: true })
                     return `
                     <div class="part-picker-row part-picker-row-catalogue" data-catalogue-part-id="${escapeAttr(p.id)}">
                       <div class="part-picker-item-body">
@@ -296,14 +294,32 @@ export function renderPartsCatalogueHtml({
                             : ''
                         }
                         <div class="part-picker-info">
-                          <div class="part-picker-title"><strong>${escapeAttr(p.title)}</strong></div>
-                          ${meta ? `<span class="part-picker-meta">${escapeAttr(meta)}</span>` : ''}
-                          ${(() => {
-                            const priceHtml = formatPartPriceHtml(p, app, { includeTotal: true })
-                            return priceHtml
-                              ? `<span class="part-picker-price">${priceHtml}</span>`
-                              : ''
-                          })()}
+                          <div class="part-picker-catalogue-head">
+                            <div class="part-picker-title"><strong>${escapeAttr(p.title)}</strong></div>
+                            <div class="part-picker-catalogue-actions">
+                              <button
+                                type="button"
+                                class="btn btn-text btn-sm part-picker-icon-btn"
+                                data-edit-catalogue-part="${escapeAttr(p.id)}"
+                                data-testid="btn-edit-part-${escapeAttr(p.id)}"
+                                aria-label="Edit ${escapeAttr(p.title)}"
+                                title="Edit part"
+                              >
+                                <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="display:block;">
+                                  <path d="M12 20h9"></path>
+                                  <path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"></path>
+                                </svg>
+                              </button>
+                              <button
+                                type="button"
+                                class="btn btn-text btn-sm part-picker-icon-btn"
+                                data-delete-catalogue-part="${escapeAttr(p.id)}"
+                                aria-label="Delete ${escapeAttr(p.title)}"
+                                title="Delete part"
+                              >&times;</button>
+                            </div>
+                          </div>
+                          ${weightLabel ? `<span class="part-picker-meta">${escapeAttr(weightLabel)}</span>` : ''}
                           ${
                             privBits
                               ? `<span class="part-picker-meta" data-testid="catalogue-private-part-${escapeAttr(p.id)}">Private: ${escapeAttr(privBits)}</span>`
@@ -311,7 +327,8 @@ export function renderPartsCatalogueHtml({
                           }
                         </div>
                       </div>
-                      <div class="part-picker-item-actions part-picker-catalogue-actions">
+                      <div class="part-picker-catalogue-footer">
+                        ${priceHtml ? `<span class="part-picker-price">${priceHtml}</span>` : '<span></span>'}
                         <label class="part-picker-menu-toggle" title="Show on Customer Menu">
                           <input
                             type="checkbox"
@@ -321,8 +338,6 @@ export function renderPartsCatalogueHtml({
                           />
                           <span>${p.customerSelectable ? 'Menu' : 'Shop'}</span>
                         </label>
-                        <button type="button" class="btn btn-text btn-sm" data-edit-catalogue-part="${escapeAttr(p.id)}" data-testid="btn-edit-part-${escapeAttr(p.id)}">Edit</button>
-                        <button type="button" class="btn btn-text btn-sm" data-delete-catalogue-part="${escapeAttr(p.id)}" title="Delete part">&times;</button>
                       </div>
                     </div>
                   `

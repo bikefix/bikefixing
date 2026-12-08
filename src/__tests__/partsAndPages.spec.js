@@ -728,12 +728,13 @@ describe('Parts Catalogue, Pictures & Storefront Pages', () => {
     )
 
     newJobCatBtns[0].click()
-    const newJobDrilledRows = Array.from(
+    const newJobDrilledRowEls = Array.from(
       jobsContainer.querySelectorAll('[data-testid="new-job-part-results"] .part-picker-row')
-    ).map((r) => r.textContent)
+    )
+    const newJobDrilledRows = newJobDrilledRowEls.map((r) => r.textContent)
     expect(newJobDrilledRows.length).toBe(2)
     expect(newJobDrilledRows[0]).toContain('Hinge Clamp Plate')
-    expect(newJobDrilledRows[0]).toContain('Brompton match')
+    expect(newJobDrilledRowEls[0].classList.contains('part-picker-row-make')).toBe(true)
     expect(newJobDrilledRows[1]).toContain('Brompton Rear Mudguard')
     expect(
       jobsContainer.querySelector('[data-testid="new-job-part-results"]').textContent
@@ -1944,6 +1945,10 @@ describe('Parts Catalogue, Pictures & Storefront Pages', () => {
     }
     const cleanupNew = renderJobsView(newJobEl, fakeApp, {}, { section: 'new-job' })
     expect(newJobEl.querySelector('[data-testid="create-job-panel"]')).not.toBeNull()
+    expect(newJobEl.querySelector('.jobs-header')).toBeNull()
+    expect(newJobEl.querySelector('h1, h2')).toBeNull()
+    expect(newJobEl.querySelector('[data-testid="jobs-list"]')).toBeNull()
+    expect(newJobEl.querySelector('[data-testid="bikes-list-section"]')).toBeNull()
     expect(newJobEl.querySelector('#new-bike-make').value).toBe('Brompton')
     expect(newJobEl.querySelector('#new-bike-model').value).toBe('T Line')
     expect(newJobEl.querySelector('#new-job-dropoff-time').value).toBe('2026-12-05 09:30')
@@ -1951,6 +1956,10 @@ describe('Parts Catalogue, Pictures & Storefront Pages', () => {
     expect(newJobEl.querySelector('[data-testid="new-job-staged-parts"]').textContent).toContain(
       'Hydraulic Bleed'
     )
+    newJobEl.querySelector('#btn-cancel-create').click()
+    expect(newJobEl.querySelector('[data-testid="create-job-panel"]')).toBeNull()
+    expect(newJobEl.querySelector('.jobs-header')).not.toBeNull()
+    expect(newJobEl.querySelector('[data-testid="jobs-list"]')).not.toBeNull()
     cleanupNew()
 
     // 3. Bike Shop Owner: /parts opens Parts panel & /pages opens Shop Pages panel directly
@@ -2508,75 +2517,140 @@ describe('Parts Catalogue, Pictures & Storefront Pages', () => {
     cleanupJobsList()
   })
 
-  it('hides £0.00 part or labour prices (and omits the price line when both are £0.00) in the parts catalogue and pickers', async () => {
+  it('shows compact total-only prices for shop owner and receptionist, labeled non-zero breakdown for cyclists/mechanics, and omits £0.00', async () => {
     localFirst.setRole('shop', { displayName: 'Alice Owner', shopName: 'Camden Cycles' })
 
     await localFirst.savePart({
       id: 'p_both_nonzero',
       title: 'KMC Chain',
+      make: 'KMC',
+      supplierPartNo: 'KMC-X11',
       category: 'Drivetrain',
       itemPrice: 28,
-      labourPrice: 12
+      labourPrice: 12,
+      customerSelectable: true
     })
     await localFirst.savePart({
       id: 'p_labour_only',
       title: 'Safety Check',
       category: 'Servicing',
       itemPrice: 0,
-      labourPrice: 25
+      labourPrice: 25,
+      customerSelectable: true
     })
     await localFirst.savePart({
       id: 'p_part_only',
       title: 'Inner Tube Supply',
       category: 'Tyres',
       itemPrice: 7.5,
-      labourPrice: 0
+      labourPrice: 0,
+      customerSelectable: true
     })
     await localFirst.savePart({
       id: 'p_free_item',
       title: 'Free Advice Note',
       category: 'Misc',
       itemPrice: 0,
-      labourPrice: 0
+      labourPrice: 0,
+      customerSelectable: true
     })
-
-    // 1. Parts Catalogue (/parts)
-    const partsEl = document.createElement('div')
-    const cleanupParts = renderJobsView(partsEl, {}, {}, { section: 'parts' })
-    const catBoth = partsEl.querySelector('[data-catalogue-part-id="p_both_nonzero"] .part-picker-price')
-    const catLabour = partsEl.querySelector('[data-catalogue-part-id="p_labour_only"] .part-picker-price')
-    const catPart = partsEl.querySelector('[data-catalogue-part-id="p_part_only"] .part-picker-price')
-    const catFree = partsEl.querySelector('[data-catalogue-part-id="p_free_item"] .part-picker-price')
-
-    expect(catBoth.textContent.trim()).toBe('Part £28.00 + Labour £12.00 = £40.00')
-    expect(catLabour.textContent.trim()).toBe('Labour £25.00')
-    expect(catLabour.textContent).not.toContain('£0.00')
-    expect(catPart.textContent.trim()).toBe('Part £7.50')
-    expect(catPart.textContent).not.toContain('£0.00')
-    expect(catFree).toBeNull()
-    cleanupParts()
-
-    // 2. JobView part picker
     await localFirst.saveJob({ id: 'job_price_fmt', name: 'Brompton', status: 'ToDo', services: [] })
-    const jobEl = document.createElement('div')
-    const cleanupJob = renderJobView(jobEl, {}, { id: 'job_price_fmt' })
+    const shopId = localFirst.getActiveShopId()
 
-    const findPickerTile = (partId) =>
-      jobEl
-        .querySelector(`[data-detail-quick-add-part="${partId}"]`)
-        ?.closest('.part-picker-row')
+    const findPickerTile = (rootEl, attr, partId) =>
+      rootEl.querySelector(`[${attr}="${partId}"]`)?.closest('.part-picker-row')
 
-    const pickBoth = findPickerTile('p_both_nonzero')?.querySelector('.part-picker-price')
-    const pickLabour = findPickerTile('p_labour_only')?.querySelector('.part-picker-price')
-    const pickPart = findPickerTile('p_part_only')?.querySelector('.part-picker-price')
-    const pickFree = findPickerTile('p_free_item')?.querySelector('.part-picker-price')
+    // 1. Bike Shop Owner & Receptionist: compact total only (no Part/Labour label), omit £0.00,
+    //    and picker tiles show only item name + price (no make/category/supplier meta clutter)
+    for (const staffRole of ['shop', 'receptionist']) {
+      localFirst.setRole(staffRole, { displayName: staffRole === 'shop' ? 'Alice Owner' : 'Clara Desk' })
 
-    expect(pickBoth.textContent.trim()).toBe('Part £28.00 + Labour £12.00')
-    expect(pickLabour.textContent.trim()).toBe('Labour £25.00')
-    expect(pickLabour.textContent).not.toContain('£0.00')
-    expect(pickPart.textContent.trim()).toBe('Part £7.50')
-    expect(pickPart.textContent).not.toContain('£0.00')
-    expect(pickFree).toBeNull()
-    cleanupJob()
+      const partsEl = document.createElement('div')
+      const cleanupParts = renderJobsView(partsEl, {}, {}, { section: 'parts' })
+      const catBothTile = partsEl.querySelector('[data-catalogue-part-id="p_both_nonzero"]')
+      expect(catBothTile.querySelector('.part-picker-price').textContent.trim()).toBe('£40.00')
+      const editBtn = catBothTile.querySelector('[data-testid="btn-edit-part-p_both_nonzero"]')
+      expect(editBtn).not.toBeNull()
+      expect(editBtn.textContent.trim()).toBe('')
+      expect(editBtn.querySelector('svg')).not.toBeNull()
+      expect(catBothTile.textContent).not.toContain('KMC-X11')
+      expect(
+        partsEl.querySelector('[data-catalogue-part-id="p_labour_only"] .part-picker-price').textContent.trim()
+      ).toBe('£25.00')
+      expect(
+        partsEl.querySelector('[data-catalogue-part-id="p_part_only"] .part-picker-price').textContent.trim()
+      ).toBe('£7.50')
+      expect(partsEl.querySelector('[data-catalogue-part-id="p_free_item"] .part-picker-price')).toBeNull()
+      cleanupParts()
+
+      const jobEl = document.createElement('div')
+      const cleanupJob = renderJobView(jobEl, {}, { id: 'job_price_fmt' })
+      const bothTile = findPickerTile(jobEl, 'data-detail-quick-add-part', 'p_both_nonzero')
+      expect(bothTile?.querySelector('.part-picker-price')?.textContent.trim()).toBe('£40.00')
+      expect(bothTile?.querySelector('.part-picker-meta')).toBeNull()
+      expect(bothTile?.querySelector('.part-picker-make-badge')).toBeNull()
+      expect(bothTile?.textContent).not.toContain('KMC-X11')
+      expect(
+        findPickerTile(jobEl, 'data-detail-quick-add-part', 'p_labour_only')
+          ?.querySelector('.part-picker-price')
+          ?.textContent.trim()
+      ).toBe('£25.00')
+      expect(
+        findPickerTile(jobEl, 'data-detail-quick-add-part', 'p_part_only')
+          ?.querySelector('.part-picker-price')
+          ?.textContent.trim()
+      ).toBe('£7.50')
+      expect(
+        findPickerTile(jobEl, 'data-detail-quick-add-part', 'p_free_item')?.querySelector('.part-picker-price')
+      ).toBeNull()
+      cleanupJob()
+    }
+
+    // 2. Cyclist (Customer): labeled breakdown omitting any £0.00 component, omitting price line if both £0.00,
+    //    and showing only item name + price in picker tiles
+    localFirst.setRole('customer', { displayName: 'Ben Cyclist' })
+    localFirst.setSelectedShop(shopId)
+    await localFirst.verifyAllForSelectedShop()
+    const custEl = document.createElement('div')
+    const cleanupCust = renderJobsView(custEl, {}, {}, { section: 'new-job' })
+    const custBothTile = findPickerTile(custEl, 'data-part-id', 'p_both_nonzero')
+    const custBoth = custBothTile?.querySelector('.part-picker-price')
+    const custLabour = findPickerTile(custEl, 'data-part-id', 'p_labour_only')?.querySelector('.part-picker-price')
+    const custPart = findPickerTile(custEl, 'data-part-id', 'p_part_only')?.querySelector('.part-picker-price')
+    const custFree = findPickerTile(custEl, 'data-part-id', 'p_free_item')?.querySelector('.part-picker-price')
+
+    expect(custBothTile?.querySelector('.part-picker-meta')).toBeNull()
+    expect(custBothTile?.textContent).not.toContain('KMC-X11')
+    expect(custBoth.textContent.trim()).toBe('Part £28.00 + Labour £12.00')
+    expect(custLabour.textContent.trim()).toBe('Labour £25.00')
+    expect(custLabour.textContent).not.toContain('£0.00')
+    expect(custPart.textContent.trim()).toBe('Part £7.50')
+    expect(custPart.textContent).not.toContain('£0.00')
+    expect(custFree).toBeNull()
+    cleanupCust()
+
+    // 3. Mechanic: keeps labeled non-zero breakdown
+    localFirst.setRole('mechanic', { displayName: 'Leo Wrench' })
+    const mechEl = document.createElement('div')
+    const cleanupMech = renderJobView(mechEl, {}, { id: 'job_price_fmt' })
+    expect(
+      findPickerTile(mechEl, 'data-detail-quick-add-part', 'p_both_nonzero')
+        ?.querySelector('.part-picker-price')
+        ?.textContent.trim()
+    ).toBe('Part £28.00 + Labour £12.00')
+    expect(
+      findPickerTile(mechEl, 'data-detail-quick-add-part', 'p_labour_only')
+        ?.querySelector('.part-picker-price')
+        ?.textContent.trim()
+    ).toBe('Labour £25.00')
+    expect(
+      findPickerTile(mechEl, 'data-detail-quick-add-part', 'p_part_only')
+        ?.querySelector('.part-picker-price')
+        ?.textContent.trim()
+    ).toBe('Part £7.50')
+    expect(
+      findPickerTile(mechEl, 'data-detail-quick-add-part', 'p_free_item')?.querySelector('.part-picker-price')
+    ).toBeNull()
+    cleanupMech()
   })
 })

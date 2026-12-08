@@ -371,12 +371,21 @@ export function sanitizePartImageSrc(raw) {
   return ''
 }
 
-export function formatPartPriceHtml(part, app = null, { includeTotal = false } = {}) {
+export function formatPartPriceHtml(
+  part,
+  app = null,
+  { includeTotal = false, role = localFirst.state?.role } = {}
+) {
   const itemPrice = +(part?.itemPrice || 0)
   const labourPrice = +(part?.labourPrice || 0)
   const hasItem = Number.isFinite(itemPrice) && Math.round(itemPrice * 100) > 0
   const hasLabour = Number.isFinite(labourPrice) && Math.round(labourPrice * 100) > 0
   if (!hasItem && !hasLabour) return ''
+  if (role === 'shop' || role === 'receptionist') {
+    const total = (hasItem ? itemPrice : 0) + (hasLabour ? labourPrice : 0)
+    const val = formatMoney(total, app)
+    return includeTotal ? `<strong>${val}</strong>` : val
+  }
   if (hasItem && hasLabour) {
     const base = `Part ${formatMoney(itemPrice, app)} + Labour ${formatMoney(labourPrice, app)}`
     return includeTotal
@@ -393,16 +402,13 @@ export function formatPartPriceHtml(part, app = null, { includeTotal = false } =
 
 export function renderPartPickerRowHtml(part, options = {}) {
   const {
-    showCat = false,
     bikeMake = '',
     app = null,
     buttonAttrs = '',
     minusButtonAttrs = '',
-    selectedQty = 0
+    selectedQty = 0,
+    role = localFirst.state?.role
   } = options
-  const meta = [part.make, showCat ? part.category : '', part.supplierPartNo]
-    .filter(Boolean)
-    .join(' · ')
   const isMakeMatch = partMatchesBikeMake(part, bikeMake) > 0
   const safeImg = sanitizePartImageSrc(part.image)
   const qty = Number(selectedQty) > 0 ? Math.floor(Number(selectedQty)) : 0
@@ -426,6 +432,8 @@ export function renderPartPickerRowHtml(part, options = {}) {
     .filter(Boolean)
     .join(' ')
 
+  const priceHtml = formatPartPriceHtml(part, app, { role })
+
   return `
     <div class="${tileClasses}">
       <div class="part-picker-item-body">
@@ -445,13 +453,8 @@ export function renderPartPickerRowHtml(part, options = {}) {
         <div class="part-picker-info">
           <div class="part-picker-title">
             <strong>${escapeHtml(part.title)}</strong>
-            ${isMakeMatch ? `<span class="local-badge part-picker-make-badge">${escapeHtml(bikeMake)} match</span>` : ''}
           </div>
-          ${meta ? `<span class="part-picker-meta">${escapeHtml(meta)}</span>` : ''}
-          ${(() => {
-            const priceHtml = formatPartPriceHtml(part, app)
-            return priceHtml ? `<span class="part-picker-price">${priceHtml}</span>` : ''
-          })()}
+          ${priceHtml ? `<span class="part-picker-price">${priceHtml}</span>` : ''}
         </div>
       </div>
       <div class="part-picker-item-actions">

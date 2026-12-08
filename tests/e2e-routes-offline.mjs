@@ -122,12 +122,33 @@ async function run() {
       )
     )
 
-    // 3d. Dedicated /jobs/new route works 100% offline with deep-link query params pre-filled!
+    // 3d. Dedicated /jobs/new route works 100% offline with deep-link query params pre-filled,
+    //     as a minimal distraction-free booking page (no logo header, no page/card title, no jobs list)!
     await page.goto(
       `${server.baseUrl}/jobs/new?make=Brompton&model=C+Line&dropoff=Tomorrow+10am&notes=Offline+brake+tune`,
       { waitUntil: 'domcontentloaded' }
     )
     await page.waitForSelector('[data-testid="create-job-panel"]')
+    assert.equal(
+      await page.isVisible('[data-testid="app-header"]'),
+      false,
+      'Global logo header must be hidden on dedicated /jobs/new booking page'
+    )
+    assert.equal(
+      await page.$('.jobs-header'),
+      null,
+      'Dashboard jobs-header must not render on /jobs/new'
+    )
+    assert.equal(
+      await page.$('[data-testid="create-job-panel"] h1, [data-testid="create-job-panel"] h2'),
+      null,
+      'Booking page must omit card title headings'
+    )
+    assert.equal(
+      await page.$('[data-testid="jobs-list"]'),
+      null,
+      'Jobs list must not render on dedicated /jobs/new booking page'
+    )
     assert.equal(await page.inputValue('#new-bike-make'), 'Brompton')
     assert.equal(await page.inputValue('#new-bike-model'), 'C Line')
     assert.equal(await page.inputValue('#new-job-dropoff-time'), 'Tomorrow 10am')
@@ -138,6 +159,11 @@ async function run() {
     await page.waitForFunction(() => window.location.pathname === '/jobs')
     await page.waitForFunction(() =>
       (document.querySelector('[data-testid="jobs-list"]')?.textContent || '').includes('Brompton C Line')
+    )
+    assert.equal(
+      await page.isVisible('[data-testid="app-header"]'),
+      true,
+      'Global header must reappear after returning to /jobs'
     )
 
     const savedJobId = await page.evaluate(() => window.HabitualCore.state.jobs[0]?.id)

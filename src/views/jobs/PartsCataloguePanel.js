@@ -6,7 +6,7 @@ import {
 } from '../../partPicker.js'
 import { renderSafeMarkdown } from '../../markdown.js'
 import { loadImageFromFile, processImageSource } from '../../imageProcessor.js'
-import { escapeAttr, formatMoney, sanitizePartImageSrc } from '../viewUtils.js'
+import { escapeAttr, formatMoney, formatPartPriceHtml, sanitizePartImageSrc } from '../viewUtils.js'
 
 export function renderPartsCatalogueHtml({
   partsCatalogue,
@@ -298,9 +298,12 @@ export function renderPartsCatalogueHtml({
                         <div class="part-picker-info">
                           <div class="part-picker-title"><strong>${escapeAttr(p.title)}</strong></div>
                           ${meta ? `<span class="part-picker-meta">${escapeAttr(meta)}</span>` : ''}
-                          <span class="part-picker-price">
-                            Part ${formatMoney(p.itemPrice, app)} + Labour ${formatMoney(p.labourPrice, app)} = <strong>${formatMoney(total, app)}</strong>
-                          </span>
+                          ${(() => {
+                            const priceHtml = formatPartPriceHtml(p, app, { includeTotal: true })
+                            return priceHtml
+                              ? `<span class="part-picker-price">${priceHtml}</span>`
+                              : ''
+                          })()}
                           ${
                             privBits
                               ? `<span class="part-picker-meta" data-testid="catalogue-private-part-${escapeAttr(p.id)}">Private: ${escapeAttr(privBits)}</span>`

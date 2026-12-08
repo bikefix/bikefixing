@@ -371,6 +371,26 @@ export function sanitizePartImageSrc(raw) {
   return ''
 }
 
+export function formatPartPriceHtml(part, app = null, { includeTotal = false } = {}) {
+  const itemPrice = +(part?.itemPrice || 0)
+  const labourPrice = +(part?.labourPrice || 0)
+  const hasItem = Number.isFinite(itemPrice) && Math.round(itemPrice * 100) > 0
+  const hasLabour = Number.isFinite(labourPrice) && Math.round(labourPrice * 100) > 0
+  if (!hasItem && !hasLabour) return ''
+  if (hasItem && hasLabour) {
+    const base = `Part ${formatMoney(itemPrice, app)} + Labour ${formatMoney(labourPrice, app)}`
+    return includeTotal
+      ? `${base} = <strong>${formatMoney(itemPrice + labourPrice, app)}</strong>`
+      : base
+  }
+  if (hasItem) {
+    const val = formatMoney(itemPrice, app)
+    return includeTotal ? `Part <strong>${val}</strong>` : `Part ${val}`
+  }
+  const val = formatMoney(labourPrice, app)
+  return includeTotal ? `Labour <strong>${val}</strong>` : `Labour ${val}`
+}
+
 export function renderPartPickerRowHtml(part, options = {}) {
   const {
     showCat = false,
@@ -428,7 +448,10 @@ export function renderPartPickerRowHtml(part, options = {}) {
             ${isMakeMatch ? `<span class="local-badge part-picker-make-badge">${escapeHtml(bikeMake)} match</span>` : ''}
           </div>
           ${meta ? `<span class="part-picker-meta">${escapeHtml(meta)}</span>` : ''}
-          <span class="part-picker-price">Part ${formatMoney(part.itemPrice, app)} + Labour ${formatMoney(part.labourPrice, app)}</span>
+          ${(() => {
+            const priceHtml = formatPartPriceHtml(part, app)
+            return priceHtml ? `<span class="part-picker-price">${priceHtml}</span>` : ''
+          })()}
         </div>
       </div>
       <div class="part-picker-item-actions">

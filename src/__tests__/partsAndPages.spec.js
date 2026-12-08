@@ -2507,4 +2507,76 @@ describe('Parts Catalogue, Pictures & Storefront Pages', () => {
     expect(quickDrawer.querySelector('[data-testid="quick-part-results-job_tile_grid"]')).not.toBeNull()
     cleanupJobsList()
   })
+
+  it('hides £0.00 part or labour prices (and omits the price line when both are £0.00) in the parts catalogue and pickers', async () => {
+    localFirst.setRole('shop', { displayName: 'Alice Owner', shopName: 'Camden Cycles' })
+
+    await localFirst.savePart({
+      id: 'p_both_nonzero',
+      title: 'KMC Chain',
+      category: 'Drivetrain',
+      itemPrice: 28,
+      labourPrice: 12
+    })
+    await localFirst.savePart({
+      id: 'p_labour_only',
+      title: 'Safety Check',
+      category: 'Servicing',
+      itemPrice: 0,
+      labourPrice: 25
+    })
+    await localFirst.savePart({
+      id: 'p_part_only',
+      title: 'Inner Tube Supply',
+      category: 'Tyres',
+      itemPrice: 7.5,
+      labourPrice: 0
+    })
+    await localFirst.savePart({
+      id: 'p_free_item',
+      title: 'Free Advice Note',
+      category: 'Misc',
+      itemPrice: 0,
+      labourPrice: 0
+    })
+
+    // 1. Parts Catalogue (/parts)
+    const partsEl = document.createElement('div')
+    const cleanupParts = renderJobsView(partsEl, {}, {}, { section: 'parts' })
+    const catBoth = partsEl.querySelector('[data-catalogue-part-id="p_both_nonzero"] .part-picker-price')
+    const catLabour = partsEl.querySelector('[data-catalogue-part-id="p_labour_only"] .part-picker-price')
+    const catPart = partsEl.querySelector('[data-catalogue-part-id="p_part_only"] .part-picker-price')
+    const catFree = partsEl.querySelector('[data-catalogue-part-id="p_free_item"] .part-picker-price')
+
+    expect(catBoth.textContent.trim()).toBe('Part £28.00 + Labour £12.00 = £40.00')
+    expect(catLabour.textContent.trim()).toBe('Labour £25.00')
+    expect(catLabour.textContent).not.toContain('£0.00')
+    expect(catPart.textContent.trim()).toBe('Part £7.50')
+    expect(catPart.textContent).not.toContain('£0.00')
+    expect(catFree).toBeNull()
+    cleanupParts()
+
+    // 2. JobView part picker
+    await localFirst.saveJob({ id: 'job_price_fmt', name: 'Brompton', status: 'ToDo', services: [] })
+    const jobEl = document.createElement('div')
+    const cleanupJob = renderJobView(jobEl, {}, { id: 'job_price_fmt' })
+
+    const findPickerTile = (partId) =>
+      jobEl
+        .querySelector(`[data-detail-quick-add-part="${partId}"]`)
+        ?.closest('.part-picker-row')
+
+    const pickBoth = findPickerTile('p_both_nonzero')?.querySelector('.part-picker-price')
+    const pickLabour = findPickerTile('p_labour_only')?.querySelector('.part-picker-price')
+    const pickPart = findPickerTile('p_part_only')?.querySelector('.part-picker-price')
+    const pickFree = findPickerTile('p_free_item')?.querySelector('.part-picker-price')
+
+    expect(pickBoth.textContent.trim()).toBe('Part £28.00 + Labour £12.00')
+    expect(pickLabour.textContent.trim()).toBe('Labour £25.00')
+    expect(pickLabour.textContent).not.toContain('£0.00')
+    expect(pickPart.textContent.trim()).toBe('Part £7.50')
+    expect(pickPart.textContent).not.toContain('£0.00')
+    expect(pickFree).toBeNull()
+    cleanupJob()
+  })
 })

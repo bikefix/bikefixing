@@ -377,21 +377,34 @@ describe('Parts Catalogue, Pictures & Storefront Pages', () => {
     expect(updatedPart.labourPrice).toBe(15)
     expect(updatedPart.price).toBe(23)
 
-    // 3. Edit Job
-    container.querySelector('[data-testid="btn-parts-catalogue"]').click() // close parts panel
-    container.querySelector('[data-testid="btn-edit-job-job_edit_1"]').click()
-    expect(container.querySelector('[data-testid="edit-job-form-job_edit_1"]')).not.toBeNull()
-    container.querySelector('#edit-job-customer-name-job_edit_1').value = 'Chris Evans'
-    container.querySelector('#edit-job-customer-phone-job_edit_1').value = '07700900333'
-    container.querySelector('#edit-job-notes-job_edit_1').value = 'Replace front & rear brake cables'
-    container.querySelector('#edit-job-status-job_edit_1').value = 'Ready'
-    container.querySelector('[data-testid="btn-save-edit-job-job_edit_1"]').click()
+    // 3. Edit Job in JobView (opened from Jobs list) + delete button in JobView
+    const detailContainer = document.createElement('div')
+    const detailRoutes = []
+    const cleanupDetail = renderJobView(
+      detailContainer,
+      { router: { push: (u) => detailRoutes.push(u) } },
+      { id: 'job_edit_1' }
+    )
+    detailContainer.querySelector('[data-testid="btn-toggle-detail-edit"]').click()
+    expect(detailContainer.querySelector('[data-testid="detail-edit-job-form"]')).not.toBeNull()
+    detailContainer.querySelector('#detail-edit-customer-name').value = 'Chris Evans'
+    detailContainer.querySelector('#detail-edit-customer-phone').value = '07700900333'
+    detailContainer.querySelector('#detail-edit-notes').value = 'Replace front & rear brake cables'
+    detailContainer.querySelector('[data-testid="btn-save-detail-job-fields"]').click()
+    await new Promise((r) => setTimeout(r, 15))
+    detailContainer.querySelector('[data-status-step="Ready"]').click()
+    await new Promise((r) => setTimeout(r, 15))
 
     const updatedJob = localFirst.state.habits.find((h) => h.id === 'job_edit_1')
     expect(updatedJob.customer.name).toBe('Chris Evans')
     expect(updatedJob.phone).toBe('07700900333')
     expect(updatedJob.description).toBe('Replace front & rear brake cables')
     expect(getStatus(updatedJob)).toBe('Ready')
+
+    detailContainer.querySelector('[data-testid="btn-delete-job"]').click()
+    expect(localFirst.state.habits.some((h) => h.id === 'job_edit_1')).toBe(false)
+    expect(detailRoutes).toContain('/jobs')
+    cleanupDetail()
   })
 
   it('filters parts in the Parts panel using the parts search input', async () => {
@@ -662,6 +675,11 @@ describe('Parts Catalogue, Pictures & Storefront Pages', () => {
     jobsContainer.querySelector('#btn-save-job').click()
     const createdJob = localFirst.state.habits.find((j) => j.name === 'Surly Long Haul Trucker')
     expect(createdJob).toBeDefined()
+    const createdCardSummary = jobsContainer.querySelector(
+      `[data-job-id="${createdJob.id}"] .job-services-summary`
+    ).textContent
+    expect(createdCardSummary).toContain('Schwalbe Marathon Plus 700x35')
+    expect(createdCardSummary).not.toContain('[Part]')
     const tyreSvc = createdJob.services.find((s) => s.partId === 'p_tyre_1')
     const tubeSvc = createdJob.services.find((s) => s.partId === 'p_tube_1')
     expect(tyreSvc).toBeDefined()
@@ -2515,17 +2533,16 @@ describe('Parts Catalogue, Pictures & Storefront Pages', () => {
     ).toBe(false)
     cleanupDetail2()
 
-    // 4. Quick Add drawer on JobsView omits the legacy dropdown and Add Part button
+    // 4. JobsView cards have no action button row; clicking the card opens the job
+    const tileNavRoutes = []
     const jobsListEl = document.createElement('div')
-    const cleanupJobsList = renderJobsView(jobsListEl, {})
-    jobsListEl
-      .querySelector('[data-action="toggle-job-parts-labour"][data-job-id="job_tile_grid"]')
-      .click()
-    const quickDrawer = jobsListEl.querySelector('[data-testid="job-parts-labour-drawer-job_tile_grid"]')
-    expect(quickDrawer).not.toBeNull()
-    expect(quickDrawer.querySelector('#quick-part-select-job_tile_grid')).toBeNull()
-    expect(quickDrawer.querySelector('[data-action="quick-add-catalogue-part"]')).toBeNull()
-    expect(quickDrawer.querySelector('[data-testid="quick-part-results-job_tile_grid"]')).not.toBeNull()
+    const cleanupJobsList = renderJobsView(jobsListEl, {
+      router: { push: (u) => tileNavRoutes.push(u) }
+    })
+    const tileCard = jobsListEl.querySelector('[data-job-id="job_tile_grid"]')
+    expect(tileCard.querySelector('.job-card-actions')).toBeNull()
+    tileCard.click()
+    expect(tileNavRoutes).toContain('/job/job_tile_grid')
     cleanupJobsList()
   })
 

@@ -140,26 +140,27 @@ async function run() {
       document.querySelector('[data-testid="jobs-list"]')?.textContent.includes('Super Secret Repair')
     )
 
-    // Inline edit the job
-    await page.click('[data-action="edit-job"]')
-    await page.fill('[id^="edit-job-notes-"]', 'Updated job notes for reception')
-    await page.selectOption('[id^="edit-job-status-"]', 'Ready')
-    await page.click('[data-action="save-edit-job"]')
+    // Click anywhere on the job card to open JobView, then edit notes & mark Ready
+    await page.click('.job-card .job-card-body')
+    await page.waitForSelector('[data-testid="btn-toggle-detail-edit"]')
+    await page.click('[data-testid="btn-toggle-detail-edit"]')
+    await page.fill('#detail-edit-notes', 'Updated job notes for reception')
+    await page.click('#btn-save-detail-job-fields')
+    await page.click('[data-status-step="Ready"]')
 
     await page.waitForFunction(() => {
-      const jobs = document.querySelector('[data-testid="jobs-list"]')?.textContent || ''
+      const detailTxt = document.querySelector('.job-detail-view')?.textContent || ''
       return (
-        jobs.includes('Updated job notes for reception') &&
-        jobs.includes('+44 7700 900999') &&
-        Boolean(document.querySelector('[data-testid="finished-ready-badge"]'))
+        detailTxt.includes('Updated job notes for reception') &&
+        detailTxt.includes('+44 7700 900999') &&
+        detailTxt.includes('Ready')
       )
     })
 
-    // Share job to trigger outbound Firestore Emulator request
-    await page.click('[data-action="share-job"]')
-    await page.waitForSelector('[data-testid="share-job-modal"]')
+    // Share job from JobView to trigger outbound Firestore Emulator request
+    await page.click('#btn-enable-job-share')
+    await page.waitForSelector('[data-testid="job-detail-tracking-qr"]')
     await new Promise((r) => setTimeout(r, 600))
-    await page.click('#btn-close-share-modal')
 
     // Verify Zero-Knowledge: outbound Firestore payloads must never leak plaintext secrets
     assert.ok(outboundBodies.length > 0, 'Expected at least one outbound Firestore request')
@@ -170,8 +171,14 @@ async function run() {
       assert.ok(!body.includes('+44 7700 900999'), 'Outbound Firestore body leaked phone number')
     }
 
-    // Hand over & mark Collected
-    await page.click('[data-action="mark-collected"]')
+    // Hand over & mark Collected, then confirm it disappears from Receptionist active /jobs list
+    await page.click('[data-status-step="Collected"]')
+    await page.waitForFunction(
+      () =>
+        (document.querySelector('[data-testid="job-current-status"]')?.textContent || '').trim() ===
+        'Collected'
+    )
+    await page.goto(`${server.baseUrl}/jobs?emulator=1`, { waitUntil: 'domcontentloaded' })
     await page.waitForFunction(() => {
       const jobs = document.querySelector('[data-testid="jobs-list"]')
       return (

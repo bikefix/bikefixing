@@ -225,8 +225,6 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
   let lastObservedSelectedShopId = localFirst.getSelectedShopId()
   let shopMenuLoadFor = ''
   let syncCreateFormShopContext = null
-  const quickPartSearchByJobId = {}
-  const quickPartCatPathByJobId = {}
   let showAddBikeForm = false
   let showPartsCatalogue = initialRouteSection === 'parts'
   let showShopPages = initialRouteSection === 'pages'
@@ -236,9 +234,7 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
   let partsCatPath = ''
   let editingBikeId = null
   let editingPartId = null
-  let editingJobId = null
   let expandedBikeHistoryId = null
-  let expandedJobPartsLabourId = null
   let showImportForm = false
   let showRoleSwitcher = false
   let isInShopOwnerSetup = false
@@ -1695,7 +1691,6 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
                   const isShared = Boolean(job.sharing && job.sharing.enabled)
                   const isReadOnly = Boolean(job.sharing && job.sharing.readOnly)
                   const isSignedOff = localFirst.isJobSignedOff(job)
-                  const isWorkLocked = localFirst.isJobWorkLocked(job, role)
                   const allowedCardStatuses = STATUSES.filter(
                     (s) => s === st || localFirst.canUpdateJobStatusTo(job, s, role)
                   )
@@ -1708,20 +1703,48 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
                         job.booking.status === 'rejected' ||
                         Boolean(job.booking.bookingRequestId))
                   )
-                  const logKeys = Object.keys(job.logs || {}).sort().reverse()
-                  const latestLog = logKeys.length > 0 ? job.logs[logKeys[0]] : null
                   const pricing = getJobPricingBreakdown(job.services)
-                  const isPartsLabourExpanded = expandedJobPartsLabourId === job.id
+                  const jobHref = preserveEmulatorQuery(`/job/${job.id}`)
+                  const bookingStatusBadge =
+                    job.booking && !job.booking.selfBooked
+                      ? job.booking.status === 'accepted'
+                        ? ''
+                        : job.booking.status === 'rejected'
+                          ? `<span class="shared-badge" style="background: rgba(220, 38, 38, 0.14); color: #b91c1c;">&#10060; Rejected</span>`
+                          : job.booking.deliveryStatus === 'sent'
+                            ? `<span class="shared-badge" data-testid="booking-delivery-badge">&#128232; Sent to ${escapeAttr(job.booking.shopName || job.shopName || 'Bike Shop')} &mdash; Pending Approval</span>`
+                            : job.booking.deliveryStatus === 'queued_offline'
+                              ? `<span class="local-badge" data-testid="booking-delivery-badge">&#128225; Saved Offline &mdash; Will Auto-Send</span>`
+                              : `<span class="local-badge">&#9203; Pending Shop Confirmation</span>`
+                      : ''
+                  const hasBookingMeta = Boolean(
+                    job.booking &&
+                      !job.booking.selfBooked &&
+                      (bookingStatusBadge ||
+                        job.booking.customerDropOffTime ||
+                        job.booking.shopConfirmedTime ||
+                        (job.booking.status === 'rejected' && job.booking.rejectionReason))
+                  )
 
                   return `
-                    <article class="card edit-card job-card" data-job-id="${job.id}" style="border-left: 5px solid ${bikeColor};">
+                    <article
+                      class="card edit-card job-card"
+                      data-job-id="${job.id}"
+                      data-job-href="${escapeAttr(jobHref)}"
+                      tabindex="0"
+                      style="border-left: 5px solid ${bikeColor};"
+                    >
                       <div class="job-card-header">
                         <div>
-                          <span class="bike-color-pill" style="background:${escapeAttr(bikeColor)};color:${
-                            app && app.fg ? app.fg(bikeColor) : '#fff'
-                          }">
+                          <a
+                            href="/job/${job.id}"
+                            class="bike-color-pill job-card-title-link"
+                            style="background:${escapeAttr(bikeColor)};color:${
+                              app && app.fg ? app.fg(bikeColor) : '#fff'
+                            }"
+                          >
                             ${escapeAttr(bikeTitle)}
-                          </span>
+                          </a>
                           ${
                             isWalkInNeedsDetails
                               ? `<span class="walkin-badge" data-testid="walkin-needs-details-badge">&#128690; Walk-In Check-In &mdash; Fill Out</span>`
@@ -1809,19 +1832,9 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
                           ${job.due ? `<span><strong>Due:</strong> ${job.due}</span>` : ''}
                         </div>
                         ${
-                          job.booking && !job.booking.selfBooked
+                          hasBookingMeta
                             ? `<div class="job-meta-row" data-testid="job-card-booking-${escapeAttr(job.id)}" style="margin-top: 6px; padding: 6px 8px; background: rgba(15,23,42,0.04); border-radius: 6px; flex-wrap: wrap; gap: 8px;">
-                                ${
-                                  job.booking.status === 'accepted'
-                                    ? `<span class="shared-badge" style="background: rgba(46, 160, 67, 0.16); color: #1b7f37;">&#9989; Accepted</span>`
-                                    : job.booking.status === 'rejected'
-                                      ? `<span class="shared-badge" style="background: rgba(220, 38, 38, 0.14); color: #b91c1c;">&#10060; Rejected</span>`
-                                      : job.booking.deliveryStatus === 'sent'
-                                        ? `<span class="shared-badge" data-testid="booking-delivery-badge">&#128232; Sent to ${escapeAttr(job.booking.shopName || job.shopName || 'Bike Shop')} &mdash; Pending Approval</span>`
-                                        : job.booking.deliveryStatus === 'queued_offline'
-                                          ? `<span class="local-badge" data-testid="booking-delivery-badge">&#128225; Saved Offline &mdash; Will Auto-Send</span>`
-                                          : `<span class="local-badge">&#9203; Pending Shop Confirmation</span>`
-                                }
+                                ${bookingStatusBadge}
                                 ${
                                   job.booking.customerDropOffTime
                                     ? `<span><strong>Customer drop-off:</strong> ${escapeAttr(job.booking.customerDropOffTime)}</span>`
@@ -1850,168 +1863,12 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
                                 <strong>Items:</strong> ${job.services
                                   .map(
                                     (s) =>
-                                      `${s.title}${s.type === 'labour' ? ' [Labour]' : s.type === 'part' ? ' [Part]' : ''} (${formatMoney((s.price || 0) * (s.num || 1), app)})`
+                                      `${escapeHtml(s.title)}${s.type === 'labour' ? ' [Labour]' : ''} (${formatMoney((s.price || 0) * (s.num || 1), app)})`
                                   )
                                   .join(', ')}
                               </div>`
                             : ''
                         }
-                        ${
-                          latestLog && latestLog.note
-                            ? `<div class="job-latest-log"><strong>Latest Log (${logKeys[0]}):</strong> ${latestLog.note}</div>`
-                            : ''
-                        }
-
-                        ${
-                          editingJobId === job.id && !isWorkLocked
-                            ? `
-                          <div class="bike-history-drawer" data-testid="edit-job-form-${job.id}">
-                            <h4>Edit Job</h4>
-                            <div class="form-row-3">
-                              <label class="form-field">
-                                <span>Customer Name</span>
-                                <input type="text" id="edit-job-customer-name-${job.id}" value="${escapeAttr(job.customer?.name || '')}" />
-                              </label>
-                              <label class="form-field">
-                                <span>Phone Number</span>
-                                <input type="tel" id="edit-job-customer-phone-${job.id}" value="${escapeAttr(job.phone || job.customer?.phone || linkedBike?.phone || linkedBike?.customer?.phone || '')}" />
-                              </label>
-                              <label class="form-field">
-                                <span>Email (optional)</span>
-                                <input type="email" id="edit-job-customer-email-${job.id}" value="${escapeAttr(job.email || job.customer?.email || '')}" />
-                              </label>
-                            </div>
-                            <div class="form-row-3">
-                              <label class="form-field">
-                                <span>Bike Make</span>
-                                <input type="text" id="edit-job-bike-make-${job.id}" value="${escapeAttr(job.theBike?.make || '')}" />
-                              </label>
-                              <label class="form-field">
-                                <span>Bike Model</span>
-                                <input type="text" id="edit-job-bike-model-${job.id}" value="${escapeAttr(job.theBike?.model || '')}" />
-                              </label>
-                              <label class="form-field">
-                                <span>Bike Colour</span>
-                                <input type="color" id="edit-job-bike-color-${job.id}" value="${escapeAttr(bikeColor)}" />
-                              </label>
-                            </div>
-                            <div class="form-row-2">
-                              <label class="form-field">
-                                <span>Due Date</span>
-                                <input type="date" id="edit-job-due-${job.id}" value="${escapeAttr(job.due || '')}" />
-                              </label>
-                              <label class="form-field">
-                                <span>Status</span>
-                                <select id="edit-job-status-${job.id}" class="form-select">
-                                  ${STATUSES.map((s) => `<option value="${s}" ${s === st ? 'selected' : ''}>${s}</option>`).join('')}
-                                </select>
-                              </label>
-                            </div>
-                            <label class="form-field">
-                              <span>Notes / Problem Description</span>
-                              <textarea id="edit-job-notes-${job.id}" rows="2">${escapeAttr(job.description || '')}</textarea>
-                            </label>
-                            <div class="card-actions" style="padding-top: 4px;">
-                              <button type="button" class="btn btn-secondary btn-sm" data-action="cancel-edit-job">Cancel</button>
-                              <button type="button" class="btn btn-primary btn-sm" data-action="save-edit-job" data-job-id="${job.id}" data-testid="btn-save-edit-job-${job.id}">Save Job</button>
-                            </div>
-                          </div>
-                        `
-                            : ''
-                        }
-
-                        ${
-                          isPartsLabourExpanded && !isWorkLocked
-                            ? `
-                          <div class="bike-history-drawer" data-testid="job-parts-labour-drawer-${job.id}">
-                            <h4>Add Part or Labour</h4>
-                            <div class="part-picker-box" style="margin-bottom: 8px;">
-                              <div style="margin-bottom: 6px;">
-                                <input
-                                  type="search"
-                                  id="quick-part-search-${job.id}"
-                                  data-testid="quick-part-search-${job.id}"
-                                  data-quick-part-search="${job.id}"
-                                  placeholder="Search parts to add..."
-                                  value="${escapeAttr(quickPartSearchByJobId[job.id] || '')}"
-                                  style="width: 100%;"
-                                />
-                              </div>
-                              <div
-                                id="quick-part-results-${job.id}"
-                                class="part-picker-results"
-                                data-testid="quick-part-results-${job.id}"
-                              ></div>
-                            </div>
-
-                            <div class="form-row-3 add-bike-history-form" style="margin-top: 8px;">
-                              <input type="text" id="quick-labour-title-${job.id}" placeholder="Labour description (e.g. Wheel Truing)" value="Workshop Labour" />
-                              <input type="number" id="quick-labour-price-${job.id}" placeholder="Labour Price (£)" value="25" min="0" step="0.5" />
-                              <button type="button" class="btn btn-secondary btn-sm" data-action="quick-add-labour" data-job-id="${job.id}">
-                                + Add Labour
-                              </button>
-                            </div>
-                          </div>
-                        `
-                            : ''
-                        }
-                      </div>
-
-                      <div class="card-actions job-card-actions">
-                        ${
-                          st === 'Ready' || st === 'Collected' || st === 'filed'
-                            ? `<a href="/jobs/${encodeURIComponent(job.id)}/invoice" class="btn btn-primary btn-sm job-invoice-prominent-btn" data-testid="btn-job-invoice-${escapeAttr(job.id)}">
-                                &#129534; View Invoice (${calcPrice(job.services, app)})
-                              </a>
-                              <a href="/job/${job.id}" class="btn btn-secondary btn-sm">
-                                Open
-                              </a>`
-                            : `<a href="/job/${job.id}" class="btn btn-primary btn-sm">
-                                ${isWalkInNeedsDetails ? 'Fill Out' : 'Open'}
-                              </a>
-                              <a href="/jobs/${encodeURIComponent(job.id)}/invoice" class="btn btn-secondary btn-sm" data-testid="btn-job-invoice-${escapeAttr(job.id)}">
-                                Invoice
-                              </a>`
-                        }
-                        ${
-                          !isWorkLocked
-                            ? `<button type="button" class="btn btn-secondary btn-sm" data-action="edit-job" data-job-id="${job.id}" data-testid="btn-edit-job-${job.id}">
-                                ${editingJobId === job.id ? 'Close' : 'Edit'}
-                              </button>`
-                            : ''
-                        }
-                        ${
-                          !isReadOnly && isReceptionist && st === 'Ready'
-                            ? `<button type="button" class="btn btn-secondary btn-sm" data-action="mark-collected" data-job-id="${job.id}" data-testid="btn-mark-collected-${job.id}">
-                                &#9989; Collected
-                              </button>`
-                            : ''
-                        }
-                        ${
-                          !isWorkLocked
-                            ? `<button type="button" class="btn btn-secondary btn-sm" data-action="toggle-job-parts-labour" data-job-id="${job.id}">
-                                + Parts ${isPartsLabourExpanded ? '&#9650;' : '&#9660;'}
-                              </button>`
-                            : ''
-                        }
-                        ${
-                          linkedBike && !isMechanic
-                            ? `<button type="button" class="btn btn-secondary btn-sm" data-action="new-job-for-bike" data-bike-id="${linkedBike.id}">
-                                + Job
-                              </button>`
-                            : ''
-                        }
-                        ${
-                          ((isShop || isReceptionist) && !isPreSharedShopBooking) ||
-                          (isCustomer && !isReadOnly && !isPreSharedShopBooking)
-                            ? `<button type="button" class="btn btn-secondary btn-sm" data-action="share-job" data-job-id="${job.id}" data-testid="btn-share-job-${job.id}">
-                                ${isShop || isReceptionist ? 'Tracking QR' : 'Share'}
-                              </button>`
-                            : ''
-                        }
-                        <button type="button" class="btn btn-text btn-sm" data-action="delete-job" data-job-id="${job.id}">
-                          Delete
-                        </button>
                       </div>
                     </article>
                   `
@@ -2351,120 +2208,32 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
       render()
     })
 
-    wrapper.querySelectorAll('[data-action="edit-job"]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const jId = btn.getAttribute('data-job-id')
-        editingJobId = editingJobId === jId ? null : jId
-        render()
+    wrapper.querySelectorAll('.job-card[data-job-href]').forEach((card) => {
+      const openCardJob = () => {
+        const href = card.getAttribute('data-job-href')
+        if (href) {
+          navigateApp(app, href)
+        }
+      }
+      card.addEventListener('click', (e) => {
+        if (
+          e.target?.closest?.('a, button, select, option, input, textarea, label, .bike-history-drawer')
+        ) {
+          return
+        }
+        const selectionText =
+          typeof window !== 'undefined' && typeof window.getSelection === 'function'
+            ? String(window.getSelection()?.toString() || '')
+            : ''
+        if (selectionText.trim().length > 0) return
+        openCardJob()
       })
-    })
-
-    wrapper.querySelectorAll('[data-action="cancel-edit-job"]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        editingJobId = null
-        render()
-      })
-    })
-
-    wrapper.querySelectorAll('[data-action="save-edit-job"]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const jId = btn.getAttribute('data-job-id')
-        const existing = (localFirst.state.jobs || []).find((h) => h.id === jId)
-        if (!existing || localFirst.isJobWorkLocked(existing)) return
-
-        const custName =
-          wrapper.querySelector(`#edit-job-customer-name-${jId}`)?.value.trim() || ''
-        const custPhone =
-          wrapper.querySelector(`#edit-job-customer-phone-${jId}`)?.value.trim() || ''
-        const custEmail =
-          wrapper.querySelector(`#edit-job-customer-email-${jId}`)?.value.trim() || ''
-        const make = wrapper.querySelector(`#edit-job-bike-make-${jId}`)?.value.trim() || ''
-        const model = wrapper.querySelector(`#edit-job-bike-model-${jId}`)?.value.trim() || ''
-        const color =
-          wrapper.querySelector(`#edit-job-bike-color-${jId}`)?.value ||
-          existing.colorTheme ||
-          '#33B679'
-        const due = wrapper.querySelector(`#edit-job-due-${jId}`)?.value || ''
-        const newStatus =
-          wrapper.querySelector(`#edit-job-status-${jId}`)?.value || getStatus(existing)
-        const notes = wrapper.querySelector(`#edit-job-notes-${jId}`)?.value.trim() || ''
-
-        const jobName =
-          `${make} ${model}`.trim() || existing.name || custName || 'Repair Job'
-
-        if (existing.bike) {
-          const linkedBike = localFirst.getBike(existing.bike)
-          if (linkedBike) {
-            localFirst.saveBike({
-              ...linkedBike,
-              id: linkedBike.id,
-              make: make || linkedBike.make,
-              model: model || linkedBike.model,
-              color,
-              phone: custPhone || linkedBike.phone,
-              customer: {
-                ...(linkedBike.customer || {}),
-                name: custName || linkedBike.customer?.name || '',
-                phone: custPhone || linkedBike.customer?.phone || '',
-                email: custEmail || linkedBike.customer?.email || ''
-              }
-            })
-          }
+      card.addEventListener('keydown', (e) => {
+        if (e.target !== card) return
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault()
+          openCardJob()
         }
-
-        const updatedJob = {
-          ...existing,
-          name: jobName,
-          description: notes,
-          colorTheme: color,
-          due,
-          phone: custPhone,
-          email: custEmail,
-          customer: {
-            ...(existing.customer || {}),
-            name: custName,
-            phone: custPhone,
-            email: custEmail
-          },
-          theBike: {
-            ...(existing.theBike || {}),
-            id: existing.bike || existing.theBike?.id || '',
-            make,
-            model,
-            color,
-            phone: custPhone
-          },
-          ...(existing.booking
-            ? {
-                booking: {
-                  ...existing.booking,
-                  needsShopDetails: false,
-                  decidedAt: Math.max(Number(existing.booking.decidedAt || 0) || 0, Date.now())
-                }
-              }
-            : {})
-        }
-
-        const prevStatus = getStatus(existing)
-        const shouldAutoSendWalkInToTodo = Boolean(
-          existing.booking?.walkInCheckIn &&
-            existing.booking?.needsShopDetails &&
-            prevStatus === 'Booked' &&
-            (!newStatus || newStatus === 'Booked')
-        )
-        localFirst.saveJob(updatedJob)
-        if (shouldAutoSendWalkInToTodo) {
-          localFirst.updateJobStatus(jId, 'ToDo')
-        } else if (newStatus && newStatus !== prevStatus) {
-          localFirst.updateJobStatus(jId, newStatus)
-        }
-        editingJobId = null
-        setBanner(
-          shouldAutoSendWalkInToTodo
-            ? `Saved "${jobName}" and added to the To-Do queue!`
-            : `Updated job "${jobName}"!`,
-          'success'
-        )
       })
     })
 
@@ -2481,96 +2250,6 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
         render()
       })
     }
-
-    wrapper.querySelectorAll('[data-action="toggle-job-parts-labour"]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const jId = btn.getAttribute('data-job-id')
-        expandedJobPartsLabourId = expandedJobPartsLabourId === jId ? null : jId
-        render()
-      })
-    })
-
-    const renderQuickPartResults = (jId) => {
-      const resultsEl = wrapper.querySelector(`#quick-part-results-${jId}`)
-      if (!resultsEl) return
-      const job = (localFirst.state.jobs || []).find((h) => h.id === jId)
-      const linkedBike = job?.bike ? localFirst.getBike(job.bike) : null
-      const bikeMake = (linkedBike?.make || job?.theBike?.make || '').trim()
-      const allParts = localFirst.getSelectablePartsForRole(job?.shopId)
-      const q = quickPartSearchByJobId[jId] || ''
-      const matches = filterPartsList(allParts, q, bikeMake)
-      if (allParts.length === 0) {
-        resultsEl.innerHTML = `<div class="panel-hint" style="margin:0;">No shop parts in catalogue yet.</div>`
-        return
-      }
-      if (matches.length === 0) {
-        resultsEl.innerHTML = `<div class="panel-hint" style="margin:0;">No parts match "${escapeAttr(q)}".</div>`
-        return
-      }
-      const qtyByPartId = getPartQtyMap(job?.services)
-      resultsEl.innerHTML = renderGroupedPartResultsHtml(
-        matches,
-        bikeMake,
-        (p, showCat) =>
-          renderPartPickerRowHtml(p, {
-            showCat,
-            bikeMake,
-            app,
-            selectedQty: qtyByPartId.get(p.id) || 0,
-            buttonAttrs: `data-action="quick-pick-part" data-job-id="${escapeAttr(jId)}" data-part-id="${escapeAttr(p.id)}"`,
-            minusButtonAttrs: `data-action="quick-dec-part" data-job-id="${escapeAttr(jId)}" data-part-id="${escapeAttr(p.id)}"`
-          }),
-        { catPath: quickPartCatPathByJobId[jId] || '', qtyByPartId }
-      )
-      bindPartPickerNavigation(resultsEl, (nextPath) => {
-        quickPartCatPathByJobId[jId] = nextPath
-        renderQuickPartResults(jId)
-      })
-
-      resultsEl.querySelectorAll('[data-action="quick-pick-part"]').forEach((btn) => {
-        btn.addEventListener('click', () => {
-          const partId = btn.getAttribute('data-part-id') || ''
-          if (!partId) return
-          localFirst.addJobPart(jId, { partId, num: 1 }).then(() => {
-            render()
-          })
-        })
-      })
-
-      resultsEl.querySelectorAll('[data-action="quick-dec-part"]').forEach((btn) => {
-        btn.addEventListener('click', () => {
-          const partId = btn.getAttribute('data-part-id') || ''
-          if (!partId) return
-          localFirst.decrementJobPart(jId, partId).then(() => {
-            render()
-          })
-        })
-      })
-    }
-
-    wrapper.querySelectorAll('[data-quick-part-search]').forEach((inp) => {
-      const jId = inp.getAttribute('data-quick-part-search')
-      renderQuickPartResults(jId)
-      inp.addEventListener('input', (e) => {
-        quickPartSearchByJobId[jId] = e.target.value
-        renderQuickPartResults(jId)
-      })
-    })
-
-    wrapper.querySelectorAll('[data-action="quick-add-labour"]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const jId = btn.getAttribute('data-job-id')
-        const title =
-          wrapper.querySelector(`#quick-labour-title-${jId}`)?.value.trim() || 'Workshop Labour'
-        const price = parseFloat(
-          wrapper.querySelector(`#quick-labour-price-${jId}`)?.value || '0'
-        )
-        if (!title) return
-        localFirst.addJobLabour(jId, { title, price, hours: 1 }).then(() => {
-          render()
-        })
-      })
-    })
 
     wrapper.querySelectorAll('[data-action="new-job-for-bike"]').forEach((btn) => {
       btn.addEventListener('click', () => {
@@ -3474,53 +3153,6 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
       sel.addEventListener('change', () => {
         const jobId = sel.getAttribute('data-job-id')
         localFirst.updateJobStatus(jobId, sel.value)
-      })
-    })
-
-    wrapper.querySelectorAll('[data-action="mark-collected"]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const jobId = btn.getAttribute('data-job-id')
-        localFirst.updateJobStatus(jobId, 'Collected', 'Handed over to customer at reception')
-        setBanner('Bike marked as Collected and handed over to customer!', 'success')
-      })
-    })
-
-    wrapper.querySelectorAll('[data-action="share-job"]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const jobId = btn.getAttribute('data-job-id')
-        const job = (localFirst.state.jobs || []).find((h) => h.id === jobId)
-        if (!job) return
-        if (!job.sharing || !job.sharing.enabled) {
-          if (!job.sharing) job.sharing = {}
-          job.sharing.enabled = true
-          job.sharing.docId = job.sharing.docId || localFirst.generateShareDocId()
-          job.sharing.collection = job.sharing.docId
-          job.sharing.password = job.sharing.password || localFirst.generateRandomPassword(16)
-          job.sharing.editorSecret =
-            job.sharing.editorSecret || localFirst.generateRandomPassword(16)
-          job.sharing.enableChat = true
-          localFirst.saveState(true)
-          localFirst
-            .enableJobSharing(jobId, { allowOfflineFallback: true })
-            .catch((err) => {
-              console.warn('Offline or Firestore share upload warning:', err)
-            })
-            .finally(() => {
-              if (activeShareModalJobId === jobId) {
-                render()
-              }
-            })
-        }
-        activeShareModalJobId = jobId
-        shareModalPrintMode = null
-        render()
-      })
-    })
-
-    wrapper.querySelectorAll('[data-action="delete-job"]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const jobId = btn.getAttribute('data-job-id')
-        localFirst.deleteJob(jobId)
       })
     })
 

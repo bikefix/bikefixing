@@ -1507,16 +1507,23 @@ describe('Jobs, Bikes, Roles & Routing', () => {
       services: []
     })
 
+    const pushedRoutes = []
+    const mockApp = { router: { push: (u) => pushedRoutes.push(u) } }
     const custJobsEl = document.createElement('div')
-    const cleanupCustJobs = renderJobsView(custJobsEl, {})
-    // Pre-shared shop booking hides Share button, hides "+ Parts" once accepted, and omits "Shared (Editor)" noise
-    const preCard = custJobsEl.querySelector('[data-job-id="job_preshared_cust"]')
-    expect(preCard.querySelector('[data-action="share-job"]')).toBeNull()
-    expect(preCard.querySelector('[data-action="toggle-job-parts-labour"]')).toBeNull()
+    const cleanupCustJobs = renderJobsView(custJobsEl, mockApp)
+    // Pre-shared accepted job card omits "Accepted", ".job-latest-log", and bottom ".job-card-actions" row
+    await localFirst.saveLog('job_preshared_cust', '2026-12-08', 1, 'Checked headset', false, 'Booked')
+    const preCard = custJobsEl.querySelector('.job-card[data-job-id="job_preshared_cust"]')
+    expect(preCard.querySelector('.job-card-actions')).toBeNull()
+    expect(preCard.querySelector('.job-latest-log')).toBeNull()
+    expect(preCard.textContent).not.toContain('Accepted')
     expect(preCard.textContent).not.toContain('Shared (Editor)')
-    // Personal local job STILL shows Share button so customer can manually share if desired
-    const personalCard = custJobsEl.querySelector('[data-job-id="job_local_personal"]')
-    expect(personalCard.querySelector('[data-action="share-job"]')).not.toBeNull()
+    expect(preCard.textContent).not.toContain('Checked headset')
+    const personalCard = custJobsEl.querySelector('.job-card[data-job-id="job_local_personal"]')
+    expect(personalCard.querySelector('.job-card-actions')).toBeNull()
+    // Clicking anywhere on the job card opens /job/:id
+    personalCard.querySelector('.job-card-body').click()
+    expect(pushedRoutes).toContain('/job/job_local_personal')
     cleanupCustJobs()
 
     // Customer JobView on accepted pre-shared booking: no Print Tag, no workshop parts editor, collapsed Shared Job Sync details
@@ -1573,15 +1580,19 @@ describe('Jobs, Bikes, Roles & Routing', () => {
       services: []
     })
 
+    const shopRoutes = []
+    const shopApp = { router: { push: (u) => shopRoutes.push(u) } }
     const shopJobsEl = document.createElement('div')
-    const cleanupShopJobs = renderJobsView(shopJobsEl, {})
+    const cleanupShopJobs = renderJobsView(shopJobsEl, shopApp)
     const shopOnlineCard = shopJobsEl.querySelector('[data-job-id="job_preshared_cust"]')
     const shopWalkinCard = shopJobsEl.querySelector('[data-job-id="job_walkin_shop"]')
-    expect(shopOnlineCard.querySelector('[data-action="share-job"]')).toBeNull()
-    expect(shopWalkinCard.querySelector('[data-action="share-job"]')).not.toBeNull()
-    expect(shopWalkinCard.querySelector('[data-action="share-job"]').textContent).toContain(
-      'Tracking QR'
-    )
+    expect(shopOnlineCard.querySelector('.job-card-actions')).toBeNull()
+    expect(shopWalkinCard.querySelector('.job-card-actions')).toBeNull()
+    // Clicking status dropdown on card does NOT navigate, clicking card body DOES navigate
+    shopWalkinCard.querySelector('[data-action="change-status"]').click()
+    expect(shopRoutes.length).toBe(0)
+    shopWalkinCard.querySelector('.job-card-body').click()
+    expect(shopRoutes).toContain('/job/job_walkin_shop')
     cleanupShopJobs()
 
     // Shop Owner on JobView still sees Print Tag and full workshop parts/labour editor,
@@ -1659,12 +1670,14 @@ describe('Jobs, Bikes, Roles & Routing', () => {
     localFirst.setRole('shop', { displayName: 'Alex' })
     await localFirst.updateJobStatus('job_accept_inv_1', 'Ready')
 
+    const invRoutes = []
     const jobsEl = document.createElement('div')
-    const cleanupJobs = renderJobsView(jobsEl, {})
-    const cardInvBtn = jobsEl.querySelector('[data-testid="btn-job-invoice-job_accept_inv_1"]')
-    expect(cardInvBtn).not.toBeNull()
-    expect(cardInvBtn.className).toContain('btn-primary')
-    expect(cardInvBtn.textContent).toContain('View Invoice')
+    const cleanupJobs = renderJobsView(jobsEl, { router: { push: (u) => invRoutes.push(u) } })
+    const jobCard = jobsEl.querySelector('[data-job-id="job_accept_inv_1"]')
+    expect(jobCard.querySelector('.job-card-actions')).toBeNull()
+    expect(jobCard.querySelector('[data-testid="finished-ready-badge"]')).not.toBeNull()
+    jobCard.click()
+    expect(invRoutes).toContain('/job/job_accept_inv_1')
     cleanupJobs()
 
     for (const role of ['shop', 'receptionist', 'customer']) {

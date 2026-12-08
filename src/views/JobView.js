@@ -19,7 +19,8 @@ import {
   verifySignOffBadges,
   captureInputDrafts,
   restoreInputDrafts,
-  createBackgroundRenderGuard
+  createBackgroundRenderGuard,
+  navigateApp
 } from './viewUtils.js'
 import { buildPrintableTicketHtml } from './printTicket.js'
 import {
@@ -332,6 +333,11 @@ export function renderJobView(container, app, params = {}) {
               : ''
           }
           <button type="button" id="btn-print-receipt" data-testid="btn-print-receipt" class="btn btn-secondary btn-sm">Receipt</button>
+          ${
+            !isReadOnly
+              ? `<button type="button" id="btn-delete-job" data-testid="btn-delete-job" class="btn btn-text btn-sm" data-job-id="${escapeHtml(job.id)}">Delete</button>`
+              : ''
+          }
           <span class="role-badge">${roleLabel}</span>
         </div>
       </div>
@@ -1227,6 +1233,11 @@ export function renderJobView(container, app, params = {}) {
       const currentlyOpen = Boolean(wrapper.querySelector('[data-testid="detail-edit-job-form"]'))
       showDetailEditForm = !currentlyOpen
       render()
+    })
+
+    wrapper.querySelector('#btn-delete-job')?.addEventListener('click', () => {
+      localFirst.deleteJob(job.id)
+      navigateApp(app, '/jobs')
     })
 
     wrapper.querySelector('#btn-cancel-detail-job-fields')?.addEventListener('click', () => {

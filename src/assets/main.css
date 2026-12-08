@@ -561,6 +561,19 @@ body {
   gap: 12px;
 }
 
+.job-card[data-job-href] {
+  cursor: pointer;
+  transition: border-color 0.15s ease, transform 0.12s ease;
+}
+
+.job-card[data-job-href]:hover {
+  border-color: rgba(237, 104, 3, 0.5);
+}
+
+.job-card-title-link {
+  text-decoration: none;
+}
+
 .bike-color-pill {
   display: inline-block;
   padding: 4px 12px;

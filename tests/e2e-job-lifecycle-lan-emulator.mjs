@@ -597,15 +597,14 @@ async function run() {
     await waitForStatus(customerPage, 'Collected')
     await waitForStatus(mechanicPage, 'Collected')
 
-    // Bike Shop Owner sees prominent Invoice button on /jobs card, opens job, and verifies no Accept panel + full LAN-synced state
+    // Bike Shop Owner sees Collected status on /jobs card, opens job, and verifies no Accept panel + prominent Invoice callout
     await ownerPage.waitForFunction(
-      () => {
-        const invBtn = document.querySelector('[data-testid^="btn-job-invoice-"]')
-        return Boolean(invBtn && invBtn.className.includes('btn-primary'))
-      },
+      () =>
+        (document.querySelector('[data-testid="inshop-state-badge"]')?.textContent || '').trim() ===
+        'Collected',
       { timeout: 15000 }
     )
-    await ownerPage.click('.job-card a[href^="/job/"]')
+    await ownerPage.click('.job-card')
     await ownerPage.waitForSelector('#chat-msg-input')
     await waitForStatus(ownerPage, 'Collected')
     assert.equal(

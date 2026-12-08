@@ -333,21 +333,27 @@ describe('Parts Catalogue, Pictures & Storefront Pages', () => {
       services: [{ id: 's1', title: 'Brake Tune', price: 20 }]
     })
 
-    const container = document.createElement('div')
-    renderJobsView(container, {})
-
-    // 1. Edit Bike
-    container.querySelector(`[data-testid="btn-edit-bike-${bike.id}"]`).click()
-    expect(container.querySelector(`[data-testid="edit-bike-form-${bike.id}"]`)).not.toBeNull()
-    container.querySelector(`#edit-bike-model-${bike.id}`).value = 'FX 3 Disc'
-    container.querySelector(`#edit-bike-phone-${bike.id}`).value = '07700900222'
-    container.querySelector(`#edit-bike-notes-${bike.id}`).value = 'Updated notes'
-    container.querySelector(`[data-testid="btn-save-edit-bike-${bike.id}"]`).click()
+    // 1. Edit Bike (bikes list is customer/cyclist-only)
+    localFirst.setRole('customer', { displayName: 'Chris' })
+    const custBikeContainer = document.createElement('div')
+    const cleanupCustBike = renderJobsView(custBikeContainer, {})
+    custBikeContainer.querySelector(`[data-testid="btn-edit-bike-${bike.id}"]`).click()
+    expect(custBikeContainer.querySelector(`[data-testid="edit-bike-form-${bike.id}"]`)).not.toBeNull()
+    custBikeContainer.querySelector(`#edit-bike-model-${bike.id}`).value = 'FX 3 Disc'
+    custBikeContainer.querySelector(`#edit-bike-phone-${bike.id}`).value = '07700900222'
+    custBikeContainer.querySelector(`#edit-bike-notes-${bike.id}`).value = 'Updated notes'
+    custBikeContainer.querySelector(`[data-testid="btn-save-edit-bike-${bike.id}"]`).click()
+    cleanupCustBike()
 
     const updatedBike = localFirst.getBike(bike.id)
     expect(updatedBike.model).toBe('FX 3 Disc')
     expect(updatedBike.phone).toBe('07700900222')
     expect(updatedBike.notes).toBe('Updated notes')
+
+    localFirst.setRole('shop', { displayName: 'Workshop Owner', shopName: 'Cycle Hub' })
+    const container = document.createElement('div')
+    renderJobsView(container, {})
+    expect(container.querySelector('[data-testid="bikes-list-section"]')).toBeNull()
 
     // 2. Edit Part
     container.querySelector('[data-testid="btn-parts-catalogue"]').click()

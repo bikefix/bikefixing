@@ -510,6 +510,12 @@ export function createFirestoreSharedJobMethods(core) {
                   )
                   if (!currentTargetJob) return
 
+                  const wasLocalDirtyBeforeSharedSync = Boolean(
+                    core.SyncManager &&
+                      typeof core.SyncManager.buildMergeOptions === 'function' &&
+                      core.SyncManager.buildMergeOptions(core.getPayloadFromState()).localDirty
+                  )
+
                   // Once a customer booking has been accepted (and any initial walk-in details filled),
                   // only the bike shop may modify the job. Reject any post-acceptance job overwrites
                   // signed by the customer's device key on staff devices (chat lives separately in job_chats).
@@ -557,6 +563,9 @@ export function createFirestoreSharedJobMethods(core) {
                         Number(remoteJob.updatedAt || Date.now()) || Date.now()
                       )
                       core.saveState(true)
+                      if (!wasLocalDirtyBeforeSharedSync && core.SyncManager?.markSyncedNow) {
+                        core.SyncManager.markSyncedNow()
+                      }
                       if (typeof core.emitChange === 'function') {
                         core.emitChange('multi_device_sync', { habitId: currentTargetJob.id })
                       }
@@ -886,6 +895,9 @@ export function createFirestoreSharedJobMethods(core) {
                     currentTargetJob._lastUploadedDataHash = remoteHash
                   }
                   core.saveState(true)
+                  if (!wasLocalDirtyBeforeSharedSync && core.SyncManager?.markSyncedNow) {
+                    core.SyncManager.markSyncedNow()
+                  }
                 })
                 .catch((err) => {
                   console.warn('Rejected or failed to decrypt shared job snapshot:', err)

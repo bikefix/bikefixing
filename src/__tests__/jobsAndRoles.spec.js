@@ -1278,7 +1278,7 @@ describe('Jobs, Bikes, Roles & Routing', () => {
     expect(applyCount).toBe(0)
     unsub()
 
-    // 2. Shop Owner on /jobs does NOT trigger app.getPublicShops(), auto-collapses >12 bikes, and paginates >40 jobs
+    // 2. Shop Owner on /jobs does NOT trigger app.getPublicShops(), hides the customer-only bikes list, and paginates >40 jobs
     let publicShopCalls = 0
     const mockApp = {
       getPublicShops() {
@@ -1293,27 +1293,37 @@ describe('Jobs, Bikes, Roles & Routing', () => {
     expect(shopEl.querySelector('[data-testid="btn-show-more-jobs"]').textContent).toContain(
       '15 remaining'
     )
-    expect(shopEl.querySelectorAll('.bike-item-card').length).toBe(0)
-    expect(shopEl.querySelector('[data-testid="btn-toggle-bikes-collapsed"]').textContent).toContain(
-      'Show Bikes'
-    )
-    expect(shopEl.querySelector('[data-testid="bikes-summary"]').textContent).toContain('55')
+    expect(shopEl.querySelector('[data-testid="bikes-list-section"]')).toBeNull()
 
-    // Clicking Show more jobs renders the rest; expanding Bikes shows paginated first 24 bikes
+    // Clicking Show more jobs renders the rest
     shopEl.querySelector('[data-testid="btn-show-more-jobs"]').click()
     expect(shopEl.querySelectorAll('.job-card').length).toBe(55)
-    shopEl.querySelector('[data-testid="btn-toggle-bikes-collapsed"]').click()
-    expect(shopEl.querySelectorAll('.bike-item-card').length).toBe(24)
-    expect(shopEl.querySelector('[data-testid="btn-show-more-bikes"]').textContent).toContain(
-      '31 remaining'
-    )
     cleanupShop()
 
-    // 3. Customer role DOES subscribe to public shops on /jobs
+    // Receptionist and Mechanic also hide the customer-only bikes list
+    for (const staffRole of ['receptionist', 'mechanic']) {
+      localFirst.setRole(staffRole, { displayName: staffRole })
+      const staffEl = document.createElement('div')
+      const cleanupStaff = renderJobsView(staffEl, mockApp)
+      expect(staffEl.querySelector('[data-testid="bikes-list-section"]')).toBeNull()
+      cleanupStaff()
+    }
+
+    // 3. Customer role DOES subscribe to public shops on /jobs, auto-collapses >12 bikes, and paginates 24 bikes at a time
     localFirst.setRole('customer', { displayName: 'Rider' })
     const custEl = document.createElement('div')
     const cleanupCust = renderJobsView(custEl, mockApp)
     expect(publicShopCalls).toBe(1)
+    expect(custEl.querySelectorAll('.bike-item-card').length).toBe(0)
+    expect(custEl.querySelector('[data-testid="btn-toggle-bikes-collapsed"]').textContent).toContain(
+      'Show Bikes'
+    )
+    expect(custEl.querySelector('[data-testid="bikes-summary"]').textContent).toContain('55')
+    custEl.querySelector('[data-testid="btn-toggle-bikes-collapsed"]').click()
+    expect(custEl.querySelectorAll('.bike-item-card').length).toBe(24)
+    expect(custEl.querySelector('[data-testid="btn-show-more-bikes"]').textContent).toContain(
+      '31 remaining'
+    )
     cleanupCust()
   })
 
@@ -2785,6 +2795,42 @@ describe('Jobs, Bikes, Roles & Routing', () => {
     } finally {
       localFirst.stopShopBookingInboxListener()
       await lanServer.close()
+    }
+  })
+
+  it('defers JobView background sync re-renders while a pointer click is active so Edit Details is never dropped mid-click', async () => {
+    localFirst.setRole('mechanic', { displayName: 'Sam Gecko', shopName: 'Three Engine Cycles' })
+    await localFirst.saveJob({
+      id: 'job_midclick_guard_1',
+      name: 'Canyon Endurace',
+      status: 'ToDo',
+      theBike: { make: 'Canyon', model: 'Endurace' }
+    })
+
+    const container = document.createElement('div')
+    document.body.appendChild(container)
+    const cleanup = renderJobView(container, {}, { id: 'job_midclick_guard_1' })
+    try {
+      const editBtn = container.querySelector('[data-testid="btn-toggle-detail-edit"]')
+      expect(editBtn).not.toBeNull()
+
+      // Simulate pointer press on Edit Details followed immediately by a live sync event before click completes
+      editBtn.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }))
+      localFirst.emitChange('multi_device_sync', { hasChanges: true })
+
+      // Button must still be connected (not detached by a mid-click innerHTML wipe)
+      expect(editBtn.isConnected).toBe(true)
+
+      window.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }))
+      editBtn.click()
+
+      expect(container.querySelector('[data-testid="detail-edit-bike-frame"]')).not.toBeNull()
+      await new Promise((r) => setTimeout(r, 15))
+      // Deferred pointer release timer must keep the edit form open
+      expect(container.querySelector('[data-testid="detail-edit-bike-frame"]')).not.toBeNull()
+    } finally {
+      cleanup()
+      container.remove()
     }
   })
 })

@@ -1230,3 +1230,46 @@ export function computeDataHash(data) {
   return (h1 >>> 0).toString(16) + (h2 >>> 0).toString(16)
 }
 
+/**
+ * Computes a deterministic hash of only the shared (synced) payload fields,
+ * excluding device-local identity fields (`role`, `profile.displayName`),
+ * transient sync metadata (`updatedAt`, `remoteHashHistory`, `wrappedShopOwnerKeypair`),
+ * and normalizing falsy `selectedShopInfo` so `getPayloadFromState()` and
+ * `mergeStatePayloads()` produce identical hashes when shared state is unchanged.
+ */
+export function computeSharedDataHash(data) {
+  if (!data || typeof data !== 'object' || Array.isArray(data)) {
+    return computeDataHash(data)
+  }
+  const shared = { ...data }
+  delete shared.updatedAt
+  delete shared.role
+  delete shared.remoteHashHistory
+  delete shared.wrappedShopOwnerKeypair
+  if (!shared.selectedShopInfo) {
+    delete shared.selectedShopInfo
+  }
+  if (Array.isArray(shared.updateLog)) {
+    shared.updateLog = shared.updateLog.filter((evt) => evt && evt.type !== 'role_update')
+  }
+  if (Array.isArray(shared.jobs)) {
+    shared.jobs = shared.jobs.map((job) => {
+      if (!job || typeof job !== 'object') return job
+      const normalized = { ...job }
+      if (normalized.chat && typeof normalized.chat === 'object' && Object.keys(normalized.chat).length === 0) {
+        delete normalized.chat
+      }
+      if (normalized.logs && typeof normalized.logs === 'object' && Object.keys(normalized.logs).length === 0) {
+        delete normalized.logs
+      }
+      return normalized
+    })
+  }
+  if (shared.profile && typeof shared.profile === 'object') {
+    const sharedProfile = { ...shared.profile }
+    delete sharedProfile.displayName
+    shared.profile = sharedProfile
+  }
+  return computeDataHash(shared)
+}
+

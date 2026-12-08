@@ -773,7 +773,7 @@ export function createSyncManager(core) {
         })
     },
 
-    broadcastWriteDebounced(payload, delayMs = 300) {
+    broadcastWriteDebounced(payload = null, delayMs = 300) {
       const self = this
       self.clearWriteDebounce()
       return new Promise((resolve) => {
@@ -783,7 +783,8 @@ export function createSyncManager(core) {
           if (self._writeDebounceResolve === resolve) {
             self._writeDebounceResolve = null
           }
-          self.broadcastWrite(payload).then(resolve).catch(resolve)
+          const latestPayload = payload || core.getPayloadFromState()
+          self.broadcastWrite(latestPayload).then(resolve).catch(resolve)
         }, delayMs)
       })
     },
@@ -891,7 +892,7 @@ export function createSyncManager(core) {
         }
         return Promise.all(promises).then((results) => {
           if (promises.length > 0 && !anyFailed) {
-            self.markSyncedNow(targetPayload)
+            self.markSyncedNow()
           }
           return results
         })
@@ -1050,9 +1051,14 @@ export function createSyncManager(core) {
             self.markSyncedNow()
           }
 
+          const computeShared =
+            typeof core.computeSharedDataHash === 'function'
+              ? (p) => core.computeSharedDataHash(p)
+              : (p) => core.computeDataHash(p)
+          const finalSharedHash = computeShared(currentMerged)
           const allRemotesHaveFinalHash =
             decodedPayloads.length > 0 &&
-            decodedPayloads.every((p) => core.computeDataHash(p) === finalHash)
+            decodedPayloads.every((p) => computeShared(p) === finalSharedHash)
 
           // Defer overwriting remote shop profile / items while the user chooses in "Ask Me" mode;
           // resolveProfileConflicts() will broadcast the winner!

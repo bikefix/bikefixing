@@ -3573,4 +3573,117 @@ describe('Sync, Encryption, LAN & Conflict Resolution', () => {
     expect(localFirst.state.jobs.some((j) => j.id === 'job_auto_cust')).toBe(true)
     expect(localFirst.getCustomers().length).toBeGreaterThanOrEqual(3)
   })
+
+  it('skips redundant cloud write-backs when only device-local role/displayName differ and merges unseen peer edits before uploadBackup overwrites', async () => {
+    const pass = 'shared-hash-no-clobber-pass-2026'
+    const syncCode = 'SHARED-RACE-01'
+    localFirst.setRole('shop', {
+      displayName: 'Alice Owner',
+      shopName: 'Camden Sync Shop',
+      openingHours: 'Mon-Sat 09:00-18:00'
+    })
+    await localFirst.saveJob({
+      id: 'job_shared_race',
+      name: 'Brompton C Line',
+      status: 'ToDo',
+      services: []
+    })
+    const ownerPayload = localFirst.getPayloadFromState()
+    const recepPayload = {
+      ...JSON.parse(JSON.stringify(ownerPayload)),
+      role: 'receptionist',
+      profile: {
+        ...ownerPayload.profile,
+        displayName: 'Clara Desk'
+      }
+    }
+
+    // 1. computeSharedDataHash ignores device-local role & profile.displayName
+    expect(localFirst.computeDataHash(ownerPayload)).not.toBe(
+      localFirst.computeDataHash(recepPayload)
+    )
+    expect(localFirst.computeSharedDataHash(ownerPayload)).toBe(
+      localFirst.computeSharedDataHash(recepPayload)
+    )
+
+    // 2. pullAndMergeAll does NOT broadcast a write-back when remote matches on all shared data
+    const encRecep = await E2EE.encrypt(recepPayload, pass)
+    localFirst.SyncManager.settings.passphrase = pass
+    localFirst.SyncManager.settings.enabledTargets = ['firestore']
+    localFirst.SyncTargets.Firestore.setSyncCode(syncCode)
+    const downloadSpy = vi
+      .spyOn(localFirst.SyncTargets.Firestore, 'downloadBackup')
+      .mockResolvedValue(encRecep)
+    const broadcastSpy = vi
+      .spyOn(localFirst.SyncManager, 'broadcastWrite')
+      .mockResolvedValue([])
+    try {
+      const pullRes = await localFirst.SyncManager.pullAndMergeAll({ detectConflicts: false })
+      expect(pullRes.merged).toBe(true)
+      expect(broadcastSpy).not.toHaveBeenCalled()
+    } finally {
+      downloadSpy.mockRestore()
+      broadcastSpy.mockRestore()
+    }
+
+    // 3. uploadBackup merges unseen peer edits (different writerPublicKey) instead of clobbering them
+    const peerPayload = JSON.parse(JSON.stringify(recepPayload))
+    peerPayload.customers = [
+      ...(peerPayload.customers || []),
+      {
+        id: 'cust_peer_concurrent',
+        name: 'Tara Wheel',
+        phone: '07700 900777',
+        updatedAt: Date.now() + 1000
+      }
+    ]
+    const encPeer = await E2EE.encrypt(peerPayload, pass)
+    const peerHash = localFirst.computeDataHash(peerPayload)
+
+    // Local owner concurrently adds a part to the job without having received peer's new customer yet
+    const job = localFirst.state.jobs.find((j) => j.id === 'job_shared_race')
+    job.services = [
+      { id: 'svc_gp5000', title: 'Continental GP5000', itemPrice: 52, labourPrice: 10, price: 62, num: 1 }
+    ]
+    job.updatedAt = Date.now() + 2000
+    localFirst.saveState(true)
+    const localEnc = await E2EE.encrypt(localFirst.getPayloadFromState(), pass)
+
+    let uploadedDoc = null
+    const ownerKp = await CryptoKeys.getOrCreateUserKeyPair()
+    const origInit = localFirst.SyncTargets.Firestore.init
+    const origDb = localFirst.SyncTargets.Firestore.db
+    localFirst.SyncTargets.Firestore.init = async () => {}
+    localFirst.SyncTargets.Firestore.db = {
+      collection: () => ({
+        doc: () => ({
+          get: async () => ({
+            exists: true,
+            data: () => ({
+              ciphertext: encPeer,
+              hashOfdata: peerHash,
+              ownerPublicKey: ownerKp.publicKeyBase64,
+              writerPublicKey: 'peer_different_device_pubkey_123',
+              allowedPublicKeys: [ownerKp.publicKeyBase64, 'peer_different_device_pubkey_123']
+            })
+          }),
+          set: async (docData) => {
+            uploadedDoc = docData
+          }
+        })
+      })
+    }
+    try {
+      await localFirst.SyncTargets.Firestore.uploadBackup(localEnc)
+      expect(uploadedDoc).not.toBeNull()
+      const uploadedDecoded = await E2EE.decrypt(uploadedDoc.ciphertext, pass)
+      expect(uploadedDecoded.customers.some((c) => c.name === 'Tara Wheel')).toBe(true)
+      const uploadedJob = uploadedDecoded.jobs.find((j) => j.id === 'job_shared_race')
+      expect(uploadedJob.services.some((s) => s.title === 'Continental GP5000')).toBe(true)
+      expect(localFirst.state.customers.some((c) => c.name === 'Tara Wheel')).toBe(true)
+    } finally {
+      localFirst.SyncTargets.Firestore.init = origInit
+      localFirst.SyncTargets.Firestore.db = origDb
+    }
+  })
 })

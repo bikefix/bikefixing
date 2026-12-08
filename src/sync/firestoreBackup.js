@@ -395,7 +395,96 @@ export function createFirestoreBackupMethods(core) {
                   )
 
               return authStep.then(() => {
-                if (isAlreadyAuthorized || options.forcePassphraseRotation) {
+                if (options.forcePassphraseRotation) {
+                  return performUpload({ isOwnerWrite, existingOwner, existingAllowed })
+                }
+                const remoteAlreadySeen = Boolean(
+                  remoteHash &&
+                    Array.isArray(core.state.remoteHashHistory) &&
+                    core.state.remoteHashHistory.includes(remoteHash)
+                )
+                const writtenByPeer = Boolean(
+                  remoteData.writerPublicKey &&
+                    remoteData.writerPublicKey !== userKey.publicKeyBase64
+                )
+                if (isAlreadyAuthorized) {
+                  // If another workshop device wrote changes we have not yet merged locally,
+                  // merge them before uploading so concurrent edits never clobber peer updates.
+                  if (
+                    !remoteAlreadySeen &&
+                    writtenByPeer &&
+                    !core.pendingProfileConflicts &&
+                    typeof core.mergeStatePayloads === 'function'
+                  ) {
+                    const resolvePeerPromise = prevManifest
+                      ? resolveFirestoreCiphertext({
+                          docRef,
+                          parentCiphertext: remoteData.ciphertext,
+                          passphrase,
+                          E2EE: core.E2EE
+                        }).then((resolved) => resolved?.payload || null)
+                      : Promise.resolve(remoteDecoded)
+                    return resolvePeerPromise
+                      .then((peerPayload) => {
+                        if (!peerPayload) {
+                          return performUpload({ isOwnerWrite, existingOwner, existingAllowed })
+                        }
+                        if (remoteHash) {
+                          if (!core.state.remoteHashHistory) core.state.remoteHashHistory = []
+                          if (!core.state.remoteHashHistory.includes(remoteHash)) {
+                            core.state.remoteHashHistory.push(remoteHash)
+                            if (core.state.remoteHashHistory.length > 50) {
+                              core.state.remoteHashHistory.shift()
+                            }
+                          }
+                        }
+                        const latestLocal = core.getPayloadFromState()
+                        const latestLocalHash = core.computeDataHash(latestLocal)
+                        const mergeOpts = core.SyncManager?.buildMergeOptions
+                          ? core.SyncManager.buildMergeOptions(latestLocal)
+                          : {}
+                        const merged = core.mergeStatePayloads(
+                          latestLocal,
+                          peerPayload,
+                          mergeOpts
+                        )
+                        const mergedHash = core.computeDataHash(merged)
+                        if (mergedHash !== latestLocalHash) {
+                          core.applyPayloadToState(merged)
+                          core.saveState(true)
+                          core.emitChange('multi_device_sync', {
+                            syncCode,
+                            remoteHash
+                          })
+                        }
+                        const computeShared =
+                          typeof core.computeSharedDataHash === 'function'
+                            ? (p) => core.computeSharedDataHash(p)
+                            : (p) => core.computeDataHash(p)
+                        if (
+                          !needsRecoveryHashSync &&
+                          computeShared(merged) === computeShared(peerPayload)
+                        ) {
+                          return Promise.resolve()
+                        }
+                        const enrichPromise =
+                          typeof core.SyncManager?._attachEncryptedOwnerKeyIfShop === 'function'
+                            ? core.SyncManager._attachEncryptedOwnerKeyIfShop(merged)
+                            : Promise.resolve(merged)
+                        return enrichPromise
+                          .then((enriched) => core.E2EE.encrypt(enriched, passphrase))
+                          .then((reEncrypted) =>
+                            performUpload({
+                              isOwnerWrite,
+                              existingOwner,
+                              existingAllowed,
+                              overrideCiphertext: reEncrypted,
+                              overrideDataHash: mergedHash
+                            })
+                          )
+                      })
+                      .catch(() => performUpload({ isOwnerWrite, existingOwner, existingAllowed }))
+                  }
                   return performUpload({ isOwnerWrite, existingOwner, existingAllowed })
                 }
                 // After first-time device authorization, re-check the cloud doc so a concurrent

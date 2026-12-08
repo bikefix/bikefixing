@@ -280,6 +280,77 @@ export function restoreInputDrafts(wrapper, snapshot, { restoreFocus = true, onl
   }
 }
 
+/**
+ * Defers background DOM re-renders while a pointer press is active inside `wrapper`
+ * so live sync events never detach buttons between pointerdown/mousedown and click.
+ */
+export function createBackgroundRenderGuard(wrapper, renderFn) {
+  let isPointerActive = false
+  let pendingRender = false
+  let resetTimer = null
+
+  const onPointerDown = () => {
+    isPointerActive = true
+    if (resetTimer) {
+      clearTimeout(resetTimer)
+      resetTimer = null
+    }
+  }
+  const onPointerRelease = () => {
+    if (!isPointerActive) return
+    if (resetTimer) clearTimeout(resetTimer)
+    resetTimer = setTimeout(() => {
+      resetTimer = null
+      isPointerActive = false
+      if (pendingRender && wrapper && wrapper.isConnected) {
+        pendingRender = false
+        renderFn()
+      }
+    }, 0)
+  }
+
+  if (wrapper && typeof wrapper.addEventListener === 'function') {
+    wrapper.addEventListener('pointerdown', onPointerDown, true)
+    wrapper.addEventListener('mousedown', onPointerDown, true)
+  }
+  if (typeof window !== 'undefined') {
+    window.addEventListener('pointerup', onPointerRelease, true)
+    window.addEventListener('mouseup', onPointerRelease, true)
+    window.addEventListener('pointercancel', onPointerRelease, true)
+  }
+
+  return {
+    schedule() {
+      if (isPointerActive) {
+        pendingRender = true
+        return false
+      }
+      renderFn()
+      return true
+    },
+    clearPending() {
+      pendingRender = false
+    },
+    destroy() {
+      pendingRender = false
+      isPointerActive = false
+      if (resetTimer) {
+        clearTimeout(resetTimer)
+        resetTimer = null
+      }
+      if (wrapper && typeof wrapper.removeEventListener === 'function') {
+        wrapper.removeEventListener('pointerdown', onPointerDown, true)
+        wrapper.removeEventListener('mousedown', onPointerDown, true)
+      }
+      if (typeof window !== 'undefined') {
+        window.removeEventListener('pointerup', onPointerRelease, true)
+        window.removeEventListener('mouseup', onPointerRelease, true)
+        window.removeEventListener('pointercancel', onPointerRelease, true)
+      }
+    }
+  }
+}
+
 export function checkURLHashForDeviceSync() {
   if (typeof window === 'undefined' || !window.location) return null
   const hash = String(window.location.hash || '').trim()

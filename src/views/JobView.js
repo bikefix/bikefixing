@@ -18,7 +18,8 @@ import {
   triggerFileDownload,
   verifySignOffBadges,
   captureInputDrafts,
-  restoreInputDrafts
+  restoreInputDrafts,
+  createBackgroundRenderGuard
 } from './viewUtils.js'
 import { buildPrintableTicketHtml } from './printTicket.js'
 import {
@@ -173,6 +174,7 @@ export function renderJobView(container, app, params = {}) {
   }
 
   function render() {
+    bgRenderGuard.clearPending()
     if (!localFirst.hasRole()) {
       renderRoleOnboarding(wrapper, () => {
         render()
@@ -1770,6 +1772,36 @@ export function renderJobView(container, app, params = {}) {
     }
   }
 
+  const renderPreservingDrafts = () => {
+    const draftState = captureInputDrafts(
+      wrapper,
+      [
+        'shop-confirmed-dropoff-time',
+        'shop-rejection-reason',
+        'customer-dropoff-time-input',
+        'chat-msg-input',
+        'detail-edit-bike-make',
+        'detail-edit-bike-model',
+        'detail-edit-bike-color',
+        'detail-edit-bike-frame',
+        'detail-edit-due',
+        'detail-edit-max-price',
+        'detail-edit-customer-name',
+        'detail-edit-customer-phone',
+        'detail-edit-customer-email',
+        'detail-edit-notes',
+        'signoff-note-input',
+        'signoff-recommended-check',
+        'job-loaner-tag-input'
+      ],
+      { onlyDirty: true }
+    )
+    render()
+    restoreInputDrafts(wrapper, draftState, { onlyIfChanged: true })
+  }
+
+  const bgRenderGuard = createBackgroundRenderGuard(wrapper, renderPreservingDrafts)
+
   const initialJob = findJob()
   if (initialJob) {
     setupChatSubscription(initialJob)
@@ -1798,35 +1830,12 @@ export function renderJobView(container, app, params = {}) {
             : `Rejected by ${b.shopName || 'Bike Shop'}. Reason: ${b.rejectionReason || 'No reason provided'}`
       }
     }
-    const draftState = captureInputDrafts(
-      wrapper,
-      [
-        'shop-confirmed-dropoff-time',
-        'shop-rejection-reason',
-        'customer-dropoff-time-input',
-        'chat-msg-input',
-        'detail-edit-bike-make',
-        'detail-edit-bike-model',
-        'detail-edit-bike-color',
-        'detail-edit-bike-frame',
-        'detail-edit-due',
-        'detail-edit-max-price',
-        'detail-edit-customer-name',
-        'detail-edit-customer-phone',
-        'detail-edit-customer-email',
-        'detail-edit-notes',
-        'signoff-note-input',
-        'signoff-recommended-check',
-        'job-loaner-tag-input'
-      ],
-      { onlyDirty: true }
-    )
-    render()
-    restoreInputDrafts(wrapper, draftState, { onlyIfChanged: true })
+    bgRenderGuard.schedule()
   })
 
   return () => {
     unsubState()
     if (unsubChat) unsubChat()
+    bgRenderGuard.destroy()
   }
 }

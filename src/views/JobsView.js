@@ -1933,7 +1933,7 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
       }
 
       ${
-        !isMechanic
+        isCustomer
           ? renderBikesListSectionHtml({
               allBikes,
               expandedBikeHistoryId,
@@ -1950,7 +1950,7 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
           : ''
       }
 
-      ${showAddBikeForm ? renderAddBikePanelHtml({ isCustomer, displayName }) : ''}
+      ${isCustomer && showAddBikeForm ? renderAddBikePanelHtml({ isCustomer, displayName }) : ''}
 
       ${renderShareModalHtml(activeShareModalJobId, {
         printMode: shareModalPrintMode,

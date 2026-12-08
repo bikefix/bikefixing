@@ -34,7 +34,8 @@ import {
   mergeStatePayloads as mergeStatePayloadsCore,
   detectSyncProfileConflicts as detectSyncProfileConflictsCore,
   canonicalJson as canonicalJsonCore,
-  computeDataHash as computeDataHashCore
+  computeDataHash as computeDataHashCore,
+  computeSharedDataHash as computeSharedDataHashCore
 } from './core/syncMerge.js'
 import { createFirestoreSyncTarget } from './sync/firestoreTarget.js'
 import { createLocalLanSyncTarget } from './sync/localLanTarget.js'
@@ -3994,7 +3995,7 @@ class LocalFirstCore extends EventTarget {
             this.SyncManager.isTargetEnabled('firestore') ||
             this.SyncManager.isTargetEnabled('localLan')
           ) {
-            this.SyncManager.broadcastWriteDebounced(payload, 300)
+            this.SyncManager.broadcastWriteDebounced(null, 300)
           }
         }
         if (
@@ -5003,6 +5004,10 @@ class LocalFirstCore extends EventTarget {
 
   computeDataHash(data) {
     return computeDataHashCore(data)
+  }
+
+  computeSharedDataHash(data) {
+    return computeSharedDataHashCore(data)
   }
 
   generateShareDocId() {

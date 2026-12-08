@@ -15,7 +15,8 @@ import {
   syncAppUser,
   checkURLHashForDeviceSync,
   triggerFileDownload,
-  getShopStorefrontPath
+  getShopStorefrontPath,
+  createBackgroundRenderGuard
 } from './viewUtils.js'
 
 function formatApproxSize(bytes) {
@@ -51,6 +52,10 @@ export function renderSyncView(container, app) {
   let destroyed = false
   let feedbackEpoch = 0
 
+  const bgRenderGuard = createBackgroundRenderGuard(wrapper, () => {
+    if (!destroyed) render()
+  })
+
   function setFeedback(msg, type = 'info', expectedEpoch = null) {
     if (expectedEpoch !== null && expectedEpoch !== feedbackEpoch) {
       return false
@@ -69,7 +74,7 @@ export function renderSyncView(container, app) {
       .getStorageStatus()
       .then((st) => {
         storageStatus = st
-        if (!destroyed) render()
+        if (!destroyed) bgRenderGuard.schedule()
       })
       .catch(() => {})
   }
@@ -127,7 +132,7 @@ export function renderSyncView(container, app) {
           (pk) => !merged.revokedPublicKeys.includes(pk)
         )
         deviceStatus = merged
-        if (!destroyed) render()
+        if (!destroyed) bgRenderGuard.schedule()
       })
       .catch(() => {})
   }
@@ -142,7 +147,7 @@ export function renderSyncView(container, app) {
     return app.SimpleIDB.get('shop_public')
       .then((list) => {
         cachedIdbPublicShops = Array.isArray(list) ? list : []
-        if (!destroyed) render()
+        if (!destroyed) bgRenderGuard.schedule()
       })
       .catch(() => {})
   }
@@ -238,7 +243,7 @@ export function renderSyncView(container, app) {
         !pairedSummary?.editingIdentity
       ) {
         updateAppUser()
-        render()
+        bgRenderGuard.schedule()
       }
     }
   })
@@ -266,6 +271,10 @@ export function renderSyncView(container, app) {
   }
 
   function render({ resetSyncCodeInput = false } = {}) {
+    bgRenderGuard.clearPending()
+    const existingBackupPass = wrapper.querySelector('#backup-passphrase')?.value || ''
+    const existingRevokeCode = wrapper.querySelector('#input-revoke-recovery-code')?.value || ''
+    const existingUnlockCode = wrapper.querySelector('#input-unlock-owner-key-code')?.value || ''
     const syncCode = localFirst.SyncTargets.Firestore.getSyncCode()
     const existingSyncCodeEl = wrapper.querySelector('#input-firestore-sync-code')
     const displayedSyncCode =
@@ -1188,6 +1197,18 @@ export function renderSyncView(container, app) {
     `
 
     bindEvents()
+    if (existingBackupPass) {
+      const bpEl = wrapper.querySelector('#backup-passphrase')
+      if (bpEl) bpEl.value = existingBackupPass
+    }
+    if (existingRevokeCode) {
+      const rcEl = wrapper.querySelector('#input-revoke-recovery-code')
+      if (rcEl) rcEl.value = existingRevokeCode
+    }
+    if (existingUnlockCode) {
+      const ucEl = wrapper.querySelector('#input-unlock-owner-key-code')
+      if (ucEl) ucEl.value = existingUnlockCode
+    }
     if (activeInputId && !resetSyncCodeInput) {
       const refocusEl = wrapper.querySelector(`#${activeInputId}`)
       if (refocusEl && typeof refocusEl.focus === 'function') {
@@ -1525,7 +1546,7 @@ export function renderSyncView(container, app) {
                   if (!localFirst.SyncManager.isTargetEnabled('firestore')) {
                     localFirst.SyncManager.toggleTarget('firestore', true, { skipAutoSync: true })
                   }
-                  render()
+                  bgRenderGuard.schedule()
                   return
                 }
                 if (!localFirst.SyncManager.isTargetEnabled('firestore')) {
@@ -1535,7 +1556,7 @@ export function renderSyncView(container, app) {
                   `Encrypted Multi-Device Cloud Sync enabled on channel ${code}!`,
                   'success'
                 )
-                render()
+                bgRenderGuard.schedule()
               })
           )
           .catch((err) => {
@@ -2270,5 +2291,6 @@ export function renderSyncView(container, app) {
   return () => {
     destroyed = true
     unsubSyncChange()
+    bgRenderGuard.destroy()
   }
 }

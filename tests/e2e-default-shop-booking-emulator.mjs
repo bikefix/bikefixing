@@ -237,10 +237,17 @@ async function run() {
         )
     )
     await shopPage.click('[data-status-filter="All"]')
-    assert.ok(
-      (await shopPage.textContent('[data-testid="bikes-list-section"]')).includes('Brompton C Line'),
-      'Workshop bikes section must list the checked-in Brompton C Line'
+    assert.equal(
+      await shopPage.$('[data-testid="bikes-list-section"]'),
+      null,
+      'Bikes list section must be hidden for workshop staff (customer/cyclist only)'
     )
+    const shopHasBike = await shopPage.evaluate(() =>
+      (window.HabitualCore?.state?.bikes || []).some(
+        (b) => `${b.make || ''} ${b.model || ''}`.trim() === 'Brompton C Line'
+      )
+    )
+    assert.equal(shopHasBike, true, 'Workshop state must still retain the checked-in Brompton C Line bike')
 
     // Customer checks `/bike` and confirms Brompton C Line & its live Ready job status are persisted
     await visPage.goto(`${server.baseUrl}/bike?emulator=1`, { waitUntil: 'domcontentloaded' })

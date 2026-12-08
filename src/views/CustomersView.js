@@ -11,7 +11,8 @@ import {
   roleIconFor,
   escapeHtml,
   syncAppUser,
-  navigateApp
+  navigateApp,
+  createBackgroundRenderGuard
 } from './viewUtils.js'
 
 export function renderCustomersView(container, app) {
@@ -63,6 +64,7 @@ export function renderCustomersView(container, app) {
   }
 
   function render() {
+    bgRenderGuard.clearPending()
     lastRenderSignature = buildRenderSignature()
     if (!localFirst.hasRole() || showRoleSwitcher) {
       renderRoleOnboarding(
@@ -247,13 +249,7 @@ export function renderCustomersView(container, app) {
     })
   }
 
-  render()
-
-  const unsub = localFirst.subscribe(() => {
-    if (!wrapper.isConnected) {
-      unsub()
-      return
-    }
+  const syncBackgroundRender = () => {
     const isEditing =
       showRoleSwitcher ||
       showAddCustomerForm ||
@@ -265,9 +261,21 @@ export function renderCustomersView(container, app) {
         render()
       }
     }
+  }
+  const bgRenderGuard = createBackgroundRenderGuard(wrapper, syncBackgroundRender)
+
+  render()
+
+  const unsub = localFirst.subscribe(() => {
+    if (!wrapper.isConnected) {
+      unsub()
+      return
+    }
+    bgRenderGuard.schedule()
   })
 
   return () => {
     unsub()
+    bgRenderGuard.destroy()
   }
 }

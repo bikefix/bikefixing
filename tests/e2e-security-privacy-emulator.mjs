@@ -125,7 +125,14 @@ async function run() {
     await page.click('#btn-close-parts-catalogue')
 
     // 4. Create a job for the bike, edit it, mark Ready, share it (check zero-knowledge), then mark Collected
-    await page.click('[data-action="new-job-for-bike"]')
+    await page.click('[data-testid="btn-new-job"]')
+    await page.waitForSelector('#new-job-bike-select')
+    const savedBikeId = await page.evaluate(
+      () =>
+        (window.HabitualCore?.state?.bikes || []).find((b) => b.model === 'T Line Urban')?.id || ''
+    )
+    assert.ok(savedBikeId, 'Expected saved Brompton T Line Urban bike ID')
+    await page.selectOption('#new-job-bike-select', savedBikeId)
     await page.fill('#new-job-notes', 'Super Secret Repair')
     await page.click('[data-testid="btn-save-new-job"]')
 

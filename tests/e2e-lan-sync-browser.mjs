@@ -86,7 +86,13 @@ async function run() {
       document.querySelector('[data-testid="active-role-badge"]')?.textContent.includes('Bike Shop Owner')
     )
 
-    await pageA.click('[data-action="new-job-for-bike"]')
+    await pageA.click('[data-testid="btn-new-job"]')
+    await pageA.waitForSelector('#new-job-bike-select')
+    const savedBikeId = await pageA.evaluate(
+      () => (window.HabitualCore?.state?.bikes || []).find((b) => b.model === 'Sutra LTD')?.id || ''
+    )
+    assert.ok(savedBikeId, 'Expected saved Kona Sutra LTD bike ID')
+    await pageA.selectOption('#new-job-bike-select', savedBikeId)
     await pageA.fill('#new-job-notes', 'Bottom Bracket Overhaul')
     await pageA.selectOption('#new-job-status', 'ToDo')
     await pageA.click('[data-testid="btn-save-new-job"]')

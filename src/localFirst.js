@@ -1160,9 +1160,18 @@ class LocalFirstCore extends EventTarget {
     return Boolean(this.state && ROLES.includes(this.state.role))
   }
 
+  isWorkshopStaffRole(roleOverride) {
+    const role = roleOverride !== undefined ? roleOverride : this.state?.role
+    return role === 'shop' || role === 'mechanic' || role === 'receptionist'
+  }
+
   getActiveShopId() {
     if (this.state && this.state.profile && this.state.profile.shopId) {
       return this.state.profile.shopId
+    }
+    const profileShopName = String(this.state?.profile?.shopName || '').trim()
+    if (profileShopName && this.isWorkshopStaffRole()) {
+      return slugifyShopId(profileShopName)
     }
     const shopName =
       (this.state &&
@@ -1179,6 +1188,10 @@ class LocalFirstCore extends EventTarget {
     if (this.state && Array.isArray(this.state.parts)) {
       const partWithShop = this.state.parts.find((p) => p && p.shopId)
       if (partWithShop) return partWithShop.shopId
+    }
+    if (this.state && Array.isArray(this.state.shopPages)) {
+      const pageWithShop = this.state.shopPages.find((p) => p && p.shopId)
+      if (pageWithShop) return pageWithShop.shopId
     }
     return slugifyShopId(this.CLIENT_ID || 'default_shop')
   }
@@ -1302,6 +1315,8 @@ class LocalFirstCore extends EventTarget {
       }
     } else if (profileUpdates.shopId !== undefined) {
       mergedProfile.shopId = profileUpdates.shopId
+    } else if ((role === 'mechanic' || role === 'receptionist') && profileUpdates.shopName) {
+      mergedProfile.shopId = prevProfile.shopId || slugifyShopId(profileUpdates.shopName)
     }
     if (mergedProfile.ownerName === undefined) {
       mergedProfile.ownerName = String(prevProfile.ownerName || '').trim()

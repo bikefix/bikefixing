@@ -413,7 +413,7 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
   }
 
   function activateDeepLinkedShop(targetShop) {
-    if (!targetShop) return
+    if (!targetShop || localFirst.isWorkshopStaffRole()) return
     const existingPk =
       localFirst.getSelectedShopId() === targetShop ? localFirst.getSelectedShopPublicKey() : ''
     localFirst.setSelectedShop(targetShop, existingPk)
@@ -434,7 +434,9 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
   }
 
   if (pendingDeepLinkShopId) {
-    if (localFirst.hasRole()) {
+    if (localFirst.isWorkshopStaffRole()) {
+      pendingDeepLinkShopId = ''
+    } else if (localFirst.hasRole()) {
       activateDeepLinkedShop(pendingDeepLinkShopId)
       pendingDeepLinkShopId = ''
     } else {
@@ -714,7 +716,9 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
           if (pendingDeepLinkShopId) {
             const targetShop = pendingDeepLinkShopId
             pendingDeepLinkShopId = ''
-            activateDeepLinkedShop(targetShop)
+            if (!localFirst.isWorkshopStaffRole()) {
+              activateDeepLinkedShop(targetShop)
+            }
           }
           applyPendingDeepLinkParts()
           handleUrlShareImport()
@@ -2957,9 +2961,10 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
           (ownShopId && chosenShopIdForJob && chosenShopIdForJob === ownShopId) ||
             (targetShopPk && localFirst.CLIENT_ID && targetShopPk === localFirst.CLIENT_ID)
         )
-      const resolvedShopName =
-        chosenShopMeta?.shopName ||
-        (isBookingIntoOwnShop ? localFirst.state.profile?.shopName || '' : '')
+      const resolvedShopName = isStaffBooking
+        ? localFirst.state.profile?.shopName || chosenShopMeta?.shopName || ''
+        : chosenShopMeta?.shopName ||
+          (isBookingIntoOwnShop ? localFirst.state.profile?.shopName || '' : '')
       const bookingBlock = isBookingIntoOwnShop
         ? customerDropOffTime || !isStaffBooking
           ? {

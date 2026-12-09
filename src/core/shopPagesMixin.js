@@ -116,7 +116,7 @@ export class ShopPagesMethods {
       }
     })
 
-    if (this.state?.role === 'shop' && this.state?.profile?.shopId) {
+    if (this.isWorkshopStaffRole() && this.state?.profile?.shopId) {
       addShop(
         this.state.profile.shopId,
         this.state.profile.shopName || this.state.profile.displayName || 'My Bike Shop',
@@ -143,6 +143,9 @@ export class ShopPagesMethods {
 
   setSelectedShop(shopId, publicKey = '', extraPages = [], shopMeta = null) {
     if (!this.state) this.state = createInitialState()
+    if (this.isWorkshopStaffRole()) {
+      return ''
+    }
     const prevSelectedId = String(this.state.selectedShopId || '').trim()
     const cleanId = String(shopId || '').trim()
     this.state.selectedShopId = cleanId
@@ -285,8 +288,7 @@ export class ShopPagesMethods {
     if (!this.state) this.loadState()
     if (this.getSelectedShopId()) return false
     if (this.isDefaultShopDismissed()) return false
-    const role = this.state?.role
-    if (role === 'shop' || role === 'mechanic' || role === 'receptionist') return false
+    if (this.isWorkshopStaffRole()) return false
 
     const bundle = this.findDefaultBikefixBundle(publicShops, expectedPubKey, allowUnpinnedFallback)
     if (!bundle || !this.hasCustomerMenu(bundle)) return false
@@ -294,14 +296,17 @@ export class ShopPagesMethods {
   }
 
   getSelectedShopId() {
+    if (this.isWorkshopStaffRole()) return ''
     return String(this.state?.selectedShopId || '').trim()
   }
 
   getSelectedShopPublicKey() {
+    if (this.isWorkshopStaffRole()) return ''
     return String(this.state?.selectedShopPublicKey || '').trim()
   }
 
   getSelectedShopInfo() {
+    if (this.isWorkshopStaffRole()) return null
     const shopId = this.getSelectedShopId()
     if (!shopId) return null
     const stored =

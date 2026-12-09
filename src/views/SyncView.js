@@ -773,6 +773,7 @@ export function renderSyncView(container, app) {
           <hr class="section-divider" />
 
           ${(() => {
+            const isStaffRole = localFirst.isWorkshopStaffRole()
             const cachedShops = localFirst.getCachedShops(cachedIdbPublicShops)
             const totalBytes = cachedShops.reduce((sum, s) => sum + (s.estimatedBytes || 0), 0)
             return `
@@ -806,10 +807,15 @@ export function renderSyncView(container, app) {
                 <div data-testid="cached-shops-list">
                   ${
                     cachedShops.length === 0
-                      ? `<p class="panel-hint" style="margin-top: 6px;">No cached shops. Select one on the home page or download nearby shops for offline use.</p>`
+                      ? `<p class="panel-hint" style="margin-top: 6px;">${
+                          isStaffRole
+                            ? 'No cached external bike shops on this device.'
+                            : 'No cached shops. Select one on the home page or download nearby shops for offline use.'
+                        }</p>`
                       : cachedShops
                           .map((shop) => {
                             const canSelect =
+                              !isStaffRole &&
                               !shop.isSelected &&
                               localFirst.hasCustomerMenu(shop)
                             const metaBits = [
@@ -831,7 +837,7 @@ export function renderSyncView(container, app) {
                                   <div style="display:flex; align-items:center; flex-wrap:wrap; gap:6px;">
                                     <strong>${escapeHtml(shop.shopName)}</strong>
                                     ${shop.verifiedShop ? '<span class="shared-badge" data-testid="cached-shop-verified-badge">&#10003; Verified</span>' : ''}
-                                    ${shop.isSelected ? '<span class="local-badge" data-testid="cached-shop-selected-badge">Selected</span>' : ''}
+                                    ${!isStaffRole && shop.isSelected ? '<span class="local-badge" data-testid="cached-shop-selected-badge">Selected</span>' : ''}
                                   </div>
                                   <div class="panel-hint" style="margin: 3px 0 0 0;">${escapeHtml(metaBits)}</div>
                                 </div>
@@ -841,7 +847,11 @@ export function renderSyncView(container, app) {
                                       ? `<button type="button" class="btn btn-primary btn-sm" data-action="select-cached-shop" data-shop-id="${escapeAttr(shop.shopId)}">Select</button>`
                                       : ''
                                   }
-                                  <a href="${escapeAttr(getShopStorefrontPath(shop.shopId))}" class="btn btn-secondary btn-sm">View</a>
+                                  ${
+                                    !isStaffRole
+                                      ? `<a href="${escapeAttr(getShopStorefrontPath(shop.shopId))}" class="btn btn-secondary btn-sm">View</a>`
+                                      : ''
+                                  }
                                   <button type="button" class="btn btn-secondary btn-sm" data-action="download-cached-shop" data-shop-id="${escapeAttr(shop.shopId)}" data-testid="btn-download-cached-shop-${escapeAttr(shop.shopId)}" title="Download this cached shop in Bikefix backup JSON format (importable as your own data)">Download</button>
                                   <button type="button" class="btn btn-secondary btn-sm" data-action="refresh-cached-shop" data-shop-id="${escapeAttr(shop.shopId)}">Refresh</button>
                                   <button type="button" class="btn btn-text btn-sm" data-action="remove-cached-shop" data-shop-id="${escapeAttr(shop.shopId)}" title="Remove cached shop">&times; Remove</button>
@@ -1897,7 +1907,7 @@ export function renderSyncView(container, app) {
         .clearAllCachedShops(app?.SimpleIDB || null)
         .then((res) => {
           cachedIdbPublicShops =
-            localFirst.state?.role === 'shop'
+            localFirst.isWorkshopStaffRole()
               ? cachedIdbPublicShops.filter((b) => b && b.shopId === localFirst.getActiveShopId())
               : []
           setFeedback(
@@ -1935,6 +1945,7 @@ export function renderSyncView(container, app) {
 
     wrapper.querySelectorAll('[data-action="select-cached-shop"]').forEach((btn) => {
       btn.addEventListener('click', () => {
+        if (localFirst.isWorkshopStaffRole()) return
         const shopId = btn.getAttribute('data-shop-id') || ''
         if (!shopId) return
         const cached = localFirst

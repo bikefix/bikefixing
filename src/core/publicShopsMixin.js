@@ -667,6 +667,7 @@ export class PublicShopsMethods {
    * Import verified public parts from a selected shop's public bundle into the customer's local view.
    */
   async applyPublicShopBundleForCustomer(bundle) {
+    if (this.isWorkshopStaffRole()) return false
     if (!bundle || !bundle.shopId || !bundle.ownerPublicKey) return false
     const res = await this.verifyPublicShopShareBundle(bundle, bundle.ownerPublicKey)
     if (!res.valid || res.publicParts.length === 0) return false
@@ -708,6 +709,9 @@ export class PublicShopsMethods {
    * (from a provided bundle, Firestore `shop_public/{shopId}`, or already-cached local verified parts).
    */
   async importPublicPartsForShop(shopId, bundle = null) {
+    if (this.isWorkshopStaffRole()) {
+      return { imported: false, shopId: '', partCount: 0 }
+    }
     const cleanId = String(shopId || '').trim()
     if (!cleanId) {
       this.setSelectedShop('')
@@ -878,7 +882,7 @@ export class PublicShopsMethods {
    * so workshop owners cannot accidentally wipe their own catalogue/pages.
    */
   getCachedShops(idbPublicShops = []) {
-    const ownShopId = this.state?.role === 'shop' ? this.getActiveShopId() : ''
+    const ownShopId = this.isWorkshopStaffRole() ? this.getActiveShopId() : ''
     const selectedShopId = this.getSelectedShopId()
     const selectedInfo = this.getSelectedShopInfo()
     const byId = new Map()
@@ -1557,7 +1561,7 @@ export class PublicShopsMethods {
   async removeCachedShop(shopId, simpleIdb = null) {
     const cleanId = String(shopId || '').trim()
     if (!cleanId) return { removed: false, removedPartsCount: 0, removedPagesCount: 0 }
-    if (this.state?.role === 'shop' && cleanId === this.getActiveShopId()) {
+    if (this.isWorkshopStaffRole() && cleanId === this.getActiveShopId()) {
       return { removed: false, removedPartsCount: 0, removedPagesCount: 0 }
     }
     if (!this.state) this.state = createInitialState()
@@ -1576,6 +1580,11 @@ export class PublicShopsMethods {
     if (this.getSelectedShopId() === cleanId) {
       this.setSelectedShop('')
     } else {
+      if (this.state.selectedShopId === cleanId) {
+        this.state.selectedShopId = ''
+        this.state.selectedShopPublicKey = ''
+        this.state.selectedShopInfo = null
+      }
       this.saveState(true)
     }
 
@@ -1610,7 +1619,7 @@ export class PublicShopsMethods {
    */
   async clearAllCachedShops(simpleIdb = null) {
     if (!this.state) this.state = createInitialState()
-    const ownShopId = this.state.role === 'shop' ? this.getActiveShopId() : ''
+    const ownShopId = this.isWorkshopStaffRole() ? this.getActiveShopId() : ''
 
     const prevParts = Array.isArray(this.state.parts) ? this.state.parts : []
     const prevPages = Array.isArray(this.state.shopPages) ? this.state.shopPages : []
@@ -1640,6 +1649,11 @@ export class PublicShopsMethods {
     if (curSelected && curSelected !== ownShopId) {
       this.setSelectedShop('')
     } else {
+      if (this.state.selectedShopId && this.state.selectedShopId !== ownShopId) {
+        this.state.selectedShopId = ''
+        this.state.selectedShopPublicKey = ''
+        this.state.selectedShopInfo = null
+      }
       this.saveState(true)
     }
 
@@ -1675,7 +1689,7 @@ export class PublicShopsMethods {
   async refreshCachedShop(shopId, simpleIdb = null) {
     const cleanId = String(shopId || '').trim()
     if (!cleanId) return { refreshed: false, shopId: '', partsCount: 0, pagesCount: 0 }
-    if (this.state?.role === 'shop' && cleanId === this.getActiveShopId()) {
+    if (this.isWorkshopStaffRole() && cleanId === this.getActiveShopId()) {
       return { refreshed: false, shopId: cleanId, partsCount: 0, pagesCount: 0 }
     }
 

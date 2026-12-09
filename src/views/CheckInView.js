@@ -175,7 +175,7 @@ export function renderCheckInView(container, app, params = {}) {
       }
     }
 
-    if (shopId) {
+    if (shopId && !localFirst.isWorkshopStaffRole()) {
       localFirst.setSelectedShop(shopId, ownerPublicKey || '', [], {
         shopId,
         shopName,

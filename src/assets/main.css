@@ -673,6 +673,77 @@ body {
   text-align: left;
 }
 
+.services-table tbody tr.service-row-editable {
+  cursor: context-menu;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  transition: background-color 0.12s ease;
+}
+
+.services-table tbody tr.service-row-editable:hover {
+  background: rgba(255, 255, 255, 0.04);
+}
+
+.services-table tbody tr.service-row-editable.service-row-pressing,
+.services-table tbody tr.service-row-editable.service-row-menu-open {
+  background: rgba(237, 104, 3, 0.14);
+}
+
+.service-context-menu {
+  position: fixed;
+  z-index: 300;
+  min-width: 170px;
+  max-width: 260px;
+  background: var(--surface-raised);
+  border: 1px solid var(--border-dark);
+  border-radius: 8px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+  padding: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.service-context-menu-title {
+  padding: 6px 10px;
+  font-size: 0.78rem;
+  color: var(--text-secondary);
+  border-bottom: 1px solid var(--border-dark);
+  margin-bottom: 4px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.service-context-menu-item {
+  width: 100%;
+  text-align: left;
+  background: transparent;
+  border: none;
+  border-radius: 6px;
+  padding: 8px 10px;
+  font-size: 0.9rem;
+  font-weight: 500;
+  color: var(--text-primary);
+  cursor: pointer;
+}
+
+.service-context-menu-item:hover,
+.service-context-menu-item:focus-visible {
+  background: rgba(255, 255, 255, 0.08);
+  outline: none;
+}
+
+.service-context-menu-danger {
+  color: #ef5350;
+}
+
+.service-context-menu-danger:hover,
+.service-context-menu-danger:focus-visible {
+  background: rgba(239, 83, 80, 0.16);
+}
+
 .add-log-row,
 .chat-input-row {
   display: flex;
@@ -2274,7 +2345,8 @@ body.has-selected-shop-footer {
 }
 
 @media print {
-  .no-print {
+  .no-print,
+  .service-context-menu {
     display: none !important;
   }
 }

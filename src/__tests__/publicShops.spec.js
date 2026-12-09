@@ -8,6 +8,7 @@ import { renderJobsView } from '../views/JobsView.js'
 import { renderJobView } from '../views/JobView.js'
 import { renderSyncView } from '../views/SyncView.js'
 import { renderHomeView } from '../views/HomeView.js'
+import { renderSelectedShopFooter } from '../views/viewUtils.js'
 import { computeTargetDimensions } from '../imageProcessor.js'
 import { getFreewheelPlayCount, resetFreewheelPlayState } from '../core/freewheelSound.js'
 import { deduplicateDirectoryShops, parseDirectoryShopsText } from '../core/geoPricing.js'
@@ -2177,5 +2178,208 @@ describe('Public Shops, Map & Verification', () => {
       '1 active Bikefix shop(s) · 1 UK independent bike shops'
     )
     cleanup()
+  })
+
+  it('applies bike shop selection only to cyclists, while shop owners, receptionists, and mechanics always use their own workshop', async () => {
+    // 1. Build two distinct signed public shop bundles: Own Workshop ("Camden Cycles") and External ("Other Cycles")
+    localFirst.setRole('shop', {
+      displayName: 'Marcus Owner',
+      shopName: 'Camden Cycles',
+      geohash: 'gcpvj0du',
+      openingHours: 'Mon-Sat 09:00-18:00'
+    })
+    await localFirst.savePart({
+      id: 'p_own_camden_1',
+      title: 'Camden Full Service',
+      itemPrice: 10,
+      labourPrice: 50,
+      customerSelectable: true
+    })
+    await localFirst.saveShopPage({
+      id: 'sp_own_camden_pub',
+      url: '/',
+      title: 'Camden Cycles Workshop',
+      content: 'Welcome to **Camden Cycles**.',
+      Weight: 1,
+      published: true
+    })
+    await localFirst.saveShopPage({
+      id: 'sp_own_camden_draft',
+      url: '/',
+      title: 'Camden Private Draft',
+      content: 'Owner-only draft.',
+      Weight: 2,
+      published: false
+    })
+    const camdenBundle = await localFirst.buildPublicShopShareBundle()
+    const camdenSavedState = localFirst.getPayloadFromState()
+
+    localFirst.resetState()
+    CryptoKeys._cachedKeyPair = null
+    localFirst.setRole('shop', {
+      displayName: 'Other Owner',
+      shopName: 'Other Cycles',
+      geohash: 'gcpvj0du',
+      openingHours: 'Tue-Sat 09:00-17:30'
+    })
+    await localFirst.savePart({
+      id: 'p_ext_other_1',
+      title: 'Other Puncture Fix',
+      itemPrice: 5,
+      labourPrice: 15,
+      customerSelectable: true
+    })
+    await localFirst.saveShopPage({
+      id: 'sp_ext_other_pub',
+      url: '/',
+      title: 'Other Cycles Info',
+      content: 'External shop content.',
+      Weight: 1,
+      published: true
+    })
+    const otherBundle = await localFirst.buildPublicShopShareBundle()
+
+    const mockApp = {
+      getPublicShops(cb) {
+        cb([camdenBundle, otherBundle])
+        return () => {}
+      }
+    }
+
+    const footerEl = document.createElement('footer')
+    document.body.appendChild(footerEl)
+
+    try {
+      // 2. Verify all three workshop staff roles: shop owner, receptionist, and mechanic
+      for (const staffRole of ['shop', 'receptionist', 'mechanic']) {
+        localFirst.resetState()
+
+        // Simulate a visitor who had previously selected an external shop before becoming workshop staff
+        await localFirst.applyPublicShopBundleForCustomer(otherBundle)
+        expect(localFirst.getSelectedShopId()).toBe('shop_other_cycles')
+        expect(renderSelectedShopFooter(footerEl, localFirst)).toBe(true)
+
+        // Hydrate their workshop data and switch into the staff role
+        localFirst.applyPayloadToState({
+          ...camdenSavedState,
+          role: staffRole,
+          selectedShopId: 'shop_other_cycles',
+          selectedShopPublicKey: otherBundle.ownerPublicKey,
+          selectedShopInfo: {
+            shopId: 'shop_other_cycles',
+            shopName: 'Other Cycles'
+          }
+        })
+        localFirst.setRole(staffRole, {
+          displayName: staffRole === 'shop' ? 'Marcus Owner' : `${staffRole} Staff`,
+          shopName: 'Camden Cycles',
+          shopId: 'shop_camden_cycles'
+        })
+
+        // Core getters ignore selectedShopId for workshop staff; mutators are no-ops
+        expect(localFirst.isWorkshopStaffRole()).toBe(true)
+        expect(localFirst.getActiveShopId()).toBe('shop_camden_cycles')
+        expect(localFirst.getSelectedShopId()).toBe('')
+        expect(localFirst.getSelectedShopPublicKey()).toBe('')
+        expect(localFirst.getSelectedShopInfo()).toBeNull()
+        expect(localFirst.setSelectedShop('shop_other_cycles', otherBundle.ownerPublicKey)).toBe('')
+        expect(await localFirst.applyPublicShopBundleForCustomer(otherBundle)).toBe(false)
+        expect(await localFirst.importPublicPartsForShop('shop_other_cycles', otherBundle)).toEqual({
+          imported: false,
+          shopId: '',
+          partCount: 0
+        })
+        expect(await localFirst.maybeAutoSelectDefaultShop([otherBundle], otherBundle.ownerPublicKey)).toBe(
+          false
+        )
+
+        // Persistent Selected Bike Shop footer MUST stay hidden for workshop staff
+        expect(renderSelectedShopFooter(footerEl, localFirst)).toBe(false)
+        expect(footerEl.style.display).toBe('none')
+        expect(document.body.classList.contains('has-selected-shop-footer')).toBe(false)
+
+        // HomeView hides cyclist shop selector/map/location, uses own shop pages & booking link,
+        // and ignores external /shop/:slug deep-links for shop selection
+        const homeEl = document.createElement('div')
+        const cleanupHome = renderHomeView(homeEl, mockApp, { shopSlug: 'other-cycles' })
+        expect(homeEl.querySelector('[data-testid="customer-shop-selector-bar"]').style.display).toBe(
+          'none'
+        )
+        expect(homeEl.querySelector('[data-testid="customer-shop-select"]')).toBeNull()
+        expect(homeEl.querySelector('[data-testid="btn-toggle-shop-map"]')).toBeNull()
+        expect(homeEl.querySelector('[data-testid="btn-toggle-customer-location"]')).toBeNull()
+        expect(
+          homeEl.querySelector('[data-testid="home-book-in-btn"]').getAttribute('href')
+        ).toBe('/shop/camden-cycles/book')
+        expect(homeEl.textContent).toContain('Camden Cycles Workshop')
+        expect(homeEl.textContent).not.toContain('Other Cycles Info')
+        if (staffRole === 'shop') {
+          expect(homeEl.textContent).toContain('Camden Private Draft')
+          expect(homeEl.querySelector('[data-testid="btn-edit-page-sp_own_camden_pub"]')).not.toBeNull()
+        } else {
+          expect(homeEl.textContent).not.toContain('Camden Private Draft')
+          expect(homeEl.querySelector('[data-testid="btn-edit-page-sp_own_camden_pub"]')).toBeNull()
+        }
+        cleanupHome()
+
+        // JobsView booking route deep-link to an external shop does NOT switch staff away from their own workshop
+        const jobsEl = document.createElement('div')
+        const cleanupJobs = renderJobsView(
+          jobsEl,
+          mockApp,
+          { shopSlug: 'other-cycles' },
+          { section: 'new-job' }
+        )
+        expect(localFirst.getSelectedShopId()).toBe('')
+        cleanupJobs()
+
+        // SyncView hides Select/Selected on cached external shops and protects own workshop for ALL staff roles
+        const idbStore = { shop_public: [camdenBundle, otherBundle] }
+        const mockSimpleIDB = {
+          get: async (k) => idbStore[k],
+          set: async (k, v) => {
+            idbStore[k] = v
+          }
+        }
+        expect(localFirst.getCachedShops(idbStore.shop_public).map((s) => s.shopId)).toEqual([
+          'shop_other_cycles'
+        ])
+        const syncEl = document.createElement('div')
+        const cleanupSync = renderSyncView(syncEl, { SimpleIDB: mockSimpleIDB })
+        await new Promise((r) => setTimeout(r, 60))
+        expect(syncEl.querySelector('[data-action="select-cached-shop"]')).toBeNull()
+        expect(syncEl.querySelector('[data-testid="cached-shop-selected-badge"]')).toBeNull()
+        cleanupSync()
+
+        // Clearing external cache preserves own shop's parts & pages for owner, receptionist, AND mechanic
+        await localFirst.clearAllCachedShops(mockSimpleIDB)
+        expect(localFirst.state.parts.some((p) => p.shopId === 'shop_camden_cycles')).toBe(true)
+        expect(localFirst.state.shopPages.some((p) => p.shopId === 'shop_camden_cycles')).toBe(true)
+        expect(idbStore.shop_public.map((b) => b.shopId)).toEqual(['shop_camden_cycles'])
+      }
+
+      // 3. Switching to Cyclist ('customer') re-enables bike shop selection, selector UI, and footer
+      localFirst.setRole('customer', { displayName: 'Alex Cyclist' })
+      expect(localFirst.isWorkshopStaffRole()).toBe(false)
+      expect(await localFirst.applyPublicShopBundleForCustomer(otherBundle)).toBe(true)
+      expect(localFirst.getSelectedShopId()).toBe('shop_other_cycles')
+      expect(renderSelectedShopFooter(footerEl, localFirst)).toBe(true)
+      expect(footerEl.querySelector('[data-testid="selected-shop-footer-name"]').textContent).toBe(
+        'Other Cycles'
+      )
+
+      const cyclistHome = document.createElement('div')
+      const cleanupCyclistHome = renderHomeView(cyclistHome, mockApp)
+      expect(
+        cyclistHome.querySelector('[data-testid="customer-shop-selector-bar"]').style.display
+      ).toBe('')
+      expect(cyclistHome.textContent).toContain('Other Cycles Info')
+      expect(
+        cyclistHome.querySelector('[data-testid="home-book-in-btn"]').getAttribute('href')
+      ).toBe('/shop/other-cycles/book')
+      cleanupCyclistHome()
+    } finally {
+      footerEl.remove()
+    }
   })
 })

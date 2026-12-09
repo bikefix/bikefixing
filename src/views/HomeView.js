@@ -46,7 +46,7 @@ export function renderHomeView(container, app, params = {}) {
   const queryPk = queryParams?.get('pk') || ''
   const routeShopId = params && params.shopSlug ? slugToShopId(params.shopSlug) : ''
   const deepLinkedShopId = routeShopId || queryShop.trim()
-  if (deepLinkedShopId) {
+  if (deepLinkedShopId && !localFirst.isWorkshopStaffRole()) {
     const existingPk =
       queryPk.trim() ||
       (localFirst.getSelectedShopId() === deepLinkedShopId
@@ -73,7 +73,9 @@ export function renderHomeView(container, app, params = {}) {
   viewEl.appendChild(bookWrap)
 
   function updateBookInLink() {
-    const activeShopId = localFirst.getSelectedShopId()
+    const activeShopId = localFirst.isWorkshopStaffRole()
+      ? localFirst.getActiveShopId()
+      : localFirst.getSelectedShopId()
     if (activeShopId) {
       bookBtn.href = getShopBookingPath(activeShopId)
     } else {
@@ -113,11 +115,11 @@ export function renderHomeView(container, app, params = {}) {
   let directoryLoaded = Array.isArray(app?.ukDirectoryShops)
 
   function ensureUkDirectoryLoaded() {
-    if (directoryLoaded) return
+    if (directoryLoaded || localFirst.isWorkshopStaffRole()) return
     directoryLoaded = true
     loadUkDirectoryShops({ preloaded: app?.ukDirectoryShops })
       .then((list) => {
-        if (list.length > 0 && viewEl.isConnected) {
+        if (list.length > 0 && viewEl.isConnected && !localFirst.isWorkshopStaffRole()) {
           ukDirectoryShops = list
           if (!localFirst.getSelectedShopId()) {
             renderShopSelectorBar()
@@ -200,6 +202,7 @@ export function renderHomeView(container, app, params = {}) {
   }
 
   function selectShop(shop) {
+    if (localFirst.isWorkshopStaffRole()) return
     if (!shop || !shop.shopId) {
       localFirst.setSelectedShop('')
       return
@@ -551,6 +554,20 @@ export function renderHomeView(container, app, params = {}) {
   }
 
   function renderShopSelectorBar() {
+    // Bike shop selection only applies to cyclists/visitors, not shop owners, receptionists, or mechanics
+    if (localFirst.isWorkshopStaffRole()) {
+      showShopMap = false
+      showLocationPanel = false
+      destroyLeafletMap()
+      shopBarEl.style.display = 'none'
+      shopBarEl.innerHTML = ''
+      locPanelEl.style.display = 'none'
+      locPanelEl.innerHTML = ''
+      shopMapWrapEl.style.display = 'none'
+      shopMapWrapEl.innerHTML = ''
+      return
+    }
+    ensureUkDirectoryLoaded()
     const allShops = getMergedAvailableShops()
     // Customers may only select bike shops that have a Customer Menu (and, for public bundles, map eligibility)
     const shops = allShops.filter(
@@ -673,29 +690,25 @@ export function renderHomeView(container, app, params = {}) {
           : '/'
         : (typeof window !== 'undefined' && window.location && window.location.pathname) || '/'
 
-    const selectedShopId = localFirst.getSelectedShopId()
-    const extraPages = getAllExtraPages()
+    const isStaffRole = localFirst.isWorkshopStaffRole()
     const isOwnerRole = localFirst.state?.role === 'shop'
-    const ownerActiveShopId = isOwnerRole ? localFirst.getActiveShopId() : ''
+    const staffShopId = isStaffRole ? localFirst.getActiveShopId() : ''
+    const selectedShopId = isStaffRole ? '' : localFirst.getSelectedShopId()
+    const extraPages = getAllExtraPages()
     let matchedShop = []
-    if (selectedShopId) {
+    if (isStaffRole && staffShopId) {
+      // Workshop staff (owner, receptionist, mechanic) always use the bike shop they are part of.
+      // Shop owners can also preview their own unpublished private drafts on the site.
+      matchedShop = localFirst
+        .getShopPages(staffShopId, extraPages, { includeUnpublished: isOwnerRole })
+        .filter((sp) => urlMatchesPath(sp.url, path))
+    } else if (selectedShopId) {
       matchedShop = localFirst
         .getVerifiedShopPages(selectedShopId, extraPages)
         .filter((sp) => urlMatchesPath(sp.url, path))
-      // Allow a Bike Shop Owner to preview their own unpublished private drafts on the site
-      if (isOwnerRole && ownerActiveShopId && selectedShopId === ownerActiveShopId) {
-        const localDrafts = localFirst
-          .getShopPages(ownerActiveShopId, [], { includeUnpublished: true })
-          .filter((sp) => sp.published === false && urlMatchesPath(sp.url, path))
-        if (localDrafts.length > 0) {
-          const byId = new Map(matchedShop.map((p) => [p.id, p]))
-          localDrafts.forEach((d) => byId.set(d.id, d))
-          matchedShop = Array.from(byId.values())
-        }
-      }
     }
 
-    // If no shop is selected OR the selected bike shop doesn't have any pages showing on this path,
+    // If no shop is selected OR the shop doesn't have any pages showing on this path,
     // fall back to showing default "bikefix" (pinned to DEFAULT_SHOP_PUBLIC_KEY) pages!
     if (matchedShop.length === 0) {
       const defaultBikefixBundle = localFirst.findDefaultBikefixBundle(remotePublicShops)
@@ -724,18 +737,6 @@ export function renderHomeView(container, app, params = {}) {
             ...sp,
             shopName: sp.shopName || defaultBikefixBundle?.shopName || DEFAULT_SHOP_NAME
           }))
-      }
-      // If the signed-in Bike Shop Owner IS the default bikefix shop (and no other shop is selected),
-      // include their own private drafts for preview
-      if (!selectedShopId && isOwnerRole && ownerActiveShopId === DEFAULT_SHOP_ID) {
-        const ownDrafts = localFirst
-          .getShopPages(DEFAULT_SHOP_ID, [], { includeUnpublished: true })
-          .filter((sp) => sp.published === false && urlMatchesPath(sp.url, path))
-        if (ownDrafts.length > 0) {
-          const byId = new Map(matchedShop.map((p) => [p.id, p]))
-          ownDrafts.forEach((d) => byId.set(d.id, d))
-          matchedShop = Array.from(byId.values())
-        }
       }
     }
 
@@ -886,7 +887,9 @@ export function renderHomeView(container, app, params = {}) {
           }
 
           // Automatically select pinned default 'bikefix' shop for visitors/customers if not dismissed
-          localFirst.maybeAutoSelectDefaultShop(remotePublicShops).catch(() => {})
+          if (!localFirst.isWorkshopStaffRole()) {
+            localFirst.maybeAutoSelectDefaultShop(remotePublicShops).catch(() => {})
+          }
 
           const curSelectedId = localFirst.getSelectedShopId()
           if (curSelectedId) {
@@ -921,6 +924,7 @@ export function renderHomeView(container, app, params = {}) {
           }
           const loc = localFirst.getCustomerLocation()
           if (
+            !localFirst.isWorkshopStaffRole() &&
             !autoDownloadedThisVisit &&
             loc.autoDownloadNearby &&
             loc.geohash &&

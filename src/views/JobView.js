@@ -48,6 +48,151 @@ export function renderJobView(container, app, params = {}) {
   const localSentMsgIds = new Set()
   const benchChecks = {}
   let detailPartCatPath = ''
+  const LONG_PRESS_MS = 500
+  const LONG_PRESS_MOVE_TOLERANCE = 10
+  let activeServiceMenuEl = null
+  let activeServiceMenuRow = null
+  let activeServiceMenuIdx = -1
+  let activeServiceMenuOpenedAt = 0
+  let activeLongPressTimer = null
+  let cleanupServiceMenuListeners = null
+
+  function clearActiveLongPress() {
+    if (activeLongPressTimer) {
+      clearTimeout(activeLongPressTimer)
+      activeLongPressTimer = null
+    }
+    wrapper.querySelectorAll('.service-row-pressing').forEach((el) => {
+      el.classList.remove('service-row-pressing')
+    })
+  }
+
+  function closeServiceContextMenu() {
+    clearActiveLongPress()
+    if (cleanupServiceMenuListeners) {
+      cleanupServiceMenuListeners()
+      cleanupServiceMenuListeners = null
+    }
+    if (activeServiceMenuRow) {
+      activeServiceMenuRow.classList.remove('service-row-menu-open')
+      activeServiceMenuRow = null
+    }
+    if (activeServiceMenuEl && activeServiceMenuEl.parentNode) {
+      activeServiceMenuEl.parentNode.removeChild(activeServiceMenuEl)
+    }
+    activeServiceMenuEl = null
+    activeServiceMenuIdx = -1
+    activeServiceMenuOpenedAt = 0
+  }
+
+  function openServiceContextMenu(job, row, idx, clientX, clientY) {
+    const currentJob = findJob() || job
+    if (!currentJob || localFirst.isJobWorkLocked(currentJob)) return
+    const srv = Array.isArray(currentJob.services) ? currentJob.services[idx] : null
+    if (!srv) return
+
+    closeServiceContextMenu()
+
+    const menu = document.createElement('div')
+    menu.className = 'service-context-menu'
+    menu.setAttribute('role', 'menu')
+    menu.setAttribute('data-testid', 'service-context-menu')
+    menu.setAttribute('data-service-index', String(idx))
+    menu.innerHTML = `
+      <div class="service-context-menu-title">${escapeHtml(srv.title || 'Item')}</div>
+      <button
+        type="button"
+        class="service-context-menu-item service-context-menu-danger"
+        role="menuitem"
+        data-testid="service-context-delete"
+        data-remove-service="${idx}"
+      >
+        Delete
+      </button>
+    `
+
+    wrapper.appendChild(menu)
+    activeServiceMenuEl = menu
+    activeServiceMenuRow = row
+    activeServiceMenuIdx = idx
+    activeServiceMenuOpenedAt = Date.now()
+    if (row) row.classList.add('service-row-menu-open')
+
+    let x = Number.isFinite(clientX) ? clientX : 0
+    let y = Number.isFinite(clientY) ? clientY : 0
+    if (x === 0 && y === 0 && row && typeof row.getBoundingClientRect === 'function') {
+      const rect = row.getBoundingClientRect()
+      x = rect.left + 24
+      y = rect.bottom - 6
+    }
+    const vw = typeof window !== 'undefined' ? window.innerWidth || 0 : 0
+    const vh = typeof window !== 'undefined' ? window.innerHeight || 0 : 0
+    const menuW = menu.offsetWidth || 180
+    const menuH = menu.offsetHeight || 80
+    const margin = 8
+    const left = vw > 0 ? Math.max(margin, Math.min(x, vw - menuW - margin)) : Math.max(margin, x)
+    const top = vh > 0 ? Math.max(margin, Math.min(y, vh - menuH - margin)) : Math.max(margin, y)
+    menu.style.left = `${Math.round(left)}px`
+    menu.style.top = `${Math.round(top)}px`
+
+    const deleteBtn = menu.querySelector('[data-remove-service]')
+    if (deleteBtn) {
+      deleteBtn.addEventListener('click', () => {
+        const latestJob = findJob() || job
+        if (!latestJob || localFirst.isJobWorkLocked(latestJob)) {
+          closeServiceContextMenu()
+          return
+        }
+        if (Array.isArray(latestJob.services) && idx >= 0 && idx < latestJob.services.length) {
+          latestJob.services.splice(idx, 1)
+          localFirst.saveJob(latestJob)
+        }
+        closeServiceContextMenu()
+        render()
+      })
+    }
+
+    const onOutsidePointer = (e) => {
+      if (activeServiceMenuEl && activeServiceMenuEl.contains(e.target)) return
+      closeServiceContextMenu()
+    }
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape') {
+        closeServiceContextMenu()
+      }
+    }
+    const onResize = () => {
+      closeServiceContextMenu()
+    }
+
+    document.addEventListener('pointerdown', onOutsidePointer, true)
+    document.addEventListener('mousedown', onOutsidePointer, true)
+    document.addEventListener('touchstart', onOutsidePointer, true)
+    document.addEventListener('keydown', onKeyDown, true)
+    const detachedWrapper = !wrapper.isConnected
+    if (detachedWrapper) {
+      wrapper.addEventListener('pointerdown', onOutsidePointer, true)
+      wrapper.addEventListener('mousedown', onOutsidePointer, true)
+      wrapper.addEventListener('touchstart', onOutsidePointer, true)
+    }
+    if (typeof window !== 'undefined') {
+      window.addEventListener('resize', onResize)
+    }
+    cleanupServiceMenuListeners = () => {
+      document.removeEventListener('pointerdown', onOutsidePointer, true)
+      document.removeEventListener('mousedown', onOutsidePointer, true)
+      document.removeEventListener('touchstart', onOutsidePointer, true)
+      document.removeEventListener('keydown', onKeyDown, true)
+      if (detachedWrapper) {
+        wrapper.removeEventListener('pointerdown', onOutsidePointer, true)
+        wrapper.removeEventListener('mousedown', onOutsidePointer, true)
+        wrapper.removeEventListener('touchstart', onOutsidePointer, true)
+      }
+      if (typeof window !== 'undefined') {
+        window.removeEventListener('resize', onResize)
+      }
+    }
+  }
 
   if (localFirst.CryptoKeys && typeof localFirst.CryptoKeys.getOrCreateUserKeyPair === 'function') {
     localFirst.CryptoKeys.getOrCreateUserKeyPair()
@@ -175,6 +320,7 @@ export function renderJobView(container, app, params = {}) {
   }
 
   function render() {
+    closeServiceContextMenu()
     bgRenderGuard.clearPending()
     if (!localFirst.hasRole()) {
       renderRoleOnboarding(wrapper, () => {
@@ -824,12 +970,10 @@ export function renderJobView(container, app, params = {}) {
                     <thead>
                       <tr>
                         <th>Item / Description</th>
-                        <th>Type</th>
                         <th>Qty / Hrs</th>
                         <th>Part</th>
                         <th>Labour</th>
                         <th>Line Total</th>
-                        ${canEditPartsLabour ? '<th></th>' : ''}
                       </tr>
                     </thead>
                     <tbody>
@@ -862,7 +1006,10 @@ export function renderJobView(container, app, params = {}) {
                             srv.description ||
                             (srv.partId ? localFirst.getPart(srv.partId)?.jobDescription || '' : '')
                           return `
-                            <tr>
+                            <tr
+                              data-service-index="${idx}"
+                              ${canEditPartsLabour ? 'class="service-row-editable" title="Right-click or long-press to delete"' : ''}
+                            >
                               <td>
                                 <div>${escapeHtml(srv.title)}</div>
                                 ${
@@ -876,16 +1023,10 @@ export function renderJobView(container, app, params = {}) {
                                     : ''
                                 }
                               </td>
-                              <td><span class="local-badge">${srv.type || 'service'}</span></td>
                               <td>${qty}</td>
                               <td>${formatMoney(partUnit * qty, app)}</td>
                               <td>${formatMoney(labUnit * qty, app)}</td>
                               <td>${formatMoney(lineTotal, app)}</td>
-                              ${
-                                canEditPartsLabour
-                                  ? `<td><button type="button" class="btn btn-text btn-sm" data-remove-service="${idx}">&times;</button></td>`
-                                  : ''
-                              }
                             </tr>
                           `
                         })
@@ -1627,16 +1768,75 @@ export function renderJobView(container, app, params = {}) {
       })
     }
 
-    wrapper.querySelectorAll('[data-remove-service]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        if (localFirst.isJobWorkLocked(job)) return
-        const idx = parseInt(btn.getAttribute('data-remove-service'), 10)
-        if (Array.isArray(job.services)) {
-          job.services.splice(idx, 1)
-          localFirst.saveJob(job)
-          render()
+    wrapper.querySelectorAll('.services-table tbody tr.service-row-editable').forEach((row) => {
+      const idx = parseInt(row.getAttribute('data-service-index'), 10)
+      if (!Number.isFinite(idx)) return
+
+      let pressStart = null
+
+      const getEventCoords = (e) => {
+        const pt = e.touches && e.touches[0] ? e.touches[0] : e
+        return {
+          x: typeof pt.clientX === 'number' ? pt.clientX : 0,
+          y: typeof pt.clientY === 'number' ? pt.clientY : 0
         }
+      }
+
+      const startLongPress = (e) => {
+        if (typeof e.button === 'number' && e.button !== 0) return
+        if (activeLongPressTimer) return
+        const { x, y } = getEventCoords(e)
+        pressStart = { x, y }
+        row.classList.add('service-row-pressing')
+        activeLongPressTimer = setTimeout(() => {
+          activeLongPressTimer = null
+          pressStart = null
+          row.classList.remove('service-row-pressing')
+          openServiceContextMenu(job, row, idx, x, y)
+        }, LONG_PRESS_MS)
+      }
+
+      const moveLongPress = (e) => {
+        if (!pressStart || !activeLongPressTimer) return
+        const { x, y } = getEventCoords(e)
+        if (Math.hypot(x - pressStart.x, y - pressStart.y) > LONG_PRESS_MOVE_TOLERANCE) {
+          pressStart = null
+          clearActiveLongPress()
+        }
+      }
+
+      const endLongPress = () => {
+        if (!pressStart && !activeLongPressTimer) return
+        pressStart = null
+        clearActiveLongPress()
+      }
+
+      row.addEventListener('contextmenu', (e) => {
+        e.preventDefault()
+        pressStart = null
+        clearActiveLongPress()
+        if (
+          activeServiceMenuEl &&
+          activeServiceMenuIdx === idx &&
+          Date.now() - activeServiceMenuOpenedAt < 700
+        ) {
+          return
+        }
+        openServiceContextMenu(job, row, idx, e.clientX, e.clientY)
       })
+
+      row.addEventListener('pointerdown', startLongPress)
+      row.addEventListener('pointermove', moveLongPress)
+      row.addEventListener('pointerup', endLongPress)
+      row.addEventListener('pointercancel', endLongPress)
+      row.addEventListener('mousedown', startLongPress)
+      row.addEventListener('mousemove', moveLongPress)
+      row.addEventListener('mouseup', endLongPress)
+      row.addEventListener('mouseleave', endLongPress)
+      row.addEventListener('touchstart', startLongPress, { passive: true })
+      row.addEventListener('touchmove', moveLongPress, { passive: true })
+      row.addEventListener('touchend', endLongPress)
+      row.addEventListener('touchcancel', endLongPress)
     })
 
     const addBikeHistBtn = wrapper.querySelector('#btn-job-add-bike-history')
@@ -1851,6 +2051,7 @@ export function renderJobView(container, app, params = {}) {
   })
 
   return () => {
+    closeServiceContextMenu()
     unsubState()
     if (unsubChat) unsubChat()
     bgRenderGuard.destroy()

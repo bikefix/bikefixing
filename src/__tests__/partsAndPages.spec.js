@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { describe, it, expect, beforeEach } from 'vitest'
+import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { resetTestEnv } from './testSetup.js'
 import localFirst, { getStatus, getJobPricingBreakdown, formatDateKey } from '../localFirst.js'
 import { E2EE } from '../crypto.js'
@@ -78,6 +78,10 @@ describe('Parts Catalogue, Pictures & Storefront Pages', () => {
     expect(detailContainer.querySelector('[data-testid="job-overall-total"]').textContent).toBe(
       '£125.00'
     )
+    const tableHeaders = Array.from(detailContainer.querySelectorAll('.services-table thead th')).map(
+      (th) => th.textContent.trim()
+    )
+    expect(tableHeaders).not.toContain('Type')
   })
 
   it('keeps the Parts Catalogue unique to each Bike Shop Owner', async () => {
@@ -2829,6 +2833,124 @@ describe('Parts Catalogue, Pictures & Storefront Pages', () => {
       el3.remove()
     } finally {
       window.history.replaceState(null, '', origHref)
+    }
+  })
+
+  it('deletes job table items via right-click or long-press context menu without a trailing delete column', async () => {
+    localFirst.setRole('mechanic', { displayName: 'Dave Mechanic' })
+
+    await localFirst.saveJob({
+      id: 'job_table_ctx_menu',
+      name: 'Surly Long Haul Trucker',
+      status: 'ToDo',
+      services: [
+        { title: 'Inner Tube 700x32', itemPrice: 8, labourPrice: 10, price: 18, num: 1 },
+        { title: 'Gear Tune', type: 'labour', price: 25, num: 1 },
+        { title: 'Brake Pads', itemPrice: 12, labourPrice: 8, price: 20, num: 1 }
+      ]
+    })
+
+    const detailContainer = document.createElement('div')
+    document.body.appendChild(detailContainer)
+    const cleanup = renderJobView(detailContainer, {}, { id: 'job_table_ctx_menu' })
+
+    try {
+      // No trailing empty header or inline delete button in the table cells
+      const headers = Array.from(detailContainer.querySelectorAll('.services-table thead th')).map(
+        (th) => th.textContent.trim()
+      )
+      expect(headers).toEqual(['Item / Description', 'Qty / Hrs', 'Part', 'Labour', 'Line Total'])
+      expect(detailContainer.querySelector('.services-table td [data-remove-service]')).toBeNull()
+
+      // 1. Right-click opens context menu for that row and Escape dismisses it
+      let rows = detailContainer.querySelectorAll('.services-table tbody tr')
+      expect(rows.length).toBe(3)
+      const ctxEvent = new MouseEvent('contextmenu', {
+        bubbles: true,
+        cancelable: true,
+        clientX: 140,
+        clientY: 220
+      })
+      rows[1].dispatchEvent(ctxEvent)
+      expect(ctxEvent.defaultPrevented).toBe(true)
+
+      let menu = detailContainer.querySelector('[data-testid="service-context-menu"]')
+      expect(menu).not.toBeNull()
+      expect(menu.textContent).toContain('Gear Tune')
+
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+      expect(detailContainer.querySelector('[data-testid="service-context-menu"]')).toBeNull()
+
+      // 2. Right-click + click Delete removes the selected item and updates totals
+      rows[1].dispatchEvent(
+        new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 140, clientY: 220 })
+      )
+      detailContainer.querySelector('[data-testid="service-context-delete"]').click()
+
+      expect(detailContainer.querySelector('[data-testid="service-context-menu"]')).toBeNull()
+      rows = detailContainer.querySelectorAll('.services-table tbody tr')
+      expect(rows.length).toBe(2)
+      expect(detailContainer.querySelector('.services-table').textContent).not.toContain('Gear Tune')
+      expect(detailContainer.querySelector('[data-testid="job-overall-total"]').textContent).toBe('£38.00')
+
+      // 3. Long-press opens context menu (cancelled if released early or moved too far)
+      vi.useFakeTimers()
+      try {
+        // Early release should NOT open menu
+        rows[0].dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0, clientX: 50, clientY: 60 }))
+        vi.advanceTimersByTime(250)
+        rows[0].dispatchEvent(new MouseEvent('mouseup', { bubbles: true, button: 0, clientX: 50, clientY: 60 }))
+        vi.advanceTimersByTime(400)
+        expect(detailContainer.querySelector('[data-testid="service-context-menu"]')).toBeNull()
+
+        // Dragging > 10px should cancel long press
+        rows[0].dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0, clientX: 50, clientY: 60 }))
+        vi.advanceTimersByTime(200)
+        rows[0].dispatchEvent(new MouseEvent('mousemove', { bubbles: true, clientX: 75, clientY: 60 }))
+        vi.advanceTimersByTime(400)
+        expect(detailContainer.querySelector('[data-testid="service-context-menu"]')).toBeNull()
+
+        // Holding for 500ms opens menu and allows deleting the item
+        rows[0].dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0, clientX: 80, clientY: 90 }))
+        vi.advanceTimersByTime(500)
+        menu = detailContainer.querySelector('[data-testid="service-context-menu"]')
+        expect(menu).not.toBeNull()
+        expect(menu.textContent).toContain('Inner Tube 700x32')
+
+        // Releasing after menu opens keeps menu open
+        rows[0].dispatchEvent(new MouseEvent('mouseup', { bubbles: true, button: 0, clientX: 80, clientY: 90 }))
+        expect(detailContainer.querySelector('[data-testid="service-context-menu"]')).not.toBeNull()
+
+        detailContainer.querySelector('[data-testid="service-context-delete"]').click()
+        rows = detailContainer.querySelectorAll('.services-table tbody tr')
+        expect(rows.length).toBe(1)
+        expect(detailContainer.querySelector('.services-table').textContent).not.toContain('Inner Tube 700x32')
+        expect(detailContainer.querySelector('[data-testid="job-overall-total"]').textContent).toBe('£20.00')
+      } finally {
+        vi.useRealTimers()
+      }
+
+      // 4. Read-only / locked job does not open delete context menu
+      const lockedJob = localFirst.state.jobs.find((j) => j.id === 'job_table_ctx_menu')
+      lockedJob.sharing = { enabled: true, readOnly: true }
+      await localFirst.saveJob(lockedJob)
+      const lockedContainer = document.createElement('div')
+      document.body.appendChild(lockedContainer)
+      const lockedCleanup = renderJobView(lockedContainer, {}, { id: 'job_table_ctx_menu' })
+      try {
+        const lockedRow = lockedContainer.querySelector('.services-table tbody tr')
+        expect(lockedRow.classList.contains('service-row-editable')).toBe(false)
+        lockedRow.dispatchEvent(
+          new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 100, clientY: 100 })
+        )
+        expect(lockedContainer.querySelector('[data-testid="service-context-menu"]')).toBeNull()
+      } finally {
+        lockedCleanup()
+        lockedContainer.remove()
+      }
+    } finally {
+      cleanup()
+      detailContainer.remove()
     }
   })
 })

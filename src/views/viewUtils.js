@@ -805,7 +805,16 @@ export function isBookingRoutePath(pathname) {
 
 export function renderSelectedShopFooter(footerEl, core = localFirst, options = {}) {
   if (!footerEl) return false
-  const info = core && typeof core.getSelectedShopInfo === 'function' ? core.getSelectedShopInfo() : null
+  const isStaff =
+    core && typeof core.isWorkshopStaffRole === 'function'
+      ? core.isWorkshopStaffRole()
+      : core?.state?.role === 'shop' ||
+        core?.state?.role === 'mechanic' ||
+        core?.state?.role === 'receptionist'
+  const info =
+    !isStaff && core && typeof core.getSelectedShopInfo === 'function'
+      ? core.getSelectedShopInfo()
+      : null
   if (!info || !info.shopId) {
     footerEl.style.display = 'none'
     footerEl.innerHTML = ''

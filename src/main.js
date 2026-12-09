@@ -185,11 +185,24 @@ export const app = {
       const clean = String(pathname || '/').replace(/\/+$/, '') || '/'
       return clean === '/jobs/new' || /^\/shop\/[^/]+\/(book|jobs\/new)$/.test(clean)
     }
+    const isJobLogoHiddenRoute = (pathname = '') => {
+      const clean = String(pathname || '/').replace(/\/+$/, '') || '/'
+      return (
+        clean === '/jobs' ||
+        clean === '/bike' ||
+        clean === '/people' ||
+        (/^\/jobs?\/[^/]+$/.test(clean) && clean !== '/jobs/new')
+      )
+    }
     const syncChrome = () => {
-      const onBookingPage =
-        typeof window !== 'undefined' && isBookingRoute(window.location.pathname)
+      const pathname = typeof window !== 'undefined' ? window.location.pathname : '/'
+      const onBookingPage = typeof window !== 'undefined' && isBookingRoute(pathname)
+      const hideLogo = typeof window !== 'undefined' && !onBookingPage && isJobLogoHiddenRoute(pathname)
       if (headerEl) headerEl.style.display = onBookingPage ? 'none' : ''
-      if (shellEl) shellEl.classList.toggle('is-booking-page', onBookingPage)
+      if (shellEl) {
+        shellEl.classList.toggle('is-booking-page', onBookingPage)
+        shellEl.classList.toggle('hide-app-logo', hideLogo)
+      }
     }
     const syncFooter = () => renderSelectedShopFooter(footerEl, localFirst)
     const syncLayout = () => {

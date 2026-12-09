@@ -24,7 +24,8 @@ import {
   waitForEmulatorDoc,
   selectCustomerShopFromHome,
   pauseIfWatching,
-  watchBeat
+  watchBeat,
+  selectJobDetailStatus
 } from './e2e-helpers.mjs'
 
 const { chromium } = loadPlaywright()
@@ -201,7 +202,7 @@ async function run() {
     // 3. STAGE 2: Booked -> ToDo
     // ------------------------------------------------------------------
     await watchBeat('Stage 2 (ToDo): Bike checked in — Shop moves status to ToDo...')
-    await shopPage.click('[data-status-step="ToDo"]')
+    await selectJobDetailStatus(shopPage, 'ToDo')
     await waitForStatus(shopPage, 'ToDo')
     await waitForStatus(custPage, 'ToDo')
 
@@ -215,7 +216,7 @@ async function run() {
     // 4. STAGE 3: ToDo -> AwaitingParts
     // ------------------------------------------------------------------
     await watchBeat('Stage 3 (AwaitingParts): Worn chain & cassette found — Shop moves status to AwaitingParts...')
-    await shopPage.click('[data-status-step="AwaitingParts"]')
+    await selectJobDetailStatus(shopPage, 'AwaitingParts')
     await waitForStatus(shopPage, 'AwaitingParts')
     await waitForStatus(custPage, 'AwaitingParts')
 
@@ -257,7 +258,7 @@ async function run() {
       )
     )
 
-    await shopPage.click('[data-status-step="AwaitingCustomer"]')
+    await selectJobDetailStatus(shopPage, 'AwaitingCustomer')
     await waitForStatus(shopPage, 'AwaitingCustomer')
     await waitForStatus(custPage, 'AwaitingCustomer')
     await custPage.waitForFunction(() =>
@@ -281,7 +282,7 @@ async function run() {
     // 6. STAGE 5: AwaitingCustomer -> Ready
     // ------------------------------------------------------------------
     await watchBeat('Stage 5 (Ready): Drivetrain fitted & test-ridden — Shop moves status to Ready...')
-    await shopPage.click('[data-status-step="Ready"]')
+    await selectJobDetailStatus(shopPage, 'Ready')
     await waitForStatus(shopPage, 'Ready')
     await waitForStatus(custPage, 'Ready')
 

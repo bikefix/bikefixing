@@ -1016,6 +1016,13 @@ describe('Jobs, Bikes, Roles & Routing', () => {
     expect(extDetailEl.querySelector('[data-testid="shop-booking-decision-panel"]')).not.toBeNull()
     expect(extDetailEl.querySelector('[data-testid="btn-accept-job"]')).not.toBeNull()
     expect(extDetailEl.querySelector('[data-testid="btn-reject-job"]')).not.toBeNull()
+    const mainCardEl = extDetailEl.querySelector('[data-testid="job-main-card"]')
+    const bookingCardEl = extDetailEl.querySelector('[data-testid="booking-section"]')
+    expect(mainCardEl).not.toBeNull()
+    expect(bookingCardEl).not.toBeNull()
+    expect(mainCardEl.compareDocumentPosition(bookingCardEl) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    const cards = Array.from(extDetailEl.querySelectorAll('.edit-card'))
+    expect(cards[cards.length - 1].getAttribute('data-testid')).toBe('booking-section')
     cleanupExtDetail()
   })
 
@@ -1353,7 +1360,9 @@ describe('Jobs, Bikes, Roles & Routing', () => {
     expect(custEl.querySelector('[data-testid="btn-toggle-bikes-collapsed"]').textContent).toContain(
       'Show Bikes'
     )
-    expect(custEl.querySelector('[data-testid="bikes-summary"]').textContent).toContain('55')
+    const bikesSummary = custEl.querySelector('[data-testid="bikes-summary"]')
+    expect(bikesSummary.textContent).toContain('55')
+    expect(bikesSummary.querySelector('strong')).toBeNull()
     custEl.querySelector('[data-testid="btn-toggle-bikes-collapsed"]').click()
     expect(custEl.querySelectorAll('.bike-item-card').length).toBe(24)
     expect(custEl.querySelector('[data-testid="btn-show-more-bikes"]').textContent).toContain(

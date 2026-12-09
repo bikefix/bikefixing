@@ -1,4 +1,4 @@
-import localFirst, { STATUSES, getStatus, getJobPricingBreakdown } from '../localFirst.js'
+import localFirst, { STATUSES, getStatus } from '../localFirst.js'
 import { renderRoleOnboarding } from './RoleOnboarding.js'
 import {
   filterPartsList,
@@ -48,6 +48,7 @@ export function renderJobView(container, app, params = {}) {
   const localSentMsgIds = new Set()
   const benchChecks = {}
   let detailPartCatPath = ''
+  let statusDropdownOpen = false
   const LONG_PRESS_MS = 500
   const LONG_PRESS_MOVE_TOLERANCE = 10
   let activeServiceMenuEl = null
@@ -405,7 +406,6 @@ export function renderJobView(container, app, params = {}) {
     const linkedBike = job.bike ? localFirst.getBike(job.bike) : null
     const bikeColor = linkedBike?.color || job.colorTheme || job.theBike?.color || '#33B679'
     const bikeFullHistory = linkedBike ? localFirst.getBikeFullHistory(linkedBike.id) : []
-    const pricing = getJobPricingBreakdown(job.services)
     const logDates = Object.keys(job.logs || {}).sort().reverse()
     const isSelfBookedOwnShop =
       Boolean(job.booking?.selfBooked) ||
@@ -580,18 +580,50 @@ export function renderJobView(container, app, params = {}) {
 
       <div class="card edit-card" data-testid="job-main-card" style="border-top: 5px solid ${bikeColor};">
         <div class="card-title job-detail-header">
-          <div>
+          <div class="job-detail-title-row">
             <h2>${job.name}</h2>
-            <div class="job-detail-sub">
-              ${job.customer?.name ? `<span><strong>${isCustomer ? 'Cyclist' : 'Customer'}:</strong> ${job.customer.name}</span>` : ''}
-              ${job.phone || job.customer?.phone ? `<span><strong>Phone:</strong> ${job.phone || job.customer.phone}</span>` : ''}
-              ${job.due ? `<span><strong>Due:</strong> ${job.due}</span>` : ''}
-              ${!showBookingWorkflow && directDropOffTime ? `<span><strong>Drop-off:</strong> ${escapeHtml(directDropOffTime)}</span>` : ''}
-              ${Number(job.maxPrice) > 0 ? `<span data-testid="job-max-price-display"><strong>Max price before contacting:</strong> ${formatMoney(job.maxPrice, app)}</span>` : ''}
+            <div class="status-pipeline status-dropdown job-header-status" data-testid="job-status-dropdown">
+              <button
+                type="button"
+                id="btn-status-dropdown"
+                data-testid="btn-status-dropdown"
+                class="status-step-btn active status-dropdown-trigger"
+                aria-haspopup="listbox"
+                aria-expanded="${statusDropdownOpen ? 'true' : 'false'}"
+              >
+                <span data-testid="job-current-status">${st}</span>
+                <span class="status-dropdown-caret" aria-hidden="true">${statusDropdownOpen ? '&#9652;' : '&#9662;'}</span>
+              </button>
+              <div
+                class="status-dropdown-menu ${statusDropdownOpen ? 'open' : ''}"
+                data-testid="status-dropdown-menu"
+                role="listbox"
+                aria-label="Job status stages"
+              >
+                ${STATUSES.map((s) => {
+                  const stepAllowed = localFirst.canUpdateJobStatusTo(job, s, role)
+                  return `
+                    <button
+                      type="button"
+                      class="status-step-btn ${s === st ? 'active' : ''} ${job[s] ? 'completed' : ''}"
+                      data-status-step="${s}"
+                      role="option"
+                      aria-selected="${s === st ? 'true' : 'false'}"
+                      ${stepAllowed ? '' : 'disabled'}
+                    >
+                      ${s}
+                    </button>
+                  `
+                }).join('')}
+              </div>
             </div>
           </div>
-          <div>
-            <span class="status-pill status-${st}" data-testid="job-current-status">${st}</span>
+          <div class="job-detail-sub">
+            ${job.customer?.name ? `<span><strong>${isCustomer ? 'Cyclist' : 'Customer'}:</strong> ${job.customer.name}</span>` : ''}
+            ${job.phone || job.customer?.phone ? `<span><strong>Phone:</strong> ${job.phone || job.customer.phone}</span>` : ''}
+            ${job.due ? `<span><strong>Due:</strong> ${job.due}</span>` : ''}
+            ${!showBookingWorkflow && directDropOffTime ? `<span><strong>Drop-off:</strong> ${escapeHtml(directDropOffTime)}</span>` : ''}
+            ${Number(job.maxPrice) > 0 ? `<span data-testid="job-max-price-display"><strong>Max price before contacting:</strong> ${formatMoney(job.maxPrice, app)}</span>` : ''}
           </div>
         </div>
 
@@ -815,119 +847,6 @@ export function renderJobView(container, app, params = {}) {
           }
 
           ${
-            showBookingWorkflow
-              ? `
-          <div class="bike-history-drawer" data-testid="booking-section" style="margin-bottom: 14px;">
-            <h4 style="margin-top: 0;">Drop-off Times &amp; Booking Status</h4>
-            <div class="job-meta-row" style="flex-wrap: wrap; gap: 10px; margin-bottom: 8px;">
-              <span>
-                <strong>Booking Status:</strong>
-                <span data-testid="booking-status-label">
-                  ${
-                    job.booking?.status === 'accepted'
-                      ? '&#9989; Accepted'
-                      : job.booking?.status === 'rejected'
-                        ? '&#10060; Rejected'
-                        : '&#9203; Pending'
-                  }
-                </span>
-              </span>
-              <span>
-                <strong>Customer Drop-off Time:</strong>
-                <span data-testid="customer-dropoff-display">${escapeHtml(job.booking?.customerDropOffTime || 'Not set yet')}</span>
-              </span>
-              <span>
-                <strong>Shop Confirmed Time:</strong>
-                <span data-testid="shop-confirmed-dropoff-display">${escapeHtml(job.booking?.shopConfirmedTime || 'Awaiting shop')}</span>
-              </span>
-              ${
-                job.booking?.status === 'rejected' && job.booking?.rejectionReason
-                  ? `<span><strong>Rejection Reason:</strong> <span data-testid="booking-rejection-reason-display">${escapeHtml(job.booking.rejectionReason)}</span></span>`
-                  : ''
-              }
-            </div>
-
-            ${
-              isCustomer && !isReadOnly && !isBookingAccepted
-                ? `
-                  <div class="form-row-2" style="align-items: flex-end; gap: 8px;">
-                    <label class="form-field" style="margin: 0;">
-                      <span>When can you bring the bike in?</span>
-                      <input
-                        type="text"
-                        id="customer-dropoff-time-input"
-                        data-testid="customer-dropoff-time-input"
-                        placeholder="e.g. 2026-11-28 09:30"
-                        value="${escapeHtml(job.booking?.customerDropOffTime || '')}"
-                      />
-                    </label>
-                    <button
-                      type="button"
-                      id="btn-save-customer-dropoff-time"
-                      data-testid="btn-save-customer-dropoff-time"
-                      class="btn btn-secondary btn-sm"
-                    >
-                      Save Drop-off Time
-                    </button>
-                  </div>
-                `
-                : ''
-            }
-
-            ${
-              canDecideBooking
-                ? `
-                  <div data-testid="shop-booking-decision-panel" style="margin-top: 10px; padding-top: 10px; border-top: 1px solid rgba(15,23,42,0.08);">
-                    <div class="form-row-2" style="align-items: flex-end; gap: 8px; margin-bottom: 8px;">
-                      <label class="form-field" style="margin: 0;">
-                        <span>Shop confirmed drop-off time</span>
-                        <input
-                          type="text"
-                          id="shop-confirmed-dropoff-time"
-                          data-testid="shop-confirmed-dropoff-time"
-                          placeholder="e.g. 2026-11-28 10:00"
-                          value="${escapeHtml(job.booking?.shopConfirmedTime || job.booking?.customerDropOffTime || '')}"
-                        />
-                      </label>
-                      <button
-                        type="button"
-                        id="btn-accept-job"
-                        data-testid="btn-accept-job"
-                        class="btn btn-primary btn-sm"
-                      >
-                        Accept Job
-                      </button>
-                    </div>
-                    <div class="form-row-2" style="align-items: flex-end; gap: 8px;">
-                      <label class="form-field" style="margin: 0;">
-                        <span>Rejection Reason</span>
-                        <input
-                          type="text"
-                          id="shop-rejection-reason"
-                          data-testid="shop-rejection-reason"
-                          placeholder="e.g. Fully booked until next week"
-                          value="${escapeHtml(job.booking?.rejectionReason || '')}"
-                        />
-                      </label>
-                      <button
-                        type="button"
-                        id="btn-reject-job"
-                        data-testid="btn-reject-job"
-                        class="btn btn-secondary btn-sm"
-                      >
-                        Reject Job
-                      </button>
-                    </div>
-                  </div>
-                `
-                : ''
-            }
-          </div>
-          `
-              : ''
-          }
-
-          ${
             !isCustomer && featureOptions.recCollectionAlerts
               ? `
             <div class="job-meta-row" data-testid="job-loaner-tag-row" style="margin-bottom: 10px; padding: 8px 10px; border: 1px solid var(--border-dark); border-radius: 6px; align-items:center;">
@@ -939,28 +858,7 @@ export function renderJobView(container, app, params = {}) {
               : ''
           }
 
-          <div class="status-pipeline">
-            ${STATUSES.map((s) => {
-              const stepAllowed = localFirst.canUpdateJobStatusTo(job, s, role)
-              return `
-                <button
-                  type="button"
-                  class="status-step-btn ${s === st ? 'active' : ''} ${job[s] ? 'completed' : ''}"
-                  data-status-step="${s}"
-                  ${stepAllowed ? '' : 'disabled'}
-                >
-                  ${s}
-                </button>
-              `
-            }).join('')}
-          </div>
-
-          <h3>Parts &amp; Labour (${calcPrice(job.services, app)})</h3>
-          <div class="job-meta-row" style="margin-bottom: 10px;">
-            <span><strong>Parts Total:</strong> <span data-testid="job-parts-total">${formatMoney(pricing.partsTotal, app)}</span></span>
-            <span><strong>Labour Total:</strong> <span data-testid="job-labour-total">${formatMoney(pricing.labourTotal, app)}</span></span>
-            <span><strong>Overall Total:</strong> <span data-testid="job-overall-total">${calcPrice(job.services, app)}</span></span>
-          </div>
+          <h3>Parts &amp; Labour</h3>
 
           <div class="services-list">
             ${
@@ -971,8 +869,7 @@ export function renderJobView(container, app, params = {}) {
                       <tr>
                         <th>Item / Description</th>
                         <th>Qty / Hrs</th>
-                        <th>Part</th>
-                        <th>Labour</th>
+                        <th>Price</th>
                         <th>Line Total</th>
                       </tr>
                     </thead>
@@ -989,7 +886,8 @@ export function renderJobView(container, app, params = {}) {
                           const labUnit = isLab
                             ? +(srv.price ?? srv.labourPrice ?? 0)
                             : +(srv.labourPrice || 0)
-                          const lineTotal = +(srv.price || partUnit + labUnit) * qty
+                          const unitPrice = +(srv.price || partUnit + labUnit)
+                          const lineTotal = unitPrice * qty
                           const privPart =
                             !isCustomer && srv.partId ? localFirst.getPrivatePart(srv.partId) : null
                           const privSummary = privPart
@@ -1002,9 +900,10 @@ export function renderJobView(container, app, params = {}) {
                                 .filter(Boolean)
                                 .join(' · ')
                             : ''
-                          const serviceDesc =
-                            srv.description ||
-                            (srv.partId ? localFirst.getPart(srv.partId)?.jobDescription || '' : '')
+                          const serviceDesc = isCustomer
+                            ? srv.description ||
+                              (srv.partId ? localFirst.getPart(srv.partId)?.jobDescription || '' : '')
+                            : ''
                           return `
                             <tr
                               data-service-index="${idx}"
@@ -1024,8 +923,7 @@ export function renderJobView(container, app, params = {}) {
                                 }
                               </td>
                               <td>${qty}</td>
-                              <td>${formatMoney(partUnit * qty, app)}</td>
-                              <td>${formatMoney(labUnit * qty, app)}</td>
+                              <td>${formatMoney(unitPrice, app)}</td>
                               <td>${formatMoney(lineTotal, app)}</td>
                             </tr>
                           `
@@ -1034,6 +932,9 @@ export function renderJobView(container, app, params = {}) {
                     </tbody>
                   </table>`
             }
+          </div>
+          <div class="job-meta-row" data-testid="job-total-row" style="margin-top: 8px; margin-bottom: 12px; justify-content: flex-end;">
+            <span><strong>Total:</strong> <span data-testid="job-overall-total">${calcPrice(job.services, app)}</span></span>
           </div>
 
           ${
@@ -1339,6 +1240,123 @@ export function renderJobView(container, app, params = {}) {
         </div>
       `
       }
+
+      ${
+        showBookingWorkflow
+          ? `
+        <div class="card edit-card" data-testid="booking-section">
+          <div class="card-title">
+            <h3>Drop-off Times &amp; Booking Status</h3>
+          </div>
+          <div class="card-text">
+            <div class="job-meta-row" style="flex-wrap: wrap; gap: 10px; margin-bottom: 8px;">
+              <span>
+                <strong>Booking Status:</strong>
+                <span data-testid="booking-status-label">
+                  ${
+                    job.booking?.status === 'accepted'
+                      ? '&#9989; Accepted'
+                      : job.booking?.status === 'rejected'
+                        ? '&#10060; Rejected'
+                        : '&#9203; Pending'
+                  }
+                </span>
+              </span>
+              <span>
+                <strong>Customer Drop-off Time:</strong>
+                <span data-testid="customer-dropoff-display">${escapeHtml(job.booking?.customerDropOffTime || 'Not set yet')}</span>
+              </span>
+              <span>
+                <strong>Shop Confirmed Time:</strong>
+                <span data-testid="shop-confirmed-dropoff-display">${escapeHtml(job.booking?.shopConfirmedTime || 'Awaiting shop')}</span>
+              </span>
+              ${
+                job.booking?.status === 'rejected' && job.booking?.rejectionReason
+                  ? `<span><strong>Rejection Reason:</strong> <span data-testid="booking-rejection-reason-display">${escapeHtml(job.booking.rejectionReason)}</span></span>`
+                  : ''
+              }
+            </div>
+
+            ${
+              isCustomer && !isReadOnly && !isBookingAccepted
+                ? `
+                  <div class="form-row-2" style="align-items: flex-end; gap: 8px;">
+                    <label class="form-field" style="margin: 0;">
+                      <span>When can you bring the bike in?</span>
+                      <input
+                        type="text"
+                        id="customer-dropoff-time-input"
+                        data-testid="customer-dropoff-time-input"
+                        placeholder="e.g. 2026-11-28 09:30"
+                        value="${escapeHtml(job.booking?.customerDropOffTime || '')}"
+                      />
+                    </label>
+                    <button
+                      type="button"
+                      id="btn-save-customer-dropoff-time"
+                      data-testid="btn-save-customer-dropoff-time"
+                      class="btn btn-secondary btn-sm"
+                    >
+                      Save Drop-off Time
+                    </button>
+                  </div>
+                `
+                : ''
+            }
+
+            ${
+              canDecideBooking
+                ? `
+                  <div data-testid="shop-booking-decision-panel" style="margin-top: 10px; padding-top: 10px; border-top: 1px solid rgba(15,23,42,0.08);">
+                    <div class="form-row-2" style="align-items: flex-end; gap: 8px; margin-bottom: 8px;">
+                      <label class="form-field" style="margin: 0;">
+                        <span>Shop confirmed drop-off time</span>
+                        <input
+                          type="text"
+                          id="shop-confirmed-dropoff-time"
+                          data-testid="shop-confirmed-dropoff-time"
+                          placeholder="e.g. 2026-11-28 10:00"
+                          value="${escapeHtml(job.booking?.shopConfirmedTime || job.booking?.customerDropOffTime || '')}"
+                        />
+                      </label>
+                      <button
+                        type="button"
+                        id="btn-accept-job"
+                        data-testid="btn-accept-job"
+                        class="btn btn-primary btn-sm"
+                      >
+                        Accept Job
+                      </button>
+                    </div>
+                    <div class="form-row-2" style="align-items: flex-end; gap: 8px;">
+                      <label class="form-field" style="margin: 0;">
+                        <span>Rejection Reason</span>
+                        <input
+                          type="text"
+                          id="shop-rejection-reason"
+                          data-testid="shop-rejection-reason"
+                          placeholder="e.g. Fully booked until next week"
+                          value="${escapeHtml(job.booking?.rejectionReason || '')}"
+                        />
+                      </label>
+                      <button
+                        type="button"
+                        id="btn-reject-job"
+                        data-testid="btn-reject-job"
+                        class="btn btn-secondary btn-sm"
+                      >
+                        Reject Job
+                      </button>
+                    </div>
+                  </div>
+                `
+                : ''
+            }
+          </div>
+        </div>
+      `
+          : ''
+      }
     `
 
     // Restore any in-progress draft input values before binding events so filtered lists reflect them
@@ -1535,11 +1553,26 @@ export function renderJobView(container, app, params = {}) {
       render()
     })
 
+    wrapper.querySelector('#btn-status-dropdown')?.addEventListener('click', (e) => {
+      e.stopPropagation()
+      statusDropdownOpen = !statusDropdownOpen
+      const dropdown = wrapper.querySelector('[data-testid="job-status-dropdown"]')
+      const menu = dropdown?.querySelector('[data-testid="status-dropdown-menu"]')
+      const trigger = dropdown?.querySelector('#btn-status-dropdown')
+      const caret = trigger?.querySelector('.status-dropdown-caret')
+      if (menu && trigger) {
+        menu.classList.toggle('open', statusDropdownOpen)
+        trigger.setAttribute('aria-expanded', statusDropdownOpen ? 'true' : 'false')
+        if (caret) caret.innerHTML = statusDropdownOpen ? '&#9652;' : '&#9662;'
+      }
+    })
+
     wrapper.querySelectorAll('[data-status-step]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const nextSt = btn.getAttribute('data-status-step')
         const currentJob = findJob() || job
         if (!localFirst.canUpdateJobStatusTo(currentJob, nextSt)) return
+        statusDropdownOpen = false
         if (
           nextSt === 'Collected' &&
           currentJob.loanerTag &&
@@ -2050,8 +2083,39 @@ export function renderJobView(container, app, params = {}) {
     bgRenderGuard.schedule()
   })
 
+  const closeStatusDropdownIfOpen = () => {
+    if (!statusDropdownOpen) return
+    statusDropdownOpen = false
+    const menu = wrapper.querySelector('[data-testid="status-dropdown-menu"]')
+    const trigger = wrapper.querySelector('#btn-status-dropdown')
+    const caret = trigger?.querySelector('.status-dropdown-caret')
+    if (menu) menu.classList.remove('open')
+    if (trigger) trigger.setAttribute('aria-expanded', 'false')
+    if (caret) caret.innerHTML = '&#9662;'
+  }
+
+  const onDocStatusDropdownPointer = (e) => {
+    if (!statusDropdownOpen) return
+    const dropdown = wrapper.querySelector('[data-testid="job-status-dropdown"]')
+    if (dropdown && dropdown.contains(e.target)) return
+    closeStatusDropdownIfOpen()
+  }
+
+  const onDocStatusDropdownKeyDown = (e) => {
+    if (e.key === 'Escape') closeStatusDropdownIfOpen()
+  }
+
+  if (typeof document !== 'undefined') {
+    document.addEventListener('pointerdown', onDocStatusDropdownPointer, true)
+    document.addEventListener('keydown', onDocStatusDropdownKeyDown, true)
+  }
+
   return () => {
     closeServiceContextMenu()
+    if (typeof document !== 'undefined') {
+      document.removeEventListener('pointerdown', onDocStatusDropdownPointer, true)
+      document.removeEventListener('keydown', onDocStatusDropdownKeyDown, true)
+    }
     unsubState()
     if (unsubChat) unsubChat()
     bgRenderGuard.destroy()

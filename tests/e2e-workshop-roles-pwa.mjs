@@ -8,7 +8,12 @@
  * 3. Full browser reload (`page.reload()`) confirms 100% offline local persistence.
  */
 import assert from 'node:assert/strict'
-import { loadPlaywright, startPreviewServer, onboardRole } from './e2e-helpers.mjs'
+import {
+  loadPlaywright,
+  startPreviewServer,
+  onboardRole,
+  selectJobDetailStatus
+} from './e2e-helpers.mjs'
 
 const { chromium } = loadPlaywright()
 
@@ -134,7 +139,7 @@ async function run() {
     })
 
     // Mark Ready -> returns to /jobs -> To-Do queue is now empty!
-    await page.click('[data-status-step="Ready"]')
+    await selectJobDetailStatus(page, 'Ready')
     await page.waitForFunction(() =>
       document.querySelector('[data-testid="job-current-status"]')?.textContent.trim() === 'Ready'
     )

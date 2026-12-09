@@ -308,7 +308,7 @@ export function renderBikesListSectionHtml({
       </div>`
       }
       <div class="job-meta-row" style="margin-top: 10px;" data-testid="bikes-summary">
-        <strong>Total Bikes:</strong> ${allBikes.length}
+        Total Bikes: ${allBikes.length}
       </div>
       ${
         isCustomer

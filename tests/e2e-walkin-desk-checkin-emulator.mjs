@@ -37,7 +37,8 @@ import {
   onboardRole,
   waitForEmulatorDoc,
   pauseIfWatching,
-  watchBeat
+  watchBeat,
+  selectJobDetailStatus
 } from './e2e-helpers.mjs'
 
 const { chromium } = loadPlaywright()
@@ -417,7 +418,7 @@ async function run() {
     await mechPage.waitForSelector('#chat-msg-input')
     await waitForStatus(mechPage, 'ToDo')
 
-    await mechPage.click('[data-status-step="AwaitingParts"]')
+    await selectJobDetailStatus(mechPage, 'AwaitingParts')
     await waitForStatus(mechPage, 'AwaitingParts')
     await waitForStatus(custPage, 'AwaitingParts')
 
@@ -447,7 +448,7 @@ async function run() {
       )
     )
 
-    await mechPage.click('[data-status-step="AwaitingCustomer"]')
+    await selectJobDetailStatus(mechPage, 'AwaitingCustomer')
     await waitForStatus(mechPage, 'AwaitingCustomer')
     await waitForStatus(custPage, 'AwaitingCustomer')
     await custPage.waitForFunction(
@@ -469,7 +470,7 @@ async function run() {
       'Yes please Dave, £75 is totally fine — go ahead!'
     )
 
-    await mechPage.click('[data-status-step="Ready"]')
+    await selectJobDetailStatus(mechPage, 'Ready')
     await waitForStatus(mechPage, 'Ready')
     await waitForStatus(custPage, 'Ready')
     await waitForStatus(deskPage, 'Ready')
@@ -505,8 +506,8 @@ async function run() {
 
     // Return to /job/:id, mark Collected, AND cryptographically Sign Off the completed job!
     await deskPage.click('[data-testid="invoice-toolbar"] a[href^="/job"]')
-    await deskPage.waitForSelector('[data-status-step="Collected"]')
-    await deskPage.click('[data-status-step="Collected"]')
+    await deskPage.waitForSelector('[data-testid="btn-status-dropdown"]')
+    await selectJobDetailStatus(deskPage, 'Collected')
     await waitForStatus(deskPage, 'Collected')
     await waitForStatus(custPage, 'Collected')
 

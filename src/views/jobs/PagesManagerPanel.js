@@ -57,6 +57,64 @@ export function renderShopPagesPanelHtml({ displayName, editingShopPageId }) {
             <strong>Private shop data:</strong> Drafts, jobs, bikes, customers, and costs stay in <a href="/sync">Data Sync</a>.
           </span>
         </div>
+        <div data-testid="shop-pages-list">
+          ${
+            myShopPages.length === 0
+              ? '<p class="panel-hint">No shop page content added yet.</p>'
+              : myShopPages
+                  .map((sp) => {
+                    const rawThumbSrc = sp.image512 || sp.image || sp.imageThumb || ''
+                    const safeThumbSrc = /^(https?:\/\/|\/|data:image\/)/i.test(rawThumbSrc.trim())
+                      ? rawThumbSrc.trim()
+                      : ''
+                    const safeBgThumb =
+                      sp.imageThumb && /^data:image\//i.test(sp.imageThumb.trim())
+                        ? sp.imageThumb.trim()
+                        : ''
+                    return `
+                  <div class="job-log-item" data-shop-page-row="${escapeAttr(sp.id)}" style="display:flex; justify-content:space-between; align-items:flex-start; gap:10px; margin-bottom:8px;">
+                    <div class="flex-row-start">
+                      ${
+                        safeThumbSrc
+                          ? `<img
+                              src="${escapeAttr(safeThumbSrc)}"
+                              alt="${escapeAttr(sp.title || 'Page thumbnail')}"
+                              data-testid="shop-page-row-thumb-${escapeAttr(sp.id)}"
+                              class="thumb-56"
+                              loading="lazy"
+                              decoding="async"
+                              onerror="this.style.display='none'"
+                              ${safeBgThumb ? `style="background-image:url('${escapeAttr(safeBgThumb)}'); background-size:cover; background-position:center;"` : ''}
+                            />`
+                          : ''
+                      }
+                      <div style="min-width:0;">
+                        <div>
+                          <span class="local-badge">${escapeAttr(sp.url)}</span>
+                          ${
+                            sp.published === false
+                              ? '<span class="local-badge draft-badge" data-testid="shop-page-draft-badge">Draft (Private)</span>'
+                              : '<span class="shared-badge" data-testid="shop-page-published-badge">Published</span>'
+                          }
+                          <strong>${escapeAttr(sp.title || 'Untitled')}</strong>
+                          <span class="panel-hint">(Weight: ${sp.Weight ?? 10})</span>
+                        </div>
+                        <div class="panel-hint" style="margin-top:4px;">${escapeAttr((sp.content || '').replace(/<[^>]*>/g, '').slice(0, 140))}</div>
+                      </div>
+                    </div>
+                    <div style="display:flex; gap:6px; flex-shrink:0;">
+                      <button type="button" class="btn btn-secondary btn-sm" data-action="toggle-shop-page-published" data-page-id="${escapeAttr(sp.id)}">${sp.published === false ? 'Publish' : 'Unpublish'}</button>
+                      <button type="button" class="btn btn-secondary btn-sm" data-action="edit-shop-page" data-page-id="${escapeAttr(sp.id)}">Edit</button>
+                      <button type="button" class="btn btn-text btn-sm" data-action="delete-shop-page" data-page-id="${escapeAttr(sp.id)}">&times;</button>
+                    </div>
+                  </div>
+                `
+                  })
+                  .join('')
+          }
+        </div>
+
+        <div data-testid="shop-page-form" style="margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--border-dark);">
         <div class="form-row-3">
           <label class="form-field">
             <span>Page URL</span>
@@ -169,7 +227,7 @@ export function renderShopPagesPanelHtml({ displayName, editingShopPageId }) {
           />
           <span><strong>Published</strong> (public on storefront; uncheck to keep it private in your backup)</span>
         </label>
-        <div class="card-actions" style="padding-top: 6px; margin-bottom: 14px;">
+        <div class="card-actions" style="padding-top: 6px; margin-bottom: 0;">
           ${
             editingPage
               ? `<button type="button" id="btn-cancel-edit-shop-page" class="btn btn-secondary btn-sm">Cancel Edit</button>`
@@ -179,62 +237,6 @@ export function renderShopPagesPanelHtml({ displayName, editingShopPageId }) {
             ${editingPage ? 'Update Page Content' : '+ Add Page Content'}
           </button>
         </div>
-
-        <div data-testid="shop-pages-list">
-          ${
-            myShopPages.length === 0
-              ? '<p class="panel-hint">No shop page content added yet.</p>'
-              : myShopPages
-                  .map((sp) => {
-                    const rawThumbSrc = sp.image512 || sp.image || sp.imageThumb || ''
-                    const safeThumbSrc = /^(https?:\/\/|\/|data:image\/)/i.test(rawThumbSrc.trim())
-                      ? rawThumbSrc.trim()
-                      : ''
-                    const safeBgThumb =
-                      sp.imageThumb && /^data:image\//i.test(sp.imageThumb.trim())
-                        ? sp.imageThumb.trim()
-                        : ''
-                    return `
-                  <div class="job-log-item" data-shop-page-row="${escapeAttr(sp.id)}" style="display:flex; justify-content:space-between; align-items:flex-start; gap:10px; margin-bottom:8px;">
-                    <div class="flex-row-start">
-                      ${
-                        safeThumbSrc
-                          ? `<img
-                              src="${escapeAttr(safeThumbSrc)}"
-                              alt="${escapeAttr(sp.title || 'Page thumbnail')}"
-                              data-testid="shop-page-row-thumb-${escapeAttr(sp.id)}"
-                              class="thumb-56"
-                              loading="lazy"
-                              decoding="async"
-                              onerror="this.style.display='none'"
-                              ${safeBgThumb ? `style="background-image:url('${escapeAttr(safeBgThumb)}'); background-size:cover; background-position:center;"` : ''}
-                            />`
-                          : ''
-                      }
-                      <div style="min-width:0;">
-                        <div>
-                          <span class="local-badge">${escapeAttr(sp.url)}</span>
-                          ${
-                            sp.published === false
-                              ? '<span class="local-badge draft-badge" data-testid="shop-page-draft-badge">Draft (Private)</span>'
-                              : '<span class="shared-badge" data-testid="shop-page-published-badge">Published</span>'
-                          }
-                          <strong>${escapeAttr(sp.title || 'Untitled')}</strong>
-                          <span class="panel-hint">(Weight: ${sp.Weight ?? 10})</span>
-                        </div>
-                        <div class="panel-hint" style="margin-top:4px;">${escapeAttr((sp.content || '').replace(/<[^>]*>/g, '').slice(0, 140))}</div>
-                      </div>
-                    </div>
-                    <div style="display:flex; gap:6px; flex-shrink:0;">
-                      <button type="button" class="btn btn-secondary btn-sm" data-action="toggle-shop-page-published" data-page-id="${escapeAttr(sp.id)}">${sp.published === false ? 'Publish' : 'Unpublish'}</button>
-                      <button type="button" class="btn btn-secondary btn-sm" data-action="edit-shop-page" data-page-id="${escapeAttr(sp.id)}">Edit</button>
-                      <button type="button" class="btn btn-text btn-sm" data-action="delete-shop-page" data-page-id="${escapeAttr(sp.id)}">&times;</button>
-                    </div>
-                  </div>
-                `
-                  })
-                  .join('')
-          }
         </div>
       </div>
     </div>

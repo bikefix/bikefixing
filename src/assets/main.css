@@ -306,7 +306,17 @@ body {
   display: none;
 }
 
-#app:has(.app-shell.is-booking-page) {
+.app-shell.hide-app-logo .app-header {
+  padding: 0;
+  min-height: 1px;
+}
+
+.app-shell.hide-app-logo .app-header a.logo {
+  display: none;
+}
+
+#app:has(.app-shell.is-booking-page),
+#app:has(.app-shell.hide-app-logo) {
   padding-top: 12px;
 }
 
@@ -569,19 +579,57 @@ body {
   color: #7ef0b8;
 }
 
+.status-step-btn:disabled {
+  cursor: default;
+}
+
+.status-step-btn.active:disabled,
+.status-step-btn.completed:disabled {
+  opacity: 1;
+}
+
 .jobs-list {
   display: flex;
   flex-direction: column;
   gap: 14px;
 }
 
-.job-card-header,
-.job-detail-header {
+.job-card-header {
   display: flex;
   justify-content: space-between;
   align-items: center;
   flex-wrap: wrap;
   gap: 12px;
+}
+
+.job-detail-header {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
+}
+
+.job-detail-title-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+}
+
+.job-detail-title-row h2 {
+  margin: 0;
+  min-width: 0;
+}
+
+.status-pipeline.status-dropdown.job-header-status {
+  margin: 0 0 0 auto;
+  flex-shrink: 0;
+}
+
+.job-header-status .status-dropdown-menu {
+  left: auto;
+  right: 0;
 }
 
 .job-card[data-job-href] {
@@ -681,6 +729,45 @@ body {
   flex-wrap: wrap;
   gap: 8px;
   margin: 12px 0 20px;
+}
+
+.status-pipeline.status-dropdown {
+  position: relative;
+  display: inline-flex;
+  flex-direction: column;
+  align-items: flex-start;
+  margin: 12px 0 20px;
+}
+
+.status-dropdown-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.status-dropdown-menu {
+  display: none;
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  z-index: 50;
+  min-width: 190px;
+  padding: 8px;
+  flex-direction: column;
+  gap: 6px;
+  background: var(--surface-raised);
+  border: 1px solid var(--border-dark);
+  border-radius: 6px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+}
+
+.status-dropdown-menu.open {
+  display: flex;
+}
+
+.status-dropdown-menu .status-step-btn {
+  width: 100%;
+  text-align: left;
 }
 
 .services-table {

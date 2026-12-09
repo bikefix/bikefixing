@@ -210,6 +210,16 @@ async function run() {
       true,
       'Global header must reappear after returning to /jobs'
     )
+    assert.equal(
+      await page.isVisible('[data-testid="app-header"] a.logo'),
+      false,
+      'Logo must be hidden on /jobs listing page to maximize space'
+    )
+    assert.equal(
+      await page.isVisible('[data-testid="nav-jobs-icon"]'),
+      true,
+      'Bicycle nav icon must stay visible on /jobs'
+    )
 
     const savedJobId = await page.evaluate(() => window.HabitualCore.state.jobs[0]?.id)
     assert.ok(savedJobId, 'Saved offline job must have an ID')
@@ -224,14 +234,24 @@ async function run() {
     await page.click('[data-testid="btn-new-job"]')
     assert.equal(new URL(page.url()).pathname, '/jobs/new')
 
-    // 3f. Both RESTful /jobs/:id AND legacy /job/:id work 100% offline
+    // 3f. Both RESTful /jobs/:id AND legacy /job/:id work 100% offline (and hide the logo)
     await page.goto(`${server.baseUrl}/jobs/${savedJobId}`, { waitUntil: 'domcontentloaded' })
     await page.waitForFunction(() =>
       (document.body.textContent || '').includes('Brompton C Line')
     )
+    assert.equal(
+      await page.isVisible('[data-testid="app-header"] a.logo'),
+      false,
+      'Logo must be hidden on /jobs/:id job page'
+    )
     await page.goto(`${server.baseUrl}/job/${savedJobId}`, { waitUntil: 'domcontentloaded' })
     await page.waitForFunction(() =>
       (document.body.textContent || '').includes('Brompton C Line')
+    )
+    assert.equal(
+      await page.isVisible('[data-testid="app-header"] a.logo'),
+      false,
+      'Logo must be hidden on /job/:id job page'
     )
     await page.goto(`${server.baseUrl}/jobs/${savedJobId}/invoice`, {
       waitUntil: 'domcontentloaded'
@@ -277,6 +297,11 @@ async function run() {
     // 3i. Dedicated shop-scoped URLs /shop/:shopSlug and /shop/:shopSlug/book work 100% offline!
     await page.goto(`${server.baseUrl}/shop/offline-bikefix`, { waitUntil: 'domcontentloaded' })
     await page.waitForSelector('[data-testid="home-book-in-btn"]')
+    assert.equal(
+      await page.isVisible('[data-testid="app-header"] a.logo'),
+      true,
+      'Logo must remain visible on storefront homepage'
+    )
     const navCheck = await page.evaluate(() => {
       const link = document.querySelector('[data-testid="nav-jobs-icon"]')
       const nav = link?.closest('.app-nav')

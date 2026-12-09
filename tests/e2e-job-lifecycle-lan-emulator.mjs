@@ -43,7 +43,8 @@ import {
   waitForEmulatorDoc,
   pauseIfWatching,
   watchBeat,
-  setWatchWindowLayout
+  setWatchWindowLayout,
+  selectJobDetailStatus
 } from './e2e-helpers.mjs'
 
 setWatchWindowLayout({
@@ -459,7 +460,7 @@ async function run() {
     await watchBeat(
       'Stage 2 (ToDo): Receptionist Claire checks the bike in -> appears live in Mechanic Dave To-Do list over LAN!'
     )
-    await receptionPage.click('[data-status-step="ToDo"]')
+    await selectJobDetailStatus(receptionPage, 'ToDo')
     await waitForStatus(receptionPage, 'ToDo')
     await waitForStatus(customerPage, 'ToDo')
 
@@ -500,7 +501,7 @@ async function run() {
     await watchBeat(
       'Stage 3 (AwaitingParts -> AwaitingCustomer): Mechanic Dave adds Shimano chain & Ultegra cassette from LAN catalogue and asks Sam...'
     )
-    await mechanicPage.click('[data-status-step="AwaitingParts"]')
+    await selectJobDetailStatus(mechanicPage, 'AwaitingParts')
     await waitForStatus(mechanicPage, 'AwaitingParts')
     await waitForStatus(customerPage, 'AwaitingParts')
     await waitForStatus(receptionPage, 'AwaitingParts')
@@ -533,7 +534,7 @@ async function run() {
     )
 
     // Move to AwaitingCustomer and ask Customer about the added parts & updated £169.00 total
-    await mechanicPage.click('[data-status-step="AwaitingCustomer"]')
+    await selectJobDetailStatus(mechanicPage, 'AwaitingCustomer')
     await waitForStatus(mechanicPage, 'AwaitingCustomer')
     await waitForStatus(customerPage, 'AwaitingCustomer')
     await waitForStatus(receptionPage, 'AwaitingCustomer')
@@ -559,7 +560,7 @@ async function run() {
     await watchBeat(
       'Stage 4 (Ready): Mechanic Dave fits the parts, indexes the gears, and marks the bike Ready...'
     )
-    await mechanicPage.click('[data-status-step="Ready"]')
+    await selectJobDetailStatus(mechanicPage, 'Ready')
     await waitForStatus(mechanicPage, 'Ready')
     await waitForStatus(customerPage, 'Ready')
     await waitForStatus(receptionPage, 'Ready')
@@ -592,7 +593,7 @@ async function run() {
       'Amazing, on my way to collect now!'
     )
 
-    await receptionPage.click('[data-status-step="Collected"]')
+    await selectJobDetailStatus(receptionPage, 'Collected')
     await waitForStatus(receptionPage, 'Collected')
     await waitForStatus(customerPage, 'Collected')
     await waitForStatus(mechanicPage, 'Collected')

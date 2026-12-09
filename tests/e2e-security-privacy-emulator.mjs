@@ -14,7 +14,8 @@ import {
   loadPlaywright,
   startPreviewServer,
   createEmulatorPage,
-  onboardRole
+  onboardRole,
+  selectJobDetailStatus
 } from './e2e-helpers.mjs'
 
 const { chromium } = loadPlaywright()
@@ -146,7 +147,7 @@ async function run() {
     await page.click('[data-testid="btn-toggle-detail-edit"]')
     await page.fill('#detail-edit-notes', 'Updated job notes for reception')
     await page.click('#btn-save-detail-job-fields')
-    await page.click('[data-status-step="Ready"]')
+    await selectJobDetailStatus(page, 'Ready')
 
     await page.waitForFunction(() => {
       const detailTxt = document.querySelector('.job-detail-view')?.textContent || ''
@@ -172,7 +173,7 @@ async function run() {
     }
 
     // Hand over & mark Collected, then confirm it disappears from Receptionist active /jobs list
-    await page.click('[data-status-step="Collected"]')
+    await selectJobDetailStatus(page, 'Collected')
     await page.waitForFunction(
       () =>
         (document.querySelector('[data-testid="job-current-status"]')?.textContent || '').trim() ===

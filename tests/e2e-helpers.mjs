@@ -488,3 +488,16 @@ export async function waitForVerifiedSignOff(page, timeout = 15000) {
     { timeout }
   )
 }
+
+/**
+ * Opens the JobView status dropdown (if closed) and clicks the requested stage button.
+ */
+export async function selectJobDetailStatus(page, status) {
+  await page.waitForSelector('[data-testid="btn-status-dropdown"]')
+  const stepSel = `[data-status-step="${status}"]`
+  if (!(await page.isVisible(stepSel))) {
+    await page.click('[data-testid="btn-status-dropdown"]')
+    await page.waitForSelector(stepSel, { state: 'visible' })
+  }
+  await page.click(stepSel)
+}

@@ -27,7 +27,8 @@ import {
   onboardRole,
   setupAndPublishShop,
   selectCustomerShopFromHome,
-  waitForEmulatorDoc
+  waitForEmulatorDoc,
+  selectJobDetailStatus
 } from './e2e-helpers.mjs'
 
 const { chromium, firefox, webkit } = loadPlaywright()
@@ -263,7 +264,7 @@ async function run() {
 
     await mechPage.fill('#chat-msg-input', 'Cable replaced — total £62.00, ready to ride!')
     await mechPage.click('#btn-send-chat')
-    await mechPage.click('[data-status-step="Ready"]')
+    await selectJobDetailStatus(mechPage, 'Ready')
     await mechPage.waitForSelector('[data-testid="shop-signoff-panel"]')
 
     // Open WebKit Customer JobView BEFORE sign-off so we deterministically verify the accepted

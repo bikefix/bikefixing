@@ -66,22 +66,33 @@ describe('Parts Catalogue, Pictures & Storefront Pages', () => {
     expect(breakdown.labourTotal).toBe(80)
     expect(breakdown.total).toBe(125)
 
-    // Verify JobView renders the Parts Total, Labour Total, and Overall Total
+    // Verify JobView renders only the single Total at the bottom below the services table
     const detailContainer = document.createElement('div')
     renderJobView(detailContainer, {}, { id: 'job_drivetrain_overhaul' })
-    expect(detailContainer.querySelector('[data-testid="job-parts-total"]').textContent).toBe(
-      '£45.00'
-    )
-    expect(detailContainer.querySelector('[data-testid="job-labour-total"]').textContent).toBe(
-      '£80.00'
-    )
+    expect(detailContainer.querySelector('[data-testid="job-parts-total"]')).toBeNull()
+    expect(detailContainer.querySelector('[data-testid="job-labour-total"]')).toBeNull()
+    const totalRow = detailContainer.querySelector('[data-testid="job-total-row"]')
+    expect(totalRow).not.toBeNull()
+    expect(totalRow.textContent.trim()).toBe('Total: £125.00')
     expect(detailContainer.querySelector('[data-testid="job-overall-total"]').textContent).toBe(
       '£125.00'
     )
+    const servicesListEl = detailContainer.querySelector('.services-list')
+    expect(
+      servicesListEl.compareDocumentPosition(totalRow) & Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy()
     const tableHeaders = Array.from(detailContainer.querySelectorAll('.services-table thead th')).map(
       (th) => th.textContent.trim()
     )
-    expect(tableHeaders).not.toContain('Type')
+    expect(tableHeaders).toEqual(['Item / Description', 'Qty / Hrs', 'Price', 'Line Total'])
+    const firstRowCells = Array.from(
+      detailContainer.querySelectorAll('.services-table tbody tr')[0].querySelectorAll('td')
+    ).map((td) => td.textContent.trim())
+    expect(firstRowCells.slice(1)).toEqual(['1', '£65.00', '£65.00'])
+    const labourRowCells = Array.from(
+      detailContainer.querySelectorAll('.services-table tbody tr')[1].querySelectorAll('td')
+    ).map((td) => td.textContent.trim())
+    expect(labourRowCells.slice(1)).toEqual(['1.5', '£40.00', '£60.00'])
   })
 
   it('keeps the Parts Catalogue unique to each Bike Shop Owner', async () => {
@@ -1349,7 +1360,7 @@ describe('Parts Catalogue, Pictures & Storefront Pages', () => {
     expect(stagedDesc.innerHTML).toContain('<strong>wheel truing</strong>')
     expect(stagedDesc.querySelector('script')).toBeNull()
 
-    // Save job -> description is persisted on the service and rendered safely on JobView, while still omitted from the JobView parts picker
+    // Save job -> description is persisted on the service, hidden in the table for workshop staff (non-cyclists), and omitted from the parts picker
     container.querySelector('#new-bike-make').value = 'Brompton'
     container.querySelector('#new-bike-model').value = 'C Line'
     container.querySelector('#btn-save-job').click()
@@ -1361,9 +1372,8 @@ describe('Parts Catalogue, Pictures & Storefront Pages', () => {
 
     const jobViewEl = document.createElement('div')
     const cleanupJobView = renderJobView(jobViewEl, {}, { id: savedJob.id })
-    const jobSvcDesc = jobViewEl.querySelector('[data-testid="job-service-desc-SVC_STD"]')
-    expect(jobSvcDesc).not.toBeNull()
-    expect(jobSvcDesc.innerHTML).toContain('<strong>wheel truing</strong>')
+    expect(jobViewEl.querySelector('[data-testid="job-service-desc-SVC_STD"]')).toBeNull()
+    expect(jobViewEl.querySelector('.services-table').textContent).not.toContain('wheel truing')
     expect(jobViewEl.querySelector('[data-testid="detail-part-results"]').textContent).not.toContain(
       'wheel truing'
     )
@@ -1394,6 +1404,14 @@ describe('Parts Catalogue, Pictures & Storefront Pages', () => {
     expect(custStagedDesc).not.toBeNull()
     expect(custStagedDesc.innerHTML).toContain('<strong>wheel truing</strong>')
     cleanupCust()
+
+    // For cyclists, JobView's services table DOES show the Markdown description safely
+    const custJobViewEl = document.createElement('div')
+    const cleanupCustJobView = renderJobView(custJobViewEl, {}, { id: savedJob.id })
+    const custJobSvcDesc = custJobViewEl.querySelector('[data-testid="job-service-desc-SVC_STD"]')
+    expect(custJobSvcDesc).not.toBeNull()
+    expect(custJobSvcDesc.innerHTML).toContain('<strong>wheel truing</strong>')
+    cleanupCustJobView()
   })
 
   it('shows a large Markdown editor with live rendered preview in the Parts panel when Show on Customer Menu is checked', async () => {
@@ -2187,6 +2205,11 @@ describe('Parts Catalogue, Pictures & Storefront Pages', () => {
     // Clicking Pages hides status categories, jobs list, and replaces + Job with a Jobs link
     shopJobsEl.querySelector('[data-testid="btn-shop-pages"]').click()
     expect(shopJobsEl.querySelector('[data-testid="shop-pages-panel"]')).not.toBeNull()
+    const pagesListNode = shopJobsEl.querySelector('[data-testid="shop-pages-list"]')
+    const pagesFormNode = shopJobsEl.querySelector('[data-testid="shop-page-form"]')
+    expect(pagesListNode).not.toBeNull()
+    expect(pagesFormNode).not.toBeNull()
+    expect(pagesListNode.compareDocumentPosition(pagesFormNode) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     expect(shopJobsEl.querySelector('[data-testid="shop-jobs-filter-bar"]')).toBeNull()
     expect(shopJobsEl.querySelector('[data-status-filter]')).toBeNull()
     expect(shopJobsEl.querySelector('[data-testid="jobs-list"]')).toBeNull()
@@ -3083,7 +3106,7 @@ describe('Parts Catalogue, Pictures & Storefront Pages', () => {
       const headers = Array.from(detailContainer.querySelectorAll('.services-table thead th')).map(
         (th) => th.textContent.trim()
       )
-      expect(headers).toEqual(['Item / Description', 'Qty / Hrs', 'Part', 'Labour', 'Line Total'])
+      expect(headers).toEqual(['Item / Description', 'Qty / Hrs', 'Price', 'Line Total'])
       expect(detailContainer.querySelector('.services-table td [data-remove-service]')).toBeNull()
 
       // 1. Right-click opens context menu for that row and Escape dismisses it
@@ -3175,6 +3198,60 @@ describe('Parts Catalogue, Pictures & Storefront Pages', () => {
     } finally {
       cleanup()
       detailContainer.remove()
+    }
+  })
+
+  it('renders JobView status inside a collapsible dropdown showing only the current stage when closed and stage history colours when open', async () => {
+    localFirst.setRole('shop', { displayName: 'Alex', shopName: 'Camden Cycles' })
+    await localFirst.saveJob({
+      id: 'job_status_dd_1',
+      name: 'Brompton C Line'
+    })
+    await localFirst.updateJobStatus('job_status_dd_1', 'Booked')
+    await localFirst.updateJobStatus('job_status_dd_1', 'ToDo')
+
+    const el = document.createElement('div')
+    document.body.appendChild(el)
+    const cleanup = renderJobView(el, {}, { id: 'job_status_dd_1' })
+    try {
+      const titleRow = el.querySelector('.job-detail-title-row')
+      expect(titleRow).not.toBeNull()
+      expect(titleRow.querySelector('h2')?.textContent).toContain('Brompton C Line')
+      expect(titleRow.querySelector('[data-testid="job-status-dropdown"]')).not.toBeNull()
+      const trigger = el.querySelector('[data-testid="btn-status-dropdown"]')
+      const menu = el.querySelector('[data-testid="status-dropdown-menu"]')
+      expect(trigger).not.toBeNull()
+      expect(trigger.textContent.trim()).toContain('ToDo')
+      expect(trigger.getAttribute('aria-expanded')).toBe('false')
+      expect(menu.classList.contains('open')).toBe(false)
+
+      // Open dropdown -> shows all stages with completed / active classes
+      trigger.click()
+      expect(trigger.getAttribute('aria-expanded')).toBe('true')
+      expect(menu.classList.contains('open')).toBe(true)
+      expect(el.querySelector('[data-status-step="Booked"]').classList.contains('completed')).toBe(true)
+      expect(el.querySelector('[data-status-step="ToDo"]').classList.contains('active')).toBe(true)
+      expect(el.querySelector('[data-status-step="Ready"]').classList.contains('completed')).toBe(false)
+
+      // Select Ready -> updates status, marks Ready active, keeps Booked & ToDo completed, and closes dropdown
+      el.querySelector('[data-status-step="Ready"]').click()
+      const triggerAfter = el.querySelector('[data-testid="btn-status-dropdown"]')
+      const menuAfter = el.querySelector('[data-testid="status-dropdown-menu"]')
+      expect(triggerAfter.textContent.trim()).toContain('Ready')
+      expect(triggerAfter.getAttribute('aria-expanded')).toBe('false')
+      expect(menuAfter.classList.contains('open')).toBe(false)
+      expect(el.querySelector('[data-status-step="ToDo"]').classList.contains('completed')).toBe(true)
+      expect(el.querySelector('[data-status-step="Ready"]').classList.contains('active')).toBe(true)
+
+      // Re-open and verify Escape closes dropdown
+      triggerAfter.click()
+      expect(menuAfter.classList.contains('open')).toBe(true)
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+      expect(menuAfter.classList.contains('open')).toBe(false)
+      expect(triggerAfter.getAttribute('aria-expanded')).toBe('false')
+    } finally {
+      cleanup()
+      el.remove()
     }
   })
 })

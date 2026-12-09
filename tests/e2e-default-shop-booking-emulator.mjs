@@ -19,7 +19,8 @@ import {
   loadPlaywright,
   startPreviewServer,
   createEmulatorPage,
-  waitForEmulatorDoc
+  waitForEmulatorDoc,
+  selectJobDetailStatus
 } from './e2e-helpers.mjs'
 
 const { chromium } = loadPlaywright()
@@ -209,7 +210,7 @@ async function run() {
 
     // Advance the in-process job through workshop statuses and verify live sync to Customer
     for (const nextStatus of ['ToDo', 'AwaitingParts', 'AwaitingCustomer', 'Ready']) {
-      await shopPage.click(`[data-status-step="${nextStatus}"]`)
+      await selectJobDetailStatus(shopPage, nextStatus)
       await waitForStatus(shopPage, nextStatus)
       await waitForStatus(visPage, nextStatus)
     }

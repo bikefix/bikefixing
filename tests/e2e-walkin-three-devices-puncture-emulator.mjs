@@ -30,7 +30,8 @@ import {
   waitForEmulatorDoc,
   decodeSvgQr,
   pauseIfWatching,
-  watchBeat
+  watchBeat,
+  selectJobDetailStatus
 } from './e2e-helpers.mjs'
 
 const { chromium } = loadPlaywright()
@@ -248,7 +249,7 @@ async function run() {
     await watchBeat(
       'Step 3 (Ready & £20 Invoice): Mechanic marks Trek FX 2 Ready and messages Maya; Front Desk marks Paid & Collected!'
     )
-    await mechPage.click('[data-status-step="Ready"]')
+    await selectJobDetailStatus(mechPage, 'Ready')
     await waitForStatus(mechPage, 'Ready')
     await mechPage.fill('#chat-msg-input', 'Rear puncture fixed (£20) — ready to collect!')
     await mechPage.click('#btn-send-chat')

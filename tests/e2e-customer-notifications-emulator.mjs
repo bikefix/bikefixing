@@ -23,7 +23,8 @@ import {
   createEmulatorPage,
   onboardRole,
   selectCustomerShopFromHome,
-  setupAndPublishShop
+  setupAndPublishShop,
+  selectJobDetailStatus
 } from './e2e-helpers.mjs'
 
 const { chromium } = loadPlaywright()
@@ -198,7 +199,7 @@ async function run() {
     )
 
     // Move to AwaitingCustomer -> must NOT fire browser Notification (customer turned it off)
-    await shopPage.click('[data-status-step="AwaitingCustomer"]')
+    await selectJobDetailStatus(shopPage, 'AwaitingCustomer')
     await custPage.waitForFunction(
       () =>
         document.querySelector('[data-testid="job-current-status"]')?.textContent?.trim() ===
@@ -224,7 +225,7 @@ async function run() {
     )
 
     // Mark Ready -> must fire browser Notification (Ready is ON)
-    await shopPage.click('[data-status-step="Ready"]')
+    await selectJobDetailStatus(shopPage, 'Ready')
     await custPage.waitForFunction(
       () =>
         (window.__TEST_NOTIFICATIONS__?.shown || []).some((n) =>

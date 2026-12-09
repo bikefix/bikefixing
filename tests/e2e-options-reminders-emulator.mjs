@@ -20,7 +20,8 @@ import {
   onboardRole,
   setupCloudSyncChannel,
   pairWorkshopDevice,
-  waitForVerifiedSignOff
+  waitForVerifiedSignOff,
+  selectJobDetailStatus
 } from './e2e-helpers.mjs'
 
 const { chromium, firefox } = loadPlaywright()
@@ -283,7 +284,7 @@ async function run() {
 
     // On Chromium front desk, marking the signed-off job Collected prompts Loaner handover reminder!
     await waitForVerifiedSignOff(shopPage)
-    await shopPage.click('[data-status-step="Collected"]')
+    await selectJobDetailStatus(shopPage, 'Collected')
     await shopPage.waitForFunction(() => {
       const txt = document.querySelector('[data-testid="job-status-banner"]')?.textContent || ''
       return txt.includes('Handover Alert') && txt.includes('Lock #7')

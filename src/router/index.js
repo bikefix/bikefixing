@@ -122,6 +122,12 @@ export const routes = [
     load: () => import('../views/JobsView.js').then((m) => m.renderJobsView)
   },
   {
+    path: '/desk-qr',
+    name: 'desk-qr',
+    meta: { section: 'desk-qr' },
+    load: () => import('../views/JobsView.js').then((m) => m.renderJobsView)
+  },
+  {
     path: '/customers',
     name: 'customers',
     load: () => import('../views/CustomersView.js').then((m) => m.renderCustomersView)

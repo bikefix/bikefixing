@@ -152,15 +152,17 @@ export function renderDeskCheckInModalHtml({
   const qrPrintSvg = ready && checkInUrl ? localFirst.generateQRCodeSVG(checkInUrl, 300) : ''
 
   return `
-    <div class="share-modal-backdrop" data-testid="desk-checkin-qr-modal">
-      <div class="card edit-card share-modal-card">
-        <div class="card-title">
+    <div class="card edit-card jobs-panel desk-checkin-page" data-testid="desk-checkin-qr-modal">
+      <div class="card-title job-card-header no-print">
+        <div>
           <h2>Walk-in check-in QR</h2>
           <div class="panel-hint" style="margin: 4px 0 0;">
             Single-use QR. A fresh code appears after each check-in.
           </div>
         </div>
-        <div class="card-text">
+        <button type="button" id="btn-close-desk-checkin-modal" data-testid="btn-close-desk-checkin-modal" class="btn btn-text btn-sm">Done</button>
+      </div>
+      <div class="card-text">
           ${
             printPlacard
               ? `
@@ -233,10 +235,6 @@ export function renderDeskCheckInModalHtml({
             </label>
           `
           }
-        </div>
-        <div class="card-actions no-print">
-          <button type="button" id="btn-close-desk-checkin-modal" data-testid="btn-close-desk-checkin-modal" class="btn btn-primary">Done</button>
-        </div>
       </div>
     </div>
   `

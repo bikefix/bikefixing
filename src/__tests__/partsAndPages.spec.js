@@ -2009,7 +2009,26 @@ describe('Parts Catalogue, Pictures & Storefront Pages', () => {
     expect(pagesEl.querySelector('.jobs-title').textContent.trim()).toBe('Shop Pages')
     cleanupPages()
 
-    // 4. Customer visiting /parts and /pages gets helpful role notices (never blank screen)
+    // Dedicated /desk-qr route opens Desk QR as its own page (not a modal popup)
+    expect(matchRoute('/desk-qr').route).toMatchObject({
+      name: 'desk-qr',
+      meta: { section: 'desk-qr' }
+    })
+    const deskQrEl = document.createElement('div')
+    const cleanupDeskQr = renderJobsView(deskQrEl, {}, {}, { section: 'desk-qr' })
+    await new Promise((r) => setTimeout(r, 20))
+    expect(deskQrEl.querySelector('[data-testid="desk-checkin-qr-modal"]')).not.toBeNull()
+    expect(deskQrEl.querySelector('.share-modal-backdrop')).toBeNull()
+    expect(deskQrEl.querySelector('.jobs-title').textContent.trim()).toBe('Desk QR')
+    expect(deskQrEl.querySelector('[data-testid="shop-jobs-filter-bar"]')).toBeNull()
+    expect(deskQrEl.querySelector('[data-testid="jobs-list"]')).toBeNull()
+    expect(deskQrEl.querySelector('[data-testid="desk-checkin-qr-svg"] svg')).not.toBeNull()
+    deskQrEl.querySelector('[data-testid="btn-close-desk-checkin-modal"]').click()
+    expect(deskQrEl.querySelector('[data-testid="desk-checkin-qr-modal"]')).toBeNull()
+    expect(deskQrEl.querySelector('[data-testid="jobs-list"]')).not.toBeNull()
+    cleanupDeskQr()
+
+    // 4. Customer visiting /parts, /pages, and /desk-qr gets helpful role notices (never blank screen)
     localFirst.setRole('customer', { displayName: 'Clara' })
     const custPartsEl = document.createElement('div')
     const cleanupCustParts = renderJobsView(custPartsEl, {}, {}, { section: 'parts' })
@@ -2023,6 +2042,89 @@ describe('Parts Catalogue, Pictures & Storefront Pages', () => {
     expect(custPagesEl.querySelector('[data-testid="shop-pages-panel"]')).toBeNull()
     expect(custPagesEl.querySelector('[data-testid="route-role-notice"]')).not.toBeNull()
     cleanupCustPages()
+
+    const custDeskQrEl = document.createElement('div')
+    const cleanupCustDeskQr = renderJobsView(custDeskQrEl, {}, {}, { section: 'desk-qr' })
+    expect(custDeskQrEl.querySelector('[data-testid="desk-checkin-qr-modal"]')).toBeNull()
+    expect(custDeskQrEl.querySelector('[data-testid="route-role-notice"]')).not.toBeNull()
+    cleanupCustDeskQr()
+  })
+
+  it('shows job status categories only on the jobs list and on individual job views, hiding them everywhere else', async () => {
+    localFirst.setRole('shop', { displayName: 'Marcus', shopName: 'Camden Cycles' })
+    await localFirst.saveJob({
+      id: 'job_status_vis_1',
+      name: 'Brompton C Line',
+      status: 'ToDo'
+    })
+
+    // 1. Shop Owner on /jobs (jobs list) -> status filter categories ARE shown
+    const shopJobsEl = document.createElement('div')
+    const cleanupShopJobs = renderJobsView(shopJobsEl, {}, {}, { section: 'jobs' })
+    expect(shopJobsEl.querySelector('[data-testid="shop-jobs-filter-bar"]')).not.toBeNull()
+    expect(shopJobsEl.querySelectorAll('[data-status-filter]').length).toBeGreaterThanOrEqual(7)
+    expect(shopJobsEl.querySelector('[data-testid="jobs-list"]')).not.toBeNull()
+
+    // Clicking Parts hides status categories & jobs list
+    shopJobsEl.querySelector('[data-testid="btn-parts-catalogue"]').click()
+    expect(shopJobsEl.querySelector('[data-testid="parts-catalogue-panel"]')).not.toBeNull()
+    expect(shopJobsEl.querySelector('[data-testid="shop-jobs-filter-bar"]')).toBeNull()
+    expect(shopJobsEl.querySelector('[data-status-filter]')).toBeNull()
+    expect(shopJobsEl.querySelector('[data-testid="jobs-list"]')).toBeNull()
+
+    // Clicking Pages hides status categories & jobs list
+    shopJobsEl.querySelector('[data-testid="btn-shop-pages"]').click()
+    expect(shopJobsEl.querySelector('[data-testid="shop-pages-panel"]')).not.toBeNull()
+    expect(shopJobsEl.querySelector('[data-testid="shop-jobs-filter-bar"]')).toBeNull()
+    expect(shopJobsEl.querySelector('[data-status-filter]')).toBeNull()
+    expect(shopJobsEl.querySelector('[data-testid="jobs-list"]')).toBeNull()
+
+    // Clicking Customers inline (no router) hides status categories & jobs list
+    shopJobsEl.querySelector('[data-testid="btn-customers"]').click()
+    expect(shopJobsEl.querySelector('[data-testid="customers-panel"]')).not.toBeNull()
+    expect(shopJobsEl.querySelector('[data-testid="shop-jobs-filter-bar"]')).toBeNull()
+    expect(shopJobsEl.querySelector('[data-status-filter]')).toBeNull()
+    expect(shopJobsEl.querySelector('[data-testid="jobs-list"]')).toBeNull()
+    cleanupShopJobs()
+
+    // 2. Receptionist on /parts & /pages -> receptionist status tabs are hidden, visible on /jobs
+    localFirst.setRole('receptionist', { displayName: 'Sam Desk' })
+    const recJobsEl = document.createElement('div')
+    const cleanupRecJobs = renderJobsView(recJobsEl, {}, {}, { section: 'jobs' })
+    expect(recJobsEl.querySelector('[data-testid="receptionist-inshop-panel"]')).not.toBeNull()
+    expect(recJobsEl.querySelector('[data-testid="jobs-list"]')).not.toBeNull()
+    cleanupRecJobs()
+
+    const recPartsEl = document.createElement('div')
+    const cleanupRecParts = renderJobsView(recPartsEl, {}, {}, { section: 'parts' })
+    expect(recPartsEl.querySelector('[data-testid="parts-catalogue-panel"]')).not.toBeNull()
+    expect(recPartsEl.querySelector('[data-testid="receptionist-inshop-panel"]')).toBeNull()
+    expect(recPartsEl.querySelector('[data-status-filter]')).toBeNull()
+    expect(recPartsEl.querySelector('[data-testid="jobs-list"]')).toBeNull()
+    cleanupRecParts()
+
+    const recPagesEl = document.createElement('div')
+    const cleanupRecPages = renderJobsView(recPagesEl, {}, {}, { section: 'pages' })
+    expect(recPagesEl.querySelector('[data-testid="route-role-notice"]')).not.toBeNull()
+    expect(recPagesEl.querySelector('[data-testid="receptionist-inshop-panel"]')).toBeNull()
+    expect(recPagesEl.querySelector('[data-testid="jobs-list"]')).toBeNull()
+    cleanupRecPages()
+
+    // 3. Individual JobView (/job/:id) -> status pipeline IS shown
+    localFirst.setRole('shop', { displayName: 'Marcus', shopName: 'Camden Cycles' })
+    const jobDetailEl = document.createElement('div')
+    const cleanupJobDetail = renderJobView(jobDetailEl, {}, { id: 'job_status_vis_1' })
+    expect(jobDetailEl.querySelectorAll('[data-status-step]').length).toBe(7)
+    cleanupJobDetail()
+
+    // 4. Customer on /jobs/new -> Initial Status dropdown is hidden and saved job defaults to Booked
+    localFirst.setRole('customer', { displayName: 'Clara' })
+    const custNewEl = document.createElement('div')
+    const cleanupCustNew = renderJobsView(custNewEl, {}, {}, { section: 'new-job' })
+    expect(custNewEl.querySelector('[data-testid="create-job-panel"]')).not.toBeNull()
+    expect(custNewEl.querySelector('#new-job-status')).toBeNull()
+    expect(custNewEl.querySelector('[data-status-filter]')).toBeNull()
+    cleanupCustNew()
   })
 
   it('supports unpublished draft pages stored only in the owner encrypted private blob until published', async () => {

@@ -478,11 +478,14 @@ body {
   .print-ticket-sheet,
   .print-ticket-sheet *,
   .invoice-sheet,
-  .invoice-sheet * {
+  .invoice-sheet *,
+  .desk-checkin-print-placard,
+  .desk-checkin-print-placard * {
     visibility: visible;
   }
   .print-ticket-sheet,
-  .invoice-sheet {
+  .invoice-sheet,
+  .desk-checkin-print-placard {
     position: absolute;
     left: 0;
     top: 0;

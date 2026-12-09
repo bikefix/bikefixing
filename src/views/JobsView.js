@@ -239,10 +239,12 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
   let showRoleSwitcher = false
   let isInShopOwnerSetup = false
   let activeShareModalJobId = null
-  let showDeskCheckInModal = false
+  let showDeskCheckInModal = initialRouteSection === 'desk-qr'
   let deskCheckInPrintPlacard = false
   let deskCheckInKeyReady = false
+  let deskCheckInInitInFlight = false
   let activeDeskCheckInToken = ''
+  let destroyed = false
   let isImportingCustomerQr = false
   let customerQrImportError = ''
   let backupBannerDismissed = false
@@ -282,6 +284,60 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
     window.addEventListener('pointerup', onPointerRelease, true)
     window.addEventListener('mouseup', onPointerRelease, true)
     window.addEventListener('pointercancel', onPointerRelease, true)
+  }
+
+  function prepareDeskCheckInPage() {
+    if (!activeDeskCheckInToken || isDeskTokenClaimed(activeDeskCheckInToken)) {
+      activeDeskCheckInToken = getOrCreateActiveDeskToken()
+    }
+    const profile = localFirst.state?.profile || {}
+    const hasBookingKey = Boolean(
+      profile.bookingEncryptionPublicKey && profile.bookingEncryptionPrivateKeyJwk
+    )
+    const hasClientId = Boolean(localFirst.CLIENT_ID)
+    if (hasBookingKey && hasClientId) {
+      deskCheckInKeyReady = true
+      localFirst.startShopBookingInboxListener?.().catch(() => {})
+      return
+    }
+    deskCheckInKeyReady = false
+    if (deskCheckInInitInFlight) return
+    deskCheckInInitInFlight = true
+    Promise.all([
+      localFirst.CryptoKeys.getOrCreateUserKeyPair(),
+      hasBookingKey
+        ? Promise.resolve({
+            publicKeyBase64: profile.bookingEncryptionPublicKey,
+            privateKeyJwk: profile.bookingEncryptionPrivateKeyJwk
+          })
+        : localFirst.CryptoKeys.getOrCreateBookingKeyPair()
+    ])
+      .then(([userKp, bookingKp]) => {
+        if (userKp?.publicKeyBase64) {
+          localFirst.CLIENT_ID = userKp.publicKeyBase64
+        }
+        if (
+          bookingKp?.publicKeyBase64 &&
+          bookingKp?.privateKeyJwk &&
+          localFirst.state?.profile
+        ) {
+          const changed =
+            localFirst.state.profile.bookingEncryptionPublicKey !== bookingKp.publicKeyBase64 ||
+            localFirst.state.profile.bookingEncryptionPrivateKeyJwk !== bookingKp.privateKeyJwk
+          if (changed) {
+            localFirst.state.profile.bookingEncryptionPublicKey = bookingKp.publicKeyBase64
+            localFirst.state.profile.bookingEncryptionPrivateKeyJwk = bookingKp.privateKeyJwk
+            localFirst.saveState()
+          }
+        }
+        localFirst.startShopBookingInboxListener?.().catch(() => {})
+      })
+      .catch(() => {})
+      .finally(() => {
+        deskCheckInInitInFlight = false
+        deskCheckInKeyReady = true
+        if (showDeskCheckInModal && !destroyed) render()
+      })
   }
 
   function ensurePublicShopsSubscription() {
@@ -733,6 +789,21 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
           },
           onShopSetupChange: (inSetup) => {
             isInShopOwnerSetup = Boolean(inSetup)
+          },
+          onOpenDeskQr: () => {
+            showRoleSwitcher = false
+            isInShopOwnerSetup = false
+            showDeskCheckInModal = true
+            deskCheckInPrintPlacard = false
+            showCustomersPanel = false
+            showShopPages = false
+            showPartsCatalogue = false
+            showCreateForm = false
+            showImportForm = false
+            showAddBikeForm = false
+            syncRouteUrl('/desk-qr')
+            prepareDeskCheckInPage()
+            render()
           }
         }
       )
@@ -1078,7 +1149,7 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
                 : ''
             }
 
-            <div class="form-row-3">
+            <div class="${isCustomer ? 'form-row-2' : 'form-row-3'}">
               <label class="form-field">
                 <span>Bike Colour</span>
                 <input type="color" id="new-bike-color" value="${escapeAttr(
@@ -1091,6 +1162,9 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
                   prefillDue || localFirst.getTodayKey()
                 )}" />
               </label>
+              ${
+                !isCustomer
+                  ? `
               <label class="form-field">
                 <span>Initial Status</span>
                 <select id="new-job-status" class="form-select">
@@ -1100,6 +1174,9 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
                   ).join('')}
                 </select>
               </label>
+              `
+                  : ''
+              }
             </div>
 
             <label class="form-field" style="margin-bottom: 10px;">
@@ -1175,22 +1252,37 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
       return
     }
 
-    const headingTitle = showShopPages
-      ? 'Shop Pages'
-      : showPartsCatalogue
-        ? 'Parts Catalogue'
-        : showCustomersPanel
-          ? 'Customers'
-          : isShop
-            ? 'Workshop'
-            : isMechanic
-              ? 'To-Do'
-              : isReceptionist
-                ? 'Reception'
-                : 'My Bikes'
+    if (showDeskCheckInModal && (isShop || isReceptionist)) {
+      if (!activeDeskCheckInToken || isDeskTokenClaimed(activeDeskCheckInToken) || !deskCheckInKeyReady) {
+        prepareDeskCheckInPage()
+      }
+    }
+
+    const headingTitle = showDeskCheckInModal
+      ? 'Desk QR'
+      : showShopPages
+        ? 'Shop Pages'
+        : showPartsCatalogue
+          ? 'Parts Catalogue'
+          : showCustomersPanel
+            ? 'Customers'
+            : isShop
+              ? 'Workshop'
+              : isMechanic
+                ? 'To-Do'
+                : isReceptionist
+                  ? 'Reception'
+                  : 'My Bikes'
+
+    const isShowingJobsList =
+      !showDeskCheckInModal &&
+      !showShopPages &&
+      !showPartsCatalogue &&
+      !showCustomersPanel &&
+      !showImportForm
 
     wrapper.innerHTML = `
-      <div class="jobs-header card">
+      <div class="jobs-header card${showDeskCheckInModal ? ' no-print' : ''}">
         <div class="jobs-header-top">
           <div>
             <h1 class="jobs-title">${headingTitle}</h1>
@@ -1229,7 +1321,7 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
                 Options
               </a>
               ${
-                showCreateForm || showPartsCatalogue || showShopPages || showCustomersPanel
+                showCreateForm || !isShowingJobsList
                   ? `<a href="/jobs" class="local-first-pill" data-testid="nav-all-jobs-pill">&larr; All Jobs</a>`
                   : ''
               }
@@ -1239,9 +1331,6 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
             ${
               isShop || isReceptionist
                 ? `
-              <button type="button" id="btn-desk-checkin-qr" class="btn btn-secondary" data-testid="btn-desk-checkin-qr" title="Show or print your front-desk walk-in customer check-in QR code">
-                Desk QR
-              </button>
               <button type="button" id="btn-toggle-customers" class="btn ${showCustomersPanel ? 'btn-primary' : 'btn-secondary'}" data-testid="btn-customers">
                 Customers
               </button>
@@ -1425,7 +1514,7 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
         })}
 
         ${
-          isShop
+          isShowingJobsList && isShop
             ? `
           <div class="jobs-filters" data-testid="shop-jobs-filter-bar">
             <input
@@ -1471,7 +1560,7 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
             </div>
           </div>
         `
-            : isReceptionist
+            : isShowingJobsList && isReceptionist
               ? `
           <div class="jobs-filters" data-testid="receptionist-inshop-panel">
             <input
@@ -1523,6 +1612,38 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
               : ''
         }
       </div>
+
+      ${
+        showDeskCheckInModal && !isShop && !isReceptionist
+          ? `
+        <div class="card edit-card jobs-panel" data-testid="route-role-notice">
+          <div class="card-title">
+            <h2>Desk QR</h2>
+          </div>
+          <div class="card-text">
+            <p class="panel-hint" style="margin-top: 0;">
+              Front-desk walk-in check-in QR codes at <code>/desk-qr</code> are managed by the <strong>Bike Shop Owner</strong> and <strong>Receptionist</strong> roles.
+            </p>
+            <div class="role-toggle-row">
+              <button type="button" class="btn btn-primary btn-sm" data-action="open-role-switcher">Switch Role</button>
+              <a href="/jobs" class="btn btn-secondary btn-sm">Back to Jobs</a>
+            </div>
+          </div>
+        </div>
+      `
+          : ''
+      }
+
+      ${
+        showDeskCheckInModal && (isShop || isReceptionist)
+          ? renderDeskCheckInModalHtml({
+              open: true,
+              printPlacard: deskCheckInPrintPlacard,
+              ready: deskCheckInKeyReady,
+              deskToken: activeDeskCheckInToken
+            })
+          : ''
+      }
 
       ${
         showShopPages && !isShop
@@ -1630,6 +1751,9 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
           : ''
       }
 
+      ${
+        isShowingJobsList
+          ? `
       <div class="jobs-list" data-testid="jobs-list">
         ${
           showPendingSection
@@ -1889,9 +2013,12 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
             : ''
         }
       </div>
+      `
+          : ''
+      }
 
       ${
-        isMechanic
+        isShowingJobsList && isMechanic
           ? `<div class="jobs-filters" data-testid="mechanic-todo-banner">
               <span class="panel-hint">
                 Showing only jobs currently marked <strong>ToDo</strong> (${filteredJobs.length} job${filteredJobs.length === 1 ? '' : 's'} in queue).
@@ -1901,7 +2028,7 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
       }
 
       ${
-        isCustomer
+        isShowingJobsList && isCustomer
           ? renderBikesListSectionHtml({
               allBikes,
               expandedBikeHistoryId,
@@ -1918,17 +2045,11 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
           : ''
       }
 
-      ${isCustomer && showAddBikeForm ? renderAddBikePanelHtml({ isCustomer, displayName }) : ''}
+      ${isShowingJobsList && isCustomer && showAddBikeForm ? renderAddBikePanelHtml({ isCustomer, displayName }) : ''}
 
       ${renderShareModalHtml(activeShareModalJobId, {
         printMode: shareModalPrintMode,
         app
-      })}
-      ${renderDeskCheckInModalHtml({
-        open: showDeskCheckInModal,
-        printPlacard: deskCheckInPrintPlacard,
-        ready: deskCheckInKeyReady,
-        deskToken: activeDeskCheckInToken
       })}
     `
 
@@ -2058,6 +2179,8 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
           return
         }
         showCustomersPanel = !showCustomersPanel
+        showDeskCheckInModal = false
+        deskCheckInPrintPlacard = false
         showShopPages = false
         showPartsCatalogue = false
         showCreateForm = false
@@ -2101,6 +2224,8 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
         preselectedBikeId = bikeId || (custBikes.length > 0 ? custBikes[0].id : '')
         newJobCustomerSearchQuery = ''
         showCustomersPanel = false
+        showDeskCheckInModal = false
+        deskCheckInPrintPlacard = false
         showShopPages = false
         showPartsCatalogue = false
         showAddBikeForm = false
@@ -2118,6 +2243,8 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
       toggleShopPagesBtn.addEventListener('click', () => {
         showShopPages = !showShopPages
         if (!showShopPages) editingShopPageId = null
+        showDeskCheckInModal = false
+        deskCheckInPrintPlacard = false
         showCustomersPanel = false
         showPartsCatalogue = false
         showCreateForm = false
@@ -2148,6 +2275,8 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
     if (togglePartsBtn) {
       togglePartsBtn.addEventListener('click', () => {
         showPartsCatalogue = !showPartsCatalogue
+        showDeskCheckInModal = false
+        deskCheckInPrintPlacard = false
         showCustomersPanel = false
         showShopPages = false
         showAddBikeForm = false
@@ -2245,6 +2374,8 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
     if (toggleAddBikeBtn) {
       toggleAddBikeBtn.addEventListener('click', () => {
         showAddBikeForm = !showAddBikeForm
+        showDeskCheckInModal = false
+        deskCheckInPrintPlacard = false
         showCreateForm = false
         showCustomersPanel = false
         showShopPages = false
@@ -2262,6 +2393,8 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
         const pickedBike = preselectedBikeId ? localFirst.getBike(preselectedBikeId) : null
         preselectedCustomerId = pickedBike?.customerId || ''
         showCreateForm = true
+        showDeskCheckInModal = false
+        deskCheckInPrintPlacard = false
         showCustomersPanel = false
         showAddBikeForm = false
         showImportForm = false
@@ -2790,6 +2923,8 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
           resetNewJobFormState({ clearHash: true })
         }
         showCustomersPanel = false
+        showDeskCheckInModal = false
+        deskCheckInPrintPlacard = false
         showShopPages = false
         showImportForm = false
         showAddBikeForm = false
@@ -2807,6 +2942,8 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
           resetNewJobFormState({ clearHash: true })
         }
         showCreateForm = false
+        showDeskCheckInModal = false
+        deskCheckInPrintPlacard = false
         showCustomersPanel = false
         showShopPages = false
         showAddBikeForm = false
@@ -3161,69 +3298,11 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
       })
     })
 
-    const deskQrBtn = wrapper.querySelector('#btn-desk-checkin-qr')
-    if (deskQrBtn) {
-      deskQrBtn.addEventListener('click', () => {
-        // Always ensure we have an unclaimed unique single-use Desk QR token
-        if (!activeDeskCheckInToken || isDeskTokenClaimed(activeDeskCheckInToken)) {
-          activeDeskCheckInToken = getOrCreateActiveDeskToken()
-        }
-        showDeskCheckInModal = true
-        deskCheckInPrintPlacard = false
-        const profile = localFirst.state?.profile || {}
-        const hasBookingKey = Boolean(
-          profile.bookingEncryptionPublicKey && profile.bookingEncryptionPrivateKeyJwk
-        )
-        const hasClientId = Boolean(localFirst.CLIENT_ID)
-        if (hasBookingKey && hasClientId) {
-          deskCheckInKeyReady = true
-          localFirst.startShopBookingInboxListener?.().catch(() => {})
-          render()
-          return
-        }
-        deskCheckInKeyReady = false
-        render()
-        Promise.all([
-          localFirst.CryptoKeys.getOrCreateUserKeyPair(),
-          hasBookingKey
-            ? Promise.resolve({
-                publicKeyBase64: profile.bookingEncryptionPublicKey,
-                privateKeyJwk: profile.bookingEncryptionPrivateKeyJwk
-              })
-            : localFirst.CryptoKeys.getOrCreateBookingKeyPair()
-        ])
-          .then(([userKp, bookingKp]) => {
-            if (userKp?.publicKeyBase64) {
-              localFirst.CLIENT_ID = userKp.publicKeyBase64
-            }
-            if (
-              bookingKp?.publicKeyBase64 &&
-              bookingKp?.privateKeyJwk &&
-              localFirst.state?.profile
-            ) {
-              const changed =
-                localFirst.state.profile.bookingEncryptionPublicKey !== bookingKp.publicKeyBase64 ||
-                localFirst.state.profile.bookingEncryptionPrivateKeyJwk !== bookingKp.privateKeyJwk
-              if (changed) {
-                localFirst.state.profile.bookingEncryptionPublicKey = bookingKp.publicKeyBase64
-                localFirst.state.profile.bookingEncryptionPrivateKeyJwk = bookingKp.privateKeyJwk
-                localFirst.saveState()
-              }
-            }
-            localFirst.startShopBookingInboxListener?.().catch(() => {})
-          })
-          .catch(() => {})
-          .finally(() => {
-            deskCheckInKeyReady = true
-            if (showDeskCheckInModal) render()
-          })
-      })
-    }
-
     bindDeskCheckInModalEvents(wrapper, {
       onClose: () => {
         showDeskCheckInModal = false
         deskCheckInPrintPlacard = false
+        syncRouteUrl('/jobs')
         render()
       },
       onTogglePrintPlacard: (val) => {
@@ -3410,6 +3489,7 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
   ensureShopBookingInboxSubscription()
 
   return () => {
+    destroyed = true
     unsub()
     if (typeof unsubPublicShops === 'function') unsubPublicShops()
     if (pointerResetTimer) {

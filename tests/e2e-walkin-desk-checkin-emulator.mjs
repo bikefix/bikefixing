@@ -221,8 +221,10 @@ async function run() {
     await mechPage.goto(`${server.baseUrl}/jobs?emulator=1`, { waitUntil: 'domcontentloaded' })
     await mechPage.waitForSelector('[data-testid="active-role-badge"]')
 
-    // Front Desk returns to /jobs, opens "Desk QR" (leaving it OPEN!), prints placard & decodes unique QR pixels via jsQR
+    // Front Desk returns to /jobs, opens "Desk QR" from the role selection page (leaving it OPEN!), prints placard & decodes unique QR pixels via jsQR
     await deskPage.goto(`${server.baseUrl}/jobs?emulator=1`, { waitUntil: 'domcontentloaded' })
+    await deskPage.waitForSelector('#btn-switch-role')
+    await deskPage.click('#btn-switch-role')
     await deskPage.waitForSelector('[data-testid="btn-desk-checkin-qr"]')
     await deskPage.click('[data-testid="btn-desk-checkin-qr"]')
     await deskPage.waitForSelector('[data-testid="desk-checkin-qr-modal"]')
@@ -371,6 +373,8 @@ async function run() {
     // Verify Desk QR has AUTOMATICALLY rotated to a brand-new unique QR for the next walk-in customer!
     const deskJobUrl = deskPage.url()
     await deskPage.goto(`${server.baseUrl}/jobs?emulator=1`, { waitUntil: 'domcontentloaded' })
+    await deskPage.waitForSelector('#btn-switch-role')
+    await deskPage.click('#btn-switch-role')
     await deskPage.waitForSelector('[data-testid="btn-desk-checkin-qr"]')
     await deskPage.click('[data-testid="btn-desk-checkin-qr"]')
     await deskPage.waitForSelector('[data-testid="desk-checkin-qr-svg"] svg')

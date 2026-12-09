@@ -120,8 +120,10 @@ async function run() {
     await mechPage.goto(`${server.baseUrl}/jobs?emulator=1`, { waitUntil: 'domcontentloaded' })
     await mechPage.waitForSelector('[data-testid="active-role-badge"]')
 
-    // Front Desk opens /jobs and displays the live Desk QR code
+    // Front Desk opens /jobs and displays the live Desk QR code via the role selection page
     await deskPage.goto(`${server.baseUrl}/jobs?emulator=1`, { waitUntil: 'domcontentloaded' })
+    await deskPage.click('#btn-switch-role')
+    await deskPage.waitForSelector('[data-testid="btn-desk-checkin-qr"]')
     await deskPage.click('[data-testid="btn-desk-checkin-qr"]')
     await deskPage.waitForSelector('[data-testid="desk-checkin-qr-svg"] svg')
     const decodedDeskUrl = decodeSvgQr(

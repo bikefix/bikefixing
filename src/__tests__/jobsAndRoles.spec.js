@@ -1730,11 +1730,18 @@ describe('Jobs, Bikes, Roles & Routing', () => {
         }
       }
     })
+    expect(shopJobsEl.querySelector('[data-testid="btn-desk-checkin-qr"]')).toBeNull()
+    shopJobsEl.querySelector('#btn-switch-role').click()
     const deskBtn = shopJobsEl.querySelector('[data-testid="btn-desk-checkin-qr"]')
     expect(deskBtn).not.toBeNull()
+    expect(deskBtn.getAttribute('href')).toBe('/desk-qr')
     deskBtn.click()
     await new Promise((r) => setTimeout(r, 20))
     expect(shopJobsEl.querySelector('[data-testid="desk-checkin-qr-modal"]')).not.toBeNull()
+    expect(shopJobsEl.querySelector('.share-modal-backdrop')).toBeNull()
+    expect(shopJobsEl.querySelector('.jobs-title').textContent.trim()).toBe('Desk QR')
+    expect(shopJobsEl.querySelector('[data-testid="shop-jobs-filter-bar"]')).toBeNull()
+    expect(shopJobsEl.querySelector('[data-testid="jobs-list"]')).toBeNull()
     const deskUrl1 = shopJobsEl.querySelector('[data-testid="desk-checkin-url"]').value
     expect(deskUrl1).toContain('/shop/camden-cycles/checkin?t=dsk_')
     expect(shopJobsEl.querySelector('[data-testid="desk-checkin-qr-svg"] svg')).not.toBeNull()
@@ -1771,6 +1778,8 @@ describe('Jobs, Bikes, Roles & Routing', () => {
     localFirst.setRole('mechanic', { displayName: 'Dave' })
     const mechEl = document.createElement('div')
     const cleanupMech = renderJobsView(mechEl, {})
+    expect(mechEl.querySelector('[data-testid="btn-desk-checkin-qr"]')).toBeNull()
+    mechEl.querySelector('#btn-switch-role').click()
     expect(mechEl.querySelector('[data-testid="btn-desk-checkin-qr"]')).toBeNull()
     cleanupMech()
 
@@ -2661,6 +2670,7 @@ describe('Jobs, Bikes, Roles & Routing', () => {
 
       const shopJobsEl = document.createElement('div')
       const cleanupShopJobs = renderJobsView(shopJobsEl, {})
+      shopJobsEl.querySelector('#btn-switch-role').click()
       shopJobsEl.querySelector('[data-testid="btn-desk-checkin-qr"]').click()
       await new Promise((r) => setTimeout(r, 20))
       const qrUrlWithLan = shopJobsEl.querySelector('[data-testid="desk-checkin-url"]').value

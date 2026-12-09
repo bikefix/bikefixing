@@ -9,11 +9,17 @@ import { escapeAttr, createGeohashMapController, preserveEmulatorQuery } from '.
 import { attachShopDirectoryAssist } from '../core/ukDirectoryLookup.js'
 
 export function renderRoleOnboarding(wrapper, onSelected, options = {}) {
-  const { canCancel = false, onCancel = null, onShopSetupChange = null } = options
+  const {
+    canCancel = false,
+    onCancel = null,
+    onShopSetupChange = null,
+    onOpenDeskQr = null
+  } = options
   if (typeof onShopSetupChange === 'function') onShopSetupChange(false)
   const savedMechanics = localFirst.getStaffNames('mechanic')
   const savedReceptionists = localFirst.getStaffNames('receptionist')
   const savedOwnerName = localFirst.getNameForRole('shop')
+  const showDeskQrLink = localFirst.canManageCustomers()
   const initialNameVal = canCancel ? '' : localFirst.state.profile?.displayName || ''
   wrapper.innerHTML = `
     <div class="card edit-card role-onboarding-card" data-testid="role-onboarding">
@@ -127,14 +133,29 @@ export function renderRoleOnboarding(wrapper, onSelected, options = {}) {
           >
             Install App
           </button>
-          <a
-            href="${escapeAttr(preserveEmulatorQuery('/options'))}"
-            id="link-onboarding-options"
-            data-testid="onboarding-options-link"
-            class="btn btn-secondary btn-sm"
-          >
-            &#9881;&#65039; Optional Features &amp; Sync
-          </a>
+          <div style="display:flex; align-items:center; flex-wrap:wrap; gap:8px;">
+            ${
+              showDeskQrLink
+                ? `<a
+                    href="${escapeAttr(preserveEmulatorQuery('/desk-qr'))}"
+                    id="btn-desk-checkin-qr"
+                    data-testid="btn-desk-checkin-qr"
+                    class="btn btn-secondary btn-sm"
+                    title="Show or print your front-desk walk-in customer check-in QR code"
+                  >
+                    Desk QR
+                  </a>`
+                : ''
+            }
+            <a
+              href="${escapeAttr(preserveEmulatorQuery('/options'))}"
+              id="link-onboarding-options"
+              data-testid="onboarding-options-link"
+              class="btn btn-secondary btn-sm"
+            >
+              &#9881;&#65039; Optional Features &amp; Sync
+            </a>
+          </div>
         </div>
       </div>
     </div>
@@ -143,6 +164,17 @@ export function renderRoleOnboarding(wrapper, onSelected, options = {}) {
   const cancelBtn = wrapper.querySelector('#btn-cancel-role-switch')
   if (cancelBtn && typeof onCancel === 'function') {
     cancelBtn.addEventListener('click', () => onCancel())
+  }
+
+  const deskQrLink = wrapper.querySelector('#btn-desk-checkin-qr')
+  if (deskQrLink && typeof onOpenDeskQr === 'function') {
+    deskQrLink.addEventListener('click', (e) => {
+      if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) {
+        return
+      }
+      e.preventDefault()
+      onOpenDeskQr()
+    })
   }
 
   const nameInput = wrapper.querySelector('#onboarding-display-name')

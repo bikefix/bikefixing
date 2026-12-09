@@ -177,19 +177,93 @@ export function assembleBucketsIntoPayload(bucketMap = {}, currentYear = CURRENT
 }
 
 
-function mergeJobServices(primarySvcs, secondarySvcs) {
+function collectDeletedServiceSet(...sources) {
+  const deleted = new Set()
+  sources.forEach((src) => {
+    if (!src || !Array.isArray(src.deletedServiceIds)) return
+    src.deletedServiceIds.forEach((id) => {
+      if (id) deleted.add(id)
+    })
+  })
+  return deleted
+}
+
+function mergeJobServices(primarySvcs, secondarySvcs, deletedServiceSet = null) {
   const svcMap = new Map()
   ;(secondarySvcs || []).forEach((s, idx) => {
     if (!s) return
+    if (deletedServiceSet && s.id && deletedServiceSet.has(s.id)) return
     const key = s.id || `${s.title || ''}_${s.type || ''}_${idx}`
     svcMap.set(key, s)
   })
   ;(primarySvcs || []).forEach((s, idx) => {
     if (!s) return
+    if (deletedServiceSet && s.id && deletedServiceSet.has(s.id)) return
     const key = s.id || `${s.title || ''}_${s.type || ''}_${idx}`
     svcMap.set(key, s)
   })
   return Array.from(svcMap.values())
+}
+
+function mergeJobLogs(primaryLogs, secondaryLogs) {
+  const pLogs = primaryLogs || {}
+  const sLogs = secondaryLogs || {}
+  const mergedLogs = { ...sLogs, ...pLogs }
+  Object.keys(mergedLogs).forEach((dateKey) => {
+    const pl = pLogs[dateKey]
+    const sl = sLogs[dateKey]
+    if (pl && sl) {
+      mergedLogs[dateKey] = {
+        count: Math.max(pl.count || 0, sl.count || 0),
+        note: pl.note && String(pl.note).trim() ? pl.note : sl.note || '',
+        ...(pl.status || sl.status ? { status: pl.status || sl.status } : {})
+      }
+    }
+  })
+  return mergedLogs
+}
+
+function mergeJobRecord(
+  primary,
+  secondary,
+  { preserveHighestStatuses = true, unionServices = true } = {}
+) {
+  const pClone = JSON.parse(JSON.stringify(primary))
+  const deletedServiceSet = collectDeletedServiceSet(primary, secondary)
+  const mergedBooking = mergeJobBooking(pClone.booking, secondary.booking)
+  const mergedSharing = mergeJobSharing(pClone.sharing, secondary.sharing)
+  const mergedSignOff = mergeJobSignOff(pClone.signOff, secondary.signOff)
+  const mergedServices = unionServices
+    ? mergeJobServices(pClone.services, secondary.services, deletedServiceSet)
+    : (Array.isArray(pClone.services) ? pClone.services : []).filter(
+        (s) => s && !(deletedServiceSet.size > 0 && s.id && deletedServiceSet.has(s.id))
+      )
+  const merged = {
+    ...secondary,
+    ...pClone,
+    ...(mergedBooking ? { booking: mergedBooking } : {}),
+    ...(mergedSharing ? { sharing: mergedSharing } : {}),
+    ...(mergedSignOff ? { signOff: mergedSignOff } : {}),
+    services: mergedServices,
+    chat: { ...(secondary.chat || {}), ...(pClone.chat || {}) },
+    logs: mergeJobLogs(pClone.logs, secondary.logs)
+  }
+  if (deletedServiceSet.size > 0) {
+    merged.deletedServiceIds = Array.from(deletedServiceSet).sort()
+  } else {
+    delete merged.deletedServiceIds
+  }
+  if (preserveHighestStatuses) {
+    STATUSES.forEach((st) => {
+      if (secondary[st] && (!merged[st] || secondary[st] > merged[st])) {
+        merged[st] = secondary[st]
+      }
+    })
+  }
+  if (STATUSES.some((st) => merged[st])) {
+    merged.status = getStatus(merged)
+  }
+  return merged
 }
 
 function mergeJobBooking(primaryB, secondaryB) {
@@ -688,63 +762,18 @@ export function mergeStatePayloads(
         if (isRemoteSide && conflictStrategy !== 'latest') {
           strategyResolved.job.add(h.id)
         }
-        const mergedLogs = { ...(existing.logs || {}), ...(h.logs || {}) }
-        Object.keys(mergedLogs).forEach((dateKey) => {
-          const el = (existing.logs || {})[dateKey]
-          const il = (h.logs || {})[dateKey]
-          if (el && il) {
-            const newer = preferIncoming ? il : el
-            const older = preferIncoming ? el : il
-            mergedLogs[dateKey] = {
-              count: Math.max(el.count || 0, il.count || 0),
-              note: newer.note && newer.note.trim() ? newer.note : older.note || '',
-              ...(newer.status || older.status ? { status: newer.status || older.status } : {})
-            }
-          }
-        })
-
-        if (preferIncoming) {
-          const mergedBooking = mergeJobBooking(h.booking, existing.booking)
-          const mergedSharing = mergeJobSharing(h.sharing, existing.sharing)
-          const mergedSignOff = mergeJobSignOff(h.signOff, existing.signOff)
-          const updatedHabit = {
-            ...existing,
-            ...JSON.parse(JSON.stringify(h)),
-            ...(mergedBooking ? { booking: mergedBooking } : {}),
-            ...(mergedSharing ? { sharing: mergedSharing } : {}),
-            ...(mergedSignOff ? { signOff: mergedSignOff } : {}),
-            services: mergeJobServices(h.services, existing.services),
-            chat: { ...(existing.chat || {}), ...(h.chat || {}) },
-            logs: mergedLogs
-          }
-          if (conflictStrategy === 'latest' || !localDirty) {
-            STATUSES.forEach((st) => {
-              if (existing[st] && (!updatedHabit[st] || existing[st] > updatedHabit[st])) {
-                updatedHabit[st] = existing[st]
-              }
+        const preserveHighestStatuses = conflictStrategy === 'latest' || !localDirty
+        const unionServices = localDirty || conflictStrategy === 'local'
+        const updatedHabit = preferIncoming
+          ? mergeJobRecord(h, existing, {
+              preserveHighestStatuses,
+              unionServices
             })
-            updatedHabit.status = getStatus(updatedHabit)
-          }
-          habitMap.set(h.id, updatedHabit)
-        } else {
-          const mergedBooking = mergeJobBooking(existing.booking, h.booking)
-          const mergedSharing = mergeJobSharing(existing.sharing, h.sharing)
-          const mergedSignOff = mergeJobSignOff(existing.signOff, h.signOff)
-          if (mergedBooking) existing.booking = mergedBooking
-          if (mergedSharing) existing.sharing = mergedSharing
-          if (mergedSignOff) existing.signOff = mergedSignOff
-          existing.logs = mergedLogs
-          existing.services = mergeJobServices(existing.services, h.services)
-          existing.chat = { ...(h.chat || {}), ...(existing.chat || {}) }
-          if (conflictStrategy === 'latest' || !localDirty) {
-            STATUSES.forEach((st) => {
-              if (h[st] && (!existing[st] || h[st] > existing[st])) {
-                existing[st] = h[st]
-              }
+          : mergeJobRecord(existing, h, {
+              preserveHighestStatuses,
+              unionServices: true
             })
-            existing.status = getStatus(existing)
-          }
-        }
+        habitMap.set(h.id, updatedHabit)
       }
     })
   }
@@ -872,34 +901,31 @@ export function mergeStatePayloads(
     } else if (evt.type === 'habit_upsert' && evt.habitId && evt.habitData) {
       if (!deletedSet || !deletedSet.has(evt.habitId)) {
       const existing = habitMap.get(evt.habitId)
-      if (
-        !existing ||
-        (!strategyResolved.job.has(evt.habitId) && evt.timestamp >= (existing.updatedAt || 0))
-      ) {
-        const mergedBooking = mergeJobBooking(evt.habitData.booking, existing?.booking)
-        const mergedSharing = mergeJobSharing(evt.habitData.sharing, existing?.sharing)
-        const mergedSignOff = mergeJobSignOff(evt.habitData.signOff, existing?.signOff)
-        const updated = {
-          ...(existing || {}),
-          ...evt.habitData,
-          ...(mergedBooking ? { booking: mergedBooking } : {}),
-          ...(mergedSharing ? { sharing: mergedSharing } : {}),
-          ...(mergedSignOff ? { signOff: mergedSignOff } : {}),
-          services: mergeJobServices(evt.habitData.services, existing?.services),
-          chat: { ...(existing?.chat || {}), ...(evt.habitData.chat || {}) },
-          logs: { ...(existing?.logs || {}), ...(evt.habitData.logs || {}) },
-          updatedAt: evt.timestamp
+      if (existing && strategyResolved.job.has(evt.habitId)) {
+        // Respect conflictStrategy winner already chosen between local and remote.
+      } else if (!existing) {
+        const clonedEvt = JSON.parse(JSON.stringify(evt.habitData))
+        const evtDeletedSvcs = collectDeletedServiceSet(clonedEvt)
+        if (evtDeletedSvcs.size > 0 && Array.isArray(clonedEvt.services)) {
+          clonedEvt.services = clonedEvt.services.filter(
+            (s) => s && !(s.id && evtDeletedSvcs.has(s.id))
+          )
         }
+        clonedEvt.updatedAt = Math.max(evt.timestamp || 0, Number(clonedEvt.updatedAt || 0) || 0)
+        habitMap.set(evt.habitId, clonedEvt)
+      } else if (evt.timestamp >= (existing.updatedAt || 0)) {
+        const updated = mergeJobRecord(evt.habitData, existing, {
+          preserveHighestStatuses: conflictStrategy === 'latest' || !localDirty,
+          unionServices: true
+        })
+        updated.updatedAt = Math.max(evt.timestamp, Number(existing.updatedAt || 0) || 0)
         habitMap.set(evt.habitId, updated)
       } else {
-        const mergedBooking = mergeJobBooking(existing.booking, evt.habitData.booking)
-        const mergedSharing = mergeJobSharing(existing.sharing, evt.habitData.sharing)
-        const mergedSignOff = mergeJobSignOff(existing.signOff, evt.habitData.signOff)
-        if (mergedBooking) existing.booking = mergedBooking
-        if (mergedSharing) existing.sharing = mergedSharing
-        if (mergedSignOff) existing.signOff = mergedSignOff
-        existing.services = mergeJobServices(existing.services, evt.habitData.services)
-        existing.chat = { ...(evt.habitData.chat || {}), ...(existing.chat || {}) }
+        const mergedOlder = mergeJobRecord(existing, evt.habitData, {
+          preserveHighestStatuses: conflictStrategy === 'latest' || !localDirty,
+          unionServices: true
+        })
+        habitMap.set(evt.habitId, mergedOlder)
       }
       }
     }
@@ -1261,6 +1287,13 @@ export function computeSharedDataHash(data) {
       }
       if (normalized.logs && typeof normalized.logs === 'object' && Object.keys(normalized.logs).length === 0) {
         delete normalized.logs
+      }
+      if (Array.isArray(normalized.deletedServiceIds)) {
+        if (normalized.deletedServiceIds.length === 0) {
+          delete normalized.deletedServiceIds
+        } else {
+          normalized.deletedServiceIds = [...normalized.deletedServiceIds].sort()
+        }
       }
       return normalized
     })

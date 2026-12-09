@@ -7,6 +7,7 @@ export function createLocalLanSyncTarget(core) {
   eventSource: null,
   pollTimer: null,
   lastSentCiphertext: null,
+  lastSentBucketCiphertexts: {},
   lastUploadedBucketHashes: {},
 
   getServerUrl() {
@@ -16,6 +17,9 @@ export function createLocalLanSyncTarget(core) {
 
   setServerUrl(url) {
     const clean = String(url || '').trim().replace(/\/+$/, '')
+    this.lastSentCiphertext = null
+    this.lastSentBucketCiphertexts = {}
+    this.lastUploadedBucketHashes = {}
     if (typeof localStorage !== 'undefined') {
       try {
         if (clean) localStorage.setItem(STORAGE_KEYS.LAN_SYNC_URL, clean)
@@ -211,6 +215,8 @@ export function createLocalLanSyncTarget(core) {
     })
     const pairingProof = this.getPairingProof(code)
     this.lastSentCiphertext = encryptedData
+    if (!this.lastSentBucketCiphertexts) this.lastSentBucketCiphertexts = {}
+    this.lastSentBucketCiphertexts[bucket || 'all'] = encryptedData
 
     const targetUrl = bucket
       ? `${base}/workshop_sync/${encodeURIComponent(code)}/${encodeURIComponent(bucket)}`
@@ -251,23 +257,25 @@ export function createLocalLanSyncTarget(core) {
     const run = async () => {
       const base = self.getServerUrl()
       if (!base || !passphrase) return []
+      const code = String(self.getSyncCode() || '').toUpperCase()
       const buckets = core.splitPayloadIntoBuckets(payload)
       if (!self.lastUploadedBucketHashes) self.lastUploadedBucketHashes = {}
       const results = []
       for (const bucketName of SYNC_BUCKETS) {
         const bucketObj = buckets[bucketName]
         const hash = core.computeDataHash(bucketObj)
-        if (!forceAll && self.lastUploadedBucketHashes[bucketName] === hash) {
+        const scopedKey = `${code}:${bucketName}`
+        if (!forceAll && self.lastUploadedBucketHashes[scopedKey] === hash) {
           continue
         }
-        const prevHash = self.lastUploadedBucketHashes[bucketName]
-        self.lastUploadedBucketHashes[bucketName] = hash
+        const prevHash = self.lastUploadedBucketHashes[scopedKey]
+        self.lastUploadedBucketHashes[scopedKey] = hash
         try {
           const encrypted = await core.E2EE.encrypt(bucketObj, passphrase)
           const res = await self.uploadBackup(encrypted, bucketName)
           results.push({ bucket: bucketName, res })
         } catch (err) {
-          self.lastUploadedBucketHashes[bucketName] = prevHash
+          self.lastUploadedBucketHashes[scopedKey] = prevHash
           throw err
         }
       }
@@ -316,73 +324,114 @@ export function createLocalLanSyncTarget(core) {
   },
 
   _applyIncomingCiphertext(ciphertext, writerId, bucket = '') {
+    const self = this
     if (!ciphertext || typeof ciphertext !== 'string' || !ciphertext.startsWith('ENC:')) {
       return Promise.resolve(false)
     }
     if (writerId && writerId === core.CLIENT_ID) return Promise.resolve(false)
-    if (ciphertext === this.lastSentCiphertext) return Promise.resolve(false)
+    const bucketKey = bucket || 'all'
+    if (
+      ciphertext === self.lastSentCiphertext ||
+      (self.lastSentBucketCiphertexts && self.lastSentBucketCiphertexts[bucketKey] === ciphertext)
+    ) {
+      return Promise.resolve(false)
+    }
     const passphrase = core.SyncManager?.settings?.passphrase || ''
     if (!passphrase) return Promise.resolve(false)
 
-    return core.E2EE.decrypt(ciphertext, passphrase)
-      .then((decoded) => {
-        if (!decoded) return false
-        const currentLocal = core.getPayloadFromState()
-        const remotePayload =
-          bucket && SYNC_BUCKETS.includes(bucket)
-            ? core.assembleBucketsIntoPayload({
-                ...core.splitPayloadIntoBuckets(currentLocal),
-                [bucket]: decoded
-              })
-            : decoded
-        const mergeOpts = core.SyncManager?.buildMergeOptions
-          ? core.SyncManager.buildMergeOptions(currentLocal)
-          : {}
-        const merged = core.mergeStatePayloads(currentLocal, remotePayload, mergeOpts)
-        const detectedConflicts =
-          mergeOpts.conflictStrategy === 'ask'
-            ? core.detectSyncProfileConflicts(currentLocal, remotePayload, merged, {
-                lastSyncedAt: mergeOpts.lastSyncedAt,
-                localDirty: mergeOpts.localDirty,
-                includeAllFields: true,
-                includeItems: true
-              })
-            : null
-        const beforeHash = core.computeDataHash(currentLocal)
-        const afterHash = core.computeDataHash(merged)
-        if (afterHash !== beforeHash) {
-          core.applyPayloadToState(merged)
-          core.saveState(true)
-          core.emitChange('multi_device_sync', {
-            target: 'localLan',
-            bucket: bucket || 'all',
-            syncCode: this.getSyncCode()
-          })
+    const applyStep = () => {
+      const activePassphrase = core.SyncManager?.settings?.passphrase || ''
+      if (!activePassphrase) return Promise.resolve(false)
+      if (
+        ciphertext === self.lastSentCiphertext ||
+        (self.lastSentBucketCiphertexts && self.lastSentBucketCiphertexts[bucketKey] === ciphertext)
+      ) {
+        return Promise.resolve(false)
+      }
+      return core.E2EE.decrypt(ciphertext, activePassphrase)
+        .then((decoded) => {
+          if (!decoded) return false
+          const currentLocal = core.getPayloadFromState()
+          const wasLocalDirty = Boolean(
+            core.SyncManager?.buildMergeOptions &&
+              core.SyncManager.buildMergeOptions(currentLocal).localDirty
+          )
+          const remotePayload =
+            bucket && SYNC_BUCKETS.includes(bucket)
+              ? core.assembleBucketsIntoPayload({
+                  ...core.splitPayloadIntoBuckets(currentLocal),
+                  [bucket]: decoded
+                })
+              : decoded
+          const mergeOpts = core.SyncManager?.buildMergeOptions
+            ? core.SyncManager.buildMergeOptions(currentLocal)
+            : {}
+          const merged = core.mergeStatePayloads(currentLocal, remotePayload, mergeOpts)
+          const detectedConflicts =
+            mergeOpts.conflictStrategy === 'ask'
+              ? core.detectSyncProfileConflicts(currentLocal, remotePayload, merged, {
+                  lastSyncedAt: mergeOpts.lastSyncedAt,
+                  localDirty: mergeOpts.localDirty,
+                  includeAllFields: true,
+                  includeItems: true
+                })
+              : null
+          const beforeHash = core.computeDataHash(currentLocal)
+          const afterHash = core.computeDataHash(merged)
+          const computeShared =
+            typeof core.computeSharedDataHash === 'function'
+              ? (p) => core.computeSharedDataHash(p)
+              : (p) => core.computeDataHash(p)
+          const hasUnpushedMergedLocal =
+            wasLocalDirty &&
+            !detectedConflicts &&
+            computeShared(merged) !== computeShared(remotePayload)
+
+          if (!self.lastSentBucketCiphertexts) self.lastSentBucketCiphertexts = {}
+          self.lastSentBucketCiphertexts[bucketKey] = ciphertext
+
+          if (afterHash !== beforeHash) {
+            core.applyPayloadToState(merged)
+            core.saveState(true)
+            core.emitChange('multi_device_sync', {
+              target: 'localLan',
+              bucket: bucketKey,
+              syncCode: self.getSyncCode()
+            })
+            if (detectedConflicts) {
+              core.pendingProfileConflicts = detectedConflicts
+              core.emitChange('profile_conflict', { conflicts: detectedConflicts })
+            } else if (hasUnpushedMergedLocal && core.SyncManager?.broadcastWriteDebounced) {
+              core.SyncManager.broadcastWriteDebounced(null, 300)
+            } else if (!wasLocalDirty && core.SyncManager?.markSyncedNow) {
+              core.SyncManager.markSyncedNow()
+            }
+            return true
+          }
           if (detectedConflicts) {
             core.pendingProfileConflicts = detectedConflicts
             core.emitChange('profile_conflict', { conflicts: detectedConflicts })
-          } else if (core.SyncManager?.markSyncedNow) {
-            core.SyncManager.markSyncedNow()
+          } else if (hasUnpushedMergedLocal && core.SyncManager?.broadcastWriteDebounced) {
+            core.SyncManager.broadcastWriteDebounced(null, 300)
           }
-          return true
-        }
-        if (detectedConflicts) {
-          core.pendingProfileConflicts = detectedConflicts
-          core.emitChange('profile_conflict', { conflicts: detectedConflicts })
-        }
-        return false
-      })
-      .catch((err) => {
-        if (isWrongPassphraseError(err)) {
-          core.emitChange('sync_error', {
-            target: 'localLan',
-            syncCode: this.getSyncCode(),
-            code: 'WRONG_PASSPHRASE',
-            message: formatUserError(err, { kind: 'lan', syncCode: this.getSyncCode() })
-          })
-        }
-        return false
-      })
+          return false
+        })
+        .catch((err) => {
+          if (isWrongPassphraseError(err)) {
+            core.emitChange('sync_error', {
+              target: 'localLan',
+              syncCode: self.getSyncCode(),
+              code: 'WRONG_PASSPHRASE',
+              message: formatUserError(err, { kind: 'lan', syncCode: self.getSyncCode() })
+            })
+          }
+          return false
+        })
+    }
+
+    const next = (self._applyChain || Promise.resolve(false)).then(applyStep, applyStep)
+    self._applyChain = next.catch(() => false)
+    return next
   },
 
   startLiveSync() {

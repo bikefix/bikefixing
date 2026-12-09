@@ -898,6 +898,9 @@ export function createFirestoreSharedJobMethods(core) {
                   if (!wasLocalDirtyBeforeSharedSync && core.SyncManager?.markSyncedNow) {
                     core.SyncManager.markSyncedNow()
                   }
+                  if (typeof core.emitChange === 'function') {
+                    core.emitChange('multi_device_sync', { habitId: currentTargetJob.id })
+                  }
                 })
                 .catch((err) => {
                   console.warn('Rejected or failed to decrypt shared job snapshot:', err)

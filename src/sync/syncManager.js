@@ -511,9 +511,13 @@ export function createSyncManager(core) {
       }
       const currentPayload = core.getPayloadFromState()
       const currentHash = core.computeDataHash(currentPayload)
+      const syncCode =
+        typeof core.SyncTargets?.Firestore?.getExistingSyncCode === 'function'
+          ? core.SyncTargets.Firestore.getExistingSyncCode()
+          : ''
       if (
-        Array.isArray(core.state.remoteHashHistory) &&
-        core.state.remoteHashHistory.includes(currentHash)
+        syncCode &&
+        core.SyncTargets?.Firestore?.lastSyncedHashKey === `${syncCode}:${currentHash}`
       ) {
         return Promise.resolve()
       }
@@ -832,25 +836,37 @@ export function createSyncManager(core) {
         return Promise.resolve()
       }
 
-      const isDuplicateInHistory =
+      const syncCode =
+        typeof core.SyncTargets?.Firestore?.getSyncCode === 'function'
+          ? core.SyncTargets.Firestore.getSyncCode()
+          : ''
+      const isDuplicateFirestore =
         !options.force &&
-        Array.isArray(core.state.remoteHashHistory) &&
-        core.state.remoteHashHistory.includes(currentHash)
+        Boolean(syncCode) &&
+        core.SyncTargets?.Firestore?.lastSyncedHashKey === `${syncCode}:${currentHash}`
+      const needsFirestore = targets.includes('firestore') && !isDuplicateFirestore
+      const needsLocalLan = Boolean(targets.includes('localLan') && core.SyncTargets?.LocalLAN)
 
-      const prepareDataPromise = passphrase
-        ? self
-            ._attachEncryptedOwnerKeyIfShop(targetPayload)
-            .then((enrichedPayload) => core.E2EE.encrypt(enrichedPayload, passphrase))
-        : Promise.resolve(JSON.stringify(targetPayload))
+      if (!needsFirestore && !needsLocalLan) {
+        return Promise.resolve([])
+      }
+
+      const prepareDataPromise = !needsFirestore
+        ? Promise.resolve('')
+        : passphrase
+          ? self
+              ._attachEncryptedOwnerKeyIfShop(targetPayload)
+              .then((enrichedPayload) => core.E2EE.encrypt(enrichedPayload, passphrase))
+          : Promise.resolve(JSON.stringify(targetPayload))
 
       return prepareDataPromise.then((encryptedOrPlainText) => {
         const promises = []
         let anyFailed = false
-        if (targets.includes('firestore') && !isDuplicateInHistory) {
+        if (needsFirestore) {
           if (!passphrase || !encryptedOrPlainText.startsWith('ENC:')) {
             return Promise.reject(
               new Error(
-                'Zero-bypass encryption error: Outbound cloud payload must be encrypted with Master Passphrase.'
+                'Zero-bypass encryption error: Outbound cloud payload must be AES-256-GCM encrypted with Master Passphrase.'
               )
             )
           }
@@ -868,8 +884,8 @@ export function createSyncManager(core) {
             })
           )
         }
-        if (targets.includes('localLan') && core.SyncTargets?.LocalLAN && !isDuplicateInHistory) {
-          if (!passphrase || !encryptedOrPlainText.startsWith('ENC:')) {
+        if (needsLocalLan) {
+          if (!passphrase) {
             return Promise.reject(
               new Error(
                 'Zero-bypass encryption error: Outbound LAN payload must be encrypted with Master Passphrase.'

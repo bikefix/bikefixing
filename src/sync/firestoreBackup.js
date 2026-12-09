@@ -66,6 +66,7 @@ export function createFirestoreBackupMethods(core) {
       if (formatted !== prevCode) {
         this.lastSentCiphertext = null
         this.lastSeenRemoteKey = null
+        this.lastSyncedHashKey = null
         if (core.state) {
           core.state.remoteHashHistory = []
         }
@@ -211,7 +212,6 @@ export function createFirestoreBackupMethods(core) {
 
   uploadBackup(encryptedText, options = {}) {
     const self = this
-    const syncCode = String(self.getSyncCode() || '').trim().toUpperCase()
     if (!encryptedText || !encryptedText.startsWith('ENC:')) {
       return Promise.reject(
         new Error(
@@ -220,19 +220,32 @@ export function createFirestoreBackupMethods(core) {
       )
     }
 
-    const currentPayload = core.getPayloadFromState()
-    const currentDataHash = core.computeDataHash(currentPayload)
+    const initialPayload = core.getPayloadFromState()
+    const initialDataHash = core.computeDataHash(initialPayload)
 
-    return self.init().then(() => {
-      const docRef = self.db.collection(COLLECTIONS.WORKSHOP_SYNC).doc(syncCode)
+    const runUpload = async () => {
+      const syncCode = String(self.getSyncCode() || '').trim().toUpperCase()
+      const currentPayload = core.getPayloadFromState()
+      const currentDataHash = core.computeDataHash(currentPayload)
       const passphrase =
         core.SyncManager && core.SyncManager.settings
           ? core.SyncManager.settings.passphrase
           : ''
       if (!passphrase) {
-        return Promise.reject(new Error('Master Passphrase is required for cloud upload.'))
+        throw new Error('Master Passphrase is required for cloud upload.')
       }
 
+      let outboundCiphertext = encryptedText
+      if (!options.forcePassphraseRotation && currentDataHash !== initialDataHash) {
+        const enriched =
+          typeof core.SyncManager?._attachEncryptedOwnerKeyIfShop === 'function'
+            ? await core.SyncManager._attachEncryptedOwnerKeyIfShop(currentPayload)
+            : currentPayload
+        outboundCiphertext = await core.E2EE.encrypt(enriched, passphrase)
+      }
+
+      await self.init()
+      const docRef = self.db.collection(COLLECTIONS.WORKSHOP_SYNC).doc(syncCode)
       return Promise.all([
         docRef.get(),
         core.CryptoKeys.getOrCreateUserKeyPair(),
@@ -248,7 +261,7 @@ export function createFirestoreBackupMethods(core) {
           overrideCiphertext = '',
           overrideDataHash = ''
         }) => {
-          const cipherToWrite = overrideCiphertext || encryptedText
+          const cipherToWrite = overrideCiphertext || outboundCiphertext
           const hashToWrite = overrideDataHash || currentDataHash
           const serverTs = getServerTimestamp()
           return prepareFirestoreCiphertext({
@@ -271,6 +284,7 @@ export function createFirestoreBackupMethods(core) {
           }).then((prepared) => {
             if (self.getSyncCode() === syncCode) {
               self.lastSentCiphertext = prepared.parentCiphertext
+              self.lastSyncedHashKey = `${syncCode}:${hashToWrite}`
               if (!core.state.remoteHashHistory) core.state.remoteHashHistory = []
               if (hashToWrite && !core.state.remoteHashHistory.includes(hashToWrite)) {
                 core.state.remoteHashHistory.push(hashToWrite)
@@ -371,6 +385,7 @@ export function createFirestoreBackupMethods(core) {
                 remoteHash &&
                 remoteHash === currentDataHash
               ) {
+                self.lastSyncedHashKey = `${syncCode}:${remoteHash}`
                 return Promise.resolve()
               }
               const isAlreadyAuthorized =
@@ -403,16 +418,12 @@ export function createFirestoreBackupMethods(core) {
                     Array.isArray(core.state.remoteHashHistory) &&
                     core.state.remoteHashHistory.includes(remoteHash)
                 )
-                const writtenByPeer = Boolean(
-                  remoteData.writerPublicKey &&
-                    remoteData.writerPublicKey !== userKey.publicKeyBase64
-                )
                 if (isAlreadyAuthorized) {
-                  // If another workshop device wrote changes we have not yet merged locally,
-                  // merge them before uploading so concurrent edits never clobber peer updates.
+                  // If cloud holds an unseen snapshot (written by another device or restored owner tab),
+                  // merge before uploading so concurrent job/customer edits never clobber unseen remote state.
                   if (
                     !remoteAlreadySeen &&
-                    writtenByPeer &&
+                    remoteHash !== currentDataHash &&
                     !core.pendingProfileConflicts &&
                     typeof core.mergeStatePayloads === 'function'
                   ) {
@@ -483,7 +494,6 @@ export function createFirestoreBackupMethods(core) {
                             })
                           )
                       })
-                      .catch(() => performUpload({ isOwnerWrite, existingOwner, existingAllowed }))
                   }
                   return performUpload({ isOwnerWrite, existingOwner, existingAllowed })
                 }
@@ -559,13 +569,15 @@ export function createFirestoreBackupMethods(core) {
                         )
                       })
                   })
-                  .catch(() => performUpload({ isOwnerWrite, existingOwner, existingAllowed }))
               })
             })
         }
         return performUpload({ isOwnerWrite: true, existingOwner: '', existingAllowed: [] })
       })
-    })
+    }
+    const next = (self._uploadChain || Promise.resolve()).then(runUpload, runUpload)
+    self._uploadChain = next.catch(() => {})
+    return next
   },
 
   downloadBackup() {
@@ -665,84 +677,110 @@ export function createFirestoreBackupMethods(core) {
                   : ''
               if (!passphrase) return
 
-              // Ignore metadata-only Firestore updates (e.g. authorizeWorkshopSyncDevice adding a
-              // device to allowedPublicKeys) where the encrypted ciphertext did not change.
               const remoteSnapshotKey = `${syncCode}:${passphrase}:${data.ciphertext}`
               if (self.lastSeenRemoteKey && self.lastSeenRemoteKey === remoteSnapshotKey) {
                 return
               }
-              self.lastSeenRemoteKey = remoteSnapshotKey
 
-              const docRef = self.db.collection(COLLECTIONS.WORKSHOP_SYNC).doc(syncCode)
-              resolveFirestoreCiphertext({
-                docRef,
-                parentCiphertext: data.ciphertext,
-                passphrase,
-                E2EE: core.E2EE
-              })
-                .then((resolved) => resolved?.payload || null)
-                .then((remotePayload) => {
-                  if (!remotePayload) return
-                  const currentLocal = core.getPayloadFromState()
-                  const currentHash = core.computeDataHash(currentLocal)
-                  const remoteHash =
-                    data.hashOfdata || core.computeDataHash(remotePayload)
+              const processSnapshot = () => {
+                if (self.lastSeenRemoteKey && self.lastSeenRemoteKey === remoteSnapshotKey) {
+                  return Promise.resolve()
+                }
+                const docRef = self.db.collection(COLLECTIONS.WORKSHOP_SYNC).doc(syncCode)
+                return resolveFirestoreCiphertext({
+                  docRef,
+                  parentCiphertext: data.ciphertext,
+                  passphrase,
+                  E2EE: core.E2EE
+                })
+                  .then((resolved) => resolved?.payload || null)
+                  .then((remotePayload) => {
+                    if (!remotePayload) return
+                    const currentLocal = core.getPayloadFromState()
+                    const currentHash = core.computeDataHash(currentLocal)
+                    const remoteHash =
+                      data.hashOfdata || core.computeDataHash(remotePayload)
+                    const wasLocalDirty = Boolean(
+                      core.SyncManager?.buildMergeOptions &&
+                        core.SyncManager.buildMergeOptions(currentLocal).localDirty
+                    )
 
-                  if (remoteHash) {
-                    if (!core.state.remoteHashHistory) core.state.remoteHashHistory = []
-                    if (!core.state.remoteHashHistory.includes(remoteHash)) {
-                      core.state.remoteHashHistory.push(remoteHash)
-                      if (core.state.remoteHashHistory.length > 50) {
-                        core.state.remoteHashHistory.shift()
+                    if (remoteHash) {
+                      if (!core.state.remoteHashHistory) core.state.remoteHashHistory = []
+                      if (!core.state.remoteHashHistory.includes(remoteHash)) {
+                        core.state.remoteHashHistory.push(remoteHash)
+                        if (core.state.remoteHashHistory.length > 50) {
+                          core.state.remoteHashHistory.shift()
+                        }
                       }
                     }
-                  }
 
-                  if (currentHash !== remoteHash) {
-                    const mergeOpts = core.SyncManager?.buildMergeOptions
-                      ? core.SyncManager.buildMergeOptions(currentLocal)
-                      : {}
-                    const merged = core.mergeStatePayloads(currentLocal, remotePayload, mergeOpts)
-                    const detectedConflicts =
-                      mergeOpts.conflictStrategy === 'ask'
-                        ? core.detectSyncProfileConflicts(currentLocal, remotePayload, merged, {
-                            lastSyncedAt: mergeOpts.lastSyncedAt,
-                            localDirty: mergeOpts.localDirty,
-                            includeAllFields: true,
-                            includeItems: true
-                          })
-                        : null
-                    const mergedHash = core.computeDataHash(merged)
-                    if (mergedHash !== currentHash) {
-                      core.applyPayloadToState(merged)
-                      core.saveState(true)
-                      core.emitChange('multi_device_sync', { syncCode, remoteHash })
+                    let needsWriteBack = false
+                    if (currentHash !== remoteHash) {
+                      const mergeOpts = core.SyncManager?.buildMergeOptions
+                        ? core.SyncManager.buildMergeOptions(currentLocal)
+                        : {}
+                      const merged = core.mergeStatePayloads(currentLocal, remotePayload, mergeOpts)
+                      const detectedConflicts =
+                        mergeOpts.conflictStrategy === 'ask'
+                          ? core.detectSyncProfileConflicts(currentLocal, remotePayload, merged, {
+                              lastSyncedAt: mergeOpts.lastSyncedAt,
+                              localDirty: mergeOpts.localDirty,
+                              includeAllFields: true,
+                              includeItems: true
+                            })
+                          : null
+                      const mergedHash = core.computeDataHash(merged)
+                      if (mergedHash !== currentHash) {
+                        core.applyPayloadToState(merged)
+                        core.saveState(true)
+                        core.emitChange('multi_device_sync', { syncCode, remoteHash })
+                      }
+                      const computeShared =
+                        typeof core.computeSharedDataHash === 'function'
+                          ? (p) => core.computeSharedDataHash(p)
+                          : (p) => core.computeDataHash(p)
+                      needsWriteBack =
+                        !detectedConflicts &&
+                        computeShared(merged) !== computeShared(remotePayload)
+                      if (
+                        remotePayload.wrappedShopOwnerKeypair &&
+                        core.SyncManager?._captureWrappedOwnerKey
+                      ) {
+                        core.SyncManager._captureWrappedOwnerKey(remotePayload)
+                      }
+                      if (detectedConflicts) {
+                        core.pendingProfileConflicts = detectedConflicts
+                        core.emitChange('profile_conflict', { conflicts: detectedConflicts })
+                      } else if (!needsWriteBack && core.SyncManager?.markSyncedNow) {
+                        self.lastSyncedHashKey = `${syncCode}:${mergedHash}`
+                        core.SyncManager.markSyncedNow()
+                      } else if (needsWriteBack && core.SyncManager?.broadcastWriteDebounced) {
+                        core.SyncManager.broadcastWriteDebounced(null, 300)
+                      }
+                    } else if (!wasLocalDirty) {
+                      self.lastSyncedHashKey = `${syncCode}:${remoteHash}`
                     }
-                    if (
-                      remotePayload.wrappedShopOwnerKeypair &&
-                      core.SyncManager?._captureWrappedOwnerKey
-                    ) {
-                      core.SyncManager._captureWrappedOwnerKey(remotePayload)
+                    self.lastSeenRemoteKey = remoteSnapshotKey
+                  })
+                  .catch((err) => {
+                    console.warn('Firestore live sync decrypt error:', err)
+                    if (isWrongPassphraseError(err)) {
+                      core.emitChange('sync_error', {
+                        target: 'firestore',
+                        syncCode,
+                        code: 'WRONG_PASSPHRASE',
+                        message: formatUserError(err, { kind: 'channel', syncCode })
+                      })
                     }
-                    if (detectedConflicts) {
-                      core.pendingProfileConflicts = detectedConflicts
-                      core.emitChange('profile_conflict', { conflicts: detectedConflicts })
-                    } else if (core.SyncManager?.markSyncedNow) {
-                      core.SyncManager.markSyncedNow()
-                    }
-                  }
-                })
-                .catch((err) => {
-                  console.warn('Firestore live sync decrypt error:', err)
-                  if (isWrongPassphraseError(err)) {
-                    core.emitChange('sync_error', {
-                      target: 'firestore',
-                      syncCode,
-                      code: 'WRONG_PASSPHRASE',
-                      message: formatUserError(err, { kind: 'channel', syncCode })
-                    })
-                  }
-                })
+                  })
+              }
+
+              const nextIncoming = (self._incomingChain || Promise.resolve()).then(
+                processSnapshot,
+                processSnapshot
+              )
+              self._incomingChain = nextIncoming.catch(() => {})
             },
             (err) => {
               console.warn('Firestore multi-device onSnapshot error:', err)

@@ -3686,4 +3686,247 @@ describe('Sync, Encryption, LAN & Conflict Resolution', () => {
       localFirst.SyncTargets.Firestore.db = origDb
     }
   })
+
+  it('prevents removed job services from resurrecting, handles clock skew monotonically, and hardens Firestore & LAN concurrent job sync', async () => {
+    localFirst.setRole('shop', {
+      displayName: 'Alice Owner',
+      shopName: 'Camden Sync Shop',
+      openingHours: 'Mon-Sat 09:00-18:00'
+    })
+
+    // 1. Removing a service from a job records deletedServiceIds and prevents zombie resurrection on merge/updateLog replay
+    await localFirst.saveJob({
+      id: 'job_svc_tomb',
+      name: 'Trek FX 3',
+      status: 'Booked',
+      services: [
+        { id: 'svc_keep_1', type: 'part', title: 'Inner Tube', itemPrice: 8, labourPrice: 12, price: 20, num: 1 },
+        { id: 'svc_drop_2', type: 'part', title: 'Old Saddle', itemPrice: 30, labourPrice: 10, price: 40, num: 1 }
+      ]
+    })
+    const staleDeviceBPayload = JSON.parse(JSON.stringify(localFirst.getPayloadFromState()))
+    staleDeviceBPayload.jobs[0].services.push({
+      id: 'svc_peer_new_3',
+      type: 'labour',
+      title: 'Gear Tune',
+      itemPrice: 0,
+      labourPrice: 25,
+      price: 25,
+      num: 1
+    })
+    staleDeviceBPayload.updateLog = [
+      {
+        id: 'evt_stale_peer_job',
+        type: 'habit_upsert',
+        habitId: 'job_svc_tomb',
+        habitData: JSON.parse(JSON.stringify(staleDeviceBPayload.jobs[0])),
+        timestamp: Date.now() + 5000
+      }
+    ]
+
+    const localJob = localFirst.state.jobs.find((j) => j.id === 'job_svc_tomb')
+    localJob.services = localJob.services.filter((s) => s.id !== 'svc_drop_2')
+    await localFirst.saveJob(localJob)
+    expect(localFirst.state.jobs[0].deletedServiceIds).toContain('svc_drop_2')
+
+    const mergedAfterRemoval = localFirst.mergeStatePayloads(
+      localFirst.getPayloadFromState(),
+      staleDeviceBPayload
+    )
+    const mergedSvcJob = mergedAfterRemoval.jobs.find((j) => j.id === 'job_svc_tomb')
+    expect(mergedSvcJob.services.some((s) => s.id === 'svc_drop_2')).toBe(false)
+    expect(mergedSvcJob.services.some((s) => s.id === 'svc_keep_1')).toBe(true)
+    expect(mergedSvcJob.services.some((s) => s.id === 'svc_peer_new_3')).toBe(true)
+
+    // 2. Clock skew + repeated job saves: monotonic updatedAt, coalesced habit_upsert, and consistent status/logs
+    const aheadUpdatedAt = Date.now() + 600000
+    await localFirst.saveJob({
+      id: 'job_clock_skew',
+      name: 'Canyon Grail',
+      status: 'Booked',
+      services: []
+    })
+    const skewJob = localFirst.state.jobs.find((j) => j.id === 'job_clock_skew')
+    skewJob.updatedAt = aheadUpdatedAt
+    skewJob.logs = { '2026-12-09': { count: 2, note: 'Initial check' } }
+    localFirst.saveState(true)
+
+    await localFirst.updateJobStatus('job_clock_skew', 'ToDo', 'Starting strip')
+    const afterSkewEdit = localFirst.state.jobs.find((j) => j.id === 'job_clock_skew')
+    expect(afterSkewEdit.updatedAt).toBeGreaterThan(aheadUpdatedAt)
+    expect(getStatus(afterSkewEdit)).toBe('ToDo')
+    expect(
+      (localFirst.state.updateLog || []).filter(
+        (e) => e.type === 'habit_upsert' && e.habitId === 'job_clock_skew'
+      ).length
+    ).toBe(1)
+
+    // 3. Re-saving a deleted job ID clears deletedJobIds so it isn't dropped on reload/merge
+    localFirst.deleteJob('job_clock_skew')
+    expect(localFirst.state.deletedJobIds).toContain('job_clock_skew')
+    await localFirst.saveJob({ id: 'job_clock_skew', name: 'Canyon Grail Reopened', status: 'ToDo', services: [] })
+    expect(localFirst.state.deletedJobIds).not.toContain('job_clock_skew')
+    expect(localFirst.state.jobs.some((j) => j.id === 'job_clock_skew')).toBe(true)
+
+    // 4. broadcastWrite does not block localLan with Firestore remoteHashHistory, and broadcastWriteDebounced uses fresh post-merge state
+    const pass = 'Sync-MultiTarget-2026!'
+    localFirst.SyncManager.settings.passphrase = pass
+    localFirst.SyncManager.settings.enabledTargets = ['localLan']
+    localFirst.SyncTargets.Firestore.setSyncCode('MULTI-JOB-01')
+    const currentHash = localFirst.computeDataHash(localFirst.getPayloadFromState())
+    localFirst.state.remoteHashHistory = [currentHash]
+    const lanUploadSpy = vi
+      .spyOn(localFirst.SyncTargets.LocalLAN, 'uploadShardedBuckets')
+      .mockResolvedValue([])
+    try {
+      await localFirst.SyncManager.broadcastWrite()
+      expect(lanUploadSpy).toHaveBeenCalledTimes(1)
+    } finally {
+      lanUploadSpy.mockRestore()
+    }
+
+    vi.useFakeTimers()
+    const capturedBroadcastPayloads = []
+    const bwSpy = vi
+      .spyOn(localFirst.SyncManager, 'broadcastWrite')
+      .mockImplementation(async (p) => {
+        capturedBroadcastPayloads.push(p)
+        return []
+      })
+    try {
+      localFirst.SyncManager.broadcastWriteDebounced(null, 300)
+      await localFirst.saveJob({
+        id: 'job_fresh_after_debounce',
+        name: 'Fresh Debounce Bike',
+        status: 'Booked',
+        services: []
+      })
+      await vi.advanceTimersByTimeAsync(350)
+      expect(capturedBroadcastPayloads.length).toBeGreaterThanOrEqual(1)
+      const latestSent = capturedBroadcastPayloads[capturedBroadcastPayloads.length - 1]
+      expect(latestSent.jobs.some((j) => j.id === 'job_fresh_after_debounce')).toBe(true)
+    } finally {
+      bwSpy.mockRestore()
+      vi.useRealTimers()
+    }
+
+    // 5. Same writerPublicKey unseen remote doc is still merged before uploadBackup overwrites,
+    //    and concurrent uploadBackup calls serialize cleanly in order
+    localFirst.SyncManager.settings.enabledTargets = ['firestore']
+    const ownerKp = await CryptoKeys.getOrCreateUserKeyPair()
+    const unseenRemotePayload = JSON.parse(JSON.stringify(localFirst.getPayloadFromState()))
+    unseenRemotePayload.jobs.push({
+      id: 'job_from_other_tab',
+      name: 'Other Tab Same Key Bike',
+      status: 'Ready',
+      Ready: (Date.now() + 9000).toString(36),
+      services: [],
+      updatedAt: Date.now() + 9000
+    })
+    const encUnseenRemote = await E2EE.encrypt(unseenRemotePayload, pass)
+    const unseenRemoteHash = localFirst.computeDataHash(unseenRemotePayload)
+    const uploadedDocs = []
+    let remoteStateDoc = {
+      ciphertext: encUnseenRemote,
+      hashOfdata: unseenRemoteHash,
+      ownerPublicKey: ownerKp.publicKeyBase64,
+      writerPublicKey: ownerKp.publicKeyBase64,
+      allowedPublicKeys: [ownerKp.publicKeyBase64]
+    }
+    const origInit = localFirst.SyncTargets.Firestore.init
+    const origDb = localFirst.SyncTargets.Firestore.db
+    localFirst.SyncTargets.Firestore.init = async () => {}
+    localFirst.SyncTargets.Firestore.db = {
+      collection: () => ({
+        doc: () => ({
+          get: async () => ({
+            exists: true,
+            data: () => remoteStateDoc
+          }),
+          set: async (docData) => {
+            await new Promise((r) => setTimeout(r, 20))
+            uploadedDocs.push(docData)
+            remoteStateDoc = { ...remoteStateDoc, ...docData }
+          }
+        })
+      })
+    }
+    try {
+      const localEnc1 = await E2EE.encrypt(localFirst.getPayloadFromState(), pass)
+      const p1 = localFirst.SyncTargets.Firestore.uploadBackup(localEnc1)
+      await localFirst.saveJob({
+        id: 'job_queued_second',
+        name: 'Queued Concurrent Job',
+        status: 'ToDo',
+        services: []
+      })
+      const localEnc2 = await E2EE.encrypt(localFirst.getPayloadFromState(), pass)
+      const p2 = localFirst.SyncTargets.Firestore.uploadBackup(localEnc2)
+      await Promise.all([p1, p2])
+      expect(uploadedDocs.length).toBeGreaterThanOrEqual(1)
+      const finalDecoded = await E2EE.decrypt(
+        uploadedDocs[uploadedDocs.length - 1].ciphertext,
+        pass
+      )
+      expect(finalDecoded.jobs.some((j) => j.id === 'job_from_other_tab')).toBe(true)
+      expect(finalDecoded.jobs.some((j) => j.id === 'job_queued_second')).toBe(true)
+    } finally {
+      localFirst.SyncTargets.Firestore.init = origInit
+      localFirst.SyncTargets.Firestore.db = origDb
+    }
+
+    // 6. LocalLAN _applyIncomingCiphertext serializes concurrent bucket bursts & pushes unshared merged jobs back
+    localFirst.SyncManager.settings.enabledTargets = ['localLan']
+    localFirst.SyncManager.markSyncedNow(localFirst.getPayloadFromState())
+    await localFirst.saveJob({
+      id: 'job_offline_local_lan',
+      name: 'Offline Local LAN Bike',
+      status: 'Booked',
+      services: []
+    })
+    const remoteLanPartsPayload = {
+      ...localFirst.getPayloadFromState(),
+      parts: [
+        ...(localFirst.getPayloadFromState().parts || []),
+        { id: 'part_burst_1', shopId: localFirst.getActiveShopId(), title: 'Burst Part', itemPrice: 12, updatedAt: Date.now() + 3000 }
+      ]
+    }
+    const remoteLanJobsPayload = {
+      ...localFirst.getPayloadFromState(),
+      jobs: [
+        {
+          id: 'job_burst_remote',
+          name: 'Remote LAN Burst Job',
+          status: 'ToDo',
+          services: [],
+          updatedAt: Date.now() + 4000
+        }
+      ]
+    }
+    const encBurstParts = await E2EE.encrypt(
+      localFirst.splitPayloadIntoBuckets(remoteLanPartsPayload).parts,
+      pass
+    )
+    const encBurstJobs = await E2EE.encrypt(
+      localFirst.splitPayloadIntoBuckets(remoteLanJobsPayload).jobs,
+      pass
+    )
+    const writeBackSpy = vi
+      .spyOn(localFirst.SyncManager, 'broadcastWriteDebounced')
+      .mockResolvedValue([])
+    try {
+      const [r1, r2] = await Promise.all([
+        localFirst.SyncTargets.LocalLAN._applyIncomingCiphertext(encBurstParts, 'peer_lan_dev', 'parts'),
+        localFirst.SyncTargets.LocalLAN._applyIncomingCiphertext(encBurstJobs, 'peer_lan_dev', 'jobs')
+      ])
+      expect(r1).toBe(true)
+      expect(r2).toBe(true)
+      expect(localFirst.state.parts.some((p) => p.id === 'part_burst_1')).toBe(true)
+      expect(localFirst.state.jobs.some((j) => j.id === 'job_burst_remote')).toBe(true)
+      expect(localFirst.state.jobs.some((j) => j.id === 'job_offline_local_lan')).toBe(true)
+      expect(writeBackSpy).toHaveBeenCalled()
+    } finally {
+      writeBackSpy.mockRestore()
+    }
+  })
 })

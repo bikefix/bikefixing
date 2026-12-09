@@ -121,6 +121,7 @@ class LocalFirstCore extends EventTarget {
     this.CLIENT_ID = this._initClientId()
     this.state = createInitialState()
     this._saveStateDebounceTimer = null
+    this._lastKnownJobServiceIds = new Map()
     this._setupNotificationService()
     this._setupSyncTargets()
     this._setupSyncManager()
@@ -479,6 +480,7 @@ class LocalFirstCore extends EventTarget {
     this._setupSyncManager()
     this._idbHydrated = false
     this._lastLoadedRawJson = null
+    this._lastKnownJobServiceIds = new Map()
     this.state = createInitialState()
     this.emitChange('reset')
   }
@@ -1489,11 +1491,21 @@ class LocalFirstCore extends EventTarget {
       this.pruneUpdateLog()
     }
 
-    const now = Date.now()
+    const rawNow = Date.now()
+    const eventDataTs = Number(eventData?.habitData?.updatedAt || 0) || 0
+    const now = eventDataTs > rawNow ? eventDataTs : rawNow
     const evt = {
       id: 'evt_' + Math.random().toString(36).substring(2, 9) + '_' + now,
       timestamp: now,
       ...(eventData || {})
+    }
+
+    // Coalesce repeated local habit_upsert snapshots for the same job so updateLog stays compact.
+    if (evt.type === 'habit_upsert' && evt.habitId) {
+      this.state.updateLog = this.state.updateLog.filter(
+        (existing) =>
+          !(existing && existing.type === 'habit_upsert' && existing.habitId === evt.habitId)
+      )
     }
 
     let isDuplicate = false
@@ -3372,6 +3384,9 @@ class LocalFirstCore extends EventTarget {
     if (Array.isArray(habit.bookingTriage) && habit.bookingTriage.length > 0) {
       base.bookingTriage = habit.bookingTriage.map((t) => String(t))
     }
+    if (Array.isArray(habit.deletedServiceIds) && habit.deletedServiceIds.length > 0) {
+      base.deletedServiceIds = Array.from(new Set(habit.deletedServiceIds.filter(Boolean)))
+    }
     STATUSES.forEach((st) => {
       if (habit[st]) base[st] = habit[st]
     })
@@ -3605,20 +3620,16 @@ class LocalFirstCore extends EventTarget {
     }
 
     if (parsed.remoteHashHistory && Array.isArray(parsed.remoteHashHistory)) {
-      const hashMap = new Map()
+      const mergedHashes = []
+      const seenHashes = new Set()
       ;[...(this.state.remoteHashHistory || []), ...parsed.remoteHashHistory].forEach((item) => {
-        if (item && item.hash) {
-          if (
-            !hashMap.has(item.hash) ||
-            (item.timestamp || 0) > (hashMap.get(item.hash).timestamp || 0)
-          ) {
-            hashMap.set(item.hash, item)
-          }
-        }
+        const hashStr =
+          typeof item === 'string' ? item : item && typeof item.hash === 'string' ? item.hash : ''
+        if (!hashStr || seenHashes.has(hashStr)) return
+        seenHashes.add(hashStr)
+        mergedHashes.push(hashStr)
       })
-      this.state.remoteHashHistory = Array.from(hashMap.values())
-        .sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0))
-        .slice(0, 30)
+      this.state.remoteHashHistory = mergedHashes.slice(-50)
     }
 
     const incomingDeletedBikes = parsed.deletedBikeIds || []
@@ -3875,12 +3886,25 @@ class LocalFirstCore extends EventTarget {
       habitObj.status = getStatus(habitObj)
 
       if (h.sharing) habitObj.sharing = h.sharing
+      if (Array.isArray(h.deletedServiceIds) && h.deletedServiceIds.length > 0) {
+        habitObj.deletedServiceIds = Array.from(new Set(h.deletedServiceIds.filter(Boolean)))
+      }
       if (h._lastUploadedDataHash) habitObj._lastUploadedDataHash = h._lastUploadedDataHash
       if (Array.isArray(h._notifiedChatMessageIds)) {
         habitObj._notifiedChatMessageIds = h._notifiedChatMessageIds
       }
       this._ensureBikeForJob(habitObj)
       return habitObj
+    })
+
+    if (!this._lastKnownJobServiceIds) this._lastKnownJobServiceIds = new Map()
+    this._lastKnownJobServiceIds.clear()
+    this.state.jobs.forEach((j) => {
+      if (!j || !j.id) return
+      const svcIds = new Set(
+        (Array.isArray(j.services) ? j.services : []).map((s) => s && s.id).filter(Boolean)
+      )
+      this._lastKnownJobServiceIds.set(j.id, svcIds)
     })
 
     this.backfillCustomersFromBikesAndJobs()
@@ -4131,7 +4155,8 @@ class LocalFirstCore extends EventTarget {
           this.SyncManager.isTargetEnabled('firestore') ||
           this.SyncManager.isTargetEnabled('localLan')
         ) {
-          this.SyncManager.broadcastWriteDebounced(payload, 300)
+          // Pass null so the debounced flush always encrypts the freshest post-merge state.
+          this.SyncManager.broadcastWriteDebounced(null, 300)
         }
       }
       if (
@@ -4589,7 +4614,9 @@ class LocalFirstCore extends EventTarget {
         services: Array.isArray(existingJob.services) ? [...existingJob.services] : []
       }
     }
-    habit.updatedAt = Date.now()
+    const prevUpdatedAt = Number(existingJob?.updatedAt || habit.updatedAt || 0) || 0
+    const nowMs = Date.now()
+    habit.updatedAt = nowMs > prevUpdatedAt ? nowMs : prevUpdatedAt + 1
     if (!habit.createdAt) habit.createdAt = this.getTodayKey()
     if (!habit.createdByRole && this.state.role) {
       habit.createdByRole = this.state.role
@@ -4635,6 +4662,40 @@ class LocalFirstCore extends EventTarget {
     habit.status = getStatus(habit)
 
     const idx = this.state.jobs.findIndex((h) => h.id === habit.id)
+    if (!this._lastKnownJobServiceIds) this._lastKnownJobServiceIds = new Map()
+    const currentSvcIds = new Set(
+      (Array.isArray(habit.services) ? habit.services : []).map((s) => s && s.id).filter(Boolean)
+    )
+    const knownPrevIds = this._lastKnownJobServiceIds.get(habit.id) || new Set()
+    const existingSvcIds = new Set(
+      (existingJob && existingJob !== habit && Array.isArray(existingJob.services)
+        ? existingJob.services
+        : []
+      )
+        .map((s) => s && s.id)
+        .filter(Boolean)
+    )
+    const nextDeletedServices = new Set(
+      Array.isArray(habit.deletedServiceIds) ? habit.deletedServiceIds.filter(Boolean) : []
+    )
+    knownPrevIds.forEach((sid) => {
+      if (!currentSvcIds.has(sid)) nextDeletedServices.add(sid)
+    })
+    existingSvcIds.forEach((sid) => {
+      if (!currentSvcIds.has(sid)) nextDeletedServices.add(sid)
+    })
+    currentSvcIds.forEach((sid) => nextDeletedServices.delete(sid))
+    if (nextDeletedServices.size > 0) {
+      habit.deletedServiceIds = Array.from(nextDeletedServices)
+    } else if (habit.deletedServiceIds) {
+      delete habit.deletedServiceIds
+    }
+    this._lastKnownJobServiceIds.set(habit.id, currentSvcIds)
+
+    if (Array.isArray(this.state.deletedJobIds) && this.state.deletedJobIds.includes(habit.id)) {
+      this.state.deletedJobIds = this.state.deletedJobIds.filter((id) => id !== habit.id)
+    }
+
     if (idx >= 0) {
       this.state.jobs[idx] = { ...this.state.jobs[idx], ...habit }
       habit = this.state.jobs[idx]
@@ -4698,7 +4759,8 @@ class LocalFirstCore extends EventTarget {
 
     job[newStatus] = nextHash
     job.status = newStatus
-    job.updatedAt = Date.now()
+    const prevJobUpdated = Number(job.updatedAt || 0) || 0
+    job.updatedAt = Math.max(Date.now(), prevJobUpdated + 1)
 
     if (newStatus === 'Ready' || newStatus === 'Collected') {
       const linkedBike =
@@ -4928,7 +4990,8 @@ class LocalFirstCore extends EventTarget {
             ...(unverified ? { unverified: true } : {})
           }
         }
-        habit.updatedAt = Date.now()
+        const prevLogJobUpdated = Number(habit.updatedAt || 0) || 0
+        habit.updatedAt = Math.max(Date.now(), prevLogJobUpdated + 1)
       }
     }
     this.recordUpdateEvent({

@@ -1537,7 +1537,7 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
                     </button>`
                   : ''
               }
-              ${['All', ...STATUSES]
+              ${['All', ...STATUSES.filter((st) => st !== 'filed')]
                 .map(
                   (st) => `
                     <button

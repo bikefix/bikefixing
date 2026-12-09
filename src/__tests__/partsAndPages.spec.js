@@ -2058,11 +2058,12 @@ describe('Parts Catalogue, Pictures & Storefront Pages', () => {
       status: 'ToDo'
     })
 
-    // 1. Shop Owner on /jobs (jobs list) -> status filter categories ARE shown
+    // 1. Shop Owner on /jobs (jobs list) -> status filter categories ARE shown (without 'filed')
     const shopJobsEl = document.createElement('div')
     const cleanupShopJobs = renderJobsView(shopJobsEl, {}, {}, { section: 'jobs' })
     expect(shopJobsEl.querySelector('[data-testid="shop-jobs-filter-bar"]')).not.toBeNull()
-    expect(shopJobsEl.querySelectorAll('[data-status-filter]').length).toBeGreaterThanOrEqual(7)
+    expect(shopJobsEl.querySelectorAll('[data-status-filter]').length).toBe(7)
+    expect(shopJobsEl.querySelector('[data-status-filter="filed"]')).toBeNull()
     expect(shopJobsEl.querySelector('[data-testid="jobs-list"]')).not.toBeNull()
 
     // Clicking Parts hides status categories & jobs list

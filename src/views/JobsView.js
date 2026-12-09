@@ -1320,11 +1320,6 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
               >
                 Options
               </a>
-              ${
-                showCreateForm || !isShowingJobsList
-                  ? `<a href="/jobs" class="local-first-pill" data-testid="nav-all-jobs-pill">&larr; All Jobs</a>`
-                  : ''
-              }
             </div>
           </div>
           <div class="jobs-header-actions">
@@ -1363,12 +1358,19 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
                 : ''
             }
             ${
-              isShop || isReceptionist || isCustomer
-                ? `
+              isShowingJobsList
+                ? isShop || isReceptionist || isCustomer
+                  ? `
               <button type="button" id="btn-toggle-create" class="btn btn-primary" data-testid="btn-new-job">
                 + Job
               </button>
-            ` : ''
+            `
+                  : ''
+                : `
+              <a href="${escapeAttr(preserveEmulatorQuery('/jobs'))}" id="btn-back-to-jobs" class="btn btn-primary" data-testid="btn-jobs-link">
+                Jobs
+              </a>
+            `
             }
           </div>
         </div>
@@ -2915,6 +2917,27 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
       syncCreateFormShopContext = null
     }
 
+    const backToJobsBtn = wrapper.querySelector('#btn-back-to-jobs')
+    if (backToJobsBtn) {
+      backToJobsBtn.addEventListener('click', (e) => {
+        if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) {
+          return
+        }
+        e.preventDefault()
+        showDeskCheckInModal = false
+        deskCheckInPrintPlacard = false
+        showShopPages = false
+        editingShopPageId = null
+        showPartsCatalogue = false
+        partsCatPath = ''
+        showCustomersPanel = false
+        showImportForm = false
+        showCreateForm = false
+        syncRouteUrl('/jobs')
+        render()
+      })
+    }
+
     const toggleCreateBtn = wrapper.querySelector('#btn-toggle-create')
     if (toggleCreateBtn) {
       toggleCreateBtn.addEventListener('click', () => {
@@ -3340,7 +3363,32 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
       pendingBackgroundRender = true
       return
     }
+    const draftValues = new Map()
+    const activeId =
+      typeof document !== 'undefined' &&
+      document.activeElement &&
+      wrapper.contains(document.activeElement)
+        ? document.activeElement.id
+        : ''
+    wrapper
+      .querySelectorAll(
+        '[data-testid="pending-approval-section"] input[id], [data-testid="create-job-panel"] input[id], [data-testid="create-job-panel"] textarea[id]'
+      )
+      .forEach((el) => {
+        if (el.id && (el.value || el.id === activeId)) {
+          draftValues.set(el.id, el.value)
+        }
+      })
     render()
+    draftValues.forEach((val, id) => {
+      const nextEl = wrapper.querySelector(`#${CSS.escape ? CSS.escape(id) : id}`)
+      if (nextEl && 'value' in nextEl && nextEl.value !== val) {
+        nextEl.value = val
+      }
+      if (nextEl && id === activeId && typeof nextEl.focus === 'function') {
+        nextEl.focus()
+      }
+    })
   }
 
   const unsub = localFirst.subscribe((detail) => {

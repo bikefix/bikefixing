@@ -1482,10 +1482,12 @@ class LocalFirstCore extends EventTarget {
     return this.state.updateLog
   }
 
-  recordUpdateEvent(eventData) {
+  recordUpdateEvent(eventData, { skipPrune = false } = {}) {
     if (!this.state) return null
     if (!Array.isArray(this.state.updateLog)) this.state.updateLog = []
-    this.pruneUpdateLog()
+    if (!skipPrune) {
+      this.pruneUpdateLog()
+    }
 
     const now = Date.now()
     const evt = {
@@ -1494,8 +1496,12 @@ class LocalFirstCore extends EventTarget {
       ...(eventData || {})
     }
 
-    const isDuplicate = this.state.updateLog.some(
-      (existing) =>
+    let isDuplicate = false
+    for (let i = this.state.updateLog.length - 1; i >= 0; i--) {
+      const existing = this.state.updateLog[i]
+      if (!existing) continue
+      if (evt.timestamp - existing.timestamp >= 500) break
+      if (
         existing.type === evt.type &&
         existing.habitId === evt.habitId &&
         existing.bikeId === evt.bikeId &&
@@ -1504,7 +1510,11 @@ class LocalFirstCore extends EventTarget {
         existing.dateKey === evt.dateKey &&
         existing.count === evt.count &&
         Math.abs(existing.timestamp - evt.timestamp) < 500
-    )
+      ) {
+        isDuplicate = true
+        break
+      }
+    }
 
     if (!isDuplicate) {
       this.state.updateLog.push(evt)
@@ -2901,6 +2911,7 @@ class LocalFirstCore extends EventTarget {
     if (!this.state) this.state = createInitialState()
     if (!Array.isArray(this.state.customers)) this.state.customers = []
     if (!Array.isArray(this.state.bikes)) this.state.bikes = []
+    this.pruneUpdateLog()
 
     const normalizeHeader = (h) =>
       String(h || '')
@@ -2932,8 +2943,19 @@ class LocalFirstCore extends EventTarget {
       notes: idxOf('notes', 'customernotes', 'receptionnotes', 'comments', 'memo')
     }
 
+    let maxBikeSlot = 6
+    for (const h of headers) {
+      const m = h.match(
+        /^(?:bike(?:name|make|model|year|type|notes|description)|frame(?:number|no)|serial(?:number|no))(\d+)$/
+      )
+      if (m) {
+        const n = Number(m[1])
+        if (Number.isInteger(n) && n > maxBikeSlot) maxBikeSlot = n
+      }
+    }
+
     const bikeSlots = []
-    for (let n = 1; n <= 6; n++) {
+    for (let n = 1; n <= maxBikeSlot; n++) {
       const slot = {
         name: idxOf(`bikename${n}`),
         make: idxOf(`bikemake${n}`),
@@ -2958,6 +2980,30 @@ class LocalFirstCore extends EventTarget {
         bikeSlots.push(slot)
       }
     }
+
+    const customerIndexById = new Map()
+    this.state.customers.forEach((c, idx) => {
+      if (c && c.id) customerIndexById.set(c.id, idx)
+    })
+    const bikesByCustomerId = new Map()
+    const unlinkedBikes = []
+    this.state.bikes.forEach((b) => {
+      if (!b) return
+      if (b.customerId) {
+        if (!bikesByCustomerId.has(b.customerId)) bikesByCustomerId.set(b.customerId, [])
+        bikesByCustomerId.get(b.customerId).push(b)
+      } else {
+        unlinkedBikes.push(b)
+      }
+    })
+    const deletedCustomerSet =
+      Array.isArray(this.state.deletedCustomerIds) && this.state.deletedCustomerIds.length > 0
+        ? new Set(this.state.deletedCustomerIds)
+        : null
+    const deletedBikeSet =
+      Array.isArray(this.state.deletedBikeIds) && this.state.deletedBikeIds.length > 0
+        ? new Set(this.state.deletedBikeIds)
+        : null
 
     const cell = (r, index) => (index >= 0 && index < r.length ? String(r[index] || '').trim() : '')
 
@@ -2992,8 +3038,10 @@ class LocalFirstCore extends EventTarget {
         continue
       }
 
+      const existingById =
+        rawId && customerIndexById.has(rawId) ? this.state.customers[customerIndexById.get(rawId)] : null
       const existing = rawId
-        ? this.getCustomer(rawId)
+        ? existingById
         : this.findMatchingCustomer({ externalId, name, phone, email })
 
       const id =
@@ -3043,26 +3091,38 @@ class LocalFirstCore extends EventTarget {
         continue
       }
 
-      const existingIdx = this.state.customers.findIndex((c) => c && c.id === id)
+      const existingIdx = customerIndexById.has(id) ? customerIndexById.get(id) : -1
       if (existingIdx >= 0) {
         this.state.customers[existingIdx] = serialized
         updatedCount++
       } else {
+        customerIndexById.set(id, this.state.customers.length)
         this.state.customers.push(serialized)
         importedCount++
       }
 
-      if (Array.isArray(this.state.deletedCustomerIds)) {
+      if (deletedCustomerSet && deletedCustomerSet.delete(id)) {
         this.state.deletedCustomerIds = this.state.deletedCustomerIds.filter((d) => d !== id)
       }
 
-      this.recordUpdateEvent({
-        type: 'customer_upsert',
-        customerId: id,
-        customerData: serialized
-      })
+      this.recordUpdateEvent(
+        {
+          type: 'customer_upsert',
+          customerId: id,
+          customerData: serialized
+        },
+        { skipPrune: true }
+      )
 
-      const custBikes = this.getBikesForCustomer(serialized.id)
+      const linkedList = bikesByCustomerId.get(serialized.id) || []
+      const matchedUnlinked =
+        unlinkedBikes.length > 0
+          ? unlinkedBikes.filter((b) => this._entityMatchesCustomer(b, serialized))
+          : []
+      const preExistingBikes =
+        matchedUnlinked.length > 0 ? [...linkedList, ...matchedUnlinked] : linkedList.slice()
+      const claimedExistingIds = new Set()
+
       for (let sIdx = 0; sIdx < bikeSlots.length; sIdx++) {
         const slot = bikeSlots[sIdx]
         const bikeName = cell(r, slot.name)
@@ -3072,10 +3132,13 @@ class LocalFirstCore extends EventTarget {
         const bikeType = cell(r, slot.type)
         const frameNumber = cell(r, slot.frameNumber)
         const bikeNotes = cell(r, slot.notes)
-        if (!bikeName && !bikeMake && !bikeModel && !frameNumber) continue
+        if (!bikeName && !bikeMake && !bikeModel && !frameNumber && !bikeType && !bikeYear && !bikeNotes) {
+          continue
+        }
 
-        const matchingBike = custBikes.find(
+        const matchingBike = preExistingBikes.find(
           (b) =>
+            !claimedExistingIds.has(b.id) &&
             String(b.make || '').trim().toLowerCase() === bikeMake.toLowerCase() &&
             String(b.model || '').trim().toLowerCase() === bikeModel.toLowerCase() &&
             String(b.name || '').trim().toLowerCase() === bikeName.toLowerCase() &&
@@ -3083,45 +3146,57 @@ class LocalFirstCore extends EventTarget {
               !b.frameNumber ||
               String(b.frameNumber).trim().toLowerCase() === frameNumber.toLowerCase())
         )
-        if (!matchingBike) {
-          const bikeId =
-            'bike_' +
-            now.toString(36) +
-            '_' +
-            i +
-            '_' +
-            (sIdx + 1) +
-            '_' +
-            Math.random().toString(36).substring(2, 5)
-          const serializedBike = this._serializeBike({
-            id: bikeId,
-            name: bikeName,
-            make: bikeMake,
-            model: bikeModel,
-            year: bikeYear,
-            bikeType,
-            frameNumber,
-            notes: bikeNotes,
+        if (matchingBike) {
+          claimedExistingIds.add(matchingBike.id)
+          continue
+        }
+
+        const bikeId =
+          'bike_' +
+          now.toString(36) +
+          '_' +
+          i +
+          '_' +
+          (sIdx + 1) +
+          '_' +
+          Math.random().toString(36).substring(2, 5)
+        const serializedBike = this._serializeBike({
+          id: bikeId,
+          name: bikeName,
+          make: bikeMake,
+          model: bikeModel,
+          year: bikeYear,
+          bikeType,
+          frameNumber,
+          notes: bikeNotes,
+          phone: serialized.phone,
+          customerId: serialized.id,
+          customer: {
+            name: serialized.name,
             phone: serialized.phone,
-            customerId: serialized.id,
-            customer: {
-              name: serialized.name,
-              phone: serialized.phone,
-              email: serialized.email
-            },
-            createdAt: this.getTodayKey(),
-            updatedAt: now + i
-          })
-          if (serializedBike) {
-            this.state.bikes.push(serializedBike)
-            custBikes.push(serializedBike)
-            this.recordUpdateEvent({
+            email: serialized.email
+          },
+          createdAt: this.getTodayKey(),
+          updatedAt: now + i
+        })
+        if (serializedBike) {
+          this.state.bikes.push(serializedBike)
+          if (!bikesByCustomerId.has(serialized.id)) bikesByCustomerId.set(serialized.id, [])
+          bikesByCustomerId.get(serialized.id).push(serializedBike)
+          if (deletedBikeSet && deletedBikeSet.delete(serializedBike.id)) {
+            this.state.deletedBikeIds = this.state.deletedBikeIds.filter(
+              (d) => d !== serializedBike.id
+            )
+          }
+          this.recordUpdateEvent(
+            {
               type: 'bike_upsert',
               bikeId: serializedBike.id,
               bikeData: serializedBike
-            })
-            bikesImportedCount++
-          }
+            },
+            { skipPrune: true }
+          )
+          bikesImportedCount++
         }
       }
 

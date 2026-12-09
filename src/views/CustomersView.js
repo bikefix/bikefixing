@@ -157,14 +157,13 @@ export function renderCustomersView(container, app) {
               >
                 ${roleIcon} ${escapeHtml(roleLabel)} (${escapeHtml(displayName)}) &#9662;
               </button>
-              <a href="/jobs" class="local-first-pill" data-testid="nav-all-jobs-pill">&larr; All Jobs</a>
               <a href="/profile" class="local-first-pill" data-testid="nav-profile-pill">Profile</a>
               <a href="/sync" class="local-first-pill" data-testid="active-storage-pill">Sync</a>
             </div>
           </div>
           <div class="jobs-header-actions">
-            <a href="/jobs/new" class="btn btn-primary" data-testid="btn-customers-book-in">
-              + Book In Bike
+            <a href="/jobs" class="btn btn-primary" data-testid="btn-jobs-link">
+              Jobs
             </a>
           </div>
         </div>

@@ -1143,6 +1143,39 @@ describe('Jobs, Bikes, Roles & Routing', () => {
     cleanupRec()
   })
 
+  it('imports all populated bike slots including same-row matching names, partial slots, and 7+ bike columns without duplicating on re-import', () => {
+    localFirst.setRole('shop', { displayName: 'Marcus', shopName: 'Camden Cycles' })
+
+    const csv = [
+      'Workshop ID,External ID,First Name,Last Name,Email,Phone Number,Landline,Address Line 1,Address Line 2,Town,Postcode,Notes,Bike Name 1,Bike Make 1,Bike Model 1,Bike Year 1,Bike Type 1,Bike Name 2,Bike Make 2,Bike Model 2,Bike Year 2,Bike Type 2,Bike Name 3,Bike Make 3,Bike Model 3,Bike Year 3,Bike Type 3,Bike Name 4,Bike Make 4,Bike Model 4,Bike Year 4,Bike Type 4,Bike Name 5,Bike Make 5,Bike Model 5,Bike Year 5,Bike Type 5,Bike Name 6,Bike Make 6,Bike Model 6,Bike Year 6,Bike Type 6,Bike Name 7,Bike Make 7,Bike Model 7,Bike Year 7,Bike Type 7',
+      'cus_multi,,Aodhan,O\'Shea,aodhan@example.com,+447700900501,,,,,,,Challenge hurricane,Challenge,Hurricane,,Generic Bike,Challenge Hurricane,Challenge,Hurricane,,GenericBike,Brompton H6R,Brompton,H6R,,Folding,Dahon Espresso,Dahon,Espresso,,Folding,Circe Helios,Circe,Helios,,Tandem,Cannondale road,,,,GenericBike,Cargo Seven,Tern,HSD,2024,ECargo',
+      'cus_typeonly,,Nina,Patel,nina@example.com,+447700900502,,,,,,,,,,2023,ElectricBike,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,'
+    ].join('\n')
+
+    const res1 = localFirst.importCustomersFromCsv(csv)
+    expect(res1.importedCount).toBe(2)
+    expect(res1.bikesImportedCount).toBe(8)
+
+    const aodhanBikes = localFirst.getBikesForCustomer('cus_multi')
+    expect(aodhanBikes.length).toBe(7)
+    expect(aodhanBikes[0].bikeType).toBe('Generic Bike')
+    expect(aodhanBikes[1].bikeType).toBe('GenericBike')
+    expect(aodhanBikes[6].displayName).toBe('Cargo Seven')
+
+    const ninaBikes = localFirst.getBikesForCustomer('cus_typeonly')
+    expect(ninaBikes.length).toBe(1)
+    expect(ninaBikes[0].year).toBe('2023')
+    expect(ninaBikes[0].bikeType).toBe('ElectricBike')
+
+    // Re-importing the exact same CSV adds 0 duplicate bikes
+    const res2 = localFirst.importCustomersFromCsv(csv)
+    expect(res2.importedCount).toBe(0)
+    expect(res2.updatedCount).toBe(2)
+    expect(res2.bikesImportedCount).toBe(0)
+    expect(localFirst.getBikesForCustomer('cus_multi').length).toBe(7)
+    expect(localFirst.getBikesForCustomer('cus_typeonly').length).toBe(1)
+  })
+
   it('renders a dedicated /customers page for shop owner & receptionist (with + Book In navigation) and blocks mechanic & customer roles', async () => {
     expect(matchRoute('/customers')).toMatchObject({
       route: { name: 'customers' }
@@ -1174,6 +1207,8 @@ describe('Jobs, Bikes, Roles & Routing', () => {
     const pageEl = document.createElement('div')
     const cleanupPage = renderCustomersView(pageEl, mockApp)
     expect(pageEl.querySelector('[data-testid="customers-page-header"]')).not.toBeNull()
+    expect(pageEl.querySelector('[data-testid="btn-jobs-link"]')?.getAttribute('href')).toBe('/jobs')
+    expect(pageEl.querySelector('[data-testid="btn-customers-book-in"]')).toBeNull()
     expect(pageEl.querySelector('[data-testid="customers-total-count"]').textContent).toBe('1')
     expect(pageEl.querySelector('[data-testid="customers-panel"]')).not.toBeNull()
     expect(pageEl.querySelector('[data-testid="btn-import-customers-csv"]')).not.toBeNull()

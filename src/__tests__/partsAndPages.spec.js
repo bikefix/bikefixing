@@ -2058,34 +2058,48 @@ describe('Parts Catalogue, Pictures & Storefront Pages', () => {
       status: 'ToDo'
     })
 
-    // 1. Shop Owner on /jobs (jobs list) -> status filter categories ARE shown (without 'filed')
+    // 1. Shop Owner on /jobs (jobs list) -> status filter categories & + Job button ARE shown (without 'filed')
     const shopJobsEl = document.createElement('div')
     const cleanupShopJobs = renderJobsView(shopJobsEl, {}, {}, { section: 'jobs' })
     expect(shopJobsEl.querySelector('[data-testid="shop-jobs-filter-bar"]')).not.toBeNull()
     expect(shopJobsEl.querySelectorAll('[data-status-filter]').length).toBe(7)
     expect(shopJobsEl.querySelector('[data-status-filter="filed"]')).toBeNull()
     expect(shopJobsEl.querySelector('[data-testid="jobs-list"]')).not.toBeNull()
+    expect(shopJobsEl.querySelector('[data-testid="btn-new-job"]')).not.toBeNull()
+    expect(shopJobsEl.querySelector('[data-testid="btn-jobs-link"]')).toBeNull()
 
-    // Clicking Parts hides status categories & jobs list
+    // Clicking Parts hides status categories, jobs list, and replaces + Job with a Jobs link
     shopJobsEl.querySelector('[data-testid="btn-parts-catalogue"]').click()
     expect(shopJobsEl.querySelector('[data-testid="parts-catalogue-panel"]')).not.toBeNull()
     expect(shopJobsEl.querySelector('[data-testid="shop-jobs-filter-bar"]')).toBeNull()
     expect(shopJobsEl.querySelector('[data-status-filter]')).toBeNull()
     expect(shopJobsEl.querySelector('[data-testid="jobs-list"]')).toBeNull()
+    expect(shopJobsEl.querySelector('[data-testid="btn-new-job"]')).toBeNull()
+    expect(shopJobsEl.querySelector('[data-testid="btn-jobs-link"]')?.getAttribute('href')).toBe('/jobs')
 
-    // Clicking Pages hides status categories & jobs list
+    // Clicking Pages hides status categories, jobs list, and replaces + Job with a Jobs link
     shopJobsEl.querySelector('[data-testid="btn-shop-pages"]').click()
     expect(shopJobsEl.querySelector('[data-testid="shop-pages-panel"]')).not.toBeNull()
     expect(shopJobsEl.querySelector('[data-testid="shop-jobs-filter-bar"]')).toBeNull()
     expect(shopJobsEl.querySelector('[data-status-filter]')).toBeNull()
     expect(shopJobsEl.querySelector('[data-testid="jobs-list"]')).toBeNull()
+    expect(shopJobsEl.querySelector('[data-testid="btn-new-job"]')).toBeNull()
+    expect(shopJobsEl.querySelector('[data-testid="btn-jobs-link"]')?.getAttribute('href')).toBe('/jobs')
 
-    // Clicking Customers inline (no router) hides status categories & jobs list
+    // Clicking Customers inline (no router) hides status categories, jobs list, and replaces + Job with a Jobs link
     shopJobsEl.querySelector('[data-testid="btn-customers"]').click()
     expect(shopJobsEl.querySelector('[data-testid="customers-panel"]')).not.toBeNull()
     expect(shopJobsEl.querySelector('[data-testid="shop-jobs-filter-bar"]')).toBeNull()
     expect(shopJobsEl.querySelector('[data-status-filter]')).toBeNull()
     expect(shopJobsEl.querySelector('[data-testid="jobs-list"]')).toBeNull()
+    expect(shopJobsEl.querySelector('[data-testid="btn-new-job"]')).toBeNull()
+    expect(shopJobsEl.querySelector('[data-testid="btn-jobs-link"]')?.getAttribute('href')).toBe('/jobs')
+
+    // Clicking the Jobs link returns to the jobs list with + Job restored
+    shopJobsEl.querySelector('[data-testid="btn-jobs-link"]').click()
+    expect(shopJobsEl.querySelector('[data-testid="jobs-list"]')).not.toBeNull()
+    expect(shopJobsEl.querySelector('[data-testid="btn-new-job"]')).not.toBeNull()
+    expect(shopJobsEl.querySelector('[data-testid="btn-jobs-link"]')).toBeNull()
     cleanupShopJobs()
 
     // 2. Receptionist on /parts & /pages -> receptionist status tabs are hidden, visible on /jobs

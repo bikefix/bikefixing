@@ -214,11 +214,13 @@ async function run() {
     const savedJobId = await page.evaluate(() => window.HabitualCore.state.jobs[0]?.id)
     assert.ok(savedJobId, 'Saved offline job must have an ID')
 
-    // 3e. Clicking header buttons from /jobs syncs the browser URL (/parts, /pages, /jobs/new)
+    // 3e. Clicking header buttons from /jobs syncs the browser URL (/parts, /pages, /jobs, /jobs/new)
     await page.click('[data-testid="btn-parts-catalogue"]')
     assert.equal(new URL(page.url()).pathname, '/parts')
     await page.click('[data-testid="btn-shop-pages"]')
     assert.equal(new URL(page.url()).pathname, '/pages')
+    await page.click('[data-testid="btn-jobs-link"]')
+    assert.equal(new URL(page.url()).pathname, '/jobs')
     await page.click('[data-testid="btn-new-job"]')
     assert.equal(new URL(page.url()).pathname, '/jobs/new')
 

@@ -277,6 +277,23 @@ async function run() {
     // 3i. Dedicated shop-scoped URLs /shop/:shopSlug and /shop/:shopSlug/book work 100% offline!
     await page.goto(`${server.baseUrl}/shop/offline-bikefix`, { waitUntil: 'domcontentloaded' })
     await page.waitForSelector('[data-testid="home-book-in-btn"]')
+    const navCheck = await page.evaluate(() => {
+      const link = document.querySelector('[data-testid="nav-jobs-icon"]')
+      const nav = link?.closest('.app-nav')
+      const svg = link?.querySelector('svg')
+      return {
+        href: link?.getAttribute('href') || '',
+        hasSvg: Boolean(svg),
+        text: (link?.textContent || '').trim(),
+        position: nav ? getComputedStyle(nav).position : '',
+        top: nav ? nav.getBoundingClientRect().top : -1
+      }
+    })
+    assert.equal(navCheck.href, '/jobs')
+    assert.equal(navCheck.hasSvg, true, 'App nav link must render a bicycle SVG icon')
+    assert.equal(navCheck.text, '', 'App nav link must not render the old "#" text')
+    assert.equal(navCheck.position, 'fixed', 'Bicycle nav icon must be fixed at top of page')
+    assert.ok(navCheck.top >= 0 && navCheck.top < 32, `Expected nav pinned near top, got ${navCheck.top}`)
     assert.equal(
       await page.getAttribute('[data-testid="home-book-in-btn"]', 'href'),
       '/shop/offline-bikefix/book'

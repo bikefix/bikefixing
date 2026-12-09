@@ -750,6 +750,18 @@ export function renderHomeView(container, app, params = {}) {
 
     gridEl.innerHTML = ''
 
+    const isBikeShopOwner = localFirst.state?.role === 'shop'
+    const activeShopId = isBikeShopOwner ? String(localFirst.getActiveShopId() || '').trim() : ''
+    const ownPublicKey = isBikeShopOwner ? String(localFirst.CLIENT_ID || '').trim() : ''
+    const localOwnPagesById = new Map(
+      (isBikeShopOwner && Array.isArray(localFirst.state?.shopPages)
+        ? localFirst.state.shopPages
+        : []
+      )
+        .filter((lp) => lp && lp.id && activeShopId && lp.shopId === activeShopId)
+        .map((lp) => [lp.id, lp])
+    )
+
     matchedPages.forEach((page) => {
       const col = document.createElement('div')
       col.className = 'page-col'
@@ -839,9 +851,20 @@ export function renderHomeView(container, app, params = {}) {
       textEl.innerHTML = `<div>${page.html}</div>`
       card.appendChild(textEl)
 
-      const isBikeShopOwner = localFirst.state?.role === 'shop'
-      const isOwnShopPage = Boolean(page.shopId && page.shopId === localFirst.getActiveShopId())
-      if (isBikeShopOwner && isOwnShopPage) {
+      const localOwnPage = activeShopId ? localOwnPagesById.get(page.id) : null
+      const pageOwnerPk = String(page.ownerPublicKey || '').trim()
+      const localOwnerPk = String(localOwnPage?.ownerPublicKey || '').trim()
+      const matchesOwnAuthorKey =
+        !pageOwnerPk ||
+        (localOwnerPk ? pageOwnerPk === localOwnerPk : !ownPublicKey || pageOwnerPk === ownPublicKey)
+      const isWrittenByIdentifiedShop = Boolean(
+        isBikeShopOwner &&
+          activeShopId &&
+          page.shopId === activeShopId &&
+          localOwnPage &&
+          matchesOwnAuthorKey
+      )
+      if (isWrittenByIdentifiedShop) {
         const actionsEl = document.createElement('div')
         actionsEl.className = 'card-actions'
         const editLink = document.createElement('a')

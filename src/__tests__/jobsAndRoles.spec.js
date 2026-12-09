@@ -2753,8 +2753,12 @@ describe('Jobs, Bikes, Roles & Routing', () => {
           { shopSlug: 'camden-cycles' }
         )
 
-        await new Promise((r) => setTimeout(r, 120))
-        expect(checkInEl.querySelector('[data-testid="walkin-ticket-claimed-banner"]')).not.toBeNull()
+        await vi.waitFor(
+          () => {
+            expect(checkInEl.querySelector('[data-testid="walkin-ticket-claimed-banner"]')).not.toBeNull()
+          },
+          { timeout: 3000 }
+        )
         // Temporary LAN check-in must NEVER persist LAN URL or enable localLan on the customer's device!
         expect(localStorage.getItem(STORAGE_KEYS.LAN_SYNC_URL)).toBeNull()
         expect(localFirst.SyncManager.isTargetEnabled('localLan')).toBe(false)
@@ -2772,8 +2776,12 @@ describe('Jobs, Bikes, Roles & Routing', () => {
         checkInEl
           .querySelector('[data-testid="walkin-checkin-form"]')
           .dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
-        await new Promise((r) => setTimeout(r, 120))
-        expect(navigatedTo).toMatch(/^\/jobs\/job_/)
+        await vi.waitFor(
+          () => {
+            expect(navigatedTo).toMatch(/^\/jobs\/job_/)
+          },
+          { timeout: 3000 }
+        )
         cleanupCheckIn()
       } finally {
         window.location.hash = ''

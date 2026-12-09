@@ -149,8 +149,20 @@ export const app = {
               <a href="/" class="logo">
                 <img alt="bikefix logo" class="logo" src="/bikefix.png" width="300" height="125" />
               </a>
-              <nav class="app-nav">
-                <a href="/jobs" class="btn btn-secondary btn-sm">#</a>
+              <nav class="app-nav no-print">
+                <a
+                  href="/jobs"
+                  class="btn btn-secondary btn-sm"
+                  data-testid="nav-jobs-icon"
+                  aria-label="Open Bikefix jobs"
+                  title="Open Bikefix"
+                >
+                  <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="display:block;">
+                    <circle cx="5.5" cy="16.5" r="3.5"></circle>
+                    <circle cx="18.5" cy="16.5" r="3.5"></circle>
+                    <path d="M5.5 16.5h6l4-6h-6zM11.5 16.5L9 9M7.5 9h3M18.5 16.5L14 7.5h2.5"></path>
+                  </svg>
+                </a>
               </nav>
             </header>
             <div id="router-outlet"></div>

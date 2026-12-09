@@ -1159,6 +1159,113 @@ describe('Parts Catalogue, Pictures & Storefront Pages', () => {
     cleanupCustHome()
   })
 
+  it('only shows the article edit link when the page was actually written by the bike shop the user identifies as', async () => {
+    // 1. Remote article authored by another shop owner (even with the same colliding shopId) must NOT show edit
+    localFirst.setRole('shop', {
+      displayName: 'Alex',
+      shopName: 'Camden Bikefix',
+      geohash: 'gcpvj0du',
+      openingHours: 'Mon-Sat 09:00-18:00'
+    })
+    const collidingRemoteBundle = {
+      shopId: 'shop_camden_bikefix',
+      shopName: 'Camden Bikefix',
+      ownerPublicKey: 'pk_other_shop_owner_999',
+      pages: [
+        {
+          id: 'sp_foreign_colliding',
+          shopId: 'shop_camden_bikefix',
+          shopName: 'Camden Bikefix',
+          url: '/',
+          title: 'Other Owner Article',
+          content: 'Written by a different shop keypair.',
+          Weight: 1,
+          published: true,
+          ownerPublicKey: 'pk_other_shop_owner_999',
+          updatedAt: Date.now()
+        }
+      ],
+      publicParts: []
+    }
+    const collidingApp = {
+      getPublicShops(cb) {
+        cb([collidingRemoteBundle])
+        return () => {}
+      }
+    }
+    const homeColliding = document.createElement('div')
+    const cleanupColliding = renderHomeView(homeColliding, collidingApp)
+    expect(homeColliding.textContent).toContain('Other Owner Article')
+    expect(homeColliding.querySelector('[data-testid="btn-edit-page-sp_foreign_colliding"]')).toBeNull()
+    cleanupColliding()
+
+    // 2. Fallback default bikefix articles must NOT show edit even if a new owner names their shop "Bikefix"
+    localFirst.resetState()
+    localFirst.setRole('shop', {
+      displayName: 'Official Bikefix',
+      shopName: 'Bikefix',
+      geohash: 'gcpvj0du',
+      openingHours: 'Mon-Sat 09:00-18:00'
+    })
+    await localFirst.saveShopPage({
+      id: 'sp_default_fallback_1',
+      url: '/',
+      title: 'Default Bikefix Article',
+      content: 'Official storefront article.',
+      Weight: 1
+    })
+    await localFirst.savePart({
+      id: 'p_default_bikefix_1',
+      title: 'Standard Tune',
+      itemPrice: 0,
+      labourPrice: 40,
+      customerSelectable: true
+    })
+    const officialBikefixBundle = await localFirst.buildPublicShopShareBundle()
+
+    localFirst.resetState()
+    localFirst.setRole('shop', {
+      displayName: 'Sam',
+      shopName: 'Bikefix',
+      shopId: officialBikefixBundle.shopId
+    })
+    const fallbackApp = {
+      getPublicShops(cb) {
+        cb([officialBikefixBundle])
+        return () => {}
+      }
+    }
+    const homeFallback = document.createElement('div')
+    const cleanupFallback = renderHomeView(homeFallback, fallbackApp)
+    await new Promise((r) => setTimeout(r, 40))
+    expect(homeFallback.textContent).toContain('Default Bikefix Article')
+    expect(homeFallback.querySelector('[data-testid="btn-edit-page-sp_default_fallback_1"]')).toBeNull()
+    cleanupFallback()
+
+    // 3. When the owner authors a page under Shop A, switching identity to Shop B hides the edit link
+    localFirst.resetState()
+    localFirst.setRole('shop', {
+      displayName: 'Alex',
+      shopName: 'Camden Bikefix'
+    })
+    await localFirst.saveShopPage({
+      id: 'sp_authored_camden',
+      url: '/',
+      title: 'Camden Authored Article',
+      content: 'Authored by Camden Bikefix.',
+      Weight: 1
+    })
+    localFirst.setRole('shop', {
+      displayName: 'Alex',
+      shopName: 'Other Cycles',
+      shopId: 'shop_other_cycles'
+    })
+    const homeSwitched = document.createElement('div')
+    const cleanupSwitched = renderHomeView(homeSwitched, {}, { shopSlug: 'camden-bikefix' })
+    expect(homeSwitched.querySelector('[data-testid="btn-edit-page-sp_authored_camden"]')).toBeNull()
+    cleanupSwitched()
+  })
+
   it('provides a header-only parts CSV template with Visible to Customer and imports that column', () => {
     localFirst.setRole('shop', {
       displayName: 'Alex',

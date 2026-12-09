@@ -126,8 +126,8 @@ While your bike is in the workshop:
    `Booked` → `ToDo` → `AwaitingParts` / `AwaitingCustomer` → `Ready` → `Collected`
 2. Review transparent, itemized **Parts & Labour** line items and totals as the mechanic updates the job.
    - *(The shop's private wholesale costs, supplier part numbers, and internal workshop notes are stripped by the shop's browser and never sent to you.)*
-3. Message reception or your mechanic directly in **Job Chat** (for example, confirming drop-off with reception or approving a worn chain & cassette quote from the mechanic).
-   - Incoming messages from the shop play a gentle bicycle freewheel sound and align opposite your own messages.
+3. Message reception or your mechanic directly in **Job Chat** right at the top of `/job/:id` (for example, confirming drop-off with reception or approving a worn chain & cassette quote from the mechanic).
+   - Incoming messages from the shop play a gentle bicycle freewheel sound (which you can toggle on/off anytime with the speaker icon next to **Send**) and align opposite your own messages.
    - Works seamlessly even if the bike shop syncs internally over its own Local Wi-Fi LAN server!
 
 > **Where is my data at this step?**
@@ -139,7 +139,7 @@ While your bike is in the workshop:
 ### Step 6: Shop Sign-Off, Completed Invoice & Permanent Verified Bike History
 
 1. As soon as your job is completed (**`Ready`**, **`Collected`**, or **`filed`**):
-   - A prominent **Job Completed — Invoice Ready** (or **Invoice Paid**) callout banner appears right at the top of `/job/:id` — and `/jobs` highlights a primary **View Invoice** button on the card — taking you directly to your dedicated printable **Invoice page (`/jobs/:id/invoice`)** with itemized parts, labour, VAT/discounts, shop billing details, Paid status, and the shop's sign-off stamp.
+   - Tap any job card on `/jobs` to open `/job/:id`, where a prominent **Job Completed — Invoice Ready** (or **Invoice Paid**) callout banner appears with an **Open &amp; Print Invoice →** button taking you directly to your dedicated printable **Invoice page (`/jobs/:id/invoice`)** with itemized parts, labour, VAT/discounts, shop billing details, Paid status, and the shop's sign-off stamp.
    - You can also print a compact **Receipt** right from `/job/:id` (workshop-only **Print Tag** is hidden for customers).
 2. **Cryptographic Shop Sign-Off (`✅ Signed Off by <Shop>`):**
    - When the bike shop clicks **Sign Off &amp; Save to Bike History**, their device signs the completed work summary, total, date, and sign-off note with **ECDSA P-256** and locks the finished work details (while still letting you chat if you have a follow-up question).

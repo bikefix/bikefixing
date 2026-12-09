@@ -76,8 +76,8 @@ flowchart TB
 1. Open **`/parts`** (or click **`Parts`** in the `/jobs` header) to manage your shop's parts and services.
 2. **Add individually or bulk-import via CSV:**
    - Click **CSV Template** to download [`public/parts-template.csv`](./public/parts-template.csv) (`Id,Category,Make,Model,Cost,Item Price,Labour Price,Job Description,Weight,Supplier_ID,Supplier Part No,Last Order,Ordered by,Barcode,Visible to Customer`).
-   - Hyphen-separated categories (e.g. `Transmission - Chains - 11 Speed`) automatically build collapsible nested folders in both `/parts` and the job part picker.
-   - Parts matching a bike's make are automatically prioritized at the top of the part picker when creating or editing jobs.
+   - Hyphen-separated categories (e.g. `Transmission - Chains - 11 Speed`) appear as compact wrapping category buttons that drill down to subcategories and parts, ordered by numeric `Weight` with inline `+ Add` / `−` quantity controls (and plain-text previews in picker rows). Parts/jobs also link straight to `/parts` when adding new catalogue items.
+   - Parts matching a bike's make are automatically prioritized at the top of the part picker when creating or editing jobs, and all catalogue changes sync across your workshop devices (`parts` bucket).
    - Optionally attach compact part thumbnails (max `200×200`) shown in the catalogue and customer booking picker.
 3. **Control what customers see vs. what stays internal:**
    - Tick **Show on Customer Menu** (or set `Visible to Customer` to `Yes` in CSV) to include an item on your public booking menu. Ticking it opens a full **Markdown editor with live preview** for rich customer-facing job descriptions (imported HTML descriptions are automatically converted to safe Markdown and enabled on the Customer Menu).
@@ -94,8 +94,8 @@ flowchart TB
 ### Step 3: Manage Your Customer Directory (`/customers`)
 
 1. Open **`/customers`** (accessible only to **Bike Shop Owner** and **Receptionist** — hidden from Mechanics and Customers).
-2. Search, add, edit, or delete customer records (auto-backfilled and deduplicated from bikes and jobs, indexed and paginated for fast live search even with 200+ customers).
-3. **Bulk Customer CSV Import:** Click **CSV Template** to download `customers-template.csv` (`Id,Name,Phone,Email,Notes,Bike Make,Bike Model,Frame Number,Bike Notes`) and **Import CSV** to import existing customers and optionally link their bikes automatically with deduplication.
+2. Search, add, edit, or delete customer records (auto-backfilled and deduplicated from bikes and jobs, indexed and paginated for fast live search across thousands of customers, and synced across devices inside the encrypted `bikes` bucket).
+3. **Bulk Customer CSV Import & Export:** Click **CSV Template** (or **Export CSV**) to use the 42-column multi-bike format (`Workshop ID, External ID, First Name, Last Name, Email, Phone Number, Landline, Address Line 1, Address Line 2, Town, Postcode, Notes`, plus `Bike Name 1..6`..`Bike Type 1..6`) and **Import CSV** to import customers and all of their populated bikes (including 7+ columns and legacy single-bike CSVs) with idempotent re-import deduplication.
 4. Click **`+ Book In`** beside any customer to jump straight into `/jobs/new` pre-filled with that customer and their saved bikes.
 
 > **Where is my shop's data at this step?**
@@ -161,7 +161,7 @@ Each staff member switches their own device to the role that matches their works
 | **Mechanic (`mechanic`)** | `To-Do` | Focused queue of jobs currently marked `ToDo`, bike-make prioritized part picker, labour logging, status updates, direct chat; optional `/options` bundles, bench checklist & quick replies | No | No | Full staff parts access | No |
 | **Cyclist (`customer`)** | `My Bikes` | Repair jobs list first, personal bikes & service history, zero-touch booking from Customer Menu, live status/chat, `/notifications` alerts & optional reminders/Passport, read-only Invoices & Receipts | No | No | Customer Menu only (no personal parts, no private costs) | No |
 
-- **Optional Feature Toggles (`/options`):** All 12 workflow enhancements (`shopMargins`, `shopQueueLoad`, `shopBookingTriage`, `recCollectionAlerts`, `recDeskSummary`, `recCustomerRecall`, `mechBundles`, `mechBenchChecklist`, `mechChatTemplates`, `custReminders`, `custPassport`, `custSeasonalAlerts`) start **OFF** so staff & cyclists keep an uncluttered interface, and each feature can stay **Just this device (`local`)** or opt in to **All devices (`sync`)**.
+- **Optional Feature Toggles (`/options`):** All 13 workflow enhancements (`shopMargins`, `shopQueueLoad`, `shopBookingTriage`, `recCollectionAlerts`, `recDeskSummary`, `recCustomerRecall`, `mechBundles`, `mechBenchChecklist`, `mechChatTemplates`, `jobActivityLogs`, `custReminders`, `custPassport`, `custSeasonalAlerts`) start **OFF** so staff & cyclists keep an uncluttered interface, and each feature can stay **Just this device (`local`)** or opt in to **All devices (`sync`)**.
 
 - **Self-Booking into Your Own Shop:** If you book your own bike into your own shop, Bikefix detects it automatically and skips Pending Approval (no need to accept your own job).
 - **Automatic Phone Linking:** Marking a job `Ready` or `Collected` automatically links the bicycle's saved phone number onto the job so reception can contact the customer immediately.
@@ -182,9 +182,9 @@ Each staff member switches their own device to the role that matches their works
    - Fill out the bike make/model/colour/frame number/notes (the customer can also add their name/phone on their phone simultaneously) and click **Save &amp; Send to To-Do Queue** — the job moves straight into the Mechanic's **`To-Do`** queue automatically **even if no parts have been added yet**.
    - *(You can also book walk-ins yourself inline at reception and display/print a per-job **Tracking QR** code (`ro=1`).)*
 3. **End-to-End Encrypted Multi-Staff Chat (`/job/:id`):**
-   - Receptionists can confirm drop-off and handover times, and Mechanics can ask customers to approve extra parts/quotes directly inside `/job/:id` — every message is ECDSA-signed by the sender's device key and encrypted with the job's Share Key.
+   - Pinned right at the top of `/job/:id` (with a speaker icon mute/unmute toggle beside the Send button), Receptionists can confirm drop-off and handover times and Mechanics can ask customers to approve extra parts/quotes — every message is ECDSA-signed by the sender's device key and encrypted with the job's Share Key.
 4. **Prominent Completed Invoices &amp; Cryptographic Shop Sign-Off (`Ready` / `Collected` / `filed`):**
-   - Once a job reaches `Ready`, `Collected`, or `filed`, `/job/:id` displays a prominent **Job Completed — Invoice Ready** (or **Invoice Paid**) callout banner with the final total and an **Open &amp; Print Invoice →** button, and `/jobs` promotes the card's **View Invoice** button to the primary CTA.
+   - Clicking anywhere on a job card in `/jobs` opens `/job/:id`. Once a job reaches `Ready`, `Collected`, or `filed`, `/job/:id` displays a prominent **Job Completed — Invoice Ready** (or **Invoice Paid**) callout banner with the final total and an **Open &amp; Print Invoice →** button.
    - Click **Sign Off &amp; Save to Bike History** (with an optional safety-check note such as *"Test ridden, brakes &amp; gears checked"*) to sign a canonical **ECDSA P-256** completion record (`job.signOff`). Signing off locks work/parts/details/logs from accidental changes (while still allowing `Ready → Collected → filed` handover, invoice `PAID` updates, and **Job Chat**), displays the sign-off stamp on the invoice, and permanently writes a cryptographically verified service record into `bike.history[]` on both your workshop records and the customer's bike! Customers can also click **Export Bike History** to pass those verified **ECDSA P-256** shop sign-offs to a new owner via **Import Bike History** (without exposing seller contact details).
 
 ---

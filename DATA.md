@@ -98,6 +98,7 @@ Bikefix is **local-first** and **zero-knowledge by default**. All workshop recor
       "mechBundles": false,
       "mechBenchChecklist": false,
       "mechChatTemplates": false,
+      "jobActivityLogs": false,
       "recCollectionAlerts": false,
       "recDeskSummary": false,
       "recCustomerRecall": false,
@@ -115,18 +116,18 @@ Bikefix is **local-first** and **zero-knowledge by default**. All workshop recor
    - Fields: `id`, `name`, `description`, `status` (`Booked`, `ToDo`, `AwaitingParts`, `AwaitingCustomer`, `Ready`, `Collected`, `filed`), `due`, `maxPrice` (auto-calculated 10% above selected items until edited), `bike` (linked bike ID), `theBike`, `customer` (`name`, `phone`, `email`), `services` (parts + labour line items), `booking` (`status`, `deliveryStatus`, `bookingRequestId`, `walkInCheckIn`, `needsShopDetails`, `deskToken`, `deskCode`, `customerDropOffTime`, `shopConfirmedTime`, `rejectionReason`, `decidedAt`, `selfBooked`), `loanerTag`, `bookingTriage`, `signOff` (`version`, `jobId`, `shopId`, `shopName`, `signedByName`, `signedByRole`, `signedByPublicKey`, `shopOwnerPublicKey`, `signedAt`, `signedDate`, `bikeName`, `frameNumber`, `summary`, `services`, `totalCost`, `invoiceNumber`, `note`, `payloadHash`, `signature`), `invoice` (`invoiceNumber`, `vatRate`, `discount`, `paid`, `paidDate`, `paymentMethod`, `notes`), `sharing` (`enabled`, `docId`, `password`, `editorSecret`, `readOnly`, `allowedPublicKeys`), `chat`, `logs`, `shopId`, `shopName`, `createdByRole`, `createdAt`, `updatedAt`.
    - Once `booking.status === 'accepted'` (for non-self-booked customer jobs), the customer's edit controls and outbound `shared_jobs` writes lock automatically and staff devices reject post-acceptance customer overwrites while keeping `/job_chats/{docId}/messages` open.
    - When shop staff click **Sign Off &amp; Save to Bike History**, `signOff` is signed with ECDSA P-256 (`bikefix_job_signoff_v1:<canonicalJson>`), work fields lock (leaving only `Ready → Collected → filed` handover, invoice payment updates, and chat), and a permanent verified entry (`signoff_<jobId>`) is stamped into `bike.history[]` on both shop and customer devices.
-   - Marking a job `Ready` or `Collected` automatically links the bicycle's phone number onto the job for front-desk handover, and highlights the prominent **Invoice** CTA linking to `/jobs/:id/invoice`.
+   - Marking a job `Ready` or `Collected` automatically links the bicycle's phone number onto the job for front-desk handover; opening any job (`/job/:id`) shows **Job Chat** (with speaker sound toggle) at the top, followed by the main card, inline `+ Add` / `−` weight-sorted parts picker, and completed **Invoice** CTA linking to `/jobs/:id/invoice`.
 2. **Bikes (`bikes`)**
    - Stored separately from jobs so returning bikes keep a reusable lifetime service history (including permanent ECDSA-signed `signoff_<jobId>` completion entries that persist even if old job cards are later deleted).
-   - Fields: `id`, `customerId`, `make`, `model`, `color`, `frameNumber`, `phone`, `customer`, `notes`, `reminders` *(optional per-bike maintenance intervals when enabled on `/options`)*, `history` *(manual notes + permanent `signedOff: true` workshop records with `signOff` cryptographic proofs and `totalCost`)*, `updatedAt`.
+   - Fields: `id`, `customerId`, `name`, `displayName`, `make`, `model`, `year`, `bikeType`, `color`, `color2`, `frameNumber`, `phone`, `customer`, `notes`, `reminders` *(optional per-bike maintenance intervals when enabled on `/options`)*, `history` *(manual notes + permanent `signedOff: true` workshop records with `signOff` cryptographic proofs and `totalCost`)*, `createdAt`, `updatedAt`.
 3. **Customers (`customers`)** *(Bike Shop Owner & Receptionist only)*
-   - Searchable, deduplicated workshop customer directory (auto-backfilled from bikes & jobs, indexed in `O(C + B + J)` and paginated for 200+ customers, and accessible at `/customers` and inside `/jobs`).
-   - Fields: `id`, `name`, `phone`, `email`, `address`, `notes`, `createdAt`, `updatedAt`.
-   - Synced **strictly inside the encrypted `bikes` bucket** (`workshop_sync`) with `deletedCustomerIds` tombstones, and **never** leaked into `shop_public`.
+   - Searchable, deduplicated workshop customer directory (auto-backfilled from bikes & jobs, indexed in `O(C + B + J)` and paginated for thousands of customers, and accessible at `/customers` and inside `/jobs`).
+   - Fields: `id`, `externalId`, `firstName`, `lastName`, `name`, `phone`, `landline`, `email`, `addressLine1`, `addressLine2`, `town`, `postcode`, `notes`, `createdAt`, `updatedAt`.
+   - Synced **strictly inside the encrypted `bikes` bucket** (`workshop_sync` Cloud & LAN) with `deletedCustomerIds` tombstones, and **never** leaked into `shop_public`.
 4. **Parts & Services (`parts`) & Associated Private Parts (`privateParts`)** *(Bike Shop Staff only)*
    - Customers **do not** maintain their own parts list. Instead, when booking a job, a customer selects a bike shop and loads that shop's verified **Customer Menu**.
-   - Every part can have an associated **private part record** stored in `privateParts[partId]` containing workshop-only fields (`cost`, `supplierId`, `supplierPartNo`, `lastOrder`, `orderedBy`, `barcode`, `internalNotes`). These sync **only** inside the encrypted `parts` bucket and are strictly stripped from `shop_public` and customer-shared jobs.
-   - Public fields: `id`, `shopId`, `title`, `category` (supports hyphen-separated hierarchy like `Transmission - Chains`), `make`, `model`, `itemPrice`, `labourPrice`, `price`, `jobDescription`, `image` (compact max `200×200` thumbnail), `customerSelectable` (**Show on Customer Menu**), `ownerPublicKey`, `signature`, `updatedAt`.
+   - Every part can have an associated **private part record** stored in `privateParts[partId]` containing workshop-only fields (`cost`, `supplierId`, `supplierPartNo`, `lastOrder`, `orderedBy`, `barcode`, `internalNotes`). These sync **only** inside the encrypted `parts` bucket (`workshop_sync` Cloud & LAN) and are strictly stripped from `shop_public` and customer-shared jobs.
+   - Public fields: `id`, `shopId`, `title`, `category` (supports hyphen-separated hierarchy like `Transmission - Chains`), `make`, `model`, `itemPrice`, `labourPrice`, `price`, `weight`, `jobDescription`, `image` (compact max `200×200` thumbnail), `customerSelectable` (**Show on Customer Menu**), `ownerPublicKey`, `signature`, `updatedAt`.
 5. **Shop Pages (`shopPages`)** *(Bike Shop Owner only)*
    - Per-shop page content stored in **Markdown** (converted from HTML on import and rendered with an XSS-safe Markdown renderer).
    - Supports **unpublished drafts (`published: false`)**, which stay strictly inside the owner's encrypted `pages` bucket and are excluded from `shop_public` until published.
@@ -534,19 +535,19 @@ A header-only CSV template is available at [`public/parts-template.csv`](./publi
 Id,Category,Make,Model,Cost,Item Price,Labour Price,Job Description,Weight,Supplier_ID,Supplier Part No,Last Order,Ordered by,Barcode,Visible to Customer
 ```
 
-- **Collapsible Category Tree**: Hyphen-separated categories (e.g. `Transmission - Cassettes/Freewheels - 9 Speed`) automatically group into collapsible nested folders in both the **Parts** panel and the **Add Job** part picker (only grouping categories with more than 1 item).
+- **Collapsible Category Picker & Weight Sorting**: Hyphen-separated categories (e.g. `Transmission - Cassettes/Freewheels - 9 Speed`) render as compact wrapping category buttons that drill down to subcategories and parts, sorted by numeric `Weight` ascending, with raw HTML/Markdown syntax stripped from picker descriptions, inline `+ Add` / `−` quantity buttons, and a quick link to `/parts`.
 - **`Visible to Customer`** *(also accepts `Customer Menu`, `Customer Selectable`, or `Public`)*: Set to `Yes`, `true`, `1`, or `Y` to include the row on the shop's public **Customer Menu**; leave blank or `No` for internal workshop-only items.
 - **Internal Fields**: `Cost`, `Supplier_ID`, `Supplier Part No`, `Last Order`, `Ordered by`, and `Barcode` stay strictly in encrypted workshop sync (`privateParts`) and are never included in `shop_public`.
 
 ### 8.2 Customers CSV Format *(Bike Shop Owner & Receptionist only)*
-A header-only Customer CSV template can be downloaded from **`/customers`** (or the Customers panel on `/jobs`):
+A header-only 42-column Customer CSV template can be downloaded (or exported from existing data) via **`/customers`** (or the Customers panel on `/jobs`):
 
 ```csv
-Id,Name,Phone,Email,Notes,Bike Make,Bike Model,Frame Number,Bike Notes
+Workshop ID,External ID,First Name,Last Name,Email,Phone Number,Landline,Address Line 1,Address Line 2,Town,Postcode,Notes,Bike Name 1,Bike Make 1,Bike Model 1,Bike Year 1,Bike Type 1,...,Bike Name 6,Bike Make 6,Bike Model 6,Bike Year 6,Bike Type 6
 ```
 
-- Bulk-imports customers (deduplicating by phone/email/name) and optionally creates and links each row's bicycle record automatically.
-- Restricted strictly to **Bike Shop Owner** and **Receptionist** roles (hidden from Mechanics and Customers).
+- Exports up to 6 bikes per customer into `Bike Name 1..6`..`Bike Type 1..6`; imports all populated bike slots dynamically (including `7+` numbered columns if present, same-row bikes sharing a label, partial slots with `Bike Year`/`Bike Type`/`Bike Notes`, plus legacy single-bike headers), deduplicating customers and pre-existing bikes idempotently on re-import.
+- Restricted strictly to **Bike Shop Owner** and **Receptionist** roles (hidden from Mechanics and Customers) and synced across workshop devices inside the encrypted `bikes` bucket.
 
 ---
 

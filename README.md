@@ -17,15 +17,15 @@ A local-first, offline-capable workshop management web app and storefront CMS fo
 All lazy route chunks are precached by `public/sw.js` via build-time `precache-manifest.json` so every route works offline:
 - `/` — Public Storefront & Bike Shop Map (plus direct shop routes `/shop/:shopSlug`, `/shop/:shopSlug/book`, `/shop/:shopSlug/checkin`, `/shop/:shopSlug/:pageSlug`, and CMS slugs)
 - `/shop/:shopSlug/checkin` *(and `/checkin`)* — Zero-friction **Front-Desk Walk-In Check-In** page (brand-new walk-in cyclists scan the counter QR, enter their name/phone without role onboarding, and claim a live repair ticket for the shop team to fill out)
-- `/jobs` *(and role shortcuts `/bike`, `/people`)* — Workshop / Reception / Mechanic / My Bikes dashboard with **Jobs** listed first (above **Bikes**), **Pending Approval** inbox, live search, status filter tabs & pagination
+- `/jobs` *(and role shortcuts `/bike`, `/people`)* — Workshop / Reception / Mechanic / My Bikes dashboard with **Jobs** listed first (above **Bikes**), **Pending Approval** inbox, live search, active status filter tabs (`All`, `Booked`, `ToDo`, `AwaitingParts`, `AwaitingCustomer`, `Ready`, `Collected`), clickable job cards that open directly into `/job/:id`, & pagination
 - `/jobs/new` — Dedicated Add / Book a Job URL (supports `?shop=`, `?parts=`, `?make=`, `?model=`, `?dropoff=`, `?notes=`, `?bike=`, `?customer=` deep links)
-- `/jobs/:id` *(and `/job/:id`)* — Single repair job detail, status pipeline, parts/labour, booking confirmation, prominent completed **Invoice** callout & E2EE chat
+- `/jobs/:id` *(and `/job/:id`)* — Single repair job detail with E2EE **Job Chat** (and speaker mute toggle) right at the top, status pipeline, inline `+ Add` / `−` weight-sorted category part picker (linking straight to `/parts`), booking confirmation, prominent completed **Invoice** callout, & optional **Activity & Workshop Logs**
 - `/jobs/:id/invoice` *(and `/job/:id/invoice`)* — Dedicated printable & read-only Invoice page with VAT, discounts, Paid status, shop billing details & QR code
-- `/customers` — Dedicated Customer Directory with indexed fast search (200+ customers), linked bikes/jobs, CSV template & bulk CSV import *(Bike Shop Owner & Receptionist)*
-- `/parts` — Dedicated Parts Catalogue, RFC-4180 CSV import, part thumbnails & Customer Menu manager *(Bike Shop Staff)*
+- `/customers` — Dedicated Customer Directory with indexed fast search (200+ customers), linked bikes/jobs, 42-column multi-bike CSV export & bulk CSV import, & cross-device encrypted sync *(Bike Shop Owner & Receptionist)*
+- `/parts` — Dedicated Parts Catalogue, RFC-4180 CSV import/export, weight ordering, part thumbnails, Customer Menu manager & cross-device encrypted sync *(Bike Shop Staff)*
 - `/pages` — Dedicated Shop Pages Markdown editor, draft/published toggle, legacy import & public storefront publishing *(Bike Shop Owner)*
 - `/profile` *(and `/login`)* — Local role, per-role remembered staff names, shop billing details & UK postcode / OpenStreetMap geohash map pin
-- `/options` *(accessible from the Choose Role screen or `/jobs` header)* — Optional role enhancements (bike maintenance reminders, Bike Passport, seasonal tips, repair bundles, bench safety checklist & consumables recall, loaner handover tags & desk summary, parts margins, queue load & booking triage). Every option starts **OFF** for a clean minimal UI by default and defaults to **Just this device (`local`)**, with opt-in per-feature **All devices (`sync`)**
+- `/options` *(accessible from the Choose Role screen or `/jobs` header)* — Optional role enhancements (bike maintenance reminders, Bike Passport, seasonal tips, repair bundles, bench safety checklist & consumables recall, quick chat templates, Activity & Workshop Logs card toggle, loaner handover tags & desk summary, parts margins, queue load & booking triage). Every option starts **OFF** for a clean minimal UI by default and defaults to **Just this device (`local`)**, with opt-in per-feature **All devices (`sync`)**
 - `/notifications` — Browser notification preferences (`Ready`, `Awaiting Cyclist (AwaitingCustomer)`, `Messages`, `Booking Confirmation & Sign-Off`, and bicycle freewheel sound)
 - `/sync` — Encrypted Cloud / Local Wi-Fi LAN Sync, QR device pairing, Connected Devices + offline 24-digit Recovery Code revocation & selective JSON backups
 
@@ -42,7 +42,7 @@ Click the active role badge in the header to switch roles (each device preserves
 - **Front-Desk Walk-In Check-In QR (`Desk QR`)**: Bike Shop Owners and Receptionists display a **unique single-use QR code** (`/shop/:shopSlug/checkin?t=dsk_...`, matching ticket `#XXXX`) that automatically rotates after every claimed job. The moment a brand-new walk-in customer scans it (zero role onboarding), their phone immediately claims that exact unique ticket, the front desk computer automatically closes the QR modal and opens that claimed job with **Fill Out Walk-In Job Details** ready, and clicking **Save &amp; Send to To-Do Queue** moves it straight into the Mechanic's `To-Do` queue even with zero parts added yet.
 - **Cryptographic Shop Sign-Off & Portable Verified Bike History**: Once a repair is finished, shop staff click **Sign Off &amp; Save to Bike History** to sign a canonical completion snapshot (`job.signOff`) with ECDSA P-256. Sign-off locks work/parts/details/logs (while keeping `Ready → Collected → filed` handover, invoice payment status, and **Job Chat** open) and permanently stamps a cryptographically verified record into `bike.history[]` that stays on the customer's bike forever — even if the old job card is later removed. Owners can also **Export Bike History** to a portable `.json` file (omitting seller phone/email while keeping every shop's **ECDSA P-256** signature intact) and a new owner can click **Import Bike History** to keep the full signed service log for their own records.
 - **Streamlined Sharing UI**: Pre-shared online & walk-in check-in bookings omit redundant `Share` buttons on `/jobs` cards and collapse backup share details on `/job/:id`, while reception-created jobs keep the one-click **Tracking QR** (auto-onboarding customers on scan) and local personal customer jobs keep manual **Share**.
-- **Prominent Completed Invoices**: Once a job reaches `Ready`, `Collected`, or `filed`, a highlighted **Job Completed — Invoice Ready / Paid** callout banner on `/job/:id` and a primary **View Invoice** button on `/jobs` link straight to `/jobs/:id/invoice` (which also displays the shop's sign-off stamp).
+- **Prominent Completed Invoices**: Once a job reaches `Ready`, `Collected`, or `filed`, a highlighted **Job Completed — Invoice Ready / Paid** callout banner on `/job/:id` links straight to `/jobs/:id/invoice` (which also displays the shop's sign-off stamp), and clicking anywhere on a job card in `/jobs` opens `/job/:id` cleanly without button clutter.
 
 ### Zero-Knowledge Sync, Hybrid LAN + Firebase & Public Storefront
 - **AES-256-GCM + ECDSA P-256 Everywhere**: Workshop sync (`workshop_sync/{code}`), shared jobs (`shared_jobs/{docId}`), and job chat (`job_chats/{docId}/messages`) are gzip-compressed, encrypted (`ENC:...`), and ECDSA-signed client-side, with transparent >1 MiB chunking and server-side Cloud Function verification.
@@ -101,20 +101,20 @@ bikefixing/
 │   │   └── jobs/                # PendingBookingsPanel, DeskCheckInModal, CustomersPanel,
 │   │                            # PartsCataloguePanel, BikesPanel, PagesManagerPanel,
 │   │                            # RoleExtrasPanel, ShareModal
-│   └── __tests__/               # Vitest unit & DOM integration test suite (5 files, 98 tests)
+│   └── __tests__/               # Vitest unit & DOM integration test suite (5 files, 114 tests)
 │       ├── jobsAndRoles.spec.js
 │       ├── partsAndPages.spec.js
 │       ├── publicShops.spec.js
 │       ├── syncAndCrypto.spec.js
 │       └── postcodeLookup.spec.js
-├── tests/                       # Playwright + Firestore/Functions Emulator E2E suites (25 suites)
+├── tests/                       # Playwright + Emulator E2E suites (24 emulator + 3 standalone = 27 suites)
 │   ├── run-e2e-emulator.mjs     # Unified E2E runner (--watch, --headed, --only, --list)
 │   ├── e2e-helpers.mjs          # Preview server, emulator helpers & 2x2 watch window tiling
 │   ├── e2e-booking-inbox-emulator.mjs
 │   ├── e2e-walkin-desk-checkin-emulator.mjs # Street-to-fixed walk-in Desk QR check-in flow
 │   ├── e2e-job-lifecycle-chat-emulator.mjs
 │   ├── e2e-job-lifecycle-lan-emulator.mjs   # 4-device hybrid LAN + Firebase lifecycle test
-│   └── ...                      # 21 additional cloud, LAN, options, security, PWA, offline & MCP suites
+│   └── ...                      # 23 additional cloud, LAN, parts/customers sync, options, security, PWA, offline & MCP suites
 └── functions/                   # Firebase Cloud Functions (TypeScript: ECDSA guards, bookings & MCP)
 ```
 
@@ -141,11 +141,11 @@ npm run lan-sync
 # Public Storefront MCP stdio bridge
 npm run mcp:public
 
-# Unit & DOM integration tests (Vitest — 5 files, 98 tests)
+# Unit & DOM integration tests (Vitest — 5 files, 114 tests)
 npx vitest run
 npm run test:unit
 
-# Full Playwright + Local Firestore & Cloud Functions Emulator E2E suite (25 suites)
+# Full Playwright E2E suite (24 Firestore + Functions emulator suites + 3 standalone = 27 suites)
 npm run test:e2e:emulator
 
 # Watch or run targeted E2E suites in visible tiled browser windows
@@ -161,7 +161,7 @@ npm run test:e2e:watch -- <filter>
 # Cloud Functions security suite only
 npm run test:functions:emulator
 
-# Full production pre-flight (ESLint + build web + functions + Vitest + all 25 E2E suites)
+# Full production pre-flight (ESLint + build web + functions + Vitest + all 27 E2E suites)
 npm run test:production
 
 # Version bump & full release pipeline (lint, build, Vitest, E2E, git push, Firebase deploy)

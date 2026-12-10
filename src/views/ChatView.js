@@ -1,0 +1,500 @@
+import localFirst from '../localFirst.js'
+import { isBlankOrGenericDisplayName } from '../core/geoPricing.js'
+import {
+  escapeHtml,
+  escapeAttr,
+  preserveEmulatorQuery,
+  createBackgroundRenderGuard,
+  captureInputDrafts,
+  restoreInputDrafts
+} from './viewUtils.js'
+import {
+  parseChatShareHashOrQuery,
+  mergeChatMessages,
+  renderChatMessageBubblesHtml,
+  renderChatSoundButtonHtml
+} from './chat/chatHelpers.js'
+
+export function renderChatView(container, app, params = {}) {
+  localFirst.loadState()
+  const wrapper = document.createElement('div')
+  wrapper.className = 'chat-view-root'
+  container.appendChild(wrapper)
+
+  let selectedId = params?.id ? decodeURIComponent(String(params.id)) : ''
+  let showShareQrPanel = false
+  let remoteChatMessages = []
+  let activeChatSub = null
+  let activeSubKey = ''
+  let myPublicKey = localFirst.CLIENT_ID || ''
+  let statusBanner = ''
+  let statusBannerType = 'info'
+  const localSentMsgIds = new Set()
+
+  if (localFirst.CryptoKeys && typeof localFirst.CryptoKeys.getOrCreateUserKeyPair === 'function') {
+    localFirst.CryptoKeys.getOrCreateUserKeyPair()
+      .then((kp) => {
+        if (kp && kp.publicKeyBase64) {
+          myPublicKey = kp.publicKeyBase64
+          renderMessagesOnly()
+        }
+      })
+      .catch(() => {})
+  }
+
+  function stopChatSubscription() {
+    if (typeof activeChatSub === 'function') {
+      activeChatSub()
+      activeChatSub = null
+    }
+    activeSubKey = ''
+  }
+
+  function ensureChatSubscription(conv) {
+    if (!conv || !conv.docId || !conv.password) {
+      stopChatSubscription()
+      remoteChatMessages = []
+      return
+    }
+    const nextKey = `${conv.docId}:${conv.password}`
+    if (activeSubKey === nextKey && activeChatSub) return
+    stopChatSubscription()
+    remoteChatMessages = []
+    activeSubKey = nextKey
+    if (typeof localFirst.SyncTargets?.Firestore?.subscribeToSharedHabitMessages === 'function') {
+      activeChatSub = localFirst.SyncTargets.Firestore.subscribeToSharedHabitMessages(
+        conv.docId,
+        conv.password,
+        (msgs) => {
+          remoteChatMessages = msgs || []
+          renderMessagesOnly()
+        }
+      )
+    }
+  }
+
+  function getConversations() {
+    return localFirst.getChatConversations()
+  }
+
+  function getSelectedConversation(conversations) {
+    if (!conversations || conversations.length === 0) return null
+    if (selectedId) {
+      const match = conversations.find((c) => c.id === selectedId || c.docId === selectedId)
+      if (match) return match
+    }
+    selectedId = conversations[0].id
+    return conversations[0]
+  }
+
+  function getConversationQrUrl(conv) {
+    if (!conv) return ''
+    if (conv.kind === 'direct') {
+      return localFirst.getDirectChatShareUrl(conv.thread)
+    }
+    const links = localFirst.getShareLinks(conv.thread)
+    return links?.customerUrl || ''
+  }
+
+  function getOwnChatOptions() {
+    return {
+      myPublicKey,
+      clientId: localFirst.CLIENT_ID || '',
+      role: localFirst.state?.role || '',
+      displayName: localFirst.state?.profile?.displayName || '',
+      localSentMsgIds
+    }
+  }
+
+  function renderMessagesOnly() {
+    const listEl = wrapper.querySelector('#chat-page-messages')
+    const convs = getConversations()
+    const conv = getSelectedConversation(convs)
+    if (!listEl || !conv) return
+    const msgs = mergeChatMessages(conv.thread, remoteChatMessages)
+    listEl.innerHTML = renderChatMessageBubblesHtml(msgs, getOwnChatOptions())
+    listEl.scrollTop = listEl.scrollHeight
+  }
+
+  async function resolveShareHashIfPresent() {
+    const parsed = parseChatShareHashOrQuery()
+    if (!parsed) return false
+    if (typeof window !== 'undefined' && window.history && window.history.replaceState) {
+      window.history.replaceState(
+        {},
+        '',
+        `${window.location.pathname}${window.location.search || ''}`
+      )
+    }
+    try {
+      const joined = await localFirst.joinDirectChatFromParams(parsed, (optimistic) => {
+        if (optimistic) {
+          selectedId = optimistic.id
+          showShareQrPanel = false
+          statusBanner = `Joined chat: ${optimistic.title || optimistic.name || parsed.docId}`
+          statusBannerType = 'success'
+          render()
+        }
+      })
+      if (joined) {
+        selectedId = joined.id
+        showShareQrPanel = false
+        statusBanner = `Joined chat: ${joined.title || joined.name || parsed.docId}`
+        statusBannerType = 'success'
+      }
+    } catch (err) {
+      statusBanner = err?.message || 'Could not join chat link.'
+      statusBannerType = 'error'
+    }
+    render()
+    return true
+  }
+
+  const bgRenderGuard = createBackgroundRenderGuard(() => {
+    const active = document.activeElement
+    const typingIds = new Set(['chat-page-msg-input', 'chat-guest-name-input', 'chat-qr-topic-input'])
+    if (active && wrapper.contains(active) && typingIds.has(active.id)) {
+      renderMessagesOnly()
+      return
+    }
+    render()
+  })
+
+  function render() {
+    bgRenderGuard.clearPending()
+    const drafts = captureInputDrafts(wrapper, [
+      'chat-page-msg-input',
+      'chat-guest-name-input',
+      'chat-qr-topic-input'
+    ])
+
+    const convs = getConversations()
+    const activeConv = getSelectedConversation(convs)
+    ensureChatSubscription(activeConv)
+
+    const chatSoundOn = localFirst.NotificationService?.isSoundEnabled?.() !== false
+    const needsGuestName = isBlankOrGenericDisplayName(localFirst.state?.profile?.displayName)
+    const activeQrUrl = activeConv && showShareQrPanel ? getConversationQrUrl(activeConv) : ''
+    const activeQrSvg = activeQrUrl ? localFirst.generateQRCodeSVG(activeQrUrl, 200) : ''
+
+    wrapper.innerHTML = `
+      <div class="chat-page-shell" data-testid="chat-page">
+        <div class="chat-page-topbar">
+          <div class="chat-page-topbar-left">
+            <a href="${escapeAttr(preserveEmulatorQuery('/jobs'))}" class="btn btn-secondary btn-sm" data-testid="chat-back-to-jobs">&larr; Jobs</a>
+            <h2 style="margin: 0;">Chats</h2>
+          </div>
+          <div class="chat-page-topbar-actions">
+            <input
+              type="text"
+              id="chat-qr-topic-input"
+              data-testid="chat-qr-topic-input"
+              class="chat-qr-topic-input"
+              placeholder="Topic or name (optional)"
+              aria-label="Chat QR topic or name"
+            />
+            <button type="button" id="btn-new-chat-qr" class="btn btn-primary btn-sm" data-testid="btn-new-chat-qr">
+              + Share Chat QR
+            </button>
+          </div>
+        </div>
+
+        ${
+          statusBanner
+            ? `<div class="status-banner status-banner-${statusBannerType}" data-testid="chat-status-banner" style="margin-bottom: 10px;">
+                <span>${escapeHtml(statusBanner)}</span>
+                <button type="button" id="btn-dismiss-chat-banner" class="btn btn-text btn-sm">&times;</button>
+              </div>`
+            : ''
+        }
+
+        <div class="chat-page-layout">
+          <aside class="card chat-sidebar" data-testid="chat-conversations-list" aria-label="Conversations">
+            ${
+              convs.length === 0
+                ? `<div class="panel-hint" style="padding: 16px;" data-testid="chat-empty-list">
+                    No conversations yet. Message on a job or click <strong>+ Share Chat QR</strong> to start a chat via QR code or link.
+                  </div>`
+                : convs
+                    .map((c) => {
+                      const isActive = activeConv && c.id === activeConv.id
+                      const subMeta = [c.shopName, c.personName]
+                        .filter((s, idx, arr) => s && arr.indexOf(s) === idx && s !== c.jobName)
+                        .join(' · ')
+                      const timeStr = c.lastTimestamp
+                        ? new Date(c.lastTimestamp).toLocaleTimeString([], {
+                            hour: '2-digit',
+                            minute: '2-digit'
+                          })
+                        : ''
+                      return `
+                      <button
+                        type="button"
+                        class="chat-conv-item ${isActive ? 'is-active' : ''}"
+                        data-testid="chat-conv-item"
+                        data-conv-id="${escapeAttr(c.id)}"
+                      >
+                        <div class="chat-conv-top">
+                          <strong class="chat-conv-job">${escapeHtml(c.jobName)}</strong>
+                          ${timeStr ? `<span class="chat-conv-time">${escapeHtml(timeStr)}</span>` : ''}
+                        </div>
+                        ${
+                          subMeta
+                            ? `<div class="chat-conv-sub">${escapeHtml(subMeta)}</div>`
+                            : ''
+                        }
+                        <div class="chat-conv-preview">${escapeHtml(c.lastMessage || 'No messages yet')}</div>
+                      </button>
+                    `
+                    })
+                    .join('')
+            }
+          </aside>
+
+          <section class="card chat-main-pane" data-testid="chat-conversation-pane" aria-label="Active Conversation">
+            ${
+              !activeConv
+                ? `<div class="chat-empty-pane">
+                    <h3>Start a conversation</h3>
+                    <p class="panel-hint">Select a conversation on the left, or click <strong>+ Share Chat QR</strong> to generate a QR code and link someone can scan or open to chat with you.</p>
+                  </div>`
+                : `
+                <div class="chat-pane-header">
+                  <div class="chat-pane-title-group">
+                    <h3 style="margin: 0;" data-testid="chat-active-title">${escapeHtml(activeConv.jobName)}</h3>
+                    <div class="panel-hint" style="margin: 2px 0 0;" data-testid="chat-active-meta">
+                      ${escapeHtml(
+                        [activeConv.shopName, activeConv.personName]
+                          .filter((s, idx, arr) => s && arr.indexOf(s) === idx)
+                          .join(' · ') || 'Direct Chat'
+                      )}
+                    </div>
+                  </div>
+                  <div class="chat-pane-header-actions">
+                    ${
+                      activeConv.kind === 'job' && activeConv.jobId
+                        ? `<a href="${escapeAttr(preserveEmulatorQuery(`/jobs/${encodeURIComponent(activeConv.jobId)}`))}" class="btn btn-secondary btn-sm" data-testid="chat-open-job-link">Open Job</a>`
+                        : ''
+                    }
+                    <button
+                      type="button"
+                      id="btn-share-current-chat-qr"
+                      data-testid="btn-share-chat-qr"
+                      class="btn ${showShareQrPanel ? 'btn-primary' : 'btn-secondary'} btn-sm"
+                    >
+                      ${showShareQrPanel ? 'Hide QR' : 'Share QR'}
+                    </button>
+                    ${renderChatSoundButtonHtml(chatSoundOn)}
+                  </div>
+                </div>
+
+                ${
+                  showShareQrPanel
+                    ? `<div class="chat-share-qr-panel" data-testid="chat-share-qr-panel">
+                        ${
+                          activeQrSvg
+                            ? `
+                          <div class="tracking-qr-svg" data-testid="chat-share-qr-svg">${activeQrSvg}</div>
+                          <div class="chat-share-qr-info">
+                            <p class="panel-hint" style="margin: 0 0 8px;">
+                              Scan this QR code or open the link below to start chatting.
+                            </p>
+                            <div class="input-with-icon">
+                              <input type="text" id="chat-share-url-input" data-testid="chat-share-url-input" readonly value="${escapeAttr(activeQrUrl)}" />
+                              <button type="button" id="btn-copy-chat-share-url" data-testid="btn-copy-chat-share-url" class="btn btn-secondary btn-sm">Copy</button>
+                            </div>
+                          </div>
+                        `
+                            : `<div class="chat-share-qr-info">
+                            <p class="panel-hint" style="margin: 0 0 8px;">
+                              Enable sharing on this job to create a private chat QR code &amp; link.
+                            </p>
+                            <button type="button" id="btn-enable-job-chat-qr" class="btn btn-primary btn-sm" data-testid="btn-enable-job-chat-qr">
+                              Enable Share QR
+                            </button>
+                          </div>`
+                        }
+                      </div>`
+                    : ''
+                }
+
+                <div id="chat-page-messages" class="job-chat-messages chat-page-messages">
+                  ${renderChatMessageBubblesHtml(
+                    mergeChatMessages(activeConv.thread, remoteChatMessages),
+                    getOwnChatOptions()
+                  )}
+                </div>
+
+                <div class="chat-page-composer">
+                  ${
+                    needsGuestName
+                      ? `<input
+                          type="text"
+                          id="chat-guest-name-input"
+                          data-testid="chat-guest-name-input"
+                          placeholder="Your name (optional)"
+                          class="chat-guest-name-input"
+                        />`
+                      : ''
+                  }
+                  <div class="chat-input-row" style="margin: 0;">
+                    <input
+                      type="text"
+                      id="chat-page-msg-input"
+                      data-testid="chat-page-msg-input"
+                      placeholder="Write a message..."
+                    />
+                    <button
+                      type="button"
+                      id="btn-send-chat-page"
+                      data-testid="btn-send-chat-page"
+                      class="btn btn-primary btn-sm"
+                      style="flex-shrink: 0;"
+                    >
+                      Send
+                    </button>
+                  </div>
+                </div>
+              `
+            }
+          </section>
+        </div>
+      </div>
+    `
+
+    const msgListEl = wrapper.querySelector('#chat-page-messages')
+    if (msgListEl) msgListEl.scrollTop = msgListEl.scrollHeight
+
+    restoreInputDrafts(wrapper, drafts)
+    bindEvents(convs, activeConv)
+  }
+
+  function bindEvents(convs, activeConv) {
+    wrapper.querySelector('#btn-dismiss-chat-banner')?.addEventListener('click', () => {
+      statusBanner = ''
+      render()
+    })
+
+    wrapper.querySelectorAll('[data-conv-id]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const nextId = btn.getAttribute('data-conv-id') || ''
+        if (!nextId) return
+        selectedId = nextId
+        showShareQrPanel = false
+        render()
+      })
+    })
+
+    wrapper.querySelector('#btn-new-chat-qr')?.addEventListener('click', async () => {
+      const topicVal = wrapper.querySelector('#chat-qr-topic-input')?.value.trim() || ''
+      const res = await localFirst.createDirectChat({ title: topicVal })
+      if (res && res.conversation) {
+        selectedId = res.conversation.id
+        showShareQrPanel = true
+        statusBanner = 'Chat QR code ready! Share the QR or link to start chatting.'
+        statusBannerType = 'success'
+        render()
+        if (app && typeof window !== 'undefined') {
+          window.dispatchEvent(new CustomEvent('bikefix-route-change', { detail: app.route || {} }))
+        }
+      }
+    })
+
+    wrapper.querySelector('#btn-share-current-chat-qr')?.addEventListener('click', async () => {
+      if (!activeConv) return
+      if (activeConv.kind === 'job' && !activeConv.docId && !showShareQrPanel) {
+        await localFirst.enableJobSharing(activeConv.jobId, { allowOfflineFallback: true })
+      }
+      showShareQrPanel = !showShareQrPanel
+      render()
+    })
+
+    wrapper.querySelector('#btn-enable-job-chat-qr')?.addEventListener('click', async () => {
+      if (!activeConv || activeConv.kind !== 'job') return
+      await localFirst.enableJobSharing(activeConv.jobId, { allowOfflineFallback: true })
+      showShareQrPanel = true
+      render()
+    })
+
+    wrapper.querySelector('#btn-copy-chat-share-url')?.addEventListener('click', () => {
+      const urlInput = wrapper.querySelector('#chat-share-url-input')
+      const val = urlInput?.value || ''
+      if (!val) return
+      if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+        navigator.clipboard.writeText(val).catch(() => {})
+      } else if (urlInput) {
+        urlInput.select()
+      }
+      statusBanner = 'Chat link copied!'
+      statusBannerType = 'success'
+      render()
+    })
+
+    wrapper.querySelector('#btn-toggle-chat-sound')?.addEventListener('click', () => {
+      if (!localFirst.NotificationService) return
+      const nextOn = !localFirst.NotificationService.isSoundEnabled()
+      localFirst.NotificationService.setSoundEnabled(nextOn)
+      if (nextOn) {
+        localFirst.NotificationService.playIncomingSound({ force: true })
+      }
+      render()
+    })
+
+    const submitMessage = () => {
+      if (!activeConv) return
+      const inp = wrapper.querySelector('#chat-page-msg-input')
+      const txt = inp?.value.trim() || ''
+      if (!txt) return
+      const guestNameInput = wrapper.querySelector('#chat-guest-name-input')
+      const customName = guestNameInput?.value.trim() || ''
+      if (customName) {
+        if (!localFirst.hasRole()) {
+          localFirst.setRole('customer', { displayName: customName })
+        } else {
+          if (!localFirst.state.profile) localFirst.state.profile = {}
+          localFirst.state.profile.displayName = customName
+          localFirst.saveState(true)
+        }
+      }
+      inp.value = ''
+      const posted = localFirst.postConversationMessage(activeConv.thread, txt, {
+        senderPublicKey: myPublicKey || localFirst.CLIENT_ID || ''
+      })
+      if (posted?.msgId) {
+        localSentMsgIds.add(posted.msgId)
+      }
+      render()
+    }
+
+    wrapper.querySelector('#btn-send-chat-page')?.addEventListener('click', submitMessage)
+    wrapper.querySelector('#chat-page-msg-input')?.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' && !e.shiftKey) {
+        e.preventDefault()
+        submitMessage()
+      }
+    })
+  }
+
+  render()
+  resolveShareHashIfPresent()
+
+  const unsubState = localFirst.subscribe(() => {
+    bgRenderGuard.schedule()
+  })
+
+  const onHashChange = () => {
+    resolveShareHashIfPresent()
+  }
+  if (typeof window !== 'undefined') {
+    window.addEventListener('hashchange', onHashChange)
+  }
+
+  return () => {
+    stopChatSubscription()
+    unsubState()
+    bgRenderGuard.destroy()
+    if (typeof window !== 'undefined') {
+      window.removeEventListener('hashchange', onHashChange)
+    }
+  }
+}

@@ -957,21 +957,43 @@ export function createFirestoreSharedJobMethods(core) {
   },
 
   startAllPerHabitLiveSyncs() {
-    if (!core.state || !Array.isArray(core.state.jobs)) return
-    core.state.jobs.forEach((h) => {
-      if (h.sharing && h.sharing.enabled) {
-        this.startPerHabitLiveSync(h)
-      }
-    })
+    if (!core.state) return
+    if (Array.isArray(core.state.jobs)) {
+      core.state.jobs.forEach((h) => {
+        if (h.sharing && h.sharing.enabled) {
+          this.startPerHabitLiveSync(h)
+        }
+      })
+    }
+    if (Array.isArray(core.state.directChats)) {
+      core.state.directChats.forEach((dc) => {
+        const docId = dc?.sharing?.docId || dc?.sharing?.collection
+        const pwd = dc?.sharing?.password
+        if (dc && dc.sharing?.enabled && docId && pwd && !this.perHabitChatListeners?.[dc.id]) {
+          this.perHabitChatListeners[dc.id] = this.subscribeToSharedHabitMessages(docId, pwd)
+        }
+      })
+    }
   },
 
   ensureAllPerHabitLiveSyncs() {
-    if (!core.state || !Array.isArray(core.state.jobs)) return
-    core.state.jobs.forEach((h) => {
-      if (h && h.sharing && h.sharing.enabled && !this.perHabitListeners?.[h.id]) {
-        this.startPerHabitLiveSync(h)
-      }
-    })
+    if (!core.state) return
+    if (Array.isArray(core.state.jobs)) {
+      core.state.jobs.forEach((h) => {
+        if (h && h.sharing && h.sharing.enabled && !this.perHabitListeners?.[h.id]) {
+          this.startPerHabitLiveSync(h)
+        }
+      })
+    }
+    if (Array.isArray(core.state.directChats)) {
+      core.state.directChats.forEach((dc) => {
+        const docId = dc?.sharing?.docId || dc?.sharing?.collection
+        const pwd = dc?.sharing?.password
+        if (dc && dc.sharing?.enabled && docId && pwd && !this.perHabitChatListeners?.[dc.id]) {
+          this.perHabitChatListeners[dc.id] = this.subscribeToSharedHabitMessages(docId, pwd)
+        }
+      })
+    }
   },
 
   syncAllSharedHabits() {

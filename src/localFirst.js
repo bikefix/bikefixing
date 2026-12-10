@@ -3537,6 +3537,12 @@ class LocalFirstCore extends EventTarget {
         deletedShopPages.length > 0 ? Array.from(new Set(deletedShopPages)) : [],
       jobs: serializedJobs,
       deletedJobIds: deleted.length > 0 ? Array.from(new Set(deleted)) : [],
+      ...(Array.isArray(this.state?.directChats) && this.state.directChats.length > 0
+        ? { directChats: this.state.directChats.map((dc) => this._serializeDirectChat(dc)).filter(Boolean) }
+        : {}),
+      ...(Array.isArray(this.state?.deletedDirectChatIds) && this.state.deletedDirectChatIds.length > 0
+        ? { deletedDirectChatIds: Array.from(new Set(this.state.deletedDirectChatIds)) }
+        : {}),
       updateLog,
       remoteHashHistory:
         this.state && this.state.remoteHashHistory
@@ -3908,6 +3914,24 @@ class LocalFirstCore extends EventTarget {
     })
 
     this.backfillCustomersFromBikesAndJobs()
+
+    const incomingDeletedDirect = parsed.deletedDirectChatIds || []
+    if (incomingDeletedDirect.length > 0) {
+      this.state.deletedDirectChatIds = Array.from(
+        new Set([...(this.state.deletedDirectChatIds || []), ...incomingDeletedDirect])
+      )
+    }
+    const deletedDirectSet =
+      this.state.deletedDirectChatIds && this.state.deletedDirectChatIds.length > 0
+        ? new Set(this.state.deletedDirectChatIds)
+        : null
+    let rawDirectChats = Array.isArray(parsed.directChats) ? parsed.directChats : []
+    if (deletedDirectSet) {
+      rawDirectChats = rawDirectChats.filter((dc) => dc && dc.id && !deletedDirectSet.has(dc.id))
+    }
+    this.state.directChats = rawDirectChats
+      .map((dc) => this._serializeDirectChat(dc))
+      .filter(Boolean)
 
     if (Array.isArray(parsed.updateLog)) {
       this.state.updateLog = parsed.updateLog
@@ -5360,6 +5384,400 @@ class LocalFirstCore extends EventTarget {
       customerUrl: `${baseUrl}#share?col=${docId}&pwd=${pwd}&ro=1&chat=1`,
       editorUrl: `${baseUrl}#share?col=${docId}&pwd=${pwd}&editor=1&chat=1${edPart}`
     }
+  }
+
+  _serializeDirectChat(dc) {
+    if (!dc || !dc.id) return null
+    const docId = String(dc.sharing?.docId || dc.id).trim()
+    return {
+      id: dc.id,
+      title: String(dc.title || dc.name || '').trim(),
+      shopId: String(dc.shopId || '').trim(),
+      shopName: String(dc.shopName || '').trim(),
+      creatorName: String(dc.creatorName || '').trim(),
+      participantName: String(dc.participantName || '').trim(),
+      createdAt: dc.createdAt || this.getTodayKey(),
+      updatedAt: Number(dc.updatedAt || Date.now()) || Date.now(),
+      ...(dc.ownerPublicKey ? { ownerPublicKey: dc.ownerPublicKey } : {}),
+      ...(dc.sharing && typeof dc.sharing === 'object'
+        ? {
+            sharing: {
+              ...dc.sharing,
+              enabled: true,
+              docId,
+              collection: dc.sharing.collection || docId,
+              enableChat: true
+            }
+          }
+        : {}),
+      chat: dc.chat && typeof dc.chat === 'object' ? { ...dc.chat } : {}
+    }
+  }
+
+  hasUsedChat() {
+    if (!this.state) return false
+    if (Array.isArray(this.state.directChats) && this.state.directChats.length > 0) {
+      return true
+    }
+    return (this.state.jobs || []).some(
+      (j) => j && j.chat && typeof j.chat === 'object' && Object.keys(j.chat).length > 0
+    )
+  }
+
+  getDirectChatShareUrl(chat) {
+    const docId = chat?.sharing?.docId || chat?.id || ''
+    const password = chat?.sharing?.password || ''
+    if (!docId || !password) return ''
+    const baseUrl =
+      typeof window !== 'undefined' && window.location
+        ? `${window.location.origin}/chat`
+        : '/chat'
+    const params = new URLSearchParams({
+      col: docId,
+      pwd: password
+    })
+    if (chat.title) params.set('topic', chat.title)
+    if (chat.shopName) params.set('shop', chat.shopName)
+    const ownerLabel =
+      chat.creatorName ||
+      this.state?.profile?.displayName ||
+      ''
+    if (ownerLabel && !isBlankOrGenericDisplayName(ownerLabel)) {
+      params.set('name', ownerLabel)
+    }
+    return `${baseUrl}#chat?${params.toString()}`
+  }
+
+  getChatConversations(options = {}) {
+    if (!this.state) return []
+    const role = options.role || this.state.role || null
+    const myKey = this.CLIENT_ID || ''
+    const ownShopName = String(this.state.profile?.shopName || '').trim()
+
+    const visibleJobs =
+      role === 'customer' || role === 'mechanic'
+        ? this.getVisibleJobsForRole(role)
+        : this.state.jobs || []
+
+    const conversations = []
+
+    const normalizeChatMessages = (chatObj) => {
+      if (!chatObj || typeof chatObj !== 'object') return []
+      return Object.entries(chatObj)
+        .filter(([, entry]) => entry && (entry.txt || entry.text))
+        .map(([msgId, entry]) => ({
+          msgId,
+          text: entry.txt || entry.text || '',
+          senderName: entry.senderName || 'Participant',
+          senderRole: entry.senderRole || '',
+          senderPublicKey: entry.senderPublicKey || entry.writerPublicKey || '',
+          timestamp: Number(entry.timestamp || 0) || 0,
+          verified: Boolean(entry.verified)
+        }))
+        .sort((a, b) => a.timestamp - b.timestamp)
+    }
+
+    visibleJobs.forEach((job) => {
+      if (!job) return
+      const msgs = normalizeChatMessages(job.chat)
+      if (msgs.length === 0) return
+      const lastMsg = msgs[msgs.length - 1]
+      const linkedBike = job.bike ? this.getBike(job.bike) : null
+      const otherMsg = [...msgs]
+        .reverse()
+        .find((m) => m.senderPublicKey && m.senderPublicKey !== myKey)
+      const shopName =
+        String(job.booking?.shopName || job.shopName || '').trim() ||
+        (role && role !== 'customer' ? ownShopName : '')
+      const customerName = String(
+        job.customer?.name || linkedBike?.customer?.name || otherMsg?.senderName || ''
+      ).trim()
+      const personName =
+        role === 'customer'
+          ? String(otherMsg?.senderName || shopName || customerName || 'Workshop').trim()
+          : String(customerName || otherMsg?.senderName || 'Customer').trim()
+      conversations.push({
+        id: job.id,
+        kind: 'job',
+        jobId: job.id,
+        docId: job.sharing?.docId || job.sharing?.collection || '',
+        password: job.sharing?.password || '',
+        jobName: String(job.name || 'Bike Repair').trim(),
+        shopName,
+        personName,
+        title: String(job.name || 'Bike Repair').trim(),
+        lastMessage: lastMsg?.text || '',
+        lastTimestamp: lastMsg?.timestamp || Number(job.updatedAt || 0) || 0,
+        messageCount: msgs.length,
+        messages: msgs,
+        thread: job
+      })
+    })
+
+    ;(this.state.directChats || []).forEach((dc) => {
+      if (!dc || !dc.id) return
+      const msgs = normalizeChatMessages(dc.chat)
+      const lastMsg = msgs.length > 0 ? msgs[msgs.length - 1] : null
+      const otherMsg = [...msgs]
+        .reverse()
+        .find((m) => m.senderPublicKey && m.senderPublicKey !== myKey)
+      const shopName = String(dc.shopName || '').trim()
+      const personName = String(
+        otherMsg?.senderName ||
+          dc.participantName ||
+          dc.creatorName ||
+          shopName ||
+          'Shared Chat'
+      ).trim()
+      const topic = String(dc.title || 'Direct Chat').trim()
+      conversations.push({
+        id: dc.id,
+        kind: 'direct',
+        jobId: '',
+        docId: dc.sharing?.docId || dc.id,
+        password: dc.sharing?.password || '',
+        jobName: topic,
+        shopName,
+        personName,
+        title: topic,
+        lastMessage: lastMsg?.text || 'Ready to chat via QR or link',
+        lastTimestamp: lastMsg?.timestamp || Number(dc.updatedAt || 0) || 0,
+        messageCount: msgs.length,
+        messages: msgs,
+        thread: dc
+      })
+    })
+
+    conversations.sort((a, b) => (b.lastTimestamp || 0) - (a.lastTimestamp || 0))
+    return conversations
+  }
+
+  createDirectChat({ title = '', shopName = '', creatorName = '' } = {}) {
+    if (!this.state) this.state = createInitialState()
+    if (!Array.isArray(this.state.directChats)) this.state.directChats = []
+    const docId =
+      'chat_' + Date.now().toString(36) + '_' + Math.random().toString(36).substring(2, 8)
+    const password = this.generateRandomPassword(16)
+    const editorSecret = this.generateRandomPassword(16)
+    const resolvedCreator = String(
+      creatorName || this.state.profile?.displayName || ''
+    ).trim()
+    const resolvedShop = String(
+      shopName || this.state.profile?.shopName || this.state.selectedShopInfo?.shopName || ''
+    ).trim()
+    const resolvedTitle =
+      String(title || '').trim() ||
+      (resolvedShop ? `${resolvedShop} Chat` : 'Direct Chat')
+    const chatObj = this._serializeDirectChat({
+      id: docId,
+      title: resolvedTitle,
+      shopId: this.getActiveShopId() || '',
+      shopName: resolvedShop,
+      creatorName: resolvedCreator,
+      createdAt: this.getTodayKey(),
+      updatedAt: Date.now(),
+      ownerPublicKey: this.CLIENT_ID || '',
+      sharing: {
+        enabled: true,
+        docId,
+        collection: docId,
+        password,
+        editorSecret,
+        readOnly: false,
+        enableChat: true
+      },
+      chat: {}
+    })
+    this.state.directChats.unshift(chatObj)
+    this.saveState()
+
+    const shareUrl = this.getDirectChatShareUrl(chatObj)
+    const shareUpload =
+      this.SyncTargets?.Firestore &&
+      typeof this.SyncTargets.Firestore.uploadPerHabitBackup === 'function'
+        ? this.SyncTargets.Firestore.uploadPerHabitBackup(
+            {
+              ...chatObj,
+              name: chatObj.title,
+              category: 'Direct Chat',
+              services: []
+            },
+            true
+          ).catch(() => null)
+        : Promise.resolve(null)
+
+    return shareUpload.then(() => ({
+      conversation: chatObj,
+      shareUrl
+    }))
+  }
+
+  async joinDirectChatFromParams(
+    {
+      docId,
+      password,
+      topic = '',
+      shopName = '',
+      creatorName = ''
+    } = {},
+    onOptimisticReady = null
+  ) {
+    const cleanDocId = String(docId || '').trim()
+    const cleanPwd = String(password || '').trim()
+    if (!cleanDocId || !cleanPwd) {
+      throw new Error('Chat link is missing required ID or key.')
+    }
+    if (!this.state) this.state = createInitialState()
+    if (!Array.isArray(this.state.directChats)) this.state.directChats = []
+
+    if (!this.hasRole()) {
+      const guestName = String(this.state.profile?.displayName || '').trim() || 'Cyclist'
+      this.setRole('customer', { displayName: guestName })
+    }
+
+    const matchingJob = (this.state.jobs || []).find(
+      (j) =>
+        j &&
+        (j.id === cleanDocId ||
+          (j.sharing && (j.sharing.docId === cleanDocId || j.sharing.collection === cleanDocId)))
+    )
+    if (matchingJob) {
+      if (typeof onOptimisticReady === 'function') onOptimisticReady(matchingJob)
+      if (this.SyncTargets?.Firestore?.registerUserPublicKeyForChat) {
+        await this.SyncTargets.Firestore.registerUserPublicKeyForChat(cleanDocId, cleanPwd, {
+          mode: 'chat'
+        }).catch(() => null)
+      }
+      return matchingJob
+    }
+
+    const upsertDirect = (remoteMeta = null) => {
+      const existing = this.state.directChats.find(
+        (dc) =>
+          dc &&
+          (dc.id === cleanDocId ||
+            (dc.sharing &&
+              (dc.sharing.docId === cleanDocId || dc.sharing.collection === cleanDocId)))
+      )
+      const nextChat = this._serializeDirectChat({
+        ...(existing || {}),
+        id: existing?.id || cleanDocId,
+        title:
+          String(remoteMeta?.name || remoteMeta?.title || topic || existing?.title || '').trim() ||
+          'Direct Chat',
+        shopId: remoteMeta?.shopId || existing?.shopId || '',
+        shopName: String(remoteMeta?.shopName || shopName || existing?.shopName || '').trim(),
+        creatorName: String(
+          remoteMeta?.creatorName || creatorName || existing?.creatorName || ''
+        ).trim(),
+        participantName: String(
+          creatorName || remoteMeta?.creatorName || existing?.participantName || ''
+        ).trim(),
+        updatedAt: Date.now(),
+        sharing: {
+          ...(existing?.sharing || {}),
+          ...(remoteMeta?.sharing || {}),
+          enabled: true,
+          docId: cleanDocId,
+          collection: cleanDocId,
+          password: cleanPwd,
+          readOnly: true,
+          enableChat: true
+        },
+        chat: {
+          ...(existing?.chat || {}),
+          ...(remoteMeta?.chat || {})
+        }
+      })
+
+      const idx = this.state.directChats.findIndex((dc) => dc && dc.id === nextChat.id)
+      if (idx >= 0) {
+        this.state.directChats[idx] = nextChat
+      } else {
+        this.state.directChats.unshift(nextChat)
+      }
+      this.saveState()
+      return nextChat
+    }
+
+    // Save optimistically right away so scanning a QR or opening a link displays the thread immediately
+    // even offline or before cloud registration/metadata hydration finishes.
+    const initialChat = upsertDirect(null)
+    if (typeof onOptimisticReady === 'function') onOptimisticReady(initialChat)
+
+    if (this.SyncTargets?.Firestore?.registerUserPublicKeyForChat) {
+      await this.SyncTargets.Firestore.registerUserPublicKeyForChat(cleanDocId, cleanPwd, {
+        mode: 'chat'
+      }).catch(() => null)
+    }
+
+    let remoteMeta = null
+    if (this.SyncTargets?.Firestore?.downloadPerHabitBackup) {
+      remoteMeta = await this.SyncTargets.Firestore.downloadPerHabitBackup(cleanDocId, cleanPwd, {
+        readOnly: true
+      }).catch(() => null)
+    }
+
+    return remoteMeta ? upsertDirect(remoteMeta) : initialChat
+  }
+
+  postConversationMessage(thread, text, options = {}) {
+    const cleanText = String(text || '').trim()
+    if (!thread || !cleanText) return null
+    const now = Date.now()
+    const msgId = options.msgId || `msg_${now}_${Math.random().toString(36).substring(2, 8)}`
+    const senderName =
+      options.senderName ||
+      this.state?.profile?.displayName ||
+      (this.state?.role === 'shop'
+        ? 'Bike Shop'
+        : this.state?.role === 'mechanic'
+          ? 'Mechanic'
+          : this.state?.role === 'receptionist'
+            ? 'Receptionist'
+            : 'Cyclist')
+    const activeKey = options.senderPublicKey || this.CLIENT_ID || ''
+    if (!thread.chat || typeof thread.chat !== 'object') thread.chat = {}
+    thread.chat[msgId] = {
+      txt: cleanText,
+      senderName,
+      senderRole: this.state?.role || 'customer',
+      senderPublicKey: activeKey,
+      writerPublicKey: activeKey,
+      timestamp: now
+    }
+    thread.updatedAt = Math.max(now, (Number(thread.updatedAt || 0) || 0) + 1)
+
+    const isJobThread = Boolean((this.state?.jobs || []).some((j) => j && j.id === thread.id))
+    const hasSharedChannel = Boolean(
+      thread.sharing && thread.sharing.enabled && (thread.sharing.docId || thread.sharing.collection)
+    )
+    if (hasSharedChannel && this.SyncTargets?.Firestore?.sendSharedJobMessage) {
+      const shareDocId = thread.sharing.docId || thread.sharing.collection
+      this.saveState()
+      this.SyncTargets.Firestore.sendSharedJobMessage(
+        shareDocId,
+        cleanText,
+        senderName,
+        thread.sharing.password,
+        msgId
+      )
+        .then((sentPayload) => {
+          if (sentPayload?.senderPublicKey && thread.chat?.[msgId]) {
+            thread.chat[msgId].senderPublicKey = sentPayload.senderPublicKey
+            thread.chat[msgId].writerPublicKey = sentPayload.senderPublicKey
+            this.saveState(true)
+          }
+        })
+        .catch((err) => {
+          console.warn('Encrypted chat cloud send fallback (saved locally):', err)
+        })
+    } else if (isJobThread) {
+      this.saveJob(thread)
+    } else {
+      this.saveState()
+    }
+    return { msgId, entry: thread.chat[msgId] }
   }
 
 

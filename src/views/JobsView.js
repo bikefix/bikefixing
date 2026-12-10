@@ -1320,6 +1320,18 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
               >
                 Options
               </a>
+              ${
+                localFirst.hasUsedChat()
+                  ? `<a
+                      href="${escapeAttr(preserveEmulatorQuery('/chat'))}"
+                      class="local-first-pill"
+                      data-testid="nav-chat-link"
+                      title="Open Conversations &amp; Share Chat QR"
+                    >
+                      Chat
+                    </a>`
+                  : ''
+              }
             </div>
           </div>
           <div class="jobs-header-actions">

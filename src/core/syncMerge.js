@@ -34,6 +34,12 @@ export function splitPayloadIntoBuckets(payload, currentYear = CURRENT_YEAR) {
       customerLocation: src.customerLocation ? { ...src.customerLocation } : undefined,
       jobs: jobsList,
       deletedJobIds: deletedJobs,
+      ...(Array.isArray(src.directChats) && src.directChats.length > 0
+        ? { directChats: src.directChats }
+        : {}),
+      ...(Array.isArray(src.deletedDirectChatIds) && src.deletedDirectChatIds.length > 0
+        ? { deletedDirectChatIds: src.deletedDirectChatIds }
+        : {}),
       updateLog: Array.isArray(src.updateLog) ? src.updateLog : [],
       selectedJobId: src.selectedJobId || src.selectedHabitId || 'all',
       selectedYear: src.selectedYear || currentYear,
@@ -150,6 +156,12 @@ export function assembleBucketsIntoPayload(bucketMap = {}, currentYear = CURRENT
     ...(jobsB.customerLocation ? { customerLocation: { ...jobsB.customerLocation } } : {}),
     jobs: jobsList,
     deletedJobIds,
+    ...(Array.isArray(jobsB.directChats) && jobsB.directChats.length > 0
+      ? { directChats: jobsB.directChats }
+      : {}),
+    ...(Array.isArray(jobsB.deletedDirectChatIds) && jobsB.deletedDirectChatIds.length > 0
+      ? { deletedDirectChatIds: jobsB.deletedDirectChatIds }
+      : {}),
     updateLog: Array.isArray(jobsB.updateLog) ? jobsB.updateLog : [],
     selectedJobId: jobsB.selectedJobId || jobsB.selectedHabitId || 'all',
     selectedYear: jobsB.selectedYear || currentYear,
@@ -335,6 +347,14 @@ export function mergeStatePayloads(
   )
   const deletedShopPageSet =
     mergedDeletedShopPageIds.length > 0 ? new Set(mergedDeletedShopPageIds) : null
+
+  const localDelDirectChats = localPayload.deletedDirectChatIds || []
+  const remoteDelDirectChats = remotePayload.deletedDirectChatIds || []
+  const mergedDeletedDirectChatIds = Array.from(
+    new Set([...localDelDirectChats, ...remoteDelDirectChats])
+  )
+  const deletedDirectChatSet =
+    mergedDeletedDirectChatIds.length > 0 ? new Set(mergedDeletedDirectChatIds) : null
 
   const localJobs = localPayload.jobs || localPayload.habits || []
   const remoteJobs = remotePayload.jobs || remotePayload.habits || []
@@ -1001,6 +1021,40 @@ export function mergeStatePayloads(
   processShopPageList(remotePayload.shopPages, true)
   merged.shopPages = Array.from(shopPageMap.values())
   merged.jobs = Array.from(habitMap.values())
+
+  const directChatMap = new Map()
+  const processDirectChatList = (list, isRemoteSide) => {
+    if (!Array.isArray(list)) return
+    list.forEach((dc) => {
+      if (!dc || !dc.id) return
+      if (deletedDirectChatSet && deletedDirectChatSet.has(dc.id)) return
+      const existing = directChatMap.get(dc.id)
+      if (!existing) {
+        directChatMap.set(dc.id, JSON.parse(JSON.stringify(dc)))
+      } else {
+        const preferIncoming = isRemoteSide
+          ? shouldPreferRemote(existing.updatedAt, dc.updatedAt)
+          : (dc.updatedAt || 0) >= (existing.updatedAt || 0)
+        const primary = preferIncoming ? dc : existing
+        const secondary = preferIncoming ? existing : dc
+        directChatMap.set(dc.id, {
+          ...secondary,
+          ...JSON.parse(JSON.stringify(primary)),
+          chat: { ...(secondary.chat || {}), ...(primary.chat || {}) },
+          updatedAt: Math.max(Number(existing.updatedAt || 0) || 0, Number(dc.updatedAt || 0) || 0)
+        })
+      }
+    })
+  }
+  processDirectChatList(localPayload.directChats, false)
+  processDirectChatList(remotePayload.directChats, true)
+  const mergedDirectChats = Array.from(directChatMap.values())
+  if (mergedDirectChats.length > 0) {
+    merged.directChats = mergedDirectChats
+  }
+  if (mergedDeletedDirectChatIds.length > 0) {
+    merged.deletedDirectChatIds = mergedDeletedDirectChatIds
+  }
   return merged
 }
 

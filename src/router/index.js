@@ -133,6 +133,16 @@ export const routes = [
     load: () => import('../views/CustomersView.js').then((m) => m.renderCustomersView)
   },
   {
+    path: '/chat',
+    name: 'chat',
+    load: () => import('../views/ChatView.js').then((m) => m.renderChatView)
+  },
+  {
+    path: '/chat/:id',
+    name: 'chat-thread',
+    load: () => import('../views/ChatView.js').then((m) => m.renderChatView)
+  },
+  {
     path: '/sync',
     name: 'sync',
     load: () => import('../views/SyncView.js').then((m) => m.renderSyncView)
@@ -208,7 +218,12 @@ export function createRouter(outlet, app) {
     }
     outlet.innerHTML = ''
     const cleanPath = normalizePath(window.location.pathname)
-    const { route, params } = matchRoute(cleanPath)
+    const curHash = String(window.location.hash || '')
+    if (curHash.startsWith('#chat?') && cleanPath !== '/chat') {
+      const qs = window.location.search || ''
+      window.history.replaceState({}, '', `/chat${qs}${curHash}`)
+    }
+    const { route, params } = matchRoute(normalizePath(window.location.pathname))
     app.route = {
       name: route.name,
       path: cleanPath,

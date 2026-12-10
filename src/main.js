@@ -151,6 +151,18 @@ export const app = {
               </a>
               <nav class="app-nav no-print">
                 <a
+                  href="/chat"
+                  class="btn btn-secondary btn-sm"
+                  data-testid="nav-chat-icon"
+                  aria-label="Open Chat"
+                  title="Open Chat"
+                  style="display: none;"
+                >
+                  <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="display:block;">
+                    <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path>
+                  </svg>
+                </a>
+                <a
                   href="/jobs"
                   class="btn btn-secondary btn-sm"
                   data-testid="nav-jobs-icon"
@@ -191,9 +203,12 @@ export const app = {
         clean === '/jobs' ||
         clean === '/bike' ||
         clean === '/people' ||
+        clean === '/chat' ||
+        /^\/chat\/[^/]+$/.test(clean) ||
         (/^\/jobs?\/[^/]+$/.test(clean) && clean !== '/jobs/new')
       )
     }
+    const chatNavEl = root.querySelector('[data-testid="nav-chat-icon"]')
     const syncChrome = () => {
       const pathname = typeof window !== 'undefined' ? window.location.pathname : '/'
       const onBookingPage = typeof window !== 'undefined' && isBookingRoute(pathname)
@@ -202,6 +217,10 @@ export const app = {
       if (shellEl) {
         shellEl.classList.toggle('is-booking-page', onBookingPage)
         shellEl.classList.toggle('hide-app-logo', hideLogo)
+      }
+      if (chatNavEl) {
+        const showChat = typeof localFirst.hasUsedChat === 'function' && localFirst.hasUsedChat()
+        chatNavEl.style.display = showChat ? '' : 'none'
       }
     }
     const syncFooter = () => renderSelectedShopFooter(footerEl, localFirst)
@@ -214,6 +233,15 @@ export const app = {
       window.addEventListener('bikefix-route-change', syncLayout)
     }
     localFirst.subscribe((detail) => {
+      if (
+        !detail ||
+        detail.type === 'save' ||
+        detail.type === 'apply' ||
+        detail.type === 'multi_device_sync' ||
+        detail.type === 'reset'
+      ) {
+        syncChrome()
+      }
       if (
         !detail ||
         detail.type === 'selected_shop' ||

@@ -46,6 +46,8 @@ export function createInitialState() {
     },
     jobs,
     deletedJobIds: [],
+    directChats: [],
+    deletedDirectChatIds: [],
     remoteHashHistory: [],
     updateLog: [],
     selectedJobId: 'all',

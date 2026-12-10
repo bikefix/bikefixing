@@ -28,6 +28,8 @@ import { renderRoleOnboarding } from '../views/RoleOnboarding.js'
 import { buildDeskCheckInUrl } from '../views/jobs/DeskCheckInModal.js'
 import { createLanSyncServer } from '../../scripts/lan-sync-server.js'
 import { matchRoute } from '../router/index.js'
+import { renderChatView } from '../views/ChatView.js'
+import { parseChatShareHashOrQuery } from '../views/chat/chatHelpers.js'
 import {
   shopIdToSlug,
   slugToShopId,
@@ -2920,6 +2922,163 @@ describe('Jobs, Bikes, Roles & Routing', () => {
     } finally {
       cleanup()
       container.remove()
+    }
+  })
+
+  it('reveals the split-pane /chat page once chat is used, switches job/shop/name threads, and supports QR share-link direct chat', async () => {
+    localFirst.setRole('shop', {
+      displayName: 'Alice Owner',
+      shopName: 'Hackney Cycles'
+    })
+    await localFirst.saveJob({
+      id: 'job_chat_1',
+      name: 'Brompton M6L',
+      status: 'ToDo',
+      customer: { name: 'Clara Bell', phone: '07700900111' }
+    })
+    await localFirst.saveJob({
+      id: 'job_chat_2',
+      name: 'Canyon Roadlite',
+      status: 'Booked',
+      customer: { name: 'Sam Hill', phone: '07700900222' }
+    })
+
+    // 1. Before any chat exists, Chat nav link is hidden
+    expect(localFirst.hasUsedChat()).toBe(false)
+    let jobsWrap = document.createElement('div')
+    document.body.appendChild(jobsWrap)
+    let cleanupJobs = renderJobsView(jobsWrap, {})
+    expect(jobsWrap.querySelector('[data-testid="nav-chat-link"]')).toBeNull()
+    cleanupJobs()
+    jobsWrap.remove()
+
+    // 2. Start chatting on both jobs; Chat nav link appears and /chat routes resolve
+    localFirst.postConversationMessage(
+      localFirst.state.jobs.find((j) => j.id === 'job_chat_1'),
+      'Your hinge clamp is ready to fit',
+      { msgId: 'msg_init_1' }
+    )
+    await new Promise((r) => setTimeout(r, 10))
+    localFirst.postConversationMessage(
+      localFirst.state.jobs.find((j) => j.id === 'job_chat_2'),
+      'Checking chain wear now',
+      { msgId: 'msg_init_2' }
+    )
+    expect(localFirst.hasUsedChat()).toBe(true)
+    expect(matchRoute('/chat').route.name).toBe('chat')
+    expect(matchRoute('/chat/job_chat_1').route.name).toBe('chat-thread')
+
+    jobsWrap = document.createElement('div')
+    document.body.appendChild(jobsWrap)
+    cleanupJobs = renderJobsView(jobsWrap, {})
+    const jobsChatNav = jobsWrap.querySelector('[data-testid="nav-chat-link"]')
+    expect(jobsChatNav).not.toBeNull()
+    expect(jobsChatNav.getAttribute('href')).toContain('/chat')
+    cleanupJobs()
+    jobsWrap.remove()
+
+    const jobDetailWrap = document.createElement('div')
+    document.body.appendChild(jobDetailWrap)
+    const cleanupDetail = renderJobView(jobDetailWrap, {}, { id: 'job_chat_1' })
+    expect(jobDetailWrap.querySelector('[data-testid="nav-chat-link"]')).not.toBeNull()
+    cleanupDetail()
+    jobDetailWrap.remove()
+
+    // 3. Render split-pane ChatView: conversations (job/shop/name) on left, active thread on right
+    const chatWrap = document.createElement('div')
+    document.body.appendChild(chatWrap)
+    const cleanupChat = renderChatView(chatWrap, {})
+    try {
+      const items = Array.from(chatWrap.querySelectorAll('[data-testid="chat-conv-item"]'))
+      expect(items.length).toBe(2)
+      const listText = chatWrap.querySelector('[data-testid="chat-conversations-list"]').textContent
+      expect(listText).toContain('Brompton M6L')
+      expect(listText).toContain('Hackney Cycles')
+      expect(listText).toContain('Clara Bell')
+      expect(listText).toContain('Canyon Roadlite')
+      expect(listText).toContain('Sam Hill')
+
+      // Click Brompton M6L on left -> right pane switches to that thread
+      const bromptonBtn = items.find((el) => el.getAttribute('data-conv-id') === 'job_chat_1')
+      bromptonBtn.click()
+      expect(chatWrap.querySelector('[data-testid="chat-active-title"]').textContent).toBe('Brompton M6L')
+      expect(chatWrap.querySelector('[data-testid="chat-conversation-pane"]').textContent).toContain(
+        'Your hinge clamp is ready to fit'
+      )
+
+      // Send a message from right pane -> updates thread & underlying job
+      const msgInput = chatWrap.querySelector('[data-testid="chat-page-msg-input"]')
+      msgInput.value = 'Ready for collection at 5pm!'
+      chatWrap.querySelector('[data-testid="btn-send-chat-page"]').click()
+      expect(chatWrap.querySelector('#chat-page-messages').textContent).toContain(
+        'Ready for collection at 5pm!'
+      )
+      expect(
+        Object.values(localFirst.state.jobs.find((j) => j.id === 'job_chat_1').chat || {}).some(
+          (m) => m.txt === 'Ready for collection at 5pm!'
+        )
+      ).toBe(true)
+
+      // 4. Generate a Share Chat QR code & link
+      const topicInput = chatWrap.querySelector('[data-testid="chat-qr-topic-input"]')
+      topicInput.value = 'Wheel Build Enquiry'
+      chatWrap.querySelector('[data-testid="btn-new-chat-qr"]').click()
+      await new Promise((r) => setTimeout(r, 20))
+
+      const qrPanel = chatWrap.querySelector('[data-testid="chat-share-qr-panel"]')
+      expect(qrPanel).not.toBeNull()
+      expect(chatWrap.querySelector('[data-testid="chat-share-qr-svg"] svg')).not.toBeNull()
+      const shareUrl = chatWrap.querySelector('[data-testid="chat-share-url-input"]').value
+      expect(shareUrl).toContain('/chat#chat?col=')
+      const parsedShare = parseChatShareHashOrQuery(shareUrl)
+      expect(parsedShare).toMatchObject({
+        topic: 'Wheel Build Enquiry',
+        shopName: 'Hackney Cycles',
+        creatorName: 'Alice Owner'
+      })
+
+      // Ensure directChats sync across devices & tombstones work cleanly
+      const buckets = localFirst.splitPayloadIntoBuckets(localFirst.getPayloadFromState())
+      const assembled = localFirst.assembleBucketsIntoPayload(buckets)
+      expect(assembled.directChats?.some((dc) => dc.title === 'Wheel Build Enquiry')).toBe(true)
+
+      // 5. Simulate a brand-new person opening the shared QR/link on their device
+      resetTestEnv()
+      window.history.replaceState({}, '', `/chat#chat?${shareUrl.split('#chat?')[1]}`)
+      const guestWrap = document.createElement('div')
+      document.body.appendChild(guestWrap)
+      const cleanupGuest = renderChatView(guestWrap, {})
+      try {
+        await new Promise((r) => setTimeout(r, 30))
+        expect(guestWrap.querySelector('[data-testid="chat-active-title"]').textContent).toBe(
+          'Wheel Build Enquiry'
+        )
+        expect(guestWrap.querySelector('[data-testid="chat-active-meta"]').textContent).toContain(
+          'Hackney Cycles'
+        )
+        const guestNameEl = guestWrap.querySelector('[data-testid="chat-guest-name-input"]')
+        if (guestNameEl) guestNameEl.value = 'Morgan Rider'
+        guestWrap.querySelector('[data-testid="chat-page-msg-input"]').value =
+          'Hi Alice, can you build 32h rims?'
+        guestWrap.querySelector('[data-testid="btn-send-chat-page"]').click()
+
+        expect(guestWrap.querySelector('#chat-page-messages').textContent).toContain(
+          'Hi Alice, can you build 32h rims?'
+        )
+        expect(localFirst.state.directChats.length).toBe(1)
+        expect(
+          Object.values(localFirst.state.directChats[0].chat || {}).some(
+            (m) => m.txt === 'Hi Alice, can you build 32h rims?'
+          )
+        ).toBe(true)
+      } finally {
+        cleanupGuest()
+        guestWrap.remove()
+        window.history.replaceState({}, '', '/')
+      }
+    } finally {
+      cleanupChat()
+      chatWrap.remove()
     }
   })
 })

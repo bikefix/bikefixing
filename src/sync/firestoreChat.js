@@ -54,6 +54,19 @@ function isTransientNetworkError(err) {
   )
 }
 
+function findChatThreadByDocId(core, docId) {
+  const candidates = [
+    ...(core.state?.jobs || []),
+    ...(core.state?.directChats || [])
+  ]
+  return candidates.find(
+    (h) =>
+      h &&
+      (h.id === docId ||
+        (h.sharing && (h.sharing.docId === docId || h.sharing.collection === docId)))
+  )
+}
+
 export function createFirestoreChatMethods(core) {
   return {
   getOfflineChatOutbox() {
@@ -259,12 +272,7 @@ export function createFirestoreChatMethods(core) {
                   .filter(Boolean)
                   .sort((a, b) => (a.timestamp || 0) - (b.timestamp || 0))
 
-                const targetJob = (core.state?.jobs || []).find(
-                  (h) =>
-                    h.id === docId ||
-                    (h.sharing &&
-                      (h.sharing.docId === docId || h.sharing.collection === docId))
-                )
+                const targetJob = findChatThreadByDocId(core, docId)
 
                 let localChatModified = false
                 validMsgs.forEach((m) => {
@@ -398,13 +406,7 @@ export function createFirestoreChatMethods(core) {
                   allowed.includes(userKey.publicKeyBase64) ||
                   chatKeys.includes(userKey.publicKeyBase64)
                 if (!isAuthorized) {
-                  const localJob = (core.state?.jobs || []).find(
-                    (h) =>
-                      h &&
-                      (h.id === docId ||
-                        (h.sharing &&
-                          (h.sharing.docId === docId || h.sharing.collection === docId)))
-                  )
+                  const localJob = findChatThreadByDocId(core, docId)
                   if (
                     localJob?.sharing &&
                     !localJob.sharing.readOnly &&

@@ -33,6 +33,45 @@ function enqueueOfflineChatEnvelope(envelope) {
   }
 }
 
+function readOfflineChatDeleteOutbox() {
+  if (typeof localStorage === 'undefined') return []
+  try {
+    const parsed = JSON.parse(
+      localStorage.getItem(STORAGE_KEYS.OFFLINE_CHAT_DELETE_OUTBOX) || '[]'
+    )
+    return Array.isArray(parsed) ? parsed.filter((d) => d && d.docId) : []
+  } catch {
+    return []
+  }
+}
+
+function writeOfflineChatDeleteOutbox(items) {
+  if (typeof localStorage === 'undefined') return
+  try {
+    if (!items || items.length === 0) {
+      localStorage.removeItem(STORAGE_KEYS.OFFLINE_CHAT_DELETE_OUTBOX)
+    } else {
+      localStorage.setItem(STORAGE_KEYS.OFFLINE_CHAT_DELETE_OUTBOX, JSON.stringify(items))
+    }
+  } catch {
+    // ignore storage errors
+  }
+}
+
+function enqueueOfflineChatDelete(entry) {
+  const list = readOfflineChatDeleteOutbox()
+  const idx = list.findIndex((item) => item.docId === entry.docId)
+  if (idx >= 0) {
+    list[idx] = {
+      docId: entry.docId,
+      deleteShareDoc: Boolean(list[idx].deleteShareDoc || entry.deleteShareDoc)
+    }
+  } else {
+    list.push({ docId: entry.docId, deleteShareDoc: Boolean(entry.deleteShareDoc) })
+  }
+  writeOfflineChatDeleteOutbox(list)
+}
+
 function isTransientNetworkError(err) {
   if (typeof navigator !== 'undefined' && navigator.onLine === false) return true
   const code = String(err?.code || '').toLowerCase()
@@ -71,6 +110,88 @@ export function createFirestoreChatMethods(core) {
   return {
   getOfflineChatOutbox() {
     return readOfflineChatOutbox()
+  },
+
+  getOfflineChatDeleteOutbox() {
+    return readOfflineChatDeleteOutbox()
+  },
+
+  flushOfflineChatDeleteOutbox() {
+    const queued = readOfflineChatDeleteOutbox()
+    if (queued.length === 0) {
+      return Promise.resolve({ attempted: 0, flushed: 0, remaining: 0 })
+    }
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      return Promise.resolve({ attempted: 0, flushed: 0, remaining: queued.length })
+    }
+    const self = this
+    return (async () => {
+      const remaining = []
+      let flushed = 0
+      for (const item of queued) {
+        try {
+          const res = await self.requestSharedConversationDeletion(item.docId, {
+            deleteShareDoc: Boolean(item.deleteShareDoc),
+            skipQueueOnOffline: true
+          })
+          if (res && res.queuedOffline) {
+            remaining.push(item)
+          } else {
+            flushed += 1
+          }
+        } catch (err) {
+          if (isTransientNetworkError(err)) {
+            remaining.push(item)
+          }
+        }
+      }
+      writeOfflineChatDeleteOutbox(remaining)
+      return { attempted: queued.length, flushed, remaining: remaining.length }
+    })()
+  },
+
+  requestSharedConversationDeletion(docId, options = {}) {
+    const cleanDocId = String(docId || '').trim()
+    if (!cleanDocId) return Promise.resolve(null)
+    const deleteShareDoc = Boolean(options.deleteShareDoc)
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      if (!options.skipQueueOnOffline) {
+        enqueueOfflineChatDelete({ docId: cleanDocId, deleteShareDoc })
+      }
+      return Promise.resolve({ queuedOffline: true, docId: cleanDocId })
+    }
+
+    const timestamp = Date.now()
+    const payload = SIGNING_CONTRACTS.deleteSharedConversation(
+      cleanDocId,
+      deleteShareDoc,
+      timestamp
+    )
+    return core.CryptoKeys.getOrCreateUserKeyPair()
+      .then((userKey) =>
+        core.CryptoKeys.signPayload(userKey.privateKey, payload).then((signature) =>
+          core.callCloudFunction(
+            'deleteSharedConversation',
+            {
+              docId: cleanDocId,
+              deleteShareDoc,
+              participantPublicKey: userKey.publicKeyBase64,
+              timestamp,
+              signature
+            },
+            options
+          )
+        )
+      )
+      .catch((err) => {
+        if (isTransientNetworkError(err)) {
+          if (!options.skipQueueOnOffline) {
+            enqueueOfflineChatDelete({ docId: cleanDocId, deleteShareDoc })
+          }
+          return { queuedOffline: true, docId: cleanDocId }
+        }
+        throw err
+      })
   },
 
   flushOfflineChatOutbox() {
@@ -273,9 +394,21 @@ export function createFirestoreChatMethods(core) {
                   .sort((a, b) => (a.timestamp || 0) - (b.timestamp || 0))
 
                 const targetJob = findChatThreadByDocId(core, docId)
+                const chatClearedAt = Number(targetJob?.chatClearedAt || 0) || 0
+                const afterClearMsgs =
+                  chatClearedAt > 0
+                    ? validMsgs.filter((m) => (Number(m.timestamp || 0) || 0) > chatClearedAt)
+                    : validMsgs
+
+                const endControlMsgs = afterClearMsgs.filter(
+                  (m) => m && m.type === 'conversation_ended'
+                )
+                const filteredMsgs = afterClearMsgs.filter(
+                  (m) => !m || m.type !== 'conversation_ended'
+                )
 
                 let localChatModified = false
-                validMsgs.forEach((m) => {
+                filteredMsgs.forEach((m) => {
                   const msgWriterKey = m.writerPublicKey || m.senderPublicKey || ''
                   if (targetJob && m.msgId && m.text) {
                     if (!targetJob.chat) targetJob.chat = {}
@@ -312,11 +445,65 @@ export function createFirestoreChatMethods(core) {
                   }
                 })
 
+                const activeEndFromPeer = [...endControlMsgs]
+                  .reverse()
+                  .find((m) => {
+                    const msgKey = m.writerPublicKey || m.senderPublicKey || ''
+                    if (myPk && msgKey === myPk) return false
+                    if (core.CLIENT_ID && msgKey === core.CLIENT_ID) return false
+                    const endTs = Number(m.timestamp || 0) || 0
+                    const senderContinuedLater = filteredMsgs.some((fm) => {
+                      const fmKey = fm.writerPublicKey || fm.senderPublicKey || ''
+                      return (!msgKey || fmKey === msgKey) && (Number(fm.timestamp || 0) || 0) > endTs
+                    })
+                    return !senderContinuedLater
+                  })
+
+                let endedStateChanged = false
+                if (targetJob && activeEndFromPeer) {
+                  const nextEnd = {
+                    endedAt: Number(activeEndFromPeer.timestamp || Date.now()) || Date.now(),
+                    endedByName: String(
+                      activeEndFromPeer.endedByName || activeEndFromPeer.senderName || 'Other user'
+                    ).trim(),
+                    endedByRole: String(activeEndFromPeer.senderRole || '').trim(),
+                    endedByPublicKey:
+                      activeEndFromPeer.writerPublicKey || activeEndFromPeer.senderPublicKey || ''
+                  }
+                  const prevEndAt = Number(targetJob.conversationEnded?.endedAt || 0) || 0
+                  if (!targetJob.conversationEnded || nextEnd.endedAt > prevEndAt) {
+                    targetJob.conversationEnded = nextEnd
+                    localChatModified = true
+                    endedStateChanged = true
+                    const msgKey = nextEnd.endedByPublicKey
+                    if (msgKey && msgKey !== core.CLIENT_ID) {
+                      core.NotificationService.notifyJobParticipants({
+                        job: targetJob,
+                        jobId: targetJob?.id || docId,
+                        docId,
+                        msgId: activeEndFromPeer.msgId,
+                        writerPublicKey: msgKey,
+                        senderName: nextEnd.endedByName,
+                        senderRole: nextEnd.endedByRole,
+                        text: `${nextEnd.endedByName} ended the conversation`,
+                        timestamp: nextEnd.endedAt
+                      })
+                    }
+                  }
+                }
+
                 if (localChatModified && targetJob) {
                   core.saveState(true)
                 }
+                if (endedStateChanged && typeof core.emitChange === 'function') {
+                  core.emitChange('conversation_ended', {
+                    docId,
+                    threadId: targetJob?.id || docId,
+                    conversationEnded: targetJob.conversationEnded
+                  })
+                }
 
-                if (onMessagesUpdatedCallback) onMessagesUpdatedCallback(validMsgs)
+                if (onMessagesUpdatedCallback) onMessagesUpdatedCallback(filteredMsgs)
               })
             },
             () => {
@@ -336,7 +523,14 @@ export function createFirestoreChatMethods(core) {
     }
   },
 
-  sendSharedHabitMessage(docId, text, senderName, sharedPassword, customMsgId = '') {
+  sendSharedHabitMessage(
+    docId,
+    text,
+    senderName,
+    sharedPassword,
+    customMsgId = '',
+    options = {}
+  ) {
     if (!docId || !text) {
       return Promise.reject(new Error('docId and message text are required'))
     }
@@ -354,6 +548,8 @@ export function createFirestoreChatMethods(core) {
     }).then((userKey) => {
       const payloadObj = {
         text,
+        ...(options?.type ? { type: options.type } : {}),
+        ...(options?.endedByName ? { endedByName: options.endedByName } : {}),
         senderName:
           senderName ||
           (core.state.profile && core.state.profile.displayName) ||
@@ -406,7 +602,9 @@ export function createFirestoreChatMethods(core) {
                   allowed.includes(userKey.publicKeyBase64) ||
                   chatKeys.includes(userKey.publicKeyBase64)
                 if (!isAuthorized) {
-                  const localJob = findChatThreadByDocId(core, docId)
+                  const localJob = options?.sharingOverride
+                    ? { sharing: options.sharingOverride }
+                    : findChatThreadByDocId(core, docId)
                   if (
                     localJob?.sharing &&
                     !localJob.sharing.readOnly &&

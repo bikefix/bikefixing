@@ -351,6 +351,9 @@ const startAppAndSync = () => {
             const hasPendingChat =
               typeof localFirst.SyncTargets.Firestore.getOfflineChatOutbox === 'function' &&
               localFirst.SyncTargets.Firestore.getOfflineChatOutbox().length > 0
+            const hasPendingChatDeletes =
+              typeof localFirst.SyncTargets.Firestore.getOfflineChatDeleteOutbox === 'function' &&
+              localFirst.SyncTargets.Firestore.getOfflineChatDeleteOutbox().length > 0
             const hasPendingJobs =
               typeof localFirst.SyncTargets.Firestore.getDirtySharedJobIds === 'function' &&
               localFirst.SyncTargets.Firestore.getDirtySharedJobIds().length > 0
@@ -358,7 +361,7 @@ const startAppAndSync = () => {
               typeof localFirst.SyncTargets.Firestore.getOfflineBookingOutbox === 'function' &&
               localFirst.SyncTargets.Firestore.getOfflineBookingOutbox().length > 0
             if (
-              (hasPendingChat || hasPendingJobs || hasPendingBookings) &&
+              (hasPendingChat || hasPendingChatDeletes || hasPendingJobs || hasPendingBookings) &&
               typeof localFirst.flushOfflineQueues === 'function'
             ) {
               localFirst.flushOfflineQueues().catch(() => {})

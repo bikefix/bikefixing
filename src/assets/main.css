@@ -2541,6 +2541,15 @@ body.has-selected-shop-footer {
   display: flex;
   flex-direction: column;
   gap: 3px;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
+.chat-conv-item.is-pressing,
+.chat-conv-item.is-menu-open {
+  background: rgba(237, 104, 3, 0.14);
+  border-color: var(--accent-color);
 }
 
 .chat-conv-item:hover {
@@ -2558,6 +2567,32 @@ body.has-selected-shop-footer {
   justify-content: space-between;
   align-items: baseline;
   gap: 8px;
+}
+
+.chat-conv-top-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.chat-conv-ended-badge {
+  font-size: 0.7rem;
+  font-weight: 600;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(239, 83, 80, 0.16);
+  color: #ef5350;
+  border: 1px solid rgba(239, 83, 80, 0.35);
+}
+
+.chat-ended-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-top: 8px;
 }
 
 .chat-conv-job {

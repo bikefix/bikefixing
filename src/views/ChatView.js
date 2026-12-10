@@ -12,8 +12,10 @@ import {
   parseChatShareHashOrQuery,
   mergeChatMessages,
   renderChatMessageBubblesHtml,
+  renderConversationEndedBannerHtml,
   renderChatSoundButtonHtml
 } from './chat/chatHelpers.js'
+import { createLongPressContextMenu } from './contextMenu.js'
 
 export function renderChatView(container, app, params = {}) {
   localFirst.loadState()
@@ -30,6 +32,7 @@ export function renderChatView(container, app, params = {}) {
   let statusBanner = ''
   let statusBannerType = 'info'
   const localSentMsgIds = new Set()
+  const chatContextMenu = createLongPressContextMenu(wrapper)
 
   if (localFirst.CryptoKeys && typeof localFirst.CryptoKeys.getOrCreateUserKeyPair === 'function') {
     localFirst.CryptoKeys.getOrCreateUserKeyPair()
@@ -111,6 +114,11 @@ export function renderChatView(container, app, params = {}) {
     const convs = getConversations()
     const conv = getSelectedConversation(convs)
     if (!listEl || !conv) return
+    const hasBannerInDom = Boolean(wrapper.querySelector('[data-testid="conversation-ended-banner"]'))
+    if (Boolean(conv.conversationEnded) !== hasBannerInDom) {
+      render()
+      return
+    }
     const msgs = mergeChatMessages(conv.thread, remoteChatMessages)
     listEl.innerHTML = renderChatMessageBubblesHtml(msgs, getOwnChatOptions())
     listEl.scrollTop = listEl.scrollHeight
@@ -161,6 +169,7 @@ export function renderChatView(container, app, params = {}) {
   })
 
   function render() {
+    chatContextMenu.close()
     bgRenderGuard.clearPending()
     const drafts = captureInputDrafts(wrapper, [
       'chat-page-msg-input',
@@ -230,13 +239,20 @@ export function renderChatView(container, app, params = {}) {
                       return `
                       <button
                         type="button"
-                        class="chat-conv-item ${isActive ? 'is-active' : ''}"
+                        class="chat-conv-item ${isActive ? 'is-active' : ''} ${c.conversationEnded ? 'is-ended' : ''}"
                         data-testid="chat-conv-item"
                         data-conv-id="${escapeAttr(c.id)}"
                       >
                         <div class="chat-conv-top">
                           <strong class="chat-conv-job">${escapeHtml(c.jobName)}</strong>
-                          ${timeStr ? `<span class="chat-conv-time">${escapeHtml(timeStr)}</span>` : ''}
+                          <span class="chat-conv-top-right">
+                            ${
+                              c.conversationEnded
+                                ? `<span class="chat-conv-ended-badge" data-testid="chat-conv-ended-badge">Ended</span>`
+                                : ''
+                            }
+                            ${timeStr ? `<span class="chat-conv-time">${escapeHtml(timeStr)}</span>` : ''}
+                          </span>
                         </div>
                         ${
                           subMeta
@@ -325,9 +341,11 @@ export function renderChatView(container, app, params = {}) {
                   )}
                 </div>
 
+                ${renderConversationEndedBannerHtml(activeConv.conversationEnded, { includeRemoveBtn: true })}
+
                 <div class="chat-page-composer">
                   ${
-                    needsGuestName
+                    needsGuestName && !activeConv.conversationEnded
                       ? `<input
                           type="text"
                           id="chat-guest-name-input"
@@ -342,7 +360,8 @@ export function renderChatView(container, app, params = {}) {
                       type="text"
                       id="chat-page-msg-input"
                       data-testid="chat-page-msg-input"
-                      placeholder="Write a message..."
+                      placeholder="${activeConv.conversationEnded ? 'Conversation ended' : 'Write a message...'}"
+                      ${activeConv.conversationEnded ? 'disabled' : ''}
                     />
                     <button
                       type="button"
@@ -350,6 +369,7 @@ export function renderChatView(container, app, params = {}) {
                       data-testid="btn-send-chat-page"
                       class="btn btn-primary btn-sm"
                       style="flex-shrink: 0;"
+                      ${activeConv.conversationEnded ? 'disabled' : ''}
                     >
                       Send
                     </button>
@@ -375,14 +395,46 @@ export function renderChatView(container, app, params = {}) {
       render()
     })
 
-    wrapper.querySelectorAll('[data-conv-id]').forEach((btn) => {
+    wrapper.querySelector('#btn-remove-ended-conv')?.addEventListener('click', () => {
+      if (activeConv) removeConversationFromView(activeConv.id)
+    })
+
+    function removeConversationFromView(convId) {
+      const deleted = localFirst.deleteConversation(convId)
+      if (deleted && selectedId === convId) {
+        selectedId = ''
+        showShareQrPanel = false
+      }
+      if (app && typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('bikefix-route-change', { detail: app.route || {} }))
+      }
+      render()
+    }
+
+    wrapper.querySelectorAll('[data-testid="chat-conv-item"]').forEach((btn) => {
+      const convId = btn.getAttribute('data-conv-id') || ''
+      const conv = convs.find((c) => c.id === convId)
       btn.addEventListener('click', () => {
-        const nextId = btn.getAttribute('data-conv-id') || ''
-        if (!nextId) return
-        selectedId = nextId
+        if (chatContextMenu.shouldSuppressClick()) return
+        if (!convId) return
+        selectedId = convId
         showShareQrPanel = false
         render()
       })
+      if (conv) {
+        chatContextMenu.bindRow(btn, {
+          key: conv.id,
+          getMenuConfig: () => ({
+            title: conv.jobName || 'Conversation',
+            menuTestId: 'chat-context-menu',
+            deleteTestId: 'chat-context-delete',
+            deleteLabel: 'Delete conversation',
+            menuAttrs: { 'data-conv-id': conv.id },
+            deleteAttrs: { 'data-delete-conv': conv.id },
+            onDelete: () => removeConversationFromView(conv.id)
+          })
+        })
+      }
     })
 
     wrapper.querySelector('#btn-new-chat-qr')?.addEventListener('click', async () => {
@@ -490,6 +542,7 @@ export function renderChatView(container, app, params = {}) {
   }
 
   return () => {
+    chatContextMenu.close()
     stopChatSubscription()
     unsubState()
     bgRenderGuard.destroy()

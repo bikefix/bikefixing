@@ -1041,6 +1041,163 @@ exports.onShopBookingRequestUpdate = functions.region("europe-west2").
     return null;
 });
 /**
+ * Records a participant's ECDSA-signed request to delete a shared conversation.
+ * Deletes `/job_chats/{docId}/messages/*` (and `/shared_jobs/{docId}` + chunks/backups
+ * if the owner signed `deleteShareDoc: true` for a standalone direct chat) once every
+ * non-revoked active participant has submitted a valid ECDSA deletion signature.
+ */
+exports.deleteSharedConversation = functions.region("europe-west2").
+    https.onCall(async (data) => {
+    const { docId, deleteShareDoc = false, participantPublicKey, timestamp, signature, } = data || {};
+    const cleanDocId = String(docId || "").trim();
+    const cleanPk = String(participantPublicKey || "").trim();
+    const cleanDeleteShare = Boolean(deleteShareDoc);
+    const ts = Number(timestamp);
+    const cleanSig = String(signature || "").trim();
+    if (!cleanDocId || !cleanPk || !Number.isFinite(ts) || !cleanSig) {
+        throw new functions.https.HttpsError("invalid-argument", "Missing required fields (docId, participantPublicKey, timestamp, signature).");
+    }
+    const MAX_CLOCK_SKEW_MS = 5 * 60 * 1000;
+    if (Math.abs(Date.now() - ts) > MAX_CLOCK_SKEW_MS) {
+        throw new functions.https.HttpsError("invalid-argument", "Delete conversation request timestamp is expired or invalid.");
+    }
+    const payloadString = `delete_shared_chat:${cleanDocId}:${cleanDeleteShare ? "1" : "0"}:${ts}`;
+    if (!verifySignature(cleanPk, cleanSig, payloadString)) {
+        throw new functions.https.HttpsError("unauthenticated", "Invalid ECDSA signature for conversation deletion.");
+    }
+    const shareRef = db.collection("shared_jobs").doc(cleanDocId);
+    const chatRootRef = db.collection("job_chats").doc(cleanDocId);
+    const chatMsgsCol = chatRootRef.collection("messages");
+    const txResult = await db.runTransaction(async (tx) => {
+        var _a;
+        const shareSnap = await tx.get(shareRef);
+        if (!shareSnap.exists) {
+            return { missingShareDoc: true };
+        }
+        const shareData = shareSnap.data() || {};
+        const ownerPk = String(shareData.ownerPublicKey || shareData.writerPublicKey || "").trim();
+        const allowed = Array.isArray(shareData.allowedPublicKeys) ?
+            shareData.allowedPublicKeys : [];
+        const chatKeys = Array.isArray(shareData.chatPublicKeys) ?
+            shareData.chatPublicKeys : [];
+        const revoked = Array.isArray(shareData.revokedPublicKeys) ?
+            shareData.revokedPublicKeys : [];
+        if (revoked.includes(cleanPk)) {
+            throw new functions.https.HttpsError("permission-denied", "This device key has been revoked from this shared conversation.");
+        }
+        const msgsSnap = await tx.get(chatMsgsCol);
+        const msgWriters = Array.from(new Set(msgsSnap.docs
+            .map((d) => { var _a; return String(((_a = d.data()) === null || _a === void 0 ? void 0 : _a.writerPublicKey) || "").trim(); })
+            .filter(Boolean)));
+        const knownKeys = new Set([ownerPk, ...allowed, ...chatKeys, ...msgWriters].filter(Boolean));
+        if (!knownKeys.has(cleanPk)) {
+            throw new functions.https.HttpsError("permission-denied", "Only participants of this conversation can sign its deletion.");
+        }
+        const deletionsCol = shareRef.collection("chat_deletions");
+        const existingDeletionsSnap = await tx.get(deletionsCol);
+        const deletionRef = deletionsCol.doc(hashPublicKeyHex(cleanPk));
+        const deletionRecord = {
+            participantPublicKey: cleanPk,
+            deleteShareDoc: cleanDeleteShare,
+            ownerApprovedShareDelete: cleanPk === ownerPk && cleanDeleteShare,
+            timestamp: ts,
+            signature: cleanSig,
+            recordedAt: Date.now(),
+        };
+        tx.set(deletionRef, deletionRecord);
+        // Combine prior stored valid deletions + the new signature just verified
+        const validDeletionMap = new Map();
+        existingDeletionsSnap.docs.forEach((d) => {
+            const rec = d.data() || {};
+            const recPk = String(rec.participantPublicKey || "").trim();
+            const recTs = Number(rec.timestamp);
+            const recSig = String(rec.signature || "").trim();
+            const recDelShare = Boolean(rec.deleteShareDoc);
+            const recPayload = `delete_shared_chat:${cleanDocId}:${recDelShare ? "1" : "0"}:${recTs}`;
+            if (recPk &&
+                recSig &&
+                Number.isFinite(recTs) &&
+                verifySignature(recPk, recSig, recPayload)) {
+                validDeletionMap.set(recPk, {
+                    participantPublicKey: recPk,
+                    deleteShareDoc: recDelShare,
+                    ownerApprovedShareDelete: recPk === ownerPk && recDelShare,
+                    timestamp: recTs,
+                    signature: recSig,
+                });
+            }
+        });
+        validDeletionMap.set(cleanPk, deletionRecord);
+        const revokedSet = new Set(revoked);
+        const requiredKeys = new Set();
+        [ownerPk, ...chatKeys, ...msgWriters].forEach((pk) => {
+            if (pk && !revokedSet.has(pk))
+                requiredKeys.add(pk);
+        });
+        requiredKeys.add(cleanPk);
+        const missingKeys = Array.from(requiredKeys).filter((pk) => !validDeletionMap.has(pk));
+        const allSigned = missingKeys.length === 0;
+        const ownerApprovedShareDelete = Boolean(ownerPk && ((_a = validDeletionMap.get(ownerPk)) === null || _a === void 0 ? void 0 : _a.ownerApprovedShareDelete) === true);
+        return {
+            missingShareDoc: false,
+            allSigned,
+            signedCount: validDeletionMap.size,
+            requiredCount: requiredKeys.size,
+            remainingCount: missingKeys.length,
+            deleteShareDoc: ownerApprovedShareDelete,
+        };
+    });
+    if (txResult.missingShareDoc) {
+        return {
+            success: true,
+            docId: cleanDocId,
+            recorded: false,
+            serverDeleted: true,
+            remainingCount: 0,
+        };
+    }
+    if (!txResult.allSigned) {
+        return {
+            success: true,
+            docId: cleanDocId,
+            recorded: true,
+            serverDeleted: false,
+            signedCount: txResult.signedCount,
+            requiredCount: txResult.requiredCount,
+            remainingCount: txResult.remainingCount,
+        };
+    }
+    const [msgsSnap, deletionsSnap] = await Promise.all([
+        chatMsgsCol.get(),
+        shareRef.collection("chat_deletions").get(),
+    ]);
+    const deletedMessagesCount = await deleteDocsInBatches(msgsSnap.docs);
+    await chatRootRef.delete().catch(() => null);
+    await deleteDocsInBatches(deletionsSnap.docs);
+    let deletedShareDocument = false;
+    if (txResult.deleteShareDoc) {
+        const [chunksSnap, backupsSnap] = await Promise.all([
+            shareRef.collection("chunks").get(),
+            shareRef.collection("backups").get(),
+        ]);
+        await deleteDocsInBatches(chunksSnap.docs);
+        await deleteDocsInBatches(backupsSnap.docs);
+        await shareRef.delete();
+        deletedShareDocument = true;
+    }
+    return {
+        success: true,
+        docId: cleanDocId,
+        recorded: true,
+        serverDeleted: true,
+        deletedMessagesCount,
+        deletedShareDocument,
+        signedCount: txResult.signedCount,
+        requiredCount: txResult.requiredCount,
+        remainingCount: 0,
+    };
+});
+/**
  * Level 1 Public Storefront MCP Server (Streamable HTTP JSON-RPC 2.0).
  * Read-only, ECDSA-verified access to public bike shops, opening hours,
  * Customer Menus, and storefront pages (strictly zero private data).

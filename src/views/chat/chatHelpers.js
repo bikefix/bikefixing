@@ -101,6 +101,24 @@ export function renderChatMessageBubblesHtml(messages = [], ownOpts = {}) {
     .join('')
 }
 
+export function renderConversationEndedBannerHtml(
+  conversationEnded,
+  { includeRemoveBtn = false } = {}
+) {
+  if (!conversationEnded || typeof conversationEnded !== 'object') return ''
+  const who = String(conversationEnded.endedByName || '').trim() || 'The other user'
+  return `
+    <div class="status-banner status-banner-info chat-ended-banner" data-testid="conversation-ended-banner" role="status">
+      <span><strong>${escapeHtml(who)}</strong> ended this conversation.</span>
+      ${
+        includeRemoveBtn
+          ? `<button type="button" id="btn-remove-ended-conv" data-testid="btn-remove-ended-conv" class="btn btn-secondary btn-sm">Remove</button>`
+          : ''
+      }
+    </div>
+  `
+}
+
 export function renderChatSoundButtonHtml(chatSoundOn = true) {
   return `
     <button

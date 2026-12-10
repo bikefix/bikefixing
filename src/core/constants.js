@@ -42,7 +42,8 @@ export const LEGACY_STORAGE_KEYS = Object.freeze({
   SYNC_SHARE_MODE: 'habitual_firestore_share_mode',
   SYNC_TARGETS: 'habitual_sync_targets',
   SYNC_PASSPHRASE: 'habitual_sync_passphrase',
-  USE_EMULATOR: 'habitual_use_firestore_emulator'
+  USE_EMULATOR: 'habitual_use_firestore_emulator',
+  OFFLINE_CHAT_DELETE_OUTBOX: 'bikefix_offline_chat_delete_outbox'
 })
 
 export const DEFAULT_NOTIFICATION_PREFS = Object.freeze({
@@ -230,6 +231,9 @@ export const SIGNING_CONTRACTS = Object.freeze({
   },
   registerSharedJobParticipant(docId, mode, authProof) {
     return `${docId}:register_${mode}:${authProof}`
+  },
+  deleteSharedConversation(docId, deleteShareDoc = false, timestamp = 0) {
+    return `delete_shared_chat:${String(docId || '').trim()}:${deleteShareDoc ? '1' : '0'}:${timestamp}`
   },
   workshopSyncAuthInput(syncCode, passphrase) {
     return `bikefix_workshop_sync:${String(syncCode || '').trim().toUpperCase()}:${passphrase}`

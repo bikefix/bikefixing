@@ -295,6 +295,12 @@ class LocalFirstCore extends EventTarget {
         const chatRes = await this.SyncTargets.Firestore.flushOfflineChatOutbox().catch(() => null)
         results.chatFlushed = Number(chatRes?.flushed || 0)
       }
+      if (typeof this.SyncTargets.Firestore.flushOfflineChatDeleteOutbox === 'function') {
+        const chatDelRes = await this.SyncTargets.Firestore.flushOfflineChatDeleteOutbox().catch(
+          () => null
+        )
+        results.chatDeletesFlushed = Number(chatDelRes?.flushed || 0)
+      }
       if (typeof this.SyncTargets.Firestore.flushDirtySharedJobs === 'function') {
         const jobRes = await this.SyncTargets.Firestore.flushDirtySharedJobs().catch(() => null)
         results.jobsFlushed = Number(jobRes?.flushed || 0)
@@ -321,6 +327,7 @@ class LocalFirstCore extends EventTarget {
     }
     if (
       results.chatFlushed > 0 ||
+      results.chatDeletesFlushed > 0 ||
       results.jobsFlushed > 0 ||
       results.bookingsFlushed > 0 ||
       results.workshopSynced
@@ -3387,6 +3394,12 @@ class LocalFirstCore extends EventTarget {
     if (Array.isArray(habit.deletedServiceIds) && habit.deletedServiceIds.length > 0) {
       base.deletedServiceIds = Array.from(new Set(habit.deletedServiceIds.filter(Boolean)))
     }
+    if (Number(habit.chatClearedAt) > 0) {
+      base.chatClearedAt = Number(habit.chatClearedAt)
+    }
+    if (habit.conversationEnded && typeof habit.conversationEnded === 'object') {
+      base.conversationEnded = { ...habit.conversationEnded }
+    }
     STATUSES.forEach((st) => {
       if (habit[st]) base[st] = habit[st]
     })
@@ -3874,6 +3887,10 @@ class LocalFirstCore extends EventTarget {
           : {}),
         due: h.due || '',
         dueAtShop: h.dueAtShop || '',
+        ...(Number(h.chatClearedAt) > 0 ? { chatClearedAt: Number(h.chatClearedAt) } : {}),
+        ...(h.conversationEnded && typeof h.conversationEnded === 'object'
+          ? { conversationEnded: { ...h.conversationEnded } }
+          : {}),
         chat: h.chat && typeof h.chat === 'object' ? h.chat : {}
       }
 
@@ -5399,6 +5416,9 @@ class LocalFirstCore extends EventTarget {
       createdAt: dc.createdAt || this.getTodayKey(),
       updatedAt: Number(dc.updatedAt || Date.now()) || Date.now(),
       ...(dc.ownerPublicKey ? { ownerPublicKey: dc.ownerPublicKey } : {}),
+      ...(dc.conversationEnded && typeof dc.conversationEnded === 'object'
+        ? { conversationEnded: { ...dc.conversationEnded } }
+        : {}),
       ...(dc.sharing && typeof dc.sharing === 'object'
         ? {
             sharing: {
@@ -5420,7 +5440,10 @@ class LocalFirstCore extends EventTarget {
       return true
     }
     return (this.state.jobs || []).some(
-      (j) => j && j.chat && typeof j.chat === 'object' && Object.keys(j.chat).length > 0
+      (j) =>
+        j &&
+        (j.conversationEnded ||
+          (j.chat && typeof j.chat === 'object' && Object.keys(j.chat).length > 0))
     )
   }
 
@@ -5480,8 +5503,12 @@ class LocalFirstCore extends EventTarget {
     visibleJobs.forEach((job) => {
       if (!job) return
       const msgs = normalizeChatMessages(job.chat)
-      if (msgs.length === 0) return
-      const lastMsg = msgs[msgs.length - 1]
+      const endedMeta =
+        job.conversationEnded && typeof job.conversationEnded === 'object'
+          ? { ...job.conversationEnded }
+          : null
+      if (msgs.length === 0 && !endedMeta) return
+      const lastMsg = msgs.length > 0 ? msgs[msgs.length - 1] : null
       const linkedBike = job.bike ? this.getBike(job.bike) : null
       const otherMsg = [...msgs]
         .reverse()
@@ -5490,7 +5517,7 @@ class LocalFirstCore extends EventTarget {
         String(job.booking?.shopName || job.shopName || '').trim() ||
         (role && role !== 'customer' ? ownShopName : '')
       const customerName = String(
-        job.customer?.name || linkedBike?.customer?.name || otherMsg?.senderName || ''
+        job.customer?.name || linkedBike?.customer?.name || otherMsg?.senderName || endedMeta?.endedByName || ''
       ).trim()
       const personName =
         role === 'customer'
@@ -5506,8 +5533,15 @@ class LocalFirstCore extends EventTarget {
         shopName,
         personName,
         title: String(job.name || 'Bike Repair').trim(),
-        lastMessage: lastMsg?.text || '',
-        lastTimestamp: lastMsg?.timestamp || Number(job.updatedAt || 0) || 0,
+        conversationEnded: endedMeta,
+        lastMessage: endedMeta
+          ? `Ended by ${endedMeta.endedByName || 'other user'}`
+          : lastMsg?.text || '',
+        lastTimestamp: Math.max(
+          lastMsg?.timestamp || 0,
+          Number(endedMeta?.endedAt || 0) || 0,
+          Number(job.updatedAt || 0) || 0
+        ),
         messageCount: msgs.length,
         messages: msgs,
         thread: job
@@ -5518,12 +5552,17 @@ class LocalFirstCore extends EventTarget {
       if (!dc || !dc.id) return
       const msgs = normalizeChatMessages(dc.chat)
       const lastMsg = msgs.length > 0 ? msgs[msgs.length - 1] : null
+      const endedMeta =
+        dc.conversationEnded && typeof dc.conversationEnded === 'object'
+          ? { ...dc.conversationEnded }
+          : null
       const otherMsg = [...msgs]
         .reverse()
         .find((m) => m.senderPublicKey && m.senderPublicKey !== myKey)
       const shopName = String(dc.shopName || '').trim()
       const personName = String(
         otherMsg?.senderName ||
+          endedMeta?.endedByName ||
           dc.participantName ||
           dc.creatorName ||
           shopName ||
@@ -5540,8 +5579,15 @@ class LocalFirstCore extends EventTarget {
         shopName,
         personName,
         title: topic,
-        lastMessage: lastMsg?.text || 'Ready to chat via QR or link',
-        lastTimestamp: lastMsg?.timestamp || Number(dc.updatedAt || 0) || 0,
+        conversationEnded: endedMeta,
+        lastMessage: endedMeta
+          ? `Ended by ${endedMeta.endedByName || 'other user'}`
+          : lastMsg?.text || 'Ready to chat via QR or link',
+        lastTimestamp: Math.max(
+          lastMsg?.timestamp || 0,
+          Number(endedMeta?.endedAt || 0) || 0,
+          Number(dc.updatedAt || 0) || 0
+        ),
         messageCount: msgs.length,
         messages: msgs,
         thread: dc
@@ -5721,13 +5767,9 @@ class LocalFirstCore extends EventTarget {
     return remoteMeta ? upsertDirect(remoteMeta) : initialChat
   }
 
-  postConversationMessage(thread, text, options = {}) {
-    const cleanText = String(text || '').trim()
-    if (!thread || !cleanText) return null
-    const now = Date.now()
-    const msgId = options.msgId || `msg_${now}_${Math.random().toString(36).substring(2, 8)}`
-    const senderName =
-      options.senderName ||
+  _resolveChatSenderName(explicitName = '') {
+    return (
+      explicitName ||
       this.state?.profile?.displayName ||
       (this.state?.role === 'shop'
         ? 'Bike Shop'
@@ -5736,8 +5778,20 @@ class LocalFirstCore extends EventTarget {
           : this.state?.role === 'receptionist'
             ? 'Receptionist'
             : 'Cyclist')
+    )
+  }
+
+  postConversationMessage(thread, text, options = {}) {
+    const cleanText = String(text || '').trim()
+    if (!thread || !cleanText) return null
+    const now = Date.now()
+    const msgId = options.msgId || `msg_${now}_${Math.random().toString(36).substring(2, 8)}`
+    const senderName = this._resolveChatSenderName(options.senderName)
     const activeKey = options.senderPublicKey || this.CLIENT_ID || ''
     if (!thread.chat || typeof thread.chat !== 'object') thread.chat = {}
+    if (thread.conversationEnded) {
+      delete thread.conversationEnded
+    }
     thread.chat[msgId] = {
       txt: cleanText,
       senderName,
@@ -5778,6 +5832,110 @@ class LocalFirstCore extends EventTarget {
       this.saveState()
     }
     return { msgId, entry: thread.chat[msgId] }
+  }
+
+  _notifyPeerConversationEnded(thread) {
+    if (
+      !thread ||
+      thread.conversationEnded ||
+      !thread.sharing ||
+      !thread.sharing.enabled ||
+      !(thread.sharing.docId || thread.sharing.collection) ||
+      typeof this.SyncTargets?.Firestore?.sendSharedHabitMessage !== 'function'
+    ) {
+      return Promise.resolve(null)
+    }
+    const shareDocId = thread.sharing.docId || thread.sharing.collection
+    const endedByName = this._resolveChatSenderName()
+    const msgId = `end_${Date.now()}_${Math.random().toString(36).substring(2, 8)}`
+    return this.SyncTargets.Firestore.sendSharedHabitMessage(
+      shareDocId,
+      `${endedByName} ended the conversation`,
+      endedByName,
+      thread.sharing.password,
+      msgId,
+      {
+        type: 'conversation_ended',
+        endedByName,
+        sharingOverride: { ...thread.sharing }
+      }
+    ).catch((err) => {
+      console.warn('Encrypted conversation-end notice fallback:', err)
+      return null
+    })
+  }
+
+  _requestServerConversationCleanup(thread, { deleteShareDoc = false } = {}) {
+    if (
+      !thread ||
+      !thread.sharing ||
+      !thread.sharing.enabled ||
+      !(thread.sharing.docId || thread.sharing.collection)
+    ) {
+      return Promise.resolve(null)
+    }
+    const shareDocId = thread.sharing.docId || thread.sharing.collection
+    const notifyPromise = this._notifyPeerConversationEnded(thread)
+    if (typeof this.SyncTargets?.Firestore?.requestSharedConversationDeletion !== 'function') {
+      return notifyPromise
+    }
+    return notifyPromise.finally(() =>
+      this.SyncTargets.Firestore.requestSharedConversationDeletion(shareDocId, {
+        deleteShareDoc
+      }).catch((err) => {
+        console.warn('Shared conversation server cleanup request warning:', err)
+        return null
+      })
+    )
+  }
+
+  deleteConversation(conversationId) {
+    const cleanId = String(conversationId || '').trim()
+    if (!cleanId || !this.state) return false
+
+    const directIdx = (this.state.directChats || []).findIndex(
+      (dc) =>
+        dc &&
+        (dc.id === cleanId ||
+          (dc.sharing && (dc.sharing.docId === cleanId || dc.sharing.collection === cleanId)))
+    )
+    if (directIdx >= 0) {
+      const removed = this.state.directChats[directIdx]
+      this._requestServerConversationCleanup(removed, { deleteShareDoc: true })
+      const removedId = removed.id || cleanId
+      this.state.directChats.splice(directIdx, 1)
+      if (!Array.isArray(this.state.deletedDirectChatIds)) {
+        this.state.deletedDirectChatIds = []
+      }
+      if (!this.state.deletedDirectChatIds.includes(removedId)) {
+        this.state.deletedDirectChatIds.push(removedId)
+      }
+      if (this.SyncTargets?.Firestore?.stopPerHabitLiveSync) {
+        this.SyncTargets.Firestore.stopPerHabitLiveSync(removedId)
+      }
+      this.saveState()
+      return true
+    }
+
+    const job = (this.state.jobs || []).find((j) => j && j.id === cleanId)
+    if (job) {
+      this._requestServerConversationCleanup(job, { deleteShareDoc: false })
+      const clearedAt = Math.max(Date.now(), (Number(job.chatClearedAt || 0) || 0) + 1)
+      job.chat = {}
+      job.chatClearedAt = clearedAt
+      if (job.conversationEnded) {
+        delete job.conversationEnded
+      }
+      if (this.isJobLockedForCustomer(job)) {
+        job.updatedAt = Math.max(clearedAt, (Number(job.updatedAt || 0) || 0) + 1)
+        this.saveState()
+      } else {
+        this.saveJob(job, { allowPostSignOffMetadataUpdate: true })
+      }
+      return true
+    }
+
+    return false
   }
 
 

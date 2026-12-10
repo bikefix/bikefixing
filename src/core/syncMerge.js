@@ -250,15 +250,43 @@ function mergeJobRecord(
     : (Array.isArray(pClone.services) ? pClone.services : []).filter(
         (s) => s && !(deletedServiceSet.size > 0 && s.id && deletedServiceSet.has(s.id))
       )
+  const mergedChatClearedAt = Math.max(
+    Number(pClone.chatClearedAt || 0) || 0,
+    Number(secondary.chatClearedAt || 0) || 0
+  )
+  const rawChat = { ...(secondary.chat || {}), ...(pClone.chat || {}) }
+  const mergedChat = {}
+  Object.keys(rawChat).forEach((k) => {
+    const entry = rawChat[k]
+    if (!entry) return
+    const ts = Number(entry.timestamp || 0) || parseInt(String(k).split('-')[0], 10) || 0
+    if (mergedChatClearedAt > 0 && ts <= mergedChatClearedAt) return
+    mergedChat[k] = entry
+  })
+  const mergedEnd = (() => {
+    const pEnd = pClone.conversationEnded
+    const sEnd = secondary.conversationEnded
+    if (!pEnd && !sEnd) return null
+    const newest = (pEnd?.endedAt || 0) >= (sEnd?.endedAt || 0) ? pEnd : sEnd
+    const hasNewerMessage = Object.values(mergedChat).some(
+      (m) => m && (Number(m.timestamp || 0) || 0) > (Number(newest?.endedAt || 0) || 0)
+    )
+    return hasNewerMessage ? null : { ...newest }
+  })()
   const merged = {
     ...secondary,
     ...pClone,
     ...(mergedBooking ? { booking: mergedBooking } : {}),
     ...(mergedSharing ? { sharing: mergedSharing } : {}),
     ...(mergedSignOff ? { signOff: mergedSignOff } : {}),
+    ...(mergedChatClearedAt > 0 ? { chatClearedAt: mergedChatClearedAt } : {}),
+    ...(mergedEnd ? { conversationEnded: mergedEnd } : {}),
     services: mergedServices,
-    chat: { ...(secondary.chat || {}), ...(pClone.chat || {}) },
+    chat: mergedChat,
     logs: mergeJobLogs(pClone.logs, secondary.logs)
+  }
+  if (!mergedEnd && merged.conversationEnded) {
+    delete merged.conversationEnded
   }
   if (deletedServiceSet.size > 0) {
     merged.deletedServiceIds = Array.from(deletedServiceSet).sort()
@@ -1037,12 +1065,25 @@ export function mergeStatePayloads(
           : (dc.updatedAt || 0) >= (existing.updatedAt || 0)
         const primary = preferIncoming ? dc : existing
         const secondary = preferIncoming ? existing : dc
-        directChatMap.set(dc.id, {
+        const mergedDcChat = { ...(secondary.chat || {}), ...(primary.chat || {}) }
+        const pEnd = primary.conversationEnded
+        const sEnd = secondary.conversationEnded
+        const newestEnd =
+          pEnd || sEnd
+            ? (pEnd?.endedAt || 0) >= (sEnd?.endedAt || 0)
+              ? pEnd
+              : sEnd
+            : null
+        const mergedDc = {
           ...secondary,
           ...JSON.parse(JSON.stringify(primary)),
-          chat: { ...(secondary.chat || {}), ...(primary.chat || {}) },
+          chat: mergedDcChat,
           updatedAt: Math.max(Number(existing.updatedAt || 0) || 0, Number(dc.updatedAt || 0) || 0)
-        })
+        }
+        if (newestEnd) {
+          mergedDc.conversationEnded = { ...newestEnd }
+        }
+        directChatMap.set(dc.id, mergedDc)
       }
     })
   }

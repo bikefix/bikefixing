@@ -3042,7 +3042,49 @@ describe('Jobs, Bikes, Roles & Routing', () => {
       const assembled = localFirst.assembleBucketsIntoPayload(buckets)
       expect(assembled.directChats?.some((dc) => dc.title === 'Wheel Build Enquiry')).toBe(true)
 
-      // 5. Simulate a brand-new person opening the shared QR/link on their device
+      // 5. Right-click or long-press on a conversation deletes it cleanly
+      // Right-click (contextmenu) deletes a job conversation (clears chat + preserves job)
+      const bromptonConvBtn = Array.from(
+        chatWrap.querySelectorAll('[data-testid="chat-conv-item"]')
+      ).find((el) => el.getAttribute('data-conv-id') === 'job_chat_1')
+      expect(bromptonConvBtn).toBeDefined()
+      bromptonConvBtn.dispatchEvent(
+        new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 60, clientY: 80 })
+      )
+      const ctxMenu = chatWrap.querySelector('[data-testid="chat-context-menu"]')
+      expect(ctxMenu).not.toBeNull()
+      chatWrap.querySelector('[data-testid="chat-context-delete"]').click()
+
+      // Job itself still exists with cleared chat and tombstone timestamp so old messages stay cleared on sync
+      const preservedJob = localFirst.state.jobs.find((j) => j.id === 'job_chat_1')
+      expect(preservedJob).toBeDefined()
+      expect(Object.keys(preservedJob.chat || {}).length).toBe(0)
+      expect(preservedJob.chatClearedAt).toBeGreaterThan(0)
+      expect(
+        Array.from(chatWrap.querySelectorAll('[data-testid="chat-conv-item"]')).some(
+          (el) => el.getAttribute('data-conv-id') === 'job_chat_1'
+        )
+      ).toBe(false)
+
+      // 500ms long-press on a direct QR chat deletes the direct chat + records tombstone
+      const directChatId = localFirst.state.directChats[0].id
+      const directBtn = Array.from(
+        chatWrap.querySelectorAll('[data-testid="chat-conv-item"]')
+      ).find((el) => el.getAttribute('data-conv-id') === directChatId)
+      expect(directBtn).toBeDefined()
+      directBtn.dispatchEvent(
+        new MouseEvent('mousedown', { bubbles: true, button: 0, clientX: 50, clientY: 90 })
+      )
+      await new Promise((r) => setTimeout(r, 560))
+      directBtn.dispatchEvent(
+        new MouseEvent('mouseup', { bubbles: true, button: 0, clientX: 50, clientY: 90 })
+      )
+      expect(chatWrap.querySelector('[data-testid="chat-context-menu"]')).not.toBeNull()
+      chatWrap.querySelector('[data-testid="chat-context-delete"]').click()
+      expect(localFirst.state.directChats.some((dc) => dc.id === directChatId)).toBe(false)
+      expect(localFirst.state.deletedDirectChatIds).toContain(directChatId)
+
+      // 6. Simulate a brand-new person opening the shared QR/link on their device
       resetTestEnv()
       window.history.replaceState({}, '', `/chat#chat?${shareUrl.split('#chat?')[1]}`)
       const guestWrap = document.createElement('div')
@@ -3079,6 +3121,203 @@ describe('Jobs, Bikes, Roles & Routing', () => {
     } finally {
       cleanupChat()
       chatWrap.remove()
+    }
+  })
+
+  it('notifies the other participant when a conversation is deleted so they are not left hanging', async () => {
+    localFirst.setRole('shop', {
+      displayName: 'Alice Owner',
+      shopName: 'Hackney Cycles'
+    })
+    const { conversation: shopDirect } = await localFirst.createDirectChat({
+      title: 'Frame Sizing Question'
+    })
+    const docId = shopDirect.sharing.docId
+    const password = shopDirect.sharing.password
+
+    // Mock Firestore /job_chats/{docId}/messages so Device A's delete writes an E2EE envelope that Device B receives
+    const chatMessagesDocs = new Map()
+    const listeners = new Set()
+    const makeMockDb = () => ({
+      collection: (col) => ({
+        doc: (id) => ({
+          get: async () => ({ exists: col === 'shared_jobs' && id === docId, data: () => ({}) }),
+          onSnapshot: () => () => {},
+          collection: (subCol) => ({
+            doc: (msgId) => ({
+              set: async (data) => {
+                if (col !== 'job_chats' || id !== docId || subCol !== 'messages') return
+                chatMessagesDocs.set(msgId, data)
+                const snap = {
+                  docs: Array.from(chatMessagesDocs.entries()).map(([k, v]) => ({
+                    id: k,
+                    data: () => v
+                  }))
+                }
+                listeners.forEach((cb) => cb(snap))
+              }
+            }),
+            onSnapshot: (cb) => {
+              if (col !== 'job_chats' || id !== docId || subCol !== 'messages') return () => {}
+              listeners.add(cb)
+              cb({
+                docs: Array.from(chatMessagesDocs.entries()).map(([k, v]) => ({
+                  id: k,
+                  data: () => v
+                }))
+              })
+              return () => listeners.delete(cb)
+            }
+          })
+        })
+      })
+    })
+
+    const origInit = localFirst.SyncTargets.Firestore.init
+    const origDb = localFirst.SyncTargets.Firestore.db
+    localFirst.SyncTargets.Firestore.init = async function () {
+      this.db = makeMockDb()
+      return this.db
+    }
+    localFirst.SyncTargets.Firestore.db = makeMockDb()
+
+    try {
+      // Alice deletes the conversation on her side -> emits encrypted signed conversation_ended envelope
+      // plus signed deleteSharedConversation cleanup call
+      const cloudCalls = []
+      const origCallCloudFn = localFirst.callCloudFunction
+      localFirst.callCloudFunction = async (fnName, data) => {
+        cloudCalls.push({ fnName, data })
+        return { success: true, docId: data?.docId, serverDeleted: false, remainingCount: 1 }
+      }
+      try {
+        expect(localFirst.deleteConversation(shopDirect.id)).toBe(true)
+        await new Promise((r) => setTimeout(r, 40))
+        expect(chatMessagesDocs.size).toBe(1)
+        const delCall = cloudCalls.find((c) => c.fnName === 'deleteSharedConversation')
+        expect(delCall).toBeDefined()
+        expect(delCall.data.docId).toBe(docId)
+        expect(delCall.data.deleteShareDoc).toBe(true)
+        expect(delCall.data.signature).toBeTruthy()
+        expect(
+          await CryptoKeys.verifySignature(
+            delCall.data.participantPublicKey,
+            delCall.data.signature,
+            SIGNING_CONTRACTS.deleteSharedConversation(docId, true, delCall.data.timestamp)
+          )
+        ).toBe(true)
+      } finally {
+        localFirst.callCloudFunction = origCallCloudFn
+      }
+
+      // Offline conversation deletes queue cleanly and flush when back online
+      const origOnLine = navigator.onLine
+      Object.defineProperty(navigator, 'onLine', { configurable: true, value: false })
+      try {
+        const offlineRes = await localFirst.SyncTargets.Firestore.requestSharedConversationDeletion(
+          'doc_offline_cleanup_1',
+          { deleteShareDoc: true }
+        )
+        expect(offlineRes.queuedOffline).toBe(true)
+        expect(localFirst.SyncTargets.Firestore.getOfflineChatDeleteOutbox().length).toBe(1)
+      } finally {
+        Object.defineProperty(navigator, 'onLine', { configurable: true, value: origOnLine })
+      }
+      const flushedCalls = []
+      const origCallOfflineFlush = localFirst.callCloudFunction
+      localFirst.callCloudFunction = async (fnName, data) => {
+        flushedCalls.push({ fnName, data })
+        return { success: true, serverDeleted: true }
+      }
+      try {
+        const flushRes = await localFirst.flushOfflineQueues()
+        expect(flushRes.chatDeletesFlushed).toBe(1)
+        expect(localFirst.SyncTargets.Firestore.getOfflineChatDeleteOutbox().length).toBe(0)
+        expect(flushedCalls.some((c) => c.data?.docId === 'doc_offline_cleanup_1')).toBe(true)
+      } finally {
+        localFirst.callCloudFunction = origCallOfflineFlush
+      }
+
+      // Switch to guest/other device key so messages appear from a different participant
+      resetTestEnv()
+      const origKp = CryptoKeys.getOrCreateUserKeyPair
+      let peerKeyPair = null
+      CryptoKeys.getOrCreateUserKeyPair = async () => {
+        if (!peerKeyPair) {
+          peerKeyPair = await window.crypto.subtle.generateKey(
+            { name: 'ECDSA', namedCurve: 'P-256' },
+            true,
+            ['sign', 'verify']
+          )
+        }
+        const spki = await window.crypto.subtle.exportKey('spki', peerKeyPair.publicKey)
+        const pkB64 = btoa(String.fromCharCode(...new Uint8Array(spki)))
+        localFirst.CLIENT_ID = pkB64
+        return { privateKey: peerKeyPair.privateKey, publicKey: peerKeyPair.publicKey, publicKeyBase64: pkB64 }
+      }
+      localFirst.SyncTargets.Firestore.init = async function () {
+        this.db = makeMockDb()
+        return this.db
+      }
+      localFirst.SyncTargets.Firestore.db = makeMockDb()
+
+      try {
+        await localFirst.joinDirectChatFromParams({
+          docId,
+          password,
+          topic: 'Frame Sizing Question',
+          shopName: 'Hackney Cycles',
+          creatorName: 'Alice Owner'
+        })
+        const peerWrap = document.createElement('div')
+        document.body.appendChild(peerWrap)
+        const cleanupPeer = renderChatView(peerWrap, {})
+        try {
+          await new Promise((r) => setTimeout(r, 60))
+          const endedBanner = peerWrap.querySelector('[data-testid="conversation-ended-banner"]')
+          expect(endedBanner).not.toBeNull()
+          expect(endedBanner.textContent).toContain('Alice Owner ended this conversation')
+          expect(peerWrap.querySelector('[data-testid="chat-conv-ended-badge"]')).not.toBeNull()
+          expect(peerWrap.querySelector('[data-testid="chat-page-msg-input"]').disabled).toBe(true)
+          expect(peerWrap.querySelector('[data-testid="btn-send-chat-page"]').disabled).toBe(true)
+
+          // Same ended indicator and disabled composer render inside JobView when a shared job chat ends
+          await localFirst.saveJob({
+            id: 'job_peer_ended',
+            name: 'Surly Disc Trucker',
+            status: 'ToDo',
+            conversationEnded: {
+              endedAt: Date.now(),
+              endedByName: 'Alice Owner'
+            }
+          })
+          const jobWrap = document.createElement('div')
+          document.body.appendChild(jobWrap)
+          const cleanupJob = renderJobView(jobWrap, {}, { id: 'job_peer_ended' })
+          try {
+            const jobEndedBanner = jobWrap.querySelector('[data-testid="conversation-ended-banner"]')
+            expect(jobEndedBanner).not.toBeNull()
+            expect(jobEndedBanner.textContent).toContain('Alice Owner ended this conversation')
+            expect(jobWrap.querySelector('#chat-msg-input').disabled).toBe(true)
+            expect(jobWrap.querySelector('#btn-send-chat').disabled).toBe(true)
+          } finally {
+            cleanupJob()
+            jobWrap.remove()
+          }
+
+          // Clicking Remove dismisses the ended conversation locally
+          peerWrap.querySelector('[data-testid="btn-remove-ended-conv"]').click()
+          expect(localFirst.state.directChats.length).toBe(0)
+        } finally {
+          cleanupPeer()
+          peerWrap.remove()
+        }
+      } finally {
+        CryptoKeys.getOrCreateUserKeyPair = origKp
+      }
+    } finally {
+      localFirst.SyncTargets.Firestore.init = origInit
+      localFirst.SyncTargets.Firestore.db = origDb
     }
   })
 })

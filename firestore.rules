@@ -133,6 +133,10 @@ service cloud.firestore {
         allow write: if false;
       }
 
+      match /chat_deletions/{deletionId} {
+        allow read, write: if false;
+      }
+
       match /chunks/{chunkId} {
         allow read: if true;
         allow create, update: if request.resource.data.ciphertext is string

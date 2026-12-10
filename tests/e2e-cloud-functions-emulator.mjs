@@ -1741,6 +1741,142 @@ async function run() {
     `Owner must be able to rotate ciphertext & channelAuthHash on workshop_sync: ${await rotateRes.text()}`
   )
 
+  // Signed multi-participant cleanup (`deleteSharedConversation`):
+  // - Rejects invalid/forged signatures and unrelated non-participants
+  // - Keeps server data intact until ALL active participants have signed
+  // - Purges `job_chats/{docId}/messages` AND `shared_jobs/{docId}` (for owner-approved deleteShareDoc) once all sign
+  const convId = 'chat_cleanup_' + Date.now()
+  const convPass = 'DirectChatCleanupPwd2026!'
+  const convAuthHash = sha256Hex(`bikefix_chat_auth:${convId}:${convPass}`)
+  const convCipher = 'ENC:direct_chat_meta_cipher'
+  const convMetaSig = await signPayload(owner.privateKey, `${convId}:${convCipher}:convHash1`)
+  const createConvRes = await fetch(`${FIRESTORE_BASE}/shared_jobs/${convId}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      fields: {
+        ciphertext: { stringValue: convCipher },
+        hashOfdata: { stringValue: 'convHash1' },
+        writerPublicKey: { stringValue: owner.publicKeyBase64 },
+        signature: { stringValue: convMetaSig },
+        ownerPublicKey: { stringValue: owner.publicKeyBase64 },
+        allowedPublicKeys: { arrayValue: { values: [{ stringValue: owner.publicKeyBase64 }] } },
+        chatAuthHash: { stringValue: convAuthHash }
+      }
+    })
+  })
+  assert.equal(createConvRes.ok, true, `Create shared chat doc failed: ${await createConvRes.text()}`)
+
+  const chatGuest = await generateEcdsaKeyPair()
+  const stranger = await generateEcdsaKeyPair()
+  const guestChatRegSig = await signPayload(
+    chatGuest.privateKey,
+    `${convId}:register_chat:${convAuthHash}`
+  )
+  const guestChatRegRes = await callFunction('registerSharedJobParticipant', {
+    docId: convId,
+    mode: 'chat',
+    authProof: convAuthHash,
+    participantPublicKey: chatGuest.publicKeyBase64,
+    signature: guestChatRegSig
+  })
+  assert.equal(guestChatRegRes.ok, true, 'Guest must register for direct chat cleanly')
+
+  const m1Id = 'msg_1_' + Date.now()
+  const m1Cipher = 'ENC:hello_from_guest'
+  const m1Sig = await signPayload(chatGuest.privateKey, `${convId}:${m1Id}:${m1Cipher}`)
+  const m1Res = await fetch(`${FIRESTORE_BASE}/job_chats/${convId}/messages/${m1Id}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      fields: {
+        docId: { stringValue: convId },
+        msgId: { stringValue: m1Id },
+        ciphertext: { stringValue: m1Cipher },
+        writerPublicKey: { stringValue: chatGuest.publicKeyBase64 },
+        signature: { stringValue: m1Sig }
+      }
+    })
+  })
+  assert.equal(m1Res.ok, true, 'Guest chat message should be stored on server')
+
+  // Direct client write to locked chat_deletions subcollection must be blocked (403)
+  const directDelWrite = await fetch(
+    `${FIRESTORE_BASE}/shared_jobs/${convId}/chat_deletions/forged`,
+    {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ fields: { participantPublicKey: { stringValue: stranger.publicKeyBase64 } } })
+    }
+  )
+  assert.equal(directDelWrite.status, 403, 'Direct writes to chat_deletions must be blocked (403)')
+
+  // Stranger / non-participant must be rejected from deleteSharedConversation
+  const strTs = Date.now()
+  const strSig = await signPayload(stranger.privateKey, `delete_shared_chat:${convId}:1:${strTs}`)
+  const strDelRes = await callFunction('deleteSharedConversation', {
+    docId: convId,
+    deleteShareDoc: true,
+    participantPublicKey: stranger.publicKeyBase64,
+    timestamp: strTs,
+    signature: strSig
+  })
+  assert.equal(strDelRes.ok, false, 'Non-participant cannot sign conversation deletion')
+
+  // Forged signature (signed with wrong key) must be rejected
+  const forgedChatDelRes = await callFunction('deleteSharedConversation', {
+    docId: convId,
+    deleteShareDoc: true,
+    participantPublicKey: owner.publicKeyBase64,
+    timestamp: strTs,
+    signature: strSig
+  })
+  assert.equal(forgedChatDelRes.ok, false, 'Forged deletion signature must be rejected')
+
+  // 1 of 2 participants (owner) deletes first -> stored cleanly, server keeps docs for guest!
+  const ownDelTs = Date.now()
+  const ownDelSig = await signPayload(owner.privateKey, `delete_shared_chat:${convId}:1:${ownDelTs}`)
+  const ownDelRes = await callFunction('deleteSharedConversation', {
+    docId: convId,
+    deleteShareDoc: true,
+    participantPublicKey: owner.publicKeyBase64,
+    timestamp: ownDelTs,
+    signature: ownDelSig
+  })
+  assert.equal(ownDelRes.ok, true, `Owner delete call failed: ${JSON.stringify(ownDelRes.json)}`)
+  assert.equal(ownDelRes.json?.result?.serverDeleted, false)
+  assert.equal(ownDelRes.json?.result?.remainingCount, 1)
+  assert.notEqual(await getFirestoreDoc(`job_chats/${convId}/messages/${m1Id}`), null)
+  assert.notEqual(await getFirestoreDoc(`shared_jobs/${convId}`), null)
+
+  // 2 of 2 participants (guest) also signs deletion -> server deletes messages AND owner-approved shared_jobs doc!
+  const guestDelTs = Date.now()
+  const guestDelSig = await signPayload(
+    chatGuest.privateKey,
+    `delete_shared_chat:${convId}:1:${guestDelTs}`
+  )
+  const guestDelRes = await callFunction('deleteSharedConversation', {
+    docId: convId,
+    deleteShareDoc: true,
+    participantPublicKey: chatGuest.publicKeyBase64,
+    timestamp: guestDelTs,
+    signature: guestDelSig
+  })
+  assert.equal(guestDelRes.ok, true, `Guest delete call failed: ${JSON.stringify(guestDelRes.json)}`)
+  assert.equal(guestDelRes.json?.result?.serverDeleted, true)
+  assert.equal(guestDelRes.json?.result?.deletedShareDocument, true)
+  assert.equal(guestDelRes.json?.result?.remainingCount, 0)
+  assert.equal(
+    await getFirestoreDoc(`job_chats/${convId}/messages/${m1Id}`),
+    null,
+    'Encrypted message must be deleted off Firestore once all participants sign'
+  )
+  assert.equal(
+    await getFirestoreDoc(`shared_jobs/${convId}`),
+    null,
+    'Standalone shared chat doc must be deleted off Firestore once all participants sign'
+  )
+
   console.log(
     'PASS: e2e-cloud-functions-emulator (All ECDSA/Zero-Knowledge Cloud Functions + Anti-Loop Guards + 3-Customer Verification + Locked shared_jobs/workshop_sync Rules + Device Revocation + Passphrase Rotation + Server Chunk Cleanup + Private-Key Shop Delete verified locally!)'
   )

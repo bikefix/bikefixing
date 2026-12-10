@@ -342,6 +342,7 @@ body {
 .form-select,
 .jobs-search-input,
 .part-picker-box input[type='search'],
+.reception-customer-picker input[type='search'],
 .add-log-row input,
 .chat-input-row input,
 .chat-input-row textarea,
@@ -357,6 +358,7 @@ body {
 }
 
 .part-picker-box input[type='search'],
+.reception-customer-picker input[type='search'],
 input[type='search'] {
   appearance: none;
   -webkit-appearance: none;
@@ -1787,8 +1789,20 @@ body.has-selected-shop-footer {
 .customer-picker-results {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 8px;
   margin-top: 6px;
+}
+
+.customer-picker-item-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+#customers-list-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
 }
 
 .customer-picker-option {

@@ -5384,6 +5384,24 @@ class LocalFirstCore extends EventTarget {
     return this.saveJob(job)
   }
 
+  shouldAutoAcceptBookings() {
+    return this.isWorkshopStaffRole() && this.isFeatureEnabled('shopAutoAcceptBookings')
+  }
+
+  async autoAcceptPendingBookings({ jobIds = null } = {}) {
+    if (!this.shouldAutoAcceptBookings()) return []
+    const idFilter = Array.isArray(jobIds) ? new Set(jobIds) : null
+    const pending = this.getPendingApprovalBookings().filter(
+      (j) => !idFilter || idFilter.has(j.id)
+    )
+    const accepted = []
+    for (const job of pending) {
+      const saved = await this.acceptJobBooking(job.id, { note: 'Auto-accepted' })
+      if (saved) accepted.push(job.id)
+    }
+    return accepted
+  }
+
   rejectJobBooking(jobId, { rejectionReason = '' } = {}) {
     const job = (this.state.jobs || []).find((h) => h.id === jobId)
     if (!job) return Promise.resolve(null)

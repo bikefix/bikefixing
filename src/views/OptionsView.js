@@ -17,6 +17,19 @@ export function renderOptionsView(container, app) {
 
   let feedbackMsg = ''
   let feedbackType = 'info'
+  let disposed = false
+
+  function sweepPendingBookings(baseMsg) {
+    localFirst
+      .autoAcceptPendingBookings()
+      .then((acceptedIds) => {
+        if (!acceptedIds.length || disposed) return
+        feedbackMsg = `${baseMsg} Auto-accepted ${acceptedIds.length} pending booking${acceptedIds.length === 1 ? '' : 's'}.`
+        feedbackType = 'success'
+        render()
+      })
+      .catch(() => {})
+  }
 
   function getOrderedRoleSections(activeRole) {
     if (!activeRole) return ROLE_SECTIONS
@@ -142,6 +155,9 @@ export function renderOptionsView(container, app) {
         feedbackMsg = `${def?.title || key} ${enabled ? 'enabled' : 'disabled'}.`
         feedbackType = 'success'
         render()
+        if (key === 'shopAutoAcceptBookings' && enabled) {
+          sweepPendingBookings(feedbackMsg)
+        }
       })
     })
 
@@ -167,6 +183,9 @@ export function renderOptionsView(container, app) {
       feedbackMsg = `Enabled all optional tools for your current role.`
       feedbackType = 'success'
       render()
+      if (updates.shopAutoAcceptBookings) {
+        sweepPendingBookings(feedbackMsg)
+      }
     })
 
     wrapper.querySelector('#btn-options-reset-all')?.addEventListener('click', () => {
@@ -190,5 +209,7 @@ export function renderOptionsView(container, app) {
   }
 
   render()
-  return () => {}
+  return () => {
+    disposed = true
+  }
 }

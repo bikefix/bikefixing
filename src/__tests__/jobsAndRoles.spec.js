@@ -20,7 +20,6 @@ import { renderInvoiceView, computeInvoiceTotals } from '../views/InvoiceView.js
 import { renderCustomersView } from '../views/CustomersView.js'
 import { renderCheckInView } from '../views/CheckInView.js'
 import {
-  DEFAULT_VISIBLE_CUSTOMERS_LIMIT,
   buildCustomerIndex,
   filterCustomersList,
   renderCustomersPanelHtml
@@ -1548,25 +1547,23 @@ describe('Jobs, Bikes, Roles & Routing', () => {
     expect(byFrame.map((c) => c.id)).toEqual(['cust_scale_42'])
     expect(searchElapsedMs).toBeLessThan(50)
 
-    // 3. /customers paginates 200 customers (40 initially) and updates in-place on search/show-more/details
+    // 3. /customers subdivides 200 customers into 6 prefix sets and updates in-place on drill-down/search/details
     const pageEl = document.createElement('div')
     document.body.appendChild(pageEl)
     const cleanupPage = renderCustomersView(pageEl, { router: { push: () => {} } })
     try {
       expect(pageEl.querySelector('[data-testid="customers-total-count"]').textContent).toBe('200')
-      expect(pageEl.querySelectorAll('.customer-item-card').length).toBe(
-        DEFAULT_VISIBLE_CUSTOMERS_LIMIT
-      )
-      const showMoreBtn = pageEl.querySelector('[data-testid="btn-show-more-customers"]')
-      expect(showMoreBtn).not.toBeNull()
-      expect(showMoreBtn.textContent).toContain('160 remaining')
+      const topGroupBtns = pageEl.querySelectorAll('[data-testid="customer-picker-group-btn"]')
+      expect(topGroupBtns.length).toBe(6)
+      expect(pageEl.querySelectorAll('.customer-item-card').length).toBe(0)
 
       const searchInputBefore = pageEl.querySelector('[data-testid="customers-search-input"]')
-      showMoreBtn.click()
-      expect(pageEl.querySelectorAll('.customer-item-card').length).toBe(
-        DEFAULT_VISIBLE_CUSTOMERS_LIMIT * 2
-      )
+      // Drilling down into a prefix group updates in-place without recreating the search input
+      topGroupBtns[0].click()
       expect(pageEl.querySelector('[data-testid="customers-search-input"]')).toBe(searchInputBefore)
+      expect(pageEl.querySelector('[data-testid="customer-picker-breadcrumbs"]')).not.toBeNull()
+      const level1GroupBtns = pageEl.querySelectorAll('[data-testid="customer-picker-group-btn"]')
+      expect(level1GroupBtns.length).toBe(6)
 
       // Searching narrows in-place without recreating the search input element
       searchInputBefore.value = '07700100157'
@@ -1580,12 +1577,10 @@ describe('Jobs, Bikes, Roles & Routing', () => {
       expect(pageEl.querySelector('[data-testid="customer-details-cust_scale_157"]')).not.toBeNull()
       expect(pageEl.querySelector('[data-testid="customers-search-input"]')).toBe(searchInputBefore)
 
-      // Clearing search resets pagination back to first 40 cards in-place
+      // Clearing search resets back to the 6 top-level prefix buttons in-place
       searchInputBefore.value = ''
       searchInputBefore.dispatchEvent(new Event('input', { bubbles: true }))
-      expect(pageEl.querySelectorAll('.customer-item-card').length).toBe(
-        DEFAULT_VISIBLE_CUSTOMERS_LIMIT
-      )
+      expect(pageEl.querySelectorAll('[data-testid="customer-picker-group-btn"]').length).toBe(6)
       expect(pageEl.querySelector('[data-testid="customers-search-input"]')).toBe(searchInputBefore)
     } finally {
       cleanupPage()

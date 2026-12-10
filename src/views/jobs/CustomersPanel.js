@@ -1,7 +1,36 @@
 import localFirst, { getStatus } from '../../localFirst.js'
+import {
+  renderGroupedCustomerResultsHtml,
+  bindCustomerPickerNavigation
+} from '../../customerPicker.js'
 import { escapeAttr, escapeHtml } from '../viewUtils.js'
 
 export const DEFAULT_VISIBLE_CUSTOMERS_LIMIT = 40
+
+const HEX_COLOR_RE = /^#[0-9a-f]{3,8}$/i
+const PHONE_QUERY_RE = /^[\d\s\-().+]+$/
+
+function appendBikeToHaystack(b) {
+  if (!b) return ''
+  let out = ''
+  if (b.name) out += b.name + ' '
+  if (b.displayName) out += b.displayName + ' '
+  if (b.make) out += b.make + ' '
+  if (b.model) out += b.model + ' '
+  if (b.year) out += b.year + ' '
+  if (b.bikeType) out += b.bikeType + ' '
+  if (b.frameNumber) out += b.frameNumber + ' '
+  if (b.notes) out += b.notes + ' '
+  if (b.color && !HEX_COLOR_RE.test(String(b.color).trim())) out += b.color + ' '
+  if (b.color2 && !HEX_COLOR_RE.test(String(b.color2).trim())) out += b.color2 + ' '
+  return out
+}
+
+export function formatBikeShortLabel(b) {
+  if (!b) return ''
+  const makeModel = `${b.make || ''} ${b.model || ''}`.trim()
+  return makeModel || String(b.displayName || b.name || b.bikeType || '').trim()
+}
 
 function normalizePhone(phone) {
   return localFirst._normalizeCustomerPhone(phone)
@@ -139,6 +168,7 @@ export function buildCustomerIndex(
     const c = safeCustomers[i]
     if (!c) continue
     const cBikes = bikesByCustomerId.get(c.id) || []
+    const cJobs = jobsByCustomerId.get(c.id) || []
     const phoneCompact = custNormById.get(c.id)?.phone ?? normalizePhone(c.phone)
     const landlineCompact = normalizePhone(c.landline)
     let haystack = ''
@@ -154,15 +184,18 @@ export function buildCustomerIndex(
     if (c.town) haystack += c.town + ' '
     if (c.postcode) haystack += c.postcode + ' '
     if (c.notes) haystack += c.notes + ' '
+    const indexedBikeIds = cBikes.length > 0 ? new Set() : null
     for (let j = 0; j < cBikes.length; j++) {
       const b = cBikes[j]
-      if (b.name) haystack += b.name + ' '
-      if (b.displayName) haystack += b.displayName + ' '
-      if (b.make) haystack += b.make + ' '
-      if (b.model) haystack += b.model + ' '
-      if (b.year) haystack += b.year + ' '
-      if (b.bikeType) haystack += b.bikeType + ' '
-      if (b.frameNumber) haystack += b.frameNumber + ' '
+      if (b?.id && indexedBikeIds) indexedBikeIds.add(b.id)
+      haystack += appendBikeToHaystack(b)
+    }
+    for (let j = 0; j < cJobs.length; j++) {
+      const job = cJobs[j]
+      const tb = job?.theBike
+      if (tb && (!tb.id || !indexedBikeIds || !indexedBikeIds.has(tb.id))) {
+        haystack += appendBikeToHaystack(tb)
+      }
     }
     const entry = {
       customer: c,
@@ -189,16 +222,46 @@ export function filterCustomersList(customers, query = '', customerIndex = null)
   const safeCustomers = Array.isArray(customers) ? customers : []
   const q = String(query || '').trim().toLowerCase()
   if (!q) return safeCustomers
-  const qCompact = normalizePhone(q)
-  const useCompact = qCompact.length >= 3
+  const isPurePhoneQuery = PHONE_QUERY_RE.test(q)
+  const qCompact = isPurePhoneQuery ? normalizePhone(q) : ''
+  const useWholeCompact = isPurePhoneQuery && qCompact.length >= 3
+  const tokens = q.split(/\s+/).filter(Boolean)
+  const tokenSpecs = tokens.map((tok) => {
+    const isPhoneTok = PHONE_QUERY_RE.test(tok)
+    const compact = isPhoneTok ? normalizePhone(tok) : ''
+    return {
+      tok,
+      compact: compact.length >= 3 ? compact : ''
+    }
+  })
   const index = customerIndex || buildCustomerIndex(safeCustomers, localFirst.state?.bikes || [], [])
+
+  const matchesTextAndPhones = (haystack, phoneCompact, landlineCompact) => {
+    if (useWholeCompact) {
+      if (
+        (phoneCompact && phoneCompact.includes(qCompact)) ||
+        (landlineCompact && landlineCompact.includes(qCompact))
+      ) {
+        return true
+      }
+    }
+    if (haystack.includes(q)) return true
+    if (tokenSpecs.length <= 1) return false
+    for (let t = 0; t < tokenSpecs.length; t++) {
+      const spec = tokenSpecs[t]
+      const inHaystack = haystack.includes(spec.tok)
+      const inPhone =
+        spec.compact &&
+        ((phoneCompact && phoneCompact.includes(spec.compact)) ||
+          (landlineCompact && landlineCompact.includes(spec.compact)))
+      if (!inHaystack && !inPhone) return false
+    }
+    return true
+  }
 
   const matches = []
   const matchesEntry = (entry) =>
-    entry.haystack.includes(q) ||
-    (useCompact &&
-      ((entry.phoneCompact && entry.phoneCompact.includes(qCompact)) ||
-        (entry.landlineCompact && entry.landlineCompact.includes(qCompact))))
+    matchesTextAndPhones(entry.haystack, entry.phoneCompact, entry.landlineCompact)
 
   if (index.customers === safeCustomers) {
     const entries = index.searchEntries
@@ -239,12 +302,7 @@ export function filterCustomersList(customers, query = '', customerIndex = null)
       .filter(Boolean)
       .join(' ')
       .toLowerCase()
-    if (
-      haystack.includes(q) ||
-      (useCompact &&
-        ((phoneCompact && phoneCompact.includes(qCompact)) ||
-          (landlineCompact && landlineCompact.includes(qCompact))))
-    ) {
+    if (matchesTextAndPhones(haystack, phoneCompact, landlineCompact)) {
       matches.push(c)
     }
   }
@@ -256,7 +314,7 @@ export function renderCustomersListHtml({
   customerSearchQuery = '',
   editingCustomerId = null,
   expandedCustomerId = null,
-  visibleCustomersLimit = DEFAULT_VISIBLE_CUSTOMERS_LIMIT,
+  customerDrillPath = [],
   customerIndex = null
 }) {
   const index = customerIndex || buildCustomerIndex(customers)
@@ -271,29 +329,21 @@ export function renderCustomersListHtml({
     }</p>`
   }
 
-  const limit =
-    Number.isFinite(visibleCustomersLimit) && visibleCustomersLimit > 0
-      ? visibleCustomersLimit
-      : DEFAULT_VISIBLE_CUSTOMERS_LIMIT
-  const visibleCustomers = filtered.length > limit ? filtered.slice(0, limit) : filtered
-  const remainingCount = Math.max(0, filtered.length - visibleCustomers.length)
+  const summaryHint = trimmedQuery
+    ? `<p class="panel-hint" data-testid="customers-results-summary" style="margin: 10px 0 0;">${filtered.length} match${filtered.length === 1 ? '' : 'es'} for &ldquo;${escapeHtml(trimmedQuery)}&rdquo;.</p>`
+    : ''
 
-  const summaryHint =
-    remainingCount > 0
-      ? `<p class="panel-hint" data-testid="customers-results-summary" style="margin: 10px 0 0;">Showing ${visibleCustomers.length} of ${filtered.length} ${
-          trimmedQuery ? `matching customer${filtered.length === 1 ? '' : 's'}` : 'customers'
-        }${trimmedQuery ? ` for &ldquo;${escapeHtml(trimmedQuery)}&rdquo;` : ''}.</p>`
-      : trimmedQuery
-        ? `<p class="panel-hint" data-testid="customers-results-summary" style="margin: 10px 0 0;">${filtered.length} match${filtered.length === 1 ? '' : 'es'} for &ldquo;${escapeHtml(trimmedQuery)}&rdquo;.</p>`
-        : ''
-
-  const cardsHtml = visibleCustomers
-    .map((cust) => {
-      const custBikes = index.bikesByCustomerId.get(cust.id) || []
-      const custJobs = index.jobsByCustomerId.get(cust.id) || []
-      const isEditing = editingCustomerId === cust.id
-      const isExpanded = expandedCustomerId === cust.id
-      return `
+  const renderCustomerCard = (cust) => {
+    const custBikes = index.bikesByCustomerId.get(cust.id) || []
+    const custJobs = index.jobsByCustomerId.get(cust.id) || []
+    const isEditing = editingCustomerId === cust.id
+    const isExpanded = expandedCustomerId === cust.id
+    const bikesHint = custBikes
+      .slice(0, 2)
+      .map(formatBikeShortLabel)
+      .filter(Boolean)
+      .join(', ')
+    return `
         <div class="bike-item-card customer-item-card" data-customer-id="${escapeAttr(cust.id)}" data-testid="customer-card-${escapeAttr(cust.id)}">
           <div class="job-card-header">
             <div class="customer-card-summary">
@@ -308,7 +358,7 @@ export function renderCustomersListHtml({
                     )}</span>`
                   : ''
               }
-              <span class="local-badge">${custBikes.length} Bike${custBikes.length === 1 ? '' : 's'}</span>
+              <span class="local-badge">${custBikes.length} Bike${custBikes.length === 1 ? '' : 's'}${bikesHint ? ` (${escapeHtml(bikesHint)})` : ''}</span>
               <span class="local-badge">${custJobs.length} Job${custJobs.length === 1 ? '' : 's'}</span>
               ${cust.notes ? `<span class="panel-hint" style="margin:0;">${escapeHtml(cust.notes)}</span>` : ''}
             </div>
@@ -454,30 +504,16 @@ export function renderCustomersListHtml({
           }
         </div>
       `
-    })
-    .join('')
+  }
 
-  const showMoreHtml =
-    remainingCount > 0
-      ? `
-      <div class="card-actions" style="justify-content: center; padding-top: 12px;">
-        <button
-          type="button"
-          class="btn btn-secondary btn-sm"
-          data-action="show-more-customers"
-          data-testid="btn-show-more-customers"
-        >
-          Show more customers (${remainingCount} remaining)
-        </button>
-      </div>
-    `
-      : ''
+  const groupedHtml = renderGroupedCustomerResultsHtml(filtered, renderCustomerCard, {
+    drillPath: customerDrillPath,
+    itemsWrapperClass: 'bikes-grid',
+    itemsWrapperAttrs: 'data-testid="customers-list"'
+  })
 
   return `
-    <div class="bikes-grid" data-testid="customers-list">
-      ${cardsHtml}
-    </div>
-    ${showMoreHtml}
+    ${groupedHtml}
     ${summaryHint}
   `
 }
@@ -488,7 +524,7 @@ export function renderCustomersPanelHtml({
   showAddCustomerForm = false,
   editingCustomerId = null,
   expandedCustomerId = null,
-  visibleCustomersLimit = DEFAULT_VISIBLE_CUSTOMERS_LIMIT,
+  customerDrillPath = [],
   customerIndex = null,
   totalLinkedBikes = 0,
   totalJobs = 0
@@ -515,7 +551,7 @@ export function renderCustomersPanelHtml({
             customerSearchQuery,
             editingCustomerId,
             expandedCustomerId,
-            visibleCustomersLimit,
+            customerDrillPath,
             customerIndex
           })}
         </div>
@@ -606,8 +642,8 @@ export function bindCustomersPanelEvents(
     getCustomerIndex,
     getCustomerSearchQuery,
     setCustomerSearchQuery,
-    getVisibleCustomersLimit,
-    setVisibleCustomersLimit,
+    getCustomerDrillPath,
+    setCustomerDrillPath,
     getShowAddCustomerForm,
     setShowAddCustomerForm,
     getEditingCustomerId,
@@ -619,14 +655,15 @@ export function bindCustomersPanelEvents(
     render
   }
 ) {
-  let fallbackLimit = DEFAULT_VISIBLE_CUSTOMERS_LIMIT
-  const readLimit = () =>
-    typeof getVisibleCustomersLimit === 'function' ? getVisibleCustomersLimit() : fallbackLimit
-  const writeLimit = (val) => {
-    if (typeof setVisibleCustomersLimit === 'function') {
-      setVisibleCustomersLimit(val)
+  let fallbackDrillPath = []
+  const readDrillPath = () =>
+    typeof getCustomerDrillPath === 'function' ? getCustomerDrillPath() : fallbackDrillPath
+  const writeDrillPath = (val) => {
+    const next = Array.isArray(val) ? val : []
+    if (typeof setCustomerDrillPath === 'function') {
+      setCustomerDrillPath(next)
     } else {
-      fallbackLimit = val
+      fallbackDrillPath = next
     }
   }
 
@@ -644,7 +681,7 @@ export function bindCustomersPanelEvents(
       customerSearchQuery: getCustomerSearchQuery(),
       editingCustomerId: getEditingCustomerId(),
       expandedCustomerId: getExpandedCustomerId(),
-      visibleCustomersLimit: readLimit(),
+      customerDrillPath: readDrillPath(),
       customerIndex
     })
   }
@@ -654,7 +691,7 @@ export function bindCustomersPanelEvents(
     searchInput.addEventListener('input', (e) => {
       const nextQ = e.target.value
       setCustomerSearchQuery(nextQ)
-      writeLimit(DEFAULT_VISIBLE_CUSTOMERS_LIMIT)
+      writeDrillPath([])
       updateListInPlace()
     })
   }
@@ -773,19 +810,18 @@ export function bindCustomersPanelEvents(
   }
 
   // Event delegation on #customers-list-wrap: avoids binding hundreds of per-card listeners
-  // and keeps search updates instantaneous without rebinding events.
+  // and keeps search/prefix drill-down updates instantaneous without rebinding events.
   const listWrap = wrapper.querySelector('#customers-list-wrap')
   if (listWrap) {
+    bindCustomerPickerNavigation(listWrap, readDrillPath, (nextPath) => {
+      writeDrillPath(nextPath)
+      updateListInPlace()
+    })
+
     listWrap.addEventListener('click', (e) => {
       const actionEl = e.target?.closest?.('[data-action]')
       if (!actionEl || !listWrap.contains(actionEl)) return
       const action = actionEl.getAttribute('data-action')
-
-      if (action === 'show-more-customers') {
-        writeLimit(readLimit() + DEFAULT_VISIBLE_CUSTOMERS_LIMIT)
-        updateListInPlace()
-        return
-      }
 
       if (action === 'book-in-customer') {
         const customerId = actionEl.getAttribute('data-customer-id') || ''

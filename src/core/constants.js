@@ -66,7 +66,8 @@ export const DEFAULT_FEATURE_OPTIONS = Object.freeze({
   recCustomerRecall: false,
   shopMargins: false,
   shopQueueLoad: false,
-  shopBookingTriage: false
+  shopBookingTriage: false,
+  shopAutoAcceptBookings: false
 })
 
 export const FEATURE_OPTION_DEFS = Object.freeze([
@@ -160,6 +161,13 @@ export const FEATURE_OPTION_DEFS = Object.freeze([
     title: 'Pre-Booking Triage Questions',
     description:
       'Adds quick equipment questions (Tubeless tyres, E-Bike battery key, Lock included) to the new-job booking form.'
+  },
+  {
+    key: 'shopAutoAcceptBookings',
+    role: 'shop',
+    title: 'Auto-Accept Customer Bookings',
+    description:
+      'Automatically accepts incoming customer booking requests (confirming their preferred drop-off time) instead of waiting in Pending Approval. Turning this on also accepts any bookings already pending.'
   }
 ])
 

@@ -1,7 +1,6 @@
 import localFirst from '../localFirst.js'
 import { renderRoleOnboarding } from './RoleOnboarding.js'
 import {
-  DEFAULT_VISIBLE_CUSTOMERS_LIMIT,
   buildCustomerIndex,
   renderCustomersPanelHtml,
   bindCustomersPanelEvents
@@ -23,7 +22,7 @@ export function renderCustomersView(container, app) {
   localFirst.loadState()
 
   let customerSearchQuery = ''
-  let visibleCustomersLimit = DEFAULT_VISIBLE_CUSTOMERS_LIMIT
+  let customerDrillPath = []
   let showAddCustomerForm = false
   let editingCustomerId = null
   let expandedCustomerId = null
@@ -184,7 +183,7 @@ export function renderCustomersView(container, app) {
         showAddCustomerForm,
         editingCustomerId,
         expandedCustomerId,
-        visibleCustomersLimit,
+        customerDrillPath,
         customerIndex: cachedCustomerIndex,
         totalLinkedBikes,
         totalJobs
@@ -199,9 +198,9 @@ export function renderCustomersView(container, app) {
       setCustomerSearchQuery: (q) => {
         customerSearchQuery = q
       },
-      getVisibleCustomersLimit: () => visibleCustomersLimit,
-      setVisibleCustomersLimit: (val) => {
-        visibleCustomersLimit = val
+      getCustomerDrillPath: () => customerDrillPath,
+      setCustomerDrillPath: (val) => {
+        customerDrillPath = Array.isArray(val) ? val : []
       },
       getShowAddCustomerForm: () => showAddCustomerForm,
       setShowAddCustomerForm: (val) => {

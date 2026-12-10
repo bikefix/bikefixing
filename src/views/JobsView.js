@@ -11,6 +11,10 @@ import {
   bindPartPickerNavigation,
   getPartQtyMap
 } from '../partPicker.js'
+import {
+  renderGroupedCustomerResultsHtml,
+  bindCustomerPickerNavigation
+} from '../customerPicker.js'
 import { renderSafeMarkdown } from '../markdown.js'
 import { renderProfileConflictCardHtml, bindProfileConflictEvents } from '../conflictPrompt.js'
 import { formatUserError } from '../core/errorMessages.js'
@@ -59,8 +63,8 @@ import {
   bindBikesPanelEvents
 } from './jobs/BikesPanel.js'
 import {
-  DEFAULT_VISIBLE_CUSTOMERS_LIMIT,
   buildCustomerIndex,
+  formatBikeShortLabel,
   renderCustomersPanelHtml,
   bindCustomersPanelEvents,
   filterCustomersList
@@ -155,9 +159,10 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
     if (custBikes.length > 0) preselectedBikeId = custBikes[0].id
   }
   let newJobCustomerSearchQuery = ''
+  let newJobCustomerPath = []
   let showCustomersPanel = false
   let customerSearchQuery = ''
-  let visibleCustomersLimit = DEFAULT_VISIBLE_CUSTOMERS_LIMIT
+  let customerDrillPath = []
   let cachedCustomers = []
   let cachedCustomerIndex = null
   let showAddCustomerForm = false
@@ -413,6 +418,7 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
     preselectedBikeId = ''
     preselectedCustomerId = ''
     newJobCustomerSearchQuery = ''
+    newJobCustomerPath = []
     prefillMake = ''
     prefillModel = ''
     prefillCustomerName = ''
@@ -872,7 +878,7 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
     const allCustomers = showCustomersPanel || showCreateForm ? localFirst.getCustomers() : []
     const customerIndex =
       showCustomersPanel || showCreateForm
-        ? buildCustomerIndex(allCustomers, allBikes, showCustomersPanel ? allJobsAll : [])
+        ? buildCustomerIndex(allCustomers, allBikes, allJobsAll)
         : null
     cachedCustomers = allCustomers
     cachedCustomerIndex = customerIndex
@@ -1728,7 +1734,7 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
               showAddCustomerForm,
               editingCustomerId,
               expandedCustomerId,
-              visibleCustomersLimit,
+              customerDrillPath,
               customerIndex,
               totalLinkedBikes: allBikes.length,
               totalJobs: allJobsAll.length
@@ -2214,9 +2220,9 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
       setCustomerSearchQuery: (q) => {
         customerSearchQuery = q
       },
-      getVisibleCustomersLimit: () => visibleCustomersLimit,
-      setVisibleCustomersLimit: (val) => {
-        visibleCustomersLimit = val
+      getCustomerDrillPath: () => customerDrillPath,
+      setCustomerDrillPath: (val) => {
+        customerDrillPath = Array.isArray(val) ? val : []
       },
       getShowAddCustomerForm: () => showAddCustomerForm,
       setShowAddCustomerForm: (val) => {
@@ -2237,6 +2243,7 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
           localFirst.getBikesForCustomer(customerId)
         preselectedBikeId = bikeId || (custBikes.length > 0 ? custBikes[0].id : '')
         newJobCustomerSearchQuery = ''
+        newJobCustomerPath = []
         showCustomersPanel = false
         showDeskCheckInModal = false
         deskCheckInPrintPlacard = false
@@ -2556,26 +2563,27 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
       const resultsEl = wrapper.querySelector('#new-job-customer-results')
       if (!resultsEl) return
       const q = (newJobCustomerSearchQuery || '').trim()
-      if (!q && preselectedCustomerId) {
+      if (!q && preselectedCustomerId && newJobCustomerPath.length === 0) {
         resultsEl.innerHTML = ''
         return
       }
-      const matches = filterCustomersList(cachedCustomers, q, cachedCustomerIndex).slice(0, 6)
+      const matches = filterCustomersList(cachedCustomers, q, cachedCustomerIndex)
       if (matches.length === 0) {
         resultsEl.innerHTML = q
           ? `<div class="panel-hint" style="margin:4px 0 0;">No match for "${escapeHtml(q)}". Enter their details below to add them.</div>`
           : ''
         return
       }
-      resultsEl.innerHTML = matches
-        .map((c) => {
+      resultsEl.innerHTML = renderGroupedCustomerResultsHtml(
+        matches,
+        (c) => {
           const bikes =
             cachedCustomerIndex?.bikesByCustomerId.get(c.id) || localFirst.getBikesForCustomer(c.id)
           const bikesHint =
             bikes.length > 0
               ? bikes
                   .slice(0, 2)
-                  .map((b) => `${b.make || ''} ${b.model || ''}`.trim())
+                  .map(formatBikeShortLabel)
                   .filter(Boolean)
                   .join(', ')
               : ''
@@ -2597,8 +2605,23 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
               </span>
             </button>
           `
-        })
-        .join('')
+        },
+        {
+          drillPath: newJobCustomerPath,
+          selectedCustomerId: preselectedCustomerId,
+          itemsWrapperClass: 'customer-picker-item-list',
+          itemsWrapperAttrs: 'data-testid="customer-picker-item-grid"'
+        }
+      )
+
+      bindCustomerPickerNavigation(
+        resultsEl,
+        () => newJobCustomerPath,
+        (nextPath) => {
+          newJobCustomerPath = nextPath
+          renderNewJobCustomerResults()
+        }
+      )
 
       resultsEl.querySelectorAll('[data-action="pick-existing-customer"]').forEach((btn) => {
         btn.addEventListener('click', () => {
@@ -2607,6 +2630,7 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
           readCreateFormFieldsIntoDraft()
           preselectedCustomerId = custId
           newJobCustomerSearchQuery = ''
+          newJobCustomerPath = []
           const custObj =
             cachedCustomerIndex?.byId.get(custId) || localFirst.getCustomer(custId) || null
           const custBikes =
@@ -2633,6 +2657,7 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
       renderNewJobCustomerResults()
       newJobCustomerSearchInput.addEventListener('input', (e) => {
         newJobCustomerSearchQuery = e.target.value
+        newJobCustomerPath = []
         renderNewJobCustomerResults()
       })
     }
@@ -2644,6 +2669,7 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
         preselectedCustomerId = ''
         preselectedBikeId = ''
         newJobCustomerSearchQuery = ''
+        newJobCustomerPath = []
         prefillCustomerName = ''
         prefillCustomerPhone = ''
         prefillCustomerEmail = ''

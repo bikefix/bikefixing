@@ -1,0 +1,404 @@
+// @vitest-environment jsdom
+import { describe, it, expect, beforeEach } from 'vitest'
+import { resetTestEnv } from './testSetup.js'
+import localFirst from '../localFirst.js'
+import {
+  subdivideCustomersByPrefix,
+  resolveCustomerDrillState,
+  renderGroupedCustomerResultsHtml,
+  bindCustomerPickerNavigation
+} from '../customerPicker.js'
+import { buildCustomerIndex, filterCustomersList } from '../views/jobs/CustomersPanel.js'
+import { renderCustomersView } from '../views/CustomersView.js'
+import { renderJobsView } from '../views/JobsView.js'
+
+function makeCustomer(id, name, extra = {}) {
+  return {
+    id,
+    name,
+    phone: extra.phone || '',
+    email: extra.email || '',
+    notes: extra.notes || ''
+  }
+}
+
+describe('Customer 6-Set Prefix Drill-Down Picker', () => {
+  beforeEach(() => {
+    resetTestEnv()
+  })
+
+  it('renders 6 or fewer customers directly as a leaf without group buttons', () => {
+    const customers = [
+      makeCustomer('c1', 'Zara Patel'),
+      makeCustomer('c2', 'Alice Brown'),
+      makeCustomer('c3', 'Mike Chen'),
+      makeCustomer('c4', 'Ben Davis'),
+      makeCustomer('c5', 'Cara Evans'),
+      makeCustomer('c6', 'Dan Foster')
+    ]
+    const state = subdivideCustomersByPrefix(customers)
+    expect(state.isLeaf).toBe(true)
+    expect(state.groups).toEqual([])
+    expect(state.items.map((c) => c.name)).toEqual([
+      'Alice Brown',
+      'Ben Davis',
+      'Cara Evans',
+      'Dan Foster',
+      'Mike Chen',
+      'Zara Patel'
+    ])
+  })
+
+  it('subdivides 12+ distinct customers into 6 balanced sets with clean minimal distinguishing name prefixes', () => {
+    const names = [
+      'Aaron Adams',
+      'Alice Baker',
+      'Ben Clark',
+      'Cara Davies',
+      'Clara Evans',
+      'Colin Fox',
+      'Dan Green',
+      'Elena Hall',
+      'Fiona Irwin',
+      'Gemma Jones',
+      'George Kelly',
+      'Hannah Lee',
+      'Ian Moore',
+      'Jack Nash',
+      'Kate Osei',
+      'Liam Patel',
+      'Maya Quinn',
+      'Noah Reed',
+      'Owen Scott',
+      'Priya Shaw',
+      'Quinn Taylor',
+      'Ruby Upton',
+      'Sam Vance',
+      'Sarah Ward',
+      'Tara White',
+      'Uma Wood',
+      'Victor Young',
+      'Wendy Zhang',
+      'Xander Zhou',
+      'Zara Patel'
+    ]
+    const customers = names.map((n, i) => makeCustomer(`c_${i}`, n))
+    const state = subdivideCustomersByPrefix(customers)
+
+    expect(state.isLeaf).toBe(false)
+    expect(state.groups.length).toBe(6)
+
+    // Every customer is accounted for exactly once in sorted order
+    const flattened = state.groups.flatMap((g) => g.items.map((c) => c.name))
+    expect(flattened.length).toBe(names.length)
+    expect(flattened).toEqual([...names].sort((a, b) => a.toLowerCase().localeCompare(b.toLowerCase())))
+
+    // Group labels must be non-empty, distinct, and have no trailing spaces
+    const labels = state.groups.map((g) => g.label)
+    expect(new Set(labels).size).toBe(6)
+    labels.forEach((lbl) => {
+      expect(lbl.trim()).toBe(lbl)
+      expect(lbl.length).toBeGreaterThan(0)
+    })
+
+    // With 30 well-spaced names across A-Z, boundaries nudge to clean 1-letter prefixes
+    expect(labels[0].startsWith('A')).toBe(true)
+    expect(labels[5].endsWith('Z')).toBe(true)
+  })
+
+  it('uses longer prefixes automatically when names share initial characters or words', () => {
+    const customers = [
+      'Sam',
+      'Sam Adams',
+      'Sam Baker',
+      'Sam Clark',
+      'Sam Davis',
+      'Sam Evans',
+      'Sam Fox',
+      'Sam Green',
+      'Sam Hall',
+      'Sam Irwin',
+      'Sam Jones',
+      'Sam Kelly',
+      'Sam Lee',
+      'Sam Moore',
+      'Sam Nash',
+      'Sam Osei',
+      'Sam Patel',
+      'Sam Quinn'
+    ].map((n, i) => makeCustomer(`sam_${i}`, n))
+
+    const state = subdivideCustomersByPrefix(customers)
+    expect(state.isLeaf).toBe(false)
+    expect(state.groups.length).toBe(6)
+    // No label should end with an ugly trailing space or collide with its neighbor
+    state.groups.forEach((g) => {
+      expect(g.label).not.toMatch(/\s$/)
+      expect(g.label).toContain('Sam')
+    })
+    expect(new Set(state.groups.map((g) => g.label)).size).toBe(6)
+    expect(state.groups[0].label).toMatch(/^Sam\b/)
+    expect(state.groups[0].items[0].name).toBe('Sam')
+  })
+
+  it('keeps identical customer names together in one bucket and falls back to leaf if all names match', () => {
+    const identical = Array.from({ length: 10 }, (_, i) =>
+      makeCustomer(`dup_${i}`, 'John Smith', { phone: `07700 90000${i}` })
+    )
+    const allSame = subdivideCustomersByPrefix(identical)
+    expect(allSame.isLeaf).toBe(true)
+    expect(allSame.items.length).toBe(10)
+
+    // Mixed: 8 identical John Smiths + 10 other names -> John Smith must not be split across buckets
+    const mixed = [
+      ...identical.slice(0, 8),
+      makeCustomer('a1', 'Alice Adams'),
+      makeCustomer('b1', 'Ben Brown'),
+      makeCustomer('c1', 'Cara Clark'),
+      makeCustomer('d1', 'Dan Davis'),
+      makeCustomer('e1', 'Eva Evans'),
+      makeCustomer('k1', 'Kate King'),
+      makeCustomer('l1', 'Liam Lee'),
+      makeCustomer('m1', 'Maya Moore'),
+      makeCustomer('n1', 'Noah Nash'),
+      makeCustomer('o1', 'Owen Osei')
+    ]
+    const mixedState = subdivideCustomersByPrefix(mixed)
+    expect(mixedState.isLeaf).toBe(false)
+    const bucketsWithJohn = mixedState.groups.filter((g) =>
+      g.items.some((c) => c.name === 'John Smith')
+    )
+    expect(bucketsWithJohn.length).toBe(1)
+    expect(bucketsWithJohn[0].items.filter((c) => c.name === 'John Smith').length).toBe(8)
+  })
+
+  it('supports recursive multi-level drill-down, breadcrumbs, selected highlight, and deletion recovery', () => {
+    const customers = Array.from({ length: 72 }, (_, i) => {
+      const letter = String.fromCharCode(65 + (i % 26))
+      const second = String.fromCharCode(97 + Math.floor(i / 26))
+      return makeCustomer(`c_${i}`, `${letter}${second} Customer ${i}`)
+    })
+
+    const container = document.createElement('div')
+    let path = []
+    const selectedId = 'c_12'
+
+    const rerender = () => {
+      container.innerHTML = renderGroupedCustomerResultsHtml(
+        customers,
+        (c) => `<div class="cust-row" data-id="${c.id}">${c.name}</div>`,
+        { drillPath: path, selectedCustomerId: selectedId }
+      )
+      bindCustomerPickerNavigation(
+        container,
+        () => path,
+        (nextPath) => {
+          path = nextPath
+          rerender()
+        }
+      )
+    }
+
+    rerender()
+
+    // Depth 0: 6 prefix buttons, 1 of which highlights the selected customer
+    const depth0Btns = container.querySelectorAll('[data-testid="customer-picker-group-btn"]')
+    expect(depth0Btns.length).toBe(6)
+    const selectedGroupBtns = container.querySelectorAll('.part-picker-cat-btn-selected')
+    expect(selectedGroupBtns.length).toBe(1)
+    expect(selectedGroupBtns[0].textContent).toContain('selected')
+
+    // Click the highlighted group -> drills down to depth 1 (~12 customers -> 6 prefix buttons)
+    selectedGroupBtns[0].click()
+    expect(path.length).toBe(1)
+    const crumbs1 = container.querySelectorAll('[data-customer-crumb-depth]')
+    expect(crumbs1.length).toBe(2)
+    expect(crumbs1[0].textContent).toBe('All')
+
+    // Click highlighted group again -> reaches leaf (<= 6 customers) containing c_12
+    const nextHighlighted = container.querySelector('.part-picker-cat-btn-selected')
+    expect(nextHighlighted).not.toBeNull()
+    nextHighlighted.click()
+    expect(container.querySelector(`[data-id="${selectedId}"]`)).not.toBeNull()
+
+    // Clicking "All" breadcrumb returns to root 6 buttons
+    container.querySelector('[data-customer-crumb-depth="-1"]').click()
+    expect(path).toEqual([])
+    expect(container.querySelectorAll('[data-testid="customer-picker-group-btn"]').length).toBe(6)
+
+    // Deleting every customer in a drilled path gracefully recovers to parent/root
+    const staleState = resolveCustomerDrillState(customers, [
+      { startKey: 'zzz_missing_1', endKey: 'zzz_missing_2', label: 'Zzz' }
+    ])
+    expect(staleState.effectivePath).toEqual([])
+    expect(staleState.groups.length).toBe(6)
+  })
+
+  it('recalculates the 6 prefix sets on the fly while searching across customer details and bikes in both /jobs/new and /customers', () => {
+    const firstNames = [
+      'Aaron',
+      'Bella',
+      'Callum',
+      'Daisy',
+      'Ethan',
+      'Freya',
+      'Gavin',
+      'Holly',
+      'Isaac',
+      'Jade',
+      'Kieran',
+      'Luna',
+      'Mason',
+      'Nora',
+      'Oscar',
+      'Poppy',
+      'Quinn',
+      'Rowan',
+      'Sienna',
+      'Theo',
+      'Una',
+      'Victor',
+      'Willow',
+      'Zara'
+    ]
+    const customers = []
+    const bikes = []
+    const now = Date.now()
+
+    firstNames.forEach((fn, i) => {
+      const cid = `cust_bike_${i}`
+      const isBrompton = i < 18 // 18 customers own Brompton bikes, 6 own Trek bikes
+      customers.push({
+        id: cid,
+        name: `${fn} Rider`,
+        phone: `07700 200${String(i).padStart(3, '0')}`,
+        email: `${fn.toLowerCase()}@example.com`,
+        notes: '',
+        createdAt: now - i * 1000,
+        updatedAt: now - i * 1000
+      })
+      bikes.push({
+        id: `bike_pick_${i}`,
+        customerId: cid,
+        make: isBrompton ? 'Brompton' : 'Trek',
+        model: isBrompton ? (i === 17 ? 'T Line Titanium' : 'C Line') : 'Domane SL',
+        bikeType: isBrompton ? 'Folding' : 'Road',
+        frameNumber: `FR-B-${100 + i}`,
+        notes: i === 17 ? 'Gold chainring upgrade' : '',
+        phone: `07700 200${String(i).padStart(3, '0')}`,
+        customer: { name: `${fn} Rider` },
+        updatedAt: now - i * 100
+      })
+    })
+
+    localFirst.applyPayloadToState({
+      version: 3,
+      role: 'receptionist',
+      profile: { displayName: 'Jo Desk', shopName: 'Prefix Cycles', shopId: 'prefix_cycles' },
+      customers,
+      bikes,
+      jobs: []
+    })
+    localFirst.saveState(true)
+
+    // Verify multi-token customer + bike search and bike notes search
+    const idx = buildCustomerIndex(localFirst.getCustomers(), localFirst.state.bikes, [])
+    expect(filterCustomersList(localFirst.getCustomers(), 'brompton', idx).length).toBe(18)
+    expect(filterCustomersList(localFirst.getCustomers(), 'trek', idx).length).toBe(6)
+    expect(filterCustomersList(localFirst.getCustomers(), 'rowan brompton', idx).map((c) => c.id)).toEqual([
+      'cust_bike_17'
+    ])
+    expect(filterCustomersList(localFirst.getCustomers(), 'gold chainring', idx).map((c) => c.id)).toEqual([
+      'cust_bike_17'
+    ])
+
+    // 1. New Job customer picker (/jobs/new)
+    const newJobEl = document.createElement('div')
+    document.body.appendChild(newJobEl)
+    const cleanupNewJob = renderJobsView(
+      newJobEl,
+      { router: { push: () => {} } },
+      {},
+      { section: 'new-job' }
+    )
+    try {
+      // Initially shows 6 prefix buttons covering all 24 customers (A..Z)
+      const initialBtns = newJobEl.querySelectorAll(
+        '[data-testid="new-job-customer-results"] [data-testid="customer-picker-group-btn"]'
+      )
+      expect(initialBtns.length).toBe(6)
+      expect(initialBtns[5].textContent).toContain('Z')
+
+      // Search "Brompton" (18 matches, Aaron..Rowan) -> recalculates 6 prefix buttons on the fly (last ends at R, not Z!)
+      const searchInput = newJobEl.querySelector('[data-testid="new-job-customer-search"]')
+      searchInput.value = 'Brompton'
+      searchInput.dispatchEvent(new Event('input', { bubbles: true }))
+      const bromptonBtns = newJobEl.querySelectorAll(
+        '[data-testid="new-job-customer-results"] [data-testid="customer-picker-group-btn"]'
+      )
+      expect(bromptonBtns.length).toBe(6)
+      expect(bromptonBtns[5].textContent).not.toContain('Z')
+      expect(bromptonBtns[5].textContent).toContain('R')
+
+      // Click the last Brompton prefix button (containing Rowan Rider) -> reveals leaf buttons (<= 6)
+      bromptonBtns[5].click()
+      expect(
+        newJobEl.querySelector('[data-testid="customer-picker-breadcrumbs"]').textContent
+      ).toContain('All')
+      const rowanPickBtn = newJobEl.querySelector('[data-testid="pick-customer-cust_bike_17"]')
+      expect(rowanPickBtn).not.toBeNull()
+      expect(rowanPickBtn.textContent).toContain('Rowan Rider')
+      expect(rowanPickBtn.textContent).toContain('Brompton T Line Titanium')
+
+      // Search "Trek" (6 matches) while previously drilled in -> resets drill path and shows all 6 directly!
+      searchInput.value = 'Trek'
+      searchInput.dispatchEvent(new Event('input', { bubbles: true }))
+      expect(
+        newJobEl.querySelectorAll(
+          '[data-testid="new-job-customer-results"] [data-testid="customer-picker-group-btn"]'
+        ).length
+      ).toBe(0)
+      expect(
+        newJobEl.querySelectorAll('[data-testid="new-job-customer-results"] .customer-picker-option')
+          .length
+      ).toBe(6)
+
+      // Pick Zara Rider (Trek Domane SL) -> populates form fields
+      newJobEl.querySelector('[data-testid="pick-customer-cust_bike_23"]').click()
+      expect(newJobEl.querySelector('#new-customer-name').value).toBe('Zara Rider')
+      expect(newJobEl.querySelector('#new-bike-make').value).toBe('Trek')
+      expect(newJobEl.querySelector('#new-bike-model').value).toBe('Domane SL')
+    } finally {
+      cleanupNewJob()
+      newJobEl.remove()
+    }
+
+    // 2. Customers Directory (/customers)
+    const custPageEl = document.createElement('div')
+    document.body.appendChild(custPageEl)
+    const cleanupCustPage = renderCustomersView(custPageEl, { router: { push: () => {} } })
+    try {
+      const searchEl = custPageEl.querySelector('[data-testid="customers-search-input"]')
+      expect(
+        custPageEl.querySelectorAll('[data-testid="customer-picker-group-btn"]').length
+      ).toBe(6)
+
+      // Search by bike ("Brompton") recalculates 6 prefix buttons in-place without recreating input
+      searchEl.value = 'Brompton'
+      searchEl.dispatchEvent(new Event('input', { bubbles: true }))
+      expect(custPageEl.querySelector('[data-testid="customers-search-input"]')).toBe(searchEl)
+      const dirBromptonBtns = custPageEl.querySelectorAll('[data-testid="customer-picker-group-btn"]')
+      expect(dirBromptonBtns.length).toBe(6)
+
+      // Drill down into last group -> renders customer cards including Rowan Rider
+      dirBromptonBtns[5].click()
+      expect(custPageEl.querySelector('[data-testid="customers-search-input"]')).toBe(searchEl)
+      const rowanCard = custPageEl.querySelector('[data-testid="customer-card-cust_bike_17"]')
+      expect(rowanCard).not.toBeNull()
+      expect(rowanCard.textContent).toContain('Brompton T Line Titanium')
+    } finally {
+      cleanupCustPage()
+      custPageEl.remove()
+    }
+  })
+})

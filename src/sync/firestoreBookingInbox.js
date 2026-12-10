@@ -833,6 +833,11 @@ export function createFirestoreBookingInboxMethods(core) {
         this._processedBookingReqIds.add(requestId)
         persistProcessedBookingRequestId(requestId)
         playFreewheelSound()
+        const willAutoAccept =
+          decryptedJob.booking.status === 'pending' &&
+          !decryptedJob.booking.selfBooked &&
+          typeof core.shouldAutoAcceptBookings === 'function' &&
+          core.shouldAutoAcceptBookings()
         if (
           typeof Notification !== 'undefined' &&
           Notification.permission === 'granted' &&
@@ -840,9 +845,12 @@ export function createFirestoreBookingInboxMethods(core) {
           document.visibilityState === 'hidden'
         ) {
           try {
-            new Notification('New Bike Booking Pending Approval', {
-              body: `${decryptedJob.customer?.name || 'Customer'} requested a repair for ${decryptedJob.name || 'a bike'}.`
-            })
+            new Notification(
+              willAutoAccept ? 'New Bike Booking Auto-Accepted' : 'New Bike Booking Pending Approval',
+              {
+                body: `${decryptedJob.customer?.name || 'Customer'} requested a repair for ${decryptedJob.name || 'a bike'}.`
+              }
+            )
           } catch {
             // ignore Notification errors
           }
@@ -852,18 +860,28 @@ export function createFirestoreBookingInboxMethods(core) {
         if (!importedViaLanSnapshot) {
           this.startPerHabitLiveSync(decryptedJob)
         }
-        this.acknowledgeShopBookingRequest(shopId, requestId, 'imported', { viaLan }).catch(
-          () => {}
-        )
+        const importedAck = this.acknowledgeShopBookingRequest(shopId, requestId, 'imported', {
+          viaLan
+        }).catch(() => {})
+        let autoAccepted = false
+        if (willAutoAccept && typeof core.autoAcceptPendingBookings === 'function') {
+          // Ensure the 'imported' ack lands before the 'accepted' ack so it can't overwrite it
+          await importedAck
+          const acceptedIds = await core
+            .autoAcceptPendingBookings({ jobIds: [decryptedJob.id] })
+            .catch(() => [])
+          autoAccepted = acceptedIds.includes(decryptedJob.id)
+        }
 
         core.emitChange('incoming_booking', {
           jobId: decryptedJob.id,
           job: decryptedJob,
           requestId,
           shopId,
-          viaLan
+          viaLan,
+          autoAccepted
         })
-        return { imported: true, jobId: decryptedJob.id, requestId, viaLan }
+        return { imported: true, jobId: decryptedJob.id, requestId, viaLan, autoAccepted }
       } catch (err) {
         if (err?.message !== 'Firestore not available in unit test environment') {
           console.warn('[ShopBookingInbox] Could not process incoming booking request:', err)

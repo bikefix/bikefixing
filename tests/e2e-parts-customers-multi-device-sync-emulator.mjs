@@ -96,6 +96,9 @@ async function run() {
       mimeType: 'text/csv',
       buffer: Buffer.from(partsCsv, 'utf8')
     })
+    // Since Scratch Sync Part already exists, confirm keeping current parts and adding CSV parts
+    await ownerPage.waitForSelector('[data-testid="btn-csv-merge-import"]')
+    await ownerPage.click('[data-testid="btn-csv-merge-import"]')
     await ownerPage.waitForFunction(() => {
       const p = (window.HabitualCore?.state?.parts || []).find((x) => x.id === 'csv_sync_cable')
       return Boolean(p && p.signature)

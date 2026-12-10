@@ -6,7 +6,13 @@ import {
 } from '../../partPicker.js'
 import { renderSafeMarkdown } from '../../markdown.js'
 import { loadImageFromFile, processImageSource } from '../../imageProcessor.js'
-import { escapeAttr, formatMoney, formatPartPriceHtml, sanitizePartImageSrc } from '../viewUtils.js'
+import {
+  escapeAttr,
+  escapeHtml,
+  formatMoney,
+  formatPartPriceHtml,
+  sanitizePartImageSrc
+} from '../viewUtils.js'
 
 export function renderPartsCatalogueHtml({
   partsCatalogue,
@@ -226,6 +232,12 @@ export function renderPartsCatalogueHtml({
               : ''
           }
         </div>
+        <div
+          id="parts-csv-import-prompt"
+          data-testid="parts-csv-import-prompt"
+          class="status-banner status-banner-info"
+          style="display:none; flex-direction:column; align-items:flex-start; gap:8px; margin-bottom:12px;"
+        ></div>
 
         <div style="margin-bottom: 10px;">
           <input
@@ -602,12 +614,56 @@ export function bindPartsCatalogueEvents(
 
   const importCsvBtn = wrapper.querySelector('#btn-import-parts-csv')
   const importCsvInput = wrapper.querySelector('#parts-csv-file')
+  const importPromptEl = wrapper.querySelector('#parts-csv-import-prompt')
+
+  const runCsvImport = (csvText, { replaceExisting = false } = {}) => {
+    if (importPromptEl) {
+      importPromptEl.style.display = 'none'
+      importPromptEl.innerHTML = ''
+    }
+    const res = localFirst.importPartsFromCsv(csvText, { replaceExisting })
+    const total = res.importedCount + res.updatedCount
+    if (total > 0) {
+      const extras = []
+      if (res.deletedCount > 0) {
+        extras.push(`deleted ${res.deletedCount} current`)
+      }
+      if (res.convertedHtmlCount > 0) {
+        extras.push(`${res.convertedHtmlCount} HTML→Markdown`)
+      }
+      if (res.customerMenuCount > 0) {
+        extras.push(`${res.customerMenuCount} on Customer Menu`)
+      }
+      if (res.duplicateRowsCount > 0) {
+        extras.push(`${res.duplicateRowsCount} duplicate rows skipped`)
+      }
+      if (res.disambiguatedIdCount > 0) {
+        extras.push(`${res.disambiguatedIdCount} duplicate IDs renamed`)
+      }
+      if (res.nanPriceCount > 0) {
+        extras.push(`${res.nanPriceCount} NaN/invalid prices set to £0`)
+      }
+      extras.push(`${res.skippedCount} skipped`)
+      setBanner(
+        `Imported ${res.importedCount} new and updated ${res.updatedCount} parts (${extras.join(', ')}).`,
+        'success'
+      )
+    } else {
+      setBanner('No valid parts found in CSV.', 'error')
+    }
+  }
+
   if (importCsvBtn && importCsvInput) {
     importCsvBtn.addEventListener('click', () => {
       importCsvInput.click()
     })
     importCsvInput.addEventListener('change', async (e) => {
       const file = e.target.files && e.target.files[0]
+      try {
+        importCsvInput.value = ''
+      } catch {
+        // JSDOM file inputs may not allow setting value
+      }
       if (!file) return
       const csvText =
         typeof file.text === 'function'
@@ -618,24 +674,55 @@ export function bindPartsCatalogueEvents(
               reader.onerror = () => reject(reader.error)
               reader.readAsText(file)
             })
-      const res = localFirst.importPartsFromCsv(csvText)
-      const total = res.importedCount + res.updatedCount
-      if (total > 0) {
-        const extras = []
-        if (res.convertedHtmlCount > 0) {
-          extras.push(`${res.convertedHtmlCount} HTML→Markdown`)
-        }
-        if (res.customerMenuCount > 0) {
-          extras.push(`${res.customerMenuCount} on Customer Menu`)
-        }
-        extras.push(`${res.skippedCount} skipped`)
-        setBanner(
-          `Imported ${res.importedCount} new and updated ${res.updatedCount} parts (${extras.join(', ')}).`,
-          'success'
-        )
-      } else {
+      const preview =
+        typeof localFirst.previewPartsCsv === 'function'
+          ? localFirst.previewPartsCsv(csvText)
+          : { readyCount: 1, skippedCount: 0, duplicateRowsCount: 0, nanPriceCount: 0 }
+      if (preview.readyCount === 0) {
         setBanner('No valid parts found in CSV.', 'error')
+        return
       }
+      const existingCount = localFirst.getPartsCatalogue().length
+      if (existingCount > 0 && importPromptEl) {
+        const notes = [`${preview.readyCount} part(s) ready`]
+        if (preview.duplicateRowsCount > 0) notes.push(`${preview.duplicateRowsCount} duplicate rows skipped`)
+        if (preview.nanPriceCount > 0) notes.push(`${preview.nanPriceCount} NaN/invalid prices → £0`)
+        if (preview.skippedCount > 0) notes.push(`${preview.skippedCount} empty/metadata rows skipped`)
+        importPromptEl.style.display = 'flex'
+        importPromptEl.innerHTML = `
+          <div>
+            <strong>You currently have ${existingCount} part${existingCount === 1 ? '' : 's'}.</strong>
+            Do you want to delete your current parts before importing
+            ${file.name ? `<code>${escapeHtml(file.name)}</code>` : 'this CSV'}?
+          </div>
+          <div class="panel-hint" style="margin:0;">${escapeHtml(notes.join(' · '))}</div>
+          <div style="display:flex; gap:8px; flex-wrap:wrap;">
+            <button type="button" class="btn btn-danger btn-sm" data-testid="btn-csv-replace-import">
+              Delete Current Parts &amp; Import
+            </button>
+            <button type="button" class="btn btn-primary btn-sm" data-testid="btn-csv-merge-import">
+              Keep Current Parts &amp; Import
+            </button>
+            <button type="button" class="btn btn-secondary btn-sm" data-testid="btn-csv-cancel-import">
+              Cancel
+            </button>
+          </div>
+        `
+        importPromptEl
+          .querySelector('[data-testid="btn-csv-replace-import"]')
+          ?.addEventListener('click', () => runCsvImport(csvText, { replaceExisting: true }))
+        importPromptEl
+          .querySelector('[data-testid="btn-csv-merge-import"]')
+          ?.addEventListener('click', () => runCsvImport(csvText, { replaceExisting: false }))
+        importPromptEl
+          .querySelector('[data-testid="btn-csv-cancel-import"]')
+          ?.addEventListener('click', () => {
+            importPromptEl.style.display = 'none'
+            importPromptEl.innerHTML = ''
+          })
+        return
+      }
+      runCsvImport(csvText, { replaceExisting: false })
     })
   }
 

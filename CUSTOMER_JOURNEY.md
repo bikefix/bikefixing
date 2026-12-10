@@ -60,6 +60,7 @@ flowchart LR
    - Optionally tick **Update my location on every visit** or **Auto-download nearby shops' public content** for offline browsing.
 3. Click a bike shop on the map or in the selector to view its opening hours, storefront pages, and Customer Menu services.
 4. **Automatic tamper protection:** Every shop's public storefront, pages, Customer Menu items, and public booking encryption key are signed with that shop's **ECDSA P-256** cryptographic key. Your browser verifies those signatures automatically and rejects forged or tampered listings.
+5. **Optional direct chat:** Open a shop and use **Chat** to start an encrypted conversation without first creating a repair job. The conversation remains separate from your bike and repair history.
 
 > **Where is my data at this step?**
 > - **Your location (`customerLocation`)** is saved **only on your device** (and inside your own encrypted multi-device sync if you turn that on later). It is **never** sent to bike shops or published publicly.

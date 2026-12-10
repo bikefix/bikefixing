@@ -21,6 +21,8 @@ All lazy route chunks are precached by `public/sw.js` via build-time `precache-m
 - `/jobs/new` — Dedicated Add / Book a Job URL (supports `?shop=`, `?parts=`, `?make=`, `?model=`, `?dropoff=`, `?notes=`, `?bike=`, `?customer=` deep links)
 - `/jobs/:id` *(and `/job/:id`)* — Single repair job detail with E2EE **Job Chat** (and speaker mute toggle) right at the top, status pipeline, inline `+ Add` / `−` weight-sorted category part picker (linking straight to `/parts`), booking confirmation, prominent completed **Invoice** callout, & optional **Activity & Workshop Logs**
 - `/jobs/:id/invoice` *(and `/job/:id/invoice`)* — Dedicated printable & read-only Invoice page with VAT, discounts, Paid status, shop billing details & QR code
+- `/chat` *(and `/chat/:id`)* — Split-pane direct and shared-job chat threads, including QR/deep-link joins
+- `/desk-qr` — Front-desk single-use walk-in tracking QR controls
 - `/customers` — Dedicated Customer Directory with indexed fast search (200+ customers), linked bikes/jobs, 42-column multi-bike CSV export & bulk CSV import, & cross-device encrypted sync *(Bike Shop Owner & Receptionist)*
 - `/parts` — Dedicated Parts Catalogue, RFC-4180 CSV import/export, weight ordering, part thumbnails, Customer Menu manager & cross-device encrypted sync *(Bike Shop Staff)*
 - `/pages` — Dedicated Shop Pages Markdown editor, draft/published toggle, legacy import & public storefront publishing *(Bike Shop Owner)*
@@ -91,6 +93,7 @@ bikefixing/
 │   │   ├── JobView.js           # Single job detail, booking approval, invoice callout & E2EE chat
 │   │   ├── InvoiceView.js       # Dedicated printable & customer read-only invoice page
 │   │   ├── CheckInView.js       # Zero-friction /shop/:slug/checkin walk-in customer check-in
+│   │   ├── ChatView.js          # Split-pane direct and shared-job E2EE chat threads
 │   │   ├── CustomersView.js     # Dedicated /customers directory & CSV import page
 │   │   ├── LoginView.js         # /profile & /login role, staff names & map pin settings
 │   │   ├── OptionsView.js       # /options optional role enhancements & per-feature device sync
@@ -101,20 +104,20 @@ bikefixing/
 │   │   └── jobs/                # PendingBookingsPanel, DeskCheckInModal, CustomersPanel,
 │   │                            # PartsCataloguePanel, BikesPanel, PagesManagerPanel,
 │   │                            # RoleExtrasPanel, ShareModal
-│   └── __tests__/               # Vitest unit & DOM integration test suite (5 files, 114 tests)
+│   └── __tests__/               # Vitest unit & DOM integration test suite (5 files, 123 tests)
 │       ├── jobsAndRoles.spec.js
 │       ├── partsAndPages.spec.js
 │       ├── publicShops.spec.js
 │       ├── syncAndCrypto.spec.js
 │       └── postcodeLookup.spec.js
-├── tests/                       # Playwright + Emulator E2E suites (24 emulator + 3 standalone = 27 suites)
+├── tests/                       # Playwright + Emulator E2E suites (25 emulator + 3 standalone = 28 suites)
 │   ├── run-e2e-emulator.mjs     # Unified E2E runner (--watch, --headed, --only, --list)
 │   ├── e2e-helpers.mjs          # Preview server, emulator helpers & 2x2 watch window tiling
 │   ├── e2e-booking-inbox-emulator.mjs
 │   ├── e2e-walkin-desk-checkin-emulator.mjs # Street-to-fixed walk-in Desk QR check-in flow
 │   ├── e2e-job-lifecycle-chat-emulator.mjs
 │   ├── e2e-job-lifecycle-lan-emulator.mjs   # 4-device hybrid LAN + Firebase lifecycle test
-│   └── ...                      # 23 additional cloud, LAN, parts/customers sync, options, security, PWA, offline & MCP suites
+│   └── ...                      # 24 additional cloud, LAN, parts/customers sync, options, security, PWA, offline & MCP suites
 └── functions/                   # Firebase Cloud Functions (TypeScript: ECDSA guards, bookings & MCP)
 ```
 
@@ -141,11 +144,11 @@ npm run lan-sync
 # Public Storefront MCP stdio bridge
 npm run mcp:public
 
-# Unit & DOM integration tests (Vitest — 5 files, 114 tests)
+# Unit & DOM integration tests (Vitest — 5 files, 123 tests)
 npx vitest run
 npm run test:unit
 
-# Full Playwright E2E suite (24 Firestore + Functions emulator suites + 3 standalone = 27 suites)
+# Full Playwright E2E suite (25 Firestore + Functions emulator suites + 3 standalone = 28 suites)
 npm run test:e2e:emulator
 
 # Watch or run targeted E2E suites in visible tiled browser windows
@@ -154,14 +157,14 @@ npm run test:e2e:lifecycleLAN   # 4-window 2x2 hybrid LAN (Owner/Reception/Mecha
 npm run test:e2e:walkin         # 3-window street-to-fixed Walk-In Desk QR check-in test
 npm run test:e2e:three-devices  # 3-device desk + mechanic + cyclist simultaneous puncture test
 npm run test:e2e:cross-browser  # Cross-browser sync & multi-device backup suites
-npm run test:e2e:options        # /options 12 role tools & local/sync device isolation test
+npm run test:e2e:options        # /options 13 role tools & local/sync device isolation test
 npm run test:e2e:six-shops      # 6 shops map & nearest-3 distance selector test
 npm run test:e2e:watch -- <filter>
 
 # Cloud Functions security suite only
 npm run test:functions:emulator
 
-# Full production pre-flight (ESLint + build web + functions + Vitest + all 27 E2E suites)
+# Full production pre-flight (ESLint + build web + functions + Vitest + all 28 E2E suites)
 npm run test:production
 
 # Version bump & full release pipeline (lint, build, Vitest, E2E, git push, Firebase deploy)

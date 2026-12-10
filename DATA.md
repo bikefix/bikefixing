@@ -260,6 +260,8 @@ Allows the owner of a shared job to grant write access to a specific collaborato
 ### 4.4 `job_chats/{docId}/messages/{msgId}` *(Encrypted Job Chat)*
 Append-only end-to-end encrypted chat messages attached to a shared job.
 
+The app exposes split-pane chat threads at `/chat` and `/chat/:id`. A customer can also start a direct E2EE conversation with a published shop from the storefront; the shop may receive and answer it through the same chat system without exposing the conversation to the public `shop_public` record.
+
 **Document structure:**
 ```json
 {

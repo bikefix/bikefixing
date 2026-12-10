@@ -308,10 +308,13 @@ describe('Parts Catalogue, Pictures & Storefront Pages', () => {
     expect(importBtn).not.toBeNull()
     expect(fileInput).not.toBeNull()
 
-    const mockFile = { text: async () => sampleCsv }
+    const mockFile = { name: 'sample.csv', text: async () => sampleCsv }
     Object.defineProperty(fileInput, 'files', { value: [mockFile], configurable: true })
     fileInput.dispatchEvent(new Event('change'))
-    await new Promise((r) => setTimeout(r, 10))
+    await new Promise((r) => setTimeout(r, 15))
+    expect(container.querySelector('[data-testid="parts-csv-import-prompt"]').style.display).not.toBe('none')
+    container.querySelector('[data-testid="btn-csv-merge-import"]').click()
+    await new Promise((r) => setTimeout(r, 15))
     container
       .querySelector('[data-testid="parts-catalogue-table"] button.part-picker-cat-btn[data-part-category="Transmission"]')
       ?.click()
@@ -3252,6 +3255,89 @@ describe('Parts Catalogue, Pictures & Storefront Pages', () => {
     } finally {
       cleanup()
       el.remove()
+    }
+  })
+
+  it('asks whether to delete current parts on CSV import and handles Excel scientific IDs, NaN/currency prices, and semicolon CSVs', async () => {
+    localFirst.setRole('shop', { displayName: 'Workshop Owner', shopName: 'CSV Shop' })
+    await localFirst.savePart({
+      id: 'existing_part_1',
+      title: 'Old Innertube 26',
+      category: 'Tyres',
+      itemPrice: 6,
+      labourPrice: 5
+    })
+    await localFirst.savePart({
+      id: 'existing_part_2',
+      title: 'Old Brake Block',
+      category: 'Brakes',
+      itemPrice: 8,
+      labourPrice: 10
+    })
+
+    // Semicolon-separated CSV with currency formatting, NaN price, exact duplicate row, and Excel-colliding scientific ID
+    const messyCsv = [
+      'Id;Category;Make;Model;Cost;Item Price;Labour Price;Job Description;Weight',
+      '1.30E+14;Transmission - Shifter;Shimano;SL-C6000 Nexus;£7.00;£14.00;£10.00;Clean trigger;1',
+      '1.30E+14;Transmission - Shifter;Shimano;SL-C6000 Nexus;£7.00;£14.00;£10.00;Clean trigger;1',
+      '1.30E+14;Transmission - Shifter;Shimano;SL-M315 Altus;"£1,250.00";NaN;£12.00;Collided Excel ID;2'
+    ].join('\n')
+
+    const preview = localFirst.previewPartsCsv(messyCsv)
+    expect(preview.readyCount).toBe(2)
+    expect(preview.duplicateRowsCount).toBe(1)
+    expect(preview.disambiguatedIdCount).toBe(1)
+    expect(preview.nanPriceCount).toBe(1)
+
+    const container = document.createElement('div')
+    document.body.appendChild(container)
+    const cleanup = renderJobsView(container, {})
+    try {
+      container.querySelector('[data-testid="btn-parts-catalogue"]').click()
+      const fileInput = container.querySelector('[data-testid="parts-csv-file"]')
+
+      const attachCsv = (csvStr, name = 'messy.csv') => {
+        const mockFile = { name, text: async () => csvStr }
+        Object.defineProperty(fileInput, 'files', { value: [mockFile], configurable: true })
+        fileInput.dispatchEvent(new Event('change'))
+      }
+
+      // 1. Trigger import when existing parts exist -> shows prompt & respects Cancel
+      attachCsv(messyCsv)
+      await new Promise((r) => setTimeout(r, 15))
+      const prompt = container.querySelector('[data-testid="parts-csv-import-prompt"]')
+      expect(prompt.style.display).toBe('flex')
+      expect(prompt.textContent).toContain('currently have 2 parts')
+      container.querySelector('[data-testid="btn-csv-cancel-import"]').click()
+      expect(localFirst.getPartsCatalogue().length).toBe(2)
+
+      // 2. Choose "Delete Current Parts & Import" -> deletes old parts, tombstones them, and imports cleaned CSV
+      attachCsv(messyCsv)
+      await new Promise((r) => setTimeout(r, 15))
+      container.querySelector('[data-testid="btn-csv-replace-import"]').click()
+      await new Promise((r) => setTimeout(r, 15))
+
+      const catalogue = localFirst.getPartsCatalogue()
+      expect(catalogue.length).toBe(2)
+      expect(localFirst.getPart('existing_part_1')).toBeNull()
+      expect(localFirst.getPart('existing_part_2')).toBeNull()
+      expect(localFirst.state.deletedPartIds).toContain('existing_part_1')
+      expect(localFirst.state.deletedPartIds).toContain('existing_part_2')
+
+      const altus = catalogue.find((p) => p.title === 'SL-M315 Altus')
+      expect(altus).toBeTruthy()
+      expect(altus.id).toBe('1.30E+14_2')
+      expect(altus.cost).toBe(1250)
+      expect(altus.itemPrice).toBe(0)
+      expect(altus.labourPrice).toBe(12)
+
+      // 3. Invalid/empty CSV with replaceExisting must NOT wipe existing parts
+      const emptyRes = localFirst.importPartsFromCsv('Id,Make,Model\n,,', { replaceExisting: true })
+      expect(emptyRes.deletedCount).toBe(0)
+      expect(localFirst.getPartsCatalogue().length).toBe(2)
+    } finally {
+      cleanup()
+      container.remove()
     }
   })
 })

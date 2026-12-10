@@ -351,11 +351,19 @@ export class PartsCatalogueMethods {
 
   /**
    * Parse RFC-4180 CSV text into an array of row arrays, supporting quoted fields,
-   * embedded commas, newlines inside quotes, and escaped double quotes ("").
+   * embedded delimiters, newlines inside quotes, escaped double quotes (""), and
+   * comma, semicolon, or tab delimiters when exported from Excel/LibreOffice.
    */
   parseCsvRows(csvText) {
     if (!csvText || typeof csvText !== 'string') return []
     const text = csvText.replace(/^\uFEFF/, '')
+    const firstLine = text.split(/\r\n|\r|\n/, 1)[0] || ''
+    const delimiter =
+      !firstLine.includes(',') && firstLine.includes(';')
+        ? ';'
+        : !firstLine.includes(',') && !firstLine.includes(';') && firstLine.includes('\t')
+          ? '\t'
+          : ','
     const rows = []
     let row = []
     let field = ''
@@ -376,7 +384,7 @@ export class PartsCatalogueMethods {
         }
       } else if (ch === '"') {
         inQuotes = true
-      } else if (ch === ',') {
+      } else if (ch === delimiter) {
         row.push(field)
         field = ''
       } else if (ch === '\r' || ch === '\n') {
@@ -424,14 +432,19 @@ export class PartsCatalogueMethods {
     )
   }
 
-  importPartsFromCsv(csvText, shopIdOverride) {
+  _parsePartsCsvRecords(csvText, shopIdOverride) {
     const rows = this.parseCsvRows(csvText)
     if (rows.length < 2) {
-      return { importedCount: 0, updatedCount: 0, skippedCount: 0, parts: [] }
+      return {
+        records: [],
+        skippedCount: 0,
+        duplicateRowsCount: 0,
+        disambiguatedIdCount: 0,
+        nanPriceCount: 0,
+        convertedHtmlCount: 0,
+        customerMenuCount: 0
+      }
     }
-
-    if (!this.state) this.state = createInitialState()
-    if (!Array.isArray(this.state.parts)) this.state.parts = []
 
     const shopId = shopIdOverride || this.getActiveShopId()
     const normalizeHeader = (h) => String(h || '').trim().toLowerCase().replace(/[\s_]+/g, '')
@@ -468,24 +481,44 @@ export class PartsCatalogueMethods {
       )
     }
 
+    if (col.model < 0 && col.make < 0 && col.category < 0) {
+      return {
+        records: [],
+        skippedCount: Math.max(0, rows.length - 1),
+        duplicateRowsCount: 0,
+        disambiguatedIdCount: 0,
+        nanPriceCount: 0,
+        convertedHtmlCount: 0,
+        customerMenuCount: 0
+      }
+    }
+
     const safeBool = (val) => {
       const s = String(val || '').trim().toLowerCase()
       return s === 'true' || s === 'yes' || s === '1' || s === 'y'
     }
 
-    const safeNum = (val) => {
-      if (val === undefined || val === null || String(val).trim() === '') return 0
-      const n = Number(String(val).trim())
-      return Number.isFinite(n) ? n : 0
+    let nanPriceCount = 0
+    const safeNum = (val, { trackNan = false } = {}) => {
+      if (val === undefined || val === null) return 0
+      const raw = String(val).trim()
+      if (!raw) return 0
+      const stripped = raw.replace(/[£$€,\s]/g, '')
+      const n = Number(stripped)
+      if (Number.isFinite(n)) return n
+      if (trackNan) nanPriceCount += 1
+      return 0
     }
     const cell = (r, index) => (index >= 0 && index < r.length ? String(r[index] || '').trim() : '')
 
-    let importedCount = 0
-    let updatedCount = 0
     let skippedCount = 0
+    let duplicateRowsCount = 0
+    let disambiguatedIdCount = 0
     let convertedHtmlCount = 0
     let customerMenuCount = 0
-    const importedParts = []
+    const records = []
+    const seenCsvById = new Map()
+    const usedIdsInCsv = new Set()
 
     for (let i = 1; i < rows.length; i++) {
       const r = rows[i]
@@ -493,9 +526,9 @@ export class PartsCatalogueMethods {
       const category = cell(r, col.category)
       const rawMake = cell(r, col.make)
       const rawModel = cell(r, col.model)
-      const cost = safeNum(cell(r, col.cost))
-      const itemPrice = safeNum(cell(r, col.itemPrice))
-      const labourPrice = safeNum(cell(r, col.labourPrice))
+      const cost = safeNum(cell(r, col.cost), { trackNan: true })
+      const itemPrice = safeNum(cell(r, col.itemPrice), { trackNan: true })
+      const labourPrice = safeNum(cell(r, col.labourPrice), { trackNan: true })
       const jobDescription = cell(r, col.jobDescription)
 
       // Skip empty/metadata placeholder rows (no make/model and no category/price)
@@ -506,9 +539,26 @@ export class PartsCatalogueMethods {
 
       const title = rawModel || rawMake || category
       const make = rawModel ? rawMake : ''
-      const id =
+      let id =
         rawId ||
         'part_' + Date.now().toString(36) + '_' + i + '_' + Math.random().toString(36).substring(2, 5)
+      const rowSig = `${category}|${make}|${title}|${cost}|${itemPrice}|${labourPrice}`
+
+      if (rawId && seenCsvById.has(rawId)) {
+        if (seenCsvById.get(rawId) === rowSig) {
+          duplicateRowsCount++
+          continue
+        }
+        let suffix = 2
+        while (usedIdsInCsv.has(`${rawId}_${suffix}`)) {
+          suffix += 1
+        }
+        id = `${rawId}_${suffix}`
+        disambiguatedIdCount++
+      } else if (rawId) {
+        seenCsvById.set(rawId, rowSig)
+      }
+      usedIdsInCsv.add(id)
 
       const rawVisCell = cell(r, col.customerSelectable)
       const hasHtmlDesc = /<[a-z][\s\S]*>/i.test(jobDescription)
@@ -541,8 +591,102 @@ export class PartsCatalogueMethods {
         barcode: cell(r, col.barcode),
         updatedAt: Date.now()
       })
+      records.push(serialized)
+    }
 
-      const existingIdx = this.state.parts.findIndex((p) => p.id === id && p.shopId === shopId)
+    return {
+      records,
+      skippedCount,
+      duplicateRowsCount,
+      disambiguatedIdCount,
+      nanPriceCount,
+      convertedHtmlCount,
+      customerMenuCount
+    }
+  }
+
+  previewPartsCsv(csvText, shopIdOverride) {
+    const parsed = this._parsePartsCsvRecords(csvText, shopIdOverride)
+    return {
+      readyCount: parsed.records.length,
+      skippedCount: parsed.skippedCount,
+      duplicateRowsCount: parsed.duplicateRowsCount,
+      disambiguatedIdCount: parsed.disambiguatedIdCount,
+      nanPriceCount: parsed.nanPriceCount,
+      convertedHtmlCount: parsed.convertedHtmlCount,
+      customerMenuCount: parsed.customerMenuCount
+    }
+  }
+
+  importPartsFromCsv(csvText, shopIdOverrideOrOptions, extraOptions = {}) {
+    const opts =
+      shopIdOverrideOrOptions && typeof shopIdOverrideOrOptions === 'object'
+        ? shopIdOverrideOrOptions
+        : extraOptions || {}
+    const resolvedShopId =
+      (typeof shopIdOverrideOrOptions === 'string' && shopIdOverrideOrOptions) ||
+      opts.shopId ||
+      this.getActiveShopId()
+    const replaceExisting = Boolean(opts.replaceExisting)
+
+    const parsed = this._parsePartsCsvRecords(csvText, resolvedShopId)
+    if (parsed.records.length === 0) {
+      return {
+        importedCount: 0,
+        updatedCount: 0,
+        deletedCount: 0,
+        skippedCount: parsed.skippedCount,
+        duplicateRowsCount: parsed.duplicateRowsCount,
+        disambiguatedIdCount: parsed.disambiguatedIdCount,
+        nanPriceCount: parsed.nanPriceCount,
+        convertedHtmlCount: parsed.convertedHtmlCount,
+        customerMenuCount: parsed.customerMenuCount,
+        parts: []
+      }
+    }
+
+    if (!this.state) this.state = createInitialState()
+    if (!Array.isArray(this.state.parts)) this.state.parts = []
+    if (!this.state.privateParts || typeof this.state.privateParts !== 'object') {
+      this.state.privateParts = {}
+    }
+
+    let deletedCount = 0
+    if (replaceExisting) {
+      if (!Array.isArray(this.state.deletedPartIds)) this.state.deletedPartIds = []
+      const keptParts = []
+      this.state.parts.forEach((p) => {
+        if (!p) return
+        if (p.shopId === resolvedShopId || !p.shopId) {
+          deletedCount++
+          if (p.id && !this.state.deletedPartIds.includes(p.id)) {
+            this.state.deletedPartIds.push(p.id)
+          }
+          if (p.id && this.state.privateParts[p.id]) {
+            delete this.state.privateParts[p.id]
+          }
+        } else {
+          keptParts.push(p)
+        }
+      })
+      this.state.parts = keptParts
+      if (deletedCount > 0) {
+        this.recordUpdateEvent({
+          type: 'parts_replace_csv',
+          shopId: resolvedShopId,
+          deletedCount
+        })
+      }
+    }
+
+    let importedCount = 0
+    let updatedCount = 0
+    const importedParts = []
+
+    for (const serialized of parsed.records) {
+      const existingIdx = this.state.parts.findIndex(
+        (p) => p.id === serialized.id && p.shopId === resolvedShopId
+      )
       if (existingIdx >= 0) {
         this.state.parts[existingIdx] = serialized
         updatedCount++
@@ -550,10 +694,7 @@ export class PartsCatalogueMethods {
         this.state.parts.push(serialized)
         importedCount++
       }
-      if (!this.state.privateParts || typeof this.state.privateParts !== 'object') {
-        this.state.privateParts = {}
-      }
-      const priv = this._serializePrivatePart(serialized, serialized.id, shopId)
+      const priv = this._serializePrivatePart(serialized, serialized.id, resolvedShopId)
       if (priv) {
         this.state.privateParts[serialized.id] = priv
       }
@@ -563,7 +704,7 @@ export class PartsCatalogueMethods {
       importedParts.push(serialized)
     }
 
-    if (importedCount > 0 || updatedCount > 0) {
+    if (importedCount > 0 || updatedCount > 0 || deletedCount > 0) {
       this.saveState()
       // Asynchronously ECDSA-sign imported parts with the shop owner's keypair so they verify
       // immediately both locally and when published to the public Customer Menu
@@ -594,9 +735,13 @@ export class PartsCatalogueMethods {
     return {
       importedCount,
       updatedCount,
-      skippedCount,
-      convertedHtmlCount,
-      customerMenuCount,
+      deletedCount,
+      skippedCount: parsed.skippedCount,
+      duplicateRowsCount: parsed.duplicateRowsCount,
+      disambiguatedIdCount: parsed.disambiguatedIdCount,
+      nanPriceCount: parsed.nanPriceCount,
+      convertedHtmlCount: parsed.convertedHtmlCount,
+      customerMenuCount: parsed.customerMenuCount,
       parts: importedParts
     }
   }

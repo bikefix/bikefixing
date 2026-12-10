@@ -262,3 +262,14 @@ export function renderSafeMarkdown(markdown) {
   closeLists()
   return htmlParts.join('\n')
 }
+
+/**
+ * Returns true when `text` contains active Markdown formatting syntax (headings, lists,
+ * quotes, rules, emphasis, inline code, links, or images) rather than plain text.
+ */
+export function hasMarkdownFormatting(text) {
+  const str = String(text ?? '')
+  if (!str.trim()) return false
+  const rendered = renderSafeMarkdown(str)
+  return /<(?:strong|em|code|a|img|h[1-6]|ul|ol|li|blockquote|hr)\b/i.test(rendered)
+}

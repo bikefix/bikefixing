@@ -11,10 +11,17 @@ import {
 import {
   parseChatShareHashOrQuery,
   mergeChatMessages,
-  renderChatMessageBubblesHtml,
+  renderChatMessagesToContainer,
+  renderChatMarkdownPreviewHtml,
+  bindChatMarkdownPreview,
   renderConversationEndedBannerHtml,
   renderChatSoundButtonHtml
 } from './chat/chatHelpers.js'
+import {
+  createVoiceNoteRecorder,
+  renderVoiceRecordControlsHtml,
+  bindVoiceRecorderDom
+} from './chat/voiceRecorder.js'
 import { createLongPressContextMenu } from './contextMenu.js'
 
 export function renderChatView(container, app, params = {}) {
@@ -31,8 +38,78 @@ export function renderChatView(container, app, params = {}) {
   let myPublicKey = localFirst.CLIENT_ID || ''
   let statusBanner = ''
   let statusBannerType = 'info'
+  let remotePublicShops = []
+  let unsubPublicShops = null
   const localSentMsgIds = new Set()
   const chatContextMenu = createLongPressContextMenu(wrapper)
+  const getMappablePublicShops = () => {
+    if (localFirst.isWorkshopStaffRole()) return []
+    const byId = new Map()
+    ;(localFirst.getAvailableShops() || []).forEach((s) => {
+      if (s && s.shopId && localFirst.isShopEligibleForPublicMap(s)) {
+        byId.set(s.shopId, { ...s })
+      }
+    })
+    ;(remotePublicShops || []).forEach((b) => {
+      if (!b || !b.shopId || !localFirst.isShopEligibleForPublicMap(b)) return
+      const existing = byId.get(b.shopId)
+      byId.set(b.shopId, {
+        ...(existing || {}),
+        shopId: b.shopId,
+        shopName: b.shopName || existing?.shopName || b.shopId,
+        geohash: b.geohash || existing?.geohash || '',
+        openingHours: b.openingHours || existing?.openingHours || '',
+        phone: b.phone || existing?.phone || '',
+        publicKey: b.ownerPublicKey || b.publicKey || existing?.publicKey || '',
+        bookingEncryptionPublicKey: String(
+          b.bookingEncryptionPublicKey || existing?.bookingEncryptionPublicKey || ''
+        ).trim(),
+        _bundle: b
+      })
+    })
+    return Array.from(byId.values()).sort((a, b) => a.shopName.localeCompare(b.shopName))
+  }
+  const applyGuestNameFromDom = () => {
+    const guestNameInput = wrapper.querySelector('#chat-guest-name-input')
+    const customName = guestNameInput?.value.trim() || ''
+    if (!customName) return
+    if (!localFirst.hasRole()) {
+      localFirst.setRole('customer', { displayName: customName })
+    } else {
+      if (!localFirst.state.profile) localFirst.state.profile = {}
+      localFirst.state.profile.displayName = customName
+      localFirst.saveState(true)
+    }
+  }
+
+  let syncVoiceControls = null
+  const voiceRecorder = createVoiceNoteRecorder({
+    onRecorded: (voiceNote) => {
+      const convs = getConversations()
+      const currentConv = getSelectedConversation(convs)
+      if (!currentConv || currentConv.conversationEnded) return
+      applyGuestNameFromDom()
+      const captionEl = wrapper.querySelector('#chat-page-msg-input')
+      const caption = captionEl?.value.trim() || ''
+      if (captionEl) captionEl.value = ''
+      const posted = localFirst.postConversationMessage(currentConv.thread, caption, {
+        senderPublicKey: myPublicKey || localFirst.CLIENT_ID || '',
+        voiceNote
+      })
+      if (posted?.msgId) {
+        localSentMsgIds.add(posted.msgId)
+      }
+      render()
+    },
+    onStateChange: (recState) => {
+      if (typeof syncVoiceControls === 'function') syncVoiceControls(recState)
+    },
+    onError: (err) => {
+      statusBanner = err?.message || 'Could not record voice note.'
+      statusBannerType = 'error'
+      render()
+    }
+  })
 
   if (localFirst.CryptoKeys && typeof localFirst.CryptoKeys.getOrCreateUserKeyPair === 'function') {
     localFirst.CryptoKeys.getOrCreateUserKeyPair()
@@ -120,8 +197,7 @@ export function renderChatView(container, app, params = {}) {
       return
     }
     const msgs = mergeChatMessages(conv.thread, remoteChatMessages)
-    listEl.innerHTML = renderChatMessageBubblesHtml(msgs, getOwnChatOptions())
-    listEl.scrollTop = listEl.scrollHeight
+    renderChatMessagesToContainer(listEl, msgs, getOwnChatOptions())
   }
 
   async function resolveShareHashIfPresent() {
@@ -158,9 +234,13 @@ export function renderChatView(container, app, params = {}) {
     return true
   }
 
-  const bgRenderGuard = createBackgroundRenderGuard(() => {
+  const bgRenderGuard = createBackgroundRenderGuard(wrapper, () => {
     const active = document.activeElement
     const typingIds = new Set(['chat-page-msg-input', 'chat-guest-name-input', 'chat-qr-topic-input'])
+    if (voiceRecorder.getState().recording) {
+      renderMessagesOnly()
+      return
+    }
     if (active && wrapper.contains(active) && typingIds.has(active.id)) {
       renderMessagesOnly()
       return
@@ -185,6 +265,8 @@ export function renderChatView(container, app, params = {}) {
     const needsGuestName = isBlankOrGenericDisplayName(localFirst.state?.profile?.displayName)
     const activeQrUrl = activeConv && showShareQrPanel ? getConversationQrUrl(activeConv) : ''
     const activeQrSvg = activeQrUrl ? localFirst.generateQRCodeSVG(activeQrUrl, 200) : ''
+    const mappableShops = getMappablePublicShops()
+    const currentSelectedShopId = localFirst.getSelectedShopId()
 
     wrapper.innerHTML = `
       <div class="chat-page-shell" data-testid="chat-page">
@@ -194,6 +276,21 @@ export function renderChatView(container, app, params = {}) {
             <h2 style="margin: 0;">Chats</h2>
           </div>
           <div class="chat-page-topbar-actions">
+            ${
+              mappableShops.length > 0
+                ? `<div class="chat-map-shop-picker" data-testid="chat-map-shop-picker">
+                    <select id="chat-map-shop-select" data-testid="chat-map-shop-select" class="form-select chat-map-shop-select" aria-label="Bike shop on map">
+                      ${mappableShops
+                        .map(
+                          (s) =>
+                            `<option value="${escapeAttr(s.shopId)}" ${s.shopId === currentSelectedShopId ? 'selected' : ''}>${escapeHtml(s.shopName)}</option>`
+                        )
+                        .join('')}
+                    </select>
+                    <button type="button" id="btn-chat-map-shop" class="btn btn-secondary btn-sm" data-testid="btn-chat-map-shop">&#128172; Message Shop</button>
+                  </div>`
+                : ''
+            }
             <input
               type="text"
               id="chat-qr-topic-input"
@@ -335,10 +432,14 @@ export function renderChatView(container, app, params = {}) {
                 }
 
                 <div id="chat-page-messages" class="job-chat-messages chat-page-messages">
-                  ${renderChatMessageBubblesHtml(
-                    mergeChatMessages(activeConv.thread, remoteChatMessages),
-                    getOwnChatOptions()
-                  )}
+                  ${
+                    !activeConv.conversationEnded
+                      ? renderChatMarkdownPreviewHtml({
+                          id: 'chat-page-markdown-preview',
+                          testId: 'chat-markdown-preview'
+                        })
+                      : ''
+                  }
                 </div>
 
                 ${renderConversationEndedBannerHtml(activeConv.conversationEnded, { includeRemoveBtn: true })}
@@ -355,14 +456,18 @@ export function renderChatView(container, app, params = {}) {
                         />`
                       : ''
                   }
-                  <div class="chat-input-row" style="margin: 0;">
-                    <input
-                      type="text"
+                  <div class="chat-input-row" style="margin: 0; align-items: flex-end;">
+                    <textarea
+                      rows="1"
                       id="chat-page-msg-input"
                       data-testid="chat-page-msg-input"
                       placeholder="${activeConv.conversationEnded ? 'Conversation ended' : 'Write a message...'}"
                       ${activeConv.conversationEnded ? 'disabled' : ''}
-                    />
+                    ></textarea>
+                    ${renderVoiceRecordControlsHtml({
+                      ...voiceRecorder.getState(),
+                      disabled: Boolean(activeConv.conversationEnded)
+                    })}
                     <button
                       type="button"
                       id="btn-send-chat-page"
@@ -383,7 +488,13 @@ export function renderChatView(container, app, params = {}) {
     `
 
     const msgListEl = wrapper.querySelector('#chat-page-messages')
-    if (msgListEl) msgListEl.scrollTop = msgListEl.scrollHeight
+    if (msgListEl && activeConv) {
+      renderChatMessagesToContainer(
+        msgListEl,
+        mergeChatMessages(activeConv.thread, remoteChatMessages),
+        getOwnChatOptions()
+      )
+    }
 
     restoreInputDrafts(wrapper, drafts)
     bindEvents(convs, activeConv)
@@ -434,6 +545,42 @@ export function renderChatView(container, app, params = {}) {
             onDelete: () => removeConversationFromView(conv.id)
           })
         })
+      }
+    })
+
+    wrapper.querySelector('#btn-chat-map-shop')?.addEventListener('click', async () => {
+      const selEl = wrapper.querySelector('#chat-map-shop-select')
+      const shopId = selEl?.value || ''
+      const chosen = getMappablePublicShops().find((s) => s.shopId === shopId)
+      if (!chosen) return
+      const btn = wrapper.querySelector('#btn-chat-map-shop')
+      if (btn) btn.disabled = true
+      try {
+        if (chosen._bundle && chosen._bundle.signature) {
+          await localFirst.applyPublicShopBundleForCustomer(chosen._bundle).catch(() => {})
+        }
+        const res = await localFirst.startDirectChatWithShop(chosen)
+        if (res && res.conversation) {
+          selectedId = res.conversation.id
+          showShareQrPanel = false
+          if (res.inboxResult && res.inboxResult.reason === 'NO_SHOP_BOOKING_KEY') {
+            statusBanner = `Started local chat for ${chosen.shopName}. Share the QR link if they haven't enabled encrypted map inbox yet.`
+            statusBannerType = 'info'
+          } else {
+            statusBanner = `Encrypted chat opened with ${chosen.shopName}.`
+            statusBannerType = 'success'
+          }
+          render()
+          if (app && typeof window !== 'undefined') {
+            window.dispatchEvent(new CustomEvent('bikefix-route-change', { detail: app.route || {} }))
+          }
+        }
+      } catch (err) {
+        statusBanner = err?.message || 'Could not start chat with this bike shop.'
+        statusBannerType = 'error'
+        render()
+      } finally {
+        if (btn && btn.isConnected) btn.disabled = false
       }
     })
 
@@ -492,23 +639,19 @@ export function renderChatView(container, app, params = {}) {
       render()
     })
 
+    const chatInputEl = wrapper.querySelector('#chat-page-msg-input')
+    const chatPreviewEl = wrapper.querySelector('#chat-page-markdown-preview')
+    const chatMessagesEl = wrapper.querySelector('#chat-page-messages')
+    const syncDraftPreview = bindChatMarkdownPreview(chatInputEl, chatPreviewEl, chatMessagesEl)
+
     const submitMessage = () => {
       if (!activeConv) return
       const inp = wrapper.querySelector('#chat-page-msg-input')
       const txt = inp?.value.trim() || ''
       if (!txt) return
-      const guestNameInput = wrapper.querySelector('#chat-guest-name-input')
-      const customName = guestNameInput?.value.trim() || ''
-      if (customName) {
-        if (!localFirst.hasRole()) {
-          localFirst.setRole('customer', { displayName: customName })
-        } else {
-          if (!localFirst.state.profile) localFirst.state.profile = {}
-          localFirst.state.profile.displayName = customName
-          localFirst.saveState(true)
-        }
-      }
+      applyGuestNameFromDom()
       inp.value = ''
+      syncDraftPreview()
       const posted = localFirst.postConversationMessage(activeConv.thread, txt, {
         senderPublicKey: myPublicKey || localFirst.CLIENT_ID || ''
       })
@@ -519,7 +662,10 @@ export function renderChatView(container, app, params = {}) {
     }
 
     wrapper.querySelector('#btn-send-chat-page')?.addEventListener('click', submitMessage)
-    wrapper.querySelector('#chat-page-msg-input')?.addEventListener('keydown', (e) => {
+    syncVoiceControls = bindVoiceRecorderDom(wrapper, voiceRecorder, {
+      disabled: Boolean(activeConv?.conversationEnded)
+    })
+    chatInputEl?.addEventListener('keydown', (e) => {
       if (e.key === 'Enter' && !e.shiftKey) {
         e.preventDefault()
         submitMessage()
@@ -529,6 +675,17 @@ export function renderChatView(container, app, params = {}) {
 
   render()
   resolveShareHashIfPresent()
+
+  if (
+    !localFirst.isWorkshopStaffRole() &&
+    app &&
+    typeof app.getPublicShops === 'function'
+  ) {
+    unsubPublicShops = app.getPublicShops((shops) => {
+      remotePublicShops = Array.isArray(shops) ? shops : []
+      bgRenderGuard.schedule()
+    })
+  }
 
   const unsubState = localFirst.subscribe(() => {
     bgRenderGuard.schedule()
@@ -542,8 +699,10 @@ export function renderChatView(container, app, params = {}) {
   }
 
   return () => {
+    voiceRecorder.destroy()
     chatContextMenu.close()
     stopChatSubscription()
+    if (typeof unsubPublicShops === 'function') unsubPublicShops()
     unsubState()
     bgRenderGuard.destroy()
     if (typeof window !== 'undefined') {

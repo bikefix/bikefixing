@@ -29,23 +29,33 @@ function writeJsonArrayStorage(key, list) {
 
 function readOfflineBookingOutbox() {
   return readJsonArrayStorage(STORAGE_KEYS.OFFLINE_BOOKING_OUTBOX).filter(
-    (item) => item && typeof item.jobId === 'string' && item.jobId
+    (item) =>
+      item &&
+      ((typeof item.jobId === 'string' && item.jobId) ||
+        (typeof item.directChatId === 'string' && item.directChatId))
   )
 }
 
 function writeOfflineBookingOutbox(entries) {
-  const byJobId = new Map()
+  const byKey = new Map()
   ;(entries || []).forEach((item) => {
-    if (item && typeof item.jobId === 'string' && item.jobId) {
-      byJobId.set(item.jobId, {
-        jobId: item.jobId,
+    const key =
+      item && typeof item.directChatId === 'string' && item.directChatId
+        ? `chat:${item.directChatId}`
+        : item && typeof item.jobId === 'string' && item.jobId
+          ? `job:${item.jobId}`
+          : ''
+    if (key) {
+      byKey.set(key, {
+        ...(item.jobId ? { jobId: item.jobId } : {}),
+        ...(item.directChatId ? { directChatId: item.directChatId, kind: 'direct_chat' } : {}),
         shopId: String(item.shopId || '').trim(),
         bookingEncryptionPublicKey: String(item.bookingEncryptionPublicKey || '').trim(),
         queuedAt: Number(item.queuedAt || Date.now()) || Date.now()
       })
     }
   })
-  writeJsonArrayStorage(STORAGE_KEYS.OFFLINE_BOOKING_OUTBOX, Array.from(byJobId.values()))
+  writeJsonArrayStorage(STORAGE_KEYS.OFFLINE_BOOKING_OUTBOX, Array.from(byKey.values()))
 }
 
 function readProcessedBookingRequestIds() {
@@ -82,10 +92,11 @@ export function createFirestoreBookingInboxMethods(core) {
     },
 
     _enqueueOfflineBookingRequest(entry) {
-      if (!entry || !entry.jobId) return
+      if (!entry || (!entry.jobId && !entry.directChatId)) return
       const existing = readOfflineBookingOutbox()
       existing.push({
-        jobId: entry.jobId,
+        ...(entry.jobId ? { jobId: entry.jobId } : {}),
+        ...(entry.directChatId ? { directChatId: entry.directChatId, kind: 'direct_chat' } : {}),
         shopId: String(entry.shopId || '').trim(),
         bookingEncryptionPublicKey: String(entry.bookingEncryptionPublicKey || '').trim(),
         queuedAt: Date.now()
@@ -93,9 +104,11 @@ export function createFirestoreBookingInboxMethods(core) {
       writeOfflineBookingOutbox(existing)
     },
 
-    _removeOfflineBookingRequest(jobId) {
-      if (!jobId) return
-      const next = readOfflineBookingOutbox().filter((item) => item.jobId !== jobId)
+    _removeOfflineBookingRequest(id) {
+      if (!id) return
+      const next = readOfflineBookingOutbox().filter(
+        (item) => item.jobId !== id && item.directChatId !== id
+      )
       writeOfflineBookingOutbox(next)
     },
 
@@ -134,6 +147,133 @@ export function createFirestoreBookingInboxMethods(core) {
       }
 
       return { bookingEncryptionPublicKey: '', ownerPublicKey: '' }
+    },
+
+    async _sealAndDispatchInboxEnvelope({
+      requestId,
+      shopId,
+      envelope,
+      bookingEncKey,
+      ephemeralLanUrl = '',
+      lanOnly = false,
+      skipFirestore = false
+    }) {
+      let envelopeSealed = false
+      let lanSent = false
+      let firestoreSent = false
+      let lastFirestoreErr = null
+
+      try {
+        const userKey = await core.CryptoKeys.getOrCreateUserKeyPair()
+        core.CLIENT_ID = userKey.publicKeyBase64
+
+        const ciphertext = await core.CryptoKeys.sealForBookingPublicKey(envelope, bookingEncKey)
+        const sigPayload = SIGNING_CONTRACTS.shopBookingRequest(shopId, requestId, ciphertext)
+        const signature = await core.CryptoKeys.signPayload(userKey.privateKey, sigPayload)
+        envelopeSealed = true
+
+        const requestDoc = {
+          shopId,
+          requestId,
+          ciphertext,
+          writerPublicKey: userKey.publicKeyBase64,
+          signature,
+          status: 'pending'
+        }
+
+        if (ephemeralLanUrl && typeof core.SyncTargets?.LocalLAN?.postBookingRequest === 'function') {
+          const lanRes = await core.SyncTargets.LocalLAN.postBookingRequest(
+            ephemeralLanUrl,
+            shopId,
+            requestDoc
+          ).catch(() => ({ sent: false }))
+          lanSent = Boolean(lanRes && lanRes.sent)
+        }
+
+        if (!lanOnly && !skipFirestore) {
+          try {
+            await this.init()
+            await this.db
+              .collection(COLLECTIONS.SHOP_BOOKINGS)
+              .doc(shopId)
+              .collection(COLLECTIONS.SHOP_BOOKING_REQUESTS)
+              .doc(requestId)
+              .set({
+                ...requestDoc,
+                createdAt: getServerTimestamp()
+              })
+            firestoreSent = true
+          } catch (fsErr) {
+            lastFirestoreErr = fsErr
+          }
+        }
+      } catch (err) {
+        lastFirestoreErr = err
+      }
+
+      return { envelopeSealed, lanSent, firestoreSent, lastFirestoreErr }
+    },
+
+    async sendDirectChatToShopInbox(directChat, options = {}) {
+      if (!directChat || !directChat.sharing?.docId || !directChat.sharing?.password) {
+        return { sent: false, reason: 'NO_DIRECT_CHAT' }
+      }
+      const shopId = String(options.shopId || directChat.shopId || '').trim()
+      if (!shopId) return { sent: false, reason: 'NO_SHOP_ID' }
+
+      const resolved = await this._resolveShopBookingKey(
+        shopId,
+        options.bookingEncryptionPublicKey || ''
+      )
+      const bookingEncKey = resolved.bookingEncryptionPublicKey
+      const docId = directChat.sharing.docId || directChat.id
+      if (!bookingEncKey) {
+        return { sent: false, reason: 'NO_SHOP_BOOKING_KEY', shopId, docId }
+      }
+
+      const requestId =
+        String(directChat.inboxRequestId || '').trim() ||
+        'creq_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 8)
+      const isOffline = typeof navigator !== 'undefined' && navigator.onLine === false
+      const dispatch = await this._sealAndDispatchInboxEnvelope({
+        requestId,
+        shopId,
+        bookingEncKey,
+        skipFirestore: isOffline,
+        envelope: {
+          v: 1,
+          kind: 'direct_chat',
+          docId,
+          password: directChat.sharing.password,
+          editorSecret: directChat.sharing.editorSecret || '',
+          shopId,
+          shopName: String(directChat.shopName || '').trim(),
+          title: String(directChat.title || '').trim(),
+          creatorName: String(directChat.creatorName || '').trim(),
+          submittedAt: Date.now()
+        }
+      })
+
+      if (dispatch.firestoreSent) {
+        this._removeOfflineBookingRequest(directChat.id)
+        directChat.inboxSent = true
+        directChat.inboxRequestId = requestId
+        core.saveState(true)
+        return { sent: true, viaFirestore: true, shopId, requestId, docId }
+      }
+
+      this._enqueueOfflineBookingRequest({
+        directChatId: directChat.id,
+        shopId,
+        bookingEncryptionPublicKey: bookingEncKey
+      })
+      return {
+        sent: false,
+        queuedOffline: true,
+        shopId,
+        docId,
+        error: String(dispatch.lastFirestoreErr?.message || dispatch.lastFirestoreErr || '')
+      }
     },
 
     /**
@@ -219,83 +359,47 @@ export function createFirestoreBookingInboxMethods(core) {
           ? String(freshJob.booking.bookingRequestId).trim()
           : 'breq_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 8)
 
-      let requestDoc = null
-      let envelopeSealed = false
-      let lanSent = false
-      let firestoreSent = false
-      let lastFirestoreErr = null
+      const userKey = await core.CryptoKeys.getOrCreateUserKeyPair()
+      core.CLIENT_ID = userKey.publicKeyBase64
 
-      try {
-        const userKey = await core.CryptoKeys.getOrCreateUserKeyPair()
-        core.CLIENT_ID = userKey.publicKeyBase64
+      // Include E2EE snapshot encrypted with the job password when sending over LAN/offline
+      // so the workshop can import the booking even with zero internet/Firestore access.
+      const shouldAttachSnapshot = Boolean(ephemeralLanUrl || isOffline || freshJob._shareQueuedOffline)
+      const sharedJobCiphertext =
+        shouldAttachSnapshot && core.E2EE && typeof core.getPerHabitPayload === 'function'
+          ? await core.E2EE.encrypt(
+              core.getPerHabitPayload(freshJob),
+              freshJob.sharing.password
+            ).catch(() => '')
+          : ''
 
-        // Include E2EE snapshot encrypted with the job password when sending over LAN/offline
-        // so the workshop can import the booking even with zero internet/Firestore access.
-        const shouldAttachSnapshot = Boolean(ephemeralLanUrl || isOffline || freshJob._shareQueuedOffline)
-        const sharedJobCiphertext =
-          shouldAttachSnapshot && core.E2EE && typeof core.getPerHabitPayload === 'function'
-            ? await core.E2EE.encrypt(
-                core.getPerHabitPayload(freshJob),
-                freshJob.sharing.password
-              ).catch(() => '')
-            : ''
-
-        const envelope = {
-          v: 1,
-          docId: freshJob.sharing.docId,
-          password: freshJob.sharing.password,
-          editorSecret: freshJob.sharing.editorSecret || '',
-          jobId: freshJob.id,
-          shopId,
-          ...(freshJob.booking?.deskToken ? { deskToken: freshJob.booking.deskToken } : {}),
-          ...(isContactUpdate ? { isContactUpdate: true } : {}),
-          ...(sharedJobCiphertext ? { sharedJobCiphertext } : {}),
-          submittedAt: Date.now()
-        }
-        const ciphertext = await core.CryptoKeys.sealForBookingPublicKey(envelope, bookingEncKey)
-        const sigPayload = SIGNING_CONTRACTS.shopBookingRequest(shopId, requestId, ciphertext)
-        const signature = await core.CryptoKeys.signPayload(userKey.privateKey, sigPayload)
-        envelopeSealed = true
-
-        requestDoc = {
-          shopId,
-          requestId,
-          ciphertext,
-          writerPublicKey: userKey.publicKeyBase64,
-          signature,
-          status: 'pending'
-        }
-
-        // Best-effort temporary LAN delivery (never blocks or breaks Firestore booking flow)
-        if (ephemeralLanUrl && typeof core.SyncTargets?.LocalLAN?.postBookingRequest === 'function') {
-          const lanRes = await core.SyncTargets.LocalLAN.postBookingRequest(
-            ephemeralLanUrl,
-            shopId,
-            requestDoc
-          ).catch(() => ({ sent: false }))
-          lanSent = Boolean(lanRes && lanRes.sent)
-        }
-
-        if (!lanOnly && !isOffline && !freshJob._shareQueuedOffline) {
-          try {
-            await this.init()
-            await this.db
-              .collection(COLLECTIONS.SHOP_BOOKINGS)
-              .doc(shopId)
-              .collection(COLLECTIONS.SHOP_BOOKING_REQUESTS)
-              .doc(requestId)
-              .set({
-                ...requestDoc,
-                createdAt: getServerTimestamp()
-              })
-            firestoreSent = true
-          } catch (fsErr) {
-            lastFirestoreErr = fsErr
-          }
-        }
-      } catch (err) {
-        lastFirestoreErr = err
+      const envelope = {
+        v: 1,
+        docId: freshJob.sharing.docId,
+        password: freshJob.sharing.password,
+        editorSecret: freshJob.sharing.editorSecret || '',
+        jobId: freshJob.id,
+        shopId,
+        ...(freshJob.booking?.deskToken ? { deskToken: freshJob.booking.deskToken } : {}),
+        ...(isContactUpdate ? { isContactUpdate: true } : {}),
+        ...(sharedJobCiphertext ? { sharedJobCiphertext } : {}),
+        submittedAt: Date.now()
       }
+
+      const {
+        envelopeSealed,
+        lanSent,
+        firestoreSent,
+        lastFirestoreErr
+      } = await this._sealAndDispatchInboxEnvelope({
+        requestId,
+        shopId,
+        envelope,
+        bookingEncKey,
+        ephemeralLanUrl,
+        lanOnly,
+        skipFirestore: isOffline || Boolean(freshJob._shareQueuedOffline)
+      })
 
       if (lanOnly) {
         return {
@@ -372,6 +476,21 @@ export function createFirestoreBookingInboxMethods(core) {
       }
       let flushed = 0
       for (const entry of entries) {
+        if (entry.directChatId) {
+          const dc = (core.state?.directChats || []).find(
+            (c) => c && c.id === entry.directChatId
+          )
+          if (!dc) {
+            this._removeOfflineBookingRequest(entry.directChatId)
+            continue
+          }
+          const res = await this.sendDirectChatToShopInbox(dc, {
+            shopId: entry.shopId,
+            bookingEncryptionPublicKey: entry.bookingEncryptionPublicKey
+          }).catch(() => null)
+          if (res && res.sent) flushed += 1
+          continue
+        }
         const job = (core.state?.jobs || []).find((j) => j && j.id === entry.jobId)
         if (!job) {
           this._removeOfflineBookingRequest(entry.jobId)
@@ -442,6 +561,127 @@ export function createFirestoreBookingInboxMethods(core) {
       return core.CryptoKeys.getOrCreateBookingKeyPair()
     },
 
+    async _processIncomingDirectChatRequest(
+      shopId,
+      requestId,
+      writerPk,
+      envelope,
+      { viaLan = false } = {}
+    ) {
+      const docId = String(envelope?.docId || '').trim()
+      const password = String(envelope?.password || '').trim()
+      const editorSecret = String(envelope?.editorSecret || '').trim()
+      if (!docId || !password) {
+        return { skipped: true, reason: 'INCOMPLETE_ENVELOPE' }
+      }
+      if (!core.state) core.state = { directChats: [] }
+      if (!Array.isArray(core.state.directChats)) core.state.directChats = []
+
+      const existing = core.state.directChats.find(
+        (dc) =>
+          dc &&
+          (dc.id === docId ||
+            (dc.sharing && (dc.sharing.docId === docId || dc.sharing.collection === docId)))
+      )
+      if (existing) {
+        this._processedBookingReqIds.add(requestId)
+        persistProcessedBookingRequestId(requestId)
+        this.acknowledgeShopBookingRequest(shopId, requestId, 'imported', { viaLan }).catch(
+          () => {}
+        )
+        if (typeof this.ensureAllPerHabitLiveSyncs === 'function') {
+          this.ensureAllPerHabitLiveSyncs()
+        }
+        return { alreadyImported: true, directChatId: existing.id }
+      }
+
+      const userKey = await core.CryptoKeys.getOrCreateUserKeyPair()
+      core.CLIENT_ID = userKey.publicKeyBase64
+
+      const remoteMeta = await this.downloadPerHabitBackup(docId, password, {
+        readOnly: false
+      }).catch(() => null)
+
+      const allowedKeys = Array.isArray(remoteMeta?.sharing?.allowedPublicKeys)
+        ? remoteMeta.sharing.allowedPublicKeys
+        : []
+      const isAlreadyAuthorized =
+        remoteMeta?.sharing?.ownerPublicKey === userKey.publicKeyBase64 ||
+        allowedKeys.includes(userKey.publicKeyBase64)
+      if (!isAlreadyAuthorized && typeof this.registerUserPublicKeyForChat === 'function') {
+        await this.registerUserPublicKeyForChat(
+          docId,
+          password,
+          editorSecret ? { mode: 'editor', editorSecret } : { mode: 'chat' }
+        ).catch(() => {})
+      }
+
+      const customerName = String(envelope?.creatorName || remoteMeta?.creatorName || '').trim()
+      const shopLabel = String(
+        envelope?.shopName || remoteMeta?.shopName || core.state?.profile?.shopName || ''
+      ).trim()
+      const topic =
+        customerName ||
+        String(envelope?.title || remoteMeta?.name || remoteMeta?.title || '').trim() ||
+        shopLabel ||
+        'Direct Chat'
+      const directChat = core._serializeDirectChat({
+        id: docId,
+        title: topic,
+        shopId: String(envelope?.shopId || shopId || '').trim(),
+        shopName: shopLabel,
+        creatorName: customerName,
+        participantName: customerName || 'Cyclist',
+        updatedAt: Date.now(),
+        ownerPublicKey: remoteMeta?.sharing?.ownerPublicKey || writerPk || '',
+        sharing: {
+          ...(remoteMeta?.sharing || {}),
+          enabled: true,
+          docId,
+          collection: docId,
+          password,
+          ...(editorSecret ? { editorSecret } : {}),
+          readOnly: false,
+          enableChat: true
+        },
+        chat: { ...(remoteMeta?.chat || {}) }
+      })
+
+      core.state.directChats.unshift(directChat)
+      this._processedBookingReqIds.add(requestId)
+      persistProcessedBookingRequestId(requestId)
+      playFreewheelSound()
+      if (
+        typeof Notification !== 'undefined' &&
+        Notification.permission === 'granted' &&
+        typeof document !== 'undefined' &&
+        document.visibilityState === 'hidden'
+      ) {
+        try {
+          new Notification('New Encrypted Bike Shop Chat', {
+            body: `${customerName || 'A cyclist'} started a chat with ${shopLabel || 'your shop'}.`
+          })
+        } catch {
+          // ignore Notification errors
+        }
+      }
+
+      core.saveState(true)
+      if (typeof this.ensureAllPerHabitLiveSyncs === 'function') {
+        this.ensureAllPerHabitLiveSyncs()
+      }
+      this.acknowledgeShopBookingRequest(shopId, requestId, 'imported', { viaLan }).catch(() => {})
+
+      core.emitChange('incoming_direct_chat', {
+        directChatId: directChat.id,
+        directChat,
+        requestId,
+        shopId,
+        viaLan
+      })
+      return { imported: true, directChatId: directChat.id, requestId, viaLan }
+    },
+
     async _processIncomingBookingRequest(
       shopId,
       requestId,
@@ -482,6 +722,12 @@ export function createFirestoreBookingInboxMethods(core) {
         const envelopeJobId = String(envelope?.jobId || '').trim()
         if (!docId || !password) {
           return { skipped: true, reason: 'INCOMPLETE_ENVELOPE' }
+        }
+
+        if (envelope?.kind === 'direct_chat') {
+          return await this._processIncomingDirectChatRequest(shopId, requestId, writerPk, envelope, {
+            viaLan
+          })
         }
 
         const envelopeDeskToken = String(envelope?.deskToken || '').trim()

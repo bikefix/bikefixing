@@ -1,4 +1,11 @@
-import { COLLECTIONS, STORAGE_KEYS, SIGNING_CONTRACTS } from '../core/constants.js'
+import {
+  COLLECTIONS,
+  STORAGE_KEYS,
+  SIGNING_CONTRACTS,
+  MAX_CHAT_CIPHERTEXT_CHARS,
+  normalizeVoiceNote,
+  formatVoiceNoteLabel
+} from '../core/constants.js'
 
 function readOfflineChatOutbox() {
   if (typeof localStorage === 'undefined') return []
@@ -161,13 +168,16 @@ export function createFirestoreChatMethods(core) {
       return Promise.resolve({ queuedOffline: true, docId: cleanDocId })
     }
 
+    const self = this
     const timestamp = Date.now()
     const payload = SIGNING_CONTRACTS.deleteSharedConversation(
       cleanDocId,
       deleteShareDoc,
       timestamp
     )
-    return core.CryptoKeys.getOrCreateUserKeyPair()
+    return self
+      .init()
+      .then(() => core.CryptoKeys.getOrCreateUserKeyPair())
       .then((userKey) =>
         core.CryptoKeys.signPayload(userKey.privateKey, payload).then((signature) =>
           core.callCloudFunction(
@@ -410,13 +420,21 @@ export function createFirestoreChatMethods(core) {
                 let localChatModified = false
                 filteredMsgs.forEach((m) => {
                   const msgWriterKey = m.writerPublicKey || m.senderPublicKey || ''
-                  if (targetJob && m.msgId && m.text) {
+                  const voiceNote = normalizeVoiceNote(m.voiceNote)
+                  const msgText =
+                    m.text || (voiceNote ? formatVoiceNoteLabel(voiceNote.durationSec) : '')
+                  if (targetJob && m.msgId && (msgText || voiceNote)) {
                     if (!targetJob.chat) targetJob.chat = {}
                     const existingEntry = targetJob.chat[m.msgId]
-                    if (!existingEntry || (!existingEntry.verified && m.verified)) {
+                    if (
+                      !existingEntry ||
+                      (!existingEntry.verified && m.verified) ||
+                      (!existingEntry.voiceNote && voiceNote)
+                    ) {
                       targetJob.chat[m.msgId] = {
                         ...(existingEntry || {}),
-                        txt: m.text,
+                        txt: msgText,
+                        ...(voiceNote ? { voiceNote } : {}),
                         senderName: m.senderName || existingEntry?.senderName || 'Participant',
                         senderRole: m.senderRole || existingEntry?.senderRole || '',
                         senderPublicKey: msgWriterKey || existingEntry?.senderPublicKey || '',
@@ -531,7 +549,16 @@ export function createFirestoreChatMethods(core) {
     customMsgId = '',
     options = {}
   ) {
-    if (!docId || !text) {
+    const cleanVoiceNote = options?.voiceNote ? normalizeVoiceNote(options.voiceNote) : null
+    if (options?.voiceNote && !cleanVoiceNote) {
+      return Promise.reject(
+        new Error('Voice note is invalid or too large to encrypt within message size limits.')
+      )
+    }
+    const cleanText =
+      String(text || '').trim() ||
+      (cleanVoiceNote ? formatVoiceNoteLabel(cleanVoiceNote.durationSec) : '')
+    if (!docId || !cleanText) {
       return Promise.reject(new Error('docId and message text are required'))
     }
     const self = this
@@ -547,7 +574,8 @@ export function createFirestoreChatMethods(core) {
       return core.CryptoKeys.getOrCreateUserKeyPair()
     }).then((userKey) => {
       const payloadObj = {
-        text,
+        text: cleanText,
+        ...(cleanVoiceNote ? { voiceNote: cleanVoiceNote } : {}),
         ...(options?.type ? { type: options.type } : {}),
         ...(options?.endedByName ? { endedByName: options.endedByName } : {}),
         senderName:
@@ -566,6 +594,9 @@ export function createFirestoreChatMethods(core) {
       }
 
       return core.CryptoKeys.encryptChatMessage(payloadObj, secretKey).then((ciphertext) => {
+        if (ciphertext.length > MAX_CHAT_CIPHERTEXT_CHARS) {
+          throw new Error('Voice note is too large for an encrypted chat message. Keep it shorter.')
+        }
         const payloadToSign = `${docId}:${msgId}:${ciphertext}`
         return core.CryptoKeys.signPayload(userKey.privateKey, payloadToSign).then((sig) => {
           const envelope = {

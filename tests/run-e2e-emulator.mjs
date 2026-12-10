@@ -78,6 +78,7 @@ export const emulatorSuites = [
   'tests/e2e-walkin-three-devices-puncture-emulator.mjs',
   'tests/e2e-reception-booking-qr-emulator.mjs',
   'tests/e2e-public-storefront-map-emulator.mjs',
+  'tests/e2e-map-shop-chat-emulator.mjs',
   'tests/e2e-six-shops-map-nearest-emulator.mjs',
   'tests/e2e-mcp-public-emulator.mjs'
 ]

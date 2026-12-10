@@ -1,4 +1,59 @@
-import { escapeHtml } from '../viewUtils.js'
+import { escapeHtml, escapeAttr, hasActiveAudioPlayback } from '../viewUtils.js'
+import { normalizeVoiceNote, formatVoiceNoteLabel } from '../../core/constants.js'
+import { renderSafeMarkdown, hasMarkdownFormatting } from '../../markdown.js'
+
+const MAX_VOICE_BLOB_CACHE = 60
+const voiceBlobUrlCache = new Map()
+
+/**
+ * Decodes a validated `data:audio/...;base64,...` URI into an in-memory Blob object URL
+ * (cached per URI) so mobile/Safari/Chrome `<audio>` playback and seeking work reliably.
+ */
+export function dataUrlToBlobUrl(dataUrl, { stripParams = false } = {}) {
+  const clean = String(dataUrl || '').trim()
+  if (!clean) return ''
+  if (
+    typeof URL === 'undefined' ||
+    typeof URL.createObjectURL !== 'function' ||
+    typeof atob !== 'function'
+  ) {
+    return ''
+  }
+  const cacheKey = `${stripParams ? 'base:' : 'full:'}${clean}`
+  if (voiceBlobUrlCache.has(cacheKey)) {
+    return voiceBlobUrlCache.get(cacheKey)
+  }
+  const match = clean.match(/^data:(audio\/[^;]+)(?:;[^,]*)?,(.*)$/i)
+  const fullMimeMatch = clean.match(/^data:(audio\/[^,]+);base64,(.*)$/i)
+  if (!fullMimeMatch) return ''
+  try {
+    const mime = stripParams && match ? match[1] : fullMimeMatch[1]
+    const b64 = fullMimeMatch[2].replace(/\s+/g, '')
+    const binStr = atob(b64)
+    const bytes = new Uint8Array(binStr.length)
+    for (let i = 0; i < binStr.length; i += 1) {
+      bytes[i] = binStr.charCodeAt(i)
+    }
+    const blob = new Blob([bytes], { type: mime })
+    const objectUrl = URL.createObjectURL(blob)
+    if (voiceBlobUrlCache.size >= MAX_VOICE_BLOB_CACHE) {
+      const oldestKey = voiceBlobUrlCache.keys().next().value
+      const oldestUrl = voiceBlobUrlCache.get(oldestKey)
+      voiceBlobUrlCache.delete(oldestKey)
+      if (oldestUrl && typeof URL.revokeObjectURL === 'function') {
+        try {
+          URL.revokeObjectURL(oldestUrl)
+        } catch {
+          // ignore
+        }
+      }
+    }
+    voiceBlobUrlCache.set(cacheKey, objectUrl)
+    return objectUrl
+  } catch {
+    return ''
+  }
+}
 
 /** Parses `#chat?col=...&pwd=...` deep links from QR scans or shared chat URLs. */
 export function parseChatShareHashOrQuery(rawInput = '') {
@@ -53,9 +108,14 @@ export function mergeChatMessages(thread, remoteChatMessages = []) {
   const localMsgs = Object.keys(thread?.chat || {}).map((k) => {
     const item = thread.chat[k]
     const ts = parseInt(k.split('-')[0], 10) || item.timestamp || 0
+    const voiceNote = normalizeVoiceNote(item.voiceNote)
     return {
       msgId: k,
-      text: item.txt || item.text || '',
+      text:
+        item.txt ||
+        item.text ||
+        (voiceNote ? formatVoiceNoteLabel(voiceNote.durationSec) : ''),
+      ...(voiceNote ? { voiceNote } : {}),
       senderName: item.senderName || k.split('-')[1] || 'Local',
       senderRole: item.senderRole || '',
       senderPublicKey: item.senderPublicKey || item.writerPublicKey || '',
@@ -66,13 +126,36 @@ export function mergeChatMessages(thread, remoteChatMessages = []) {
   })
   const map = new Map()
   ;[...localMsgs, ...(remoteChatMessages || [])].forEach((m) => {
-    if (m && (m.text || m.txt)) {
-      const key = m.msgId || `${m.timestamp}_${m.text}`
+    if (m && (m.text || m.txt || m.voiceNote)) {
+      const voiceNote = normalizeVoiceNote(m.voiceNote)
+      const normalized = {
+        ...m,
+        text: m.text || m.txt || (voiceNote ? formatVoiceNoteLabel(voiceNote.durationSec) : ''),
+        ...(voiceNote ? { voiceNote } : {})
+      }
+      const key = normalized.msgId || `${normalized.timestamp}_${normalized.text}`
       const prev = map.get(key)
-      map.set(key, prev ? { ...prev, ...m, verified: Boolean(prev.verified || m.verified) } : m)
+      map.set(
+        key,
+        prev
+          ? {
+              ...prev,
+              ...normalized,
+              voiceNote: normalized.voiceNote || prev.voiceNote,
+              verified: Boolean(prev.verified || normalized.verified)
+            }
+          : normalized
+      )
     }
   })
   return Array.from(map.values()).sort((a, b) => (a.timestamp || 0) - (b.timestamp || 0))
+}
+
+function formatVoiceClock(sec = 0) {
+  const clean = Math.max(0, Math.floor(Number(sec) || 0))
+  const m = Math.floor(clean / 60)
+  const s = clean % 60
+  return `${m}:${String(s).padStart(2, '0')}`
 }
 
 export function renderChatMessageBubblesHtml(messages = [], ownOpts = {}) {
@@ -88,17 +171,409 @@ export function renderChatMessageBubblesHtml(messages = [], ownOpts = {}) {
           : 'chat-msg-customer'
       const sideClass = own ? 'chat-msg-self' : 'chat-msg-other'
       const sideLabel = own ? 'self' : 'other'
+      const voiceNote = normalizeVoiceNote(m.voiceNote)
+      const msgKey = String(m.msgId || `${m.timestamp || 0}_${m.text || ''}`)
+      const durationSec = voiceNote ? Number(voiceNote.durationSec || 0) : 0
+      const voiceHtml = voiceNote
+        ? `
+          <div class="chat-voice-note-box" data-testid="chat-voice-note-bubble">
+            <div class="chat-voice-note-meta">
+              <span>&#128274; ${escapeHtml(formatVoiceNoteLabel(durationSec))}</span>
+            </div>
+            <div class="chat-voice-player-bar" data-testid="chat-voice-player-bar">
+              <button
+                type="button"
+                class="btn btn-primary btn-sm chat-voice-play-btn"
+                data-testid="btn-play-voice-note"
+                aria-label="Play voice note"
+                title="Play voice note"
+              >&#9654;</button>
+              <input
+                type="range"
+                class="chat-voice-seek"
+                data-testid="chat-voice-seek"
+                min="0"
+                max="100"
+                value="0"
+                step="0.1"
+                aria-label="Voice note progress"
+              />
+              <span class="chat-voice-time-readout" data-testid="chat-voice-time-readout">0:00 / ${escapeHtml(formatVoiceClock(durationSec))}</span>
+            </div>
+            <audio preload="auto" class="chat-voice-audio-el" data-testid="chat-voice-note-player" data-voice-duration="${durationSec}" data-voice-src="${escapeAttr(voiceNote.dataUrl)}" src="${escapeAttr(voiceNote.dataUrl)}"></audio>
+            <div class="chat-voice-error" data-testid="chat-voice-error" hidden></div>
+          </div>
+        `
+        : ''
+      const defaultVoiceLbl = voiceNote ? formatVoiceNoteLabel(voiceNote.durationSec) : ''
+      const showText = !voiceNote || (m.text && m.text.trim() && m.text.trim() !== defaultVoiceLbl)
+      const msgTextHtml = showText
+        ? hasMarkdownFormatting(m.text || '')
+          ? `<div class="chat-msg-text chat-msg-markdown">${renderSafeMarkdown(m.text || '')}</div>`
+          : `<div class="chat-msg-text">${escapeHtml(m.text || '')}</div>`
+        : ''
       return `
-        <div class="chat-msg-item ${roleClass} ${sideClass}" data-chat-side="${sideLabel}">
+        <div class="chat-msg-item ${roleClass} ${sideClass}" data-chat-side="${sideLabel}" data-msg-id="${escapeAttr(msgKey)}">
           <div class="chat-msg-meta">
             <strong>${escapeHtml(m.senderName || 'User')}${own ? ' (You)' : ''}</strong>
             <span>${m.timestamp ? new Date(m.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : ''}</span>
           </div>
-          <div class="chat-msg-text">${escapeHtml(m.text || '')}</div>
+          ${voiceHtml}
+          ${msgTextHtml}
         </div>
       `
     })
     .join('')
+}
+
+export function renderChatMarkdownPreviewHtml({
+  id = 'chat-markdown-preview',
+  testId = 'chat-markdown-preview'
+} = {}) {
+  return `
+    <div
+      id="${escapeAttr(id)}"
+      class="chat-markdown-preview-bubble"
+      data-testid="${escapeAttr(testId)}"
+      data-chat-preview-bubble="1"
+      aria-live="polite"
+      hidden
+    >
+      <div class="chat-msg-meta">
+        <strong class="chat-preview-badge">&#9998; Preview &middot; not sent yet</strong>
+      </div>
+      <div class="chat-msg-text chat-msg-markdown" data-testid="${escapeAttr(testId)}-body"></div>
+    </div>
+  `
+}
+
+/**
+ * Binds live Markdown detection and conditional preview rendering inside the chat window.
+ * The preview bubble stays hidden for plain text and reveals with a green outline
+ * whenever Markdown syntax is detected in the unsent draft.
+ */
+export function bindChatMarkdownPreview(inputEl, previewEl, listEl = null) {
+  const update = () => {
+    if (!inputEl) return
+    const val = String(inputEl.value || '')
+    if (inputEl.tagName === 'TEXTAREA') {
+      inputEl.style.height = 'auto'
+      if (val && inputEl.scrollHeight > 0) {
+        inputEl.style.height = `${Math.min(120, Math.max(40, inputEl.scrollHeight))}px`
+      }
+    }
+    if (!previewEl) return
+    const bodyEl =
+      previewEl.querySelector('.chat-msg-text') || previewEl.lastElementChild || previewEl
+    if (hasMarkdownFormatting(val)) {
+      bodyEl.innerHTML = renderSafeMarkdown(val)
+      previewEl.hidden = false
+      const scrollHost = listEl || previewEl.parentElement
+      if (scrollHost) {
+        scrollHost.scrollTop = scrollHost.scrollHeight
+      }
+    } else {
+      bodyEl.innerHTML = ''
+      previewEl.hidden = true
+    }
+  }
+
+  if (inputEl) {
+    inputEl.addEventListener('input', update)
+    update()
+  }
+  return update
+}
+
+/**
+ * Hydrates `<audio data-testid="chat-voice-note-player">` elements inside `container`
+ * with cached Blob URLs, unified cross-browser play/seek UI sync, Firefox WebM duration
+ * resolution, and progressive format fallbacks.
+ */
+export function hydrateVoiceAudioPlayers(container) {
+  if (!container || typeof container.querySelectorAll !== 'function') return
+  container.querySelectorAll('[data-testid="chat-voice-note-player"]').forEach((audio) => {
+    const dataVoiceSrc = audio.getAttribute('data-voice-src') || audio.getAttribute('src') || ''
+    if (!dataVoiceSrc) return
+    if (audio.dataset.hydratedVoiceSrc !== dataVoiceSrc) {
+      audio.dataset.hydratedVoiceSrc = dataVoiceSrc
+      audio.dataset.fallbackStage = '0'
+      const blobUrl = dataUrlToBlobUrl(dataVoiceSrc)
+      if (blobUrl) {
+        audio.src = blobUrl
+      }
+    }
+    if (audio.dataset.voiceBound === '1') return
+    audio.dataset.voiceBound = '1'
+
+    const boxEl = audio.closest('[data-testid="chat-voice-note-bubble"]') || audio.parentElement
+    const playBtn = boxEl?.querySelector('[data-testid="btn-play-voice-note"]')
+    const seekEl = boxEl?.querySelector('[data-testid="chat-voice-seek"]')
+    const timeEl = boxEl?.querySelector('[data-testid="chat-voice-time-readout"]')
+    const errBox = boxEl?.querySelector('[data-testid="chat-voice-error"]')
+    const fallbackDuration = Number(audio.getAttribute('data-voice-duration') || '0') || 0
+
+    const getEffectiveDuration = () => {
+      const d = Number(audio.duration)
+      return Number.isFinite(d) && d > 0 ? d : fallbackDuration
+    }
+
+    const syncUi = () => {
+      const playing = !audio.paused && !audio.ended
+      if (playBtn) {
+        playBtn.innerHTML = playing ? '&#10074;&#10074;' : '&#9654;'
+        playBtn.classList.toggle('is-playing', playing)
+        playBtn.setAttribute('aria-label', playing ? 'Pause voice note' : 'Play voice note')
+        playBtn.title = playing ? 'Pause voice note' : 'Play voice note'
+      }
+      const total = getEffectiveDuration()
+      const current = audio.ended ? 0 : Math.min(total || Infinity, Number(audio.currentTime || 0) || 0)
+      if (seekEl) {
+        seekEl.disabled = !(total > 0)
+        seekEl.value = total > 0 ? String(Math.min(100, (current / total) * 100)) : '0'
+      }
+      if (timeEl) {
+        timeEl.textContent = `${formatVoiceClock(current)} / ${formatVoiceClock(total)}`
+      }
+    }
+
+    syncUi()
+
+    if (playBtn) {
+      playBtn.addEventListener('click', () => {
+        if (errBox) errBox.hidden = true
+        if (!audio.paused && !audio.ended) {
+          audio.pause()
+          syncUi()
+          return
+        }
+        if (typeof document !== 'undefined') {
+          document.querySelectorAll('audio').forEach((other) => {
+            if (other !== audio && !other.paused && !other.ended) {
+              try {
+                other.pause()
+              } catch {
+                // ignore
+              }
+            }
+          })
+        }
+        if (audio.ended) {
+          try {
+            audio.currentTime = 0
+          } catch {
+            // ignore
+          }
+        }
+        try {
+          const playRes = audio.play()
+          if (playRes && typeof playRes.catch === 'function') {
+            playRes.catch(() => {
+              syncUi()
+              if (errBox) {
+                errBox.textContent = 'Unable to play this voice note on this browser.'
+                errBox.hidden = false
+              }
+            })
+          }
+        } catch {
+          syncUi()
+        }
+      })
+    }
+
+    if (seekEl) {
+      const handleSeek = () => {
+        const total = getEffectiveDuration()
+        if (total > 0) {
+          const pct = Math.max(0, Math.min(100, Number(seekEl.value || 0)))
+          try {
+            audio.currentTime = (pct / 100) * total
+          } catch {
+            // ignore
+          }
+        }
+        syncUi()
+      }
+      seekEl.addEventListener('input', handleSeek)
+      seekEl.addEventListener('change', handleSeek)
+    }
+
+    audio.addEventListener('play', syncUi)
+    audio.addEventListener('playing', syncUi)
+    audio.addEventListener('pause', syncUi)
+    audio.addEventListener('ended', () => {
+      try {
+        audio.currentTime = 0
+      } catch {
+        // ignore
+      }
+      syncUi()
+    })
+    audio.addEventListener('timeupdate', syncUi)
+    audio.addEventListener('durationchange', syncUi)
+
+    audio.addEventListener('loadedmetadata', () => {
+      if (audio.duration === Infinity && audio.paused && !audio.dataset.durationProbed) {
+        audio.dataset.durationProbed = '1'
+        const resetTime = () => {
+          if (audio.paused) {
+            try {
+              audio.currentTime = 0
+            } catch {
+              // ignore
+            }
+          }
+          syncUi()
+        }
+        audio.addEventListener('seeked', resetTime, { once: true })
+        audio.addEventListener('timeupdate', resetTime, { once: true })
+        try {
+          audio.currentTime = 1e101
+        } catch {
+          // ignore
+        }
+      } else {
+        syncUi()
+      }
+    })
+
+    audio.addEventListener('error', () => {
+      const stage = Number(audio.dataset.fallbackStage || '0')
+      if (stage === 0) {
+        audio.dataset.fallbackStage = '1'
+        const bareBlobUrl = dataUrlToBlobUrl(dataVoiceSrc, { stripParams: true })
+        if (bareBlobUrl && audio.src !== bareBlobUrl) {
+          audio.src = bareBlobUrl
+          return
+        }
+      }
+      if (stage <= 1) {
+        audio.dataset.fallbackStage = '2'
+        if (audio.getAttribute('src') !== dataVoiceSrc) {
+          audio.src = dataVoiceSrc
+          return
+        }
+      }
+      syncUi()
+      if (errBox) {
+        errBox.textContent = 'Unable to play this voice note on this browser.'
+        errBox.hidden = false
+      }
+    })
+  })
+}
+
+function buildMessagesRenderSignature(messages = [], ownOpts = {}) {
+  return (messages || [])
+    .map((m) => {
+      const own = isOwnChatMessage(m, ownOpts) ? '1' : '0'
+      const key = String(m.msgId || `${m.timestamp || 0}_${m.text || ''}`)
+      const voiceSig = m.voiceNote ? `${m.voiceNote.durationSec || 0}:${String(m.voiceNote.dataUrl || '').length}` : ''
+      return `${key}|${own}|${m.senderName || ''}|${m.timestamp || 0}|${m.text || ''}|${m.verified ? '1' : '0'}|${voiceSig}`
+    })
+    .join('\n')
+}
+
+/**
+ * Updates a chat messages container without destroying unchanged DOM nodes or
+ * interrupting an actively playing voice note `<audio>` element.
+ */
+export function renderChatMessagesToContainer(listEl, messages = [], ownOpts = {}) {
+  if (!listEl) return false
+  const previewEl = listEl.querySelector?.('[data-chat-preview-bubble="1"]') || null
+  const nextSig = buildMessagesRenderSignature(messages, ownOpts)
+  const prevSig = listEl.dataset?.chatRenderSig || ''
+  const lastMsg = messages && messages.length > 0 ? messages[messages.length - 1] : null
+  const nextTailKey = lastMsg ? String(lastMsg.msgId || `${lastMsg.timestamp || 0}_${lastMsg.text || ''}`) : ''
+  const prevTailKey = listEl.dataset?.chatTailKey || ''
+
+  const renderedMsgCount = Array.from(listEl.children || []).filter(
+    (c) => c && c.getAttribute?.('data-chat-preview-bubble') !== '1'
+  ).length
+
+  if (prevSig === nextSig && renderedMsgCount > 0) {
+    if (previewEl) listEl.appendChild(previewEl)
+    hydrateVoiceAudioPlayers(listEl)
+    return false
+  }
+
+  const nextHtml = renderChatMessageBubblesHtml(messages, ownOpts)
+
+  if (hasActiveAudioPlayback(listEl) && typeof document !== 'undefined') {
+    const temp = document.createElement('div')
+    temp.innerHTML = nextHtml
+    const nextNodes = Array.from(temp.children)
+    const existingById = new Map()
+    Array.from(listEl.children).forEach((child) => {
+      if (child.getAttribute?.('data-chat-preview-bubble') === '1') return
+      const id = child.getAttribute?.('data-msg-id')
+      if (id) existingById.set(id, child)
+    })
+
+    if (nextNodes.length > 0 && nextNodes.every((n) => n.getAttribute('data-msg-id'))) {
+      const keepIds = new Set(nextNodes.map((n) => n.getAttribute('data-msg-id')))
+      Array.from(listEl.children).forEach((child) => {
+        if (child.getAttribute?.('data-chat-preview-bubble') === '1') return
+        const id = child.getAttribute?.('data-msg-id')
+        const playingInside = Boolean(
+          child.querySelector &&
+            Array.from(child.querySelectorAll('audio')).some((a) => !a.paused && !a.ended)
+        )
+        if (!playingInside && (!id || !keepIds.has(id))) {
+          child.remove()
+        }
+      })
+
+      let cursor =
+        listEl.firstElementChild === previewEl ? null : listEl.firstElementChild
+      nextNodes.forEach((nextNode) => {
+        const id = nextNode.getAttribute('data-msg-id')
+        const existing = existingById.get(id)
+        if (existing) {
+          const playingInside = Array.from(existing.querySelectorAll('audio')).some(
+            (a) => !a.paused && !a.ended
+          )
+          if (playingInside) {
+            if (cursor === existing) {
+              cursor =
+                cursor.nextElementSibling === previewEl ? null : cursor.nextElementSibling
+            } else {
+              listEl.insertBefore(existing, cursor || previewEl)
+            }
+            return
+          }
+          existing.replaceWith(nextNode)
+          if (cursor === existing) {
+            cursor =
+              nextNode.nextElementSibling === previewEl ? null : nextNode.nextElementSibling
+          }
+        } else {
+          listEl.insertBefore(nextNode, cursor || previewEl)
+        }
+      })
+
+      if (previewEl) listEl.appendChild(previewEl)
+      listEl.dataset.chatRenderSig = nextSig
+      listEl.dataset.chatTailKey = nextTailKey
+      hydrateVoiceAudioPlayers(listEl)
+      if (nextTailKey && nextTailKey !== prevTailKey) {
+        listEl.scrollTop = listEl.scrollHeight
+      }
+      return true
+    }
+  }
+
+  if (previewEl) previewEl.remove()
+  listEl.innerHTML = nextHtml
+  if (previewEl) listEl.appendChild(previewEl)
+  listEl.dataset.chatRenderSig = nextSig
+  listEl.dataset.chatTailKey = nextTailKey
+  hydrateVoiceAudioPlayers(listEl)
+  if (nextTailKey !== prevTailKey || !prevSig) {
+    listEl.scrollTop = listEl.scrollHeight
+  }
+  return true
 }
 
 export function renderConversationEndedBannerHtml(

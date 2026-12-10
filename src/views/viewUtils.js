@@ -280,14 +280,55 @@ export function restoreInputDrafts(wrapper, snapshot, { restoreFocus = true, onl
   }
 }
 
+export function hasActiveAudioPlayback(rootEl) {
+  if (!rootEl || typeof rootEl.querySelectorAll !== 'function') return false
+  const players = rootEl.querySelectorAll('audio')
+  for (let i = 0; i < players.length; i += 1) {
+    const el = players[i]
+    if (el && !el.paused && !el.ended) {
+      return true
+    }
+  }
+  return false
+}
+
 /**
- * Defers background DOM re-renders while a pointer press is active inside `wrapper`
- * so live sync events never detach buttons between pointerdown/mousedown and click.
+ * Defers background DOM re-renders while a pointer press or voice note playback is active
+ * inside `wrapper` so live sync events never detach buttons or interrupt playing `<audio>`.
  */
 export function createBackgroundRenderGuard(wrapper, renderFn) {
+  if (typeof wrapper === 'function' && renderFn === undefined) {
+    renderFn = wrapper
+    wrapper = null
+  }
   let isPointerActive = false
   let pendingRender = false
   let resetTimer = null
+  const watchedAudio = new WeakSet()
+
+  const flushPendingIfIdle = () => {
+    if (!pendingRender || isPointerActive) return
+    if (wrapper && hasActiveAudioPlayback(wrapper)) return
+    if (wrapper && wrapper.isConnected === false) return
+    pendingRender = false
+    if (typeof renderFn === 'function') {
+      renderFn()
+    }
+  }
+
+  const watchActiveAudio = () => {
+    if (!wrapper || typeof wrapper.querySelectorAll !== 'function') return
+    wrapper.querySelectorAll('audio').forEach((audioEl) => {
+      if (!audioEl || audioEl.paused || audioEl.ended || watchedAudio.has(audioEl)) return
+      watchedAudio.add(audioEl)
+      const onAudioStop = () => {
+        watchedAudio.delete(audioEl)
+        setTimeout(flushPendingIfIdle, 0)
+      }
+      audioEl.addEventListener('pause', onAudioStop, { once: true })
+      audioEl.addEventListener('ended', onAudioStop, { once: true })
+    })
+  }
 
   const onPointerDown = () => {
     isPointerActive = true
@@ -302,10 +343,7 @@ export function createBackgroundRenderGuard(wrapper, renderFn) {
     resetTimer = setTimeout(() => {
       resetTimer = null
       isPointerActive = false
-      if (pendingRender && wrapper && wrapper.isConnected) {
-        pendingRender = false
-        renderFn()
-      }
+      flushPendingIfIdle()
     }, 0)
   }
 
@@ -321,11 +359,16 @@ export function createBackgroundRenderGuard(wrapper, renderFn) {
 
   return {
     schedule() {
-      if (isPointerActive) {
+      if (isPointerActive || (wrapper && hasActiveAudioPlayback(wrapper))) {
         pendingRender = true
+        if (wrapper && hasActiveAudioPlayback(wrapper)) {
+          watchActiveAudio()
+        }
         return false
       }
-      renderFn()
+      if (typeof renderFn === 'function') {
+        renderFn()
+      }
       return true
     },
     clearPending() {
@@ -836,6 +879,14 @@ export function renderSelectedShopFooter(footerEl, core = localFirst, options = 
   const verifiedBadge = isVerifiedShop
     ? `<span class="selected-shop-verified" data-testid="selected-shop-verified-badge" title="Verified Bike Shop — confirmed active back-and-forth chats with 3+ customers">&#10003; Verified</span>`
     : ''
+  const canStartMapChat =
+    !onBookingPage &&
+    typeof core.startDirectChatWithShop === 'function' &&
+    Boolean(
+      info.bookingEncryptionPublicKey ||
+        core.getSelectedShopPublicKey?.() ||
+        (core.isShopEligibleForPublicMap && core.isShopEligibleForPublicMap(info))
+    )
 
   footerEl.style.display = ''
   if (typeof document !== 'undefined' && document.body) {
@@ -863,6 +914,11 @@ export function renderSelectedShopFooter(footerEl, core = localFirst, options = 
           </svg>
         </a>
         ${
+          canStartMapChat
+            ? `<button type="button" id="btn-footer-chat-shop" class="btn btn-secondary btn-sm" data-testid="footer-chat-shop" title="Encrypted chat with ${escapeAttr(info.shopName)}">&#128172; Chat</button>`
+            : ''
+        }
+        ${
           onBookingPage
             ? ''
             : `<a href="${escapeAttr(getShopBookingPath(info.shopId))}" class="btn btn-primary btn-sm" data-testid="footer-book-job">Book Job</a>`
@@ -871,6 +927,29 @@ export function renderSelectedShopFooter(footerEl, core = localFirst, options = 
       </div>
     </div>
   `
+
+  footerEl.querySelector('#btn-footer-chat-shop')?.addEventListener('click', async () => {
+    const btn = footerEl.querySelector('#btn-footer-chat-shop')
+    if (btn) btn.disabled = true
+    try {
+      const res = await core.startDirectChatWithShop({
+        shopId: info.shopId,
+        shopName: info.shopName,
+        ownerPublicKey: core.getSelectedShopPublicKey?.() || '',
+        bookingEncryptionPublicKey: info.bookingEncryptionPublicKey || ''
+      })
+      if (res && res.conversation) {
+        if (typeof window !== 'undefined') {
+          window.dispatchEvent(new CustomEvent('bikefix-route-change', { detail: options.app?.route || {} }))
+        }
+        navigateApp(options.app, `/chat/${encodeURIComponent(res.conversation.id)}`)
+      }
+    } catch {
+      // keep footer usable if failed
+    } finally {
+      if (btn && btn.isConnected) btn.disabled = false
+    }
+  })
 
   footerEl.querySelector('#btn-clear-selected-shop')?.addEventListener('click', () => {
     core.setSelectedShop('')

@@ -9,6 +9,11 @@ import localFirst, {
   COLLECTIONS,
   SIGNING_CONTRACTS
 } from '../localFirst.js'
+import {
+  normalizeVoiceNote,
+  canonicalizeAudioMime,
+  MAX_VOICE_NOTE_DATA_URL_CHARS
+} from '../core/constants.js'
 import { renderJobsView } from '../views/JobsView.js'
 import { renderJobView, buildPrintableTicketHtml } from '../views/JobView.js'
 import { renderInvoiceView, computeInvoiceTotals } from '../views/InvoiceView.js'
@@ -29,7 +34,9 @@ import { buildDeskCheckInUrl } from '../views/jobs/DeskCheckInModal.js'
 import { createLanSyncServer } from '../../scripts/lan-sync-server.js'
 import { matchRoute } from '../router/index.js'
 import { renderChatView } from '../views/ChatView.js'
-import { parseChatShareHashOrQuery } from '../views/chat/chatHelpers.js'
+import { parseChatShareHashOrQuery, renderChatMessagesToContainer } from '../views/chat/chatHelpers.js'
+import { hasMarkdownFormatting } from '../markdown.js'
+import { createBackgroundRenderGuard, renderSelectedShopFooter } from '../views/viewUtils.js'
 import {
   shopIdToSlug,
   slugToShopId,
@@ -3194,7 +3201,9 @@ describe('Jobs, Bikes, Roles & Routing', () => {
         expect(localFirst.deleteConversation(shopDirect.id)).toBe(true)
         await new Promise((r) => setTimeout(r, 40))
         expect(chatMessagesDocs.size).toBe(1)
-        const delCall = cloudCalls.find((c) => c.fnName === 'deleteSharedConversation')
+        const delCall = cloudCalls.find(
+          (c) => c.fnName === 'deleteSharedConversation' && c.data?.docId === docId
+        )
         expect(delCall).toBeDefined()
         expect(delCall.data.docId).toBe(docId)
         expect(delCall.data.deleteShareDoc).toBe(true)
@@ -3318,6 +3327,517 @@ describe('Jobs, Bikes, Roles & Routing', () => {
     } finally {
       localFirst.SyncTargets.Firestore.init = origInit
       localFirst.SyncTargets.Firestore.db = origDb
+    }
+  })
+
+  it('records, AES-GCM encrypts, ECDSA signs, syncs, and safely plays voice notes in ChatView and JobView', async () => {
+    localFirst.setRole('shop', {
+      displayName: 'Alice Owner',
+      shopName: 'Hackney Cycles'
+    })
+    const { conversation: shopDirect } = await localFirst.createDirectChat({
+      title: 'Suspension Squeak Chat'
+    })
+    const docId = shopDirect.sharing.docId
+    const password = shopDirect.sharing.password
+
+    // Reject unsafe non-audio URIs and oversized voice payloads
+    expect(normalizeVoiceNote({ dataUrl: 'javascript:alert(1)', durationSec: 3 })).toBeNull()
+    expect(normalizeVoiceNote({ dataUrl: 'https://evil.test/audio.mp3', durationSec: 3 })).toBeNull()
+    expect(
+      normalizeVoiceNote({
+        dataUrl: 'data:audio/webm;base64,' + 'A'.repeat(MAX_VOICE_NOTE_DATA_URL_CHARS + 10),
+        durationSec: 120
+      })
+    ).toBeNull()
+    const oversizedErr = await localFirst.SyncTargets.Firestore.sendSharedHabitMessage(
+      docId,
+      '',
+      'Alice Owner',
+      password,
+      'msg_too_big',
+      {
+        voiceNote: {
+          dataUrl: 'data:audio/webm;base64,' + 'A'.repeat(MAX_VOICE_NOTE_DATA_URL_CHARS + 50),
+          durationSec: 120
+        }
+      }
+    ).catch((e) => e)
+    expect(oversizedErr).toBeInstanceOf(Error)
+
+    // Mock Firestore /job_chats/{docId}/messages to verify wire ciphertext is ENC:... & peer decrypts audio
+    const storedEnvelopes = []
+    const origInit = localFirst.SyncTargets.Firestore.init
+    const origDb = localFirst.SyncTargets.Firestore.db
+    const mockDb = {
+      collection: () => ({
+        doc: () => ({
+          get: async () => ({ exists: false, data: () => ({}) }),
+          collection: () => ({
+            doc: (msgId) => ({
+              set: async (data) => {
+                storedEnvelopes.push({ msgId, ...data })
+              }
+            })
+          })
+        })
+      })
+    }
+    localFirst.SyncTargets.Firestore.init = async function () {
+      this.db = mockDb
+      return mockDb
+    }
+    localFirst.SyncTargets.Firestore.db = mockDb
+
+    // Mock MediaRecorder + navigator.mediaDevices.getUserMedia
+    const origMediaDevices = navigator.mediaDevices
+    const origMediaRecorder = window.MediaRecorder
+    let stoppedTrackCount = 0
+    class FakeMediaRecorder {
+      constructor(stream, opts = {}) {
+        this.stream = stream
+        this.mimeType = opts.mimeType || 'audio/webm'
+        this.state = 'inactive'
+        this.ondataavailable = null
+        this.onstop = null
+      }
+      start() {
+        this.state = 'recording'
+      }
+      stop() {
+        this.state = 'inactive'
+        const sampleBytes = new Uint8Array([0x1a, 0x45, 0xdf, 0xa3, 1, 2, 3, 4])
+        if (this.ondataavailable) {
+          this.ondataavailable({ data: new Blob([sampleBytes], { type: this.mimeType }) })
+        }
+        if (this.onstop) this.onstop()
+      }
+    }
+    FakeMediaRecorder.isTypeSupported = (m) => m === 'audio/webm;codecs=opus' || m === 'audio/webm'
+    Object.defineProperty(navigator, 'mediaDevices', {
+      configurable: true,
+      value: {
+        getUserMedia: async () => ({
+          getTracks: () => [{ stop: () => { stoppedTrackCount += 1 } }]
+        })
+      }
+    })
+    window.MediaRecorder = FakeMediaRecorder
+
+    const chatWrap = document.createElement('div')
+    document.body.appendChild(chatWrap)
+    const cleanupChat = renderChatView(chatWrap, {})
+    try {
+      const recBtn = chatWrap.querySelector('[data-testid="btn-record-voice-note"]')
+      expect(recBtn).not.toBeNull()
+      recBtn.click()
+      await new Promise((r) => setTimeout(r, 20))
+      expect(
+        chatWrap.querySelector('[data-testid="btn-record-voice-note"]').getAttribute('data-recording')
+      ).toBe('true')
+      expect(chatWrap.querySelector('[data-testid="btn-cancel-voice-note"]')).not.toBeNull()
+
+      // Stop & send encrypted voice note
+      chatWrap.querySelector('[data-testid="btn-record-voice-note"]').click()
+      await new Promise((r) => setTimeout(r, 60))
+
+      expect(stoppedTrackCount).toBe(1)
+      const audioPlayer = chatWrap.querySelector('[data-testid="chat-voice-note-player"]')
+      expect(audioPlayer).not.toBeNull()
+      expect(audioPlayer.getAttribute('src')).toMatch(/^data:audio\/webm/i)
+
+      // Wire envelope must be zero-knowledge ENC:... (no plaintext data:audio) and ECDSA-verified
+      expect(storedEnvelopes.length).toBe(1)
+      const wire = storedEnvelopes[0]
+      expect(wire.ciphertext.startsWith('ENC:')).toBe(true)
+      expect(wire.ciphertext).not.toContain('data:audio')
+      const sigOk = await CryptoKeys.verifySignature(
+        wire.writerPublicKey,
+        wire.signature,
+        `${docId}:${wire.msgId}:${wire.ciphertext}`
+      )
+      expect(sigOk).toBe(true)
+
+      const decrypted = await CryptoKeys.decryptChatMessage(wire.ciphertext, password)
+      expect(decrypted.voiceNote?.dataUrl).toMatch(/^data:audio\/webm/i)
+      expect(decrypted.voiceNote?.durationSec).toBeGreaterThanOrEqual(1)
+
+      // JobView also supports voice note recording and encrypted playback
+      await localFirst.saveJob({
+        id: 'job_voice_1',
+        name: 'Brompton P Line',
+        status: 'ToDo',
+        chat: shopDirect.chat
+      })
+      const jobWrap = document.createElement('div')
+      document.body.appendChild(jobWrap)
+      const cleanupJob = renderJobView(jobWrap, {}, { id: 'job_voice_1' })
+      try {
+        expect(jobWrap.querySelector('[data-testid="chat-voice-note-player"]')).not.toBeNull()
+        expect(jobWrap.querySelector('[data-testid="btn-record-voice-note"]')).not.toBeNull()
+      } finally {
+        cleanupJob()
+        jobWrap.remove()
+      }
+    } finally {
+      cleanupChat()
+      chatWrap.remove()
+      Object.defineProperty(navigator, 'mediaDevices', {
+        configurable: true,
+        value: origMediaDevices
+      })
+      window.MediaRecorder = origMediaRecorder
+      localFirst.SyncTargets.Firestore.init = origInit
+      localFirst.SyncTargets.Firestore.db = origDb
+    }
+  })
+
+  it('normalizes browser audio MIME params, keeps playing audio alive across live updates, and avoids ChatView subscribe crashes', async () => {
+    expect(canonicalizeAudioMime('audio/mp4; codecs="mp4a.40.2"')).toBe(
+      'audio/mp4;codecs=mp4a.40.2'
+    )
+    expect(canonicalizeAudioMime('audio/webm; codecs=opus')).toBe('audio/webm;codecs=opus')
+
+    const safariNote = normalizeVoiceNote({
+      dataUrl: 'data:audio/mp4; codecs="mp4a.40.2";base64, AAAA BBBB == ',
+      mimeType: 'audio/mp4; codecs="mp4a.40.2"',
+      durationSec: 4
+    })
+    expect(safariNote).not.toBeNull()
+    expect(safariNote.dataUrl).toBe('data:audio/mp4;codecs=mp4a.40.2;base64,AAAABBBB==')
+    expect(safariNote.mimeType).toBe('audio/mp4;codecs=mp4a.40.2')
+
+    const listEl = document.createElement('div')
+    document.body.appendChild(listEl)
+    const initialMsgs = [
+      {
+        msgId: 'msg_audio_1',
+        senderName: 'Cyclist',
+        senderRole: 'customer',
+        timestamp: 1000,
+        voiceNote: safariNote
+      }
+    ]
+    renderChatMessagesToContainer(listEl, initialMsgs, { role: 'shop' })
+    const liveAudioEl = listEl.querySelector('[data-testid="chat-voice-note-player"]')
+    const playBtn = listEl.querySelector('[data-testid="btn-play-voice-note"]')
+    const readoutEl = listEl.querySelector('[data-testid="chat-voice-time-readout"]')
+    expect(liveAudioEl).not.toBeNull()
+    expect(playBtn).not.toBeNull()
+    expect(readoutEl?.textContent).toBe('0:00 / 0:04')
+
+    let playCalled = 0
+    liveAudioEl.play = () => {
+      playCalled += 1
+      return Promise.resolve()
+    }
+    playBtn.click()
+    expect(playCalled).toBe(1)
+
+    // Simulate active playback in JSDOM
+    Object.defineProperty(liveAudioEl, 'paused', { configurable: true, get: () => false })
+    Object.defineProperty(liveAudioEl, 'ended', { configurable: true, get: () => false })
+
+    // Adding a second message incrementally must NOT replace the playing <audio> element
+    renderChatMessagesToContainer(
+      listEl,
+      [
+        ...initialMsgs,
+        {
+          msgId: 'msg_text_2',
+          senderName: 'Shop',
+          senderRole: 'shop',
+          timestamp: 2000,
+          text: 'Got it!'
+        }
+      ],
+      { role: 'shop' }
+    )
+    expect(listEl.querySelectorAll('.chat-msg-item')).toHaveLength(2)
+    expect(listEl.querySelector('[data-testid="chat-voice-note-player"]')).toBe(liveAudioEl)
+
+    // createBackgroundRenderGuard defers full re-renders while audio is playing, then runs on pause
+    let bgRenders = 0
+    const guard = createBackgroundRenderGuard(listEl, () => {
+      bgRenders += 1
+    })
+    expect(guard.schedule()).toBe(false)
+    expect(bgRenders).toBe(0)
+    Object.defineProperty(liveAudioEl, 'paused', { configurable: true, get: () => true })
+    liveAudioEl.dispatchEvent(new Event('pause'))
+    await new Promise((r) => setTimeout(r, 15))
+    expect(bgRenders).toBe(1)
+    guard.destroy()
+
+    // Fallback error box shows after exhausting stage 0 -> 1 -> 2
+    liveAudioEl.dispatchEvent(new Event('error'))
+    liveAudioEl.dispatchEvent(new Event('error'))
+    liveAudioEl.dispatchEvent(new Event('error'))
+    const errBox = listEl.querySelector('[data-testid="chat-voice-error"]')
+    expect(errBox.hidden).toBe(false)
+    expect(errBox.textContent).toContain('Unable to play')
+
+    // ChatView bgRenderGuard handles localFirst.saveState() subscribe events cleanly
+    localFirst.setRole('shop', { displayName: 'Bike Shop' })
+    await localFirst.saveJob({
+      id: 'job_voice_sub',
+      name: 'Chain Check',
+      status: 'ToDo',
+      chat: {
+        msg_1: {
+          txt: 'Voice note (0:04)',
+          voiceNote: safariNote,
+          senderName: 'Cyclist',
+          senderRole: 'customer',
+          timestamp: 1000
+        }
+      }
+    })
+    const chatWrap = document.createElement('div')
+    document.body.appendChild(chatWrap)
+    const cleanupChat = renderChatView(chatWrap, {})
+    try {
+      localFirst.saveState(true)
+      expect(() => localFirst.saveState(true)).not.toThrow()
+      expect(chatWrap.querySelector('[data-testid="chat-voice-note-player"]')).not.toBeNull()
+    } finally {
+      cleanupChat()
+      chatWrap.remove()
+      listEl.remove()
+    }
+  })
+
+  it('lets customers start an ECDH-sealed E2EE chat directly with bike shops listed on the map', async () => {
+    // 1. Bike Shop publishes a signed public bundle with map location, menu item, and booking key
+    const bookingKp = await CryptoKeys.getOrCreateBookingKeyPair()
+    localFirst.setRole('shop', {
+      displayName: 'Canal Cycles',
+      shopName: 'Canal Cycles',
+      geohash: 'gcpvj0du',
+      openingHours: 'Mon-Sat 09:00-18:00',
+      bookingEncryptionPublicKey: bookingKp.publicKeyBase64,
+      bookingEncryptionPrivateKeyJwk: bookingKp.privateKeyJwk
+    })
+    const shopId = localFirst.getActiveShopId()
+    await localFirst.savePart({
+      id: 'part_map_1',
+      title: 'Bronze Service',
+      type: 'Labour',
+      labourPrice: 55,
+      customerSelectable: true
+    })
+    const bundle = await localFirst.buildPublicShopShareBundle()
+    expect(bundle.bookingEncryptionPublicKey).toBe(bookingKp.publicKeyBase64)
+    expect(localFirst.isShopEligibleForPublicMap(bundle)).toBe(true)
+
+    // 2. Switch to Customer context with mocked Firestore shared_jobs + shop_bookings inbox
+    resetTestEnv()
+    const origInit = localFirst.SyncTargets.Firestore.init
+    const origDb = localFirst.SyncTargets.Firestore.db
+    const sharedDocs = new Map()
+    const inboxDocs = []
+
+    const fakeDb = {
+      collection: (colName) => ({
+        doc: (id) => ({
+          id,
+          get: async () => ({
+            exists: colName === COLLECTIONS.SHARED_JOBS ? sharedDocs.has(id) : false,
+            data: () => (colName === COLLECTIONS.SHARED_JOBS ? sharedDocs.get(id) : undefined)
+          }),
+          set: async (data) => {
+            if (colName === COLLECTIONS.SHARED_JOBS) sharedDocs.set(id, data)
+          },
+          collection: () => ({
+            doc: (subId) => ({
+              set: async (subData) => {
+                inboxDocs.push({ shopId: id, requestId: subId, data: subData })
+              },
+              update: async () => {}
+            })
+          })
+        })
+      })
+    }
+    localFirst.SyncTargets.Firestore.init = async () => fakeDb
+    localFirst.SyncTargets.Firestore.db = fakeDb
+    localFirst.setRole('customer', { displayName: 'Robin Rider' })
+
+    const homeWrap = document.createElement('div')
+    document.body.appendChild(homeWrap)
+    const navigatedRoutes = []
+    const fakeApp = {
+      getPublicShops: (cb) => {
+        cb([bundle])
+        return () => {}
+      },
+      router: {
+        push: (url) => navigatedRoutes.push(url)
+      }
+    }
+
+    try {
+      renderHomeView(homeWrap, fakeApp)
+      homeWrap.querySelector('[data-testid="btn-toggle-shop-map"]').click()
+      const mapChatBtn = homeWrap.querySelector(`[data-testid="btn-map-chat-${shopId}"]`)
+      expect(mapChatBtn).not.toBeNull()
+      mapChatBtn.click()
+      await vi.waitFor(() => {
+        expect(navigatedRoutes.some((u) => u.startsWith('/chat/'))).toBe(true)
+      })
+
+      // Redirected to /chat/<docId> and created a direct chat with the shop pre-authorized
+      expect(localFirst.state.directChats.length).toBe(1)
+      const custChat = localFirst.state.directChats[0]
+      expect(custChat.shopId).toBe(shopId)
+      expect(inboxDocs.length).toBe(1)
+
+      const sealedInbox = inboxDocs[0].data
+      expect(sealedInbox.ciphertext.startsWith('ENC:')).toBe(true)
+      expect(sealedInbox.ciphertext).not.toContain(custChat.sharing.password)
+      expect(sealedInbox.ciphertext).not.toContain(custChat.sharing.docId)
+
+      // Calling startDirectChatWithShop again reuses the open thread cleanly
+      const reusedRes = await localFirst.startDirectChatWithShop(bundle)
+      expect(reusedRes.reused).toBe(true)
+      expect(reusedRes.conversation.id).toBe(custChat.id)
+
+      // Selected Shop Footer also offers Chat alongside Book Job
+      await localFirst.applyPublicShopBundleForCustomer(bundle)
+      const footerEl = document.createElement('footer')
+      renderSelectedShopFooter(footerEl, localFirst, { app: fakeApp, pathname: '/' })
+      expect(footerEl.querySelector('[data-testid="footer-chat-shop"]')).not.toBeNull()
+
+      // ChatView shows mapped shop picker for cyclists
+      const chatWrap = document.createElement('div')
+      document.body.appendChild(chatWrap)
+      const cleanupChat = renderChatView(chatWrap, fakeApp)
+      expect(chatWrap.querySelector('[data-testid="chat-map-shop-select"]').value).toBe(shopId)
+      cleanupChat()
+      chatWrap.remove()
+
+      // 3. Bike Shop receives the sealed direct_chat inbox request without creating a fake job
+      resetTestEnv()
+      localFirst.SyncTargets.Firestore.init = async () => fakeDb
+      localFirst.SyncTargets.Firestore.db = fakeDb
+      localFirst.SyncTargets.Firestore._processedBookingReqIds = new Set()
+      localFirst.setRole('shop', {
+        displayName: 'Canal Cycles',
+        shopName: 'Canal Cycles',
+        bookingEncryptionPublicKey: bookingKp.publicKeyBase64,
+        bookingEncryptionPrivateKeyJwk: bookingKp.privateKeyJwk
+      })
+      const privKey = (
+        await CryptoKeys.importBookingKeyPair({
+          privateKeyJwk: bookingKp.privateKeyJwk,
+          publicKeySpki: bookingKp.publicKeyBase64
+        })
+      ).privateKey
+
+      const inboxRes = await localFirst.SyncTargets.Firestore._processIncomingBookingRequest(
+        shopId,
+        inboxDocs[0].requestId,
+        sealedInbox,
+        privKey
+      )
+      expect(inboxRes.imported).toBe(true)
+      expect(inboxRes.directChatId).toBe(custChat.id)
+      expect(localFirst.state.jobs.length).toBe(0)
+      expect(localFirst.state.directChats.length).toBe(1)
+      expect(localFirst.state.directChats[0].shopId).toBe(shopId)
+      expect(localFirst.state.directChats[0].sharing.password).toBe(custChat.sharing.password)
+    } finally {
+      homeWrap.remove()
+      localFirst.SyncTargets.Firestore.init = origInit
+      localFirst.SyncTargets.Firestore.db = origDb
+    }
+  })
+
+  it('shows a conditional green-outlined Markdown preview bubble under chat input only when Markdown is used', async () => {
+    expect(hasMarkdownFormatting('Plain text with spaces   ')).toBe(false)
+    expect(hasMarkdownFormatting('Needs **brake pads** & `cable`')).toBe(true)
+    expect(hasMarkdownFormatting('- Check true\n- Adjust limit screw')).toBe(true)
+
+    localFirst.setRole('shop', { displayName: 'Mechanic Sam' })
+    await localFirst.saveJob({
+      id: 'job_md_preview',
+      name: 'Canyon Grail',
+      status: 'ToDo',
+      chat: {
+        msg_init: {
+          txt: 'Initial check started',
+          senderName: 'Mechanic Sam',
+          senderRole: 'shop',
+          timestamp: 1000
+        }
+      }
+    })
+
+    // 1. JobView draft Markdown preview bubble
+    const jobWrap = document.createElement('div')
+    document.body.appendChild(jobWrap)
+    const cleanupJob = renderJobView(jobWrap, {}, { id: 'job_md_preview' })
+    try {
+      const inp = jobWrap.querySelector('#chat-msg-input')
+      const jobChatList = jobWrap.querySelector('#job-chat-messages')
+      const preview = jobChatList.querySelector('[data-testid="chat-markdown-preview"]')
+      expect(inp).not.toBeNull()
+      expect(preview).not.toBeNull()
+      expect(preview.classList.contains('chat-markdown-preview-bubble')).toBe(true)
+      expect(preview.hidden).toBe(true)
+      expect(jobChatList.querySelectorAll('.chat-msg-item')).toHaveLength(1)
+
+      // Plain text keeps preview hidden
+      inp.value = 'Ready around 4pm'
+      inp.dispatchEvent(new Event('input'))
+      expect(preview.hidden).toBe(true)
+
+      // Typing Markdown reveals sanitized preview bubble inside the chat messages window
+      inp.value = 'Fitted **new chain** & `11-34 cassette` <script>alert(1)</script>'
+      inp.dispatchEvent(new Event('input'))
+      expect(preview.hidden).toBe(false)
+      expect(jobChatList.querySelectorAll('.chat-msg-item')).toHaveLength(1)
+      const bodyHtml = jobWrap.querySelector('[data-testid="chat-markdown-preview-body"]').innerHTML
+      expect(bodyHtml).toContain('<strong>new chain</strong>')
+      expect(bodyHtml).toContain('<code>11-34 cassette</code>')
+      expect(bodyHtml).not.toContain('<script>')
+
+      // Sending clears draft, hides preview, and renders formatted Markdown in chat history
+      jobWrap.querySelector('#btn-send-chat').click()
+      expect(jobWrap.querySelector('[data-testid="chat-markdown-preview"]').hidden).toBe(true)
+      const chatHtml = jobWrap.querySelector('#job-chat-messages').innerHTML
+      expect(chatHtml).toContain('<strong>new chain</strong>')
+      expect(chatHtml).toContain('<code>11-34 cassette</code>')
+    } finally {
+      cleanupJob()
+      jobWrap.remove()
+    }
+
+    // 2. ChatView draft Markdown preview bubble inside #chat-page-messages
+    const chatWrap = document.createElement('div')
+    document.body.appendChild(chatWrap)
+    const cleanupChat = renderChatView(chatWrap, {})
+    try {
+      const inp = chatWrap.querySelector('[data-testid="chat-page-msg-input"]')
+      const chatPageList = chatWrap.querySelector('#chat-page-messages')
+      const preview = chatPageList.querySelector('[data-testid="chat-markdown-preview"]')
+      expect(preview).not.toBeNull()
+      expect(preview.hidden).toBe(true)
+
+      inp.value = '- Rear *hub* serviced'
+      inp.dispatchEvent(new Event('input'))
+      expect(preview.hidden).toBe(false)
+      expect(chatWrap.querySelector('[data-testid="chat-markdown-preview-body"]').innerHTML).toContain(
+        '<li>Rear <em>hub</em> serviced</li>'
+      )
+
+      // Reverting to plain text hides preview again
+      inp.value = 'Rear hub serviced'
+      inp.dispatchEvent(new Event('input'))
+      expect(preview.hidden).toBe(true)
+    } finally {
+      cleanupChat()
+      chatWrap.remove()
     }
   })
 })

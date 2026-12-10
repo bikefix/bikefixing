@@ -26,10 +26,17 @@ import { buildPrintableTicketHtml } from './printTicket.js'
 import { createLongPressContextMenu } from './contextMenu.js'
 import {
   mergeChatMessages,
-  renderChatMessageBubblesHtml,
+  renderChatMessagesToContainer,
+  renderChatMarkdownPreviewHtml,
+  bindChatMarkdownPreview,
   renderConversationEndedBannerHtml,
   renderChatSoundButtonHtml
 } from './chat/chatHelpers.js'
+import {
+  createVoiceNoteRecorder,
+  renderVoiceRecordControlsHtml,
+  bindVoiceRecorderDom
+} from './chat/voiceRecorder.js'
 import {
   MECH_REPAIR_BUNDLES,
   BENCH_CHECK_ITEMS,
@@ -58,6 +65,34 @@ export function renderJobView(container, app, params = {}) {
   let statusDropdownOpen = false
   const serviceContextMenu = createLongPressContextMenu(wrapper)
   const closeServiceContextMenu = () => serviceContextMenu.close()
+  let syncJobVoiceControls = null
+  const voiceRecorder = createVoiceNoteRecorder({
+    onRecorded: (voiceNote) => {
+      const currentJob = findJob()
+      if (!currentJob || currentJob.conversationEnded) return
+      const captionEl = wrapper.querySelector('#chat-msg-input')
+      const caption = captionEl?.value.trim() || ''
+      if (captionEl) {
+        captionEl.value = ''
+        captionEl.dispatchEvent(new Event('input'))
+      }
+      const posted = localFirst.postConversationMessage(currentJob, caption, {
+        senderPublicKey: myPublicKey || localFirst.CLIENT_ID || '',
+        voiceNote
+      })
+      if (posted?.msgId) {
+        localSentMsgIds.add(posted.msgId)
+      }
+      renderChatList(currentJob)
+    },
+    onStateChange: (recState) => {
+      if (typeof syncJobVoiceControls === 'function') syncJobVoiceControls(recState)
+    },
+    onError: (err) => {
+      statusBanner = err?.message || 'Could not record voice note.'
+      render()
+    }
+  })
 
   if (localFirst.CryptoKeys && typeof localFirst.CryptoKeys.getOrCreateUserKeyPair === 'function') {
     localFirst.CryptoKeys.getOrCreateUserKeyPair()
@@ -107,14 +142,13 @@ export function renderJobView(container, app, params = {}) {
     const listEl = wrapper.querySelector('#job-chat-messages')
     if (!listEl || !job) return
     const msgs = mergeChatMessages(job, remoteChatMessages)
-    listEl.innerHTML = renderChatMessageBubblesHtml(msgs, {
+    renderChatMessagesToContainer(listEl, msgs, {
       myPublicKey,
       clientId: localFirst.CLIENT_ID || '',
       role: localFirst.state?.role || '',
       displayName: localFirst.state?.profile?.displayName || '',
       localSentMsgIds
     })
-    listEl.scrollTop = listEl.scrollHeight
   }
 
   function render() {
@@ -340,7 +374,16 @@ export function renderJobView(container, app, params = {}) {
 
       <div class="card edit-card" data-testid="job-chat-card">
         <div class="card-text" style="padding: 0;">
-          <div id="job-chat-messages" class="job-chat-messages"></div>
+          <div id="job-chat-messages" class="job-chat-messages">
+            ${
+              !job.conversationEnded
+                ? renderChatMarkdownPreviewHtml({
+                    id: 'job-chat-markdown-preview',
+                    testId: 'chat-markdown-preview'
+                  })
+                : ''
+            }
+          </div>
           ${renderConversationEndedBannerHtml(job.conversationEnded)}
           ${
             !isCustomer && !job.conversationEnded && featureOptions.mechChatTemplates
@@ -354,13 +397,17 @@ export function renderJobView(container, app, params = {}) {
           `
               : ''
           }
-          <div class="chat-input-row" style="align-items: center; margin-top: 8px; margin-bottom: 0;">
-            <input
-              type="text"
+          <div class="chat-input-row" style="align-items: flex-end; margin-top: 8px; margin-bottom: 0;">
+            <textarea
+              rows="1"
               id="chat-msg-input"
               placeholder="${job.conversationEnded ? 'Conversation ended by other user' : 'Write a message about this bike...'}"
               ${job.conversationEnded ? 'disabled' : ''}
-            />
+            ></textarea>
+            ${renderVoiceRecordControlsHtml({
+              ...voiceRecorder.getState(),
+              disabled: Boolean(job.conversationEnded)
+            })}
             ${renderChatSoundButtonHtml(chatSoundOn)}
             <button type="button" id="btn-send-chat" class="btn btn-primary btn-sm" style="flex-shrink: 0;" ${job.conversationEnded ? 'disabled' : ''}>Send</button>
           </div>
@@ -1456,6 +1503,7 @@ export function renderJobView(container, app, params = {}) {
         const inp = wrapper.querySelector('#chat-msg-input')
         if (inp) {
           inp.value = txt
+          inp.dispatchEvent(new Event('input'))
           inp.focus()
         }
       })
@@ -1683,11 +1731,20 @@ export function renderJobView(container, app, params = {}) {
 
     const sendChatBtn = wrapper.querySelector('#btn-send-chat')
     const chatInputEl = wrapper.querySelector('#chat-msg-input')
+    const chatPreviewEl = wrapper.querySelector('#job-chat-markdown-preview')
+    const jobChatMessagesEl = wrapper.querySelector('#job-chat-messages')
+    const syncJobDraftPreview = bindChatMarkdownPreview(
+      chatInputEl,
+      chatPreviewEl,
+      jobChatMessagesEl
+    )
+
     const submitChatMessage = () => {
       const inp = wrapper.querySelector('#chat-msg-input')
       const txt = inp?.value.trim() || ''
       if (!txt) return
       inp.value = ''
+      syncJobDraftPreview()
 
       const currentJob = findJob() || job
       const posted = localFirst.postConversationMessage(currentJob, txt, {
@@ -1701,6 +1758,9 @@ export function renderJobView(container, app, params = {}) {
     if (sendChatBtn) {
       sendChatBtn.addEventListener('click', submitChatMessage)
     }
+    syncJobVoiceControls = bindVoiceRecorderDom(wrapper, voiceRecorder, {
+      disabled: Boolean(job.conversationEnded)
+    })
     if (chatInputEl) {
       chatInputEl.addEventListener('keydown', (e) => {
         if (e.key === 'Enter' && !e.shiftKey) {
@@ -1821,6 +1881,7 @@ export function renderJobView(container, app, params = {}) {
   }
 
   return () => {
+    voiceRecorder.destroy()
     closeServiceContextMenu()
     if (typeof document !== 'undefined') {
       document.removeEventListener('pointerdown', onDocStatusDropdownPointer, true)

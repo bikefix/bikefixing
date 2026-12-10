@@ -266,3 +266,48 @@ export const SIGNING_CONTRACTS = Object.freeze({
     return `bikefix_job_signoff_v1:${String(canonicalJson || '')}`
   }
 })
+
+export const MAX_VOICE_NOTE_DATA_URL_CHARS = 720000
+export const MAX_CHAT_CIPHERTEXT_CHARS = 920000
+
+const SAFE_AUDIO_DATA_URL_RE =
+  /^data:(audio\/[a-z0-9.+-]+(?:\s*;\s*[a-z0-9=."'+-]+)*)\s*;base64,([A-Za-z0-9+/=\s]+)$/i
+
+export function canonicalizeAudioMime(rawMime = '') {
+  const raw = String(rawMime || '').trim()
+  if (!raw) return ''
+  const cleaned = raw.replace(/\s*;\s*/g, ';').replace(/["']/g, '').trim()
+  return /^audio\/[a-z0-9.+-]+(?:;[a-z0-9=.+-]+)*$/i.test(cleaned) ? cleaned : ''
+}
+
+export function normalizeVoiceNote(raw) {
+  if (!raw || typeof raw !== 'object') return null
+  const rawDataUrl = String(raw.dataUrl || '').trim()
+  if (!rawDataUrl) return null
+  const match = rawDataUrl.match(SAFE_AUDIO_DATA_URL_RE)
+  if (!match) return null
+  const canonicalMime = canonicalizeAudioMime(match[1])
+  if (!canonicalMime) return null
+  const cleanB64 = match[2].replace(/\s+/g, '')
+  if (!cleanB64) return null
+  const dataUrl = `data:${canonicalMime};base64,${cleanB64}`
+  if (dataUrl.length > MAX_VOICE_NOTE_DATA_URL_CHARS) return null
+  const baseMimeMatch = canonicalMime.match(/^(audio\/[^;]+)/i)
+  const fallbackMime = baseMimeMatch ? baseMimeMatch[1] : 'audio/webm'
+  const mimeType = canonicalizeAudioMime(raw.mimeType) || fallbackMime
+  const durationNum = Number(raw.durationSec || 0)
+  const durationSec =
+    Number.isFinite(durationNum) && durationNum >= 0 ? Math.min(600, Math.round(durationNum)) : 0
+  return {
+    dataUrl,
+    mimeType,
+    durationSec
+  }
+}
+
+export function formatVoiceNoteLabel(durationSec = 0) {
+  const secs = Math.max(0, Math.round(Number(durationSec) || 0))
+  const m = Math.floor(secs / 60)
+  const s = secs % 60
+  return `Voice note (${m}:${String(s).padStart(2, '0')})`
+}

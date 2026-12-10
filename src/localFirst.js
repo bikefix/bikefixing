@@ -43,6 +43,8 @@ import { createSyncManager } from './sync/syncManager.js'
 import {
   STORAGE_KEYS,
   LEGACY_STORAGE_KEYS,
+  normalizeVoiceNote,
+  formatVoiceNoteLabel,
   migrateLegacyStorageKeys,
   COLLECTIONS,
   SIGNING_CONTRACTS,
@@ -5416,6 +5418,9 @@ class LocalFirstCore extends EventTarget {
       createdAt: dc.createdAt || this.getTodayKey(),
       updatedAt: Number(dc.updatedAt || Date.now()) || Date.now(),
       ...(dc.ownerPublicKey ? { ownerPublicKey: dc.ownerPublicKey } : {}),
+      ...(dc.shopPublicKey ? { shopPublicKey: String(dc.shopPublicKey).trim() } : {}),
+      ...(dc.inboxSent ? { inboxSent: true } : {}),
+      ...(dc.inboxRequestId ? { inboxRequestId: String(dc.inboxRequestId).trim() } : {}),
       ...(dc.conversationEnded && typeof dc.conversationEnded === 'object'
         ? { conversationEnded: { ...dc.conversationEnded } }
         : {}),
@@ -5487,16 +5492,23 @@ class LocalFirstCore extends EventTarget {
     const normalizeChatMessages = (chatObj) => {
       if (!chatObj || typeof chatObj !== 'object') return []
       return Object.entries(chatObj)
-        .filter(([, entry]) => entry && (entry.txt || entry.text))
-        .map(([msgId, entry]) => ({
-          msgId,
-          text: entry.txt || entry.text || '',
-          senderName: entry.senderName || 'Participant',
-          senderRole: entry.senderRole || '',
-          senderPublicKey: entry.senderPublicKey || entry.writerPublicKey || '',
-          timestamp: Number(entry.timestamp || 0) || 0,
-          verified: Boolean(entry.verified)
-        }))
+        .filter(([, entry]) => entry && (entry.txt || entry.text || entry.voiceNote))
+        .map(([msgId, entry]) => {
+          const voiceNote = normalizeVoiceNote(entry.voiceNote)
+          return {
+            msgId,
+            text:
+              entry.txt ||
+              entry.text ||
+              (voiceNote ? formatVoiceNoteLabel(voiceNote.durationSec) : ''),
+            ...(voiceNote ? { voiceNote } : {}),
+            senderName: entry.senderName || 'Participant',
+            senderRole: entry.senderRole || '',
+            senderPublicKey: entry.senderPublicKey || entry.writerPublicKey || '',
+            timestamp: Number(entry.timestamp || 0) || 0,
+            verified: Boolean(entry.verified)
+          }
+        })
         .sort((a, b) => a.timestamp - b.timestamp)
     }
 
@@ -5598,7 +5610,13 @@ class LocalFirstCore extends EventTarget {
     return conversations
   }
 
-  createDirectChat({ title = '', shopName = '', creatorName = '' } = {}) {
+  createDirectChat({
+    title = '',
+    shopId = '',
+    shopName = '',
+    shopPublicKey = '',
+    creatorName = ''
+  } = {}) {
     if (!this.state) this.state = createInitialState()
     if (!Array.isArray(this.state.directChats)) this.state.directChats = []
     const docId =
@@ -5608,17 +5626,20 @@ class LocalFirstCore extends EventTarget {
     const resolvedCreator = String(
       creatorName || this.state.profile?.displayName || ''
     ).trim()
+    const resolvedShopId = String(shopId || this.getActiveShopId() || '').trim()
     const resolvedShop = String(
       shopName || this.state.profile?.shopName || this.state.selectedShopInfo?.shopName || ''
     ).trim()
+    const resolvedShopPk = String(shopPublicKey || '').trim()
     const resolvedTitle =
       String(title || '').trim() ||
       (resolvedShop ? `${resolvedShop} Chat` : 'Direct Chat')
     const chatObj = this._serializeDirectChat({
       id: docId,
       title: resolvedTitle,
-      shopId: this.getActiveShopId() || '',
+      shopId: resolvedShopId,
       shopName: resolvedShop,
+      ...(resolvedShopPk ? { shopPublicKey: resolvedShopPk } : {}),
       creatorName: resolvedCreator,
       createdAt: this.getTodayKey(),
       updatedAt: Date.now(),
@@ -5656,6 +5677,99 @@ class LocalFirstCore extends EventTarget {
       conversation: chatObj,
       shareUrl
     }))
+  }
+
+  async startDirectChatWithShop(shopOrOpts = {}) {
+    if (!this.state) this.state = createInitialState()
+    if (!Array.isArray(this.state.directChats)) this.state.directChats = []
+
+    const bundle = shopOrOpts._bundle || null
+    const shopId = String(shopOrOpts.shopId || bundle?.shopId || '').trim()
+    if (!shopId) {
+      throw new Error('Bike shop ID is required to start a chat.')
+    }
+    if (typeof this.isWorkshopStaffRole === 'function' && this.isWorkshopStaffRole()) {
+      if (this.getActiveShopId() === shopId) {
+        throw new Error('Switch to Cyclist role to message your own shop as a customer.')
+      }
+    }
+    if (!this.hasRole()) {
+      const guestName = String(this.state.profile?.displayName || '').trim() || 'Cyclist'
+      this.setRole('customer', { displayName: guestName })
+    }
+
+    const shopName = String(shopOrOpts.shopName || bundle?.shopName || shopId).trim()
+    const ownerPublicKey = String(
+      shopOrOpts.ownerPublicKey ||
+        shopOrOpts.publicKey ||
+        bundle?.ownerPublicKey ||
+        (this.getSelectedShopId() === shopId ? this.getSelectedShopPublicKey() : '') ||
+        ''
+    ).trim()
+    const bookingEncryptionPublicKey = String(
+      shopOrOpts.bookingEncryptionPublicKey ||
+        bundle?.bookingEncryptionPublicKey ||
+        (this.state.selectedShopInfo?.shopId === shopId
+          ? this.state.selectedShopInfo.bookingEncryptionPublicKey
+          : '') ||
+        ''
+    ).trim()
+
+    const existing = (this.state.directChats || []).find(
+      (dc) =>
+        dc &&
+        dc.shopId === shopId &&
+        !dc.conversationEnded &&
+        dc.sharing?.docId &&
+        dc.sharing?.password
+    )
+    if (existing) {
+      if (!existing.inboxSent && this.SyncTargets?.Firestore?.sendDirectChatToShopInbox) {
+        this.SyncTargets.Firestore.sendDirectChatToShopInbox(existing, {
+          shopId,
+          bookingEncryptionPublicKey
+        }).catch(() => null)
+      }
+      if (this.SyncTargets?.Firestore?.ensureAllPerHabitLiveSyncs) {
+        this.SyncTargets.Firestore.ensureAllPerHabitLiveSyncs()
+      }
+      return {
+        conversation: existing,
+        shareUrl: this.getDirectChatShareUrl(existing),
+        reused: true
+      }
+    }
+
+    const created = await this.createDirectChat({
+      title: String(shopOrOpts.title || '').trim() || shopName,
+      shopId,
+      shopName,
+      shopPublicKey: ownerPublicKey,
+      creatorName: String(
+        shopOrOpts.creatorName || this.state.profile?.displayName || ''
+      ).trim()
+    })
+    const chatObj = created.conversation
+    if (this.SyncTargets?.Firestore?.ensureAllPerHabitLiveSyncs) {
+      this.SyncTargets.Firestore.ensureAllPerHabitLiveSyncs()
+    }
+    let inboxResult = null
+    if (this.SyncTargets?.Firestore?.sendDirectChatToShopInbox) {
+      inboxResult = await this.SyncTargets.Firestore.sendDirectChatToShopInbox(chatObj, {
+        shopId,
+        bookingEncryptionPublicKey
+      }).catch((err) => ({ sent: false, error: err?.message || String(err || '') }))
+      if (inboxResult && inboxResult.sent) {
+        chatObj.inboxSent = true
+        this.saveState(true)
+      }
+    }
+    return {
+      conversation: chatObj,
+      shareUrl: created.shareUrl,
+      inboxResult,
+      reused: false
+    }
   }
 
   async joinDirectChatFromParams(
@@ -5782,8 +5896,13 @@ class LocalFirstCore extends EventTarget {
   }
 
   postConversationMessage(thread, text, options = {}) {
-    const cleanText = String(text || '').trim()
-    if (!thread || !cleanText) return null
+    const voiceNote = options?.voiceNote ? normalizeVoiceNote(options.voiceNote) : null
+    if (options?.voiceNote && !voiceNote) {
+      return null
+    }
+    const cleanText =
+      String(text || '').trim() || (voiceNote ? formatVoiceNoteLabel(voiceNote.durationSec) : '')
+    if (!thread || (!cleanText && !voiceNote)) return null
     const now = Date.now()
     const msgId = options.msgId || `msg_${now}_${Math.random().toString(36).substring(2, 8)}`
     const senderName = this._resolveChatSenderName(options.senderName)
@@ -5794,6 +5913,7 @@ class LocalFirstCore extends EventTarget {
     }
     thread.chat[msgId] = {
       txt: cleanText,
+      ...(voiceNote ? { voiceNote } : {}),
       senderName,
       senderRole: this.state?.role || 'customer',
       senderPublicKey: activeKey,
@@ -5814,7 +5934,8 @@ class LocalFirstCore extends EventTarget {
         cleanText,
         senderName,
         thread.sharing.password,
-        msgId
+        msgId,
+        voiceNote ? { voiceNote } : {}
       )
         .then((sentPayload) => {
           if (sentPayload?.senderPublicKey && thread.chat?.[msgId]) {

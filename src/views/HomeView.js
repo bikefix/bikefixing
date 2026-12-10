@@ -8,7 +8,7 @@ import localFirst, {
 import { renderSafeMarkdown } from '../markdown.js'
 import { deduplicateDirectoryShops } from '../core/geoPricing.js'
 import { loadUkDirectoryShops } from '../core/ukDirectoryLookup.js'
-import { slugToShopId, getShopBookingPath, escapeHtml } from './viewUtils.js'
+import { slugToShopId, getShopBookingPath, escapeHtml, navigateApp } from './viewUtils.js'
 import {
   resolveLocationInput,
   resolveLocationSync,
@@ -174,6 +174,9 @@ export function renderHomeView(container, app, params = {}) {
         openingHours: b.openingHours || existing?.openingHours || '',
         phone: b.phone || existing?.phone || '',
         publicKey: b.ownerPublicKey || b.publicKey || existing?.publicKey || '',
+        bookingEncryptionPublicKey: String(
+          b.bookingEncryptionPublicKey || existing?.bookingEncryptionPublicKey || ''
+        ).trim(),
         verifiedShop: Boolean(b.verifiedShop) || Number(b.verifiedCustomerCount || 0) >= 3,
         verifiedCustomerCount: Number(b.verifiedCustomerCount || 0) || 0,
         pageCount: Array.isArray(b.pages) ? b.pages.length : existing?.pageCount || 0,
@@ -217,6 +220,9 @@ export function renderHomeView(container, app, params = {}) {
       openingHours: shop.openingHours || '',
       phone: shop.phone || '',
       geohash: shop.geohash || '',
+      bookingEncryptionPublicKey: String(
+        shop.bookingEncryptionPublicKey || shop._bundle?.bookingEncryptionPublicKey || ''
+      ).trim(),
       verifiedShop: Boolean(shop.verifiedShop),
       verifiedCustomerCount: Number(shop.verifiedCustomerCount || 0) || 0
     }
@@ -226,6 +232,29 @@ export function renderHomeView(container, app, params = {}) {
       })
     } else {
       localFirst.setSelectedShop(shop.shopId, shop.publicKey || '', getAllExtraPages(), meta)
+    }
+  }
+
+  async function startShopChatFromHome(shop, triggerBtn = null) {
+    if (!shop || !shop.shopId || localFirst.isWorkshopStaffRole()) return
+    if (triggerBtn) triggerBtn.disabled = true
+    try {
+      if (shop._bundle && shop._bundle.signature) {
+        await localFirst.applyPublicShopBundleForCustomer(shop._bundle).catch(() => {})
+      }
+      const res = await localFirst.startDirectChatWithShop(shop)
+      if (res && res.conversation) {
+        if (typeof window !== 'undefined') {
+          window.dispatchEvent(new CustomEvent('bikefix-route-change', { detail: app?.route || {} }))
+        }
+        navigateApp(app, `/chat/${encodeURIComponent(res.conversation.id)}`)
+      }
+    } catch (err) {
+      locationStatusMsg = err?.message || 'Could not open encrypted chat with this bike shop.'
+      showLocationPanel = true
+      renderShopSelectorBar()
+    } finally {
+      if (triggerBtn && triggerBtn.isConnected) triggerBtn.disabled = false
     }
   }
 
@@ -268,6 +297,8 @@ export function renderHomeView(container, app, params = {}) {
     const pinsList = document.createElement('div')
     pinsList.className = 'map-shop-pins-list'
     mappedShops.forEach((shop) => {
+      const group = document.createElement('span')
+      group.className = 'map-shop-pin-group'
       const btn = document.createElement('button')
       btn.type = 'button'
       btn.className =
@@ -281,7 +312,20 @@ export function renderHomeView(container, app, params = {}) {
       btn.addEventListener('click', () => {
         selectShop(shop)
       })
-      pinsList.appendChild(btn)
+      group.appendChild(btn)
+
+      const chatBtn = document.createElement('button')
+      chatBtn.type = 'button'
+      chatBtn.className = 'btn btn-primary btn-sm map-shop-chat-btn'
+      chatBtn.setAttribute('data-testid', `btn-map-chat-${shop.shopId}`)
+      chatBtn.setAttribute('aria-label', `Chat with ${shop.shopName}`)
+      chatBtn.title = `Start encrypted chat with ${shop.shopName}`
+      chatBtn.textContent = '💬 Chat'
+      chatBtn.addEventListener('click', () => {
+        startShopChatFromHome(shop, chatBtn)
+      })
+      group.appendChild(chatBtn)
+      pinsList.appendChild(group)
     })
     shopMapWrapEl.appendChild(pinsList)
 
@@ -672,6 +716,22 @@ export function renderHomeView(container, app, params = {}) {
             ? `${activeShop.shopName}${hoursSuffix}`
             : `Showing ${activeShop.shopName}${hoursSuffix} content`
         shopBarEl.appendChild(badge)
+        if (
+          activeShop.bookingEncryptionPublicKey ||
+          activeShop._bundle?.bookingEncryptionPublicKey ||
+          localFirst.isShopEligibleForPublicMap(activeShop)
+        ) {
+          const barChatBtn = document.createElement('button')
+          barChatBtn.type = 'button'
+          barChatBtn.className = 'btn btn-secondary btn-sm'
+          barChatBtn.setAttribute('data-testid', 'btn-bar-chat-shop')
+          barChatBtn.textContent = '💬 Chat'
+          barChatBtn.title = `Start encrypted chat with ${activeShop.shopName}`
+          barChatBtn.addEventListener('click', () => {
+            startShopChatFromHome(activeShop, barChatBtn)
+          })
+          shopBarEl.appendChild(barChatBtn)
+        }
       }
     }
 

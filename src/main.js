@@ -223,7 +223,7 @@ export const app = {
         chatNavEl.style.display = showChat ? '' : 'none'
       }
     }
-    const syncFooter = () => renderSelectedShopFooter(footerEl, localFirst)
+    const syncFooter = () => renderSelectedShopFooter(footerEl, localFirst, { app: this })
     const syncLayout = () => {
       syncChrome()
       syncFooter()

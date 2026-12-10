@@ -4,9 +4,7 @@ import { escapeAttr, escapeHtml } from '../viewUtils.js'
 export const DEFAULT_VISIBLE_CUSTOMERS_LIMIT = 40
 
 function normalizePhone(phone) {
-  return String(phone || '')
-    .replace(/[\s\-().+]/g, '')
-    .toLowerCase()
+  return localFirst._normalizeCustomerPhone(phone)
 }
 
 function normalizeEmail(email) {
@@ -723,6 +721,11 @@ export function bindCustomersPanelEvents(
           const extras = []
           if (res.bikesImportedCount > 0) {
             extras.push(`${res.bikesImportedCount} bike${res.bikesImportedCount === 1 ? '' : 's'} linked`)
+          }
+          if (res.mergedDuplicatesCount > 0) {
+            extras.push(
+              `${res.mergedDuplicatesCount} duplicate row${res.mergedDuplicatesCount === 1 ? '' : 's'} merged`
+            )
           }
           extras.push(`${res.skippedCount} skipped`)
           setBanner(

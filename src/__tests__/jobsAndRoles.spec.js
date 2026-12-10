@@ -1190,6 +1190,89 @@ describe('Jobs, Bikes, Roles & Routing', () => {
     expect(res2.bikesImportedCount).toBe(0)
     expect(localFirst.getBikesForCustomer('cus_multi').length).toBe(7)
     expect(localFirst.getBikesForCustomer('cus_typeonly').length).toBe(1)
+
+    // Exporting with 7 bikes expands columns dynamically beyond 6 and round-trips cleanly
+    const exported7Plus = localFirst.exportCustomersToCsv()
+    expect(exported7Plus.split('\n')[0]).toContain('Bike Name 7,Bike Make 7,Bike Model 7,Bike Year 7,Bike Type 7')
+    expect(exported7Plus).toContain('Cargo Seven,Tern,HSD,2024,ECargo')
+    const resRoundTrip7Plus = localFirst.importCustomersFromCsv(exported7Plus)
+    expect(resRoundTrip7Plus.bikesImportedCount).toBe(0)
+    expect(localFirst.getBikesForCustomer('cus_multi').length).toBe(7)
+  })
+
+  it('consolidates duplicate customer rows across differing Workshop IDs/UK phones, enriches unlinked bikes, and parses flexible bike column formats', async () => {
+    localFirst.setRole('shop', { displayName: 'Marcus', shopName: 'Camden Cycles' })
+
+    // Existing bike saved before CSV import with only UK +44 phone (auto-created phone-only customer)
+    await localFirst.saveBike({
+      id: 'bike_unlinked_uk',
+      name: 'Brompton C Line',
+      phone: '+44 7989 344043'
+    })
+
+    // 1. Bikebook-style duplicate rows with different Workshop IDs, UK +44 vs 07, and distinct household email-sharer
+    const dupCsv = [
+      'Workshop ID,External ID,First Name,Last Name,Email,Phone Number,Landline,Address Line 1,Address Line 2,Town,Postcode,Notes,Bike Name 1,Bike Make 1,Bike Model 1,Bike Year 1,Bike Type 1',
+      'cus_a1,,Adam,Wagner,adam@example.com,07989344043,,,,,,,Cannondale Red,,,,RoadBike',
+      'cus_a2,,Adam ,Wagner,adam@example.com,+44 7989 344043,,,,,,,Specialized White,,,,RoadBike',
+      'cus_a3,,Adam,Wagner,adam@example.com,07989344043,,,,,,,Cannondale Red,,,,RoadBike',
+      'cus_fam1,,Alice,Brown,family@example.com,07700111222,,,,,,,Alice Commuter,,,,Hybrid',
+      'cus_fam2,,Charlie,Green,family@example.com,07700111333,,,,,,,Charlie Gravel,,,,Gravel'
+    ].join('\n')
+
+    const dupRes = localFirst.importCustomersFromCsv(dupCsv)
+    expect(dupRes.importedCount).toBe(2) // Alice Brown & Charlie Green (Adam matched & upgraded existing +44 phone-only customer)
+    expect(dupRes.updatedCount).toBe(1)
+    expect(dupRes.mergedDuplicatesCount).toBe(3)
+
+    const adam = localFirst.findMatchingCustomer({ email: 'adam@example.com' })
+    expect(adam).toBeTruthy()
+    const adamBikes = localFirst.getBikesForCustomer(adam.id)
+    // Pre-existing Brompton linked via +44 vs 07 + Cannondale Red + Specialized White (no duplicate Cannondale)
+    expect(adamBikes.length).toBe(3)
+    expect(adamBikes.some((b) => b.id === 'bike_unlinked_uk' && b.customerId === adam.id)).toBe(true)
+    expect(adamBikes.map((b) => b.displayName)).toEqual(
+      expect.arrayContaining(['Brompton C Line', 'Cannondale Red', 'Specialized White'])
+    )
+
+    // Distinct household members sharing only one family email are NOT wrongly collapsed
+    const alices = localFirst.getCustomers().filter((c) => c.email === 'family@example.com')
+    expect(alices.length).toBe(2)
+
+    // Pre-existing truly unlinked bike (no customerId) is claimed, enriched with frame/color/make/model, and not duplicated
+    localFirst.state.bikes.push(
+      localFirst._serializeBike({
+        id: 'bike_unlinked_legacy_dana',
+        name: 'Trek Domane AL3',
+        phone: '07700 900777'
+      })
+    )
+
+    // 2. Flexible headers (Bicycle 1 Make, Bike #1 - Frame #, Bikes plural cell, repeated columns, continuation row, ragged cell)
+    const flexCsv = [
+      'Workshop ID,Customer Name,Mobile Phone,Email,Bike 1 Make,Bicycle 1 Model,Bike #1 - Frame #,Bike 1 Colour,Bike Make,Bike Model,Bikes',
+      'cus_flex,Dana Patel,+44 7700 900777,dana@example.com,Canyon,Grizl,FR-99,Moss,Giant,Escape,"Town Rig (2021); Track Fixed",Ragged Extra Tandem',
+      'cus_flex,,,,Trek,Domane AL3,TR-44,Blue,,,,'
+    ].join('\n')
+
+    const flexRes = localFirst.importCustomersFromCsv(flexCsv)
+    expect(flexRes.importedCount).toBe(1)
+    expect(flexRes.bikesImportedCount).toBe(5)
+    const danaBikes = localFirst.getBikesForCustomer('cus_flex')
+    expect(danaBikes.length).toBe(6)
+    expect(danaBikes.find((b) => b.make === 'Canyon')?.frameNumber).toBe('FR-99')
+    expect(danaBikes.find((b) => b.make === 'Canyon')?.color).toBe('Moss')
+    expect(danaBikes.some((b) => b.make === 'Giant' && b.model === 'Escape')).toBe(true)
+    expect(danaBikes.some((b) => b.displayName === 'Town Rig' && b.year === '2021')).toBe(true)
+    expect(danaBikes.some((b) => b.displayName === 'Track Fixed')).toBe(true)
+    expect(danaBikes.some((b) => b.displayName === 'Ragged Extra Tandem')).toBe(true)
+    const enrichedLegacyTrek = danaBikes.find((b) => b.id === 'bike_unlinked_legacy_dana')
+    expect(enrichedLegacyTrek).toBeTruthy()
+    expect(enrichedLegacyTrek.customerId).toBe('cus_flex')
+    expect(enrichedLegacyTrek.make).toBe('Trek')
+    expect(enrichedLegacyTrek.model).toBe('Domane AL3')
+    expect(enrichedLegacyTrek.frameNumber).toBe('TR-44')
+    expect(enrichedLegacyTrek.color).toBe('Blue')
   })
 
   it('renders a dedicated /customers page for shop owner & receptionist (with + Book In navigation) and blocks mechanic & customer roles', async () => {

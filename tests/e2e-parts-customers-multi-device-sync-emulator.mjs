@@ -15,8 +15,8 @@
  *      `/customers`, and verifying Mechanic sync preserves encrypted customers without wiping them).
  *   3. Zero-knowledge verification: Firestore Emulator `workshop_sync` doc holds strictly `ENC:`
  *      ciphertext with zero plaintext leaks of part titles, private costs, or customer PII.
- *   4. Weight ordering, hidden HTML/Markdown descriptions in the picker, and inline `+ Add (N)` / `−`
- *      stepper inside JobView on synced parts.
+ *   4. Weight ordering, hidden HTML/Markdown descriptions in the picker, and direct-add part tiles
+ *      inside JobView on synced parts.
  */
 import assert from 'node:assert/strict'
 import {
@@ -361,25 +361,20 @@ async function run() {
     )
     assert.ok(gpPartId, 'Expected Continental GP5000 partId on Mechanic device')
 
-    // Stepper: "+ Add" -> "+ Add (1)" -> "+ Add (2)" -> "-" -> "+ Add (1)"
+    // Clicking an item adds it; the picker has no quantity or remove controls.
     const addSel = `[data-testid="detail-part-results"] [data-detail-quick-add-part="${gpPartId}"]`
     const decSel = `[data-testid="detail-part-results"] [data-detail-quick-dec-part="${gpPartId}"]`
-    assert.equal((await mechPage.textContent(addSel)).trim(), '+ Add')
+    assert.ok((await mechPage.textContent(addSel)).includes('Continental GP5000'))
+    await mechPage.click(addSel)
     await mechPage.click(addSel)
     await mechPage.waitForFunction(
-      (sel) => (document.querySelector(sel)?.textContent || '').trim() === '+ Add (1)',
-      addSel
+      ({ jobId, partId }) =>
+        (window.HabitualCore?.state?.jobs || [])
+          .find((job) => job.id === jobId)
+          ?.services?.some((service) => service.partId === partId && service.num === 2),
+      { jobId, partId: gpPartId }
     )
-    await mechPage.click(addSel)
-    await mechPage.waitForFunction(
-      (sel) => (document.querySelector(sel)?.textContent || '').trim() === '+ Add (2)',
-      addSel
-    )
-    await mechPage.click(decSel)
-    await mechPage.waitForFunction(
-      (sel) => (document.querySelector(sel)?.textContent || '').trim() === '+ Add (1)',
-      addSel
-    )
+    assert.equal(await mechPage.locator(decSel).count(), 0)
 
     // Verify Chromium Owner sees Continental GP5000 in the job's Services table AND still has all customers intact!
     await ownerPage.goto(`${server.baseUrl}/job/${encodeURIComponent(jobId)}?emulator=1`, {
@@ -402,7 +397,7 @@ async function run() {
     await recepCtx.close()
     await mechCtx.close()
     console.log(
-      'PASS: e2e-parts-customers-multi-device-sync-emulator (3-engine E2EE sync of Parts + Customers, CSV batch imports, tombstones, weight order, hidden Markdown in picker, and inline + Add (N)/- stepper!)'
+      'PASS: e2e-parts-customers-multi-device-sync-emulator (3-engine E2EE sync of Parts + Customers, CSV batch imports, tombstones, weight order, hidden Markdown in picker, and direct-add part tiles!)'
     )
   } finally {
     if (chromeBrowser) await chromeBrowser.close()

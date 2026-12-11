@@ -145,6 +145,7 @@ async function run() {
     // ------------------------------------------------------------------
     // 3. BIKE SHOP OWNER: Automatically notified LIVE in Pending Approval!
     // ------------------------------------------------------------------
+    await shopPage.click('[data-status-filter="PendingApproval"]')
     await shopPage.waitForFunction(
       () => {
         const sec = document.querySelector('[data-testid="pending-approval-section"]')
@@ -176,6 +177,12 @@ async function run() {
 
     // Pending section disappears and job moves to regular workshop jobs list
     await shopPage.waitForFunction(() => !document.querySelector('[data-testid="pending-approval-section"]'))
+    await shopPage.click('[data-status-filter="Booked"]')
+    await shopPage.waitForFunction(() =>
+      (document.querySelector('[data-testid="jobs-list"]')?.textContent || '').includes(
+        'Brompton P Line'
+      )
+    )
     const shopJobsText = await shopPage.textContent('[data-testid="jobs-list"]')
     assert.ok(shopJobsText.includes('Brompton P Line'), 'Accepted booking should move into active jobs list')
 
@@ -204,6 +211,7 @@ async function run() {
     await custPage.fill('#new-job-notes', 'Quick puncture check')
     await custPage.click('[data-testid="btn-save-new-job"]')
 
+    await shopPage.click('[data-status-filter="PendingApproval"]')
     await shopPage.waitForFunction(
       () => {
         const sec = document.querySelector('[data-testid="pending-approval-section"]')

@@ -219,7 +219,7 @@ describe('Jobs, Bikes, Roles & Routing', () => {
     ).toContain('Oiled chain and checked hinge clamps')
   })
 
-  it('enforces role-specific job visibility: Shop Owner sees all jobs, Mechanic only sees ToDo list, Customer only sees their jobs without shop filter lists', async () => {
+  it('enforces role-specific job visibility and defaults shop owners to Booked jobs', async () => {
     // Seed 3 jobs: 1 Booked (shop), 1 ToDo (shop), 1 Customer job (Ready)
     localFirst.setRole('shop', { displayName: 'Bikefix Owner' })
     await localFirst.saveJob({
@@ -244,17 +244,27 @@ describe('Jobs, Bikes, Roles & Routing', () => {
       status: 'Ready'
     })
 
-    // 1. Bike Shop Owner sees all 3 jobs and the shop filter bar
+    // 1. Bike Shop Owner defaults to Booked and sees the category navigation.
     const shopContainer = document.createElement('div')
     renderJobsView(shopContainer, {})
     expect(shopContainer.querySelector('[data-testid="shop-jobs-filter-bar"]')).not.toBeNull()
-    expect(shopContainer.querySelectorAll('.job-card').length).toBe(3)
+    expect(shopContainer.querySelector('[data-testid="job-status-categories"]')).not.toBeNull()
+    expect(shopContainer.querySelectorAll('.job-card').length).toBe(1)
+    expect(shopContainer.querySelector('.job-card').textContent).toContain('Trek FX (Booked)')
+
+    const todoShopContainer = document.createElement('div')
+    renderJobsView(todoShopContainer, { route: { query: { status: 'ToDo' } } })
+    expect(todoShopContainer.querySelectorAll('.job-card').length).toBe(1)
+    expect(todoShopContainer.querySelector('.job-card').textContent).toContain(
+      'Specialized Sirrus (ToDo)'
+    )
 
     // 2. Mechanic ONLY sees the To-Do list (job_todo_1) and no full shop filter tabs
     localFirst.setRole('mechanic', { displayName: 'Dave Mechanic' })
     const mechContainer = document.createElement('div')
     renderJobsView(mechContainer, {})
     expect(mechContainer.querySelector('[data-testid="shop-jobs-filter-bar"]')).toBeNull()
+    expect(mechContainer.querySelector('[data-testid="job-status-categories"]')).toBeNull()
     expect(mechContainer.querySelector('[data-testid="mechanic-todo-banner"]')).not.toBeNull()
     const mechCards = mechContainer.querySelectorAll('.job-card')
     expect(mechCards.length).toBe(1)
@@ -267,6 +277,7 @@ describe('Jobs, Bikes, Roles & Routing', () => {
     const custContainer = document.createElement('div')
     renderJobsView(custContainer, {})
     expect(custContainer.querySelector('[data-testid="shop-jobs-filter-bar"]')).toBeNull()
+    expect(custContainer.querySelector('[data-testid="job-status-categories"]')).toBeNull()
     expect(custContainer.querySelector('[data-testid="mechanic-todo-banner"]')).toBeNull()
     const custCards = custContainer.querySelectorAll('.job-card')
     expect(custCards.length).toBe(1)
@@ -1803,7 +1814,10 @@ describe('Jobs, Bikes, Roles & Routing', () => {
 
     const invRoutes = []
     const jobsEl = document.createElement('div')
-    const cleanupJobs = renderJobsView(jobsEl, { router: { push: (u) => invRoutes.push(u) } })
+    const cleanupJobs = renderJobsView(jobsEl, {
+      route: { query: { status: 'Ready' } },
+      router: { push: (u) => invRoutes.push(u) }
+    })
     const jobCard = jobsEl.querySelector('[data-job-id="job_accept_inv_1"]')
     expect(jobCard.querySelector('.job-card-actions')).toBeNull()
     expect(jobCard.querySelector('[data-testid="finished-ready-badge"]')).not.toBeNull()

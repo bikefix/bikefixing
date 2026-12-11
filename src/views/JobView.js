@@ -3,8 +3,7 @@ import { renderRoleOnboarding } from './RoleOnboarding.js'
 import {
   filterPartsList,
   renderGroupedPartResultsHtml,
-  bindPartPickerNavigation,
-  getPartQtyMap
+  bindPartPickerNavigation
 } from '../partPicker.js'
 import { renderSafeMarkdown } from '../markdown.js'
 import { formatUserError } from '../core/errorMessages.js'
@@ -14,6 +13,8 @@ import {
   escapeHtml,
   preserveEmulatorQuery,
   renderPartPickerRowHtml,
+  renderOtherPartPickerOptionHtml,
+  renderOtherPartFormHtml,
   renderBikeHistoryEntryHtml,
   triggerFileDownload,
   verifySignOffBadges,
@@ -62,6 +63,8 @@ export function renderJobView(container, app, params = {}) {
   const localSentMsgIds = new Set()
   const benchChecks = {}
   let detailPartCatPath = ''
+  let detailOtherFormOpen = false
+  let detailOtherDraft = { title: '', itemPrice: '0', labourPrice: '0', cost: '0' }
   let statusDropdownOpen = false
   const serviceContextMenu = createLongPressContextMenu(wrapper)
   const closeServiceContextMenu = () => serviceContextMenu.close()
@@ -165,6 +168,10 @@ export function renderJobView(container, app, params = {}) {
     const draftState = captureInputDrafts(wrapper, [
       'chat-msg-input',
       'detail-part-search',
+      'detail-other-name',
+      'detail-other-item-price',
+      'detail-other-labour-price',
+      'detail-other-cost',
       'new-log-note',
       'signoff-note-input'
     ])
@@ -726,12 +733,13 @@ export function renderJobView(container, app, params = {}) {
                           const lineTotal = unitPrice * qty
                           const privPart =
                             !isCustomer && srv.partId ? localFirst.getPrivatePart(srv.partId) : null
-                          const privSummary = privPart
+                          const privSummary = !isCustomer
                             ? [
-                                privPart.cost ? `Cost ${formatMoney(privPart.cost, app)}` : '',
-                                privPart.lastOrder ? `Last ordered: ${privPart.lastOrder}` : '',
-                                privPart.orderedBy ? `By: ${privPart.orderedBy}` : '',
-                                privPart.internalNotes ? privPart.internalNotes : ''
+                                srv.cost ? `Cost ${formatMoney(srv.cost, app)}` : '',
+                                privPart?.cost ? `Cost ${formatMoney(privPart.cost, app)}` : '',
+                                privPart?.lastOrder ? `Last ordered: ${privPart.lastOrder}` : '',
+                                privPart?.orderedBy ? `By: ${privPart.orderedBy}` : '',
+                                privPart?.internalNotes ? privPart.internalNotes : ''
                               ]
                                 .filter(Boolean)
                                 .join(' · ')
@@ -833,11 +841,12 @@ export function renderJobView(container, app, params = {}) {
                     type="search"
                     id="detail-part-search"
                     data-testid="detail-part-search"
-                    placeholder="Search parts by name, make, category, part #..."
+                    placeholder="Search parts or categories..."
                     style="width: 100%;"
                   />
                 </div>
                 <div id="detail-part-results" class="part-picker-results" data-testid="detail-part-results"></div>
+                <div id="detail-other-part-form"></div>
               </div>
             </div>
           `
@@ -1534,43 +1543,106 @@ export function renderJobView(container, app, params = {}) {
       recognition.start()
     })
 
+    const renderDetailOtherForm = () => {
+      const formWrap = wrapper.querySelector('#detail-other-part-form')
+      if (!formWrap) return
+      if (!detailOtherFormOpen) {
+        formWrap.innerHTML = ''
+        return
+      }
+      formWrap.innerHTML = renderOtherPartFormHtml(
+        'detail',
+        localFirst.isWorkshopStaffRole(),
+        detailOtherDraft
+      )
+      const form = formWrap.querySelector('form')
+      ;[
+        ['#detail-other-name', 'title'],
+        ['#detail-other-item-price', 'itemPrice'],
+        ['#detail-other-labour-price', 'labourPrice'],
+        ['#detail-other-cost', 'cost']
+      ].forEach(([selector, key]) => {
+        form.querySelector(selector)?.addEventListener('input', (event) => {
+          detailOtherDraft[key] = event.target.value
+        })
+      })
+      form?.addEventListener('submit', async (event) => {
+        event.preventDefault()
+        if (!form.checkValidity()) {
+          form.reportValidity()
+          return
+        }
+        const readMoney = (id) => {
+          const value = Number(form.querySelector(`#${id}`)?.value || 0)
+          return Number.isFinite(value) && value >= 0 ? value : 0
+        }
+        const newPart = {
+          title: form.querySelector('#detail-other-name').value.trim(),
+          itemPrice: readMoney('detail-other-item-price'),
+          labourPrice: readMoney('detail-other-labour-price'),
+          num: 1
+        }
+        if (localFirst.isWorkshopStaffRole()) {
+          newPart.cost = readMoney('detail-other-cost')
+        }
+        await localFirst.addJobPart(job.id, newPart)
+        detailOtherFormOpen = false
+        detailOtherDraft = { title: '', itemPrice: '0', labourPrice: '0', cost: '0' }
+        render()
+      })
+      form?.querySelector('[data-action="detail-cancel-other-part"]')?.addEventListener(
+        'click',
+        () => {
+          detailOtherFormOpen = false
+          detailOtherDraft = { title: '', itemPrice: '0', labourPrice: '0', cost: '0' }
+          renderDetailOtherForm()
+        }
+      )
+    }
+
     const renderDetailPartResults = (query = '') => {
       const resultsEl = wrapper.querySelector('#detail-part-results')
       if (!resultsEl) return
       const isCustomerRole = localFirst.state.role === 'customer'
       const allParts = localFirst.getSelectablePartsForRole(job.shopId)
+      let partsHtml = ''
       if (allParts.length === 0) {
-        resultsEl.innerHTML = !isCustomerRole
+        partsHtml = !isCustomerRole
           ? `<div class="panel-hint" style="margin:0;">No parts in your parts list yet. <a href="${escapeHtml(preserveEmulatorQuery('/parts'))}" data-testid="link-empty-manage-parts">Add parts on the Parts page &rarr;</a></div>`
-          : `<div class="panel-hint" style="margin:0;">No shop parts in catalogue yet.</div>`
-        return
+          : `<div class="panel-hint" style="margin:0;">No shop parts in catalogue yet. Choose Other to add a custom item.</div>`
+      } else {
+        const matches = filterPartsList(allParts, query)
+        if (matches.length === 0) {
+          partsHtml = `<div class="panel-hint" style="margin:0;">No parts match "${escapeHtml(query)}".</div>`
+        } else {
+          partsHtml = renderGroupedPartResultsHtml(
+            matches,
+            (p) =>
+              renderPartPickerRowHtml(p, {
+                app,
+                buttonAttrs: `data-detail-quick-add-part="${escapeHtml(p.id)}"`
+              }),
+            { catPath: detailPartCatPath }
+          )
+        }
       }
-      const linkedBike = job.bike ? localFirst.getBike(job.bike) : null
-      const bikeMake = (linkedBike?.make || job.theBike?.make || '').trim()
-      const matches = filterPartsList(allParts, query, bikeMake)
-      if (matches.length === 0) {
-        resultsEl.innerHTML = `<div class="panel-hint" style="margin:0;">No parts match "${escapeHtml(query)}".</div>`
-        return
-      }
-      const qtyByPartId = getPartQtyMap(job.services)
-      resultsEl.innerHTML = renderGroupedPartResultsHtml(
-        matches,
-        bikeMake,
-        (p, showCat) =>
-          renderPartPickerRowHtml(p, {
-            showCat,
-            bikeMake,
-            app,
-            selectedQty: qtyByPartId.get(p.id) || 0,
-            buttonAttrs: `data-detail-quick-add-part="${escapeHtml(p.id)}"`,
-            minusButtonAttrs: `data-detail-quick-dec-part="${escapeHtml(p.id)}"`
-          }),
-        { catPath: detailPartCatPath, qtyByPartId }
-      )
+      resultsEl.innerHTML = `${partsHtml}<div class="part-picker-item-grid part-picker-other-grid">${renderOtherPartPickerOptionHtml()}</div>`
       bindPartPickerNavigation(resultsEl, (nextPath) => {
         detailPartCatPath = nextPath
         renderDetailPartResults(detailPartSearchInput?.value || '')
       })
+      if (!resultsEl._detailOtherHandler) {
+        resultsEl._detailOtherHandler = (event) => {
+          const option = event.target?.closest?.('[data-action="open-other-part"]')
+          if (!option || !resultsEl.contains(option)) return
+          detailOtherFormOpen = !detailOtherFormOpen
+          renderDetailOtherForm()
+          if (detailOtherFormOpen) {
+            wrapper.querySelector('#detail-other-name')?.focus()
+          }
+        }
+        resultsEl.addEventListener('click', resultsEl._detailOtherHandler)
+      }
 
       resultsEl.querySelectorAll('[data-detail-quick-add-part]').forEach((btn) => {
         btn.addEventListener('click', () => {
@@ -1581,21 +1653,12 @@ export function renderJobView(container, app, params = {}) {
           })
         })
       })
-
-      resultsEl.querySelectorAll('[data-detail-quick-dec-part]').forEach((btn) => {
-        btn.addEventListener('click', () => {
-          const partId = btn.getAttribute('data-detail-quick-dec-part') || ''
-          if (!partId) return
-          localFirst.decrementJobPart(job.id, partId).then(() => {
-            render()
-          })
-        })
-      })
     }
 
     const detailPartSearchInput = wrapper.querySelector('#detail-part-search')
     if (detailPartSearchInput) {
       renderDetailPartResults(detailPartSearchInput.value || '')
+      renderDetailOtherForm()
       detailPartSearchInput.addEventListener('input', (e) => {
         renderDetailPartResults(e.target.value)
       })

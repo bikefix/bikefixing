@@ -8,8 +8,7 @@ import { renderRoleOnboarding } from './RoleOnboarding.js'
 import {
   filterPartsList,
   renderGroupedPartResultsHtml,
-  bindPartPickerNavigation,
-  getPartQtyMap
+  bindPartPickerNavigation
 } from '../partPicker.js'
 import {
   renderGroupedCustomerResultsHtml,
@@ -30,6 +29,8 @@ import {
   checkURLHashForDeviceSync,
   triggerFileDownload,
   renderPartPickerRowHtml,
+  renderOtherPartPickerOptionHtml,
+  renderOtherPartFormHtml,
   preserveEmulatorQuery,
   navigateApp,
   verifySignOffBadges,
@@ -132,7 +133,15 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
   const allowDraftHash = initialRouteSection === 'new-job' || initialRouteSection === 'jobs'
   const initialUrlDraft = allowDraftHash ? parseNewJobDraftFromHash() : null
 
-  let statusFilter = 'All'
+  const initialStatuses =
+    localFirst.state.role === 'receptionist'
+      ? IN_SHOP_STATUSES
+      : STATUSES.filter((st) => st !== 'filed')
+  const requestedStatus = initialQuery.status
+  let statusFilter =
+    requestedStatus === 'PendingApproval' || initialStatuses.includes(requestedStatus)
+      ? requestedStatus
+      : 'Booked'
   let bikeFilterId = ''
   let searchQuery = ''
   let showCreateForm = initialRouteSection === 'new-job' || Boolean(initialUrlDraft)
@@ -210,10 +219,20 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
       : ''
   let pendingDeepLinkParts =
     Array.isArray(initialUrlDraft?.parts) && initialUrlDraft.parts.length > 0
-      ? initialUrlDraft.parts.map((p) => ({
-          partId: p.partId,
-          num: Math.max(1, parseInt(p.num || 1, 10) || 1)
-        }))
+      ? initialUrlDraft.parts.map((p) =>
+          p?.type === 'other'
+            ? {
+                type: 'other',
+                title: p.title || '',
+                itemPrice: Number(p.itemPrice) || 0,
+                labourPrice: Number(p.labourPrice) || 0,
+                num: Math.max(1, parseInt(p.num || 1, 10) || 1)
+              }
+            : {
+                partId: p.partId,
+                num: Math.max(1, parseInt(p.num || 1, 10) || 1)
+              }
+        )
       : initialRouteSection === 'new-job' && initialQuery.parts
         ? String(initialQuery.parts)
             .split(',')
@@ -224,7 +243,11 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
   let pendingNewJobParts = []
   let newJobPartSearchQuery = ''
   let newJobPartCatPath = ''
+  let newJobOtherFormOpen = false
+  let newJobOtherDraft = { title: '', itemPrice: '0', labourPrice: '0', cost: '0' }
   let newJobMaxPriceValue = '45'
+  const createCustomPartId = () =>
+    `other_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`
   let remotePublicShops = []
   let newJobShopImportStatus = ''
   let lastObservedSelectedShopId = localFirst.getSelectedShopId()
@@ -434,6 +457,8 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
     pendingDeepLinkParts = []
     newJobPartSearchQuery = ''
     newJobPartCatPath = ''
+    newJobOtherFormOpen = false
+    newJobOtherDraft = { title: '', itemPrice: '0', labourPrice: '0', cost: '0' }
     newJobMaxPriceValue = '45'
     if (clearHash) {
       writeNewJobDraftToUrlHash(null)
@@ -446,6 +471,17 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
     const isStaff = localFirst.state?.role && localFirst.state.role !== 'customer'
     const remaining = []
     pendingDeepLinkParts.forEach((entry) => {
+      if (entry?.type === 'other' && String(entry.title || '').trim()) {
+        pendingNewJobParts.push({
+          partId: createCustomPartId(),
+          custom: true,
+          title: String(entry.title).trim(),
+          itemPrice: Math.max(0, Number(entry.itemPrice) || 0),
+          labourPrice: Math.max(0, Number(entry.labourPrice) || 0),
+          num: Math.max(1, parseInt(entry.num || 1, 10) || 1)
+        })
+        return
+      }
       const pid = typeof entry === 'string' ? entry : entry?.partId
       const qty = Math.max(1, parseInt(entry?.num || 1, 10) || 1)
       if (!pid) return
@@ -832,7 +868,6 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
     // - Receptionist ('receptionist'): ONLY bikes currently in the shop (finished 'Ready' first, plus 'AwaitingCustomer', 'AwaitingParts', 'ToDo', 'Booked'; excludes 'Collected' & 'filed')
     // - Customer ('customer'): ONLY their own jobs (no shop filter lists)
     const roleVisibleJobs = localFirst.getVisibleJobsForRole(role)
-    const receptionistSummary = isReceptionist ? localFirst.getReceptionistInShopSummary() : null
     const allBikes = localFirst.state.bikes || []
     const allJobsAll = localFirst.state.jobs || []
     const bikeById = new Map()
@@ -938,11 +973,17 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
                 (a.booking?.receivedAt || a.updatedAt || 0)
             )
         : []
+    const jobCountByStatus = new Map()
+    roleVisibleJobs.forEach((job) => {
+      if (isPendingApprovalJob(job)) return
+      const status = getStatus(job)
+      jobCountByStatus.set(status, (jobCountByStatus.get(status) || 0) + 1)
+    })
     const filteredPendingJobs = allPendingApprovalJobs.filter(matchesSearchAndBike)
     const showPendingSection =
       (isShop || isReceptionist) &&
       filteredPendingJobs.length > 0 &&
-      (statusFilter === 'All' || statusFilter === 'PendingApproval')
+      statusFilter === 'PendingApproval'
 
     const filteredJobs =
       (isShop || isReceptionist) && statusFilter === 'PendingApproval'
@@ -950,9 +991,7 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
         : roleVisibleJobs.filter((job) => {
             if ((isShop || isReceptionist) && isPendingApprovalJob(job)) return false
             const st = getStatus(job)
-            if ((isShop || isReceptionist) && statusFilter !== 'All' && st !== statusFilter) {
-              return false
-            }
+            if ((isShop || isReceptionist) && st !== statusFilter) return false
             return matchesSearchAndBike(job)
           })
 
@@ -1203,11 +1242,12 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
                   type="search"
                   id="new-job-part-search"
                   data-testid="new-job-part-search"
-                  placeholder="Search parts, makes, or categories..."
+                  placeholder="Search parts or categories..."
                   value="${escapeAttr(newJobPartSearchQuery)}"
                 />
               </label>
               <div id="new-job-part-results" class="part-picker-results" data-testid="new-job-part-results"></div>
+              <div id="new-job-other-part-form"></div>
               <div id="new-job-staged-parts" class="staged-parts-list" data-testid="new-job-staged-parts"></div>
             </div>
 
@@ -1287,7 +1327,55 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
       !showCustomersPanel &&
       !showImportForm
 
+    const jobCategoryStatuses = isReceptionist
+      ? IN_SHOP_STATUSES
+      : STATUSES.filter((st) => st !== 'filed')
+    const statusCategoryNav =
+      isShowingJobsList && (isShop || isReceptionist)
+        ? `
+          <nav
+            class="jobs-category-bar"
+            data-testid="job-status-categories"
+            aria-label="Job categories"
+          >
+            <div class="status-tabs">
+              <a
+                href="${escapeAttr(preserveEmulatorQuery('/jobs?status=PendingApproval'))}"
+                class="status-tab pending-approval-tab ${statusFilter === 'PendingApproval' ? 'active' : ''}"
+                data-status-filter="PendingApproval"
+                data-testid="tab-pending-approval"
+                ${statusFilter === 'PendingApproval' ? 'aria-current="page"' : ''}
+              >
+                &#9203; Pending Approval (${allPendingApprovalJobs.length})
+              </a>
+              ${jobCategoryStatuses
+                .map(
+                  (status) => `
+                    <a
+                      href="${escapeAttr(preserveEmulatorQuery(`/jobs?status=${encodeURIComponent(status)}`))}"
+                      class="status-tab ${statusFilter === status ? 'active' : ''}"
+                      data-status-filter="${escapeAttr(status)}"
+                      ${statusFilter === status ? 'aria-current="page"' : ''}
+                    >
+                      ${escapeHtml(status)} (${jobCountByStatus.get(status) || 0})
+                    </a>
+                  `
+                )
+                .join('')}
+              ${
+                bikeFilterId
+                  ? `<button type="button" id="btn-clear-bike-filter" class="status-tab active">
+                      Filtered by Bike &times;
+                    </button>`
+                  : ''
+              }
+            </div>
+          </nav>
+        `
+        : ''
+
     wrapper.innerHTML = `
+      ${statusCategoryNav}
       <div class="jobs-header card${showDeskCheckInModal ? ' no-print' : ''}">
         <div class="jobs-header-top">
           <div>
@@ -1544,40 +1632,6 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
               placeholder="Search bikes, customers, or services..."
               value="${searchQuery.replace(/"/g, '&quot;')}"
             />
-            <div class="status-tabs">
-              ${
-                allPendingApprovalJobs.length > 0 || statusFilter === 'PendingApproval'
-                  ? `<button
-                      type="button"
-                      class="status-tab pending-approval-tab ${statusFilter === 'PendingApproval' ? 'active' : ''}"
-                      data-status-filter="PendingApproval"
-                      data-testid="tab-pending-approval"
-                    >
-                      &#9203; Pending Approval (${allPendingApprovalJobs.length})
-                    </button>`
-                  : ''
-              }
-              ${['All', ...STATUSES.filter((st) => st !== 'filed')]
-                .map(
-                  (st) => `
-                    <button
-                      type="button"
-                      class="status-tab ${statusFilter === st ? 'active' : ''}"
-                      data-status-filter="${st}"
-                    >
-                      ${st}
-                    </button>
-                  `
-                )
-                .join('')}
-              ${
-                bikeFilterId
-                  ? `<button type="button" id="btn-clear-bike-filter" class="status-tab active">
-                      Filtered by Bike &times;
-                    </button>`
-                  : ''
-              }
-            </div>
           </div>
         `
             : isShowingJobsList && isReceptionist
@@ -1590,43 +1644,6 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
               placeholder="Search customers or bikes..."
               value="${searchQuery.replace(/"/g, '&quot;')}"
             />
-            <div class="status-tabs">
-              ${
-                allPendingApprovalJobs.length > 0 || statusFilter === 'PendingApproval'
-                  ? `<button
-                      type="button"
-                      class="status-tab pending-approval-tab ${statusFilter === 'PendingApproval' ? 'active' : ''}"
-                      data-status-filter="PendingApproval"
-                      data-testid="tab-pending-approval"
-                    >
-                      &#9203; Pending Approval (${allPendingApprovalJobs.length})
-                    </button>`
-                  : ''
-              }
-              ${['All', ...IN_SHOP_STATUSES]
-                .map(
-                  (st) => {
-                      return receptionistSummary[st] > 0 || st === 'All'
-                        ? `
-                          <button
-                            type="button"
-                            class="status-tab ${statusFilter === st ? 'active' : ''}"
-                            data-status-filter="${st}"
-                          >
-                            ${st === 'All' ? `All (${receptionistSummary.totalInShop})` : `${st} (${receptionistSummary[st] || 0})`}
-                          </button>`
-                        : ''                    
-                  }
-                ).join('')
-              }
-              ${
-                bikeFilterId
-                  ? `<button type="button" id="btn-clear-bike-filter" class="status-tab active">
-                      Filtered by Bike &times;
-                    </button>`
-                  : ''
-              }
-            </div>
           </div>
         `
               : ''
@@ -2111,7 +2128,7 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
         shareModalPrintMode = null
         showDeskCheckInModal = false
         deskCheckInPrintPlacard = false
-        statusFilter = 'All'
+        statusFilter = 'Booked'
         bikeFilterId = ''
         searchQuery = ''
         render()
@@ -2483,12 +2500,32 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
       const combinedParts = []
       const seenPartIds = new Set()
       pendingNewJobParts.forEach((p) => {
+        if (p?.custom) {
+          combinedParts.push({
+            type: 'other',
+            title: p.title,
+            itemPrice: p.itemPrice,
+            labourPrice: p.labourPrice,
+            num: Math.max(1, parseInt(p.num || 1, 10) || 1)
+          })
+          return
+        }
         if (p && p.partId && !seenPartIds.has(p.partId)) {
           seenPartIds.add(p.partId)
           combinedParts.push({ partId: p.partId, num: Math.max(1, parseInt(p.num || 1, 10) || 1) })
         }
       })
       pendingDeepLinkParts.forEach((p) => {
+        if (p?.type === 'other') {
+          combinedParts.push({
+            type: 'other',
+            title: p.title,
+            itemPrice: p.itemPrice,
+            labourPrice: p.labourPrice,
+            num: Math.max(1, parseInt(p.num || 1, 10) || 1)
+          })
+          return
+        }
         const pid = typeof p === 'string' ? p : p?.partId
         if (pid && !seenPartIds.has(pid)) {
           seenPartIds.add(pid)
@@ -2740,7 +2777,6 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
           if (pendingNewJobParts[idx]) {
             pendingNewJobParts[idx].num = nextQty
             renderNewJobStagedParts()
-            renderNewJobPartResults()
             persistNewJobDraftToUrlHash()
           }
         })
@@ -2750,51 +2786,118 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
           const idx = parseInt(remBtn.getAttribute('data-remove-staged-part'), 10)
           pendingNewJobParts.splice(idx, 1)
           renderNewJobStagedParts()
-          renderNewJobPartResults()
           persistNewJobDraftToUrlHash()
         })
       })
     }
 
+    const renderNewJobOtherForm = () => {
+      const formWrap = wrapper.querySelector('#new-job-other-part-form')
+      if (!formWrap) return
+      if (!newJobOtherFormOpen) {
+        formWrap.innerHTML = ''
+        return
+      }
+      formWrap.innerHTML = renderOtherPartFormHtml(
+        'new-job',
+        localFirst.isWorkshopStaffRole(),
+        newJobOtherDraft
+      )
+      const form = formWrap.querySelector('form')
+      ;[
+        ['#new-job-other-name', 'title'],
+        ['#new-job-other-item-price', 'itemPrice'],
+        ['#new-job-other-labour-price', 'labourPrice'],
+        ['#new-job-other-cost', 'cost']
+      ].forEach(([selector, key]) => {
+        form.querySelector(selector)?.addEventListener('input', (event) => {
+          newJobOtherDraft[key] = event.target.value
+        })
+      })
+      form?.addEventListener('submit', (event) => {
+        event.preventDefault()
+        if (!form.checkValidity()) {
+          form.reportValidity()
+          return
+        }
+        const readMoney = (id) => {
+          const value = Number(form.querySelector(`#${id}`)?.value || 0)
+          return Number.isFinite(value) && value >= 0 ? value : 0
+        }
+        const newPart = {
+          partId: createCustomPartId(),
+          custom: true,
+          title: form.querySelector('#new-job-other-name').value.trim(),
+          itemPrice: readMoney('new-job-other-item-price'),
+          labourPrice: readMoney('new-job-other-labour-price'),
+          num: 1
+        }
+        if (localFirst.isWorkshopStaffRole()) {
+          newPart.cost = readMoney('new-job-other-cost')
+        }
+        pendingNewJobParts.push(newPart)
+        renderNewJobStagedParts()
+        newJobOtherFormOpen = false
+        newJobOtherDraft = { title: '', itemPrice: '0', labourPrice: '0', cost: '0' }
+        renderNewJobOtherForm()
+        persistNewJobDraftToUrlHash()
+      })
+      form?.querySelector('[data-action="new-job-cancel-other-part"]')?.addEventListener(
+        'click',
+        () => {
+          newJobOtherFormOpen = false
+          newJobOtherDraft = { title: '', itemPrice: '0', labourPrice: '0', cost: '0' }
+          renderNewJobOtherForm()
+        }
+      )
+    }
+
     const renderNewJobPartResults = () => {
       const resultsEl = wrapper.querySelector('#new-job-part-results')
       if (!resultsEl) return
+      let partsHtml = ''
       const allParts = localFirst.getSelectablePartsForRole()
       if (allParts.length === 0) {
         if (localFirst.state.role === 'customer') {
-          resultsEl.innerHTML = localFirst.getSelectedShopId()
-            ? `<div class="panel-hint" style="margin:0;">No Customer Menu items yet. Enter a description below.</div>`
+          partsHtml = localFirst.getSelectedShopId()
+            ? `<div class="panel-hint" style="margin:0;">No Customer Menu items yet. Choose Other to add a custom item.</div>`
             : `<div class="panel-hint" style="margin:0;">Choose a shop on the homepage to load its menu.</div>`
         } else {
-          resultsEl.innerHTML = `<div class="panel-hint" style="margin:0;">No shop parts yet. Add them in Parts or enter a custom item.</div>`
+          partsHtml = `<div class="panel-hint" style="margin:0;">No shop parts yet. Add them in Parts or choose Other.</div>`
         }
-        return
+      } else {
+        const matches = filterPartsList(allParts, newJobPartSearchQuery)
+        if (matches.length === 0) {
+          partsHtml = `<div class="panel-hint" style="margin:0;">No parts match "${escapeAttr(newJobPartSearchQuery)}".</div>`
+        } else {
+          partsHtml = renderGroupedPartResultsHtml(
+            matches,
+            (p) =>
+              renderPartPickerRowHtml(p, {
+                app,
+                buttonAttrs: `data-action="stage-new-job-part" data-part-id="${escapeAttr(p.id)}"`
+              }),
+            { catPath: newJobPartCatPath }
+          )
+        }
       }
-      const bikeMake = (wrapper.querySelector('#new-bike-make')?.value || '').trim()
-      const matches = filterPartsList(allParts, newJobPartSearchQuery, bikeMake)
-      if (matches.length === 0) {
-        resultsEl.innerHTML = `<div class="panel-hint" style="margin:0;">No parts match "${escapeAttr(newJobPartSearchQuery)}".</div>`
-        return
-      }
-      const qtyByPartId = getPartQtyMap(pendingNewJobParts)
-      resultsEl.innerHTML = renderGroupedPartResultsHtml(
-        matches,
-        bikeMake,
-        (p, showCat) =>
-          renderPartPickerRowHtml(p, {
-            showCat,
-            bikeMake,
-            app,
-            selectedQty: qtyByPartId.get(p.id) || 0,
-            buttonAttrs: `data-action="stage-new-job-part" data-part-id="${escapeAttr(p.id)}"`,
-            minusButtonAttrs: `data-action="unstage-new-job-part" data-part-id="${escapeAttr(p.id)}"`
-          }),
-        { catPath: newJobPartCatPath, qtyByPartId }
-      )
+      resultsEl.innerHTML = `${partsHtml}<div class="part-picker-item-grid part-picker-other-grid">${renderOtherPartPickerOptionHtml()}</div>`
       bindPartPickerNavigation(resultsEl, (nextPath) => {
         newJobPartCatPath = nextPath
         renderNewJobPartResults()
       })
+      if (!resultsEl._newJobOtherHandler) {
+        resultsEl._newJobOtherHandler = (event) => {
+          const option = event.target?.closest?.('[data-action="open-other-part"]')
+          if (!option || !resultsEl.contains(option)) return
+          newJobOtherFormOpen = !newJobOtherFormOpen
+          renderNewJobOtherForm()
+          if (newJobOtherFormOpen) {
+            wrapper.querySelector('#new-job-other-name')?.focus()
+          }
+        }
+        resultsEl.addEventListener('click', resultsEl._newJobOtherHandler)
+      }
 
       resultsEl.querySelectorAll('[data-action="stage-new-job-part"]').forEach((btn) => {
         btn.addEventListener('click', () => {
@@ -2816,24 +2919,6 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
             })
           }
           renderNewJobStagedParts()
-          renderNewJobPartResults()
-          persistNewJobDraftToUrlHash()
-        })
-      })
-
-      resultsEl.querySelectorAll('[data-action="unstage-new-job-part"]').forEach((btn) => {
-        btn.addEventListener('click', () => {
-          const partId = btn.getAttribute('data-part-id') || ''
-          const idx = pendingNewJobParts.findIndex((item) => item.partId === partId)
-          if (idx < 0) return
-          const curQty = +pendingNewJobParts[idx].num || 1
-          if (curQty > 1) {
-            pendingNewJobParts[idx].num = curQty - 1
-          } else {
-            pendingNewJobParts.splice(idx, 1)
-          }
-          renderNewJobStagedParts()
-          renderNewJobPartResults()
           persistNewJobDraftToUrlHash()
         })
       })
@@ -2868,16 +2953,11 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
     if (newJobPartSearchInput) {
       renderNewJobPartResults()
       renderNewJobStagedParts()
+      renderNewJobOtherForm()
       newJobPartSearchInput.addEventListener('input', (e) => {
         newJobPartSearchQuery = e.target.value
         renderNewJobPartResults()
       })
-      const newBikeMakeInput = wrapper.querySelector('#new-bike-make')
-      if (newBikeMakeInput) {
-        newBikeMakeInput.addEventListener('input', () => {
-          renderNewJobPartResults()
-        })
-      }
     }
 
     const renderNewJobShopContext = () => {
@@ -3130,6 +3210,9 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
             type: 'part',
             partId: item.partId,
             title: item.title,
+            ...(item.custom && localFirst.isWorkshopStaffRole()
+              ? { cost: Math.max(0, Number(item.cost) || 0) }
+              : {}),
             ...(item.jobDescription ? { description: item.jobDescription } : {}),
             itemPrice,
             labourPrice: labourPriceVal,
@@ -3345,13 +3428,6 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
       })
     }
 
-    wrapper.querySelectorAll('[data-status-filter]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        statusFilter = btn.getAttribute('data-status-filter')
-        render()
-      })
-    })
-
     wrapper.querySelectorAll('[data-action="change-status"]').forEach((sel) => {
       sel.addEventListener('change', () => {
         const jobId = sel.getAttribute('data-job-id')
@@ -3458,6 +3534,8 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
           pendingNewJobParts = []
           pendingDeepLinkParts = []
           newJobMaxPriceValue = '45'
+          newJobOtherFormOpen = false
+          newJobOtherDraft = { title: '', itemPrice: '0', labourPrice: '0', cost: '0' }
         }
         if (typeof syncCreateFormShopContext === 'function') {
           syncCreateFormShopContext()

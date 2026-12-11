@@ -6,37 +6,6 @@ function escapeHtml(val) {
     .replace(/>/g, '&gt;')
 }
 
-export function partMatchesBikeMake(part, bikeMake) {
-  const makeNorm = String(bikeMake || '')
-    .trim()
-    .toLowerCase()
-  if (!makeNorm || makeNorm.length < 2) return 0
-  const pMake = String(part?.make || '')
-    .trim()
-    .toLowerCase()
-  if (pMake && (pMake === makeNorm || pMake.includes(makeNorm) || makeNorm.includes(pMake))) {
-    return 2
-  }
-  const text = [part?.title, part?.displayName, part?.model, part?.category]
-    .filter(Boolean)
-    .join(' ')
-    .toLowerCase()
-  if (text.includes(makeNorm)) {
-    return 1
-  }
-  return 0
-}
-
-export function getPartQtyMap(services = []) {
-  const counts = new Map()
-  ;(services || []).forEach((s) => {
-    if (!s || s.type === 'labour' || !s.partId) return
-    const qty = Number(s.num) > 0 ? Number(s.num) : 1
-    counts.set(s.partId, (counts.get(s.partId) || 0) + qty)
-  })
-  return counts
-}
-
 export function getPartSortWeight(part) {
   if (!part || part.weight === undefined || part.weight === null || part.weight === '') {
     return Infinity
@@ -45,7 +14,7 @@ export function getPartSortWeight(part) {
   return Number.isFinite(num) ? num : Infinity
 }
 
-export function filterPartsList(parts, query, bikeMake = '') {
+export function filterPartsList(parts, query) {
   const q = String(query || '')
     .trim()
     .toLowerCase()
@@ -69,12 +38,7 @@ export function filterPartsList(parts, query, bikeMake = '') {
           .toLowerCase()
         return tokens.every((tok) => haystack.includes(tok))
       })
-  const hasMake = String(bikeMake || '').trim().length >= 2
   filtered.sort((a, b) => {
-    if (hasMake) {
-      const makeDiff = partMatchesBikeMake(b, bikeMake) - partMatchesBikeMake(a, bikeMake)
-      if (makeDiff !== 0) return makeDiff
-    }
     return getPartSortWeight(a) - getPartSortWeight(b)
   })
   return filtered
@@ -94,40 +58,20 @@ function createTreeNode(name, fullPath) {
     children: new Map(),
     items: [],
     totalCount: 0,
-    selectedQty: 0,
     minWeight: Infinity
   }
 }
 
-function getSelectedQtyForPart(qtyByPartId, partId) {
-  if (!qtyByPartId || !partId) return 0
-  const raw =
-    typeof qtyByPartId.get === 'function' ? qtyByPartId.get(partId) : qtyByPartId[partId]
-  const num = Number(raw)
-  return Number.isFinite(num) && num > 0 ? num : 0
-}
-
-function buildCategoryTree(list, makeLabel, isMakeSection, qtyByPartId = null) {
+function buildCategoryTree(list) {
   const root = createTreeNode('', '')
 
   list.forEach((part) => {
-    let segments = splitCategorySegments(part?.category)
-    if (isMakeSection && makeLabel) {
-      if (
-        segments.length === 0 ||
-        segments[0].toLowerCase() !== makeLabel.toLowerCase()
-      ) {
-        segments = [makeLabel, ...segments]
-      }
-    } else if (segments.length === 0) {
-      segments = ['Other']
-    }
+    const segments = splitCategorySegments(part?.category)
+    if (segments.length === 0) segments.push('Other')
 
     const partWeight = getPartSortWeight(part)
-    const partSelectedQty = getSelectedQtyForPart(qtyByPartId, part?.id)
     let curr = root
     curr.totalCount += 1
-    curr.selectedQty += partSelectedQty
     if (partWeight < curr.minWeight) curr.minWeight = partWeight
     let pathSoFar = ''
     segments.forEach((seg) => {
@@ -138,7 +82,6 @@ function buildCategoryTree(list, makeLabel, isMakeSection, qtyByPartId = null) {
       }
       curr = curr.children.get(key)
       curr.totalCount += 1
-      curr.selectedQty += partSelectedQty
       if (partWeight < curr.minWeight) curr.minWeight = partWeight
     })
     curr.items.push(part)
@@ -204,9 +147,6 @@ function getEntryLabel(entry) {
 
 function renderLevelContents(entries, showCatOnFlatRows, depth, renderRow) {
   const sortedEntries = [...entries].sort((a, b) => {
-    const aMake = a.isMakeSection ? 1 : 0
-    const bMake = b.isMakeSection ? 1 : 0
-    if (aMake !== bMake) return bMake - aMake
     const wa = getEntryWeight(a)
     const wb = getEntryWeight(b)
     if (wa !== wb) return wa - wb
@@ -219,7 +159,7 @@ function renderLevelContents(entries, showCatOnFlatRows, depth, renderRow) {
   const categoryButtons = []
   const flatItemsHtml = []
 
-  sortedEntries.forEach(({ node, isMakeSection, isDirectItem, item }) => {
+  sortedEntries.forEach(({ node, isDirectItem, item }) => {
     if (isDirectItem) {
       flatItemsHtml.push(renderRow(item, showCatOnFlatRows))
       return
@@ -231,22 +171,12 @@ function renderLevelContents(entries, showCatOnFlatRows, depth, renderRow) {
       return
     }
     const { node: target, displayName } = compressSingleChildChain(node)
-    const hasSelected = target.selectedQty > 0
-    const btnClasses = [
-      'part-picker-cat-btn',
-      isMakeSection && depth === 0 ? 'part-picker-cat-btn-make' : '',
-      hasSelected ? 'part-picker-cat-btn-selected' : ''
-    ]
-      .filter(Boolean)
-      .join(' ')
-    const countLabel = hasSelected
-      ? `${target.totalCount} items · ${target.selectedQty} added`
-      : `${target.totalCount} items`
+    const countLabel = `${target.totalCount} items`
 
     categoryButtons.push(`
       <button
         type="button"
-        class="${btnClasses}"
+        class="part-picker-cat-btn"
         data-part-category="${escapeHtml(target.fullPath)}"
         data-tree-depth="${depth}"
       >
@@ -273,50 +203,25 @@ function renderLevelContents(entries, showCatOnFlatRows, depth, renderRow) {
  * Render search/catalogue parts with small wrapping category buttons that drill down
  * to show only the selected category's subcategories and parts.
  */
-export function renderGroupedPartResultsHtml(matches, bikeMake, renderRow, options = {}) {
+export function renderGroupedPartResultsHtml(matches, renderRow, options = {}) {
   const all = matches || []
   if (all.length === 0) return ''
-  const makeLabel = String(bikeMake || '').trim()
-  const makeMatches = []
-  const rest = []
-  all.forEach((p) => {
-    if (partMatchesBikeMake(p, makeLabel) > 0) {
-      makeMatches.push(p)
-    } else {
-      rest.push(p)
-    }
-  })
-
-  const qtyByPartId = options?.qtyByPartId || null
-  const trees = []
-  if (makeMatches.length > 0) {
-    trees.push({
-      root: buildCategoryTree(makeMatches, makeLabel, true, qtyByPartId),
-      isMakeSection: true
-    })
-  }
-  if (rest.length > 0) {
-    trees.push({
-      root: buildCategoryTree(rest, makeLabel, false, qtyByPartId),
-      isMakeSection: false
-    })
-  }
+  const tree = buildCategoryTree(all)
 
   const rawPath = String(options?.catPath || '').trim()
   const segments = rawPath ? splitCategorySegments(rawPath) : []
 
   if (segments.length > 0) {
     const selectedEntries = []
-    trees.forEach(({ root, isMakeSection }) => {
-      const target = findNodeInTree(root, segments)
-      if (!target) return
+    const target = findNodeInTree(tree, segments)
+    if (target) {
       target.children.forEach((child) => {
-        selectedEntries.push({ node: child, isMakeSection })
+        selectedEntries.push({ node: child })
       })
       target.items.forEach((item) => {
-        selectedEntries.push({ isDirectItem: true, item, isMakeSection })
+        selectedEntries.push({ isDirectItem: true, item })
       })
-    })
+    }
     if (selectedEntries.length > 0) {
       return (
         renderBreadcrumbsHtml(segments) +
@@ -326,10 +231,8 @@ export function renderGroupedPartResultsHtml(matches, bikeMake, renderRow, optio
   }
 
   const rootEntries = []
-  trees.forEach(({ root, isMakeSection }) => {
-    root.children.forEach((child) => {
-      rootEntries.push({ node: child, isMakeSection })
-    })
+  tree.children.forEach((child) => {
+    rootEntries.push({ node: child })
   })
   return renderLevelContents(rootEntries, true, 0, renderRow)
 }

@@ -675,19 +675,38 @@ describe('Parts Catalogue, Pictures & Storefront Pages', () => {
     expect(resultsText1).toContain('Schwalbe Marathon Plus 700x35')
     expect(resultsText1).not.toContain('KMC X10 10-Speed Chain')
 
-    // Click + Add twice on the tyre (stages qty=2)
+    // Click each item itself to stage it; repeated clicks increment quantity.
     jobsContainer.querySelector('[data-action="stage-new-job-part"][data-part-id="p_tyre_1"]').click()
     jobsContainer.querySelector('[data-action="stage-new-job-part"][data-part-id="p_tyre_1"]').click()
 
-    // Now search for tube and add it
+    // Now search for tube and click its tile.
     searchInp.value = 'CON-TUBE'
     searchInp.dispatchEvent(new Event('input', { bubbles: true }))
     jobsContainer.querySelector('[data-action="stage-new-job-part"][data-part-id="p_tube_1"]').click()
 
+    jobsContainer.querySelector('[data-action="open-other-part"]').click()
+    const otherForm = jobsContainer.querySelector('[data-testid="new-job-other-form"]')
+    expect(otherForm).not.toBeNull()
+    expect(otherForm.querySelector('#new-job-other-cost')).not.toBeNull()
+    otherForm.querySelector('#new-job-other-name').value = 'Brake cable end'
+    otherForm.querySelector('#new-job-other-name').dispatchEvent(new Event('input', { bubbles: true }))
+    otherForm.querySelector('#new-job-other-item-price').value = '6'
+    otherForm
+      .querySelector('#new-job-other-item-price')
+      .dispatchEvent(new Event('input', { bubbles: true }))
+    otherForm.querySelector('#new-job-other-labour-price').value = '4'
+    otherForm
+      .querySelector('#new-job-other-labour-price')
+      .dispatchEvent(new Event('input', { bubbles: true }))
+    otherForm.querySelector('#new-job-other-cost').value = '1.25'
+    otherForm.querySelector('#new-job-other-cost').dispatchEvent(new Event('input', { bubbles: true }))
+    otherForm.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
+
     const stagedText = jobsContainer.querySelector('[data-testid="new-job-staged-parts"]').textContent
     expect(stagedText).toContain('Schwalbe Marathon Plus 700x35')
     expect(stagedText).toContain('Continental Race 28 Inner Tube')
-    expect(stagedText).toContain('Selected Parts (3)')
+    expect(stagedText).toContain('Brake cable end')
+    expect(stagedText).toContain('Selected Parts (4)')
 
     // Save job and verify both staged parts and quantities are saved
     jobsContainer.querySelector('#btn-save-job').click()
@@ -704,6 +723,10 @@ describe('Parts Catalogue, Pictures & Storefront Pages', () => {
     expect(tyreSvc.num).toBe(2)
     expect(tubeSvc).toBeDefined()
     expect(tubeSvc.num).toBe(1)
+    const customSvc = createdJob.services.find((s) => s.title === 'Brake cable end')
+    expect(customSvc).toMatchObject({ itemPrice: 6, labourPrice: 4, cost: 1.25 })
+    expect(localFirst.getPerHabitPayload(createdJob).services.find((s) => s.title === 'Brake cable end')).not
+      .toHaveProperty('cost')
 
     // 2. Job Detail page: shows link to /parts (without redundant custom/select forms),
     //    searches for "kmc" in the new parts picker, and adds chain via quick-add button
@@ -728,10 +751,40 @@ describe('Parts Catalogue, Pictures & Storefront Pages', () => {
 
     const updatedJob = localFirst.state.habits.find((j) => j.id === createdJob.id)
     expect(updatedJob.services.some((s) => s.partId === 'p_chain_1')).toBe(true)
-    expect(updatedJob.services.length).toBe(3)
+    expect(updatedJob.services.length).toBe(4)
   })
 
-  it('prioritizes parts matching the bike make at the top of the part picker in Create Job and JobView', async () => {
+  it('lets customers add Other parts without exposing a private cost field', async () => {
+    localFirst.setRole('customer', { displayName: 'Bike Owner' })
+    await localFirst.saveJob({
+      id: 'job_customer_other',
+      name: 'Customer Bike',
+      status: 'Booked',
+      services: []
+    })
+
+    const detailContainer = document.createElement('div')
+    const cleanup = renderJobView(detailContainer, {}, { id: 'job_customer_other' })
+    detailContainer.querySelector('[data-action="open-other-part"]').click()
+
+    const form = detailContainer.querySelector('[data-testid="detail-other-form"]')
+    expect(form).not.toBeNull()
+    expect(form.querySelector('#detail-other-cost')).toBeNull()
+    form.querySelector('#detail-other-name').value = 'Custom bell'
+    form.querySelector('#detail-other-item-price').value = '8'
+    form.querySelector('#detail-other-labour-price').value = '2'
+    form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
+    await new Promise((resolve) => setTimeout(resolve, 20))
+
+    const customService = localFirst.state.jobs
+      .find((job) => job.id === 'job_customer_other')
+      .services.find((service) => service.title === 'Custom bell')
+    expect(customService).toMatchObject({ itemPrice: 8, labourPrice: 2, price: 10 })
+    expect(customService).not.toHaveProperty('cost')
+    cleanup()
+  })
+
+  it('does not prioritize parts by bike make in Create Job or JobView pickers', async () => {
     localFirst.setRole('shop', { displayName: 'Camden Bikefix', shopName: 'Camden Bikefix' })
     await localFirst.savePart({
       id: 'p_gen_1',
@@ -755,8 +808,7 @@ describe('Parts Catalogue, Pictures & Storefront Pages', () => {
       labourPrice: 12
     })
 
-    // 1. In Create Job form, typing "Brompton" into Bike Make puts the Brompton category button first,
-    //    and clicking it drills down so only the Brompton parts are shown
+    // 1. Changing the bike make does not change the parts list or add a make-specific category.
     const jobsContainer = document.createElement('div')
     renderJobsView(jobsContainer, {})
     jobsContainer.querySelector('#btn-toggle-create').click()
@@ -768,35 +820,37 @@ describe('Parts Catalogue, Pictures & Storefront Pages', () => {
     const newJobCatBtns = Array.from(
       jobsContainer.querySelectorAll('[data-testid="new-job-part-results"] button.part-picker-cat-btn')
     )
-    expect(newJobCatBtns[0].getAttribute('data-part-category')).toBe('Brompton - General')
-    expect(newJobCatBtns[0].classList.contains('part-picker-cat-btn-make')).toBe(true)
-    expect(newJobCatBtns[0].textContent).toContain('2 items')
-    expect(jobsContainer.querySelector('[data-testid="new-job-part-results"]').textContent).toContain(
-      'Generic Inner Tube'
-    )
-
+    expect(newJobCatBtns[0].getAttribute('data-part-category')).toBe('General')
+    expect(newJobCatBtns[0].classList.contains('part-picker-cat-btn-make')).toBe(false)
+    expect(newJobCatBtns[0].textContent).toContain('3 items')
     newJobCatBtns[0].click()
     const newJobDrilledRowEls = Array.from(
-      jobsContainer.querySelectorAll('[data-testid="new-job-part-results"] .part-picker-row')
+      jobsContainer.querySelectorAll('[data-testid="new-job-part-results"] [data-action="stage-new-job-part"]')
     )
-    const newJobDrilledRows = newJobDrilledRowEls.map((r) => r.textContent)
-    expect(newJobDrilledRows.length).toBe(2)
-    expect(newJobDrilledRows[0]).toContain('Hinge Clamp Plate')
-    expect(newJobDrilledRowEls[0].classList.contains('part-picker-row-make')).toBe(true)
-    expect(newJobDrilledRows[1]).toContain('Brompton Rear Mudguard')
+    expect(newJobDrilledRowEls.length).toBe(3)
+    expect(newJobDrilledRowEls.map((row) => row.textContent).join(' ')).toContain('Hinge Clamp Plate')
+    expect(newJobDrilledRowEls.map((row) => row.textContent).join(' ')).toContain(
+      'Brompton Rear Mudguard'
+    )
+    expect(newJobDrilledRowEls.every((row) => row.tagName === 'BUTTON')).toBe(true)
+    expect(newJobDrilledRowEls.some((row) => row.querySelector('button'))).toBe(false)
+    expect(newJobDrilledRowEls.some((row) => row.classList.contains('part-picker-row-make'))).toBe(
+      false
+    )
+    expect(jobsContainer.querySelector('[data-testid="new-job-part-results"] .part-picker-add-btn')).toBeNull()
     expect(
       jobsContainer.querySelector('[data-testid="new-job-part-results"]').textContent
-    ).not.toContain('Generic Inner Tube')
+    ).toContain('Generic Inner Tube')
 
     // Breadcrumb "All" returns back to the root category view
     jobsContainer
       .querySelector('[data-testid="new-job-part-results"] [data-part-cat-path=""]')
       .click()
-    expect(jobsContainer.querySelector('[data-testid="new-job-part-results"]').textContent).toContain(
+    expect(jobsContainer.querySelector('[data-testid="new-job-part-results"]').textContent).not.toContain(
       'Generic Inner Tube'
     )
 
-    // 2. On JobView for a Brompton job, Brompton category button appears first at the top
+    // 2. JobView also shows normal categories and item tiles regardless of the bike make.
     await localFirst.saveJob({
       id: 'job_brompton_rank',
       name: 'Brompton C Line',
@@ -808,13 +862,14 @@ describe('Parts Catalogue, Pictures & Storefront Pages', () => {
     const detailCatBtns = Array.from(
       detailContainer.querySelectorAll('[data-testid="detail-part-results"] button.part-picker-cat-btn')
     )
-    expect(detailCatBtns[0].getAttribute('data-part-category')).toBe('Brompton - General')
+    expect(detailCatBtns[0].getAttribute('data-part-category')).toBe('General')
     detailCatBtns[0].click()
     const detailRows = Array.from(
-      detailContainer.querySelectorAll('[data-testid="detail-part-results"] .part-picker-row')
+      detailContainer.querySelectorAll('[data-testid="detail-part-results"] [data-detail-quick-add-part]')
     ).map((r) => r.textContent)
-    expect(detailRows[0]).toContain('Hinge Clamp Plate')
-    expect(detailRows[1]).toContain('Brompton Rear Mudguard')
+    expect(detailRows.length).toBe(3)
+    expect(detailRows.join(' ')).toContain('Hinge Clamp Plate')
+    expect(detailRows.join(' ')).toContain('Brompton Rear Mudguard')
     detailContainer
       .querySelector('[data-testid="detail-part-results"] [data-part-cat-path=""]')
       .click()
@@ -857,9 +912,12 @@ describe('Parts Catalogue, Pictures & Storefront Pages', () => {
       'KoolStop Brake Pads'
     )
 
-    // Clicking Tyres hides Brompton/Brakes and shows ONLY the 8 Tyres + All / Tyres breadcrumbs
+    // Clicking Tyres shows only its 8 parts plus the category breadcrumb.
     tyresBtn.click()
-    expect(detailContainer.querySelectorAll('[data-testid="detail-part-results"] .part-picker-row').length).toBe(8)
+    expect(
+      detailContainer.querySelectorAll('[data-testid="detail-part-results"] [data-detail-quick-add-part]')
+        .length
+    ).toBe(8)
     expect(detailContainer.querySelector('[data-testid="detail-part-results"]').textContent).not.toContain(
       'KoolStop Brake Pads'
     )
@@ -920,7 +978,7 @@ describe('Parts Catalogue, Pictures & Storefront Pages', () => {
 
     chainsBtn.click()
     const chainRows = Array.from(
-      detailContainer.querySelectorAll('[data-testid="detail-part-results"] .part-picker-row')
+      detailContainer.querySelectorAll('[data-testid="detail-part-results"] [data-detail-quick-add-part]')
     ).map((r) => r.textContent)
     expect(chainRows.length).toBe(2)
     expect(chainRows.join(' ')).toContain('KMC X11 Chain')
@@ -2191,7 +2249,21 @@ describe('Parts Catalogue, Pictures & Storefront Pages', () => {
     const cleanupShopJobs = renderJobsView(shopJobsEl, {}, {}, { section: 'jobs' })
     expect(shopJobsEl.querySelector('[data-testid="shop-jobs-filter-bar"]')).not.toBeNull()
     expect(shopJobsEl.querySelectorAll('[data-status-filter]').length).toBe(7)
+    expect(shopJobsEl.querySelector('[data-status-filter="All"]')).toBeNull()
     expect(shopJobsEl.querySelector('[data-status-filter="filed"]')).toBeNull()
+    expect(shopJobsEl.querySelector('[data-testid="job-status-categories"]')).not.toBeNull()
+    expect(
+      shopJobsEl.querySelector('[data-testid="job-status-categories"]')
+        .compareDocumentPosition(shopJobsEl.querySelector('.jobs-header')) &
+        Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy()
+    expect(shopJobsEl.querySelector('[data-status-filter="Booked"]')?.getAttribute('href')).toBe(
+      '/jobs?status=Booked'
+    )
+    expect(shopJobsEl.querySelector('[data-status-filter="Booked"]')?.getAttribute('aria-current')).toBe(
+      'page'
+    )
+    expect(shopJobsEl.querySelector('[data-status-filter="ToDo"]')?.textContent).toContain('(1)')
     expect(shopJobsEl.querySelector('[data-testid="jobs-list"]')).not.toBeNull()
     expect(shopJobsEl.querySelector('[data-testid="btn-new-job"]')).not.toBeNull()
     expect(shopJobsEl.querySelector('[data-testid="btn-jobs-link"]')).toBeNull()
@@ -2240,6 +2312,9 @@ describe('Parts Catalogue, Pictures & Storefront Pages', () => {
     const recJobsEl = document.createElement('div')
     const cleanupRecJobs = renderJobsView(recJobsEl, {}, {}, { section: 'jobs' })
     expect(recJobsEl.querySelector('[data-testid="receptionist-inshop-panel"]')).not.toBeNull()
+    expect(recJobsEl.querySelectorAll('[data-status-filter]').length).toBe(6)
+    expect(recJobsEl.querySelector('[data-status-filter="Booked"]')?.textContent).toContain('(0)')
+    expect(recJobsEl.querySelector('[data-status-filter="ToDo"]')?.textContent).toContain('(1)')
     expect(recJobsEl.querySelector('[data-testid="jobs-list"]')).not.toBeNull()
     cleanupRecJobs()
 
@@ -2439,7 +2514,7 @@ describe('Parts Catalogue, Pictures & Storefront Pages', () => {
       id: 'job_legacy_shop_id',
       shopId: 'shop_legacy_default',
       name: 'Brompton P Line',
-      status: 'ToDo',
+      status: 'Booked',
       services: [{ id: 'srv_existing', title: 'Initial Safety Check', price: 25, num: 1 }]
     })
 
@@ -2514,7 +2589,7 @@ describe('Parts Catalogue, Pictures & Storefront Pages', () => {
     cleanupJobs()
   })
 
-  it('shows inline quantity in the Add button with a minus button in JobView and Create Job instead of top qty inputs', async () => {
+  it('adds parts by clicking their tile without picker quantity or remove controls', async () => {
     localFirst.setRole('shop', { displayName: 'Alex', shopName: 'Camden Cycles' })
     await localFirst.savePart({
       id: 'p_step_1',
@@ -2523,39 +2598,27 @@ describe('Parts Catalogue, Pictures & Storefront Pages', () => {
       labourPrice: 10
     })
 
-    // 1. Create Job form: starts as "+ Add" with no minus button, switches to "−" + "+ Add (1)" -> "+ Add (2)" and back down
+    // 1. Create Job tiles add once per click and have no nested action controls.
     const jobsEl = document.createElement('div')
     const cleanupJobs = renderJobsView(jobsEl, {})
     jobsEl.querySelector('#btn-toggle-create').click()
 
-    let stageAddBtn = jobsEl.querySelector('[data-action="stage-new-job-part"][data-part-id="p_step_1"]')
-    expect(stageAddBtn.textContent.trim()).toBe('+ Add')
-    expect(jobsEl.querySelector('[data-action="unstage-new-job-part"][data-part-id="p_step_1"]')).toBeNull()
-
+    const stageAddBtn = jobsEl.querySelector(
+      '[data-action="stage-new-job-part"][data-part-id="p_step_1"]'
+    )
+    expect(stageAddBtn.tagName).toBe('BUTTON')
+    expect(stageAddBtn.textContent).not.toContain('Add')
+    expect(stageAddBtn.querySelector('button')).toBeNull()
+    expect(stageAddBtn.classList.contains('part-picker-row-selected')).toBe(false)
+    expect(jobsEl.querySelector('[data-action="unstage-new-job-part"]')).toBeNull()
     stageAddBtn.click()
-    stageAddBtn = jobsEl.querySelector('[data-action="stage-new-job-part"][data-part-id="p_step_1"]')
-    let stageDecBtn = jobsEl.querySelector('[data-action="unstage-new-job-part"][data-part-id="p_step_1"]')
-    expect(stageAddBtn.textContent.trim()).toBe('+ Add (1)')
-    expect(stageDecBtn).not.toBeNull()
-
     stageAddBtn.click()
-    expect(
-      jobsEl.querySelector('[data-action="stage-new-job-part"][data-part-id="p_step_1"]').textContent.trim()
-    ).toBe('+ Add (2)')
-
-    jobsEl.querySelector('[data-action="unstage-new-job-part"][data-part-id="p_step_1"]').click()
-    expect(
-      jobsEl.querySelector('[data-action="stage-new-job-part"][data-part-id="p_step_1"]').textContent.trim()
-    ).toBe('+ Add (1)')
-
-    jobsEl.querySelector('[data-action="unstage-new-job-part"][data-part-id="p_step_1"]').click()
-    expect(
-      jobsEl.querySelector('[data-action="stage-new-job-part"][data-part-id="p_step_1"]').textContent.trim()
-    ).toBe('+ Add')
-    expect(jobsEl.querySelector('[data-action="unstage-new-job-part"][data-part-id="p_step_1"]')).toBeNull()
+    expect(jobsEl.querySelector('[data-testid="new-job-staged-parts"]').textContent).toContain(
+      'Selected Parts (2)'
+    )
     cleanupJobs()
 
-    // 2. Job Detail page: top qty input is removed, Add button increments existing row and minus decrements/removes
+    // 2. Job Detail item clicks add quantity, with no remove control in the picker.
     await localFirst.saveJob({
       id: 'job_stepper_detail',
       name: 'Trek Domane',
@@ -2567,47 +2630,24 @@ describe('Parts Catalogue, Pictures & Storefront Pages', () => {
     const cleanupDetail = renderJobView(detailEl, {}, { id: 'job_stepper_detail' })
     expect(detailEl.querySelector('#detail-catalogue-part-qty')).toBeNull()
 
-    let quickAddBtn = detailEl.querySelector('[data-detail-quick-add-part="p_step_1"]')
-    expect(quickAddBtn.textContent.trim()).toBe('+ Add')
+    const quickAddBtn = detailEl.querySelector('[data-detail-quick-add-part="p_step_1"]')
+    expect(quickAddBtn.tagName).toBe('BUTTON')
+    expect(quickAddBtn.textContent).toContain('Continental Ultra Sport Tyre')
+    expect(quickAddBtn.querySelector('button')).toBeNull()
     expect(detailEl.querySelector('[data-detail-quick-dec-part="p_step_1"]')).toBeNull()
 
     quickAddBtn.click()
     await new Promise((r) => setTimeout(r, 20))
-    expect(
-      detailEl.querySelector('[data-detail-quick-add-part="p_step_1"]').textContent.trim()
-    ).toBe('+ Add (1)')
-    expect(detailEl.querySelector('[data-detail-quick-dec-part="p_step_1"]')).not.toBeNull()
-
     detailEl.querySelector('[data-detail-quick-add-part="p_step_1"]').click()
     await new Promise((r) => setTimeout(r, 20))
-    expect(
-      detailEl.querySelector('[data-detail-quick-add-part="p_step_1"]').textContent.trim()
-    ).toBe('+ Add (2)')
-    let job = localFirst.state.jobs.find((j) => j.id === 'job_stepper_detail')
+    const job = localFirst.state.jobs.find((j) => j.id === 'job_stepper_detail')
     expect(job.services.length).toBe(1)
     expect(job.services[0].num).toBe(2)
-
-    detailEl.querySelector('[data-detail-quick-dec-part="p_step_1"]').click()
-    await new Promise((r) => setTimeout(r, 20))
-    expect(
-      detailEl.querySelector('[data-detail-quick-add-part="p_step_1"]').textContent.trim()
-    ).toBe('+ Add (1)')
-    job = localFirst.state.jobs.find((j) => j.id === 'job_stepper_detail')
-    expect(job.services.length).toBe(1)
-    expect(job.services[0].num).toBe(1)
-
-    detailEl.querySelector('[data-detail-quick-dec-part="p_step_1"]').click()
-    await new Promise((r) => setTimeout(r, 20))
-    expect(
-      detailEl.querySelector('[data-detail-quick-add-part="p_step_1"]').textContent.trim()
-    ).toBe('+ Add')
     expect(detailEl.querySelector('[data-detail-quick-dec-part="p_step_1"]')).toBeNull()
-    job = localFirst.state.jobs.find((j) => j.id === 'job_stepper_detail')
-    expect(job.services.length).toBe(0)
     cleanupDetail()
   })
 
-  it('renders part picker and catalogue items in rounded-square tile grids with make-match and selected states', async () => {
+  it('renders catalogue tiles and clickable part tiles without picker selection states', async () => {
     localFirst.setRole('shop', { displayName: 'Alex', shopName: 'Camden Cycles' })
     await localFirst.savePart({
       id: 'p_tile_1',
@@ -2656,12 +2696,12 @@ describe('Parts Catalogue, Pictures & Storefront Pages', () => {
     expect(drilledCatTiles.length).toBe(2)
     cleanupCat()
 
-    // 2. JobView part picker renders make-match & selected tile classes inside part-picker-item-grid
+    // 2. JobView uses the whole item tile as the add control.
     await localFirst.saveJob({
       id: 'job_tile_grid',
       name: 'Brompton C Line',
       theBike: { make: 'Brompton', model: 'C Line' },
-      status: 'ToDo',
+      status: 'Booked',
       services: []
     })
     const detailEl = document.createElement('div')
@@ -2670,24 +2710,19 @@ describe('Parts Catalogue, Pictures & Storefront Pages', () => {
       '[data-testid="detail-part-results"] [data-testid="part-picker-item-grid"]'
     )
     expect(detailItemGrid).not.toBeNull()
-    const bromptonTile = detailItemGrid.querySelector('.part-picker-row')
-    expect(bromptonTile.classList.contains('part-picker-row-make')).toBe(true)
+    const bromptonTile = detailItemGrid.querySelector('[data-detail-quick-add-part="p_tile_1"]')
+    expect(bromptonTile.tagName).toBe('BUTTON')
+    expect(bromptonTile.classList.contains('part-picker-row-make')).toBe(false)
     expect(bromptonTile.classList.contains('part-picker-row-selected')).toBe(false)
+    expect(bromptonTile.querySelector('button')).toBeNull()
 
-    // Clicking + Add highlights the tile as selected, and clicking minus clears it
     detailEl.querySelector('[data-detail-quick-add-part="p_tile_1"]').click()
     await new Promise((r) => setTimeout(r, 20))
-    const selectedTile = detailEl.querySelector(
-      '[data-testid="detail-part-results"] [data-testid="part-picker-item-grid"] .part-picker-row'
+    const addedTile = detailEl.querySelector(
+      '[data-testid="detail-part-results"] [data-detail-quick-add-part="p_tile_1"]'
     )
-    expect(selectedTile.classList.contains('part-picker-row-selected')).toBe(true)
-
-    detailEl.querySelector('[data-detail-quick-dec-part="p_tile_1"]').click()
-    await new Promise((r) => setTimeout(r, 20))
-    const unselectedTile = detailEl.querySelector(
-      '[data-testid="detail-part-results"] [data-testid="part-picker-item-grid"] .part-picker-row'
-    )
-    expect(unselectedTile.classList.contains('part-picker-row-selected')).toBe(false)
+    expect(addedTile.classList.contains('part-picker-row-selected')).toBe(false)
+    expect(detailEl.querySelector('[data-detail-quick-dec-part="p_tile_1"]')).toBeNull()
 
     // 3. Selecting an item inside a category marks its category (and ancestor categories) as selected
     await localFirst.savePart({
@@ -2742,7 +2777,7 @@ describe('Parts Catalogue, Pictures & Storefront Pages', () => {
     detailEl2.querySelector('[data-detail-quick-add-part="p_tile_chain_1"]').click()
     await new Promise((r) => setTimeout(r, 20))
 
-    // Stepping up to Drivetrain: Chains is highlighted as selected, Cassettes is not
+    // Category counts stay simple and do not show selection state.
     detailEl2
       .querySelector('[data-testid="detail-part-results"] [data-part-cat-path="Drivetrain"]')
       .click()
@@ -2752,11 +2787,11 @@ describe('Parts Catalogue, Pictures & Storefront Pages', () => {
     const cassettesCatBtn = detailEl2.querySelector(
       '[data-testid="detail-part-results"] button.part-picker-cat-btn[data-part-category="Drivetrain - Cassettes"]'
     )
-    expect(chainsCatBtn.classList.contains('part-picker-cat-btn-selected')).toBe(true)
-    expect(chainsCatBtn.textContent).toContain('2 items · 2 added')
+    expect(chainsCatBtn.classList.contains('part-picker-cat-btn-selected')).toBe(false)
+    expect(chainsCatBtn.textContent).toContain('2 items')
     expect(cassettesCatBtn.classList.contains('part-picker-cat-btn-selected')).toBe(false)
 
-    // Stepping up to All: Drivetrain is highlighted as selected, Tyres is not
+    // Stepping up to All does not show added-state highlights.
     detailEl2.querySelector('[data-testid="detail-part-results"] [data-part-cat-path=""]').click()
     const drivetrainRootBtn = detailEl2.querySelector(
       '[data-testid="detail-part-results"] button.part-picker-cat-btn[data-part-category="Drivetrain"]'
@@ -2764,27 +2799,11 @@ describe('Parts Catalogue, Pictures & Storefront Pages', () => {
     const tyresRootBtn = detailEl2.querySelector(
       '[data-testid="detail-part-results"] button.part-picker-cat-btn[data-part-category="Tyres"]'
     )
-    expect(drivetrainRootBtn.classList.contains('part-picker-cat-btn-selected')).toBe(true)
-    expect(drivetrainRootBtn.textContent).toContain('4 items · 2 added')
+    expect(drivetrainRootBtn.classList.contains('part-picker-cat-btn-selected')).toBe(false)
+    expect(drivetrainRootBtn.textContent).toContain('4 items')
     expect(tyresRootBtn.classList.contains('part-picker-cat-btn-selected')).toBe(false)
 
-    // Removing the chain clears the selected highlight on Drivetrain
-    drivetrainRootBtn.click()
-    detailEl2
-      .querySelector(
-        '[data-testid="detail-part-results"] button.part-picker-cat-btn[data-part-category="Drivetrain - Chains"]'
-      )
-      .click()
-    detailEl2.querySelector('[data-detail-quick-dec-part="p_tile_chain_1"]').click()
-    await new Promise((r) => setTimeout(r, 20))
-    detailEl2.querySelector('[data-detail-quick-dec-part="p_tile_chain_1"]').click()
-    await new Promise((r) => setTimeout(r, 20))
-    detailEl2.querySelector('[data-testid="detail-part-results"] [data-part-cat-path=""]').click()
-    expect(
-      detailEl2
-        .querySelector('[data-testid="detail-part-results"] button.part-picker-cat-btn[data-part-category="Drivetrain"]')
-        .classList.contains('part-picker-cat-btn-selected')
-    ).toBe(false)
+    expect(detailEl2.querySelector('[data-detail-quick-dec-part]')).toBeNull()
     cleanupDetail2()
 
     // 4. JobsView cards have no action button row; clicking the card opens the job
@@ -2968,16 +2987,36 @@ describe('Parts Catalogue, Pictures & Storefront Pages', () => {
         make: 'Brompton',
         model: 'P Line',
         notes: 'Check code=1234 lock',
-        parts: [{ partId: 'part_draft_chain', num: 2 }],
+        parts: [
+          { partId: 'part_draft_chain', num: 2 },
+          {
+            type: 'other',
+            title: 'Emergency cable',
+            itemPrice: 3.5,
+            labourPrice: 4,
+            cost: 9876.54,
+            num: 1
+          }
+        ],
         triage: ['ebike_key']
       })
       expect(sampleHash.startsWith('#draft?')).toBe(true)
+      expect(sampleHash).not.toContain('9876.54')
       const parsedSample = parseNewJobDraftFromHash(sampleHash)
       expect(parsedSample).toMatchObject({
         make: 'Brompton',
         model: 'P Line',
         notes: 'Check code=1234 lock',
-        parts: [{ partId: 'part_draft_chain', num: 2 }],
+        parts: [
+          { partId: 'part_draft_chain', num: 2 },
+          {
+            type: 'other',
+            title: 'Emergency cable',
+            itemPrice: 3.5,
+            labourPrice: 4,
+            num: 1
+          }
+        ],
         triage: ['ebike_key']
       })
       window.history.replaceState(null, '', `/jobs/new${sampleHash}`)

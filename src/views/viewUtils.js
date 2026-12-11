@@ -3,7 +3,6 @@ import localFirst, {
   encodeGeohash,
   decodeGeohashBounds
 } from '../localFirst.js'
-import { partMatchesBikeMake } from '../partPicker.js'
 
 const gbpFormatter = new Intl.NumberFormat('en-GB', {
   style: 'currency',
@@ -518,41 +517,12 @@ export function formatPartPriceHtml(
 }
 
 export function renderPartPickerRowHtml(part, options = {}) {
-  const {
-    bikeMake = '',
-    app = null,
-    buttonAttrs = '',
-    minusButtonAttrs = '',
-    selectedQty = 0,
-    role = localFirst.state?.role
-  } = options
-  const isMakeMatch = partMatchesBikeMake(part, bikeMake) > 0
+  const { app = null, buttonAttrs = '', role = localFirst.state?.role } = options
   const safeImg = sanitizePartImageSrc(part.image)
-  const qty = Number(selectedQty) > 0 ? Math.floor(Number(selectedQty)) : 0
-  const actionHtml =
-    qty > 0
-      ? `<div class="part-picker-stepper" role="group" aria-label="${escapeAttr(part.title || 'Part')} quantity">
-          ${
-            minusButtonAttrs
-              ? `<button type="button" class="btn btn-secondary btn-sm part-picker-stepper-minus" ${minusButtonAttrs} aria-label="Remove one ${escapeAttr(part.title || 'part')}" title="Remove one">&minus;</button>`
-              : ''
-          }
-          <button type="button" class="btn btn-primary btn-sm part-picker-stepper-add" ${buttonAttrs} aria-label="Add another ${escapeAttr(part.title || 'part')} (${qty} added)" title="Add another">+ Add (${qty})</button>
-        </div>`
-      : `<button type="button" class="btn btn-secondary btn-sm part-picker-add-btn" ${buttonAttrs}>+ Add</button>`
-
-  const tileClasses = [
-    'part-picker-row',
-    qty > 0 ? 'part-picker-row-selected' : '',
-    isMakeMatch ? 'part-picker-row-make' : ''
-  ]
-    .filter(Boolean)
-    .join(' ')
-
   const priceHtml = formatPartPriceHtml(part, app, { role })
 
   return `
-    <div class="${tileClasses}">
+    <button type="button" class="part-picker-row part-picker-row-clickable" ${buttonAttrs}>
       <div class="part-picker-item-body">
         ${
           safeImg
@@ -574,10 +544,57 @@ export function renderPartPickerRowHtml(part, options = {}) {
           ${priceHtml ? `<span class="part-picker-price">${priceHtml}</span>` : ''}
         </div>
       </div>
-      <div class="part-picker-item-actions">
-        ${actionHtml}
+    </button>
+  `
+}
+
+export function renderOtherPartPickerOptionHtml() {
+  return `
+    <button
+      type="button"
+      class="part-picker-row part-picker-row-clickable part-picker-other-option"
+      data-action="open-other-part"
+    >
+      <span class="part-picker-title"><strong>Other</strong></span>
+      <span class="panel-hint">Add a custom part or service</span>
+    </button>
+  `
+}
+
+export function renderOtherPartFormHtml(prefix, includePrivateCost, values = {}) {
+  return `
+    <form class="part-picker-other-form" data-testid="${prefix}-other-form">
+      <div class="form-row-3">
+        <label class="form-field">
+          <span>Name</span>
+          <input type="text" id="${prefix}-other-name" value="${escapeAttr(values.title || '')}" required />
+        </label>
+        <label class="form-field">
+          <span>Part (£)</span>
+          <input type="number" id="${prefix}-other-item-price" min="0" step="0.01" value="${escapeAttr(values.itemPrice ?? 0)}" />
+        </label>
+        <label class="form-field">
+          <span>Labour (£)</span>
+          <input type="number" id="${prefix}-other-labour-price" min="0" step="0.01" value="${escapeAttr(values.labourPrice ?? 0)}" />
+        </label>
+        ${
+          includePrivateCost
+            ? `<label class="form-field">
+                <span>Cost (£, private)</span>
+              <input type="number" id="${prefix}-other-cost" min="0" step="0.01" value="${escapeAttr(values.cost ?? 0)}" />
+              </label>`
+            : ''
+        }
       </div>
-    </div>
+      <div class="card-actions">
+        <button type="submit" class="btn btn-primary btn-sm" data-action="${prefix}-add-other-part">
+          Add Other
+        </button>
+        <button type="button" class="btn btn-secondary btn-sm" data-action="${prefix}-cancel-other-part">
+          Cancel
+        </button>
+      </div>
+    </form>
   `
 }
 
@@ -718,6 +735,20 @@ export function serializeNewJobDraftToHash(draft = {}) {
   if (Array.isArray(draft.parts) && draft.parts.length > 0) {
     draft.parts.forEach((p) => {
       if (!p) return
+      if (p.type === 'other') {
+        const title = String(p.title || '').trim()
+        if (!title) return
+        params.append(
+          'other',
+          JSON.stringify({
+            title,
+            itemPrice: Math.max(0, Number(p.itemPrice) || 0),
+            labourPrice: Math.max(0, Number(p.labourPrice) || 0),
+            num: Math.max(1, parseInt(p.num ?? p.qty ?? 1, 10) || 1)
+          })
+        )
+        return
+      }
       const id = String(p.partId || p.id || '').trim()
       if (!id) return
       const qty = Math.max(1, parseInt(p.num ?? p.qty ?? 1, 10) || 1)
@@ -789,6 +820,26 @@ export function parseNewJobDraftFromHash(rawHash = '') {
       partTokens.push(...params.get('parts').split(','))
     }
     const parsedParts = partTokens.map(parsePartToken).filter((p) => p && p.partId)
+    const parsedOtherParts = params
+      .getAll('other')
+      .map((value) => {
+        try {
+          const item = JSON.parse(value)
+          const title = String(item?.title || '').trim()
+          if (!title) return null
+          return {
+            type: 'other',
+            title,
+            itemPrice: Math.max(0, Number(item.itemPrice) || 0),
+            labourPrice: Math.max(0, Number(item.labourPrice) || 0),
+            num: Math.max(1, parseInt(item.num ?? 1, 10) || 1)
+          }
+        } catch {
+          return null
+        }
+      })
+      .filter(Boolean)
+    parsedParts.push(...parsedOtherParts)
     if (parsedParts.length > 0) {
       draft.parts = parsedParts
     }

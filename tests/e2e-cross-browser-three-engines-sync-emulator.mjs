@@ -219,6 +219,7 @@ async function run() {
     )
 
     // Chromium Shop Owner receives Canyon Endurace in Pending Approval, Accepts & sends to ToDo
+    await shopPage.click('[data-status-filter="PendingApproval"]')
     await shopPage.waitForFunction(
       () =>
         (document.querySelector('[data-testid="pending-approval-section"]')?.textContent || '').includes(
@@ -231,6 +232,10 @@ async function run() {
     await shopPage.click(`[data-testid="btn-pending-accept-${pendingJobId}"]`)
     await shopPage.waitForFunction(
       () => !document.querySelector('[data-testid="pending-approval-section"]')
+    )
+    await shopPage.click('[data-status-filter="Booked"]')
+    await shopPage.waitForSelector(
+      `.job-card[data-job-id="${pendingJobId}"] [data-action="change-status"]`
     )
     await shopPage.selectOption(`.job-card[data-job-id="${pendingJobId}"] [data-action="change-status"]`, 'ToDo')
 

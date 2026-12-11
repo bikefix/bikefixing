@@ -265,7 +265,6 @@ export function renderPartsCatalogueHtml({
                 }</div>`
               : renderGroupedPartResultsHtml(
                   filteredParts,
-                  '',
                   (p) => {
                     const weightLabel =
                       p.weight !== undefined && p.weight !== '' ? `Weight ${p.weight}` : ''

@@ -172,16 +172,12 @@ async function run() {
     await shopPage.waitForFunction(
       () => {
         const pendingTab = document.querySelector('[data-testid="tab-pending-approval"]')
-        const jobsList = document.querySelector('[data-testid="jobs-list"]')
-        return (
-          pendingTab &&
-          pendingTab.textContent.includes('Pending Approval (1)') &&
-          jobsList &&
-          jobsList.textContent.includes('Brompton C Line')
-        )
+        return pendingTab && pendingTab.textContent.includes('Pending Approval (1)')
       },
       { timeout: 15000 }
     )
+    await shopPage.click('[data-status-filter="PendingApproval"]')
+    await shopPage.waitForSelector('[data-testid="pending-approval-section"]')
 
     // Customer opens their JobView to watch live status transitions
     await visPage.click('.job-card a[href^="/job/"]')
@@ -219,9 +215,10 @@ async function run() {
     // accepted in-process booking (`Brompton C Line`), `ToDo` excludes it, and workshop Bikes lists the bike.
     await shopPage.goto(`${server.baseUrl}/jobs?emulator=1`, { waitUntil: 'domcontentloaded' })
     await shopPage.waitForSelector('[data-testid="jobs-list"]')
-    assert.equal(
-      await shopPage.locator('[data-testid="tab-pending-approval"]').count(),
-      0,
+    const pendingApprovalTab = shopPage.locator('[data-testid="tab-pending-approval"]')
+    assert.equal(await pendingApprovalTab.count(), 1, 'Pending Approval category remains visible')
+    assert.ok(
+      (await pendingApprovalTab.textContent()).includes('Pending Approval (0)'),
       'Accepted booking must leave Pending Approval'
     )
     await shopPage.click('[data-status-filter="Ready"]')
@@ -237,7 +234,7 @@ async function run() {
           'Brompton C Line'
         )
     )
-    await shopPage.click('[data-status-filter="All"]')
+    await shopPage.click('[data-status-filter="Booked"]')
     assert.equal(
       await shopPage.$('[data-testid="bikes-list-section"]'),
       null,

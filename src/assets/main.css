@@ -565,6 +565,15 @@ input[type='search'] {
   gap: 12px;
 }
 
+.jobs-category-bar {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  padding: 8px 0;
+  background: var(--bg-dark);
+  border-bottom: 1px solid var(--border-dark);
+}
+
 .status-tabs {
   display: flex;
   flex-wrap: wrap;
@@ -580,6 +589,12 @@ input[type='search'] {
   border-radius: 4px;
   cursor: pointer;
   font-size: 0.8rem;
+}
+
+.status-tab[href] {
+  display: inline-flex;
+  align-items: center;
+  text-decoration: none;
 }
 
 .status-tab.active,
@@ -1107,28 +1122,32 @@ input[type='search'] {
   transition: border-color 0.15s ease, background 0.15s ease;
 }
 
+.part-picker-row-clickable {
+  appearance: none;
+  width: 100%;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.part-picker-other-option .panel-hint {
+  margin: 0;
+  font-size: 0.78rem;
+}
+
+.part-picker-other-form {
+  margin-top: 8px;
+  padding: 10px;
+  border: 1px solid var(--border-dark);
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.025);
+}
+
 .part-picker-row:hover,
 .part-picker-row:focus-within {
   border-color: var(--accent-color);
   background: rgba(237, 104, 3, 0.1);
-}
-
-.part-picker-row-make {
-  border-color: rgba(51, 182, 121, 0.55);
-  background: rgba(51, 182, 121, 0.14);
-}
-
-.part-picker-row-make:hover,
-.part-picker-row-make:focus-within {
-  border-color: var(--accent-color);
-  background: rgba(51, 182, 121, 0.2);
-}
-
-.part-picker-row-selected,
-.part-picker-row-selected:hover,
-.part-picker-row-selected:focus-within {
-  border-color: var(--accent-color);
-  background: rgba(237, 104, 3, 0.16);
 }
 
 .part-picker-item-body {
@@ -1146,40 +1165,6 @@ input[type='search'] {
   border-radius: 6px;
   border: 1px solid var(--border-dark);
   display: block;
-}
-
-.part-picker-item-actions {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  margin-top: auto;
-}
-
-.part-picker-add-btn {
-  width: 100%;
-}
-
-.part-picker-stepper {
-  display: flex;
-  align-items: stretch;
-  width: 100%;
-  gap: 4px;
-}
-
-.part-picker-stepper-minus {
-  min-width: 30px;
-  padding-left: 8px;
-  padding-right: 8px;
-  font-weight: 700;
-  flex-shrink: 0;
-}
-
-.part-picker-stepper-add {
-  flex: 1;
-  min-width: 0;
-  padding-left: 8px;
-  padding-right: 8px;
-  white-space: nowrap;
 }
 
 .part-picker-catalogue-head {
@@ -1285,16 +1270,6 @@ input[type='search'] {
     padding: 7px;
   }
 
-  .part-picker-stepper-minus {
-    min-width: 24px;
-    padding: 5px 5px;
-  }
-
-  .part-picker-stepper-add {
-    padding: 5px 5px;
-    font-size: 0.7rem;
-    letter-spacing: 0.02em;
-  }
 }
 
 /* UK Bike Shop Directory Autocomplete & Location Guess */
@@ -1473,33 +1448,6 @@ input[type='search'] {
 .part-picker-cat-btn:focus-visible {
   border-color: var(--accent-color);
   background: rgba(237, 104, 3, 0.14);
-}
-
-.part-picker-cat-btn-make {
-  border-color: rgba(51, 182, 121, 0.55);
-  background: rgba(51, 182, 121, 0.14);
-}
-
-.part-picker-cat-btn-make:hover,
-.part-picker-cat-btn-make:focus-visible {
-  border-color: var(--accent-color);
-  background: rgba(51, 182, 121, 0.22);
-}
-
-.part-picker-cat-btn-selected {
-  border-color: var(--accent-color);
-  background: #6e3004;
-  color: #ffffff;
-}
-
-.part-picker-cat-btn-selected:hover,
-.part-picker-cat-btn-selected:focus-visible {
-  border-color: var(--accent-color);
-  background: #873a05;
-}
-
-.part-picker-cat-btn-selected .part-picker-cat-btn-count {
-  color: rgba(255, 255, 255, 0.84);
 }
 
 .part-picker-cat-btn-name {

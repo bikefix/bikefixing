@@ -1577,6 +1577,7 @@ class LocalFirstCore extends EventTarget {
       title = '',
       itemPrice,
       labourPrice,
+      cost,
       num = 1,
       includeFittingLabour = true
     } = {}
@@ -1605,6 +1606,13 @@ class LocalFirstCore extends EventTarget {
       : 0
     const qty = Number(num) > 0 ? Number(num) : 1
     const resolvedPartId = cataloguePart ? cataloguePart.id : partId
+    const privateCost = Number(cost)
+    const hasPrivateCost =
+      this.isWorkshopStaffRole() &&
+      cost !== undefined &&
+      cost !== '' &&
+      Number.isFinite(privateCost) &&
+      privateCost >= 0
 
     if (
       resolvedPartId &&
@@ -1631,6 +1639,7 @@ class LocalFirstCore extends EventTarget {
       ...(resolvedDescription ? { description: resolvedDescription } : {}),
       itemPrice: resolvedItemPrice,
       labourPrice: resolvedLabourPrice,
+      ...(hasPrivateCost ? { cost: privateCost } : {}),
       price: resolvedItemPrice + resolvedLabourPrice,
       num: qty
     }
@@ -5753,7 +5762,14 @@ class LocalFirstCore extends EventTarget {
       customer: habit.customer || { name: '', phone: '', email: '' },
       phone: habit.phone || (habit.customer && habit.customer.phone) || '',
       email: habit.email || (habit.customer && habit.customer.email) || '',
-      services: Array.isArray(habit.services) ? habit.services : [],
+      services: Array.isArray(habit.services)
+        ? habit.services.map((service) => {
+            if (!service || typeof service !== 'object' || !('cost' in service)) return service
+            const sharedService = { ...service }
+            delete sharedService.cost
+            return sharedService
+          })
+        : [],
       due: habit.due || '',
       dueAtShop: habit.dueAtShop || '',
       ...(habit.booking && typeof habit.booking === 'object'

@@ -1590,9 +1590,11 @@ body.has-selected-shop-footer {
 }
 
 .selected-shop-footer {
+  position: fixed;
   left: 0;
   right: 0;
- z-index: 900;
+  bottom: 0; /* Hidden by default, slides up when a shop working TODO */
+  z-index: 900;
   background: rgba(24, 24, 27, 0.96);
   backdrop-filter: blur(8px);
   border-top: 2px solid var(--accent-color);

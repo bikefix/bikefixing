@@ -86,7 +86,8 @@ export const emulatorSuites = [
 export const standaloneSuites = [
   'tests/e2e-lan-sync-browser.mjs',
   'tests/e2e-workshop-roles-pwa.mjs',
-  'tests/e2e-routes-offline.mjs'
+  'tests/e2e-routes-offline.mjs',
+  'tests/e2e-job-capacity.mjs'
 ]
 
 const CLEAR_DB_URL =

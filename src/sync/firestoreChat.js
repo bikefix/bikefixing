@@ -423,6 +423,7 @@ export function createFirestoreChatMethods(core) {
                   const voiceNote = normalizeVoiceNote(m.voiceNote)
                   const msgText =
                     m.text || (voiceNote ? formatVoiceNoteLabel(voiceNote.durationSec) : '')
+                  const alreadyStoredLocally = Boolean(targetJob?.chat?.[m.msgId])
                   if (targetJob && m.msgId && (msgText || voiceNote)) {
                     if (!targetJob.chat) targetJob.chat = {}
                     const existingEntry = targetJob.chat[m.msgId]
@@ -447,7 +448,11 @@ export function createFirestoreChatMethods(core) {
                   }
 
                   // Trigger notification when a message is posted by a DIFFERENT public key
-                  if (msgWriterKey && msgWriterKey !== core.CLIENT_ID) {
+                  if (
+                    msgWriterKey &&
+                    msgWriterKey !== core.CLIENT_ID &&
+                    !alreadyStoredLocally
+                  ) {
                     core.NotificationService.notifyJobParticipants({
                       job: targetJob,
                       jobId: targetJob?.id || docId,
@@ -458,7 +463,8 @@ export function createFirestoreChatMethods(core) {
                       senderRole: m.senderRole || '',
                       text: m.text || '',
                       mediaUrl: m.mediaUrl || null,
-                      timestamp: m.timestamp || Date.now()
+                      timestamp: m.timestamp || Date.now(),
+                      persistSeenEvent: false
                     })
                   }
                 })
@@ -504,7 +510,8 @@ export function createFirestoreChatMethods(core) {
                         senderName: nextEnd.endedByName,
                         senderRole: nextEnd.endedByRole,
                         text: `${nextEnd.endedByName} ended the conversation`,
-                        timestamp: nextEnd.endedAt
+                        timestamp: nextEnd.endedAt,
+                        persistSeenEvent: false
                       })
                     }
                   }

@@ -194,7 +194,32 @@ describe('Public Shops, Map & Verification', () => {
       expect(mmsDeliveries[0].body).toContain('[Surly Long Haul Trucker] Sarah Connor:')
       expect(mmsDeliveries[0].writerPublicKey).toBe(customerPubKeyBase64)
 
-      // 3. Re-receiving the exact same snapshot does NOT duplicate notifications
+      // The deduplication marker must survive a reload, not just this service instance.
+      const savedState = JSON.parse(localStorage.getItem(STORAGE_KEYS.STATE))
+      const savedJob = savedState.jobs.find((job) => job.id === 'job_notify_1')
+      expect(savedJob._notifiedChatMessageIds).toContain(remoteMsgId)
+
+      localFirst._setupNotificationService()
+      const repeatedNotification = await localFirst.NotificationService.notifyJobParticipants({
+        job: localFirst.state.jobs.find((job) => job.id === 'job_notify_1'),
+        jobId: 'job_notify_1',
+        docId,
+        msgId: remoteMsgId,
+        writerPublicKey: customerPubKeyBase64,
+        senderName: 'Sarah Connor',
+        senderRole: 'customer',
+        text: 'Great, please also fit new mudguards while it is in the stand!'
+      })
+      expect(repeatedNotification).toMatchObject({ skipped: true, reason: 'already_notified' })
+
+      // Existing local chat history also suppresses a replay if an older app version
+      // persisted the message before its notification marker.
+      const currentJob = localFirst.state.jobs.find((job) => job.id === 'job_notify_1')
+      delete currentJob._notifiedChatMessageIds
+      localFirst.saveState(true)
+      localFirst._setupNotificationService()
+
+      // 3. Re-receiving the same snapshot after reload does NOT duplicate notifications
       chatSnapshotCallback({
         docs: [
           {

@@ -769,7 +769,8 @@ class LocalFirstCore extends EventTarget {
           senderRole = '',
           text = '',
           mediaUrl = null,
-          timestamp = Date.now()
+          timestamp = Date.now(),
+          persistSeenEvent = true
         } = eventPayload
 
         // Only notify when the message was posted by a DIFFERENT public key
@@ -782,6 +783,9 @@ class LocalFirstCore extends EventTarget {
         if (targetJob && msgId) {
           if (markEventIdSeen(targetJob, '_notifiedChatMessageIds', msgId, 100)) {
             return Promise.resolve({ skipped: true, reason: 'already_notified' })
+          }
+          if (persistSeenEvent && core.state?.jobs?.includes(targetJob)) {
+            core.saveState(true)
           }
         } else if (msgId && history.some((h) => h.msgId === msgId && h.docId === docId)) {
           return Promise.resolve({ skipped: true, reason: 'already_notified' })

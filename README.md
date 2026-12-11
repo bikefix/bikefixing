@@ -151,10 +151,10 @@ npm run test:unit
 # Full Playwright E2E suite (25 Firestore + Functions emulator suites + 4 standalone = 29 suites)
 npm run test:e2e:emulator
 
-# Local job capacity benchmark (persistence, edit, reload, search & rendering; excludes cloud/LAN sync)
+# Local job capacity benchmark (stops at first reload over 5 seconds; slow timings are reported, not failed)
 npm run test:e2e:emulator -- --only=job-capacity --suite-timeout=600000
-# Optional: set tested volumes and machine-specific timing budgets (milliseconds)
-JOB_CAPACITY_COUNTS=500,1000,2500,5000 JOB_CAPACITY_MAX_PERSIST_MS=5000 JOB_CAPACITY_MAX_RELOAD_MS=5000 JOB_CAPACITY_MAX_SEARCH_MS=1000 JOB_CAPACITY_MAX_EDIT_SAVE_MS=5000 npm run test:e2e:emulator -- --only=job-capacity --suite-timeout=600000
+# Optional: set tested volumes and machine-specific timing targets (reported only; excludes cloud/LAN sync)
+JOB_CAPACITY_COUNTS=500,1000,2500,5000,10000,20000,40000 JOB_CAPACITY_MAX_PERSIST_MS=5000 JOB_CAPACITY_MAX_RELOAD_MS=5000 JOB_CAPACITY_MAX_SEARCH_MS=1000 JOB_CAPACITY_MAX_EDIT_SAVE_MS=5000 npm run test:e2e:emulator -- --only=job-capacity --suite-timeout=600000
 
 # Watch or run targeted E2E suites in visible tiled browser windows
 npm run test:e2e:lifecycle      # 2-window full Firebase job lifecycle & chat test

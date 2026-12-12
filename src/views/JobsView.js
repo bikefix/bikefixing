@@ -414,7 +414,7 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
       window.location &&
       typeof window.history?.pushState === 'function'
     ) {
-      window.history.pushState({}, '', fullUrl)
+      window.history.pushState(window.history.state || {}, '', fullUrl)
     }
     return usedRouter
   }
@@ -432,7 +432,11 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
     const cleanTarget = String(targetPath || '/jobs').replace(/\/+$/, '') || '/'
     const curPath = (window.location.pathname || '/').replace(/\/+$/, '') || '/'
     if (curPath === cleanTarget) return
-    window.history.pushState({}, '', preserveEmulatorQuery(cleanTarget))
+    if (typeof app.router.record === 'function') {
+      app.router.record(preserveEmulatorQuery(cleanTarget))
+    } else {
+      window.history.pushState(window.history.state || {}, '', preserveEmulatorQuery(cleanTarget))
+    }
     if (app.route) {
       app.route.path = cleanTarget
     }
@@ -1551,7 +1555,7 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
             </p>
             <div class="role-toggle-row">
               <button type="button" class="btn btn-primary btn-sm" data-action="open-role-switcher">Switch Role</button>
-              <a href="/jobs" class="btn btn-secondary btn-sm">Back to Jobs</a>
+              <a href="/jobs" class="btn btn-secondary btn-sm" data-history-back>Back to Jobs</a>
             </div>
           </div>
         </div>
@@ -1583,7 +1587,7 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
             </p>
             <div class="role-toggle-row">
               <button type="button" class="btn btn-primary btn-sm" data-action="open-role-switcher">Switch Role</button>
-              <a href="/jobs" class="btn btn-secondary btn-sm">Back to Jobs</a>
+              <a href="/jobs" class="btn btn-secondary btn-sm" data-history-back>Back to Jobs</a>
             </div>
           </div>
         </div>
@@ -1604,7 +1608,7 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
             </p>
             <div class="role-toggle-row">
               <a href="/jobs/new" class="btn btn-primary btn-sm">Book a Repair Job</a>
-              <a href="/jobs" class="btn btn-secondary btn-sm">Back to Jobs</a>
+              <a href="/jobs" class="btn btn-secondary btn-sm" data-history-back>Back to Jobs</a>
             </div>
           </div>
         </div>

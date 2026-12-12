@@ -200,7 +200,7 @@ export function renderJobView(container, app, params = {}) {
             ${statusBanner ? `<div class="status-banner status-banner-error" data-testid="job-unlock-error" role="alert">${escapeHtml(statusBanner)}</div>` : ''}
           </div>
           <div class="card-actions">
-            <a href="/jobs" class="btn btn-secondary">Back to Jobs</a>
+            <a href="/jobs" class="btn btn-secondary" data-history-back>Back to Jobs</a>
             <button type="button" id="btn-download-job" class="btn btn-primary">Verify &amp; Download Job</button>
           </div>
         </div>
@@ -304,7 +304,7 @@ export function renderJobView(container, app, params = {}) {
 
     wrapper.innerHTML = `
       <div class="job-detail-nav">
-        <a href="/jobs" class="btn btn-secondary btn-sm">&larr; Back</a>
+        <a href="/jobs" class="btn btn-secondary btn-sm" data-history-back>&larr; Back</a>
         <div class="role-toggle-row">
           ${
             canEditJobDetails

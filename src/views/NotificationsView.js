@@ -115,7 +115,7 @@ export function renderNotificationsView(container, app) {
             </p>
           </div>
           <div class="role-toggle-row">
-            <a href="${preserveEmulatorQuery('/jobs')}" class="btn btn-secondary btn-sm" data-testid="btn-notifications-back-jobs">&larr; Back to Jobs</a>
+            <a href="${preserveEmulatorQuery('/jobs')}" class="btn btn-secondary btn-sm" data-testid="btn-notifications-back-jobs" data-history-back>&larr; Back to Jobs</a>
             ${
               focusJob
                 ? `<a href="${backHref}" class="btn btn-primary btn-sm" data-testid="btn-notifications-open-job">Open Ticket &rarr;</a>`

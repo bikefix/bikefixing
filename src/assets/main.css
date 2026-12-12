@@ -9,6 +9,8 @@
   --border-dark: rgba(255, 255, 255, 0.16);
   --text-primary: #ffffff;
   --text-secondary: rgba(255, 255, 255, 0.78);
+  /* Right edge of the centred page column (matches #app's max-width + padding). */
+  --app-content-right: max(2rem, calc((100vw - 1280px) / 2 + 2rem));
 }
 
 * {

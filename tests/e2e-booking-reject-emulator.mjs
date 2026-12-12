@@ -14,7 +14,8 @@ import {
   selectCustomerShopFromHome,
   waitForEmulatorDoc,
   waitForActiveRole,
-  clickContextMenuItem
+  clickContextMenuItem,
+  clickStatusNav
 } from './e2e-helpers.mjs'
 
 const { chromium } = loadPlaywright()
@@ -108,6 +109,7 @@ async function run() {
     // 3. BIKE SHOP OWNER: Automatically receives booking in Pending Approval & Rejects with reason
     // ------------------------------------------------------------------
     await shopPage.click('#btn-close-parts-catalogue')
+    await clickStatusNav(shopPage, 'PendingApproval')
 
     await shopPage.waitForFunction(
       () => document.querySelector('[data-testid="jobs-list"]')?.textContent.includes('Trek Domane SL5'),

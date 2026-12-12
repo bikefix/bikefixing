@@ -28,7 +28,7 @@ const statusIconContent = {
 
 function renderStatusIconSvg(status) {
   const content = statusIconContent[status] || statusIconContent.Ready
-  return `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="display:block;">${content}</svg>`
+  return `<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="display:block;">${content}</svg>`
 }
 
 export function asyncUser(field = 'uid') {
@@ -210,7 +210,7 @@ export const app = {
                     aria-controls="nav-more-menu"
                     title="More"
                   >
-                    <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true" style="display:block;">
+                    <svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor" aria-hidden="true" style="display:block;">
                       <circle cx="12" cy="5" r="1.8"></circle>
                       <circle cx="12" cy="12" r="1.8"></circle>
                       <circle cx="12" cy="19" r="1.8"></circle>

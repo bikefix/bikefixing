@@ -27,7 +27,8 @@ import {
   watchBeat,
   selectJobDetailStatus,
   waitForActiveRole,
-  clickContextMenuItem
+  clickContextMenuItem,
+  clickStatusNav
 } from './e2e-helpers.mjs'
 
 const { chromium } = loadPlaywright()
@@ -168,6 +169,7 @@ async function run() {
     await waitForStatus(custPage, 'Booked')
 
     // Bike Shop automatically receives the booking in Pending Approval & opens /job/:id
+    await clickStatusNav(shopPage, 'PendingApproval')
     await shopPage.waitForFunction(
       () =>
         (document.querySelector('[data-testid="jobs-list"]')?.textContent || '').includes(

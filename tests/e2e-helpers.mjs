@@ -261,6 +261,17 @@ export async function createEmulatorPage(browser, options = {}) {
   return { context, page }
 }
 
+export async function waitForRoleOnboarding(page, timeout = 15000) {
+  try {
+    await page.waitForSelector('#onboarding-display-name', { timeout })
+  } catch {
+    // A slow/cold first load can miss the default timeout even though the app
+    // is fine. Reload once and give the bundle a second chance before failing.
+    await page.reload({ waitUntil: 'domcontentloaded' })
+    await page.waitForSelector('#onboarding-display-name', { timeout: timeout * 2 })
+  }
+}
+
 export async function waitForActiveRole(page, expectedText = '', timeout = 15000) {
   await page.waitForFunction(
     (expected) => {
@@ -305,7 +316,7 @@ export async function clickStatusNav(page, status) {
 
 export async function onboardRole(page, baseUrl, role, displayName) {
   await page.goto(`${baseUrl}/jobs?emulator=1`, { waitUntil: 'domcontentloaded' })
-  await page.waitForSelector('#onboarding-display-name')
+  await waitForRoleOnboarding(page)
   await page.fill('#onboarding-display-name', displayName)
   const btnMap = {
     shop: '#btn-choose-shop',
@@ -396,7 +407,7 @@ export async function setupAndPublishShop(
   }
 ) {
   await page.goto(`${baseUrl}/jobs?emulator=1`, { waitUntil: 'domcontentloaded' })
-  await page.waitForSelector('#onboarding-display-name')
+  await waitForRoleOnboarding(page)
   await page.fill('#onboarding-display-name', shopName)
   await page.click('#btn-choose-shop')
   await page.waitForSelector('[data-testid="shop-owner-setup"]')

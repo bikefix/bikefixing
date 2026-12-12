@@ -19,6 +19,7 @@ import {
   loadPlaywright,
   startPreviewServer,
   createEmulatorPage,
+  waitForRoleOnboarding,
   onboardRole,
   selectCustomerShopFromHome,
   waitForEmulatorDoc,
@@ -39,7 +40,7 @@ async function run() {
     // ------------------------------------------------------------------
     const { context: shopCtx, page: shopPage } = await createEmulatorPage(browser)
     await shopPage.goto(`${server.baseUrl}/jobs?emulator=1`, { waitUntil: 'domcontentloaded' })
-    await shopPage.waitForSelector('#onboarding-display-name')
+    await waitForRoleOnboarding(shopPage)
     await shopPage.fill('#onboarding-display-name', 'Regents Bikeworks')
     await shopPage.click('#btn-choose-shop')
     await shopPage.waitForSelector('[data-testid="shop-owner-setup"]')

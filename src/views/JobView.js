@@ -1,3 +1,9 @@
+import {
+  emptyOtherDraft,
+  bindOtherPartForm,
+  copyPartIntoDraft,
+  resolveOtherPartDraft
+} from '../otherPart.js'
 import localFirst, { STATUSES, getStatus } from '../localFirst.js'
 import { renderRoleOnboarding } from './RoleOnboarding.js'
 import {
@@ -64,7 +70,7 @@ export function renderJobView(container, app, params = {}) {
   const benchChecks = {}
   let detailPartCatPath = ''
   let detailOtherFormOpen = false
-  let detailOtherDraft = { title: '', itemPrice: '0', labourPrice: '0', cost: '0' }
+  let detailOtherDraft = emptyOtherDraft()
   let statusDropdownOpen = false
   const serviceContextMenu = createLongPressContextMenu(wrapper)
   const closeServiceContextMenu = () => serviceContextMenu.close()
@@ -1554,45 +1560,27 @@ export function renderJobView(container, app, params = {}) {
         detailOtherDraft
       )
       const form = formWrap.querySelector('form')
-      ;[
-        ['#detail-other-name', 'title'],
-        ['#detail-other-item-price', 'itemPrice'],
-        ['#detail-other-labour-price', 'labourPrice'],
-        ['#detail-other-cost', 'cost']
-      ].forEach(([selector, key]) => {
-        form.querySelector(selector)?.addEventListener('input', (event) => {
-          detailOtherDraft[key] = event.target.value
-        })
-      })
+      bindOtherPartForm(form, 'detail', detailOtherDraft, renderDetailOtherForm)
       form?.addEventListener('submit', async (event) => {
         event.preventDefault()
         if (!form.checkValidity()) {
           form.reportValidity()
           return
         }
-        const readMoney = (id) => {
-          const value = Number(form.querySelector(`#${id}`)?.value || 0)
-          return Number.isFinite(value) && value >= 0 ? value : 0
+        const { part, awaitParts } = await resolveOtherPartDraft(detailOtherDraft)
+        await localFirst.addJobPart(job.id, part)
+        if (awaitParts) {
+          await localFirst.updateJobStatus(job.id, 'AwaitingParts', `Ordering: ${part.title}`)
         }
-        const newPart = {
-          title: form.querySelector('#detail-other-name').value.trim(),
-          itemPrice: readMoney('detail-other-item-price'),
-          labourPrice: readMoney('detail-other-labour-price'),
-          num: 1
-        }
-        if (localFirst.isWorkshopStaffRole()) {
-          newPart.cost = readMoney('detail-other-cost')
-        }
-        await localFirst.addJobPart(job.id, newPart)
         detailOtherFormOpen = false
-        detailOtherDraft = { title: '', itemPrice: '0', labourPrice: '0', cost: '0' }
+        detailOtherDraft = emptyOtherDraft()
         render()
       })
       form?.querySelector('[data-action="detail-cancel-other-part"]')?.addEventListener(
         'click',
         () => {
           detailOtherFormOpen = false
-          detailOtherDraft = { title: '', itemPrice: '0', labourPrice: '0', cost: '0' }
+          detailOtherDraft = emptyOtherDraft()
           renderDetailOtherForm()
         }
       )
@@ -1646,6 +1634,14 @@ export function renderJobView(container, app, params = {}) {
         btn.addEventListener('click', () => {
           const partId = btn.getAttribute('data-detail-quick-add-part') || ''
           if (!partId) return
+          if (detailOtherFormOpen && detailOtherDraft.copyMode) {
+            const copyFrom = localFirst.getPart(partId)
+            if (copyFrom) {
+              copyPartIntoDraft(detailOtherDraft, copyFrom)
+              renderDetailOtherForm()
+            }
+            return
+          }
           localFirst.addJobPart(job.id, { partId, num: 1 }).then(() => {
             render()
           })

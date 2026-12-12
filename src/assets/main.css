@@ -431,6 +431,13 @@ body {
     padding: 4px !important;
   }
 
+  .status-nav-icon-link,
+  .context-nav-toggle {
+    width: 30px;
+    height: 30px;
+    padding: 4px !important;
+  }
+
   .status-nav-badge {
     top: -6px;
     right: -6px;

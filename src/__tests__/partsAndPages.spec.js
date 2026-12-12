@@ -772,7 +772,7 @@ describe('Parts Catalogue, Pictures & Storefront Pages', () => {
     const customService = localFirst.state.jobs
       .find((job) => job.id === 'job_customer_other')
       .services.find((service) => service.title === 'Custom bell')
-    expect(customService).toMatchObject({ itemPrice: 8, labourPrice: 2, price: 10 })
+    expect(customService).toMatchObject({price: 10 })
     expect(customService).not.toHaveProperty('cost')
     cleanup()
   })

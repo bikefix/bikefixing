@@ -299,6 +299,56 @@ body {
   display: none;
 }
 
+.context-nav {
+  position: relative;
+}
+
+.context-nav[hidden] {
+  display: none;
+}
+
+.context-nav-toggle {
+  display: inline-flex;
+  width: 34px;
+  height: 34px;
+  align-items: center;
+  justify-content: center;
+  padding: 6px !important;
+}
+
+.context-nav-menu {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  min-width: 150px;
+  padding: 5px;
+  border: 1px solid var(--border-dark);
+  border-radius: 8px;
+  background: rgba(30, 30, 30, 0.96);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.4);
+  backdrop-filter: blur(8px);
+}
+
+.context-nav-menu[hidden] {
+  display: none;
+}
+
+.context-nav-item {
+  display: block;
+  padding: 9px 11px;
+  border-radius: 5px;
+  color: var(--text-primary);
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.context-nav-item:hover,
+.context-nav-item:focus-visible {
+  background: rgba(255, 255, 255, 0.1);
+  color: var(--accent-color);
+  outline: none;
+}
+
 .app-nav .btn {
   position: relative;
   padding: 8px 10px;
@@ -348,6 +398,33 @@ body {
 .status-nav-icon-link[aria-current='page'] {
   border-color: var(--accent-color);
   color: var(--accent-color);
+}
+
+@media (max-width: 520px) {
+  .app-nav {
+    top: 8px;
+    right: 8px;
+    gap: 2px;
+  }
+
+  .status-nav-icons {
+    gap: 1px;
+  }
+
+  .status-nav-icon-link,
+  .context-nav-toggle,
+  .app-nav > a.btn {
+    width: 28px;
+    height: 28px;
+    padding: 4px !important;
+  }
+
+  .status-nav-badge {
+    top: -6px;
+    right: -6px;
+    min-width: 16px;
+    height: 16px;
+  }
 }
 
 .app-shell.is-booking-page .app-header {

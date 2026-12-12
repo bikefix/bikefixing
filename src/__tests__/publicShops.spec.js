@@ -250,17 +250,13 @@ describe('Public Shops, Map & Verification', () => {
   // --- PORTED HABITUAL CORE & CRYPTO/SYNC TESTS + BIKEFIX EXTENSION TESTS ---
 
   it('allows each bike shop owner to add page content and displays it on pages only when a customer selects that shop', async () => {
-    // 1. Bike Shop Owner A adds content to "/" via the JobsView Pages panel
+    // 1. Bike Shop Owner A adds content to "/" from the Pages route
     localFirst.setRole('shop', {
       displayName: 'Camden Bikefix',
       shopName: 'Camden Bikefix'
     })
     const jobsContainer = document.createElement('div')
-    renderJobsView(jobsContainer, {})
-
-    const pagesBtn = jobsContainer.querySelector('[data-testid="btn-shop-pages"]')
-    expect(pagesBtn).not.toBeNull()
-    pagesBtn.click()
+    renderJobsView(jobsContainer, {}, {}, { section: 'pages' })
 
     jobsContainer.querySelector('#shop-page-url').value = '/'
     jobsContainer.querySelector('#shop-page-title').value = 'Camden Opening Hours'
@@ -1075,8 +1071,7 @@ describe('Public Shops, Map & Verification', () => {
     })
 
     const jobsContainer = document.createElement('div')
-    const cleanupJobs = renderJobsView(jobsContainer, {})
-    jobsContainer.querySelector('[data-testid="btn-shop-pages"]').click()
+    const cleanupJobs = renderJobsView(jobsContainer, {}, {}, { section: 'pages' })
 
     // Page preview list renders a small thumbnail when the page has an image, and omits it when absent
     const homeThumb = jobsContainer.querySelector(`[data-testid="shop-page-row-thumb-${homePage.id}"]`)

@@ -265,9 +265,9 @@ describe('Sync, Encryption, LAN & Conflict Resolution', () => {
       const jobsContainer = document.createElement('div')
       renderJobsView(jobsContainer, {})
       const pill = jobsContainer.querySelector('[data-testid="active-storage-pill"]')
-      expect(pill).not.toBeNull()
-      expect(pill.textContent).not.toContain('indexedDB')
-      expect(pill.textContent).not.toContain('localStorage')
+      expect(pill).toBeNull()
+      expect(jobsContainer.textContent).not.toContain('indexedDB')
+      expect(jobsContainer.textContent).not.toContain('localStorage')
     } finally {
       Storage.prototype.setItem = origSetItem
       unsub()

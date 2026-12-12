@@ -1340,30 +1340,6 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
               >
                 ${roleIcon} ${roleLabel} (${displayName}) &#9662;
               </button>
-              <a
-                href="/profile"
-                class="local-first-pill"
-                data-testid="nav-profile-pill"
-                title="Profile, Role &amp; Shop Location"
-              >
-                Profile
-              </a>
-              <a
-                href="/sync"
-                class="local-first-pill"
-                data-testid="active-storage-pill"
-                title="Data Sync"
-              >
-                Sync
-              </a>
-              <a
-                href="/options"
-                class="local-first-pill"
-                data-testid="nav-options-pill"
-                title="Optional Features &amp; Role Tools"
-              >
-                Options
-              </a>
               ${
                 localFirst.hasUsedChat()
                   ? `<a
@@ -1379,33 +1355,6 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
             </div>
           </div>
           <div class="jobs-header-actions">
-            ${
-              isShop || isReceptionist
-                ? `
-              <button type="button" id="btn-toggle-customers" class="btn ${showCustomersPanel ? 'btn-primary' : 'btn-secondary'}" data-testid="btn-customers">
-                Customers
-              </button>
-            `
-                : ''
-            }
-            ${
-              isShop
-                ? `
-              <button type="button" id="btn-toggle-shop-pages" class="btn ${showShopPages ? 'btn-primary' : 'btn-secondary'}" data-testid="btn-shop-pages">
-                Pages (${localFirst.getShopPages(null, [], { includeUnpublished: true }).length})
-              </button>
-            `
-                : ''
-            }
-            ${
-              !isCustomer
-                ? `
-              <button type="button" id="btn-toggle-parts-catalogue" class="btn ${showPartsCatalogue ? 'btn-primary' : 'btn-secondary'}" data-testid="btn-parts-catalogue">
-                Parts (${partsCatalogue.length})
-              </button>
-            `
-                : ''
-            }
             ${
               isCustomer
                 ? `
@@ -2225,23 +2174,6 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
       setBanner,
       render
     })
-
-    const toggleShopPagesBtn = wrapper.querySelector('#btn-toggle-shop-pages')
-    if (toggleShopPagesBtn) {
-      toggleShopPagesBtn.addEventListener('click', () => {
-        showShopPages = !showShopPages
-        if (!showShopPages) editingShopPageId = null
-        showDeskCheckInModal = false
-        deskCheckInPrintPlacard = false
-        showCustomersPanel = false
-        showPartsCatalogue = false
-        showCreateForm = false
-        showImportForm = false
-        showAddBikeForm = false
-        syncRouteUrl(showShopPages ? '/pages' : '/jobs')
-        render()
-      })
-    }
 
     bindShopPagesEvents(wrapper, {
       app,

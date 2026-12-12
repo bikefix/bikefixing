@@ -625,15 +625,15 @@ describe('Jobs, Bikes, Roles & Routing', () => {
     })
     expect(localFirst.getBikesForCustomer(c1.id).map((b) => b.id)).toEqual(['bike_john1'])
 
-    // 3. Visible to both Bike Shop Owner and Receptionist, hidden from Mechanic & Customer
+    // 3. The Customers page is available to owners and receptionists.
     for (const role of ['shop', 'receptionist']) {
       localFirst.setRole(role, { displayName: role === 'shop' ? 'Marcus' : 'Jo Desk' })
       const el = document.createElement('div')
-      const cleanup = renderJobsView(el, {})
-      const custBtn = el.querySelector('[data-testid="btn-customers"]')
-      expect(custBtn).not.toBeNull()
-      custBtn.click()
+      const routes = []
+      const cleanup = renderCustomersView(el, { router: { push: (url) => routes.push(url) } })
       expect(el.querySelector('[data-testid="customers-panel"]')).not.toBeNull()
+      expect(el.querySelector('[data-testid="nav-profile-pill"]')).toBeNull()
+      expect(el.querySelector('[data-testid="active-storage-pill"]')).toBeNull()
 
       // Search filters by phone (ignoring hyphens/spaces)
       const searchEl = el.querySelector('[data-testid="customers-search-input"]')
@@ -641,22 +641,19 @@ describe('Jobs, Bikes, Roles & Routing', () => {
       searchEl.dispatchEvent(new Event('input', { bubbles: true }))
       expect(el.querySelectorAll('.customer-item-card').length).toBe(1)
 
-      // Clicking "+ Book In" opens reception booking form with customer & bike pre-selected
+      // Booking from a customer navigates with the selected customer and bike.
       el.querySelector(`[data-testid="btn-book-in-customer-${c1.id}"]`).click()
-      expect(el.querySelector('[data-testid="create-job-panel"]')).not.toBeNull()
-      expect(el.querySelector('[data-testid="selected-customer-chip"]').textContent).toContain(
-        'John Smith'
-      )
-      expect(el.querySelector('#new-customer-phone').value).toBe('07700-900-222')
-      expect(el.querySelector('#new-bike-make').value).toBe('Trek')
+      expect(routes[0]).toContain('/jobs/new?customer=')
+      expect(routes[0]).toContain(`bike=bike_john1`)
       cleanup()
     }
 
     for (const hiddenRole of ['mechanic', 'customer']) {
       localFirst.setRole(hiddenRole, { displayName: 'Hidden Check' })
       const el = document.createElement('div')
-      const cleanup = renderJobsView(el, {})
-      expect(el.querySelector('[data-testid="btn-customers"]')).toBeNull()
+      const cleanup = renderCustomersView(el, {})
+      expect(el.querySelector('[data-testid="route-role-notice"]')).not.toBeNull()
+      expect(el.querySelector('[data-testid="customers-panel"]')).toBeNull()
       cleanup()
     }
   })
@@ -1090,8 +1087,8 @@ describe('Jobs, Bikes, Roles & Routing', () => {
       expect(renderCustomersPanelHtml({ customers: [] })).toBe('')
       if (blockedRole) {
         const el = document.createElement('div')
-        const cleanup = renderJobsView(el, {})
-        expect(el.querySelector('[data-testid="btn-customers"]')).toBeNull()
+        const cleanup = renderCustomersView(el, {})
+        expect(el.querySelector('[data-testid="route-role-notice"]')).not.toBeNull()
         expect(el.querySelector('[data-testid="btn-import-customers-csv"]')).toBeNull()
         expect(el.querySelector('[data-testid="btn-download-customers-csv-template"]')).toBeNull()
         expect(el.querySelector('[data-testid="btn-export-customers-csv"]')).toBeNull()
@@ -1162,8 +1159,7 @@ describe('Jobs, Bikes, Roles & Routing', () => {
     // 3. Allowed for Receptionist too, including legacy single-bike headers & UI file input
     localFirst.setRole('receptionist', { displayName: 'Jo Desk', shopName: 'Camden Cycles' })
     const recEl = document.createElement('div')
-    const cleanupRec = renderJobsView(recEl, {})
-    recEl.querySelector('[data-testid="btn-customers"]').click()
+    const cleanupRec = renderCustomersView(recEl, {})
     expect(recEl.querySelector('[data-testid="btn-download-customers-csv-template"]')).not.toBeNull()
     expect(recEl.querySelector('[data-testid="btn-export-customers-csv"]')).not.toBeNull()
     expect(recEl.querySelector('[data-testid="btn-import-customers-csv"]')).not.toBeNull()
@@ -2610,7 +2606,7 @@ describe('Jobs, Bikes, Roles & Routing', () => {
 
     const minimalCustEl = document.createElement('div')
     const cleanupMinimalCust = renderJobsView(minimalCustEl, {})
-    expect(minimalCustEl.querySelector('[data-testid="nav-options-pill"]')).not.toBeNull()
+    expect(minimalCustEl.querySelector('[data-testid="nav-options-pill"]')).toBeNull()
     expect(minimalCustEl.querySelector('[data-testid="due-reminders-banner"]')).toBeNull()
     expect(minimalCustEl.querySelector('[data-testid="bike-reminders-panel-bike_opt_1"]')).toBeNull()
     expect(minimalCustEl.querySelector('[data-testid="bike-passport-summary-bike_opt_1"]')).toBeNull()

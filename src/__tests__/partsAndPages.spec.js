@@ -223,28 +223,25 @@ describe('Parts Catalogue, Pictures & Storefront Pages', () => {
     expect(formatDateKey(new Date(2026, 0, 5))).toBe('2026-01-05')
   })
 
-  it('shows the simplified Parts panel to all bike shop staff (shop, mechanic, receptionist) and hides it from customers', () => {
+  it('keeps the Parts page available to staff and blocks customers from the Parts route', () => {
     const staffRoles = ['shop', 'mechanic', 'receptionist']
 
     for (const role of staffRoles) {
       localFirst.setRole(role, { displayName: `Staff (${role})` })
       const c = document.createElement('div')
-      renderJobsView(c, {})
-      const btn = c.querySelector('[data-testid="btn-parts-catalogue"]')
-      expect(btn).not.toBeNull()
-      expect(btn.textContent.trim()).toContain('Parts (')
-
-      btn.click()
+      const cleanup = renderJobsView(c, {}, {}, { section: 'parts' })
       const panel = c.querySelector('[data-testid="parts-catalogue-panel"]')
       expect(panel).not.toBeNull()
       expect(panel.textContent).toContain('Bike Shop Staff Only')
+      cleanup()
     }
 
     localFirst.setRole('customer', { displayName: 'Alice Customer' })
     const custContainer = document.createElement('div')
-    renderJobsView(custContainer, {})
+    renderJobsView(custContainer, {}, {}, { section: 'parts' })
     expect(custContainer.querySelector('[data-testid="btn-parts-catalogue"]')).toBeNull()
     expect(custContainer.querySelector('[data-testid="parts-catalogue-panel"]')).toBeNull()
+    expect(custContainer.querySelector('[data-testid="route-role-notice"]')).not.toBeNull()
   })
 
   it('imports parts and services from CSV with quoted fields, escaped quotes, NaN prices, and empty placeholder rows', async () => {
@@ -298,8 +295,7 @@ describe('Parts Catalogue, Pictures & Storefront Pages', () => {
 
     // Verify UI Import CSV button + file input in Parts panel
     const container = document.createElement('div')
-    renderJobsView(container, {})
-    container.querySelector('[data-testid="btn-parts-catalogue"]').click()
+    renderJobsView(container, {}, {}, { section: 'parts' })
     const partsTable = container.querySelector('[data-testid="parts-catalogue-table"]')
     const partsAddForm = container.querySelector('[data-testid="parts-add-form"]')
     expect(partsTable.compareDocumentPosition(partsAddForm) & 4).toBeTruthy()
@@ -375,18 +371,16 @@ describe('Parts Catalogue, Pictures & Storefront Pages', () => {
     expect(updatedBike.notes).toBe('Updated notes')
 
     localFirst.setRole('shop', { displayName: 'Workshop Owner', shopName: 'Cycle Hub' })
-    const container = document.createElement('div')
-    renderJobsView(container, {})
-    expect(container.querySelector('[data-testid="bikes-list-section"]')).toBeNull()
-
     // 2. Edit Part
-    container.querySelector('[data-testid="btn-parts-catalogue"]').click()
-    container.querySelector(`[data-testid="btn-edit-part-${part.id}"]`).click()
-    expect(container.querySelector('#cat-part-title').value).toBe('Brake Cable')
-    container.querySelector('#cat-part-title').value = 'Stainless Brake Cable'
-    container.querySelector('#cat-part-item-price').value = '8'
-    container.querySelector('#cat-part-labour-price').value = '15'
-    container.querySelector('[data-testid="btn-save-catalogue-part"]').click()
+    const partsContainer = document.createElement('div')
+    const cleanupParts = renderJobsView(partsContainer, {}, {}, { section: 'parts' })
+    expect(partsContainer.querySelector('[data-testid="bikes-list-section"]')).toBeNull()
+    partsContainer.querySelector(`[data-testid="btn-edit-part-${part.id}"]`).click()
+    expect(partsContainer.querySelector('#cat-part-title').value).toBe('Brake Cable')
+    partsContainer.querySelector('#cat-part-title').value = 'Stainless Brake Cable'
+    partsContainer.querySelector('#cat-part-item-price').value = '8'
+    partsContainer.querySelector('#cat-part-labour-price').value = '15'
+    partsContainer.querySelector('[data-testid="btn-save-catalogue-part"]').click()
     await new Promise((r) => setTimeout(r, 10))
 
     const updatedPart = localFirst.getPart(part.id)
@@ -394,6 +388,7 @@ describe('Parts Catalogue, Pictures & Storefront Pages', () => {
     expect(updatedPart.itemPrice).toBe(8)
     expect(updatedPart.labourPrice).toBe(15)
     expect(updatedPart.price).toBe(23)
+    cleanupParts()
 
     // 3. Edit Job in JobView (opened from Jobs list) + delete button in JobView
     const detailContainer = document.createElement('div')
@@ -447,8 +442,7 @@ describe('Parts Catalogue, Pictures & Storefront Pages', () => {
     })
 
     const container = document.createElement('div')
-    renderJobsView(container, {})
-    container.querySelector('[data-testid="btn-parts-catalogue"]').click()
+    renderJobsView(container, {}, {}, { section: 'parts' })
 
     const searchInput = container.querySelector('[data-testid="parts-search-input"]')
     expect(searchInput).not.toBeNull()
@@ -504,8 +498,7 @@ describe('Parts Catalogue, Pictures & Storefront Pages', () => {
 
     // Also verify when Parts panel is already open on Device B, a live multi_device_sync refreshes it
     const container = document.createElement('div')
-    renderJobsView(container, {})
-    container.querySelector('[data-testid="btn-parts-catalogue"]').click()
+    renderJobsView(container, {}, {}, { section: 'parts' })
     expect(container.querySelector('[data-testid="parts-catalogue-table"]').textContent).toContain(
       'Schwalbe Marathon Plus 700x35'
     )
@@ -1023,10 +1016,9 @@ describe('Parts Catalogue, Pictures & Storefront Pages', () => {
       customerSelectable: false
     })
 
-    // Shop owner clicks into the "General" category button and toggles "Puncture Repair" on in 1 click
+    // On the Parts page, the shop owner toggles "Puncture Repair" in the General category.
     const shopContainer = document.createElement('div')
-    renderJobsView(shopContainer, {})
-    shopContainer.querySelector('[data-testid="btn-parts-catalogue"]').click()
+    renderJobsView(shopContainer, {}, {}, { section: 'parts' })
     shopContainer
       .querySelector('[data-testid="parts-catalogue-table"] button.part-picker-cat-btn[data-part-category="General"]')
       ?.click()
@@ -1365,8 +1357,7 @@ describe('Parts Catalogue, Pictures & Storefront Pages', () => {
     expect(localFirst.getPart('P3').customerSelectable).toBe(true)
 
     const shopContainer = document.createElement('div')
-    const cleanup = renderJobsView(shopContainer, {})
-    shopContainer.querySelector('[data-testid="btn-parts-catalogue"]').click()
+    const cleanup = renderJobsView(shopContainer, {}, {}, { section: 'parts' })
     expect(shopContainer.querySelector('[data-testid="btn-download-parts-csv-template"]')).not.toBeNull()
     // Parts panel uses the same grouped part-picker display as adding parts to a job
     expect(shopContainer.querySelectorAll('[data-testid="parts-catalogue-table"] .part-picker-row').length).toBe(3)
@@ -1482,8 +1473,7 @@ describe('Parts Catalogue, Pictures & Storefront Pages', () => {
     })
 
     const container = document.createElement('div')
-    const cleanup = renderJobsView(container, {})
-    container.querySelector('[data-testid="btn-parts-catalogue"]').click()
+    const cleanup = renderJobsView(container, {}, {}, { section: 'parts' })
 
     const mdWrap = container.querySelector('[data-testid="cat-part-markdown-editor-wrap"]')
     const custCb = container.querySelector('[data-testid="cat-part-customer-selectable"]')
@@ -2254,43 +2244,29 @@ describe('Parts Catalogue, Pictures & Storefront Pages', () => {
     expect(shopJobsEl.querySelector('[data-testid="btn-new-job"]')).not.toBeNull()
     expect(shopJobsEl.querySelector('[data-testid="btn-jobs-link"]')).toBeNull()
 
-    // Clicking Parts still hides the job list and replaces + Job with a Jobs link.
-    shopJobsEl.querySelector('[data-testid="btn-parts-catalogue"]').click()
-    expect(shopJobsEl.querySelector('[data-testid="parts-catalogue-panel"]')).not.toBeNull()
-    expect(shopJobsEl.querySelector('[data-testid="shop-jobs-filter-bar"]')).toBeNull()
-    expect(shopJobsEl.querySelector('[data-status-filter]')).toBeNull()
-    expect(shopJobsEl.querySelector('[data-testid="jobs-list"]')).toBeNull()
-    expect(shopJobsEl.querySelector('[data-testid="btn-new-job"]')).toBeNull()
-    expect(shopJobsEl.querySelector('[data-testid="btn-jobs-link"]')?.getAttribute('href')).toBe('/jobs')
+    expect(shopJobsEl.querySelector('[data-testid="btn-parts-catalogue"]')).toBeNull()
+    expect(shopJobsEl.querySelector('[data-testid="btn-customers"]')).toBeNull()
+    expect(shopJobsEl.querySelector('[data-testid="btn-shop-pages"]')).toBeNull()
+    expect(shopJobsEl.querySelector('[data-testid="nav-profile-pill"]')).toBeNull()
+    expect(shopJobsEl.querySelector('[data-testid="active-storage-pill"]')).toBeNull()
+    expect(shopJobsEl.querySelector('[data-testid="nav-options-pill"]')).toBeNull()
 
-    // Clicking Pages still hides the job list and replaces + Job with a Jobs link.
-    shopJobsEl.querySelector('[data-testid="btn-shop-pages"]').click()
-    expect(shopJobsEl.querySelector('[data-testid="shop-pages-panel"]')).not.toBeNull()
-    const pagesListNode = shopJobsEl.querySelector('[data-testid="shop-pages-list"]')
-    const pagesFormNode = shopJobsEl.querySelector('[data-testid="shop-page-form"]')
+    // The Pages route opens directly and keeps the Jobs return link.
+    const pagesEl = document.createElement('div')
+    const cleanupPages = renderJobsView(pagesEl, {}, {}, { section: 'pages' })
+    expect(pagesEl.querySelector('[data-testid="shop-pages-panel"]')).not.toBeNull()
+    const pagesListNode = pagesEl.querySelector('[data-testid="shop-pages-list"]')
+    const pagesFormNode = pagesEl.querySelector('[data-testid="shop-page-form"]')
     expect(pagesListNode).not.toBeNull()
     expect(pagesFormNode).not.toBeNull()
     expect(pagesListNode.compareDocumentPosition(pagesFormNode) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-    expect(shopJobsEl.querySelector('[data-testid="shop-jobs-filter-bar"]')).toBeNull()
-    expect(shopJobsEl.querySelector('[data-status-filter]')).toBeNull()
-    expect(shopJobsEl.querySelector('[data-testid="jobs-list"]')).toBeNull()
-    expect(shopJobsEl.querySelector('[data-testid="btn-new-job"]')).toBeNull()
-    expect(shopJobsEl.querySelector('[data-testid="btn-jobs-link"]')?.getAttribute('href')).toBe('/jobs')
+    expect(pagesEl.querySelector('[data-testid="shop-jobs-filter-bar"]')).toBeNull()
+    expect(pagesEl.querySelector('[data-status-filter]')).toBeNull()
+    expect(pagesEl.querySelector('[data-testid="jobs-list"]')).toBeNull()
+    expect(pagesEl.querySelector('[data-testid="btn-new-job"]')).toBeNull()
+    expect(pagesEl.querySelector('[data-testid="btn-jobs-link"]')?.getAttribute('href')).toBe('/jobs')
+    cleanupPages()
 
-    // Clicking Customers inline (no router) hides the job list and replaces + Job with a Jobs link.
-    shopJobsEl.querySelector('[data-testid="btn-customers"]').click()
-    expect(shopJobsEl.querySelector('[data-testid="customers-panel"]')).not.toBeNull()
-    expect(shopJobsEl.querySelector('[data-testid="shop-jobs-filter-bar"]')).toBeNull()
-    expect(shopJobsEl.querySelector('[data-status-filter]')).toBeNull()
-    expect(shopJobsEl.querySelector('[data-testid="jobs-list"]')).toBeNull()
-    expect(shopJobsEl.querySelector('[data-testid="btn-new-job"]')).toBeNull()
-    expect(shopJobsEl.querySelector('[data-testid="btn-jobs-link"]')?.getAttribute('href')).toBe('/jobs')
-
-    // Clicking the Jobs link returns to the jobs list with + Job restored
-    shopJobsEl.querySelector('[data-testid="btn-jobs-link"]').click()
-    expect(shopJobsEl.querySelector('[data-testid="jobs-list"]')).not.toBeNull()
-    expect(shopJobsEl.querySelector('[data-testid="btn-new-job"]')).not.toBeNull()
-    expect(shopJobsEl.querySelector('[data-testid="btn-jobs-link"]')).toBeNull()
     cleanupShopJobs()
 
     // 2. Receptionist job lists do not render duplicate status categories inside JobsView.
@@ -3315,9 +3291,8 @@ describe('Parts Catalogue, Pictures & Storefront Pages', () => {
 
     const container = document.createElement('div')
     document.body.appendChild(container)
-    const cleanup = renderJobsView(container, {})
+    const cleanup = renderJobsView(container, {}, {}, { section: 'parts' })
     try {
-      container.querySelector('[data-testid="btn-parts-catalogue"]').click()
       const fileInput = container.querySelector('[data-testid="parts-csv-file"]')
 
       const attachCsv = (csvStr, name = 'messy.csv') => {

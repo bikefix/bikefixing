@@ -6,6 +6,7 @@ import { CryptoKeys, E2EE } from './crypto.js'
 import localFirst from './localFirst.js'
 import { preserveEmulatorQuery, renderSelectedShopFooter } from './views/viewUtils.js'
 import { getStaffStatusNavigationData } from './views/statusNavigation.js'
+import { getContextNavigationItems } from './views/contextNavigation.js'
 import { getFirestoreDbAsync } from './sync/firebaseClient.js'
 
 export { localFirst, CryptoKeys, E2EE }
@@ -198,6 +199,31 @@ export const app = {
                     <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path>
                   </svg>
                 </a>
+                <div class="context-nav" data-testid="context-navigation" hidden>
+                  <button
+                    type="button"
+                    class="btn btn-secondary btn-sm context-nav-toggle"
+                    data-testid="nav-more-icon"
+                    aria-label="More navigation"
+                    aria-haspopup="true"
+                    aria-expanded="false"
+                    aria-controls="nav-more-menu"
+                    title="More"
+                  >
+                    <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true" style="display:block;">
+                      <circle cx="12" cy="5" r="1.8"></circle>
+                      <circle cx="12" cy="12" r="1.8"></circle>
+                      <circle cx="12" cy="19" r="1.8"></circle>
+                    </svg>
+                  </button>
+                  <div
+                    class="context-nav-menu"
+                    id="nav-more-menu"
+                    data-testid="nav-more-menu"
+                    role="menu"
+                    hidden
+                  ></div>
+                </div>
               </nav>
             </header>
             <div id="router-outlet"></div>
@@ -234,6 +260,18 @@ export const app = {
     const chatNavEl = root.querySelector('[data-testid="nav-chat-icon"]')
     const statusIconsEl = root.querySelector('[data-testid="staff-status-icons"]')
     const jobsNavEl = root.querySelector('[data-testid="nav-jobs-icon"]')
+    const contextNavEl = root.querySelector('[data-testid="context-navigation"]')
+    const contextMenuButtonEl = root.querySelector('[data-testid="nav-more-icon"]')
+    const contextMenuEl = root.querySelector('[data-testid="nav-more-menu"]')
+    let contextMenuOpen = false
+    let contextMenuSignature = ''
+    const setContextMenuOpen = (open) => {
+      contextMenuOpen = Boolean(open)
+      if (contextMenuButtonEl) {
+        contextMenuButtonEl.setAttribute('aria-expanded', String(contextMenuOpen))
+      }
+      if (contextMenuEl) contextMenuEl.hidden = !contextMenuOpen
+    }
     const syncChrome = () => {
       const pathname = typeof window !== 'undefined' ? window.location.pathname : '/'
       const onBookingPage = typeof window !== 'undefined' && isBookingRoute(pathname)
@@ -286,6 +324,30 @@ export const app = {
       if (jobsNavEl) {
         jobsNavEl.style.display = isStaff ? 'none' : ''
       }
+      if (contextNavEl) {
+        const hasRole = localFirst.hasRole()
+        contextNavEl.hidden = !hasRole
+        if (!hasRole) setContextMenuOpen(false)
+      }
+      const contextMenuItems = getContextNavigationItems(localFirst).map((item) => ({
+        ...item,
+        href: preserveEmulatorQuery(item.href)
+      }))
+      const nextContextMenuSignature = JSON.stringify(contextMenuItems)
+      if (contextMenuEl && nextContextMenuSignature !== contextMenuSignature) {
+        contextMenuSignature = nextContextMenuSignature
+        contextMenuEl.replaceChildren(
+          ...contextMenuItems.map((item) => {
+            const link = document.createElement('a')
+            link.href = item.href
+            link.className = 'context-nav-item'
+            link.setAttribute('role', 'menuitem')
+            link.setAttribute('data-testid', `nav-menu-${item.id}`)
+            link.textContent = item.label
+            return link
+          })
+        )
+      }
     }
     const syncFooter = () => renderSelectedShopFooter(footerEl, localFirst, { app: this })
     const syncLayout = () => {
@@ -293,6 +355,43 @@ export const app = {
       syncFooter()
     }
     syncLayout()
+    contextMenuButtonEl?.addEventListener('click', () => {
+      setContextMenuOpen(!contextMenuOpen)
+    })
+    contextNavEl?.addEventListener('click', (event) => {
+      if (event.target?.closest?.('[role="menuitem"]')) setContextMenuOpen(false)
+    })
+    contextNavEl?.addEventListener('keydown', (event) => {
+      const menuItems = [...(contextMenuEl?.querySelectorAll('[role="menuitem"]') || [])]
+      const currentIndex = menuItems.indexOf(event.target)
+      if (event.target === contextMenuButtonEl && ['ArrowDown', 'ArrowUp'].includes(event.key)) {
+        event.preventDefault()
+        setContextMenuOpen(true)
+        const target =
+          event.key === 'ArrowDown' ? menuItems[0] : menuItems[menuItems.length - 1]
+        target?.focus()
+        return
+      }
+      if (currentIndex < 0) return
+      let nextIndex = currentIndex
+      if (event.key === 'ArrowDown') nextIndex = (currentIndex + 1) % menuItems.length
+      else if (event.key === 'ArrowUp') {
+        nextIndex = (currentIndex - 1 + menuItems.length) % menuItems.length
+      } else if (event.key === 'Home') nextIndex = 0
+      else if (event.key === 'End') nextIndex = menuItems.length - 1
+      else return
+      event.preventDefault()
+      menuItems[nextIndex]?.focus()
+    })
+    document.addEventListener('click', (event) => {
+      if (!contextNavEl?.contains(event.target)) setContextMenuOpen(false)
+    })
+    document.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape' && contextMenuOpen) {
+        setContextMenuOpen(false)
+        contextMenuButtonEl?.focus()
+      }
+    })
     if (typeof window !== 'undefined') {
       window.addEventListener('bikefix-route-change', syncLayout)
     }
@@ -303,7 +402,9 @@ export const app = {
         detail.type === 'apply' ||
         detail.type === 'multi_device_sync' ||
         detail.type === 'reset' ||
-        detail.type === 'role'
+        detail.type === 'role' ||
+        detail.type === 'shop_pages' ||
+        detail.type === 'selected_shop'
       ) {
         syncChrome()
       }

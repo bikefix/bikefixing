@@ -29,7 +29,9 @@ import {
   loadPlaywright,
   startPreviewServer,
   createEmulatorPage,
-  waitForEmulatorDoc
+  waitForEmulatorDoc,
+  waitForActiveRole,
+  clickContextMenuItem
 } from './e2e-helpers.mjs'
 
 const { chromium } = loadPlaywright()
@@ -154,10 +156,10 @@ async function run() {
     await shopPage.fill('#onboarding-shop-hours', 'Mon-Sat 08:30-18:00')
     await shopPage.fill('#onboarding-shop-geohash', 'gcpvj0du')
     await shopPage.click('[data-testid="btn-complete-shop-setup"]')
-    await shopPage.waitForSelector('[data-testid="active-role-badge"]')
+    await waitForActiveRole(shopPage)
 
     // Import CSV with HTML Customer Menu service, explicit Customer Menu part, and workshop-only part
-    await shopPage.click('[data-testid="btn-parts-catalogue"]')
+    await clickContextMenuItem(shopPage, 'parts')
     await shopPage.waitForSelector('[data-testid="btn-import-parts-csv"]')
 
     const csvContent = [
@@ -181,7 +183,7 @@ async function run() {
     await shopPage.click('#btn-close-parts-catalogue')
 
     // Add a public storefront Markdown page
-    await shopPage.click('[data-testid="btn-shop-pages"]')
+    await clickContextMenuItem(shopPage, 'pages')
     await shopPage.fill('#shop-page-url', '/')
     await shopPage.fill('#shop-page-title', 'Welcome to Islington Spokes')
     await shopPage.fill('#shop-page-content', '## Same-Day Repairs\n\nDrop off before 10am!')

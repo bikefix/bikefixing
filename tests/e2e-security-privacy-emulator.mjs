@@ -15,7 +15,9 @@ import {
   startPreviewServer,
   createEmulatorPage,
   onboardRole,
-  selectJobDetailStatus
+  selectJobDetailStatus,
+  waitForActiveRole,
+  clickContextMenuItem
 } from './e2e-helpers.mjs'
 
 const { chromium } = loadPlaywright()
@@ -52,13 +54,11 @@ async function run() {
     await page.click('#btn-cancel-create')
 
     // 2. Add a bike with phone number and XSS attempt in notes from the customer garage
-    await page.click('#btn-switch-role')
+    await clickContextMenuItem(page, 'role')
     await page.waitForSelector('#onboarding-display-name')
     await page.fill('#onboarding-display-name', 'Test Customer')
     await page.click('#btn-choose-customer')
-    await page.waitForFunction(() =>
-      document.querySelector('[data-testid="active-role-badge"]')?.textContent.includes('Cyclist')
-    )
+    await waitForActiveRole(page, 'Cyclist')
 
     const xssPayload = '"/><img src=x onerror="window.__XSS_PWNED__=true">'
     await page.click('[data-testid="btn-add-bike"]')
@@ -82,16 +82,14 @@ async function run() {
     )
 
     // Return to the front-desk role for workshop-only flows.
-    await page.click('#btn-switch-role')
+    await clickContextMenuItem(page, 'role')
     await page.waitForSelector('#onboarding-display-name')
     await page.fill('#onboarding-display-name', 'Sam Reception')
     await page.click('#btn-choose-receptionist')
-    await page.waitForFunction(() =>
-      document.querySelector('[data-testid="active-role-badge"]')?.textContent.includes('Receptionist')
-    )
+    await waitForActiveRole(page, 'Receptionist')
 
     // 3. Parts CSV Import, Search, and Inline Edit
-    await page.click('[data-testid="btn-parts-catalogue"]')
+    await clickContextMenuItem(page, 'parts')
     const csvContent = [
       'Id,Category,Make,Model,Cost,Item Price,Labour Price,Job Description,Weight,Supplier_ID,Supplier Part No,Last Order,Ordered by,Barcode',
       'CSV_P1,Tyres - 349,Schwalbe,Marathon Plus 16 x 1 3/8,22,42,10,,0,CYDV1x7Z,BOH311,,,',

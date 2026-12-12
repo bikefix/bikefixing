@@ -24,7 +24,8 @@ import {
   startPreviewServer,
   createEmulatorPage,
   onboardRole,
-  waitForEmulatorDoc
+  waitForEmulatorDoc,
+  waitForActiveRole
 } from './e2e-helpers.mjs'
 
 const { chromium, firefox, webkit } = loadPlaywright()
@@ -57,7 +58,7 @@ async function run() {
     await ownerPage.fill('#onboarding-shop-hours', 'Mon-Sat 08:30-18:00')
     await ownerPage.fill('#onboarding-shop-geohash', 'gcpvj0du')
     await ownerPage.click('[data-testid="btn-complete-shop-setup"]')
-    await ownerPage.waitForSelector('[data-testid="active-role-badge"]')
+    await waitForActiveRole(ownerPage)
 
     // Add 2 manual parts (including Weight & Scratch Deleted Part) and import 1 CSV part with HTML/Markdown
     await ownerPage.goto(`${server.baseUrl}/parts?emulator=1`, { waitUntil: 'domcontentloaded' })

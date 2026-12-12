@@ -12,7 +12,9 @@ import {
   createEmulatorPage,
   onboardRole,
   selectCustomerShopFromHome,
-  waitForEmulatorDoc
+  waitForEmulatorDoc,
+  waitForActiveRole,
+  clickContextMenuItem
 } from './e2e-helpers.mjs'
 
 const { chromium } = loadPlaywright()
@@ -37,9 +39,9 @@ async function run() {
     await shopPage.fill('#onboarding-shop-hours', 'Tue-Sat 9:00-17:30')
     await shopPage.fill('#onboarding-shop-geohash', 'gcpvj0du')
     await shopPage.click('[data-testid="btn-complete-shop-setup"]')
-    await shopPage.waitForSelector('[data-testid="active-role-badge"]')
+    await waitForActiveRole(shopPage)
 
-    await shopPage.click('[data-testid="btn-parts-catalogue"]')
+    await clickContextMenuItem(shopPage, 'parts')
     await shopPage.fill('#cat-part-title', 'Wheel Build & True')
     await shopPage.fill('#cat-part-category', 'Wheels')
     await shopPage.fill('#cat-part-item-price', '0')

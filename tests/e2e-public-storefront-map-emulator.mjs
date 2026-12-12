@@ -21,7 +21,9 @@ import {
   createEmulatorPage,
   onboardRole,
   selectCustomerShopFromHome,
-  waitForEmulatorDoc
+  waitForEmulatorDoc,
+  waitForActiveRole,
+  clickContextMenuItem
 } from './e2e-helpers.mjs'
 
 const { chromium } = loadPlaywright()
@@ -47,7 +49,7 @@ async function run() {
     await shopPage.fill('#onboarding-shop-geohash', 'gcpvj0du')
     // Leave opening hours empty first to test the map listing gate!
     await shopPage.click('[data-testid="btn-complete-shop-setup"]')
-    await shopPage.waitForSelector('[data-testid="active-role-badge"]')
+    await waitForActiveRole(shopPage)
 
     // Confirm map-listing notice warns owner they are not on the map yet
     const noticeText = await shopPage.textContent('[data-testid="map-listing-notice"]')
@@ -55,7 +57,7 @@ async function run() {
     assert.ok(noticeText.includes('Customer Menu'), 'Expected Customer Menu in map listing notice')
 
     // Add a Customer Menu item
-    await shopPage.click('[data-testid="btn-parts-catalogue"]')
+    await clickContextMenuItem(shopPage, 'parts')
     await shopPage.fill('#cat-part-title', 'Puncture Repair')
     await shopPage.fill('#cat-part-category', 'Tyres')
     await shopPage.fill('#cat-part-item-price', '6')
@@ -68,7 +70,7 @@ async function run() {
     await shopPage.click('#btn-close-parts-catalogue')
 
     // Add a Markdown shop page containing both safe Markdown and an XSS attempt
-    await shopPage.click('[data-testid="btn-shop-pages"]')
+    await clickContextMenuItem(shopPage, 'pages')
     await shopPage.fill('#shop-page-url', '/')
     await shopPage.fill('#shop-page-title', 'Regents Canal Workshop')
     await shopPage.fill(
@@ -353,10 +355,10 @@ async function run() {
     await bfxPage.fill('#onboarding-shop-hours', 'Mon-Sat 09:00-18:00')
     await bfxPage.fill('#onboarding-shop-geohash', 'gcpvj0du')
     await bfxPage.click('[data-testid="btn-complete-shop-setup"]')
-    await bfxPage.waitForSelector('[data-testid="active-role-badge"]')
+    await waitForActiveRole(bfxPage)
 
     // Create a published Bikefix page AND an unpublished private draft page in Shop Pages
-    await bfxPage.click('[data-testid="btn-shop-pages"]')
+    await clickContextMenuItem(bfxPage, 'pages')
     await bfxPage.waitForSelector('#shop-page-title')
     await bfxPage.fill('#shop-page-url', '/')
     await bfxPage.fill('#shop-page-title', 'Bikefix London Workshop')

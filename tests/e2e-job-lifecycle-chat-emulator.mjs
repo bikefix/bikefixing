@@ -25,7 +25,9 @@ import {
   selectCustomerShopFromHome,
   pauseIfWatching,
   watchBeat,
-  selectJobDetailStatus
+  selectJobDetailStatus,
+  waitForActiveRole,
+  clickContextMenuItem
 } from './e2e-helpers.mjs'
 
 const { chromium } = loadPlaywright()
@@ -87,9 +89,9 @@ async function run() {
     await shopPage.fill('#onboarding-shop-hours', 'Mon-Sat 08:30-18:00')
     await shopPage.fill('#onboarding-shop-geohash', 'gcpvj0du')
     await shopPage.click('[data-testid="btn-complete-shop-setup"]')
-    await shopPage.waitForSelector('[data-testid="active-role-badge"]')
+    await waitForActiveRole(shopPage)
 
-    await shopPage.click('[data-testid="btn-parts-catalogue"]')
+    await clickContextMenuItem(shopPage, 'parts')
     await shopPage.fill('#cat-part-title', 'Drivetrain & Brake Service')
     await shopPage.fill('#cat-part-category', 'Servicing')
     await shopPage.fill('#cat-part-make', 'Shimano')

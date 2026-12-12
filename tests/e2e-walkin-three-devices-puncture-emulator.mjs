@@ -31,7 +31,9 @@ import {
   decodeSvgQr,
   pauseIfWatching,
   watchBeat,
-  selectJobDetailStatus
+  selectJobDetailStatus,
+  waitForActiveRole,
+  clickContextMenuItem
 } from './e2e-helpers.mjs'
 
 const { chromium } = loadPlaywright()
@@ -119,11 +121,11 @@ async function run() {
     await mechPage.goto(pairingLink, { waitUntil: 'domcontentloaded' })
     await mechPage.waitForSelector('[data-testid="sync-feedback-banner"]')
     await mechPage.goto(`${server.baseUrl}/jobs?emulator=1`, { waitUntil: 'domcontentloaded' })
-    await mechPage.waitForSelector('[data-testid="active-role-badge"]')
+    await waitForActiveRole(mechPage)
 
     // Front Desk opens /jobs and displays the live Desk QR code via the role selection page
     await deskPage.goto(`${server.baseUrl}/jobs?emulator=1`, { waitUntil: 'domcontentloaded' })
-    await deskPage.click('#btn-switch-role')
+    await clickContextMenuItem(deskPage, 'role')
     await deskPage.waitForSelector('[data-testid="btn-desk-checkin-qr"]')
     await deskPage.click('[data-testid="btn-desk-checkin-qr"]')
     await deskPage.waitForSelector('[data-testid="desk-checkin-qr-svg"] svg')

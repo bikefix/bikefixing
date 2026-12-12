@@ -32,7 +32,9 @@ import {
   loadPlaywright,
   startPreviewServer,
   createEmulatorPage,
-  waitForEmulatorDoc
+  waitForEmulatorDoc,
+  waitForActiveRole,
+  clickContextMenuItem
 } from './e2e-helpers.mjs'
 
 const { chromium, firefox } = loadPlaywright()
@@ -64,10 +66,10 @@ async function run() {
     await chromePage.fill('#onboarding-shop-hours', 'Mon-Fri 09:00-18:00')
     await chromePage.fill('#onboarding-shop-geohash', 'gcpvj0du')
     await chromePage.click('[data-testid="btn-complete-shop-setup"]')
-    await chromePage.waitForSelector('[data-testid="active-role-badge"]')
+    await waitForActiveRole(chromePage)
 
     // Add Part A on Chromium
-    await chromePage.click('[data-testid="btn-parts-catalogue"]')
+    await clickContextMenuItem(chromePage, 'parts')
     await chromePage.waitForSelector('#cat-part-title')
     await chromePage.fill('#cat-part-title', 'Central Shimano Cable Kit')
     await chromePage.fill('#cat-part-item-price', '15')
@@ -81,7 +83,7 @@ async function run() {
     await chromePage.click('#btn-close-parts-catalogue')
 
     // Add Page A on Chromium
-    await chromePage.click('[data-testid="btn-shop-pages"]')
+    await clickContextMenuItem(chromePage, 'pages')
     await chromePage.fill('#shop-page-url', '/central')
     await chromePage.fill('#shop-page-title', 'Central Workshop Info')
     await chromePage.fill('#shop-page-content', '## Central Branch\n\nWalk-in repairs welcome.')
@@ -131,10 +133,10 @@ async function run() {
     await ffPage.fill('#onboarding-shop-hours', 'Tue-Sat 08:00-17:00')
     await ffPage.fill('#onboarding-shop-geohash', 'gcpvj0du')
     await ffPage.click('[data-testid="btn-complete-shop-setup"]')
-    await ffPage.waitForSelector('[data-testid="active-role-badge"]')
+    await waitForActiveRole(ffPage)
 
     // Add Part B on Firefox
-    await ffPage.click('[data-testid="btn-parts-catalogue"]')
+    await clickContextMenuItem(ffPage, 'parts')
     await ffPage.waitForSelector('#cat-part-title')
     await ffPage.fill('#cat-part-title', 'North Ceramic Bearings')
     await ffPage.fill('#cat-part-item-price', '35')
@@ -148,7 +150,7 @@ async function run() {
     await ffPage.click('#btn-close-parts-catalogue')
 
     // Add Page B on Firefox
-    await ffPage.click('[data-testid="btn-shop-pages"]')
+    await clickContextMenuItem(ffPage, 'pages')
     await ffPage.fill('#shop-page-url', '/north')
     await ffPage.fill('#shop-page-title', 'North Workshop Info')
     await ffPage.fill('#shop-page-content', '## North Branch\n\nSpecialist wheel builds.')
@@ -207,8 +209,7 @@ async function run() {
     // ------------------------------------------------------------------
     // Verify on Firefox
     await ffPage.goto(`${server.baseUrl}/jobs?emulator=1`, { waitUntil: 'domcontentloaded' })
-    await ffPage.waitForSelector('[data-testid="btn-parts-catalogue"]')
-    await ffPage.click('[data-testid="btn-parts-catalogue"]')
+    await clickContextMenuItem(ffPage, 'parts')
     await ffPage.waitForSelector('[data-testid="parts-catalogue-table"] button.part-picker-cat-btn')
     await ffPage.click('[data-testid="parts-catalogue-table"] button.part-picker-cat-btn')
     await ffPage.waitForFunction(() => {
@@ -217,7 +218,7 @@ async function run() {
     })
     await ffPage.click('#btn-close-parts-catalogue')
 
-    await ffPage.click('[data-testid="btn-shop-pages"]')
+    await clickContextMenuItem(ffPage, 'pages')
     await ffPage.waitForFunction(() => {
       const t = document.querySelector('[data-testid="shop-pages-panel"]')?.textContent || ''
       return t.includes('Central Workshop Info') && t.includes('North Workshop Info')
@@ -249,7 +250,7 @@ async function run() {
       { timeout: 15000 }
     )
 
-    await chromePage.click('[data-testid="btn-parts-catalogue"]')
+    await clickContextMenuItem(chromePage, 'parts')
     await chromePage.waitForSelector('[data-testid="parts-catalogue-table"] button.part-picker-cat-btn')
     await chromePage.click('[data-testid="parts-catalogue-table"] button.part-picker-cat-btn')
     await chromePage.waitForFunction(() => {
@@ -258,7 +259,7 @@ async function run() {
     })
     await chromePage.click('#btn-close-parts-catalogue')
 
-    await chromePage.click('[data-testid="btn-shop-pages"]')
+    await clickContextMenuItem(chromePage, 'pages')
     await chromePage.waitForFunction(() => {
       const t = document.querySelector('[data-testid="shop-pages-panel"]')?.textContent || ''
       return t.includes('Central Workshop Info') && t.includes('North Workshop Info')

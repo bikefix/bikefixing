@@ -12,7 +12,8 @@ import {
   loadPlaywright,
   startPreviewServer,
   onboardRole,
-  selectJobDetailStatus
+  selectJobDetailStatus,
+  clickContextMenuItem
 } from './e2e-helpers.mjs'
 
 const { chromium } = loadPlaywright()
@@ -55,7 +56,7 @@ async function run() {
     await onboardRole(page, server.baseUrl, 'shop', 'Workshop Alpha')
 
     // Add a shop part
-    await page.click('[data-testid="btn-parts-catalogue"]')
+    await clickContextMenuItem(page, 'parts')
     await page.fill('#cat-part-title', 'KMC X11 Chain')
     await page.fill('#cat-part-category', 'Transmission - Chains')
     await page.fill('#cat-part-make', 'KMC')

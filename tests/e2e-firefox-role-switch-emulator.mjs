@@ -4,7 +4,9 @@ import {
   loadPlaywright,
   startPreviewServer,
   createEmulatorPage,
-  waitForEmulatorDoc
+  waitForEmulatorDoc,
+  waitForActiveRole,
+  clickContextMenuItem
 } from './e2e-helpers.mjs'
 
 const { chromium, firefox } = loadPlaywright()
@@ -34,7 +36,7 @@ async function run() {
     await chromePage.fill('#onboarding-shop-hours', 'Mon-Sat 09:00-18:00')
     await chromePage.fill('#onboarding-shop-geohash', 'gcnht800')
     await chromePage.click('[data-testid="btn-complete-shop-setup"]')
-    await chromePage.waitForSelector('[data-testid="active-role-badge"]')
+    await waitForActiveRole(chromePage)
 
     // Enable Cloud Sync on Chromium
     const syncCode = 'FFRL' + Math.random().toString(36).slice(2, 6).toUpperCase()
@@ -84,12 +86,12 @@ async function run() {
       { timeout: 15000 }
     )
     await ffPage.goto(`${server.baseUrl}/jobs?emulator=1`, { waitUntil: 'domcontentloaded' })
-    await ffPage.waitForSelector('[data-testid="active-role-badge"]', { timeout: 15000 })
+    await waitForActiveRole(ffPage)
 
-    // 2a. Click #btn-switch-role in Firefox while Cloud Sync is active.
+    // 2a. Open role switcher via context menu in Firefox while Cloud Sync is active.
     // Wait 1200ms (past the 300ms debounced sync & Firestore onSnapshot round-trip)
     // and assert the role switcher stays open and does NOT snap back to 'shop'!
-    await ffPage.click('#btn-switch-role')
+    await clickContextMenuItem(ffPage, 'role')
     await ffPage.waitForSelector('[data-testid="role-onboarding"]')
     await ffPage.waitForTimeout(1200)
     const onboardingStillVisible = await ffPage.isVisible('[data-testid="role-onboarding"]')
@@ -107,41 +109,41 @@ async function run() {
     let ffState = await ffPage.evaluate(() => ({
       role: window.HabitualCore.state.role,
       displayName: window.HabitualCore.state.profile?.displayName,
-      badge: document.querySelector('[data-testid="active-role-badge"]')?.textContent || ''
+      badge: document.querySelector('[data-testid="nav-menu-role"]')?.textContent || ''
     }))
     assert.equal(ffState.role, 'mechanic', 'Firefox should be in mechanic role')
     assert.ok(ffState.badge.includes('Mechanic'), `Expected Mechanic badge, got: ${ffState.badge}`)
 
     // 2c. Switch to Receptionist in Firefox
-    await ffPage.click('#btn-switch-role')
+    await clickContextMenuItem(ffPage, 'role')
     await ffPage.waitForSelector('[data-testid="role-onboarding"]')
     await ffPage.fill('#onboarding-display-name', 'Jo Reception')
     await ffPage.click('#btn-choose-receptionist')
     await ffPage.waitForSelector('[data-testid="receptionist-inshop-panel"]')
     ffState = await ffPage.evaluate(() => ({
       role: window.HabitualCore.state.role,
-      badge: document.querySelector('[data-testid="active-role-badge"]')?.textContent || ''
+      badge: document.querySelector('[data-testid="nav-menu-role"]')?.textContent || ''
     }))
     assert.equal(ffState.role, 'receptionist', 'Firefox should be in receptionist role')
     assert.ok(ffState.badge.includes('Receptionist'), `Expected Receptionist badge, got: ${ffState.badge}`)
 
     // 2d. Switch to Customer in Firefox
-    await ffPage.click('#btn-switch-role')
+    await clickContextMenuItem(ffPage, 'role')
     await ffPage.waitForSelector('[data-testid="role-onboarding"]')
     await ffPage.fill('#onboarding-display-name', 'Alex Rider')
     await ffPage.click('#btn-choose-customer')
-    await ffPage.waitForSelector('[data-testid="active-role-badge"]')
+    await waitForActiveRole(ffPage, 'Cyclist')
     ffState = await ffPage.evaluate(() => ({
       role: window.HabitualCore.state.role,
       heading: document.querySelector('.jobs-title')?.textContent?.trim() || '',
-      badge: document.querySelector('[data-testid="active-role-badge"]')?.textContent || ''
+      badge: document.querySelector('[data-testid="nav-menu-role"]')?.textContent || ''
     }))
     assert.equal(ffState.role, 'customer', 'Firefox should be in customer role')
     assert.equal(ffState.heading, 'My Bikes', 'Customer heading should be My Bikes')
 
     // 2e. Switch back to Bike Shop Owner when shop profile is ALREADY filled -> skips
     // Shop Owner Setup and goes straight into the workshop, receiving live Cloud Sync updates!
-    await ffPage.click('#btn-switch-role')
+    await clickContextMenuItem(ffPage, 'role')
     await ffPage.waitForSelector('[data-testid="role-onboarding"]')
     await ffPage.click('#btn-choose-shop')
     await ffPage.waitForSelector('[data-testid="shop-jobs-filter-bar"]')
@@ -179,7 +181,7 @@ async function run() {
     )
 
     // 2f. Open role switcher and click Cancel -> should stay in 'shop' without losing role
-    await ffPage.click('#btn-switch-role')
+    await clickContextMenuItem(ffPage, 'role')
     await ffPage.waitForSelector('[data-testid="role-onboarding"]')
     await ffPage.waitForSelector('#btn-cancel-role-switch')
     await ffPage.click('#btn-cancel-role-switch')

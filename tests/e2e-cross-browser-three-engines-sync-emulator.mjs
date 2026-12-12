@@ -28,7 +28,10 @@ import {
   setupAndPublishShop,
   selectCustomerShopFromHome,
   waitForEmulatorDoc,
-  selectJobDetailStatus
+  selectJobDetailStatus,
+  waitForActiveRole,
+  clickContextMenuItem,
+  clickStatusNav
 } from './e2e-helpers.mjs'
 
 const { chromium, firefox, webkit } = loadPlaywright()
@@ -66,7 +69,7 @@ async function run() {
     )
 
     // Add a shop-only part + a scratch part we'll delete later to prove cross-engine tombstone propagation
-    await shopPage.click('[data-testid="btn-parts-catalogue"]')
+    await clickContextMenuItem(shopPage, 'parts')
     await shopPage.fill('#cat-part-title', 'Stainless Gear Cable')
     await shopPage.fill('#cat-part-category', 'Cables')
     await shopPage.fill('#cat-part-item-price', '7')
@@ -134,11 +137,11 @@ async function run() {
     const firefoxPublicKey = await mechPage.evaluate(() => window.HabitualCore.CLIENT_ID || '')
     assert.ok(firefoxPublicKey.length > 20, 'Expected Firefox Mechanic ECDSA public key')
     await mechPage.goto(`${server.baseUrl}/jobs?emulator=1`, { waitUntil: 'domcontentloaded' })
-    await mechPage.waitForSelector('[data-testid="active-role-badge"]')
+    await waitForActiveRole(mechPage)
 
     // Delete "Scratch Deleted Part" in Chromium -> verify tombstone removes it live in Firefox!
     await shopPage.goto(`${server.baseUrl}/jobs?emulator=1`, { waitUntil: 'domcontentloaded' })
-    await shopPage.click('[data-testid="btn-parts-catalogue"]')
+    await clickContextMenuItem(shopPage, 'parts')
     const scratchPartId = await shopPage.evaluate(
       () =>
         (window.HabitualCore?.state?.parts || []).find((p) => p.title === 'Scratch Deleted Part')
@@ -219,7 +222,7 @@ async function run() {
     )
 
     // Chromium Shop Owner receives Canyon Endurace in Pending Approval, Accepts & sends to ToDo
-    await shopPage.click('[data-status-filter="PendingApproval"]')
+    await clickStatusNav(shopPage, 'PendingApproval')
     await shopPage.waitForFunction(
       () =>
         (document.querySelector('[data-testid="pending-approval-section"]')?.textContent || '').includes(
@@ -233,7 +236,7 @@ async function run() {
     await shopPage.waitForFunction(
       () => !document.querySelector('[data-testid="pending-approval-section"]')
     )
-    await shopPage.click('[data-status-filter="Booked"]')
+    await clickStatusNav(shopPage, 'Booked')
     await shopPage.waitForSelector(
       `.job-card[data-job-id="${pendingJobId}"] [data-action="change-status"]`
     )

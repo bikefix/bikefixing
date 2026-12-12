@@ -1732,9 +1732,7 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
                   const isWalkInNeedsDetails = Boolean(
                     !isCustomer && job.booking?.walkInCheckIn && job.booking?.needsShopDetails
                   )
-                  const bikeHistoryCount = linkedBike
-                    ? historyCountByBikeId.get(linkedBike.id) || 0
-                    : 0
+
                   const isShared = Boolean(job.sharing && job.sharing.enabled)
                   const isReadOnly = Boolean(job.sharing && job.sharing.readOnly)
                   const isSignedOff = localFirst.isJobSignedOff(job)

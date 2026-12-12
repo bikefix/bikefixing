@@ -227,8 +227,8 @@ export async function startPreviewServer() {
   const port = await findFreePort()
   const baseUrl = `http://127.0.0.1:${port}`
   const proc = spawn(
-    './node_modules/.bin/vite',
-    ['preview', '--port', String(port), '--host', '127.0.0.1', '--strictPort'],
+    process.execPath,
+    ['./node_modules/vite/bin/vite.js', 'preview', '--port', String(port), '--host', '127.0.0.1', '--strictPort'],
     { stdio: 'ignore' }
   )
   await waitForServer(`${baseUrl}/jobs`)
@@ -261,6 +261,48 @@ export async function createEmulatorPage(browser, options = {}) {
   return { context, page }
 }
 
+export async function waitForActiveRole(page, expectedText = '', timeout = 15000) {
+  await page.waitForFunction(
+    (expected) => {
+      const ctxNav = document.querySelector('[data-testid="context-navigation"]')
+      const roleEl = document.querySelector('[data-testid="nav-menu-role"]')
+      if (!ctxNav || ctxNav.hasAttribute('hidden') || !roleEl) return false
+      if (expected) {
+        return (roleEl.textContent || '').includes(expected)
+      }
+      return Boolean((roleEl.textContent || '').trim())
+    },
+    expectedText,
+    { timeout }
+  )
+}
+
+export async function getActiveRoleText(page) {
+  return page.evaluate(
+    () => (document.querySelector('[data-testid="nav-menu-role"]')?.textContent || '').trim()
+  )
+}
+
+export async function clickContextMenuItem(page, itemId) {
+  const menuSel = '[data-testid="nav-more-menu"]'
+  const itemSel = `[data-testid="nav-menu-${itemId}"]`
+  await page.waitForSelector('[data-testid="nav-more-icon"]', { state: 'visible' })
+  if (!(await page.isVisible(menuSel))) {
+    await page.click('[data-testid="nav-more-icon"]')
+    await page.waitForSelector(itemSel, { state: 'visible' })
+  }
+  await page.click(itemSel)
+}
+
+export async function clickStatusNav(page, status) {
+  const slug = String(status || '')
+    .replace(/([a-z])([A-Z])/g, '$1-$2')
+    .toLowerCase()
+  const sel = `[data-testid="nav-status-${slug}"]`
+  await page.waitForSelector(sel, { state: 'visible' })
+  await page.click(sel)
+}
+
 export async function onboardRole(page, baseUrl, role, displayName) {
   await page.goto(`${baseUrl}/jobs?emulator=1`, { waitUntil: 'domcontentloaded' })
   await page.waitForSelector('#onboarding-display-name')
@@ -276,7 +318,7 @@ export async function onboardRole(page, baseUrl, role, displayName) {
     await page.waitForSelector('[data-testid="btn-complete-shop-setup"]')
     await page.click('[data-testid="btn-complete-shop-setup"]')
   }
-  await page.waitForSelector('[data-testid="active-role-badge"]')
+  await waitForActiveRole(page)
 }
 
 export async function selectCustomerShopFromHome(page, baseUrl, shopId) {
@@ -305,11 +347,11 @@ export async function selectCustomerShopFromHome(page, baseUrl, shopId) {
   }
 
   await page.goto(`${baseUrl}${returnPath}`, { waitUntil: 'domcontentloaded' })
-  await page.waitForSelector(
-    returnUrl.pathname.startsWith('/shop/')
-      ? '[data-testid="selected-shop-footer"]'
-      : '[data-testid="active-role-badge"]'
-  )
+  if (returnUrl.pathname.startsWith('/shop/')) {
+    await page.waitForSelector('[data-testid="selected-shop-footer"]')
+  } else {
+    await waitForActiveRole(page)
+  }
 }
 
 export async function waitForEmulatorDoc(collection, docId, predicate, timeoutMs = 10000) {
@@ -364,9 +406,9 @@ export async function setupAndPublishShop(
   await page.fill('#onboarding-shop-hours', hours)
   await page.fill('#onboarding-shop-geohash', geohash)
   await page.click('[data-testid="btn-complete-shop-setup"]')
-  await page.waitForSelector('[data-testid="active-role-badge"]')
+  await waitForActiveRole(page)
 
-  await page.click('[data-testid="btn-parts-catalogue"]')
+  await clickContextMenuItem(page, 'parts')
   await page.fill('#cat-part-title', serviceTitle)
   await page.fill('#cat-part-category', 'Servicing')
   await page.fill('#cat-part-item-price', String(itemPrice))
@@ -383,7 +425,7 @@ export async function setupAndPublishShop(
   await page.click('#btn-close-parts-catalogue')
 
   if (pageTitle) {
-    await page.click('[data-testid="btn-shop-pages"]')
+    await clickContextMenuItem(page, 'pages')
     await page.fill('#shop-page-url', '/')
     await page.fill('#shop-page-title', pageTitle)
     await page.fill('#shop-page-content', pageContent || `Welcome to **${shopName}**.`)

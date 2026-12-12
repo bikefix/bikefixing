@@ -24,7 +24,9 @@ import {
   loadPlaywright,
   startPreviewServer,
   createEmulatorPage,
-  waitForEmulatorDoc
+  waitForEmulatorDoc,
+  waitForActiveRole,
+  clickContextMenuItem
 } from './e2e-helpers.mjs'
 
 const { chromium, firefox } = loadPlaywright()
@@ -60,10 +62,10 @@ async function run() {
     await chromePage.fill('#onboarding-shop-hours', initialHours)
     await chromePage.fill('#onboarding-shop-geohash', 'gcpvj0du')
     await chromePage.click('[data-testid="btn-complete-shop-setup"]')
-    await chromePage.waitForSelector('[data-testid="active-role-badge"]')
+    await waitForActiveRole(chromePage)
 
     // Add 2 parts (1 Customer Menu with Markdown + private shop cost/internal notes, 1 internal workshop part)
-    await chromePage.click('[data-testid="btn-parts-catalogue"]')
+    await clickContextMenuItem(chromePage, 'parts')
     await chromePage.waitForSelector('#cat-part-title')
 
     await chromePage.fill('#cat-part-title', 'Shimano Ultegra Brake Bleed')
@@ -193,8 +195,7 @@ async function run() {
 
     // Navigate to /jobs in Firefox and verify ALL parts + private shop details synced!
     await ffPage.goto(`${server.baseUrl}/jobs?emulator=1`, { waitUntil: 'domcontentloaded' })
-    await ffPage.waitForSelector('[data-testid="btn-parts-catalogue"]')
-    await ffPage.click('[data-testid="btn-parts-catalogue"]')
+    await clickContextMenuItem(ffPage, 'parts')
     await ffPage.waitForSelector('[data-testid="parts-catalogue-table"] button.part-picker-cat-btn')
     await ffPage.click('[data-testid="parts-catalogue-table"] button.part-picker-cat-btn')
     await ffPage.waitForFunction(() => {
@@ -358,14 +359,12 @@ async function run() {
 
     // Chromium adds a 3rd part -> Firefox receives it live too!
     await ffPage.goto(`${server.baseUrl}/jobs?emulator=1`, { waitUntil: 'domcontentloaded' })
-    await ffPage.waitForSelector('[data-testid="btn-parts-catalogue"]')
-    await ffPage.click('[data-testid="btn-parts-catalogue"]')
+    await clickContextMenuItem(ffPage, 'parts')
     await ffPage.waitForSelector('[data-testid="parts-catalogue-table"] button.part-picker-cat-btn')
     await ffPage.click('[data-testid="parts-catalogue-table"] button.part-picker-cat-btn')
 
     await chromePage.goto(`${server.baseUrl}/jobs?emulator=1`, { waitUntil: 'domcontentloaded' })
-    await chromePage.waitForSelector('[data-testid="btn-parts-catalogue"]')
-    await chromePage.click('[data-testid="btn-parts-catalogue"]')
+    await clickContextMenuItem(chromePage, 'parts')
     await chromePage.waitForSelector('#cat-part-title')
     await chromePage.fill('#cat-part-title', 'DT Swiss Tubeless Tape 25mm')
     await chromePage.fill('#cat-part-make', 'DT Swiss')

@@ -38,7 +38,9 @@ import {
   waitForEmulatorDoc,
   pauseIfWatching,
   watchBeat,
-  selectJobDetailStatus
+  selectJobDetailStatus,
+  waitForActiveRole,
+  clickContextMenuItem
 } from './e2e-helpers.mjs'
 
 const { chromium } = loadPlaywright()
@@ -146,10 +148,10 @@ async function run() {
     await deskPage.fill('#onboarding-shop-hours', 'Mon-Sat 08:30-18:00')
     await deskPage.fill('#onboarding-shop-geohash', 'gcpvj0du')
     await deskPage.click('[data-testid="btn-complete-shop-setup"]')
-    await deskPage.waitForSelector('[data-testid="active-role-badge"]')
+    await waitForActiveRole(deskPage)
 
     // Add 1 Customer Menu service + 1 shop-only part
-    await deskPage.click('[data-testid="btn-parts-catalogue"]')
+    await clickContextMenuItem(deskPage, 'parts')
     await deskPage.fill('#cat-part-title', 'Full Workshop Service')
     await deskPage.fill('#cat-part-category', 'Servicing')
     await deskPage.fill('#cat-part-make', 'Workshop')
@@ -220,12 +222,11 @@ async function run() {
     await mechPage.goto(pairingLink, { waitUntil: 'domcontentloaded' })
     await mechPage.waitForSelector('[data-testid="sync-feedback-banner"]')
     await mechPage.goto(`${server.baseUrl}/jobs?emulator=1`, { waitUntil: 'domcontentloaded' })
-    await mechPage.waitForSelector('[data-testid="active-role-badge"]')
+    await waitForActiveRole(mechPage)
 
     // Front Desk returns to /jobs, opens "Desk QR" from the role selection page (leaving it OPEN!), prints placard & decodes unique QR pixels via jsQR
     await deskPage.goto(`${server.baseUrl}/jobs?emulator=1`, { waitUntil: 'domcontentloaded' })
-    await deskPage.waitForSelector('#btn-switch-role')
-    await deskPage.click('#btn-switch-role')
+    await clickContextMenuItem(deskPage, 'role')
     await deskPage.waitForSelector('[data-testid="btn-desk-checkin-qr"]')
     await deskPage.click('[data-testid="btn-desk-checkin-qr"]')
     await deskPage.waitForSelector('[data-testid="desk-checkin-qr-modal"]')
@@ -374,8 +375,7 @@ async function run() {
     // Verify Desk QR has AUTOMATICALLY rotated to a brand-new unique QR for the next walk-in customer!
     const deskJobUrl = deskPage.url()
     await deskPage.goto(`${server.baseUrl}/jobs?emulator=1`, { waitUntil: 'domcontentloaded' })
-    await deskPage.waitForSelector('#btn-switch-role')
-    await deskPage.click('#btn-switch-role')
+    await clickContextMenuItem(deskPage, 'role')
     await deskPage.waitForSelector('[data-testid="btn-desk-checkin-qr"]')
     await deskPage.click('[data-testid="btn-desk-checkin-qr"]')
     await deskPage.waitForSelector('[data-testid="desk-checkin-qr-svg"] svg')

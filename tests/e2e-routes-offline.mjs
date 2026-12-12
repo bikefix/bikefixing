@@ -14,7 +14,12 @@
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
-import { loadPlaywright, startPreviewServer } from './e2e-helpers.mjs'
+import {
+  loadPlaywright,
+  startPreviewServer,
+  clickContextMenuItem,
+  clickStatusNav
+} from './e2e-helpers.mjs'
 
 const { chromium } = loadPlaywright()
 
@@ -202,6 +207,7 @@ async function run() {
       '',
       'URL #draft fragment must be cleared once the job is saved'
     )
+    await clickStatusNav(page, 'ToDo')
     await page.waitForFunction(() =>
       (document.querySelector('[data-testid="jobs-list"]')?.textContent || '').includes('Brompton C Line')
     )
@@ -216,18 +222,18 @@ async function run() {
       'Logo must be hidden on /jobs listing page to maximize space'
     )
     assert.equal(
-      await page.isVisible('[data-testid="nav-jobs-icon"]'),
+      await page.isVisible('[data-testid="staff-status-icons"]'),
       true,
-      'Bicycle nav icon must stay visible on /jobs'
+      'Staff status icons must stay visible on /jobs'
     )
 
     const savedJobId = await page.evaluate(() => window.HabitualCore.state.jobs[0]?.id)
     assert.ok(savedJobId, 'Saved offline job must have an ID')
 
     // 3e. Clicking header buttons from /jobs syncs the browser URL (/parts, /pages, /jobs, /jobs/new)
-    await page.click('[data-testid="btn-parts-catalogue"]')
+    await clickContextMenuItem(page, 'parts')
     assert.equal(new URL(page.url()).pathname, '/parts')
-    await page.click('[data-testid="btn-shop-pages"]')
+    await clickContextMenuItem(page, 'pages')
     assert.equal(new URL(page.url()).pathname, '/pages')
     await page.click('[data-testid="btn-jobs-link"]')
     assert.equal(new URL(page.url()).pathname, '/jobs')

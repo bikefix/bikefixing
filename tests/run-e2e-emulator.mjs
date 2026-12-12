@@ -44,7 +44,7 @@ function findJava21Home() {
   ].filter(Boolean)
 
   for (const dir of candidates) {
-    const bin = path.join(dir, 'bin', 'java')
+    const bin = path.join(dir, 'bin', process.platform === 'win32' ? 'java.exe' : 'java')
     if (getJavaMajorVersion(bin) >= 21) {
       return dir
     }
@@ -376,9 +376,11 @@ async function main() {
   }
 
   // Ensure dist/ exists for preview-based Playwright suites
+  const isWin = process.platform === 'win32'
+  const npmCmd = isWin ? 'npm.cmd' : 'npm'
   if (!fs.existsSync(path.resolve('dist/index.html'))) {
     console.log('\n[e2e-runner] dist/index.html not found; building production bundle first...')
-    const buildRes = spawnSync('npm', ['run', 'build'], { stdio: 'inherit', env })
+    const buildRes = spawnSync(npmCmd, ['run', 'build'], { stdio: 'inherit', env, shell: isWin })
     if (buildRes.status !== 0) {
       process.exit(buildRes.status || 1)
     }
@@ -397,16 +399,17 @@ async function main() {
 
     if (java21Home) {
       env.JAVA_HOME = java21Home
-      env.PATH = `${path.join(java21Home, 'bin')}:${env.PATH || ''}`
+      env.PATH = `${path.join(java21Home, 'bin')}${path.delimiter}${env.PATH || ''}`
       console.log(`[e2e-runner] Using Java 21+ at ${java21Home}`)
     }
 
     const functionsBuilt = fs.existsSync(path.resolve('functions/lib/index.js'))
     if (!skipBuild || !functionsBuilt) {
       console.log('\n[e2e-runner] Compiling Cloud Functions TypeScript (functions/)...')
-      const fnBuild = spawnSync('npm', ['--prefix', 'functions', 'run', 'build'], {
+      const fnBuild = spawnSync(npmCmd, ['--prefix', 'functions', 'run', 'build'], {
         stdio: 'inherit',
-        env
+        env,
+        shell: isWin
       })
       if (fnBuild.status !== 0) {
         process.exit(fnBuild.status || 1)
@@ -423,10 +426,11 @@ async function main() {
     console.log(
       `\n[e2e-runner] Running ${activeEmulatorSuites.length} Firestore + Functions Emulator E2E suite(s)...\n`
     )
+    const firebaseCmd = isWin ? 'firebase.cmd' : 'firebase'
     const emuRes = spawnSync(
-      'firebase',
-      ['emulators:exec', '--only', 'firestore,functions', emulatorCmd],
-      { stdio: 'inherit', env: emuEnv }
+      firebaseCmd,
+      ['emulators:exec', '--only', 'firestore,functions', isWin ? `"${emulatorCmd}"` : emulatorCmd],
+      { stdio: 'inherit', env: emuEnv, shell: isWin }
     )
     if (emuRes.status !== 0) {
       anyFailed = true

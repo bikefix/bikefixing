@@ -20,7 +20,9 @@ import {
   startPreviewServer,
   createEmulatorPage,
   onboardRole,
-  waitForEmulatorDoc
+  waitForEmulatorDoc,
+  waitForActiveRole,
+  clickContextMenuItem
 } from './e2e-helpers.mjs'
 
 const { chromium } = loadPlaywright()
@@ -233,7 +235,7 @@ async function run() {
     await onboardRole(recPage, server.baseUrl, 'receptionist', 'Jo Reception')
     const pairUrl = `${server.baseUrl}/jobs?emulator=1#sync?code=${encodeURIComponent(syncCode)}&pass=${encodeURIComponent(passphrase)}`
     await recPage.goto(pairUrl, { waitUntil: 'domcontentloaded' })
-    await recPage.waitForSelector('[data-testid="active-role-badge"]')
+    await waitForActiveRole(recPage)
 
     await recPage.goto(`${server.baseUrl}/sync?emulator=1`, { waitUntil: 'domcontentloaded' })
     await recPage.waitForSelector('[data-testid="btn-trigger-sync"]')
@@ -246,7 +248,7 @@ async function run() {
     )
 
     // Receptionist clicks Customers -> navigates to dedicated /customers page, searches "Maya", clicks "+ Book In" -> pre-fills bike & contact
-    await recPage.click('[data-testid="btn-customers"]')
+    await clickContextMenuItem(recPage, 'customers')
     await recPage.waitForFunction(() => window.location.pathname === '/customers')
     await recPage.waitForSelector('[data-testid="customers-page-header"]')
     await recPage.waitForSelector('[data-testid="customers-panel"]')

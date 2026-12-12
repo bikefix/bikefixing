@@ -20,7 +20,10 @@ import {
   startPreviewServer,
   createEmulatorPage,
   waitForEmulatorDoc,
-  selectJobDetailStatus
+  selectJobDetailStatus,
+  waitForActiveRole,
+  clickContextMenuItem,
+  clickStatusNav
 } from './e2e-helpers.mjs'
 
 const { chromium } = loadPlaywright()
@@ -59,10 +62,10 @@ async function run() {
     await shopPage.fill('#onboarding-shop-hours', 'Mon-Sat 09:00-18:00')
     await shopPage.fill('#onboarding-shop-geohash', 'gcpvj0du')
     await shopPage.click('[data-testid="btn-complete-shop-setup"]')
-    await shopPage.waitForSelector('[data-testid="active-role-badge"]')
+    await waitForActiveRole(shopPage)
 
     // Add a Customer Menu service
-    await shopPage.click('[data-testid="btn-parts-catalogue"]')
+    await clickContextMenuItem(shopPage, 'parts')
     await shopPage.fill('#cat-part-title', 'Bikefix Full Service')
     await shopPage.fill('#cat-part-category', 'Servicing')
     await shopPage.fill('#cat-part-make', 'Workshop')
@@ -78,7 +81,7 @@ async function run() {
     await shopPage.click('#btn-close-parts-catalogue')
 
     // Add a published homepage and publish `shop_bikefix` to Firestore
-    await shopPage.click('[data-testid="btn-shop-pages"]')
+    await clickContextMenuItem(shopPage, 'pages')
     await shopPage.waitForSelector('#shop-page-title')
     await shopPage.fill('#shop-page-url', '/')
     await shopPage.fill('#shop-page-title', 'Bikefix Default Workshop')
@@ -102,7 +105,7 @@ async function run() {
 
     // Navigate shop owner back to /jobs so Pending Approval inbox is ready
     await shopPage.goto(`${server.baseUrl}/jobs?emulator=1`, { waitUntil: 'domcontentloaded' })
-    await shopPage.waitForSelector('[data-testid="active-role-badge"]')
+    await waitForActiveRole(shopPage)
 
     // ------------------------------------------------------------------
     // 2. VISITOR -> AUTO-SELECTED DEFAULT SHOP -> BOOK IN -> BIKE & JOB
@@ -171,12 +174,12 @@ async function run() {
     // ------------------------------------------------------------------
     await shopPage.waitForFunction(
       () => {
-        const pendingTab = document.querySelector('[data-testid="tab-pending-approval"]')
-        return pendingTab && pendingTab.textContent.includes('Pending Approval (1)')
+        const pendingTab = document.querySelector('[data-testid="nav-status-pending-approval"]')
+        return pendingTab && (pendingTab.getAttribute('title') || '').includes('Pending Approval (1)')
       },
       { timeout: 15000 }
     )
-    await shopPage.click('[data-status-filter="PendingApproval"]')
+    await clickStatusNav(shopPage, 'PendingApproval')
     await shopPage.waitForSelector('[data-testid="pending-approval-section"]')
 
     // Customer opens their JobView to watch live status transitions
@@ -215,26 +218,26 @@ async function run() {
     // accepted in-process booking (`Brompton C Line`), `ToDo` excludes it, and workshop Bikes lists the bike.
     await shopPage.goto(`${server.baseUrl}/jobs?emulator=1`, { waitUntil: 'domcontentloaded' })
     await shopPage.waitForSelector('[data-testid="jobs-list"]')
-    const pendingApprovalTab = shopPage.locator('[data-testid="tab-pending-approval"]')
+    const pendingApprovalTab = shopPage.locator('[data-testid="nav-status-pending-approval"]')
     assert.equal(await pendingApprovalTab.count(), 1, 'Pending Approval category remains visible')
     assert.ok(
-      (await pendingApprovalTab.textContent()).includes('Pending Approval (0)'),
+      ((await pendingApprovalTab.getAttribute('title')) || '').includes('Pending Approval (0)'),
       'Accepted booking must leave Pending Approval'
     )
-    await shopPage.click('[data-status-filter="Ready"]')
+    await clickStatusNav(shopPage, 'Ready')
     await shopPage.waitForFunction(() =>
       (document.querySelector('[data-testid="jobs-list"]')?.textContent || '').includes(
         'Brompton C Line'
       )
     )
-    await shopPage.click('[data-status-filter="ToDo"]')
+    await clickStatusNav(shopPage, 'ToDo')
     await shopPage.waitForFunction(
       () =>
         !(document.querySelector('[data-testid="jobs-list"]')?.textContent || '').includes(
           'Brompton C Line'
         )
     )
-    await shopPage.click('[data-status-filter="Booked"]')
+    await clickStatusNav(shopPage, 'Booked')
     assert.equal(
       await shopPage.$('[data-testid="bikes-list-section"]'),
       null,

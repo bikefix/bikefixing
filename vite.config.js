@@ -18,14 +18,29 @@ function bikefixPrecacheManifestPlugin() {
   }
 }
 
+function stripShebangPlugin() {
+  return {
+    name: 'bikefix-strip-shebang',
+    transform(code) {
+      if (code.startsWith('#!')) {
+        return {
+          code: code.replace(/^#![^\r\n]*/, (match) => ' '.repeat(match.length)),
+          map: null
+        }
+      }
+    }
+  }
+}
+
 export default defineConfig({
-  plugins: [bikefixPrecacheManifestPlugin()],
+  plugins: [stripShebangPlugin(), bikefixPrecacheManifestPlugin()],
   resolve: {
     alias: {
       '@': fileURLToPath(new URL('./src', import.meta.url))
     }
   },
   test: {
+    include: ['src/**/*.{test,spec}.{js,mjs,cjs,ts,mts,cts,jsx,tsx}'],
     testTimeout: 15000
   },
   build: {

@@ -13,7 +13,9 @@ import {
   createEmulatorPage,
   onboardRole,
   selectCustomerShopFromHome,
-  waitForEmulatorDoc
+  waitForEmulatorDoc,
+  waitForActiveRole,
+  clickContextMenuItem
 } from './e2e-helpers.mjs'
 
 const { chromium } = loadPlaywright()
@@ -41,10 +43,10 @@ async function run() {
     await shopPage.fill('#onboarding-shop-hours', 'Mon-Fri 9:00-18:00')
     await shopPage.fill('#onboarding-shop-geohash', 'gcpvj0du')
     await shopPage.click('[data-testid="btn-complete-shop-setup"]')
-    await shopPage.waitForSelector('[data-testid="active-role-badge"]')
+    await waitForActiveRole(shopPage)
 
     // Open Parts panel and add a Customer Menu service with private shop-only metadata
-    await shopPage.click('[data-testid="btn-parts-catalogue"]')
+    await clickContextMenuItem(shopPage, 'parts')
     await shopPage.fill('#cat-part-title', 'Full Gear & Brake Tune')
     await shopPage.fill('#cat-part-category', 'Servicing')
     await shopPage.fill('#cat-part-make', 'Shimano')
@@ -158,14 +160,17 @@ async function run() {
     await shopPage.goto(`${server.baseUrl}${shopJobHref}`, { waitUntil: 'domcontentloaded' })
     await shopPage.waitForSelector('[data-testid="shop-booking-decision-panel"]')
 
-    // Bike shop sees the customer's requested time, auto-calculated max price (£66.00 = £60 + 10%), AND its own associated private part details
+    // Bike shop sees the customer's requested time, auto-calculated max price (£66 = £60 + 10%), AND its own associated private part details
     const shopDetailText = await shopPage.textContent('.job-detail-view')
     assert.ok(shopDetailText.includes('2026-11-28 09:30'), 'Shop should see customer drop-off time')
-    const maxPriceDisplay = await shopPage.textContent('[data-testid="job-max-price-display"]')
-    assert.ok(
-      maxPriceDisplay && maxPriceDisplay.includes('£66.00'),
-      `Shop JobView should display customer max price £66.00, got: ${maxPriceDisplay}`
+    await shopPage.click('#btn-toggle-detail-edit')
+    const maxPriceValue = await shopPage.inputValue('[data-testid="detail-edit-max-price"]')
+    assert.equal(
+      maxPriceValue,
+      '66',
+      `Shop JobView should hold customer max price 66, got: ${maxPriceValue}`
     )
+    await shopPage.click('#btn-toggle-detail-edit')
     assert.ok(
       shopDetailText.includes('Shelf B3 wholesale') && shopDetailText.includes('2026-11-20'),
       'Shop should see associated private part details (lastOrder & internalNotes)'

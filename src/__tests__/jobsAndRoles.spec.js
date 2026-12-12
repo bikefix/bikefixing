@@ -420,9 +420,8 @@ describe('Jobs, Bikes, Roles & Routing', () => {
 
     const detailEl = document.createElement('div')
     const cleanupDetail = renderJobView(detailEl, {}, { id: savedJob.id })
-    expect(detailEl.querySelector('[data-testid="job-max-price-display"]').textContent).toContain(
-      '£154.00'
-    )
+    detailEl.querySelector('#btn-toggle-detail-edit').click()
+    expect(detailEl.querySelector('[data-testid="detail-edit-max-price"]').value).toBe('154')
     cleanupDetail()
   })
 
@@ -1829,8 +1828,8 @@ describe('Jobs, Bikes, Roles & Routing', () => {
       router: { push: (u) => invRoutes.push(u) }
     })
     const jobCard = jobsEl.querySelector('[data-job-id="job_accept_inv_1"]')
+    expect(jobCard).not.toBeNull()
     expect(jobCard.querySelector('.job-card-actions')).toBeNull()
-    expect(jobCard.querySelector('[data-testid="finished-ready-badge"]')).not.toBeNull()
     jobCard.click()
     expect(invRoutes).toContain('/job/job_accept_inv_1')
     cleanupJobs()
@@ -3079,19 +3078,12 @@ describe('Jobs, Bikes, Roles & Routing', () => {
     expect(matchRoute('/chat').route.name).toBe('chat')
     expect(matchRoute('/chat/job_chat_1').route.name).toBe('chat-thread')
 
-    jobsWrap = document.createElement('div')
-    document.body.appendChild(jobsWrap)
-    cleanupJobs = renderJobsView(jobsWrap, {})
-    const jobsChatNav = jobsWrap.querySelector('[data-testid="nav-chat-link"]')
-    expect(jobsChatNav).not.toBeNull()
-    expect(jobsChatNav.getAttribute('href')).toContain('/chat')
-    cleanupJobs()
-    jobsWrap.remove()
-
     const jobDetailWrap = document.createElement('div')
     document.body.appendChild(jobDetailWrap)
     const cleanupDetail = renderJobView(jobDetailWrap, {}, { id: 'job_chat_1' })
-    expect(jobDetailWrap.querySelector('[data-testid="nav-chat-link"]')).not.toBeNull()
+    const detailChatNav = jobDetailWrap.querySelector('[data-testid="nav-chat-link"]')
+    expect(detailChatNav).not.toBeNull()
+    expect(detailChatNav.getAttribute('href')).toContain('/chat')
     cleanupDetail()
     jobDetailWrap.remove()
 

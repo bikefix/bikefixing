@@ -44,7 +44,10 @@ import {
   pauseIfWatching,
   watchBeat,
   setWatchWindowLayout,
-  selectJobDetailStatus
+  selectJobDetailStatus,
+  waitForActiveRole,
+  clickContextMenuItem,
+  clickStatusNav
 } from './e2e-helpers.mjs'
 
 setWatchWindowLayout({
@@ -139,10 +142,10 @@ async function run() {
     await ownerPage.fill('#onboarding-shop-hours', 'Mon-Sat 08:30-18:00')
     await ownerPage.fill('#onboarding-shop-geohash', 'gcnht123')
     await ownerPage.click('[data-testid="btn-complete-shop-setup"]')
-    await ownerPage.waitForSelector('[data-testid="active-role-badge"]')
+    await waitForActiveRole(ownerPage)
 
     // Add 1 public Customer Menu service + 2 workshop-only parts with private wholesale costs
-    await ownerPage.click('[data-testid="btn-parts-catalogue"]')
+    await clickContextMenuItem(ownerPage, 'parts')
     await ownerPage.fill('#cat-part-title', 'Full Safety & Gear Service')
     await ownerPage.fill('#cat-part-category', 'Servicing')
     await ownerPage.fill('#cat-part-make', 'Workshop')
@@ -268,7 +271,7 @@ async function run() {
     assert.ok(!pairingLink.includes('fs=1'), 'LAN-only pairing link must not enable Firestore workshop sync')
 
     await ownerPage.goto(`${server.baseUrl}/jobs?emulator=1`, { waitUntil: 'domcontentloaded' })
-    await ownerPage.waitForSelector('[data-testid="active-role-badge"]')
+    await waitForActiveRole(ownerPage)
 
     // ------------------------------------------------------------------
     // 2. DEVICE 2 (RECEPTIONIST) & DEVICE 3 (MECHANIC): Pair over LAN ONLY
@@ -281,14 +284,14 @@ async function run() {
     await receptionPage.goto(pairingLink, { waitUntil: 'domcontentloaded' })
     await receptionPage.waitForSelector('[data-testid="sync-feedback-banner"]')
     await receptionPage.goto(`${server.baseUrl}/jobs?emulator=1`, { waitUntil: 'domcontentloaded' })
-    await receptionPage.waitForSelector('[data-testid="active-role-badge"]')
+    await waitForActiveRole(receptionPage)
 
     const { context: mechanicCtx, page: mechanicPage } = await createEmulatorPage(browser)
     await onboardRole(mechanicPage, server.baseUrl, 'mechanic', 'Dave')
     await mechanicPage.goto(pairingLink, { waitUntil: 'domcontentloaded' })
     await mechanicPage.waitForSelector('[data-testid="sync-feedback-banner"]')
     await mechanicPage.goto(`${server.baseUrl}/jobs?emulator=1`, { waitUntil: 'domcontentloaded' })
-    await mechanicPage.waitForSelector('[data-testid="active-role-badge"]')
+    await waitForActiveRole(mechanicPage)
 
     // Verify all 3 workshop devices use LAN Sync ONLY (no Firestore workshop_sync) and kept their roles
     const staffCheck = await Promise.all([
@@ -598,13 +601,16 @@ async function run() {
     await waitForStatus(customerPage, 'Collected')
     await waitForStatus(mechanicPage, 'Collected')
 
-    // Bike Shop Owner sees Collected status on /jobs card, opens job, and verifies no Accept panel + prominent Invoice callout
+    // Bike Shop Owner sees Collected job on /jobs, opens job, and verifies no Accept panel + prominent Invoice callout
     await ownerPage.waitForFunction(
       () =>
-        (document.querySelector('[data-testid="inshop-state-badge"]')?.textContent || '').trim() ===
-        'Collected',
+        (document.querySelector('[data-testid="nav-status-collected"]')?.getAttribute('title') || '').includes(
+          'Collected (1)'
+        ),
       { timeout: 15000 }
     )
+    await clickStatusNav(ownerPage, 'Collected')
+    await ownerPage.waitForSelector('.job-card')
     await ownerPage.click('.job-card')
     await ownerPage.waitForSelector('#chat-msg-input')
     await waitForStatus(ownerPage, 'Collected')

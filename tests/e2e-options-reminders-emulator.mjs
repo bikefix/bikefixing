@@ -21,7 +21,8 @@ import {
   setupCloudSyncChannel,
   pairWorkshopDevice,
   waitForVerifiedSignOff,
-  selectJobDetailStatus
+  selectJobDetailStatus,
+  clickContextMenuItem
 } from './e2e-helpers.mjs'
 
 const { chromium, firefox } = loadPlaywright()
@@ -59,7 +60,7 @@ async function run() {
     assert.equal(await custPage.locator(`[data-testid="bike-passport-summary-${bikeId}"]`).count(), 0)
 
     // Go to /options and turn ON all Customer features (Reminders, Passport, Seasonal Care)
-    await custPage.click('[data-testid="nav-options-pill"]')
+    await clickContextMenuItem(custPage, 'options')
     await custPage.waitForSelector('[data-testid="options-view"]')
     await custPage.click('[data-testid="btn-options-enable-role"]')
     await custPage.check('[data-testid="opt-toggle-shopBookingTriage"]')
@@ -111,7 +112,7 @@ async function run() {
     await custPage.waitForSelector('[data-testid="bike-passport-print-sheet"]')
 
     // Turn All Off via /options -> verifies uncluttered UI returns immediately
-    await custPage.click('[data-testid="nav-options-pill"]')
+    await clickContextMenuItem(custPage, 'options')
     await custPage.waitForSelector('[data-testid="options-view"]')
     await custPage.click('[data-testid="btn-options-reset-all"]')
     await custPage.click('[data-testid="btn-options-done"]')
@@ -127,7 +128,7 @@ async function run() {
     const { context: shopCtx, page: shopPage } = await createEmulatorPage(chromeBrowser)
     await onboardRole(shopPage, server.baseUrl, 'shop', 'Alex Shop')
 
-    await shopPage.click('[data-testid="nav-options-pill"]')
+    await clickContextMenuItem(shopPage, 'options')
     await shopPage.waitForSelector('[data-testid="options-view"]')
     // By default every option is OFF and set to "Just this device" ('local')
     assert.equal(await shopPage.isChecked('[data-testid="opt-toggle-jobActivityLogs"]'), false)
@@ -203,7 +204,7 @@ async function run() {
     await shopPage.waitForSelector('[data-testid="collection-followup-banner"]')
 
     // Shop Margins visible in Parts Catalogue on Chromium
-    await shopPage.click('[data-testid="btn-parts-catalogue"]')
+    await clickContextMenuItem(shopPage, 'parts')
     await shopPage.waitForSelector('[data-testid="shop-margins-summary"]')
     assert.ok(
       (await shopPage.textContent('[data-testid="shop-margins-summary"]')).includes('60%'),

@@ -19,7 +19,10 @@ import {
   createEmulatorPage,
   onboardRole,
   selectCustomerShopFromHome,
-  waitForEmulatorDoc
+  waitForEmulatorDoc,
+  waitForActiveRole,
+  clickContextMenuItem,
+  clickStatusNav
 } from './e2e-helpers.mjs'
 
 const { chromium } = loadPlaywright()
@@ -45,9 +48,9 @@ async function run() {
     await shopPage.fill('#onboarding-shop-hours', 'Mon-Fri 9:00-18:00')
     await shopPage.fill('#onboarding-shop-geohash', 'gcpvj0du')
     await shopPage.click('[data-testid="btn-complete-shop-setup"]')
-    await shopPage.waitForSelector('[data-testid="active-role-badge"]')
+    await waitForActiveRole(shopPage)
 
-    await shopPage.click('[data-testid="btn-parts-catalogue"]')
+    await clickContextMenuItem(shopPage, 'parts')
     await shopPage.fill('#cat-part-title', 'Full Gear & Brake Tune')
     await shopPage.fill('#cat-part-category', 'Servicing')
     await shopPage.fill('#cat-part-item-price', '15')
@@ -145,7 +148,7 @@ async function run() {
     // ------------------------------------------------------------------
     // 3. BIKE SHOP OWNER: Automatically notified LIVE in Pending Approval!
     // ------------------------------------------------------------------
-    await shopPage.click('[data-status-filter="PendingApproval"]')
+    await clickStatusNav(shopPage, 'PendingApproval')
     await shopPage.waitForFunction(
       () => {
         const sec = document.querySelector('[data-testid="pending-approval-section"]')
@@ -161,10 +164,10 @@ async function run() {
     const soundPlays = await shopPage.evaluate(() => Number(window.__BIKEFIX_FREEWHEEL_PLAYS__ || 0))
     assert.ok(soundPlays >= 1, `Expected freewheel alert sound on incoming booking, got ${soundPlays}`)
 
-    const pendingTabText = await shopPage.textContent('[data-testid="tab-pending-approval"]')
+    const pendingTabText = await shopPage.getAttribute('[data-testid="nav-status-pending-approval"]', 'title')
     assert.ok(
       pendingTabText && pendingTabText.includes('Pending Approval (1)'),
-      `Expected Pending Approval (1) tab, got: ${pendingTabText}`
+      `Expected Pending Approval (1) nav item, got: ${pendingTabText}`
     )
 
     // ------------------------------------------------------------------
@@ -177,7 +180,7 @@ async function run() {
 
     // Pending section disappears and job moves to regular workshop jobs list
     await shopPage.waitForFunction(() => !document.querySelector('[data-testid="pending-approval-section"]'))
-    await shopPage.click('[data-status-filter="Booked"]')
+    await clickStatusNav(shopPage, 'Booked')
     await shopPage.waitForFunction(() =>
       (document.querySelector('[data-testid="jobs-list"]')?.textContent || '').includes(
         'Brompton P Line'
@@ -211,7 +214,7 @@ async function run() {
     await custPage.fill('#new-job-notes', 'Quick puncture check')
     await custPage.click('[data-testid="btn-save-new-job"]')
 
-    await shopPage.click('[data-status-filter="PendingApproval"]')
+    await clickStatusNav(shopPage, 'PendingApproval')
     await shopPage.waitForFunction(
       () => {
         const sec = document.querySelector('[data-testid="pending-approval-section"]')

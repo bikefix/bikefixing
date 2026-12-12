@@ -20,7 +20,10 @@ import { createLanSyncServer } from '../scripts/lan-sync-server.js'
 import {
   loadPlaywright,
   startPreviewServer,
-  onboardRole
+  onboardRole,
+  waitForActiveRole,
+  getActiveRoleText,
+  clickContextMenuItem
 } from './e2e-helpers.mjs'
 
 const { chromium } = loadPlaywright()
@@ -63,13 +66,11 @@ async function run() {
     const { context: ctxA, page: pageA } = await createPlainPage(browser)
     await onboardRole(pageA, preview.baseUrl, 'shop', 'Pi Workshop')
 
-    await pageA.click('#btn-switch-role')
+    await clickContextMenuItem(pageA, 'role')
     await pageA.waitForSelector('#onboarding-display-name')
     await pageA.fill('#onboarding-display-name', 'Private Client Alpha')
     await pageA.click('#btn-choose-customer')
-    await pageA.waitForFunction(() =>
-      document.querySelector('[data-testid="active-role-badge"]')?.textContent.includes('Cyclist')
-    )
+    await waitForActiveRole(pageA, 'Cyclist')
 
     await pageA.click('[data-testid="btn-add-bike"]')
     await pageA.fill('#bike-form-make', 'Kona')
@@ -78,13 +79,11 @@ async function run() {
     await pageA.fill('#bike-form-phone', '+44 7700 900123')
     await pageA.click('[data-testid="btn-save-bike"]')
 
-    await pageA.click('#btn-switch-role')
+    await clickContextMenuItem(pageA, 'role')
     await pageA.waitForSelector('#onboarding-display-name')
     await pageA.fill('#onboarding-display-name', 'Pi Workshop')
     await pageA.click('#btn-choose-shop')
-    await pageA.waitForFunction(() =>
-      document.querySelector('[data-testid="active-role-badge"]')?.textContent.includes('Bike Shop Owner')
-    )
+    await waitForActiveRole(pageA, 'Bike Shop Owner')
 
     await pageA.click('[data-testid="btn-new-job"]')
     await pageA.waitForSelector('#new-job-bike-select')
@@ -97,7 +96,7 @@ async function run() {
     await pageA.selectOption('#new-job-status', 'ToDo')
     await pageA.click('[data-testid="btn-save-new-job"]')
 
-    await pageA.click('[data-testid="btn-parts-catalogue"]')
+    await clickContextMenuItem(pageA, 'parts')
     await pageA.fill('#cat-part-title', 'Chris King T47 BB')
     await pageA.fill('#cat-part-make', 'Chris King')
     await pageA.fill('#cat-part-item-price', '180')
@@ -208,10 +207,10 @@ async function run() {
     await pageB.goto(pairingLink, { waitUntil: 'domcontentloaded' })
     await pageB.waitForSelector('[data-testid="sync-feedback-banner"]')
     await pageB.goto(`${preview.baseUrl}/jobs`, { waitUntil: 'domcontentloaded' })
-    await pageB.waitForSelector('[data-testid="active-role-badge"]')
+    await waitForActiveRole(pageB)
 
     // Device B preserves its Mechanic role and sees the ToDo job + synced part
-    const badgeB = await pageB.textContent('[data-testid="active-role-badge"]')
+    const badgeB = await getActiveRoleText(pageB)
     assert.ok(badgeB.includes('Mechanic'), 'Device B must preserve Mechanic role after LAN pairing')
 
     await pageB.waitForFunction(() => {
@@ -219,14 +218,14 @@ async function run() {
       return jobs.includes('Sutra LTD') && jobs.includes('Bottom Bracket Overhaul')
     })
 
-    await pageB.click('[data-testid="btn-parts-catalogue"]')
+    await clickContextMenuItem(pageB, 'parts')
     await pageB.waitForFunction(() =>
       document.querySelector('[data-testid="parts-catalogue-table"]')?.textContent.includes('Chris King T47 BB')
     )
 
     // Live SSE sync: Device A adds a new part -> appears live on Device B without clicking Sync Now!
     await pageA.goto(`${preview.baseUrl}/jobs`, { waitUntil: 'domcontentloaded' })
-    await pageA.click('[data-testid="btn-parts-catalogue"]')
+    await clickContextMenuItem(pageA, 'parts')
     await pageA.fill('#cat-part-title', 'Phil Wood Grease')
     await pageA.fill('#cat-part-item-price', '14')
     await pageA.fill('#cat-part-labour-price', '0')

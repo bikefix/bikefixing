@@ -1317,11 +1317,18 @@ describe('Sync, Encryption, LAN & Conflict Resolution', () => {
       geohash: 'gcnht800'
     })
 
-    const container = document.createElement('div')
-    renderJobsView(container, {})
+    const mountRoleSwitcher = () => {
+      const container = document.createElement('div')
+      const cleanup = renderJobsView(container, {
+        route: { query: { switchRole: '1' }, meta: { section: 'jobs' } }
+      })
+      return { container, cleanup }
+    }
 
-    // Clicking #btn-switch-role opens the role switcher WITHOUT wiping state.role to null
-    container.querySelector('#btn-switch-role').click()
+    let activeView = mountRoleSwitcher()
+    let container = activeView.container
+
+    // The global menu's role action opens the role switcher WITHOUT wiping state.role to null
     expect(localFirst.state.role).toBe('shop')
     expect(container.querySelector('[data-testid="role-onboarding"]')).not.toBeNull()
     expect(container.querySelector('#btn-cancel-role-switch')).not.toBeNull()
@@ -1334,33 +1341,42 @@ describe('Sync, Encryption, LAN & Conflict Resolution', () => {
     container.querySelector('#btn-cancel-role-switch').click()
     expect(localFirst.state.role).toBe('shop')
     expect(container.querySelector('[data-testid="shop-jobs-filter-bar"]')).not.toBeNull()
+    activeView.cleanup()
 
     // Clicking Bike Shop Owner when shop profile is already filled skips setup and goes straight to the workshop
-    container.querySelector('#btn-switch-role').click()
+    activeView = mountRoleSwitcher()
+    container = activeView.container
     container.querySelector('#btn-choose-shop').click()
     expect(container.querySelector('[data-testid="shop-owner-setup"]')).toBeNull()
     expect(container.querySelector('[data-testid="shop-jobs-filter-bar"]')).not.toBeNull()
     expect(localFirst.state.role).toBe('shop')
     expect(localFirst.state.profile.shopName).toBe('Bristol Bikefix')
     expect(localFirst.state.profile.displayName).toBe('Marcus')
+    activeView.cleanup()
 
     // Switch to Mechanic -> Receptionist -> Customer
-    container.querySelector('#btn-switch-role').click()
+    activeView = mountRoleSwitcher()
+    container = activeView.container
     container.querySelector('#btn-choose-mechanic').click()
     expect(localFirst.state.role).toBe('mechanic')
+    activeView.cleanup()
 
-    container.querySelector('#btn-switch-role').click()
+    activeView = mountRoleSwitcher()
+    container = activeView.container
     container.querySelector('#btn-choose-receptionist').click()
     expect(localFirst.state.role).toBe('receptionist')
+    activeView.cleanup()
 
     // Switching back to Bike Shop Owner from Receptionist also skips setup and preserves owner name & shop
-    container.querySelector('#btn-switch-role').click()
+    activeView = mountRoleSwitcher()
+    container = activeView.container
     container.querySelector('#btn-choose-shop').click()
     expect(container.querySelector('[data-testid="shop-owner-setup"]')).toBeNull()
     expect(container.querySelector('[data-testid="shop-jobs-filter-bar"]')).not.toBeNull()
     expect(localFirst.state.role).toBe('shop')
     expect(localFirst.state.profile.displayName).toBe('Marcus')
     expect(localFirst.state.profile.shopName).toBe('Bristol Bikefix')
+    activeView.cleanup()
 
     // Switching to Customer on LoginView must NOT wipe shopName or openingHours
     const loginContainer = document.createElement('div')
@@ -1373,13 +1389,13 @@ describe('Sync, Encryption, LAN & Conflict Resolution', () => {
     // When a device has NOT filled out a shop profile yet, Shop Owner setup opens and survives live sync
     localFirst.resetState()
     localFirst.setRole('customer', { displayName: 'New User' })
-    const freshContainer = document.createElement('div')
-    renderJobsView(freshContainer, {})
-    freshContainer.querySelector('#btn-switch-role').click()
+    activeView = mountRoleSwitcher()
+    const freshContainer = activeView.container
     freshContainer.querySelector('#btn-choose-shop').click()
     expect(freshContainer.querySelector('[data-testid="shop-owner-setup"]')).not.toBeNull()
     localFirst.emitChange('multi_device_sync', { syncCode: 'TEST' })
     expect(freshContainer.querySelector('[data-testid="shop-owner-setup"]')).not.toBeNull()
+    activeView.cleanup()
   })
 
   it('shows a persistent footer with the selected bike shop, preserves shop info across reload/sync, and clears cleanly', () => {

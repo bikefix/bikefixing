@@ -23,7 +23,6 @@ import {
   escapeHtml,
   calcPrice,
   roleLabelFor,
-  roleIconFor,
   slugToShopId,
   checkURLHashForDeviceSync,
   triggerFileDownload,
@@ -263,7 +262,7 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
   let editingPartId = null
   let expandedBikeHistoryId = null
   let showImportForm = false
-  let showRoleSwitcher = false
+  let showRoleSwitcher = initialQuery.switchRole === '1'
   let isInShopOwnerSetup = false
   let activeShareModalJobId = null
   let showDeskCheckInModal = initialRouteSection === 'desk-qr'
@@ -819,6 +818,10 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
           }
           applyPendingDeepLinkParts()
           handleUrlShareImport()
+          if (initialQuery.switchRole === '1' && app?.router?.replace) {
+            app.router.replace('/jobs')
+            return
+          }
           render()
         },
         {
@@ -826,6 +829,10 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
           onCancel: () => {
             showRoleSwitcher = false
             isInShopOwnerSetup = false
+            if (initialQuery.switchRole === '1' && app?.router?.replace) {
+              app.router.replace('/jobs')
+              return
+            }
             render()
           },
           onShopSetupChange: (inSetup) => {
@@ -858,7 +865,6 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
     const isCustomer = role === 'customer'
 
     const roleLabel = roleLabelFor(role)
-    const roleIcon = roleIconFor(role)
     const displayName = localFirst.state.profile?.displayName || roleLabel
 
     // Role-based jobs list:
@@ -1331,15 +1337,6 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
           <div>
             <h1 class="jobs-title">${headingTitle}</h1>
             <div class="role-badge-row">
-              <button
-                type="button"
-                id="btn-switch-role"
-                class="role-badge"
-                data-testid="active-role-badge"
-                title="Click to switch role"
-              >
-                ${roleIcon} ${roleLabel} (${displayName}) &#9662;
-              </button>
               ${
                 localFirst.hasUsedChat()
                   ? `<a
@@ -2011,28 +2008,6 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
         'success'
       )
     })
-
-    const switchRoleBtn = wrapper.querySelector('#btn-switch-role')
-    if (switchRoleBtn) {
-      switchRoleBtn.addEventListener('click', () => {
-        showRoleSwitcher = true
-        isInShopOwnerSetup = false
-        showCreateForm = false
-        showAddBikeForm = false
-        showPartsCatalogue = false
-        showShopPages = false
-        showCustomersPanel = false
-        showImportForm = false
-        activeShareModalJobId = null
-        shareModalPrintMode = null
-        showDeskCheckInModal = false
-        deskCheckInPrintPlacard = false
-        statusFilter = 'Booked'
-        bikeFilterId = ''
-        searchQuery = ''
-        render()
-      })
-    }
 
     const dismissBtn = wrapper.querySelector('#btn-dismiss-banner')
     if (dismissBtn) {

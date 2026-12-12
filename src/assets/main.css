@@ -334,12 +334,24 @@ body {
 }
 
 .context-nav-item {
-  display: block;
+  display: flex;
+  align-items: center;
+  gap: 8px;
   padding: 9px 11px;
   border-radius: 5px;
   color: var(--text-primary);
   text-decoration: none;
   white-space: nowrap;
+}
+
+.context-nav-role {
+  margin-bottom: 4px;
+  border-bottom: 1px solid var(--border-dark);
+  font-weight: 700;
+}
+
+.context-nav-item-icon {
+  flex: 0 0 auto;
 }
 
 .context-nav-item:hover,

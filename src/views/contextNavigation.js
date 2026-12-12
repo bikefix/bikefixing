@@ -1,8 +1,19 @@
+import { roleIconFor, roleLabelFor } from './viewUtils.js'
+
 export function getContextNavigationItems(localFirst) {
   if (!localFirst?.hasRole?.()) return []
 
   const role = localFirst.state?.role
   const items = []
+  const roleLabel = roleLabelFor(role)
+  const displayName = localFirst.state.profile?.displayName || roleLabel
+
+  items.push({
+    id: 'role',
+    label: `${roleLabel} (${displayName})`,
+    icon: roleIconFor(role),
+    href: '/jobs?switchRole=1'
+  })
 
   if (role === 'shop' || role === 'receptionist') {
     items.push({ id: 'customers', label: 'Customers', href: '/customers' })

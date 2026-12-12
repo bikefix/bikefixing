@@ -12,6 +12,12 @@ describe('Context navigation menu', () => {
   it('shows role-appropriate links and includes the shop page count', async () => {
     localFirst.setRole('shop', { displayName: 'Bike Shop' })
     expect(getContextNavigationItems(localFirst)).toEqual([
+      {
+        id: 'role',
+        label: 'Bike Shop Owner (Bike Shop)',
+        icon: '&#128295;',
+        href: '/jobs?switchRole=1'
+      },
       { id: 'customers', label: 'Customers', href: '/customers' },
       { id: 'parts', label: 'Parts', href: '/parts' },
       { id: 'pages', label: 'Pages (0)', href: '/pages' },
@@ -31,6 +37,7 @@ describe('Context navigation menu', () => {
 
     localFirst.setRole('receptionist', { displayName: 'Receptionist' })
     expect(getContextNavigationItems(localFirst).map((item) => item.id)).toEqual([
+      'role',
       'customers',
       'parts',
       'profile',
@@ -40,6 +47,7 @@ describe('Context navigation menu', () => {
 
     localFirst.setRole('mechanic', { displayName: 'Mechanic' })
     expect(getContextNavigationItems(localFirst).map((item) => item.id)).toEqual([
+      'role',
       'parts',
       'profile',
       'sync',
@@ -48,6 +56,7 @@ describe('Context navigation menu', () => {
 
     localFirst.setRole('customer', { displayName: 'Customer' })
     expect(getContextNavigationItems(localFirst).map((item) => item.id)).toEqual([
+      'role',
       'profile',
       'sync',
       'options'

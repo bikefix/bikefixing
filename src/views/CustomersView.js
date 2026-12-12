@@ -6,8 +6,6 @@ import {
   bindCustomersPanelEvents
 } from './jobs/CustomersPanel.js'
 import {
-  roleLabelFor,
-  roleIconFor,
   escapeHtml,
   syncAppUser,
   navigateApp,
@@ -86,9 +84,6 @@ export function renderCustomersView(container, app) {
 
     const role = localFirst.state.role
     const canManage = localFirst.canManageCustomers(role)
-    const roleLabel = roleLabelFor(role)
-    const roleIcon = roleIconFor(role)
-    const displayName = localFirst.state.profile?.displayName || roleLabel
 
     if (!canManage) {
       wrapper.innerHTML = `
@@ -97,15 +92,6 @@ export function renderCustomersView(container, app) {
             <div>
               <h1 class="jobs-title">Customers</h1>
               <div class="role-badge-row">
-                <button
-                  type="button"
-                  id="btn-switch-role"
-                  class="role-badge"
-                  data-testid="active-role-badge"
-                  title="Click to switch role"
-                >
-                  ${roleIcon} ${escapeHtml(roleLabel)} (${escapeHtml(displayName)}) &#9662;
-                </button>
                 <a href="/jobs" class="local-first-pill">&larr; All Jobs</a>
               </div>
             </div>
@@ -146,17 +132,6 @@ export function renderCustomersView(container, app) {
         <div class="jobs-header-top">
           <div>
             <h1 class="jobs-title">Customers</h1>
-            <div class="role-badge-row">
-              <button
-                type="button"
-                id="btn-switch-role"
-                class="role-badge"
-                data-testid="active-role-badge"
-                title="Click to switch role"
-              >
-                ${roleIcon} ${escapeHtml(roleLabel)} (${escapeHtml(displayName)}) &#9662;
-              </button>
-            </div>
           </div>
           <div class="jobs-header-actions">
             <a href="/jobs" class="btn btn-primary" data-testid="btn-jobs-link">
@@ -229,10 +204,6 @@ export function renderCustomersView(container, app) {
   }
 
   function bindCommonEvents() {
-    wrapper.querySelector('#btn-switch-role')?.addEventListener('click', () => {
-      showRoleSwitcher = true
-      render()
-    })
     wrapper.querySelectorAll('[data-action="open-role-switcher"]').forEach((btn) => {
       btn.addEventListener('click', () => {
         showRoleSwitcher = true

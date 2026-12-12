@@ -93,10 +93,7 @@ describe('Jobs, Bikes, Roles & Routing', () => {
     // Onboarding is replaced by the local-first jobs dashboard
     expect(container.querySelector('[data-testid="role-onboarding"]')).toBeNull()
     expect(container.querySelector('[data-testid="shop-owner-setup"]')).toBeNull()
-    const roleBadgeBtn = container.querySelector('[data-testid="active-role-badge"]')
-    expect(roleBadgeBtn.tagName).toBe('BUTTON')
-    expect(roleBadgeBtn.id).toBe('btn-switch-role')
-    expect(roleBadgeBtn.textContent).toContain('Bike Shop Owner')
+    expect(container.querySelector('[data-testid="active-role-badge"]')).toBeNull()
   })
 
   it('allows selecting Customer role on first visit and persists locally', () => {
@@ -1882,14 +1879,14 @@ describe('Jobs, Bikes, Roles & Routing', () => {
     let deskNavigatedTo = ''
     const shopJobsEl = document.createElement('div')
     const cleanupShopJobs = renderJobsView(shopJobsEl, {
+      route: { query: { switchRole: '1' }, meta: { section: 'jobs' } },
       router: {
         navigate: (url) => {
           deskNavigatedTo = url
         }
       }
     })
-    expect(shopJobsEl.querySelector('[data-testid="btn-desk-checkin-qr"]')).toBeNull()
-    shopJobsEl.querySelector('#btn-switch-role').click()
+    expect(shopJobsEl.querySelector('[data-testid="role-onboarding"]')).not.toBeNull()
     const deskBtn = shopJobsEl.querySelector('[data-testid="btn-desk-checkin-qr"]')
     expect(deskBtn).not.toBeNull()
     expect(deskBtn.getAttribute('href')).toBe('/desk-qr')
@@ -1935,9 +1932,10 @@ describe('Jobs, Bikes, Roles & Routing', () => {
 
     localFirst.setRole('mechanic', { displayName: 'Dave' })
     const mechEl = document.createElement('div')
-    const cleanupMech = renderJobsView(mechEl, {})
-    expect(mechEl.querySelector('[data-testid="btn-desk-checkin-qr"]')).toBeNull()
-    mechEl.querySelector('#btn-switch-role').click()
+    const cleanupMech = renderJobsView(mechEl, {
+      route: { query: { switchRole: '1' }, meta: { section: 'jobs' } }
+    })
+    expect(mechEl.querySelector('[data-testid="role-onboarding"]')).not.toBeNull()
     expect(mechEl.querySelector('[data-testid="btn-desk-checkin-qr"]')).toBeNull()
     cleanupMech()
 
@@ -2827,8 +2825,9 @@ describe('Jobs, Bikes, Roles & Routing', () => {
       localFirst.SyncManager.toggleTarget('localLan', true, { skipAutoSync: true })
 
       const shopJobsEl = document.createElement('div')
-      const cleanupShopJobs = renderJobsView(shopJobsEl, {})
-      shopJobsEl.querySelector('#btn-switch-role').click()
+      const cleanupShopJobs = renderJobsView(shopJobsEl, {
+        route: { query: { switchRole: '1' }, meta: { section: 'jobs' } }
+      })
       shopJobsEl.querySelector('[data-testid="btn-desk-checkin-qr"]').click()
       await new Promise((r) => setTimeout(r, 20))
       const qrUrlWithLan = shopJobsEl.querySelector('[data-testid="desk-checkin-url"]').value

@@ -340,10 +340,23 @@ export const app = {
           ...contextMenuItems.map((item) => {
             const link = document.createElement('a')
             link.href = item.href
-            link.className = 'context-nav-item'
+            link.className = `context-nav-item${item.id === 'role' ? ' context-nav-role' : ''}`
             link.setAttribute('role', 'menuitem')
             link.setAttribute('data-testid', `nav-menu-${item.id}`)
-            link.textContent = item.label
+            link.setAttribute(
+              'aria-label',
+              item.id === 'role' ? `Switch role: ${item.label}` : item.label
+            )
+            if (item.icon) {
+              const icon = document.createElement('span')
+              icon.className = 'context-nav-item-icon'
+              icon.setAttribute('aria-hidden', 'true')
+              icon.innerHTML = item.icon
+              link.appendChild(icon)
+            }
+            const label = document.createElement('span')
+            label.textContent = item.label
+            link.appendChild(label)
             return link
           })
         )

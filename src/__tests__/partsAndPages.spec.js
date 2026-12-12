@@ -2089,9 +2089,7 @@ describe('Parts Catalogue, Pictures & Storefront Pages', () => {
     expect(localFirst.state.role).toBe('customer')
     expect(bikeHomeApp.user.role).toBe('customer')
     expect(bikeHomeEl.querySelector('.jobs-view')).not.toBeNull()
-    expect(bikeHomeEl.querySelector('[data-testid="active-role-badge"]')?.textContent).toContain(
-      'Cyclist'
-    )
+    expect(bikeHomeEl.querySelector('[data-testid="active-role-badge"]')).toBeNull()
     expect(bikeHomeEl.querySelector('[data-testid="btn-add-bike"]')).not.toBeNull()
     bikeHomeEl.querySelector('[data-testid="btn-add-bike"]').click()
     expect(bikeHomeEl.querySelector('[data-testid="add-bike-panel"]')).not.toBeNull()

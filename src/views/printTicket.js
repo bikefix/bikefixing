@@ -43,9 +43,9 @@ export function buildPrintableTicketHtml(job, mode = 'receipt', app = null) {
       <hr style="margin:10px 0; border:none; border-top:1px solid #ccc;" />
       <div style="display:flex; flex-wrap:wrap; gap:14px; font-size:0.95rem;">
         <div><strong>Bike:</strong> ${escapeHtml(bikeName)}</div>
-        ${customerName ? `<div><strong>Customer:</strong> ${escapeHtml(customerName)}</div>` : ''}
-        ${phone ? `<div><strong>Phone:</strong> ${escapeHtml(phone)}</div>` : ''}
-        <div><strong>Status:</strong> ${escapeHtml(st)}</div>
+        ${customerName ? `<div> ${escapeHtml(customerName)}</div>` : ''}
+        ${phone ? `<div> ${escapeHtml(phone)}</div>` : ''}
+        <div> ${escapeHtml(st)}</div>
         ${job.due ? `<div><strong>Due:</strong> ${escapeHtml(job.due)}</div>` : ''}
       </div>
       ${job.description ? `<p style="margin:8px 0 0; font-size:0.9rem;"><strong>Notes:</strong> ${escapeHtml(job.description)}</p>` : ''}

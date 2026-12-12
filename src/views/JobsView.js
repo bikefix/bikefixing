@@ -1336,20 +1336,6 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
         <div class="jobs-header-top">
           <div>
             <h1 class="jobs-title">${headingTitle}</h1>
-            <div class="role-badge-row">
-              ${
-                localFirst.hasUsedChat()
-                  ? `<a
-                      href="${escapeAttr(preserveEmulatorQuery('/chat'))}"
-                      class="local-first-pill"
-                      data-testid="nav-chat-link"
-                      title="Open Conversations &amp; Share Chat QR"
-                    >
-                      Chat
-                    </a>`
-                  : ''
-              }
-            </div>
           </div>
           <div class="jobs-header-actions">
             ${
@@ -1808,15 +1794,8 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
                           </a>
                           ${
                             isWalkInNeedsDetails
-                              ? `<span class="walkin-badge" data-testid="walkin-needs-details-badge">&#128690; Walk-In Check-In &mdash; Fill Out</span>`
+                              ? `<span class="walkin-badge" data-testid="walkin-needs-details-badge">&#128690; Walk-In &mdash; Fill Out</span>`
                               : ''
-                          }
-                          ${
-                            st === 'Ready'
-                              ? `<span class="shared-badge" data-testid="finished-ready-badge" style="background: rgba(46, 160, 67, 0.16); color: #1b7f37; font-weight: 700;">
-                                  &#9989; Ready
-                                </span>`
-                              : `<span class="local-badge" data-testid="inshop-state-badge">${escapeAttr(st)}</span>`
                           }
                           ${
                             isSignedOff
@@ -1825,7 +1804,7 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
                           }
                           ${
                             job.customer?.name
-                              ? `<span class="job-customer-name">Customer: ${escapeAttr(job.customer.name)}</span>`
+                              ? `<span class="job-customer-name"> ${escapeAttr(job.customer.name)}</span>`
                               : ''
                           }
                           ${
@@ -1840,11 +1819,6 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
                                 ? `<span class="local-badge" data-testid="job-phone-badge">&#128222; ${escapeAttr(displayPhone)}</span>`
                                 : ''
                             })()
-                          }
-                          ${
-                            linkedBike
-                              ? `<span class="local-badge" title="Linked bike">Bike History: ${bikeHistoryCount}</span>`
-                              : ''
                           }
                           ${
                             isPreSharedShopBooking

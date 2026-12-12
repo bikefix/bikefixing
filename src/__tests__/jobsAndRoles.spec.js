@@ -243,12 +243,18 @@ describe('Jobs, Bikes, Roles & Routing', () => {
       createdByRole: 'customer',
       status: 'Ready'
     })
+    await localFirst.saveJob({
+      id: 'job_collected_staff',
+      name: 'Collected Trek',
+      createdByRole: 'shop',
+      status: 'Collected'
+    })
 
-    // 1. Bike Shop Owner defaults to Booked and sees the category navigation.
+    // 1. Bike Shop Owner defaults to Booked; category navigation lives in the global header.
     const shopContainer = document.createElement('div')
     renderJobsView(shopContainer, {})
     expect(shopContainer.querySelector('[data-testid="shop-jobs-filter-bar"]')).not.toBeNull()
-    expect(shopContainer.querySelector('[data-testid="job-status-categories"]')).not.toBeNull()
+    expect(shopContainer.querySelector('[data-testid="job-status-categories"]')).toBeNull()
     expect(shopContainer.querySelectorAll('.job-card').length).toBe(1)
     expect(shopContainer.querySelector('.job-card').textContent).toContain('Trek FX (Booked)')
 
@@ -269,6 +275,17 @@ describe('Jobs, Bikes, Roles & Routing', () => {
     const mechCards = mechContainer.querySelectorAll('.job-card')
     expect(mechCards.length).toBe(1)
     expect(mechCards[0].textContent).toContain('Specialized Sirrus (ToDo)')
+
+    const mechCollectedContainer = document.createElement('div')
+    renderJobsView(mechCollectedContainer, { route: { query: { status: 'Collected' } } })
+    expect(mechCollectedContainer.querySelectorAll('.job-card').length).toBe(1)
+    expect(mechCollectedContainer.querySelector('.job-card').textContent).toContain('Collected Trek')
+
+    localFirst.setRole('receptionist', { displayName: 'Sam Desk' })
+    const recCollectedContainer = document.createElement('div')
+    renderJobsView(recCollectedContainer, { route: { query: { status: 'Collected' } } })
+    expect(recCollectedContainer.querySelectorAll('.job-card').length).toBe(1)
+    expect(recCollectedContainer.querySelector('.job-card').textContent).toContain('Collected Trek')
 
     // 3. Customer does NOT see shop filter lists or other shop jobs — only their own job
     localFirst.setRole('customer', { displayName: 'Alex' })

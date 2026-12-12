@@ -1,6 +1,5 @@
 import localFirst, {
   STATUSES,
-  IN_SHOP_STATUSES,
   getStatus,
   getJobPricingBreakdown
 } from '../localFirst.js'
@@ -133,15 +132,15 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
   const allowDraftHash = initialRouteSection === 'new-job' || initialRouteSection === 'jobs'
   const initialUrlDraft = allowDraftHash ? parseNewJobDraftFromHash() : null
 
-  const initialStatuses =
-    localFirst.state.role === 'receptionist'
-      ? IN_SHOP_STATUSES
-      : STATUSES.filter((st) => st !== 'filed')
+  const initialStatuses = STATUSES.filter((st) => st !== 'filed')
   const requestedStatus = initialQuery.status
+  const hasRequestedStatus = Boolean(requestedStatus)
   let statusFilter =
     requestedStatus === 'PendingApproval' || initialStatuses.includes(requestedStatus)
       ? requestedStatus
-      : 'Booked'
+      : localFirst.state.role === 'mechanic'
+        ? 'ToDo'
+        : 'Booked'
   let bikeFilterId = ''
   let searchQuery = ''
   let showCreateForm = initialRouteSection === 'new-job' || Boolean(initialUrlDraft)
@@ -864,10 +863,10 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
 
     // Role-based jobs list:
     // - Bike Shop Owner ('shop'): full list of jobs with status tabs & search
-    // - Mechanic ('mechanic'): ONLY the To-Do list (status === 'ToDo')
-    // - Receptionist ('receptionist'): ONLY bikes currently in the shop (finished 'Ready' first, plus 'AwaitingCustomer', 'AwaitingParts', 'ToDo', 'Booked'; excludes 'Collected' & 'filed')
+    // - Mechanic ('mechanic'): To-Do jobs and walk-ins, with Collected available by status route
+    // - Receptionist ('receptionist'): bikes in the shop, with Collected available by status route
     // - Customer ('customer'): ONLY their own jobs (no shop filter lists)
-    const roleVisibleJobs = localFirst.getVisibleJobsForRole(role)
+    const roleVisibleJobs = localFirst.getVisibleJobsForRole(role, statusFilter)
     const allBikes = localFirst.state.bikes || []
     const allJobsAll = localFirst.state.jobs || []
     const bikeById = new Map()
@@ -973,12 +972,6 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
                 (a.booking?.receivedAt || a.updatedAt || 0)
             )
         : []
-    const jobCountByStatus = new Map()
-    roleVisibleJobs.forEach((job) => {
-      if (isPendingApprovalJob(job)) return
-      const status = getStatus(job)
-      jobCountByStatus.set(status, (jobCountByStatus.get(status) || 0) + 1)
-    })
     const filteredPendingJobs = allPendingApprovalJobs.filter(matchesSearchAndBike)
     const showPendingSection =
       (isShop || isReceptionist) &&
@@ -991,7 +984,12 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
         : roleVisibleJobs.filter((job) => {
             if ((isShop || isReceptionist) && isPendingApprovalJob(job)) return false
             const st = getStatus(job)
-            if ((isShop || isReceptionist) && st !== statusFilter) return false
+            if (
+              (isShop || isReceptionist || (isMechanic && hasRequestedStatus)) &&
+              st !== statusFilter
+            ) {
+              return false
+            }
             return matchesSearchAndBike(job)
           })
 
@@ -1327,55 +1325,7 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
       !showCustomersPanel &&
       !showImportForm
 
-    const jobCategoryStatuses = isReceptionist
-      ? IN_SHOP_STATUSES
-      : STATUSES.filter((st) => st !== 'filed')
-    const statusCategoryNav =
-      isShowingJobsList && (isShop || isReceptionist)
-        ? `
-          <nav
-            class="jobs-category-bar"
-            data-testid="job-status-categories"
-            aria-label="Job categories"
-          >
-            <div class="status-tabs">
-              <a
-                href="${escapeAttr(preserveEmulatorQuery('/jobs?status=PendingApproval'))}"
-                class="status-tab pending-approval-tab ${statusFilter === 'PendingApproval' ? 'active' : ''}"
-                data-status-filter="PendingApproval"
-                data-testid="tab-pending-approval"
-                ${statusFilter === 'PendingApproval' ? 'aria-current="page"' : ''}
-              >
-                &#9203; Pending Approval (${allPendingApprovalJobs.length})
-              </a>
-              ${jobCategoryStatuses
-                .map(
-                  (status) => `
-                    <a
-                      href="${escapeAttr(preserveEmulatorQuery(`/jobs?status=${encodeURIComponent(status)}`))}"
-                      class="status-tab ${statusFilter === status ? 'active' : ''}"
-                      data-status-filter="${escapeAttr(status)}"
-                      ${statusFilter === status ? 'aria-current="page"' : ''}
-                    >
-                      ${escapeHtml(status)} (${jobCountByStatus.get(status) || 0})
-                    </a>
-                  `
-                )
-                .join('')}
-              ${
-                bikeFilterId
-                  ? `<button type="button" id="btn-clear-bike-filter" class="status-tab active">
-                      Filtered by Bike &times;
-                    </button>`
-                  : ''
-              }
-            </div>
-          </nav>
-        `
-        : ''
-
     wrapper.innerHTML = `
-      ${statusCategoryNav}
       <div class="jobs-header card${showDeskCheckInModal ? ' no-print' : ''}">
         <div class="jobs-header-top">
           <div>

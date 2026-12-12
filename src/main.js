@@ -4,7 +4,8 @@ import SimpleIDB from './simpleIDB.js'
 import { createRouter } from './router/index.js'
 import { CryptoKeys, E2EE } from './crypto.js'
 import localFirst from './localFirst.js'
-import { renderSelectedShopFooter } from './views/viewUtils.js'
+import { preserveEmulatorQuery, renderSelectedShopFooter } from './views/viewUtils.js'
+import { getStaffStatusNavigationData } from './views/statusNavigation.js'
 import { getFirestoreDbAsync } from './sync/firebaseClient.js'
 
 export { localFirst, CryptoKeys, E2EE }
@@ -13,6 +14,21 @@ const gbpFormatter = new Intl.NumberFormat('en-GB', {
   style: 'currency',
   currency: 'GBP'
 })
+
+const statusIconContent = {
+  Booked: '<path d="M12 6.5c-1.6-1.2-4.1-1.7-8-1.3v13c3.9-.4 6.4.1 8 1.3m0-13c1.6-1.2 4.1-1.7 8-1.3v13c-3.9-.4-6.4.1-8 1.3m0-13v13"></path>',
+  ToDo: '<rect x="5" y="4" width="14" height="17" rx="2"></rect><path d="M9 4V2h6v2M8 9h1m3 0h5M8 13h1m3 0h5M8 17h1m3 0h5M8 9l.6.6L10 8"></path>',
+  AwaitingCustomer: '<circle cx="7" cy="6" r="3"></circle><path d="M2 19v-2a5 5 0 0 1 10 0v2"></path><circle cx="17" cy="15" r="5"></circle><path d="M17 12v3l2 1"></path>',
+  AwaitingParts: '<path d="m3 7 9-4 9 4-9 4-9-4Zm0 0v10l9 4 9-4V7M12 11v10"></path>',
+  Ready: '<rect x="3" y="3" width="18" height="18" rx="2"></rect><path d="m7 12 3 3 7-7"></path>',
+  Collected: '<circle cx="5.5" cy="16.5" r="3.5"></circle><circle cx="18.5" cy="16.5" r="3.5"></circle><path d="M5.5 16.5h6l4-6h-6zM11.5 16.5L9 9M7.5 9h3M18.5 16.5L14 7.5h2.5"></path>',
+  PendingApproval: '<circle cx="12" cy="12" r="9"></circle><path d="M12 7v5l3 2"></path>'
+}
+
+function renderStatusIconSvg(status) {
+  const content = statusIconContent[status] || statusIconContent.Ready
+  return `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="display:block;">${content}</svg>`
+}
 
 export function asyncUser(field = 'uid') {
   return localFirst.loadStateAsync().then(() =>
@@ -150,18 +166,13 @@ export const app = {
                 <img alt="bikefix logo" class="logo" src="/bikefix.png" width="300" height="125" />
               </a>
               <nav class="app-nav no-print">
-                <a
-                  href="/chat"
-                  class="btn btn-secondary btn-sm"
-                  data-testid="nav-chat-icon"
-                  aria-label="Open Chat"
-                  title="Open Chat"
-                  style="display: none;"
-                >
-                  <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="display:block;">
-                    <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path>
-                  </svg>
-                </a>
+                <div
+                  class="status-nav-icons"
+                  data-testid="staff-status-icons"
+                  role="group"
+                  aria-label="Job status categories"
+                  hidden
+                ></div>
                 <a
                   href="/jobs"
                   class="btn btn-secondary btn-sm"
@@ -173,6 +184,18 @@ export const app = {
                     <circle cx="5.5" cy="16.5" r="3.5"></circle>
                     <circle cx="18.5" cy="16.5" r="3.5"></circle>
                     <path d="M5.5 16.5h6l4-6h-6zM11.5 16.5L9 9M7.5 9h3M18.5 16.5L14 7.5h2.5"></path>
+                  </svg>
+                </a>
+                <a
+                  href="/chat"
+                  class="btn btn-secondary btn-sm"
+                  data-testid="nav-chat-icon"
+                  aria-label="Open Chat"
+                  title="Open Chat"
+                  style="display: none;"
+                >
+                  <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="display:block;">
+                    <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path>
                   </svg>
                 </a>
               </nav>
@@ -209,6 +232,8 @@ export const app = {
       )
     }
     const chatNavEl = root.querySelector('[data-testid="nav-chat-icon"]')
+    const statusIconsEl = root.querySelector('[data-testid="staff-status-icons"]')
+    const jobsNavEl = root.querySelector('[data-testid="nav-jobs-icon"]')
     const syncChrome = () => {
       const pathname = typeof window !== 'undefined' ? window.location.pathname : '/'
       const onBookingPage = typeof window !== 'undefined' && isBookingRoute(pathname)
@@ -221,6 +246,45 @@ export const app = {
       if (chatNavEl) {
         const showChat = typeof localFirst.hasUsedChat === 'function' && localFirst.hasUsedChat()
         chatNavEl.style.display = showChat ? '' : 'none'
+      }
+      const staffNavigation = getStaffStatusNavigationData(localFirst)
+      const isStaff = staffNavigation.visible
+      if (statusIconsEl) {
+        statusIconsEl.hidden = !isStaff
+        const activeStatus =
+          new URLSearchParams(typeof window !== 'undefined' ? window.location.search : '').get(
+            'status'
+          ) || (localFirst.state.role === 'mechanic' ? 'ToDo' : 'Booked')
+        statusIconsEl.replaceChildren(
+          ...staffNavigation.items.map((item) => {
+            const link = document.createElement('a')
+            const slug = item.status
+              .replace(/([a-z])([A-Z])/g, '$1-$2')
+              .toLowerCase()
+            link.className = 'btn btn-secondary btn-sm status-nav-icon-link'
+            link.href = preserveEmulatorQuery(
+              `/jobs?status=${encodeURIComponent(item.status)}`
+            )
+            link.setAttribute('data-testid', `nav-status-${slug}`)
+            link.setAttribute(
+              'aria-label',
+              `${item.label}: ${item.count} ${item.count === 1 ? 'job' : 'jobs'}`
+            )
+            link.title = `${item.label} (${item.count})`
+            if (item.status === activeStatus) link.setAttribute('aria-current', 'page')
+            link.insertAdjacentHTML('afterbegin', renderStatusIconSvg(item.status))
+            const badge = document.createElement('span')
+            badge.className = 'status-nav-badge'
+            badge.setAttribute('aria-hidden', 'true')
+            badge.textContent = String(item.count)
+            badge.hidden = item.count === 0
+            link.appendChild(badge)
+            return link
+          })
+        )
+      }
+      if (jobsNavEl) {
+        jobsNavEl.style.display = isStaff ? 'none' : ''
       }
     }
     const syncFooter = () => renderSelectedShopFooter(footerEl, localFirst, { app: this })
@@ -238,7 +302,8 @@ export const app = {
         detail.type === 'save' ||
         detail.type === 'apply' ||
         detail.type === 'multi_device_sync' ||
-        detail.type === 'reset'
+        detail.type === 'reset' ||
+        detail.type === 'role'
       ) {
         syncChrome()
       }

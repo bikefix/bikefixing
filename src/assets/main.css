@@ -286,10 +286,21 @@ body {
   z-index: 1100;
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
+}
+
+.status-nav-icons {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.status-nav-icons[hidden] {
+  display: none;
 }
 
 .app-nav .btn {
+  position: relative;
   padding: 8px 10px;
   background: rgba(30, 30, 30, 0.9);
   backdrop-filter: blur(8px);
@@ -298,6 +309,43 @@ body {
 }
 
 .app-nav .btn:hover {
+  border-color: var(--accent-color);
+  color: var(--accent-color);
+}
+
+.status-nav-badge {
+  position: absolute;
+  top: -7px;
+  right: -7px;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 4px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--surface-raised);
+  border-radius: 999px;
+  background: #000000;
+  color: #ffffff;
+  font-size: 0.68rem;
+  font-weight: 800;
+  line-height: 1;
+}
+
+.status-nav-badge[hidden] {
+  display: none;
+}
+
+.status-nav-icon-link {
+  display: inline-flex;
+  width: 34px;
+  height: 34px;
+  align-items: center;
+  justify-content: center;
+  padding: 6px !important;
+}
+
+.status-nav-icon-link[aria-current='page'] {
   border-color: var(--accent-color);
   color: var(--accent-color);
 }
@@ -565,22 +613,6 @@ input[type='search'] {
   gap: 12px;
 }
 
-.jobs-category-bar {
-  position: sticky;
-  top: 0;
-  z-index: 20;
-  padding: 8px 0;
-  background: var(--bg-dark);
-  border-bottom: 1px solid var(--border-dark);
-}
-
-.status-tabs {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-
-.status-tab,
 .status-step-btn {
   background: rgba(255, 255, 255, 0.06);
   border: 1px solid var(--border-dark);
@@ -591,13 +623,6 @@ input[type='search'] {
   font-size: 0.8rem;
 }
 
-.status-tab[href] {
-  display: inline-flex;
-  align-items: center;
-  text-decoration: none;
-}
-
-.status-tab.active,
 .status-step-btn.active {
   background: var(--accent-color);
   border-color: var(--accent-color);
@@ -2147,17 +2172,6 @@ body.has-selected-shop-footer {
   font-weight: 700;
   background: rgba(245, 158, 11, 0.18);
   color: #92400e;
-}
-
-.pending-approval-tab {
-  border-color: #f59e0b !important;
-  color: #92400e !important;
-  font-weight: 700;
-}
-
-.pending-approval-tab.active {
-  background: #f59e0b !important;
-  color: #ffffff !important;
 }
 
 .pending-inline-controls {

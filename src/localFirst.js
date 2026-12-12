@@ -1386,16 +1386,19 @@ class LocalFirstCore extends EventTarget {
 
   // Role-based job filtering for /jobs:
   // - 'shop' (Bike Shop Owner): full list of all workshop jobs
-  // - 'mechanic' (Mechanic): ONLY the To-Do list (status === 'ToDo')
-  // - 'receptionist' (Receptionist): bikes still in the shop (finished 'Ready' first, plus 'AwaitingCustomer', 'AwaitingParts', 'ToDo', 'Booked'; excludes 'Collected' and 'filed')
+  // - 'mechanic' (Mechanic): ONLY the To-Do list (plus walk-in bookings), or Collected when selected
+  // - 'receptionist' (Receptionist): bikes still in the shop, or Collected when selected
   // - 'customer' (Customer): ONLY their own jobs (no shop queues/lists)
-  getVisibleJobsForRole(roleOverride) {
+  getVisibleJobsForRole(roleOverride, statusOverride = '') {
     const role = roleOverride || (this.state && this.state.role) || null
     const allJobs = (this.state && this.state.jobs) || []
     if (role === 'shop') {
       return [...allJobs]
     }
     if (role === 'mechanic') {
+      if (statusOverride === 'Collected') {
+        return allJobs.filter((job) => getStatus(job) === 'Collected')
+      }
       return allJobs.filter(
         (job) =>
           getStatus(job) === 'ToDo' ||
@@ -1403,6 +1406,9 @@ class LocalFirstCore extends EventTarget {
       )
     }
     if (role === 'receptionist') {
+      if (statusOverride === 'Collected') {
+        return allJobs.filter((job) => getStatus(job) === 'Collected')
+      }
       const priorityOrder = {
         Ready: 0,
         AwaitingCustomer: 1,

@@ -10,7 +10,7 @@
   --text-primary: #ffffff;
   --text-secondary: rgba(255, 255, 255, 0.78);
   /* Right edge of the centred page column (matches #app's max-width + padding). */
-  --app-content-right: max(2rem, calc((100vw - 1280px) / 2 + 2rem));
+  --app-content-right: max(2rem, calc((100% - 1280px) / 2 + 2rem));
 }
 
 * {
@@ -289,7 +289,7 @@ body {
 .app-nav {
   position: fixed;
   top: 14px;
-  right: 16px;
+  right: var(--app-content-right);
   z-index: 1100;
   display: flex;
   align-items: center;
@@ -419,10 +419,15 @@ body {
   color: var(--accent-color);
 }
 
+.app-nav > a.btn[aria-current='page'] {
+  border-color: var(--accent-color);
+  color: var(--accent-color);
+}
+
 @media (max-width: 520px) {
   .app-nav {
     top: 8px;
-    right: 8px;
+    right: var(--app-content-right);
     gap: 2px;
   }
 

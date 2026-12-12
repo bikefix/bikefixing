@@ -3535,7 +3535,12 @@ describe('Jobs, Bikes, Roles & Routing', () => {
 
       // Stop & send encrypted voice note
       chatWrap.querySelector('[data-testid="btn-record-voice-note"]').click()
-      await new Promise((r) => setTimeout(r, 60))
+      await vi.waitFor(
+        () => {
+          expect(storedEnvelopes.length).toBe(1)
+        },
+        { timeout: 5000 }
+      )
 
       expect(stoppedTrackCount).toBe(1)
       const audioPlayer = chatWrap.querySelector('[data-testid="chat-voice-note-player"]')

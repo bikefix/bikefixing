@@ -257,6 +257,10 @@ export const app = {
         (/^\/jobs?\/[^/]+$/.test(clean) && clean !== '/jobs/new')
       )
     }
+    const isRouteWithin = (pathname = '', base = '') => {
+      const clean = String(pathname || '/').replace(/\/+$/, '') || '/'
+      return clean === base || clean.startsWith(`${base}/`)
+    }
     // On a job detail page there is no ?status= query, so derive the status from
     // the current job and highlight that icon in the top menu.
     const getJobPageStatus = (pathname = '') => {
@@ -291,6 +295,11 @@ export const app = {
       }
       if (contextMenuEl) contextMenuEl.hidden = !contextMenuOpen
     }
+    const setNavCurrent = (el, active) => {
+      if (!el) return
+      if (active) el.setAttribute('aria-current', 'page')
+      else el.removeAttribute('aria-current')
+    }
     const syncChrome = () => {
       const pathname = typeof window !== 'undefined' ? window.location.pathname : '/'
       const onBookingPage = typeof window !== 'undefined' && isBookingRoute(pathname)
@@ -303,6 +312,7 @@ export const app = {
       if (chatNavEl) {
         const showChat = typeof localFirst.hasUsedChat === 'function' && localFirst.hasUsedChat()
         chatNavEl.style.display = showChat ? '' : 'none'
+        setNavCurrent(chatNavEl, isRouteWithin(pathname, '/chat'))
       }
       const staffNavigation = getStaffStatusNavigationData(localFirst)
       const isStaff = staffNavigation.visible

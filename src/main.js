@@ -6,7 +6,11 @@ import { CryptoKeys, E2EE } from './crypto.js'
 import localFirst, { getStatus } from './localFirst.js'
 import { preserveEmulatorQuery, renderSelectedShopFooter } from './views/viewUtils.js'
 import { getStaffStatusNavigationData } from './views/statusNavigation.js'
-import { getContextNavigationItems } from './views/contextNavigation.js'
+import {
+  buildContextNavigationSections,
+  getContextNavigationSignature,
+  renderContextNavigationMenu
+} from './views/contextNavigation.js'
 import { getFirestoreDbAsync } from './sync/firebaseClient.js'
 
 export { localFirst, CryptoKeys, E2EE }
@@ -71,6 +75,13 @@ export const app = {
   asyncUser,
   SimpleIDB,
   fs: null,
+  _pageContextMenuItems: [],
+  setPageContextMenuItems(items = []) {
+    this._pageContextMenuItems = Array.isArray(items) ? items : []
+    if (typeof this._syncChrome === 'function') {
+      this._syncChrome()
+    }
+  },
 
   money(c) {
     if (typeof c === 'string') {
@@ -288,6 +299,9 @@ export const app = {
     const contextMenuEl = root.querySelector('[data-testid="nav-more-menu"]')
     let contextMenuOpen = false
     let contextMenuSignature = ''
+    let contextMenuPointerActive = false
+    let pendingContextMenuSync = false
+    const activeContextMenuActions = new Map()
     const setContextMenuOpen = (open) => {
       contextMenuOpen = Boolean(open)
       if (contextMenuButtonEl) {
@@ -361,50 +375,67 @@ export const app = {
         contextNavEl.hidden = !hasRole
         if (!hasRole) setContextMenuOpen(false)
       }
-      const contextMenuItems = getContextNavigationItems(localFirst).map((item) => ({
-        ...item,
-        href: preserveEmulatorQuery(item.href)
-      }))
-      const nextContextMenuSignature = JSON.stringify(contextMenuItems)
+      const { baseItems, extraItems } = buildContextNavigationSections(
+        localFirst,
+        this._pageContextMenuItems
+      )
+      activeContextMenuActions.clear()
+      ;[...baseItems, ...extraItems].forEach((item) => {
+        if (typeof item.onClick === 'function') {
+          activeContextMenuActions.set(item.id, item.onClick)
+        }
+      })
+      const nextContextMenuSignature = getContextNavigationSignature(baseItems, extraItems)
       if (contextMenuEl && nextContextMenuSignature !== contextMenuSignature) {
-        contextMenuSignature = nextContextMenuSignature
-        contextMenuEl.replaceChildren(
-          ...contextMenuItems.map((item) => {
-            const link = document.createElement('a')
-            link.href = item.href
-            link.className = `context-nav-item${item.id === 'role' ? ' context-nav-role' : ''}`
-            link.setAttribute('role', 'menuitem')
-            link.setAttribute('data-testid', `nav-menu-${item.id}`)
-            link.setAttribute(
-              'aria-label',
-              item.id === 'role' ? `Switch role: ${item.label}` : item.label
-            )
-            if (item.icon) {
-              const icon = document.createElement('span')
-              icon.className = 'context-nav-item-icon'
-              icon.setAttribute('aria-hidden', 'true')
-              icon.innerHTML = item.icon
-              link.appendChild(icon)
-            }
-            const label = document.createElement('span')
-            label.textContent = item.label
-            link.appendChild(label)
-            return link
-          })
-        )
+        if (contextMenuPointerActive) {
+          pendingContextMenuSync = true
+        } else {
+          contextMenuSignature = nextContextMenuSignature
+          renderContextNavigationMenu(contextMenuEl, { baseItems, extraItems })
+        }
       }
     }
+    this._syncChrome = syncChrome
     const syncFooter = () => renderSelectedShopFooter(footerEl, localFirst, { app: this })
     const syncLayout = () => {
       syncChrome()
       syncFooter()
     }
     syncLayout()
+    const onContextMenuPointerDown = () => {
+      contextMenuPointerActive = true
+    }
+    const onContextMenuPointerRelease = () => {
+      if (!contextMenuPointerActive) return
+      setTimeout(() => {
+        contextMenuPointerActive = false
+        if (pendingContextMenuSync) {
+          pendingContextMenuSync = false
+          syncChrome()
+        }
+      }, 0)
+    }
+    contextMenuEl?.addEventListener('pointerdown', onContextMenuPointerDown, true)
+    contextMenuEl?.addEventListener('mousedown', onContextMenuPointerDown, true)
+    if (typeof window !== 'undefined') {
+      window.addEventListener('pointerup', onContextMenuPointerRelease, true)
+      window.addEventListener('mouseup', onContextMenuPointerRelease, true)
+      window.addEventListener('pointercancel', onContextMenuPointerRelease, true)
+    }
     contextMenuButtonEl?.addEventListener('click', () => {
       setContextMenuOpen(!contextMenuOpen)
     })
-    contextNavEl?.addEventListener('click', (event) => {
-      if (event.target?.closest?.('[role="menuitem"]')) setContextMenuOpen(false)
+    contextMenuEl?.addEventListener('click', (event) => {
+      const itemEl = event.target?.closest?.('[role="menuitem"]')
+      if (!itemEl) return
+      contextMenuPointerActive = false
+      pendingContextMenuSync = false
+      setContextMenuOpen(false)
+      if (itemEl.tagName === 'BUTTON') {
+        const itemId = itemEl.getAttribute('data-menu-item-id') || ''
+        const handler = activeContextMenuActions.get(itemId)
+        if (typeof handler === 'function') handler(event)
+      }
     })
     contextNavEl?.addEventListener('keydown', (event) => {
       const menuItems = [...(contextMenuEl?.querySelectorAll('[role="menuitem"]') || [])]

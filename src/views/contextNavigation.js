@@ -1,4 +1,5 @@
-import { roleIconFor, roleLabelFor } from './viewUtils.js'
+import { getStatus } from '../localFirst.js'
+import { preserveEmulatorQuery, roleIconFor, roleLabelFor } from './viewUtils.js'
 
 export function getContextNavigationItems(localFirst) {
   if (!localFirst?.hasRole?.()) return []
@@ -33,4 +34,164 @@ export function getContextNavigationItems(localFirst) {
   )
 
   return items
+}
+
+export function getJobContextNavigationItems(localFirst, job, options = {}) {
+  if (!localFirst?.hasRole?.() || !job || !job.id) return []
+
+  const role = localFirst.state?.role
+  const isCustomer = role === 'customer'
+  const isReadOnly = Boolean(job.sharing && job.sharing.readOnly)
+  const isSignedOff =
+    typeof localFirst.isJobSignedOff === 'function' ? localFirst.isJobSignedOff(job) : false
+  const canEditJobDetails = !isCustomer && !isReadOnly && !isSignedOff
+  const st = getStatus(job)
+  const isJobCompleted = st === 'Ready' || st === 'Collected' || st === 'filed'
+  const isDetailEditOpen = Boolean(options.isDetailEditOpen)
+
+  const items = []
+
+  if (canEditJobDetails) {
+    items.push({
+      id: 'edit-details',
+      label: isDetailEditOpen ? 'Close Details' : 'Edit Details',
+      ...(isDetailEditOpen ? { primary: true } : {}),
+      ...(typeof options.onToggleEdit === 'function' ? { onClick: options.onToggleEdit } : {})
+    })
+  }
+
+  if (typeof localFirst.hasUsedChat === 'function' && localFirst.hasUsedChat()) {
+    items.push({
+      id: 'chats',
+      label: 'Chats',
+      href: `/chat/${encodeURIComponent(job.id)}`
+    })
+  }
+
+  items.push({
+    id: 'invoice',
+    label: isJobCompleted ? 'View Invoice' : 'Invoice',
+    ...(isJobCompleted ? { icon: '&#129534;', primary: true } : {}),
+    href: `/jobs/${encodeURIComponent(job.id)}/invoice`
+  })
+
+  if (!isCustomer) {
+    items.push({
+      id: 'print-tag',
+      label: 'Print Tag',
+      ...(typeof options.onPrintTag === 'function' ? { onClick: options.onPrintTag } : {})
+    })
+  }
+
+  items.push({
+    id: 'print-receipt',
+    label: 'Receipt',
+    ...(typeof options.onPrintReceipt === 'function' ? { onClick: options.onPrintReceipt } : {})
+  })
+
+  if (!isReadOnly) {
+    items.push({
+      id: 'delete-job',
+      label: 'Delete',
+      danger: true,
+      attrs: { 'data-job-id': job.id },
+      ...(typeof options.onDelete === 'function' ? { onClick: options.onDelete } : {})
+    })
+  }
+
+  return items
+}
+
+export function buildContextNavigationSections(localFirst, pageItems = []) {
+  const baseItems = getContextNavigationItems(localFirst)
+  if (baseItems.length === 0) {
+    return { baseItems: [], extraItems: [] }
+  }
+
+  const existingIds = new Set(baseItems.map((item) => item.id))
+  const existingHrefs = new Set(baseItems.map((item) => item.href).filter(Boolean))
+  const extraItems = (Array.isArray(pageItems) ? pageItems : []).filter((item) => {
+    if (!item || !item.id || !item.label) return false
+    if (existingIds.has(item.id)) return false
+    if (item.href && existingHrefs.has(item.href)) return false
+    return true
+  })
+
+  return { baseItems, extraItems }
+}
+
+function normalizeMenuItemForRender(item) {
+  return {
+    id: item.id,
+    label: item.label,
+    icon: item.icon || '',
+    href: item.href ? preserveEmulatorQuery(item.href) : '',
+    primary: Boolean(item.primary),
+    danger: Boolean(item.danger),
+    attrs: item.attrs && typeof item.attrs === 'object' ? item.attrs : null
+  }
+}
+
+export function getContextNavigationSignature(baseItems = [], extraItems = []) {
+  return JSON.stringify({
+    base: baseItems.map(normalizeMenuItemForRender),
+    extra: extraItems.map(normalizeMenuItemForRender)
+  })
+}
+
+function createContextNavigationItemEl(item) {
+  const normalized = normalizeMenuItemForRender(item)
+  const el = document.createElement(normalized.href ? 'a' : 'button')
+  if (normalized.href) {
+    el.href = normalized.href
+  } else {
+    el.type = 'button'
+  }
+
+  const classNames = ['context-nav-item']
+  if (normalized.id === 'role') classNames.push('context-nav-role')
+  if (normalized.primary) classNames.push('context-nav-item-primary')
+  if (normalized.danger) classNames.push('context-nav-item-danger')
+  el.className = classNames.join(' ')
+
+  el.setAttribute('role', 'menuitem')
+  el.setAttribute('data-testid', `nav-menu-${normalized.id}`)
+  el.setAttribute('data-menu-item-id', normalized.id)
+  el.setAttribute(
+    'aria-label',
+    normalized.id === 'role' ? `Switch role: ${normalized.label}` : normalized.label
+  )
+
+  if (normalized.attrs) {
+    Object.entries(normalized.attrs).forEach(([attr, val]) => {
+      if (val !== undefined && val !== null) el.setAttribute(attr, String(val))
+    })
+  }
+
+  if (normalized.icon) {
+    const icon = document.createElement('span')
+    icon.className = 'context-nav-item-icon'
+    icon.setAttribute('aria-hidden', 'true')
+    icon.innerHTML = normalized.icon
+    el.appendChild(icon)
+  }
+
+  const label = document.createElement('span')
+  label.textContent = normalized.label
+  el.appendChild(label)
+
+  return el
+}
+
+export function renderContextNavigationMenu(menuEl, { baseItems = [], extraItems = [] } = {}) {
+  if (!menuEl) return
+  const nodes = baseItems.map(createContextNavigationItemEl)
+  if (extraItems.length > 0) {
+    const divider = document.createElement('hr')
+    divider.className = 'context-nav-divider'
+    divider.setAttribute('data-testid', 'nav-menu-divider')
+    nodes.push(divider)
+    nodes.push(...extraItems.map(createContextNavigationItemEl))
+  }
+  menuEl.replaceChildren(...nodes)
 }

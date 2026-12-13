@@ -157,7 +157,7 @@ async function run() {
     )
 
     // Shop Owner opens the dedicated printable Invoice page, configures VAT + Paid status, prints, and verifies print CSS
-    await shopPage.click('[data-testid="btn-open-invoice"]')
+    await clickContextMenuItem(shopPage, 'invoice')
     await shopPage.waitForSelector('[data-testid="invoice-sheet"]')
     await shopPage.click('[data-testid="btn-toggle-invoice-settings"]')
     await shopPage.fill('[data-testid="inv-number"]', 'INV-2026-MAYA01')
@@ -189,7 +189,7 @@ async function run() {
     await shopPage.emulateMedia({ media: 'screen' })
 
     // Customer receives the synced PAID invoice update and opens /jobs/<id>/invoice read-only
-    await custPage.click('[data-testid="btn-open-invoice"]')
+    await clickContextMenuItem(custPage, 'invoice')
     await custPage.waitForSelector('[data-testid="invoice-sheet"]')
     await custPage.waitForFunction(
       () =>

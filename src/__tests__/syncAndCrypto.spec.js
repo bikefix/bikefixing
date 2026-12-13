@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, it, expect, beforeEach, vi } from 'vitest'
-import { resetTestEnv } from './testSetup.js'
+import { createTestContextMenuApp, resetTestEnv } from './testSetup.js'
 import localFirst, { getStatus, generateQRCodeSVG } from '../localFirst.js'
 import { CryptoKeys, E2EE } from '../crypto.js'
 import {
@@ -836,13 +836,14 @@ describe('Sync, Encryption, LAN & Conflict Resolution', () => {
     expect(localStorage.getItem('bikefix_last_backup_at')).toBeTruthy()
     expect(jobsContainer.querySelector('[data-testid="data-safety-banner"]')).toBeNull()
 
-    // 2. Printable Frame Tag & Customer Receipt on JobView
+    // 2. Printable Frame Tag & Customer Receipt on JobView (from context menu)
     const printSpy = vi.spyOn(window, 'print').mockImplementation(() => {})
     const detailContainer = document.createElement('div')
-    renderJobView(detailContainer, {}, { id: 'job_print_1' })
+    const detailApp = createTestContextMenuApp()
+    renderJobView(detailContainer, detailApp, { id: 'job_print_1' })
 
     // Print Frame Tag
-    detailContainer.querySelector('[data-testid="btn-print-tag"]').click()
+    detailApp.contextMenuEl.querySelector('[data-testid="nav-menu-print-tag"]').click()
     let sheet = detailContainer.querySelector('[data-testid="print-ticket-sheet"]')
     expect(sheet).not.toBeNull()
     expect(sheet.getAttribute('data-print-mode')).toBe('tag')
@@ -852,7 +853,7 @@ describe('Sync, Encryption, LAN & Conflict Resolution', () => {
     expect(printSpy).toHaveBeenCalledTimes(1)
 
     // Print Customer Receipt
-    detailContainer.querySelector('[data-testid="btn-print-receipt"]').click()
+    detailApp.contextMenuEl.querySelector('[data-testid="nav-menu-print-receipt"]').click()
     sheet = detailContainer.querySelector('[data-testid="print-ticket-sheet"]')
     expect(sheet.getAttribute('data-print-mode')).toBe('receipt')
     expect(sheet.textContent).toContain('Customer Receipt')

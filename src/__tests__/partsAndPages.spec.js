@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, it, expect, beforeEach, vi } from 'vitest'
-import { resetTestEnv } from './testSetup.js'
+import { createTestContextMenuApp, resetTestEnv } from './testSetup.js'
 import localFirst, { getStatus, getJobPricingBreakdown, formatDateKey } from '../localFirst.js'
 import { E2EE } from '../crypto.js'
 import { renderJobsView } from '../views/JobsView.js'
@@ -390,15 +390,14 @@ describe('Parts Catalogue, Pictures & Storefront Pages', () => {
     expect(updatedPart.price).toBe(23)
     cleanupParts()
 
-    // 3. Edit Job in JobView (opened from Jobs list) + delete button in JobView
+    // 3. Edit Job in JobView (opened from Jobs list) + delete action in context menu
     const detailContainer = document.createElement('div')
     const detailRoutes = []
-    const cleanupDetail = renderJobView(
-      detailContainer,
-      { router: { push: (u) => detailRoutes.push(u) } },
-      { id: 'job_edit_1' }
-    )
-    detailContainer.querySelector('[data-testid="btn-toggle-detail-edit"]').click()
+    const detailApp = createTestContextMenuApp({
+      router: { push: (u) => detailRoutes.push(u) }
+    })
+    const cleanupDetail = renderJobView(detailContainer, detailApp, { id: 'job_edit_1' })
+    detailApp.contextMenuEl.querySelector('[data-testid="nav-menu-edit-details"]').click()
     expect(detailContainer.querySelector('[data-testid="detail-edit-job-form"]')).not.toBeNull()
     detailContainer.querySelector('#detail-edit-customer-name').value = 'Chris Evans'
     detailContainer.querySelector('#detail-edit-customer-phone').value = '07700900333'
@@ -414,7 +413,7 @@ describe('Parts Catalogue, Pictures & Storefront Pages', () => {
     expect(updatedJob.description).toBe('Replace front & rear brake cables')
     expect(getStatus(updatedJob)).toBe('Ready')
 
-    detailContainer.querySelector('[data-testid="btn-delete-job"]').click()
+    detailApp.contextMenuEl.querySelector('[data-testid="nav-menu-delete-job"]').click()
     expect(localFirst.state.habits.some((h) => h.id === 'job_edit_1')).toBe(false)
     expect(detailRoutes).toContain('/jobs')
     cleanupDetail()

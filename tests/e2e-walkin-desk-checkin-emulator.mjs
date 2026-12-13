@@ -309,7 +309,9 @@ async function run() {
     const custInit = await custPage.evaluate(() => ({
       role: window.HabitualCore.state.role,
       displayName: window.HabitualCore.state.profile?.displayName,
-      hasPrintTag: Boolean(document.querySelector('[data-testid="btn-print-tag"]')),
+      hasPrintTag: Boolean(
+        document.querySelector('[data-testid="nav-menu-print-tag"], [data-testid="btn-print-tag"]')
+      ),
       hasPartsEditor: Boolean(document.querySelector('[data-testid="job-parts-labour-editor"]')),
       hasLockedNotice: Boolean(document.querySelector('[data-testid="customer-job-locked-notice"]')),
       hasWorkshopLogEditor: Boolean(document.querySelector('[data-testid="workshop-log-editor"]')),
@@ -626,10 +628,9 @@ async function run() {
     assert.equal(mayaBikeState.hasSignedHistory, true, 'Signed-off job must be permanently stamped into bike.history[]')
     assert.equal(mayaBikeState.jobCount, 1)
 
-    // Open the job card and delete it from JobView, then verify the signed-off repair STAYS in Brompton's Bike History!
+    // Open the job card and delete it from JobView context menu, then verify the signed-off repair STAYS in Brompton's Bike History!
     await custPage.click('.job-card .job-card-body')
-    await custPage.waitForSelector('[data-testid="btn-delete-job"]')
-    await custPage.click('[data-testid="btn-delete-job"]')
+    await clickContextMenuItem(custPage, 'delete-job')
     await custPage.waitForSelector('[data-testid="bikes-list-section"]')
     await custPage.waitForFunction(() => (window.HabitualCore.state.jobs || []).length === 0)
     await custPage.click(`[data-action="toggle-bike-history"][data-bike-id="${mayaBikeState.bikeId}"]`)

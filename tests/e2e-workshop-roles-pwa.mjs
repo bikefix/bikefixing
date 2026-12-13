@@ -123,17 +123,27 @@ async function run() {
       document.querySelector('[data-testid="job-overall-total"]')?.textContent.includes('60.00')
     )
 
-    // Render printable Frame Tag & Customer Receipt
+    // Render printable Frame Tag & Customer Receipt from context menu (below horizontal rule)
     await page.evaluate(() => {
       window.print = () => {}
     })
-    await page.click('[data-testid="btn-print-tag"]')
+    await page.click('[data-testid="nav-more-icon"]')
+    await page.waitForSelector('[data-testid="nav-menu-divider"]', { state: 'visible' })
+    const jobMenuState = await page.evaluate(() => ({
+      hasInlineRoleBadge: Boolean(document.querySelector('.job-detail-nav .role-badge')),
+      inlineNavLinks: document.querySelectorAll('.job-detail-nav a, .job-detail-nav button').length,
+      roleItemsInMenu: document.querySelectorAll('[data-testid="nav-menu-role"]').length
+    }))
+    assert.equal(jobMenuState.hasInlineRoleBadge, false, 'Job nav must not duplicate role badge')
+    assert.equal(jobMenuState.inlineNavLinks, 1, 'Job nav must keep only the Back button')
+    assert.equal(jobMenuState.roleItemsInMenu, 1, 'Context menu must keep a single role item')
+    await clickContextMenuItem(page, 'print-tag')
     await page.waitForSelector('[data-testid="print-ticket-sheet"]')
     const tagText = await page.textContent('[data-testid="print-ticket-sheet"]')
     assert.ok(tagText.includes('Frame Tag'), 'Frame Tag heading must be shown')
     assert.ok(tagText.includes('Canyon Grail'), 'Frame Tag must include bike name')
 
-    await page.click('[data-testid="btn-print-receipt"]')
+    await clickContextMenuItem(page, 'print-receipt')
     await page.waitForFunction(() => {
       const sheet = document.querySelector('[data-testid="print-ticket-sheet"]')
       return sheet && sheet.textContent.includes('Customer Receipt') && sheet.textContent.includes('60.00')

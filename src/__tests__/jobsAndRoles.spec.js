@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import jsQR from 'jsqr'
-import { resetTestEnv } from './testSetup.js'
+import { createTestContextMenuApp, resetTestEnv } from './testSetup.js'
 import { CryptoKeys } from '../crypto.js'
 import localFirst, {
   getStatus,
@@ -419,8 +419,9 @@ describe('Jobs, Bikes, Roles & Routing', () => {
     expect(localFirst.state.jobs.find((j) => j.id === savedJob.id)?.maxPrice).toBe(154)
 
     const detailEl = document.createElement('div')
-    const cleanupDetail = renderJobView(detailEl, {}, { id: savedJob.id })
-    detailEl.querySelector('#btn-toggle-detail-edit').click()
+    const detailApp = createTestContextMenuApp()
+    const cleanupDetail = renderJobView(detailEl, detailApp, { id: savedJob.id })
+    detailApp.contextMenuEl.querySelector('[data-testid="nav-menu-edit-details"]').click()
     expect(detailEl.querySelector('[data-testid="detail-edit-max-price"]').value).toBe('154')
     cleanupDetail()
   })
@@ -1679,10 +1680,13 @@ describe('Jobs, Bikes, Roles & Routing', () => {
 
     // Customer JobView on accepted pre-shared booking: no Print Tag, no workshop parts editor, collapsed Shared Job Sync details
     const custDetailEl = document.createElement('div')
-    const cleanupCustDetail = renderJobView(custDetailEl, {}, { id: 'job_preshared_cust' })
-    expect(custDetailEl.querySelector('[data-testid="btn-print-tag"]')).toBeNull()
-    expect(custDetailEl.querySelector('[data-testid="btn-open-invoice"]')).not.toBeNull()
-    expect(custDetailEl.querySelector('[data-testid="btn-print-receipt"]')).not.toBeNull()
+    const custDetailApp = createTestContextMenuApp()
+    const cleanupCustDetail = renderJobView(custDetailEl, custDetailApp, { id: 'job_preshared_cust' })
+    expect(custDetailApp.contextMenuEl.querySelector('[data-testid="nav-menu-print-tag"]')).toBeNull()
+    expect(custDetailApp.contextMenuEl.querySelector('[data-testid="nav-menu-invoice"]')).not.toBeNull()
+    expect(
+      custDetailApp.contextMenuEl.querySelector('[data-testid="nav-menu-print-receipt"]')
+    ).not.toBeNull()
     expect(custDetailEl.querySelector('[data-testid="job-parts-labour-editor"]')).toBeNull()
     const syncDetails = custDetailEl.querySelector('[data-testid="shared-job-sync-details"]')
     expect(syncDetails).not.toBeNull()
@@ -1746,11 +1750,14 @@ describe('Jobs, Bikes, Roles & Routing', () => {
     expect(shopRoutes).toContain('/job/job_walkin_shop')
     cleanupShopJobs()
 
-    // Shop Owner on JobView still sees Print Tag and full workshop parts/labour editor,
+    // Shop Owner on JobView still sees Print Tag in context menu and full workshop parts/labour editor,
     // and does NOT see Accept/Reject buttons once already accepted
     const shopDetailEl = document.createElement('div')
-    const cleanupShopDetail = renderJobView(shopDetailEl, {}, { id: 'job_preshared_cust' })
-    expect(shopDetailEl.querySelector('[data-testid="btn-print-tag"]')).not.toBeNull()
+    const shopDetailApp = createTestContextMenuApp()
+    const cleanupShopDetail = renderJobView(shopDetailEl, shopDetailApp, { id: 'job_preshared_cust' })
+    expect(
+      shopDetailApp.contextMenuEl.querySelector('[data-testid="nav-menu-print-tag"]')
+    ).not.toBeNull()
     expect(shopDetailEl.querySelector('[data-testid="job-parts-labour-editor"]')).not.toBeNull()
     expect(shopDetailEl.querySelector('[data-testid="shared-job-sync-details"]')).not.toBeNull()
     expect(shopDetailEl.querySelector('[data-testid="shop-booking-decision-panel"]')).toBeNull()
@@ -1785,7 +1792,8 @@ describe('Jobs, Bikes, Roles & Routing', () => {
     ]) {
       localFirst.setRole(role, { displayName: `User ${role}` })
       const el = document.createElement('div')
-      const cleanup = renderJobView(el, {}, { id: 'job_accept_inv_1' })
+      const roleApp = createTestContextMenuApp()
+      const cleanup = renderJobView(el, roleApp, { id: 'job_accept_inv_1' })
       if (shouldSeeDecision) {
         expect(el.querySelector('[data-testid="shop-booking-decision-panel"]')).not.toBeNull()
         expect(el.querySelector('[data-testid="btn-accept-job"]')).not.toBeNull()
@@ -1794,7 +1802,9 @@ describe('Jobs, Bikes, Roles & Routing', () => {
         expect(el.querySelector('[data-testid="btn-accept-job"]')).toBeNull()
       }
       expect(el.querySelector('[data-testid="completed-invoice-callout"]')).toBeNull()
-      expect(el.querySelector('[data-testid="btn-open-invoice"]').className).toContain('btn-secondary')
+      expect(
+        roleApp.contextMenuEl.querySelector('[data-testid="nav-menu-invoice"]').className
+      ).not.toContain('context-nav-item-primary')
       cleanup()
     }
 
@@ -1837,7 +1847,8 @@ describe('Jobs, Bikes, Roles & Routing', () => {
     for (const role of ['shop', 'receptionist', 'customer']) {
       localFirst.setRole(role, { displayName: `User ${role}` })
       const detailEl = document.createElement('div')
-      const cleanupDetail = renderJobView(detailEl, {}, { id: 'job_accept_inv_1' })
+      const detailApp = createTestContextMenuApp()
+      const cleanupDetail = renderJobView(detailEl, detailApp, { id: 'job_accept_inv_1' })
       const callout = detailEl.querySelector('[data-testid="completed-invoice-callout"]')
       expect(callout).not.toBeNull()
       expect(callout.textContent).toContain('Invoice Ready')
@@ -1845,9 +1856,9 @@ describe('Jobs, Bikes, Roles & Routing', () => {
       const promBtn = detailEl.querySelector('[data-testid="btn-prominent-invoice"]')
       expect(promBtn).not.toBeNull()
       expect(promBtn.getAttribute('href')).toBe('/jobs/job_accept_inv_1/invoice')
-      expect(detailEl.querySelector('[data-testid="btn-open-invoice"]').className).toContain(
-        'btn-primary'
-      )
+      expect(
+        detailApp.contextMenuEl.querySelector('[data-testid="nav-menu-invoice"]').className
+      ).toContain('context-nav-item-primary')
       cleanupDetail()
     }
   })
@@ -2999,7 +3010,7 @@ describe('Jobs, Bikes, Roles & Routing', () => {
     }
   })
 
-  it('defers JobView background sync re-renders while a pointer click is active so Edit Details is never dropped mid-click', async () => {
+  it('defers JobView background sync re-renders while a pointer click is active so buttons are never dropped mid-click', async () => {
     localFirst.setRole('mechanic', { displayName: 'Sam Gecko', shopName: 'Three Engine Cycles' })
     await localFirst.saveJob({
       id: 'job_midclick_guard_1',
@@ -3009,20 +3020,30 @@ describe('Jobs, Bikes, Roles & Routing', () => {
     })
 
     const container = document.createElement('div')
+    const detailApp = createTestContextMenuApp()
     document.body.appendChild(container)
-    const cleanup = renderJobView(container, {}, { id: 'job_midclick_guard_1' })
+    document.body.appendChild(detailApp.contextMenuEl)
+    const cleanup = renderJobView(container, detailApp, { id: 'job_midclick_guard_1' })
     try {
-      const editBtn = container.querySelector('[data-testid="btn-toggle-detail-edit"]')
-      expect(editBtn).not.toBeNull()
+      const statusBtn = container.querySelector('[data-testid="btn-status-dropdown"]')
+      expect(statusBtn).not.toBeNull()
 
-      // Simulate pointer press on Edit Details followed immediately by a live sync event before click completes
-      editBtn.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }))
+      // Simulate pointer press inside JobView followed immediately by a live sync event before click completes
+      statusBtn.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }))
       localFirst.emitChange('multi_device_sync', { hasChanges: true })
 
       // Button must still be connected (not detached by a mid-click innerHTML wipe)
-      expect(editBtn.isConnected).toBe(true)
+      expect(statusBtn.isConnected).toBe(true)
 
       window.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }))
+      statusBtn.click()
+      expect(statusBtn.getAttribute('aria-expanded')).toBe('true')
+
+      // Context menu Edit Details button also remains connected across a live sync and opens the form
+      const editBtn = detailApp.contextMenuEl.querySelector('[data-testid="nav-menu-edit-details"]')
+      expect(editBtn).not.toBeNull()
+      localFirst.emitChange('multi_device_sync', { hasChanges: true })
+      expect(editBtn.isConnected).toBe(true)
       editBtn.click()
 
       expect(container.querySelector('[data-testid="detail-edit-bike-frame"]')).not.toBeNull()
@@ -3032,6 +3053,7 @@ describe('Jobs, Bikes, Roles & Routing', () => {
     } finally {
       cleanup()
       container.remove()
+      detailApp.contextMenuEl.remove()
     }
   })
 
@@ -3079,11 +3101,12 @@ describe('Jobs, Bikes, Roles & Routing', () => {
     expect(matchRoute('/chat/job_chat_1').route.name).toBe('chat-thread')
 
     const jobDetailWrap = document.createElement('div')
+    const jobDetailApp = createTestContextMenuApp()
     document.body.appendChild(jobDetailWrap)
-    const cleanupDetail = renderJobView(jobDetailWrap, {}, { id: 'job_chat_1' })
-    const detailChatNav = jobDetailWrap.querySelector('[data-testid="nav-chat-link"]')
+    const cleanupDetail = renderJobView(jobDetailWrap, jobDetailApp, { id: 'job_chat_1' })
+    const detailChatNav = jobDetailApp.contextMenuEl.querySelector('[data-testid="nav-menu-chats"]')
     expect(detailChatNav).not.toBeNull()
-    expect(detailChatNav.getAttribute('href')).toContain('/chat')
+    expect(detailChatNav.getAttribute('href')).toContain('/chat/job_chat_1')
     cleanupDetail()
     jobDetailWrap.remove()
 

@@ -141,8 +141,7 @@ async function run() {
 
     // Click anywhere on the job card to open JobView, then edit notes & mark Ready
     await page.click('.job-card .job-card-body')
-    await page.waitForSelector('[data-testid="btn-toggle-detail-edit"]')
-    await page.click('[data-testid="btn-toggle-detail-edit"]')
+    await clickContextMenuItem(page, 'edit-details')
     await page.fill('#detail-edit-notes', 'Updated job notes for reception')
     await page.click('#btn-save-detail-job-fields')
     await selectJobDetailStatus(page, 'Ready')

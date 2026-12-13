@@ -1,8 +1,14 @@
 // @vitest-environment jsdom
-import { beforeEach, describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import localFirst from '../localFirst.js'
-import { getContextNavigationItems } from '../views/contextNavigation.js'
-import { resetTestEnv } from './testSetup.js'
+import {
+  buildContextNavigationSections,
+  getContextNavigationItems,
+  getJobContextNavigationItems,
+  renderContextNavigationMenu
+} from '../views/contextNavigation.js'
+import { renderJobView } from '../views/JobView.js'
+import { createTestContextMenuApp, resetTestEnv } from './testSetup.js'
 
 describe('Context navigation menu', () => {
   beforeEach(() => {
@@ -65,5 +71,126 @@ describe('Context navigation menu', () => {
 
   it('hides the menu links until a role is selected', () => {
     expect(getContextNavigationItems(localFirst)).toEqual([])
+  })
+
+  it('moves job-page links below a horizontal rule in the context menu without duplicating existing items', async () => {
+    localFirst.setRole('shop', { displayName: 'Bike Shop' })
+    await localFirst.saveJob({
+      id: 'job_ctx_1',
+      name: 'Brompton C Line',
+      status: 'ToDo',
+      services: []
+    })
+    const job = localFirst.state.jobs.find((j) => j.id === 'job_ctx_1')
+
+    // Before chat is used: no Chats link; excludes role (already in base menu)
+    expect(getJobContextNavigationItems(localFirst, job).map((item) => item.id)).toEqual([
+      'edit-details',
+      'invoice',
+      'print-tag',
+      'print-receipt',
+      'delete-job'
+    ])
+
+    // Once chat is used: includes Chats link for this job
+    localFirst.postConversationMessage(job, 'Brake pads look worn', { msgId: 'ctx_msg_1' })
+    expect(getJobContextNavigationItems(localFirst, job).map((item) => item.id)).toEqual([
+      'edit-details',
+      'chats',
+      'invoice',
+      'print-tag',
+      'print-receipt',
+      'delete-job'
+    ])
+
+    // Deduplicates any extra item whose id or href is already in the base menu
+    const sections = buildContextNavigationSections(localFirst, [
+      { id: 'role', label: 'Duplicate Role', href: '/jobs?switchRole=1' },
+      { id: 'dup-parts', label: 'Parts Again', href: '/parts' },
+      ...getJobContextNavigationItems(localFirst, job)
+    ])
+    expect(sections.extraItems.map((item) => item.id)).toEqual([
+      'edit-details',
+      'chats',
+      'invoice',
+      'print-tag',
+      'print-receipt',
+      'delete-job'
+    ])
+
+    // Renders <hr> between base items and extra job items
+    const menuEl = document.createElement('div')
+    renderContextNavigationMenu(menuEl, sections)
+    const children = Array.from(menuEl.children)
+    const dividerIdx = children.findIndex(
+      (el) => el.tagName === 'HR' && el.getAttribute('data-testid') === 'nav-menu-divider'
+    )
+    expect(dividerIdx).toBe(sections.baseItems.length)
+    expect(children.slice(dividerIdx + 1).map((el) => el.getAttribute('data-testid'))).toEqual([
+      'nav-menu-edit-details',
+      'nav-menu-chats',
+      'nav-menu-invoice',
+      'nav-menu-print-tag',
+      'nav-menu-print-receipt',
+      'nav-menu-delete-job'
+    ])
+    expect(menuEl.querySelectorAll('[data-testid="nav-menu-role"]').length).toBe(1)
+
+    // Without extra items, no horizontal rule is rendered
+    renderContextNavigationMenu(menuEl, buildContextNavigationSections(localFirst, []))
+    expect(menuEl.querySelector('hr')).toBeNull()
+  })
+
+  it('wires JobView actions into the context menu, removes inline top links/role badge, and clears on unmount', async () => {
+    localFirst.setRole('shop', { displayName: 'Alex Owner', shopName: 'Camden Cycles' })
+    await localFirst.saveJob({
+      id: 'job_ctx_view',
+      name: 'Surly Straggler',
+      status: 'ToDo',
+      services: []
+    })
+
+    const pushed = []
+    const app = createTestContextMenuApp({ router: { push: (url) => pushed.push(url) } })
+    const container = document.createElement('div')
+    const cleanup = renderJobView(container, app, { id: 'job_ctx_view' })
+
+    // Only Back stays in .job-detail-nav (no inline action links or role badge)
+    const navEl = container.querySelector('.job-detail-nav')
+    expect(navEl).not.toBeNull()
+    expect(navEl.querySelectorAll('a, button').length).toBe(1)
+    expect(navEl.querySelector('a[data-history-back]')).not.toBeNull()
+    expect(container.querySelector('.role-badge')).toBeNull()
+
+    // Context menu has <hr> followed by job actions
+    expect(app.contextMenuEl.querySelector('hr[data-testid="nav-menu-divider"]')).not.toBeNull()
+    expect(app.contextMenuEl.querySelector('[data-testid="nav-menu-edit-details"]').textContent).toBe(
+      'Edit Details'
+    )
+
+    // Clicking Edit Details toggles inline form and updates label to Close Details
+    app.contextMenuEl.querySelector('[data-testid="nav-menu-edit-details"]').click()
+    expect(container.querySelector('[data-testid="detail-edit-job-form"]')).not.toBeNull()
+    expect(app.contextMenuEl.querySelector('[data-testid="nav-menu-edit-details"]').textContent).toBe(
+      'Close Details'
+    )
+
+    // Print Tag and Receipt actions work from the context menu
+    const printSpy = vi.spyOn(window, 'print').mockImplementation(() => {})
+    app.contextMenuEl.querySelector('[data-testid="nav-menu-print-tag"]').click()
+    expect(
+      container.querySelector('[data-testid="print-ticket-sheet"]')?.getAttribute('data-print-mode')
+    ).toBe('tag')
+    app.contextMenuEl.querySelector('[data-testid="nav-menu-print-receipt"]').click()
+    expect(
+      container.querySelector('[data-testid="print-ticket-sheet"]')?.getAttribute('data-print-mode')
+    ).toBe('receipt')
+    printSpy.mockRestore()
+
+    // Unmounting JobView clears the divider and job items from the context menu
+    cleanup()
+    expect(app.contextMenuEl.querySelector('[data-testid="nav-menu-divider"]')).toBeNull()
+    expect(app.contextMenuEl.querySelector('[data-testid="nav-menu-edit-details"]')).toBeNull()
+    expect(app.contextMenuEl.querySelector('[data-testid="nav-menu-invoice"]')).toBeNull()
   })
 })

@@ -254,7 +254,7 @@ async function run() {
     )
     await mechPage.click(`.job-card[data-job-id="${pendingJobId}"] a[href^="/job/"]`)
     await mechPage.waitForSelector('#detail-part-search')
-    await mechPage.click('[data-testid="btn-toggle-detail-edit"]')
+    await clickContextMenuItem(mechPage, 'edit-details')
     await mechPage.fill('[data-testid="detail-edit-bike-frame"]', 'CYN-9001')
     await mechPage.click('[data-testid="btn-save-detail-job-fields"]')
     await mechPage.fill('#detail-part-search', 'Stainless Gear Cable')

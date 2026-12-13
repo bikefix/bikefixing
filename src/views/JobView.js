@@ -31,6 +31,7 @@ import {
 } from './viewUtils.js'
 import { buildPrintableTicketHtml } from './printTicket.js'
 import { createLongPressContextMenu } from './contextMenu.js'
+import { getJobContextNavigationItems } from './contextNavigation.js'
 import {
   mergeChatMessages,
   renderChatMessagesToContainer,
@@ -73,6 +74,7 @@ export function renderJobView(container, app, params = {}) {
   let detailOtherDraft = emptyOtherDraft()
   let statusDropdownOpen = false
   let jobDraftSaveTimer = null
+  let isDestroyed = false
   const serviceContextMenu = createLongPressContextMenu(wrapper)
   const closeServiceContextMenu = () => serviceContextMenu.close()
   let syncJobVoiceControls = null
@@ -94,6 +96,10 @@ export function renderJobView(container, app, params = {}) {
         localSentMsgIds.add(posted.msgId)
       }
       renderChatList(currentJob)
+      syncJobContextMenu(
+        currentJob,
+        Boolean(wrapper.querySelector('[data-testid="detail-edit-job-form"]'))
+      )
     },
     onStateChange: (recState) => {
       if (typeof syncJobVoiceControls === 'function') syncJobVoiceControls(recState)
@@ -122,6 +128,53 @@ export function renderJobView(container, app, params = {}) {
   function findJob() {
     return (localFirst.state.jobs || []).find(
       (h) => h.id === jobId || (h.sharing && h.sharing.docId === jobId)
+    )
+  }
+
+  function syncJobContextMenu(job, isDetailEditOpen = false) {
+    if (typeof app?.setPageContextMenuItems !== 'function') return
+    if (isDestroyed || !job) {
+      app.setPageContextMenuItems([])
+      return
+    }
+    app.setPageContextMenuItems(
+      getJobContextNavigationItems(localFirst, job, {
+        isDetailEditOpen,
+        onToggleEdit: () => {
+          const currentlyOpen = Boolean(
+            wrapper.querySelector('[data-testid="detail-edit-job-form"]')
+          )
+          showDetailEditForm = !currentlyOpen
+          render()
+        },
+        onPrintTag: () => {
+          activePrintMode = 'tag'
+          render()
+          if (typeof window !== 'undefined' && typeof window.print === 'function') {
+            try {
+              window.print()
+            } catch {
+              // ignore in headless/jsdom
+            }
+          }
+        },
+        onPrintReceipt: () => {
+          activePrintMode = 'receipt'
+          render()
+          if (typeof window !== 'undefined' && typeof window.print === 'function') {
+            try {
+              window.print()
+            } catch {
+              // ignore in headless/jsdom
+            }
+          }
+        },
+        onDelete: () => {
+          const currentJob = findJob() || job
+          localFirst.deleteJob(currentJob.id)
+          navigateApp(app, '/jobs')
+        }
+      })
     )
   }
 
@@ -189,6 +242,7 @@ export function renderJobView(container, app, params = {}) {
     closeServiceContextMenu()
     bgRenderGuard.clearPending()
     if (!localFirst.hasRole()) {
+      syncJobContextMenu(null)
       renderRoleOnboarding(wrapper, () => {
         render()
       })
@@ -214,6 +268,7 @@ export function renderJobView(container, app, params = {}) {
       }
     }
     if (!job) {
+      syncJobContextMenu(null)
       wrapper.innerHTML = `
         <div class="card edit-card">
           <div class="card-title">
@@ -265,14 +320,6 @@ export function renderJobView(container, app, params = {}) {
 
     const role = localFirst.state.role
     const isCustomer = role === 'customer'
-    const roleLabel =
-      role === 'shop'
-        ? '&#128295; Bike Shop Owner'
-        : role === 'mechanic'
-          ? '&#128736; Mechanic'
-          : role === 'receptionist'
-            ? '&#128203; Receptionist'
-            : '&#128690; Cyclist'
     const st = getStatus(job)
     const isReadOnly = Boolean(job.sharing && job.sharing.readOnly)
     const isShared = Boolean(job.sharing && job.sharing.enabled)
@@ -343,40 +390,11 @@ export function renderJobView(container, app, params = {}) {
     const directDropOffTime =
       job.booking?.shopConfirmedTime || job.booking?.customerDropOffTime || ''
     const chatSoundOn = localFirst.NotificationService?.isSoundEnabled?.() !== false
+    syncJobContextMenu(job, isDetailEditOpen)
 
     wrapper.innerHTML = `
       <div class="job-detail-nav">
         <a href="/jobs" class="btn btn-secondary btn-sm" data-history-back>&larr; Back</a>
-        <div class="role-toggle-row">
-          ${
-            canEditJobDetails
-              ? `<button type="button" id="btn-toggle-detail-edit" data-testid="btn-toggle-detail-edit" class="btn ${isDetailEditOpen ? 'btn-primary' : 'btn-secondary'} btn-sm">${isDetailEditOpen ? 'Close Details' : 'Edit Details'}</button>`
-              : ''
-          }
-          ${
-            localFirst.hasUsedChat()
-              ? `<a href="${escapeHtml(preserveEmulatorQuery(`/chat/${encodeURIComponent(job.id)}`))}" id="btn-open-all-chats" data-testid="nav-chat-link" class="btn btn-secondary btn-sm">Chats</a>`
-              : ''
-          }
-          <a
-            href="/jobs/${encodeURIComponent(job.id)}/invoice"
-            id="btn-open-invoice"
-            data-testid="btn-open-invoice"
-            class="btn ${isJobCompleted ? 'btn-primary' : 'btn-secondary'} btn-sm"
-          >${isJobCompleted ? '&#129534; View Invoice' : 'Invoice'}</a>
-          ${
-            !isCustomer
-              ? `<button type="button" id="btn-print-tag" data-testid="btn-print-tag" class="btn btn-secondary btn-sm">Print Tag</button>`
-              : ''
-          }
-          <button type="button" id="btn-print-receipt" data-testid="btn-print-receipt" class="btn btn-secondary btn-sm">Receipt</button>
-          ${
-            !isReadOnly
-              ? `<button type="button" id="btn-delete-job" data-testid="btn-delete-job" class="btn btn-text btn-sm" data-job-id="${escapeHtml(job.id)}">Delete</button>`
-              : ''
-          }
-          <span class="role-badge">${roleLabel}</span>
-        </div>
       </div>
 
       ${activePrintMode ? buildPrintableTicketHtml(job, activePrintMode, app) : ''}
@@ -1358,17 +1376,6 @@ export function renderJobView(container, app, params = {}) {
   }
 
   function bindDetailEvents(job) {
-    wrapper.querySelector('#btn-toggle-detail-edit')?.addEventListener('click', () => {
-      const currentlyOpen = Boolean(wrapper.querySelector('[data-testid="detail-edit-job-form"]'))
-      showDetailEditForm = !currentlyOpen
-      render()
-    })
-
-    wrapper.querySelector('#btn-delete-job')?.addEventListener('click', () => {
-      localFirst.deleteJob(job.id)
-      navigateApp(app, '/jobs')
-    })
-
     wrapper.querySelector('#btn-cancel-detail-job-fields')?.addEventListener('click', () => {
       showDetailEditForm = false
       render()
@@ -1482,30 +1489,6 @@ export function renderJobView(container, app, params = {}) {
         ? `Saved "${nextName}" and added to the To-Do queue!`
         : `Saved details for "${nextName}".`
       render()
-    })
-
-    wrapper.querySelector('#btn-print-tag')?.addEventListener('click', () => {
-      activePrintMode = 'tag'
-      render()
-      if (typeof window !== 'undefined' && typeof window.print === 'function') {
-        try {
-          window.print()
-        } catch {
-          // ignore in headless/jsdom
-        }
-      }
-    })
-
-    wrapper.querySelector('#btn-print-receipt')?.addEventListener('click', () => {
-      activePrintMode = 'receipt'
-      render()
-      if (typeof window !== 'undefined' && typeof window.print === 'function') {
-        try {
-          window.print()
-        } catch {
-          // ignore in headless/jsdom
-        }
-      }
     })
 
     wrapper.querySelector('#btn-trigger-window-print')?.addEventListener('click', () => {
@@ -1960,6 +1943,10 @@ export function renderJobView(container, app, params = {}) {
         localSentMsgIds.add(posted.msgId)
       }
       renderChatList(currentJob)
+      syncJobContextMenu(
+        currentJob,
+        Boolean(wrapper.querySelector('[data-testid="detail-edit-job-form"]'))
+      )
     }
     if (sendChatBtn) {
       sendChatBtn.addEventListener('click', submitChatMessage)
@@ -2102,6 +2089,10 @@ export function renderJobView(container, app, params = {}) {
   }
 
   return () => {
+    isDestroyed = true
+    unsubState()
+    if (unsubChat) unsubChat()
+    bgRenderGuard.destroy()
     flushJobDraftSave()
     voiceRecorder.destroy()
     closeServiceContextMenu()
@@ -2112,8 +2103,6 @@ export function renderJobView(container, app, params = {}) {
     if (typeof window !== 'undefined') {
       window.removeEventListener('pagehide', onPageHide)
     }
-    unsubState()
-    if (unsubChat) unsubChat()
-    bgRenderGuard.destroy()
+    syncJobContextMenu(null)
   }
 }

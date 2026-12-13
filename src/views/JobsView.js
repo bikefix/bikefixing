@@ -14,6 +14,12 @@ import {
   bindCustomerPickerNavigation
 } from '../customerPicker.js'
 import { renderSafeMarkdown } from '../markdown.js'
+import {
+  emptyOtherDraft,
+  bindOtherPartForm,
+  copyPartIntoDraft,
+  resolveOtherPartDraft
+} from '../otherPart.js'
 import { renderProfileConflictCardHtml, bindProfileConflictEvents } from '../conflictPrompt.js'
 import { formatUserError } from '../core/errorMessages.js'
 import { primeFreewheelAudio } from '../core/freewheelSound.js'
@@ -242,7 +248,7 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
   let newJobPartSearchQuery = ''
   let newJobPartCatPath = ''
   let newJobOtherFormOpen = false
-  let newJobOtherDraft = { title: '', itemPrice: '0', labourPrice: '0', cost: '0' }
+  let newJobOtherDraft = emptyOtherDraft()
   let newJobMaxPriceValue = '45'
   const createCustomPartId = () =>
     `other_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`
@@ -408,7 +414,7 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
       window.location &&
       typeof window.history?.pushState === 'function'
     ) {
-      window.history.pushState({}, '', fullUrl)
+      window.history.pushState(window.history.state || {}, '', fullUrl)
     }
     return usedRouter
   }
@@ -426,7 +432,11 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
     const cleanTarget = String(targetPath || '/jobs').replace(/\/+$/, '') || '/'
     const curPath = (window.location.pathname || '/').replace(/\/+$/, '') || '/'
     if (curPath === cleanTarget) return
-    window.history.pushState({}, '', preserveEmulatorQuery(cleanTarget))
+    if (typeof app.router.record === 'function') {
+      app.router.record(preserveEmulatorQuery(cleanTarget))
+    } else {
+      window.history.pushState(window.history.state || {}, '', preserveEmulatorQuery(cleanTarget))
+    }
     if (app.route) {
       app.route.path = cleanTarget
     }
@@ -456,7 +466,7 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
     newJobPartSearchQuery = ''
     newJobPartCatPath = ''
     newJobOtherFormOpen = false
-    newJobOtherDraft = { title: '', itemPrice: '0', labourPrice: '0', cost: '0' }
+    newJobOtherDraft = emptyOtherDraft()
     newJobMaxPriceValue = '45'
     if (clearHash) {
       writeNewJobDraftToUrlHash(null)
@@ -1545,7 +1555,7 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
             </p>
             <div class="role-toggle-row">
               <button type="button" class="btn btn-primary btn-sm" data-action="open-role-switcher">Switch Role</button>
-              <a href="/jobs" class="btn btn-secondary btn-sm">Back to Jobs</a>
+              <a href="/jobs" class="btn btn-secondary btn-sm" data-history-back>Back to Jobs</a>
             </div>
           </div>
         </div>
@@ -1577,7 +1587,7 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
             </p>
             <div class="role-toggle-row">
               <button type="button" class="btn btn-primary btn-sm" data-action="open-role-switcher">Switch Role</button>
-              <a href="/jobs" class="btn btn-secondary btn-sm">Back to Jobs</a>
+              <a href="/jobs" class="btn btn-secondary btn-sm" data-history-back>Back to Jobs</a>
             </div>
           </div>
         </div>
@@ -1598,7 +1608,7 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
             </p>
             <div class="role-toggle-row">
               <a href="/jobs/new" class="btn btn-primary btn-sm">Book a Repair Job</a>
-              <a href="/jobs" class="btn btn-secondary btn-sm">Back to Jobs</a>
+              <a href="/jobs" class="btn btn-secondary btn-sm" data-history-back>Back to Jobs</a>
             </div>
           </div>
         </div>
@@ -2633,41 +2643,25 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
         newJobOtherDraft
       )
       const form = formWrap.querySelector('form')
-      ;[
-        ['#new-job-other-name', 'title'],
-        ['#new-job-other-item-price', 'itemPrice'],
-        ['#new-job-other-labour-price', 'labourPrice'],
-        ['#new-job-other-cost', 'cost']
-      ].forEach(([selector, key]) => {
-        form.querySelector(selector)?.addEventListener('input', (event) => {
-          newJobOtherDraft[key] = event.target.value
-        })
-      })
-      form?.addEventListener('submit', (event) => {
+      bindOtherPartForm(form, 'new-job', newJobOtherDraft, renderNewJobOtherForm)
+      form?.addEventListener('submit', async (event) => {
         event.preventDefault()
         if (!form.checkValidity()) {
           form.reportValidity()
           return
         }
-        const readMoney = (id) => {
-          const value = Number(form.querySelector(`#${id}`)?.value || 0)
-          return Number.isFinite(value) && value >= 0 ? value : 0
+        const { part, awaitParts } = await resolveOtherPartDraft(newJobOtherDraft, {
+          customId: createCustomPartId()
+        })
+        pendingNewJobParts.push(part)
+        if (awaitParts) {
+          prefillStatus = 'AwaitingParts'
+          const statusSel = wrapper.querySelector('#new-job-status')
+          if (statusSel) statusSel.value = 'AwaitingParts'
         }
-        const newPart = {
-          partId: createCustomPartId(),
-          custom: true,
-          title: form.querySelector('#new-job-other-name').value.trim(),
-          itemPrice: readMoney('new-job-other-item-price'),
-          labourPrice: readMoney('new-job-other-labour-price'),
-          num: 1
-        }
-        if (localFirst.isWorkshopStaffRole()) {
-          newPart.cost = readMoney('new-job-other-cost')
-        }
-        pendingNewJobParts.push(newPart)
         renderNewJobStagedParts()
         newJobOtherFormOpen = false
-        newJobOtherDraft = { title: '', itemPrice: '0', labourPrice: '0', cost: '0' }
+        newJobOtherDraft = emptyOtherDraft()
         renderNewJobOtherForm()
         persistNewJobDraftToUrlHash()
       })
@@ -2675,7 +2669,7 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
         'click',
         () => {
           newJobOtherFormOpen = false
-          newJobOtherDraft = { title: '', itemPrice: '0', labourPrice: '0', cost: '0' }
+          newJobOtherDraft = emptyOtherDraft()
           renderNewJobOtherForm()
         }
       )
@@ -2733,6 +2727,11 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
           const partId = btn.getAttribute('data-part-id') || ''
           const catPart = localFirst.getPart(partId)
           if (!catPart) return
+          if (newJobOtherFormOpen && newJobOtherDraft.copyMode) {
+            copyPartIntoDraft(newJobOtherDraft, catPart)
+            renderNewJobOtherForm()
+            return
+          }
           const existing = pendingNewJobParts.find((item) => item.partId === catPart.id)
           if (existing) {
             existing.num = (+existing.num || 1) + 1
@@ -3364,7 +3363,7 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
           pendingDeepLinkParts = []
           newJobMaxPriceValue = '45'
           newJobOtherFormOpen = false
-          newJobOtherDraft = { title: '', itemPrice: '0', labourPrice: '0', cost: '0' }
+          newJobOtherDraft = emptyOtherDraft()
         }
         if (typeof syncCreateFormShopContext === 'function') {
           syncCreateFormShopContext()

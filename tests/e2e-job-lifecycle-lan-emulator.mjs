@@ -400,6 +400,7 @@ async function run() {
     await watchBeat(
       'Stage 1 (Booked -> Accepted): Receptionist Claire receives booking, confirms 09:30 drop-off, and chats with Sam...'
     )
+    await clickStatusNav(receptionPage, 'PendingApproval')
     await receptionPage.waitForFunction(
       () =>
         (document.querySelector('[data-testid="pending-bookings-panel"]')?.textContent || '').includes(
@@ -411,6 +412,7 @@ async function run() {
       { timeout: 15000 }
     )
     // Bike Shop Owner also sees the booking live!
+    await clickStatusNav(ownerPage, 'PendingApproval')
     await ownerPage.waitForFunction(
       () =>
         (document.querySelector('[data-testid="jobs-list"]')?.textContent || '').includes(

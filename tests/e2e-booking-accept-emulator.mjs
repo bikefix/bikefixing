@@ -15,7 +15,8 @@ import {
   selectCustomerShopFromHome,
   waitForEmulatorDoc,
   waitForActiveRole,
-  clickContextMenuItem
+  clickContextMenuItem,
+  clickStatusNav
 } from './e2e-helpers.mjs'
 
 const { chromium } = loadPlaywright()
@@ -145,6 +146,7 @@ async function run() {
     //    opens JobView, inspects private part info, sets confirmed time & Accepts
     // ------------------------------------------------------------------
     await shopPage.click('#btn-close-parts-catalogue')
+    await clickStatusNav(shopPage, 'PendingApproval')
 
     await shopPage.waitForFunction(
       () => {

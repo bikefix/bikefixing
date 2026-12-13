@@ -92,7 +92,7 @@ export function renderCustomersView(container, app) {
             <div>
               <h1 class="jobs-title">Customers</h1>
               <div class="role-badge-row">
-                <a href="/jobs" class="local-first-pill">&larr; All Jobs</a>
+                <a href="/jobs" class="local-first-pill" data-history-back>&larr; All Jobs</a>
               </div>
             </div>
           </div>
@@ -110,7 +110,7 @@ export function renderCustomersView(container, app) {
               <button type="button" class="btn btn-primary btn-sm" data-action="open-role-switcher">
                 Switch Role
               </button>
-              <a href="/jobs" class="btn btn-secondary btn-sm">Back to Jobs</a>
+              <a href="/jobs" class="btn btn-secondary btn-sm" data-history-back>Back to Jobs</a>
             </div>
           </div>
         </div>

@@ -1,3 +1,9 @@
+import {
+  emptyOtherDraft,
+  bindOtherPartForm,
+  copyPartIntoDraft,
+  resolveOtherPartDraft
+} from '../otherPart.js'
 import localFirst, { STATUSES, getStatus } from '../localFirst.js'
 import { renderRoleOnboarding } from './RoleOnboarding.js'
 import {
@@ -64,8 +70,9 @@ export function renderJobView(container, app, params = {}) {
   const benchChecks = {}
   let detailPartCatPath = ''
   let detailOtherFormOpen = false
-  let detailOtherDraft = { title: '', itemPrice: '0', labourPrice: '0', cost: '0' }
+  let detailOtherDraft = emptyOtherDraft()
   let statusDropdownOpen = false
+  let jobDraftSaveTimer = null
   const serviceContextMenu = createLongPressContextMenu(wrapper)
   const closeServiceContextMenu = () => serviceContextMenu.close()
   let syncJobVoiceControls = null
@@ -118,6 +125,30 @@ export function renderJobView(container, app, params = {}) {
     )
   }
 
+  function persistJobChatDraft({ save = false } = {}) {
+    const job = findJob()
+    const inputEl = wrapper.querySelector('#chat-msg-input')
+    if (!job || !inputEl) return
+    localFirst.setConversationDraft(job, inputEl.value)
+    if (save) localFirst.saveState(true)
+  }
+
+  function scheduleJobDraftSave() {
+    if (jobDraftSaveTimer) clearTimeout(jobDraftSaveTimer)
+    jobDraftSaveTimer = setTimeout(() => {
+      jobDraftSaveTimer = null
+      localFirst.saveState(true)
+    }, 300)
+  }
+
+  function flushJobDraftSave() {
+    if (jobDraftSaveTimer) {
+      clearTimeout(jobDraftSaveTimer)
+      jobDraftSaveTimer = null
+    }
+    persistJobChatDraft({ save: true })
+  }
+
   function setupChatSubscription(job) {
     if (unsubChat) {
       unsubChat()
@@ -166,7 +197,6 @@ export function renderJobView(container, app, params = {}) {
 
     // Preserve active draft inputs across background sync re-renders
     const draftState = captureInputDrafts(wrapper, [
-      'chat-msg-input',
       'detail-part-search',
       'detail-other-name',
       'detail-other-item-price',
@@ -177,6 +207,12 @@ export function renderJobView(container, app, params = {}) {
     ])
 
     const job = findJob()
+    if (job) {
+      const currentChatInput = wrapper.querySelector('#chat-msg-input')
+      if (currentChatInput) {
+        localFirst.setConversationDraft(job, currentChatInput.value)
+      }
+    }
     if (!job) {
       wrapper.innerHTML = `
         <div class="card edit-card">
@@ -194,7 +230,7 @@ export function renderJobView(container, app, params = {}) {
             ${statusBanner ? `<div class="status-banner status-banner-error" data-testid="job-unlock-error" role="alert">${escapeHtml(statusBanner)}</div>` : ''}
           </div>
           <div class="card-actions">
-            <a href="/jobs" class="btn btn-secondary">Back to Jobs</a>
+            <a href="/jobs" class="btn btn-secondary" data-history-back>Back to Jobs</a>
             <button type="button" id="btn-download-job" class="btn btn-primary">Verify &amp; Download Job</button>
           </div>
         </div>
@@ -298,7 +334,7 @@ export function renderJobView(container, app, params = {}) {
 
     wrapper.innerHTML = `
       <div class="job-detail-nav">
-        <a href="/jobs" class="btn btn-secondary btn-sm">&larr; Back</a>
+        <a href="/jobs" class="btn btn-secondary btn-sm" data-history-back>&larr; Back</a>
         <div class="role-toggle-row">
           ${
             canEditJobDetails
@@ -1203,6 +1239,10 @@ export function renderJobView(container, app, params = {}) {
     `
 
     // Restore any in-progress draft input values before binding events so filtered lists reflect them
+    const restoredChatInput = wrapper.querySelector('#chat-msg-input')
+    if (restoredChatInput) {
+      restoredChatInput.value = localFirst.getConversationDraft(job)
+    }
     restoreInputDrafts(wrapper, draftState, { restoreFocus: false })
 
     renderChatList(job)
@@ -1554,45 +1594,27 @@ export function renderJobView(container, app, params = {}) {
         detailOtherDraft
       )
       const form = formWrap.querySelector('form')
-      ;[
-        ['#detail-other-name', 'title'],
-        ['#detail-other-item-price', 'itemPrice'],
-        ['#detail-other-labour-price', 'labourPrice'],
-        ['#detail-other-cost', 'cost']
-      ].forEach(([selector, key]) => {
-        form.querySelector(selector)?.addEventListener('input', (event) => {
-          detailOtherDraft[key] = event.target.value
-        })
-      })
+      bindOtherPartForm(form, 'detail', detailOtherDraft, renderDetailOtherForm)
       form?.addEventListener('submit', async (event) => {
         event.preventDefault()
         if (!form.checkValidity()) {
           form.reportValidity()
           return
         }
-        const readMoney = (id) => {
-          const value = Number(form.querySelector(`#${id}`)?.value || 0)
-          return Number.isFinite(value) && value >= 0 ? value : 0
+        const { part, awaitParts } = await resolveOtherPartDraft(detailOtherDraft)
+        await localFirst.addJobPart(job.id, part)
+        if (awaitParts) {
+          await localFirst.updateJobStatus(job.id, 'AwaitingParts', `Ordering: ${part.title}`)
         }
-        const newPart = {
-          title: form.querySelector('#detail-other-name').value.trim(),
-          itemPrice: readMoney('detail-other-item-price'),
-          labourPrice: readMoney('detail-other-labour-price'),
-          num: 1
-        }
-        if (localFirst.isWorkshopStaffRole()) {
-          newPart.cost = readMoney('detail-other-cost')
-        }
-        await localFirst.addJobPart(job.id, newPart)
         detailOtherFormOpen = false
-        detailOtherDraft = { title: '', itemPrice: '0', labourPrice: '0', cost: '0' }
+        detailOtherDraft = emptyOtherDraft()
         render()
       })
       form?.querySelector('[data-action="detail-cancel-other-part"]')?.addEventListener(
         'click',
         () => {
           detailOtherFormOpen = false
-          detailOtherDraft = { title: '', itemPrice: '0', labourPrice: '0', cost: '0' }
+          detailOtherDraft = emptyOtherDraft()
           renderDetailOtherForm()
         }
       )
@@ -1646,6 +1668,14 @@ export function renderJobView(container, app, params = {}) {
         btn.addEventListener('click', () => {
           const partId = btn.getAttribute('data-detail-quick-add-part') || ''
           if (!partId) return
+          if (detailOtherFormOpen && detailOtherDraft.copyMode) {
+            const copyFrom = localFirst.getPart(partId)
+            if (copyFrom) {
+              copyPartIntoDraft(detailOtherDraft, copyFrom)
+              renderDetailOtherForm()
+            }
+            return
+          }
           localFirst.addJobPart(job.id, { partId, num: 1 }).then(() => {
             render()
           })
@@ -1804,6 +1834,10 @@ export function renderJobView(container, app, params = {}) {
       const inp = wrapper.querySelector('#chat-msg-input')
       const txt = inp?.value.trim() || ''
       if (!txt) return
+      if (jobDraftSaveTimer) {
+        clearTimeout(jobDraftSaveTimer)
+        jobDraftSaveTimer = null
+      }
       inp.value = ''
       syncJobDraftPreview()
 
@@ -1823,6 +1857,15 @@ export function renderJobView(container, app, params = {}) {
       disabled: Boolean(job.conversationEnded)
     })
     if (chatInputEl) {
+      chatInputEl.addEventListener('input', () => {
+        const currentJob = findJob()
+        if (!currentJob) return
+        localFirst.setConversationDraft(currentJob, chatInputEl.value)
+        scheduleJobDraftSave()
+      })
+      chatInputEl.addEventListener('blur', () => {
+        persistJobChatDraft({ save: true })
+      })
       chatInputEl.addEventListener('keydown', (e) => {
         if (e.key === 'Enter' && !e.shiftKey) {
           e.preventDefault()
@@ -1860,7 +1903,6 @@ export function renderJobView(container, app, params = {}) {
         'shop-confirmed-dropoff-time',
         'shop-rejection-reason',
         'customer-dropoff-time-input',
-        'chat-msg-input',
         'detail-edit-bike-make',
         'detail-edit-bike-model',
         'detail-edit-bike-color',
@@ -1936,17 +1978,28 @@ export function renderJobView(container, app, params = {}) {
     if (e.key === 'Escape') closeStatusDropdownIfOpen()
   }
 
+  const onPageHide = () => {
+    flushJobDraftSave()
+  }
+
   if (typeof document !== 'undefined') {
     document.addEventListener('pointerdown', onDocStatusDropdownPointer, true)
     document.addEventListener('keydown', onDocStatusDropdownKeyDown, true)
   }
+  if (typeof window !== 'undefined') {
+    window.addEventListener('pagehide', onPageHide)
+  }
 
   return () => {
+    flushJobDraftSave()
     voiceRecorder.destroy()
     closeServiceContextMenu()
     if (typeof document !== 'undefined') {
       document.removeEventListener('pointerdown', onDocStatusDropdownPointer, true)
       document.removeEventListener('keydown', onDocStatusDropdownKeyDown, true)
+    }
+    if (typeof window !== 'undefined') {
+      window.removeEventListener('pagehide', onPageHide)
     }
     unsubState()
     if (unsubChat) unsubChat()

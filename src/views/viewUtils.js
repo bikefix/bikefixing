@@ -561,6 +561,81 @@ export function renderOtherPartPickerOptionHtml() {
   `
 }
 
+function renderOtherCheckHtml(prefix, key, idSuffix, label, checked, extraClass = '') {
+  return `
+    <label class="inline-check-label part-picker-other-check ${extraClass}">
+      <input
+        type="checkbox"
+        id="${prefix}-other-${idSuffix}"
+        data-testid="${prefix}-other-${idSuffix}"
+        data-other-flag="${key}"
+        ${checked ? 'checked' : ''}
+      />
+      <span>${escapeHtml(label)}</span>
+    </label>
+  `
+}
+
+function renderOtherTextFieldHtml(prefix, key, idSuffix, label, value, extraAttrs = '') {
+  return `
+    <label class="form-field">
+      <span>${escapeHtml(label)}</span>
+      <input type="text" id="${prefix}-other-${idSuffix}" data-other-field="${key}" value="${escapeAttr(value ?? '')}" ${extraAttrs} />
+    </label>
+  `
+}
+
+// Workshop-staff-only extras: "More details" reveals catalogue fields plus
+// Add to catalogue / Ordering part (-> Awaiting Parts) / Copy part options.
+export function renderOtherPartMoreDetailsHtml(prefix, values = {}) {
+  const more = Boolean(values.moreDetails)
+  return `
+    ${renderOtherCheckHtml(prefix, 'moreDetails', 'more', 'More details', more)}
+    ${
+      more
+        ? `
+      <div class="part-picker-other-more" data-testid="${prefix}-other-more-details">
+        <div class="form-row-3">
+          ${renderOtherTextFieldHtml(prefix, 'category', 'category', 'Category', values.category)}
+          ${renderOtherTextFieldHtml(prefix, 'make', 'make', 'Make', values.make)}
+          <label class="form-field">
+            <span>Weight (order)</span>
+            <input type="number" step="any" id="${prefix}-other-weight" data-other-field="weight" value="${escapeAttr(values.weight ?? '')}" />
+          </label>
+        </div>
+        <div class="form-row-3">
+          ${renderOtherTextFieldHtml(prefix, 'supplierId', 'supplier-id', 'Supplier ID', values.supplierId)}
+          ${renderOtherTextFieldHtml(prefix, 'supplierPartNo', 'supplier-part-no', 'Supplier part no', values.supplierPartNo)}
+          ${renderOtherTextFieldHtml(prefix, 'barcode', 'barcode', 'Barcode', values.barcode)}
+        </div>
+        <div class="part-picker-other-options">
+          ${renderOtherCheckHtml(prefix, 'addToCatalogue', 'add-catalogue', 'Add part to catalogue', values.addToCatalogue)}
+          ${renderOtherCheckHtml(prefix, 'ordering', 'ordering', 'Ordering part (records order date & who ordered)', values.ordering)}
+          ${
+            values.ordering
+              ? renderOtherCheckHtml(
+                  prefix,
+                  'awaitParts',
+                  'await-parts',
+                  'Move job to Awaiting Parts',
+                  values.awaitParts,
+                  'part-picker-other-sub'
+                )
+              : ''
+          }
+          ${renderOtherCheckHtml(prefix, 'copyMode', 'copy', 'Copy part', values.copyMode)}
+          ${
+            values.copyMode
+              ? `<div class="panel-hint part-picker-copy-hint" data-testid="${prefix}-other-copy-hint">Copy mode: the next part you click will be copied into this form instead of being added.</div>`
+              : ''
+          }
+        </div>
+      </div>`
+        : ''
+    }
+  `
+}
+
 export function renderOtherPartFormHtml(prefix, includePrivateCost, values = {}) {
   return `
     <form class="part-picker-other-form" data-testid="${prefix}-other-form">
@@ -586,6 +661,7 @@ export function renderOtherPartFormHtml(prefix, includePrivateCost, values = {})
             : ''
         }
       </div>
+      ${includePrivateCost ? renderOtherPartMoreDetailsHtml(prefix, values) : ''}
       <div class="card-actions">
         <button type="submit" class="btn btn-primary btn-sm" data-action="${prefix}-add-other-part">
           Add Other

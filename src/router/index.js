@@ -210,6 +210,49 @@ export function createRouter(outlet, app) {
   let currentCleanup = null
   let navId = 0
 
+  const HISTORY_DEPTH_KEY = '__bikefixHistoryDepth'
+
+  function historyDepth() {
+    const state = window.history.state
+    const depth = state && state[HISTORY_DEPTH_KEY]
+    return Number.isFinite(depth) ? depth : 0
+  }
+
+  function writeHistory(mode, url, depth) {
+    const state = {
+      ...(window.history.state || {}),
+      [HISTORY_DEPTH_KEY]: depth
+    }
+    window.history[mode](state, '', preserveEmulatorQuery(url))
+  }
+
+  function initHistory() {
+    if (!window.history || typeof window.history.replaceState !== 'function') return
+    const state = window.history.state
+    if (state && Number.isFinite(state[HISTORY_DEPTH_KEY])) return
+    writeHistory(
+      'replaceState',
+      `${window.location.pathname}${window.location.search}${window.location.hash}`,
+      0
+    )
+  }
+
+  /**
+   * Sends the user back through the app history when there is an earlier in-app
+   * entry, otherwise navigates to the supplied fallback (e.g. a direct visit).
+   */
+  function back(fallbackUrl) {
+    if (historyDepth() > 0 && typeof window.history.back === 'function') {
+      window.history.back()
+      return
+    }
+    if (fallbackUrl) {
+      push(fallbackUrl)
+      return
+    }
+    if (typeof window.history.back === 'function') window.history.back()
+  }
+
   async function resolve() {
     const thisNav = ++navId
     if (typeof currentCleanup === 'function') {
@@ -221,7 +264,7 @@ export function createRouter(outlet, app) {
     const curHash = String(window.location.hash || '')
     if (curHash.startsWith('#chat?') && cleanPath !== '/chat') {
       const qs = window.location.search || ''
-      window.history.replaceState({}, '', `/chat${qs}${curHash}`)
+      window.history.replaceState(window.history.state, '', `/chat${qs}${curHash}`)
     }
     const { route, params } = matchRoute(normalizePath(window.location.pathname))
     app.route = {
@@ -255,12 +298,12 @@ export function createRouter(outlet, app) {
   }
 
   function push(url) {
-    window.history.pushState({}, '', preserveEmulatorQuery(url))
+    writeHistory('pushState', url, historyDepth() + 1)
     resolve()
   }
 
   function replace(url) {
-    window.history.replaceState({}, '', preserveEmulatorQuery(url))
+    writeHistory('replaceState', url, historyDepth())
     resolve()
   }
 
@@ -275,6 +318,11 @@ export function createRouter(outlet, app) {
     const anchor = e.target.closest('a')
     if (!anchor) return
     const href = anchor.getAttribute('href')
+    if (anchor.hasAttribute('data-history-back')) {
+      e.preventDefault()
+      back(href)
+      return
+    }
     if (
       !href ||
       anchor.target === '_blank' ||
@@ -291,6 +339,7 @@ export function createRouter(outlet, app) {
     push(href)
   }
 
+  initHistory()
   window.addEventListener('popstate', onPopState)
   document.addEventListener('click', onDocumentClick)
 
@@ -298,6 +347,9 @@ export function createRouter(outlet, app) {
     push,
     replace,
     resolve,
+    record(url) {
+      writeHistory('pushState', url, historyDepth() + 1)
+    },
     destroy() {
       window.removeEventListener('popstate', onPopState)
       document.removeEventListener('click', onDocumentClick)

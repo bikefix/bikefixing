@@ -3898,6 +3898,7 @@ class LocalFirstCore extends EventTarget {
       h.shopBilling = { ...habit.shopBilling }
     }
     if (habit.status !== undefined) h.status = habit.status
+    if (habit.chatDraft) h.chatDraft = String(habit.chatDraft)
     if (habit.chat && typeof habit.chat === 'object') h.chat = habit.chat
     if (habit.parentId) h.parentId = habit.parentId
     if (habit.parentDependency && habit.parentDependency !== 'none') {
@@ -4351,6 +4352,9 @@ class LocalFirstCore extends EventTarget {
         ...(Number(h.chatClearedAt) > 0 ? { chatClearedAt: Number(h.chatClearedAt) } : {}),
         ...(h.conversationEnded && typeof h.conversationEnded === 'object'
           ? { conversationEnded: { ...h.conversationEnded } }
+          : {}),
+        ...(typeof h.chatDraft === 'string' && h.chatDraft
+          ? { chatDraft: h.chatDraft }
           : {}),
         chat: h.chat && typeof h.chat === 'object' ? h.chat : {}
       }
@@ -5908,6 +5912,7 @@ class LocalFirstCore extends EventTarget {
       ...(dc.conversationEnded && typeof dc.conversationEnded === 'object'
         ? { conversationEnded: { ...dc.conversationEnded } }
         : {}),
+      ...(dc.chatDraft ? { chatDraft: String(dc.chatDraft) } : {}),
       ...(dc.sharing && typeof dc.sharing === 'object'
         ? {
             sharing: {
@@ -5958,6 +5963,23 @@ class LocalFirstCore extends EventTarget {
       params.set('name', ownerLabel)
     }
     return `${baseUrl}#chat?${params.toString()}`
+  }
+
+  getConversationDraft(thread) {
+    return thread && typeof thread.chatDraft === 'string' ? thread.chatDraft : ''
+  }
+
+  setConversationDraft(thread, text) {
+    if (!thread || typeof thread !== 'object') return false
+    const next = String(text ?? '')
+    const prev = this.getConversationDraft(thread)
+    if (next === prev) return false
+    if (next) {
+      thread.chatDraft = next
+    } else {
+      delete thread.chatDraft
+    }
+    return true
   }
 
   getChatConversations(options = {}) {
@@ -6029,6 +6051,7 @@ class LocalFirstCore extends EventTarget {
         shopName,
         personName,
         title: String(job.name || 'Bike Repair').trim(),
+        draft: this.getConversationDraft(job),
         conversationEnded: endedMeta,
         lastMessage: endedMeta
           ? `Ended by ${endedMeta.endedByName || 'other user'}`
@@ -6075,6 +6098,7 @@ class LocalFirstCore extends EventTarget {
         shopName,
         personName,
         title: topic,
+        draft: this.getConversationDraft(dc),
         conversationEnded: endedMeta,
         lastMessage: endedMeta
           ? `Ended by ${endedMeta.endedByName || 'other user'}`
@@ -6404,6 +6428,7 @@ class LocalFirstCore extends EventTarget {
       writerPublicKey: activeKey,
       timestamp: now
     }
+    delete thread.chatDraft
     thread.updatedAt = Math.max(now, (Number(thread.updatedAt || 0) || 0) + 1)
 
     const isJobThread = Boolean((this.state?.jobs || []).some((j) => j && j.id === thread.id))
@@ -6527,6 +6552,7 @@ class LocalFirstCore extends EventTarget {
       this._requestServerConversationCleanup(job, { deleteShareDoc: false })
       const clearedAt = Math.max(Date.now(), (Number(job.chatClearedAt || 0) || 0) + 1)
       job.chat = {}
+      delete job.chatDraft
       job.chatClearedAt = clearedAt
       if (job.conversationEnded) {
         delete job.conversationEnded

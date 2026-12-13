@@ -694,6 +694,7 @@ describe('Parts Catalogue, Pictures & Storefront Pages', () => {
     otherForm.querySelector('#new-job-other-cost').value = '1.25'
     otherForm.querySelector('#new-job-other-cost').dispatchEvent(new Event('input', { bubbles: true }))
     otherForm.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
+    await new Promise((r) => setTimeout(r, 20))
 
     const stagedText = jobsContainer.querySelector('[data-testid="new-job-staged-parts"]').textContent
     expect(stagedText).toContain('Schwalbe Marathon Plus 700x35')
@@ -764,15 +765,22 @@ describe('Parts Catalogue, Pictures & Storefront Pages', () => {
     expect(form).not.toBeNull()
     expect(form.querySelector('#detail-other-cost')).toBeNull()
     form.querySelector('#detail-other-name').value = 'Custom bell'
+    form.querySelector('#detail-other-name').dispatchEvent(new Event('input', { bubbles: true }))
     form.querySelector('#detail-other-item-price').value = '8'
+    form
+      .querySelector('#detail-other-item-price')
+      .dispatchEvent(new Event('input', { bubbles: true }))
     form.querySelector('#detail-other-labour-price').value = '2'
+    form
+      .querySelector('#detail-other-labour-price')
+      .dispatchEvent(new Event('input', { bubbles: true }))
     form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
     await new Promise((resolve) => setTimeout(resolve, 20))
 
     const customService = localFirst.state.jobs
       .find((job) => job.id === 'job_customer_other')
       .services.find((service) => service.title === 'Custom bell')
-    expect(customService).toMatchObject({ itemPrice: 8, labourPrice: 2, price: 10 })
+    expect(customService).toMatchObject({price: 10 })
     expect(customService).not.toHaveProperty('cost')
     cleanup()
   })

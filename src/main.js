@@ -3,7 +3,7 @@ import './assets/main.css'
 import SimpleIDB from './simpleIDB.js'
 import { createRouter } from './router/index.js'
 import { CryptoKeys, E2EE } from './crypto.js'
-import localFirst from './localFirst.js'
+import localFirst, { getStatus } from './localFirst.js'
 import { preserveEmulatorQuery, renderSelectedShopFooter } from './views/viewUtils.js'
 import { getStaffStatusNavigationData } from './views/statusNavigation.js'
 import { getContextNavigationItems } from './views/contextNavigation.js'
@@ -28,7 +28,7 @@ const statusIconContent = {
 
 function renderStatusIconSvg(status) {
   const content = statusIconContent[status] || statusIconContent.Ready
-  return `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="display:block;">${content}</svg>`
+  return `<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="display:block;">${content}</svg>`
 }
 
 export function asyncUser(field = 'uid') {
@@ -210,7 +210,7 @@ export const app = {
                     aria-controls="nav-more-menu"
                     title="More"
                   >
-                    <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true" style="display:block;">
+                    <svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor" aria-hidden="true" style="display:block;">
                       <circle cx="12" cy="5" r="1.8"></circle>
                       <circle cx="12" cy="12" r="1.8"></circle>
                       <circle cx="12" cy="19" r="1.8"></circle>
@@ -257,6 +257,29 @@ export const app = {
         (/^\/jobs?\/[^/]+$/.test(clean) && clean !== '/jobs/new')
       )
     }
+    const isRouteWithin = (pathname = '', base = '') => {
+      const clean = String(pathname || '/').replace(/\/+$/, '') || '/'
+      return clean === base || clean.startsWith(`${base}/`)
+    }
+    // On a job detail page there is no ?status= query, so derive the status from
+    // the current job and highlight that icon in the top menu.
+    const getJobPageStatus = (pathname = '') => {
+      const clean = String(pathname || '').replace(/\/+$/, '') || '/'
+      const match = clean.match(/^\/jobs?\/([^/]+)$/)
+      if (!match) return ''
+      const jobId = decodeURIComponent(match[1])
+      if (!jobId || jobId === 'new') return ''
+      const job = (localFirst.state.jobs || []).find((entry) => entry.id === jobId)
+      if (!job) return ''
+      const pendingApproval = Boolean(
+        job.booking && !job.booking.selfBooked && job.booking.status === 'pending'
+      )
+      const role = localFirst.state.role
+      if (pendingApproval && (role === 'shop' || role === 'receptionist')) {
+        return 'PendingApproval'
+      }
+      return getStatus(job)
+    }
     const chatNavEl = root.querySelector('[data-testid="nav-chat-icon"]')
     const statusIconsEl = root.querySelector('[data-testid="staff-status-icons"]')
     const jobsNavEl = root.querySelector('[data-testid="nav-jobs-icon"]')
@@ -272,6 +295,11 @@ export const app = {
       }
       if (contextMenuEl) contextMenuEl.hidden = !contextMenuOpen
     }
+    const setNavCurrent = (el, active) => {
+      if (!el) return
+      if (active) el.setAttribute('aria-current', 'page')
+      else el.removeAttribute('aria-current')
+    }
     const syncChrome = () => {
       const pathname = typeof window !== 'undefined' ? window.location.pathname : '/'
       const onBookingPage = typeof window !== 'undefined' && isBookingRoute(pathname)
@@ -284,15 +312,19 @@ export const app = {
       if (chatNavEl) {
         const showChat = typeof localFirst.hasUsedChat === 'function' && localFirst.hasUsedChat()
         chatNavEl.style.display = showChat ? '' : 'none'
+        setNavCurrent(chatNavEl, isRouteWithin(pathname, '/chat'))
       }
       const staffNavigation = getStaffStatusNavigationData(localFirst)
       const isStaff = staffNavigation.visible
       if (statusIconsEl) {
         statusIconsEl.hidden = !isStaff
+        const statusParam = new URLSearchParams(
+          typeof window !== 'undefined' ? window.location.search : ''
+        ).get('status')
         const activeStatus =
-          new URLSearchParams(typeof window !== 'undefined' ? window.location.search : '').get(
-            'status'
-          ) || (localFirst.state.role === 'mechanic' ? 'ToDo' : 'Booked')
+          statusParam ||
+          getJobPageStatus(pathname) ||
+          (localFirst.state.role === 'mechanic' ? 'ToDo' : 'Booked')
         statusIconsEl.replaceChildren(
           ...staffNavigation.items.map((item) => {
             const link = document.createElement('a')

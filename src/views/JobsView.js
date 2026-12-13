@@ -169,8 +169,9 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
     !initialUrlDraft?.model
   ) {
     const custBikes = localFirst.getBikesForCustomer(preselectedCustomerId)
-    if (custBikes.length > 0) preselectedBikeId = custBikes[0].id
+    if (custBikes.length === 1) preselectedBikeId = custBikes[0].id
   }
+  let explicitNewBikeForCustomer = false
   let newJobCustomerSearchQuery = ''
   let newJobCustomerPath = []
   let showCustomersPanel = false
@@ -448,6 +449,7 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
   function resetNewJobFormState({ clearHash = true } = {}) {
     preselectedBikeId = ''
     preselectedCustomerId = ''
+    explicitNewBikeForCustomer = false
     newJobCustomerSearchQuery = ''
     newJobCustomerPath = []
     prefillMake = ''
@@ -1061,7 +1063,75 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
                     : ''
                 }
                 ${
-                  allCustomers.length > 0
+                  selectedCustomerForCreate && selectedCustomerBikes.length > 1
+                    ? `
+                  <div class="customer-bike-picker" data-testid="customer-bike-options">
+                    <div class="customer-bike-picker-label">
+                      Choose a bike for ${escapeHtml(selectedCustomerForCreate.name || 'this customer')} (${selectedCustomerBikes.length} saved):
+                    </div>
+                    <div class="customer-picker-item-list">
+                      ${selectedCustomerBikes
+                        .map((b) => {
+                          const makeModel = `${b.make || ''} ${b.model || ''}`.trim()
+                          const label = formatBikeShortLabel(b) || 'Bike'
+                          const meta = [
+                            b.year,
+                            b.bikeType,
+                            b.frameNumber ? `#${b.frameNumber}` : ''
+                          ]
+                            .filter(Boolean)
+                            .join(' · ')
+                          const isSelected = preselectedBikeId === b.id
+                          const swatchColor =
+                            b.color && /^#[0-9a-f]{3,8}$/i.test(String(b.color).trim())
+                              ? b.color
+                              : ''
+                          return `
+                            <button
+                              type="button"
+                              class="customer-picker-option customer-bike-option ${isSelected ? 'active' : ''}"
+                              data-action="pick-customer-bike"
+                              data-bike-id="${escapeAttr(b.id)}"
+                              data-testid="pick-customer-bike-${escapeAttr(b.id)}"
+                              aria-pressed="${isSelected ? 'true' : 'false'}"
+                            >
+                              <span class="customer-bike-option-main">
+                                ${
+                                  swatchColor
+                                    ? `<span class="customer-bike-swatch" style="background-color: ${escapeAttr(swatchColor)};" aria-hidden="true"></span>`
+                                    : ''
+                                }
+                                <strong>${escapeHtml(label)}</strong>
+                                ${
+                                  b.displayName &&
+                                  makeModel &&
+                                  b.displayName.trim().toLowerCase() !== makeModel.toLowerCase()
+                                    ? `<span class="panel-hint" style="margin:0;">(${escapeHtml(b.displayName.trim())})</span>`
+                                    : ''
+                                }
+                              </span>
+                              ${meta ? `<span class="panel-hint" style="margin:0;">${escapeHtml(meta)}</span>` : ''}
+                            </button>
+                          `
+                        })
+                        .join('')}
+                      <button
+                        type="button"
+                        class="customer-picker-option customer-bike-option ${!preselectedBikeId && explicitNewBikeForCustomer ? 'active' : ''}"
+                        data-action="pick-customer-bike"
+                        data-bike-id=""
+                        data-testid="pick-customer-bike-new"
+                        aria-pressed="${!preselectedBikeId && explicitNewBikeForCustomer ? 'true' : 'false'}"
+                      >
+                        <span><strong>+ Add a New Bike</strong></span>
+                      </button>
+                    </div>
+                  </div>
+                `
+                    : ''
+                }
+                ${
+                  !selectedCustomerForCreate && allCustomers.length > 0
                     ? `
                   <label class="form-field" style="margin-bottom: 6px;">
                     <span>Find a customer</span>
@@ -1122,7 +1192,13 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
                     : 'Reuse a Saved Bike or Create a New Bike'
                 }</span>
                 <select id="new-job-bike-select" class="form-select" data-testid="new-job-bike-select">
-                  <option value="">+ Create a New Bike${selectedCustomerForCreate?.name ? ` for ${escapeHtml(selectedCustomerForCreate.name)}` : ''}</option>
+                  <option value="">${
+                    selectedCustomerForCreate &&
+                    selectedCustomerBikes.length > 1 &&
+                    !explicitNewBikeForCustomer
+                      ? `Select a bike or add new for ${escapeHtml(selectedCustomerForCreate.name || 'Customer')}...`
+                      : `+ Create a New Bike${selectedCustomerForCreate?.name ? ` for ${escapeHtml(selectedCustomerForCreate.name)}` : ''}`
+                  }</option>
                   ${
                     selectedCustomerForCreate && selectedCustomerBikes.length > 0
                       ? `
@@ -1131,7 +1207,7 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
                         .map(
                           (b) => `
                           <option value="${escapeAttr(b.id)}" ${preselectedBikeId === b.id ? 'selected' : ''}>
-                            ${escapeHtml(`${b.make || ''} ${b.model || ''}`.trim() || 'Bike')}
+                            ${escapeHtml(formatBikeShortLabel(b) || 'Bike')}
                           </option>
                         `
                         )
@@ -2157,7 +2233,24 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
         const custBikes =
           cachedCustomerIndex?.bikesByCustomerId.get(customerId) ||
           localFirst.getBikesForCustomer(customerId)
-        preselectedBikeId = bikeId || (custBikes.length > 0 ? custBikes[0].id : '')
+        const resolvedBikeId = bikeId || (custBikes.length === 1 ? custBikes[0].id : '')
+        preselectedBikeId = resolvedBikeId
+        explicitNewBikeForCustomer = false
+        const custObj =
+          cachedCustomerIndex?.byId.get(customerId) || localFirst.getCustomer(customerId) || null
+        const resolvedBike = resolvedBikeId
+          ? custBikes.find((b) => b.id === resolvedBikeId) || localFirst.getBike(resolvedBikeId)
+          : null
+        prefillCustomerName = custObj?.name || resolvedBike?.customer?.name || ''
+        prefillCustomerPhone =
+          custObj?.phone || resolvedBike?.phone || resolvedBike?.customer?.phone || ''
+        prefillCustomerEmail = custObj?.email || resolvedBike?.customer?.email || ''
+        prefillMake = resolvedBike?.make || ''
+        prefillModel = resolvedBike?.model || ''
+        prefillBikeColor =
+          resolvedBike?.color && resolvedBike.color.toLowerCase() !== '#33b679'
+            ? resolvedBike.color
+            : ''
         newJobCustomerSearchQuery = ''
         newJobCustomerPath = []
         showCustomersPanel = false
@@ -2439,44 +2532,60 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
       writeNewJobDraftToUrlHash(draft)
     }
 
+    const applySelectedBikeToCreateForm = (nextBikeId, { focusNewBikeInput = false } = {}) => {
+      readCreateFormFieldsIntoDraft()
+      preselectedBikeId = nextBikeId || ''
+      const pickedBike = preselectedBikeId ? localFirst.getBike(preselectedBikeId) : null
+      if (pickedBike) {
+        explicitNewBikeForCustomer = false
+        if (pickedBike.customerId) {
+          preselectedCustomerId = pickedBike.customerId
+        }
+        const linkedCust = preselectedCustomerId
+          ? localFirst.getCustomer(preselectedCustomerId)
+          : null
+        prefillMake = pickedBike.make || ''
+        prefillModel = pickedBike.model || ''
+        prefillBikeColor =
+          pickedBike.color && pickedBike.color.toLowerCase() !== '#33b679'
+            ? pickedBike.color
+            : ''
+        if (linkedCust?.name || pickedBike.customer?.name) {
+          prefillCustomerName = linkedCust?.name || pickedBike.customer?.name || ''
+        }
+        if (linkedCust?.phone || pickedBike.phone || pickedBike.customer?.phone) {
+          prefillCustomerPhone =
+            linkedCust?.phone || pickedBike.phone || pickedBike.customer?.phone || ''
+        }
+        if (linkedCust?.email || pickedBike.customer?.email) {
+          prefillCustomerEmail = linkedCust?.email || pickedBike.customer?.email || ''
+        }
+      } else {
+        explicitNewBikeForCustomer = true
+        prefillMake = ''
+        prefillModel = ''
+        prefillBikeColor = ''
+      }
+      render()
+      persistNewJobDraftToUrlHash()
+      if (!pickedBike && focusNewBikeInput) {
+        wrapper.querySelector('#new-bike-make')?.focus()
+      }
+    }
+
     const bikeSelect = wrapper.querySelector('#new-job-bike-select')
     if (bikeSelect) {
       bikeSelect.addEventListener('change', () => {
-        readCreateFormFieldsIntoDraft()
-        preselectedBikeId = bikeSelect.value
-        const pickedBike = preselectedBikeId ? localFirst.getBike(preselectedBikeId) : null
-        if (pickedBike) {
-          if (pickedBike.customerId) {
-            preselectedCustomerId = pickedBike.customerId
-          }
-          const linkedCust = preselectedCustomerId
-            ? localFirst.getCustomer(preselectedCustomerId)
-            : null
-          prefillMake = pickedBike.make || ''
-          prefillModel = pickedBike.model || ''
-          prefillBikeColor =
-            pickedBike.color && pickedBike.color.toLowerCase() !== '#33b679'
-              ? pickedBike.color
-              : ''
-          if (linkedCust?.name || pickedBike.customer?.name) {
-            prefillCustomerName = linkedCust?.name || pickedBike.customer?.name || ''
-          }
-          if (linkedCust?.phone || pickedBike.phone || pickedBike.customer?.phone) {
-            prefillCustomerPhone =
-              linkedCust?.phone || pickedBike.phone || pickedBike.customer?.phone || ''
-          }
-          if (linkedCust?.email || pickedBike.customer?.email) {
-            prefillCustomerEmail = linkedCust?.email || pickedBike.customer?.email || ''
-          }
-        } else {
-          prefillMake = ''
-          prefillModel = ''
-          prefillBikeColor = ''
-        }
-        render()
-        persistNewJobDraftToUrlHash()
+        applySelectedBikeToCreateForm(bikeSelect.value)
       })
     }
+
+    wrapper.querySelectorAll('[data-action="pick-customer-bike"]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const bikeId = btn.getAttribute('data-bike-id') || ''
+        applySelectedBikeToCreateForm(bikeId, { focusNewBikeInput: !bikeId })
+      })
+    })
 
     const renderNewJobCustomerResults = () => {
       const resultsEl = wrapper.querySelector('#new-job-customer-results')
@@ -2555,16 +2664,19 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
           const custBikes =
             cachedCustomerIndex?.bikesByCustomerId.get(custId) ||
             localFirst.getBikesForCustomer(custId)
-          const firstBike = custBikes.length > 0 ? custBikes[0] : null
-          preselectedBikeId = firstBike ? firstBike.id : ''
-          prefillCustomerName = custObj?.name || firstBike?.customer?.name || ''
+          const singleBike = custBikes.length === 1 ? custBikes[0] : null
+          preselectedBikeId = singleBike ? singleBike.id : ''
+          explicitNewBikeForCustomer = false
+          prefillCustomerName = custObj?.name || singleBike?.customer?.name || ''
           prefillCustomerPhone =
-            custObj?.phone || firstBike?.phone || firstBike?.customer?.phone || ''
-          prefillCustomerEmail = custObj?.email || firstBike?.customer?.email || ''
-          prefillMake = firstBike?.make || ''
-          prefillModel = firstBike?.model || ''
+            custObj?.phone || singleBike?.phone || singleBike?.customer?.phone || ''
+          prefillCustomerEmail = custObj?.email || singleBike?.customer?.email || ''
+          prefillMake = singleBike?.make || ''
+          prefillModel = singleBike?.model || ''
           prefillBikeColor =
-            firstBike?.color && firstBike.color.toLowerCase() !== '#33b679' ? firstBike.color : ''
+            singleBike?.color && singleBike.color.toLowerCase() !== '#33b679'
+              ? singleBike.color
+              : ''
           render()
           persistNewJobDraftToUrlHash()
         })
@@ -2587,6 +2699,7 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
         readCreateFormFieldsIntoDraft()
         preselectedCustomerId = ''
         preselectedBikeId = ''
+        explicitNewBikeForCustomer = false
         newJobCustomerSearchQuery = ''
         newJobCustomerPath = []
         prefillCustomerName = ''

@@ -363,11 +363,12 @@ describe('Customer 6-Set Prefix Drill-Down Picker', () => {
           .length
       ).toBe(6)
 
-      // Pick Zara Rider (Trek Domane SL) -> populates form fields
+      // Pick Zara Rider (Trek Domane SL) -> populates form fields and hides customer search box
       newJobEl.querySelector('[data-testid="pick-customer-cust_bike_23"]').click()
       expect(newJobEl.querySelector('#new-customer-name').value).toBe('Zara Rider')
       expect(newJobEl.querySelector('#new-bike-make').value).toBe('Trek')
       expect(newJobEl.querySelector('#new-bike-model').value).toBe('Domane SL')
+      expect(newJobEl.querySelector('[data-testid="new-job-customer-search"]')).toBeNull()
     } finally {
       cleanupNewJob()
       newJobEl.remove()
@@ -399,6 +400,188 @@ describe('Customer 6-Set Prefix Drill-Down Picker', () => {
     } finally {
       cleanupCustPage()
       custPageEl.remove()
+    }
+  })
+
+  it('auto-selects a single bike when choosing a customer on /jobs/new, and presents bike options when a customer owns multiple bikes', async () => {
+    localFirst.setRole('receptionist', { displayName: 'Jo Desk', shopName: 'Camden Cycles' })
+
+    const cSingle = await localFirst.saveCustomer({
+      id: 'cust_one_bike',
+      name: 'Alice Solo',
+      phone: '07700 900111',
+      email: 'alice@example.com'
+    })
+    const bSingle = await localFirst.saveBike({
+      id: 'bike_solo_1',
+      customerId: cSingle.id,
+      make: 'Brompton',
+      model: 'C Line',
+      color: '#1e88e5',
+      phone: cSingle.phone,
+      customer: { name: cSingle.name, phone: cSingle.phone, email: cSingle.email }
+    })
+
+    const cMulti = await localFirst.saveCustomer({
+      id: 'cust_multi_bike',
+      name: 'Ben Fleet',
+      phone: '07700 900222',
+      email: 'ben@example.com'
+    })
+    const bMulti1 = await localFirst.saveBike({
+      id: 'bike_fleet_1',
+      customerId: cMulti.id,
+      make: 'Trek',
+      model: 'Domane SL',
+      color: '#e53935',
+      frameNumber: 'TRK-101',
+      phone: cMulti.phone,
+      customer: { name: cMulti.name, phone: cMulti.phone, email: cMulti.email }
+    })
+    const bMulti2 = await localFirst.saveBike({
+      id: 'bike_fleet_2',
+      customerId: cMulti.id,
+      make: 'Surly',
+      model: 'Straggler',
+      color: '#43a047',
+      frameNumber: 'SRL-202',
+      phone: cMulti.phone,
+      customer: { name: cMulti.name, phone: cMulti.phone, email: cMulti.email }
+    })
+
+    const cNone = await localFirst.saveCustomer({
+      id: 'cust_no_bike',
+      name: 'Cara Walkin',
+      phone: '07700 900333'
+    })
+
+    // 1. Selecting from the customer list in Create New Job
+    const newJobEl = document.createElement('div')
+    document.body.appendChild(newJobEl)
+    const cleanupNewJob = renderJobsView(
+      newJobEl,
+      { router: { push: () => {} } },
+      {},
+      { section: 'new-job' }
+    )
+    try {
+      // Customer with 1 bike: auto-selected, no multi-bike chooser shown, Find a customer hidden
+      newJobEl.querySelector(`[data-testid="pick-customer-${cSingle.id}"]`).click()
+      expect(newJobEl.querySelector('#new-customer-name').value).toBe('Alice Solo')
+      expect(newJobEl.querySelector('#new-job-bike-select').value).toBe(bSingle.id)
+      expect(newJobEl.querySelector('#new-bike-make').value).toBe('Brompton')
+      expect(newJobEl.querySelector('#new-bike-model').value).toBe('C Line')
+      expect(newJobEl.querySelector('[data-testid="customer-bike-options"]')).toBeNull()
+      expect(newJobEl.querySelector('[data-testid="new-job-customer-search"]')).toBeNull()
+
+      // Clicking "+ New / Different Customer" brings back Find a customer, then switch to customer with 2 bikes
+      newJobEl.querySelector('[data-testid="btn-new-customer-inline"]').click()
+      const searchInput = newJobEl.querySelector('[data-testid="new-job-customer-search"]')
+      expect(searchInput).not.toBeNull()
+      searchInput.value = 'Ben'
+      searchInput.dispatchEvent(new Event('input', { bubbles: true }))
+      newJobEl.querySelector(`[data-testid="pick-customer-${cMulti.id}"]`).click()
+
+      expect(newJobEl.querySelector('#new-customer-name').value).toBe('Ben Fleet')
+      expect(newJobEl.querySelector('[data-testid="new-job-customer-search"]')).toBeNull()
+      expect(newJobEl.querySelector('#new-job-bike-select').value).toBe('')
+      expect(newJobEl.querySelector('#new-bike-make').value).toBe('')
+      expect(newJobEl.querySelector('#new-bike-model').value).toBe('')
+
+      const bikeOptions = newJobEl.querySelector('[data-testid="customer-bike-options"]')
+      expect(bikeOptions).not.toBeNull()
+      const opt1 = bikeOptions.querySelector(`[data-testid="pick-customer-bike-${bMulti1.id}"]`)
+      const opt2 = bikeOptions.querySelector(`[data-testid="pick-customer-bike-${bMulti2.id}"]`)
+      const optNew = bikeOptions.querySelector('[data-testid="pick-customer-bike-new"]')
+      expect(opt1).not.toBeNull()
+      expect(opt2).not.toBeNull()
+      expect(optNew).not.toBeNull()
+      expect(opt1.textContent).toContain('Trek Domane SL')
+      expect(opt1.textContent).toContain('#TRK-101')
+      expect(opt2.textContent).toContain('Surly Straggler')
+      expect(opt1.getAttribute('aria-pressed')).toBe('false')
+      expect(opt2.getAttribute('aria-pressed')).toBe('false')
+      expect(optNew.getAttribute('aria-pressed')).toBe('false')
+
+      // Choosing one of the customer's bikes selects it and fills fields
+      opt2.click()
+      expect(newJobEl.querySelector('#new-job-bike-select').value).toBe(bMulti2.id)
+      expect(newJobEl.querySelector('#new-bike-make').value).toBe('Surly')
+      expect(newJobEl.querySelector('#new-bike-model').value).toBe('Straggler')
+      expect(
+        newJobEl
+          .querySelector(`[data-testid="pick-customer-bike-${bMulti2.id}"]`)
+          .getAttribute('aria-pressed')
+      ).toBe('true')
+      expect(
+        newJobEl
+          .querySelector(`[data-testid="pick-customer-bike-${bMulti1.id}"]`)
+          .getAttribute('aria-pressed')
+      ).toBe('false')
+
+      // Switching to "+ Add a New Bike" clears bike selection
+      newJobEl.querySelector('[data-testid="pick-customer-bike-new"]').click()
+      expect(newJobEl.querySelector('#new-job-bike-select').value).toBe('')
+      expect(newJobEl.querySelector('#new-bike-make').value).toBe('')
+      expect(newJobEl.querySelector('#new-bike-model').value).toBe('')
+      expect(
+        newJobEl.querySelector('[data-testid="pick-customer-bike-new"]').getAttribute('aria-pressed')
+      ).toBe('true')
+
+      // Switching to customer with 0 bikes hides multi-bike chooser and Find a customer box
+      newJobEl.querySelector('[data-testid="btn-new-customer-inline"]').click()
+      const searchInput2 = newJobEl.querySelector('[data-testid="new-job-customer-search"]')
+      searchInput2.value = 'Cara'
+      searchInput2.dispatchEvent(new Event('input', { bubbles: true }))
+      newJobEl.querySelector(`[data-testid="pick-customer-${cNone.id}"]`).click()
+      expect(newJobEl.querySelector('#new-customer-name').value).toBe('Cara Walkin')
+      expect(newJobEl.querySelector('[data-testid="customer-bike-options"]')).toBeNull()
+      expect(newJobEl.querySelector('[data-testid="new-job-customer-search"]')).toBeNull()
+      expect(newJobEl.querySelector('#new-job-bike-select').value).toBe('')
+    } finally {
+      cleanupNewJob()
+      newJobEl.remove()
+    }
+
+    // 2. Booking in from /customers only appends &bike= when the customer has a single bike
+    const routes = []
+    const custEl = document.createElement('div')
+    const cleanupCust = renderCustomersView(custEl, { router: { push: (u) => routes.push(u) } })
+    try {
+      custEl.querySelector(`[data-testid="btn-book-in-customer-${cSingle.id}"]`).click()
+      custEl.querySelector(`[data-testid="btn-book-in-customer-${cMulti.id}"]`).click()
+      expect(routes[0]).toBe(`/jobs/new?customer=${cSingle.id}&bike=${bSingle.id}`)
+      expect(routes[1]).toBe(`/jobs/new?customer=${cMulti.id}`)
+    } finally {
+      cleanupCust()
+    }
+
+    // 3. Navigating directly to /jobs/new?customer=<multi> shows bike options unselected and saves the chosen bike
+    window.history.replaceState(null, '', `/jobs/new?customer=${cMulti.id}`)
+    const directEl = document.createElement('div')
+    const cleanupDirect = renderJobsView(
+      directEl,
+      { route: { query: { customer: cMulti.id } }, router: { push: () => {} } },
+      {},
+      { section: 'new-job' }
+    )
+    try {
+      expect(directEl.querySelector('#new-job-bike-select').value).toBe('')
+      expect(directEl.querySelector('[data-testid="customer-bike-options"]')).not.toBeNull()
+      expect(
+        directEl.querySelectorAll('[data-testid="customer-bike-options"] [data-action="pick-customer-bike"]')
+          .length
+      ).toBe(3)
+      directEl.querySelector(`[data-testid="pick-customer-bike-${bMulti1.id}"]`).click()
+      expect(directEl.querySelector('#new-bike-make').value).toBe('Trek')
+      expect(directEl.querySelector('#new-bike-model').value).toBe('Domane SL')
+      directEl.querySelector('#btn-save-job').click()
+      const savedJob = localFirst.state.jobs.find((j) => j.bike === bMulti1.id)
+      expect(savedJob).toBeDefined()
+      expect(savedJob.customerId).toBe(cMulti.id)
+      expect(savedJob.name).toBe('Trek Domane SL')
+    } finally {
+      cleanupDirect()
     }
   })
 })

@@ -191,7 +191,7 @@ export function renderCustomersView(container, app) {
         const custBikes =
           cachedCustomerIndex?.bikesByCustomerId.get(customerId) ||
           localFirst.getBikesForCustomer(customerId)
-        const resolvedBikeId = bikeId || (custBikes.length > 0 ? custBikes[0].id : '')
+        const resolvedBikeId = bikeId || (custBikes.length === 1 ? custBikes[0].id : '')
         const qs = new URLSearchParams()
         qs.set('customer', customerId)
         if (resolvedBikeId) qs.set('bike', resolvedBikeId)

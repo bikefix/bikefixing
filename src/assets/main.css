@@ -1901,6 +1901,11 @@ body.has-selected-shop-footer {
   background: rgba(51, 182, 121, 0.12);
 }
 
+.selected-customer-chip:last-child,
+.customer-bike-picker:last-child {
+  margin-bottom: 0;
+}
+
 .customer-picker-results {
   display: flex;
   flex-direction: column;
@@ -1940,6 +1945,30 @@ body.has-selected-shop-footer {
 .customer-picker-option.active {
   border-color: #33b679;
   background: rgba(51, 182, 121, 0.14);
+}
+
+.customer-bike-picker {
+  margin-bottom: 10px;
+}
+
+.customer-bike-picker-label {
+  font-size: 0.85rem;
+  font-weight: 600;
+  margin-bottom: 6px;
+}
+
+.customer-bike-option-main {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.customer-bike-swatch {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  flex: 0 0 auto;
 }
 
 .tracking-qr-box {

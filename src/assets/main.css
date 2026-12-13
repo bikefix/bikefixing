@@ -895,6 +895,11 @@ input[type='search'] {
 .status-banner-success {
   background: rgba(51, 182, 121, 0.18);
   border-color: #33b679;
+  transition: opacity 0.5s linear;
+}
+
+.status-banner-fading {
+  opacity: 0;
 }
 
 .status-banner-error {

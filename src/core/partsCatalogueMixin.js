@@ -220,6 +220,13 @@ export class PartsCatalogueMethods {
     const id =
       partData.id ||
       'part_' + Date.now().toString(36) + '_' + Math.random().toString(36).substring(2, 6)
+    const existingPartForTs = this.state.parts.find((p) => p && p.id === id)
+    const prevPartUpdatedAt = Math.max(
+      Number(existingPartForTs?.updatedAt || 0) || 0,
+      Number(partData.updatedAt || 0) || 0
+    )
+    const nowTs = Date.now()
+    const nextUpdatedAt = prevPartUpdatedAt >= nowTs ? prevPartUpdatedAt + 1 : nowTs
     const itemPrice = Number(partData.itemPrice ?? 0)
     const labourPrice = Number(partData.labourPrice ?? 0)
     const serialized = this._serializePart({
@@ -234,7 +241,7 @@ export class PartsCatalogueMethods {
         partData.price !== undefined && partData.itemPrice === undefined
           ? Number(partData.price)
           : itemPrice + labourPrice,
-      updatedAt: Date.now()
+      updatedAt: nextUpdatedAt
     })
 
     const upsertInState = (partToStore) => {

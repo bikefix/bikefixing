@@ -1526,7 +1526,14 @@ class LocalFirstCore extends EventTarget {
     }
 
     const rawNow = Date.now()
-    const eventDataTs = Number(eventData?.habitData?.updatedAt || 0) || 0
+    const eventDataTs =
+      Number(
+        eventData?.habitData?.updatedAt ||
+          eventData?.partData?.updatedAt ||
+          eventData?.bikeData?.updatedAt ||
+          eventData?.customerData?.updatedAt ||
+          0
+      ) || 0
     const now = eventDataTs > rawNow ? eventDataTs : rawNow
     const evt = {
       id: 'evt_' + Math.random().toString(36).substring(2, 9) + '_' + now,
@@ -1557,6 +1564,13 @@ class LocalFirstCore extends EventTarget {
         existing.count === evt.count &&
         Math.abs(existing.timestamp - evt.timestamp) < 500
       ) {
+        if (
+          evt.type === 'part_upsert' ||
+          evt.type === 'bike_upsert' ||
+          evt.type === 'customer_upsert'
+        ) {
+          this.state.updateLog[i] = evt
+        }
         isDuplicate = true
         break
       }
@@ -4106,6 +4120,11 @@ class LocalFirstCore extends EventTarget {
         paymentTerms: parsed.profile.paymentTerms || '',
         bookingEncryptionPublicKey: parsed.profile.bookingEncryptionPublicKey || '',
         bookingEncryptionPrivateKeyJwk: parsed.profile.bookingEncryptionPrivateKeyJwk || '',
+        instantBookingEnabled: Boolean(parsed.profile.instantBookingEnabled),
+        instantBookingSince: parsed.profile.instantBookingEnabled
+          ? String(parsed.profile.instantBookingSince || '').trim()
+          : '',
+        instantBookingUpdatedAt: Number(parsed.profile.instantBookingUpdatedAt || 0) || 0,
         ...(parsed.profile.lastPublicPublishAt
           ? { lastPublicPublishAt: parsed.profile.lastPublicPublishAt }
           : {})
@@ -4614,7 +4633,9 @@ class LocalFirstCore extends EventTarget {
   saveState(skipRemoteSync = false) {
     if (!this.state) return
     if (!skipRemoteSync) {
-      this.state.updatedAt = Date.now()
+      const now = Date.now()
+      const prevTs = Number(this.state.updatedAt || 0) || 0
+      this.state.updatedAt = prevTs >= now ? prevTs + 1 : now
     }
     const payload = this.getPayloadFromState()
     const payloadStr = JSON.stringify(payload)
@@ -5847,7 +5868,9 @@ class LocalFirstCore extends EventTarget {
     }
 
     this.pendingProfileConflicts = null
-    this.state.updatedAt = Date.now()
+    const resolvedNow = Date.now()
+    const prevResolvedTs = Number(this.state.updatedAt || 0) || 0
+    this.state.updatedAt = prevResolvedTs >= resolvedNow ? prevResolvedTs + 1 : resolvedNow
     this.saveState(true)
     const shouldBroadcast = Boolean(
       this.SyncManager &&

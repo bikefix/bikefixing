@@ -266,9 +266,13 @@ async function run() {
     )
     assert.ok(forgedWrite.ok, 'Initial write reaches emulator so onCreate Cloud Function can verify & delete')
 
+    // Firestore Emulator dispatches background triggers serially on a single thread;
+    // when earlier booking writes trigger cold-start worker spawns (onShareDocumentCreate,
+    // onShopBookingRequestCreate, onShopBookingRequestUpdate, onShareDocumentWrite),
+    // draining the queue ahead of this forged write can exceed 10s on a cold emulator.
     const startWait = Date.now()
     let deletedByFn = false
-    while (Date.now() - startWait < 10000) {
+    while (Date.now() - startWait < 30000) {
       const checkRes = await fetch(
         `http://127.0.0.1:8080/v1/projects/bikefix-248611/databases/(default)/documents/shop_bookings/shop_camden_cycles/requests/${forgedId}`
       )

@@ -402,6 +402,11 @@ export function createLocalLanSyncTarget(core) {
               core.pendingProfileConflicts = detectedConflicts
               core.emitChange('profile_conflict', { conflicts: detectedConflicts })
             } else if (hasUnpushedMergedLocal && core.SyncManager?.broadcastWriteDebounced) {
+              if (self.lastUploadedBucketHashes) {
+                const code = String(self.getSyncCode() || '').toUpperCase()
+                if (bucket) delete self.lastUploadedBucketHashes[`${code}:${bucket}`]
+                else self.lastUploadedBucketHashes = {}
+              }
               core.SyncManager.broadcastWriteDebounced(null, 300)
             } else if (!wasLocalDirty && core.SyncManager?.markSyncedNow) {
               core.SyncManager.markSyncedNow()
@@ -412,6 +417,11 @@ export function createLocalLanSyncTarget(core) {
             core.pendingProfileConflicts = detectedConflicts
             core.emitChange('profile_conflict', { conflicts: detectedConflicts })
           } else if (hasUnpushedMergedLocal && core.SyncManager?.broadcastWriteDebounced) {
+            if (self.lastUploadedBucketHashes) {
+              const code = String(self.getSyncCode() || '').toUpperCase()
+              if (bucket) delete self.lastUploadedBucketHashes[`${code}:${bucket}`]
+              else self.lastUploadedBucketHashes = {}
+            }
             core.SyncManager.broadcastWriteDebounced(null, 300)
           }
           return false

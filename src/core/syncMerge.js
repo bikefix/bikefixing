@@ -428,12 +428,13 @@ export function mergeStatePayloads(
 
   const shouldPreferRemote = (localTs, remoteTs) => {
     if (localIsUnconfigured && remoteHasData) return true
-    if (!localDirty) return true
+    if (!localDirty) return lastSyncedAt === 0 || (remoteTs || 0) >= (localTs || 0)
     if (conflictStrategy === 'latest') {
       return (remoteTs || 0) >= (localTs || 0)
     }
     const localChanged = lastSyncedAt === 0 || (localTs || 0) > lastSyncedAt
     const remoteChanged = lastSyncedAt === 0 || (remoteTs || 0) > lastSyncedAt
+    if (!localChanged && !remoteChanged) return (remoteTs || 0) >= (localTs || 0)
     if (!localChanged && remoteChanged) return true
     if (localChanged && !remoteChanged) return false
     return conflictStrategy === 'cloud'
@@ -692,9 +693,12 @@ export function mergeStatePayloads(
     selectedShopPublicKey: remoteIsNewer
       ? remotePayload.selectedShopPublicKey || localPayload.selectedShopPublicKey || ''
       : localPayload.selectedShopPublicKey || remotePayload.selectedShopPublicKey || '',
-    selectedShopInfo: remoteIsNewer
-      ? remotePayload.selectedShopInfo || localPayload.selectedShopInfo || null
-      : localPayload.selectedShopInfo || remotePayload.selectedShopInfo || null,
+    ...(() => {
+      const info = remoteIsNewer
+        ? remotePayload.selectedShopInfo || localPayload.selectedShopInfo || null
+        : localPayload.selectedShopInfo || remotePayload.selectedShopInfo || null
+      return info ? { selectedShopInfo: info } : {}
+    })(),
     bikes: [],
     customers: [],
     parts: [],
@@ -869,16 +873,31 @@ export function mergeStatePayloads(
   const cutoff24h = Date.now() - 24 * 60 * 60 * 1000
 
   const mergedLogMap = new Map()
+  const getUpdateLogEventKey = (evt) =>
+    evt.id ||
+    `${evt.timestamp}_${evt.type}_${evt.habitId || evt.bikeId || evt.customerId || evt.partId || ''}_${evt.dateKey || ''}`
   ;[...localLog, ...remoteLog].forEach((evt) => {
     if (!evt || typeof evt.timestamp !== 'number' || evt.timestamp < cutoff24h) return
-    const key =
-      evt.id ||
-      `${evt.timestamp}_${evt.type}_${evt.habitId || evt.bikeId || evt.customerId || evt.partId || ''}_${evt.dateKey || ''}`
-    if (!mergedLogMap.has(key)) mergedLogMap.set(key, evt)
+    const key = getUpdateLogEventKey(evt)
+    if (!mergedLogMap.has(key)) {
+      mergedLogMap.set(key, evt)
+    } else if (evt.type === 'part_upsert' && evt.partData) {
+      const prevEvt = mergedLogMap.get(key)
+      if (
+        prevEvt &&
+        prevEvt.partData &&
+        (!prevEvt.partData.signature || !prevEvt.partData.ownerPublicKey) &&
+        (evt.partData.signature || evt.partData.ownerPublicKey)
+      ) {
+        mergedLogMap.set(key, evt)
+      }
+    }
   })
 
   const mergedUpdateLog = Array.from(mergedLogMap.values()).sort(
-    (a, b) => a.timestamp - b.timestamp
+    (a, b) =>
+      a.timestamp - b.timestamp ||
+      String(getUpdateLogEventKey(a)).localeCompare(String(getUpdateLogEventKey(b)))
   )
   merged.updateLog = mergedUpdateLog
 
@@ -1388,49 +1407,137 @@ export function computeDataHash(data) {
 
 /**
  * Computes a deterministic hash of only the shared (synced) payload fields,
- * excluding device-local identity fields (`role`, `profile.displayName`),
- * transient sync metadata (`updatedAt`, `remoteHashHistory`, `wrappedShopOwnerKeypair`),
- * and normalizing falsy `selectedShopInfo` so `getPayloadFromState()` and
- * `mergeStatePayloads()` produce identical hashes when shared state is unchanged.
+ * excluding device-local identity fields (`role`, `profile.displayName`, `profile.roleNames`),
+ * transient sync metadata (`updatedAt`, `remoteHashHistory`, `wrappedShopOwnerKeypair`, `updateLog`),
+ * and normalizing collection ordering + falsy/default fields so `getPayloadFromState()` and
+ * `mergeStatePayloads()` produce identical hashes across devices whenever shared state matches.
  */
 export function computeSharedDataHash(data) {
   if (!data || typeof data !== 'object' || Array.isArray(data)) {
     return computeDataHash(data)
   }
+  const sortById = (arr) =>
+    [...arr].sort((a, b) => String(a?.id || '').localeCompare(String(b?.id || '')))
+  const sortIdList = (arr) =>
+    Array.from(new Set(arr.filter((v) => v !== null && v !== undefined).map(String))).sort()
+
   const shared = { ...data }
   delete shared.updatedAt
   delete shared.role
   delete shared.remoteHashHistory
   delete shared.wrappedShopOwnerKeypair
+  delete shared.updateLog
   if (!shared.selectedShopInfo) {
     delete shared.selectedShopInfo
   }
-  if (Array.isArray(shared.updateLog)) {
-    shared.updateLog = shared.updateLog.filter((evt) => evt && evt.type !== 'role_update')
+  if (Array.isArray(shared.parts)) {
+    shared.parts = sortById(shared.parts)
+  }
+  if (Array.isArray(shared.bikes)) {
+    shared.bikes = sortById(
+      shared.bikes.map((bike) => {
+        if (!bike || typeof bike !== 'object') return bike
+        const normalizedBike = { ...bike }
+        if (Array.isArray(normalizedBike.history)) {
+          normalizedBike.history = [...normalizedBike.history].sort(
+            (a, b) =>
+              (Number(b?.timestamp || 0) || 0) - (Number(a?.timestamp || 0) || 0) ||
+              String(a?.id || '').localeCompare(String(b?.id || ''))
+          )
+        }
+        return normalizedBike
+      })
+    )
+  }
+  if (Array.isArray(shared.customers)) {
+    shared.customers = sortById(shared.customers)
+  }
+  if (Array.isArray(shared.shopPages)) {
+    shared.shopPages = sortById(shared.shopPages)
+  }
+  if (Array.isArray(shared.directChats)) {
+    if (shared.directChats.length === 0) {
+      delete shared.directChats
+    } else {
+      shared.directChats = sortById(shared.directChats)
+    }
+  }
+  if (Array.isArray(shared.deletedBikeIds)) {
+    shared.deletedBikeIds = sortIdList(shared.deletedBikeIds)
+  }
+  if (Array.isArray(shared.deletedCustomerIds)) {
+    shared.deletedCustomerIds = sortIdList(shared.deletedCustomerIds)
+  }
+  if (Array.isArray(shared.deletedPartIds)) {
+    shared.deletedPartIds = sortIdList(shared.deletedPartIds)
+  }
+  if (Array.isArray(shared.deletedShopPageIds)) {
+    shared.deletedShopPageIds = sortIdList(shared.deletedShopPageIds)
+  }
+  if (Array.isArray(shared.deletedJobIds)) {
+    shared.deletedJobIds = sortIdList(shared.deletedJobIds)
+  }
+  if (Array.isArray(shared.deletedDirectChatIds)) {
+    if (shared.deletedDirectChatIds.length === 0) {
+      delete shared.deletedDirectChatIds
+    } else {
+      shared.deletedDirectChatIds = sortIdList(shared.deletedDirectChatIds)
+    }
   }
   if (Array.isArray(shared.jobs)) {
-    shared.jobs = shared.jobs.map((job) => {
-      if (!job || typeof job !== 'object') return job
-      const normalized = { ...job }
-      if (normalized.chat && typeof normalized.chat === 'object' && Object.keys(normalized.chat).length === 0) {
-        delete normalized.chat
-      }
-      if (normalized.logs && typeof normalized.logs === 'object' && Object.keys(normalized.logs).length === 0) {
-        delete normalized.logs
-      }
-      if (Array.isArray(normalized.deletedServiceIds)) {
-        if (normalized.deletedServiceIds.length === 0) {
-          delete normalized.deletedServiceIds
-        } else {
-          normalized.deletedServiceIds = [...normalized.deletedServiceIds].sort()
+    shared.jobs = sortById(
+      shared.jobs.map((job) => {
+        if (!job || typeof job !== 'object') return job
+        const normalized = { ...job }
+        if (
+          normalized.chat &&
+          typeof normalized.chat === 'object' &&
+          Object.keys(normalized.chat).length === 0
+        ) {
+          delete normalized.chat
         }
-      }
-      return normalized
-    })
+        if (
+          normalized.logs &&
+          typeof normalized.logs === 'object' &&
+          Object.keys(normalized.logs).length === 0
+        ) {
+          delete normalized.logs
+        }
+        if (Array.isArray(normalized.services)) {
+          normalized.services = [...normalized.services].sort((a, b) =>
+            String(a?.id || canonicalJson(a)).localeCompare(String(b?.id || canonicalJson(b)))
+          )
+        }
+        if (Array.isArray(normalized.deletedServiceIds)) {
+          if (normalized.deletedServiceIds.length === 0) {
+            delete normalized.deletedServiceIds
+          } else {
+            normalized.deletedServiceIds = sortIdList(normalized.deletedServiceIds)
+          }
+        }
+        return normalized
+      })
+    )
   }
   if (shared.profile && typeof shared.profile === 'object') {
     const sharedProfile = { ...shared.profile }
     delete sharedProfile.displayName
+    delete sharedProfile.roleNames
+    const normStaff = normalizeStaffNames(sharedProfile.staffNames)
+    sharedProfile.staffNames = {
+      mechanic: [...normStaff.mechanic].sort((a, b) =>
+        a.toLowerCase().localeCompare(b.toLowerCase())
+      ),
+      receptionist: [...normStaff.receptionist].sort((a, b) =>
+        a.toLowerCase().localeCompare(b.toLowerCase())
+      )
+    }
+    const instantOn = Boolean(sharedProfile.instantBookingEnabled)
+    sharedProfile.instantBookingEnabled = instantOn
+    sharedProfile.instantBookingSince = instantOn
+      ? String(sharedProfile.instantBookingSince || '').trim()
+      : ''
+    sharedProfile.instantBookingUpdatedAt = Number(sharedProfile.instantBookingUpdatedAt || 0) || 0
     shared.profile = sharedProfile
   }
   return computeDataHash(shared)

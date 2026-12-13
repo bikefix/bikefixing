@@ -254,15 +254,27 @@ export function createFirestoreBackupMethods(core) {
         core.CLIENT_ID = userKey.publicKeyBase64
         const remoteData = doc && doc.exists && doc.data() ? doc.data() : null
 
-        const performUpload = ({
+        const performUpload = async ({
           isOwnerWrite,
           existingOwner,
           existingAllowed,
           overrideCiphertext = '',
           overrideDataHash = ''
         }) => {
-          const cipherToWrite = overrideCiphertext || outboundCiphertext
-          const hashToWrite = overrideDataHash || currentDataHash
+          let cipherToWrite = overrideCiphertext || outboundCiphertext
+          let hashToWrite = overrideDataHash || currentDataHash
+          if (!overrideCiphertext && !options.forcePassphraseRotation) {
+            const latestStatePayload = core.getPayloadFromState()
+            const latestStateHash = core.computeDataHash(latestStatePayload)
+            if (latestStateHash && latestStateHash !== hashToWrite) {
+              const enrichedLatest =
+                typeof core.SyncManager?._attachEncryptedOwnerKeyIfShop === 'function'
+                  ? await core.SyncManager._attachEncryptedOwnerKeyIfShop(latestStatePayload)
+                  : latestStatePayload
+              cipherToWrite = await core.E2EE.encrypt(enrichedLatest, passphrase)
+              hashToWrite = latestStateHash
+            }
+          }
           const serverTs = getServerTimestamp()
           return prepareFirestoreCiphertext({
             docRef,
@@ -468,6 +480,9 @@ export function createFirestoreBackupMethods(core) {
                             remoteHash
                           })
                         }
+                        const appliedPayload =
+                          mergedHash !== latestLocalHash ? core.getPayloadFromState() : latestLocal
+                        const appliedHash = core.computeDataHash(appliedPayload)
                         const computeShared =
                           typeof core.computeSharedDataHash === 'function'
                             ? (p) => core.computeSharedDataHash(p)
@@ -476,12 +491,13 @@ export function createFirestoreBackupMethods(core) {
                           !needsRecoveryHashSync &&
                           computeShared(merged) === computeShared(peerPayload)
                         ) {
+                          self.lastSyncedHashKey = `${syncCode}:${appliedHash}`
                           return Promise.resolve()
                         }
                         const enrichPromise =
                           typeof core.SyncManager?._attachEncryptedOwnerKeyIfShop === 'function'
-                            ? core.SyncManager._attachEncryptedOwnerKeyIfShop(merged)
-                            : Promise.resolve(merged)
+                            ? core.SyncManager._attachEncryptedOwnerKeyIfShop(appliedPayload)
+                            : Promise.resolve(appliedPayload)
                         return enrichPromise
                           .then((enriched) => core.E2EE.encrypt(enriched, passphrase))
                           .then((reEncrypted) =>
@@ -490,7 +506,7 @@ export function createFirestoreBackupMethods(core) {
                               existingOwner,
                               existingAllowed,
                               overrideCiphertext: reEncrypted,
-                              overrideDataHash: mergedHash
+                              overrideDataHash: appliedHash
                             })
                           )
                       })
@@ -555,16 +571,27 @@ export function createFirestoreBackupMethods(core) {
                             remoteHash: freshRemoteHash
                           })
                         }
-                        if (mergedHash === freshRemoteHash) {
+                        const appliedPayload =
+                          mergedHash !== latestLocalHash ? core.getPayloadFromState() : latestLocal
+                        const appliedHash = core.computeDataHash(appliedPayload)
+                        const computeShared =
+                          typeof core.computeSharedDataHash === 'function'
+                            ? (p) => core.computeSharedDataHash(p)
+                            : (p) => core.computeDataHash(p)
+                        if (
+                          mergedHash === freshRemoteHash ||
+                          computeShared(merged) === computeShared(freshRemotePayload)
+                        ) {
+                          self.lastSyncedHashKey = `${syncCode}:${appliedHash}`
                           return Promise.resolve()
                         }
-                        return core.E2EE.encrypt(merged, passphrase).then((reEncrypted) =>
+                        return core.E2EE.encrypt(appliedPayload, passphrase).then((reEncrypted) =>
                           performUpload({
                             isOwnerWrite,
                             existingOwner,
                             existingAllowed: freshAllowed,
                             overrideCiphertext: reEncrypted,
-                            overrideDataHash: mergedHash
+                            overrideDataHash: appliedHash
                           })
                         )
                       })
@@ -736,6 +763,10 @@ export function createFirestoreBackupMethods(core) {
                         core.saveState(true)
                         core.emitChange('multi_device_sync', { syncCode, remoteHash })
                       }
+                      const appliedHash =
+                        mergedHash !== currentHash
+                          ? core.computeDataHash(core.getPayloadFromState())
+                          : currentHash
                       const computeShared =
                         typeof core.computeSharedDataHash === 'function'
                           ? (p) => core.computeSharedDataHash(p)
@@ -753,13 +784,20 @@ export function createFirestoreBackupMethods(core) {
                         core.pendingProfileConflicts = detectedConflicts
                         core.emitChange('profile_conflict', { conflicts: detectedConflicts })
                       } else if (!needsWriteBack && core.SyncManager?.markSyncedNow) {
-                        self.lastSyncedHashKey = `${syncCode}:${mergedHash}`
+                        self.lastSyncedHashKey = `${syncCode}:${appliedHash}`
                         core.SyncManager.markSyncedNow()
                       } else if (needsWriteBack && core.SyncManager?.broadcastWriteDebounced) {
+                        // Cloud no longer matches our merged state (e.g. a concurrent peer overwrote
+                        // Firestore with a stale subset), so invalidate lastSyncedHashKey before
+                        // scheduling write-back or broadcastWrite will drop it as a duplicate.
+                        self.lastSyncedHashKey = null
                         core.SyncManager.broadcastWriteDebounced(null, 300)
                       }
-                    } else if (!wasLocalDirty) {
+                    } else {
                       self.lastSyncedHashKey = `${syncCode}:${remoteHash}`
+                      if (wasLocalDirty && core.SyncManager?.markSyncedNow) {
+                        core.SyncManager.markSyncedNow()
+                      }
                     }
                     self.lastSeenRemoteKey = remoteSnapshotKey
                   })

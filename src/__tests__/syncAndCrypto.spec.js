@@ -3946,4 +3946,161 @@ describe('Sync, Encryption, LAN & Conflict Resolution', () => {
       writeBackSpy.mockRestore()
     }
   })
+
+  it('prevents multi-device write-back ping-pong across roleNames/ordering differences and never regresses newer records to stale snapshots', async () => {
+    localFirst.setRole('shop', {
+      displayName: 'Race Owner',
+      shopName: 'Convergence Cycles',
+      openingHours: 'Mon-Sat 09:00-18:00'
+    })
+    localFirst.setInstantBooking(true, { autoAcceptExisting: false, republish: false })
+    const p1 = await localFirst.savePart({
+      id: 'race_part_a',
+      title: 'Part A',
+      itemPrice: 10,
+      labourPrice: 2
+    })
+    const p2 = await localFirst.savePart({
+      id: 'race_part_b',
+      title: 'Part B',
+      itemPrice: 20,
+      labourPrice: 5
+    })
+    // Monotonic savePart updatedAt even when caller supplies a future timestamp
+    const futureTs = Date.now() + 60000
+    const p1Updated = await localFirst.savePart({
+      ...p1,
+      title: 'Part A v2',
+      updatedAt: futureTs
+    })
+    expect(p1Updated.updatedAt).toBeGreaterThan(futureTs)
+
+    // Round-trip through applyPayloadToState preserves instantBooking profile fields
+    const beforeApply = localFirst.getPayloadFromState()
+    localFirst.applyPayloadToState(beforeApply)
+    const afterApply = localFirst.getPayloadFromState()
+    expect(afterApply.profile.instantBookingEnabled).toBe(true)
+    expect(afterApply.profile.instantBookingSince).toBe(beforeApply.profile.instantBookingSince)
+    expect(afterApply.profile.instantBookingUpdatedAt).toBe(
+      beforeApply.profile.instantBookingUpdatedAt
+    )
+    expect(localFirst.computeDataHash(afterApply)).toBe(localFirst.computeDataHash(beforeApply))
+
+    // Two receptionists with different local roleNames, staffNames ordering, parts ordering,
+    // updateLog contents, and missing default instantBooking keys produce identical computeSharedDataHash
+    const basePayload = localFirst.getPayloadFromState()
+    const recep1 = JSON.parse(JSON.stringify(basePayload))
+    recep1.role = 'receptionist'
+    recep1.profile.displayName = 'Race Staff 1'
+    recep1.profile.roleNames = { shop: 'Race Owner', receptionist: 'Race Staff 1' }
+    recep1.profile.staffNames = { mechanic: ['Race Staff 2'], receptionist: ['Race Staff 1', 'Race Staff 3'] }
+    recep1.parts = [p1Updated, p2]
+    recep1.updateLog = [{ id: 'evt_only_on_1', timestamp: Date.now(), type: 'part_upsert', partId: 'race_part_a' }]
+
+    const recep3 = JSON.parse(JSON.stringify(basePayload))
+    recep3.role = 'receptionist'
+    recep3.profile.displayName = 'Race Staff 3'
+    recep3.profile.roleNames = { shop: 'Race Owner', receptionist: 'Race Staff 3' }
+    recep3.profile.staffNames = { mechanic: ['Race Staff 2'], receptionist: ['Race Staff 3', 'Race Staff 1'] }
+    recep3.parts = [p2, p1Updated]
+    recep3.updateLog = []
+
+    expect(localFirst.computeSharedDataHash(recep1)).toBe(localFirst.computeSharedDataHash(recep3))
+
+    const mergedOn1 = localFirst.mergeStatePayloads(recep1, recep3, {
+      conflictStrategy: 'local',
+      lastSyncedAt: Date.now(),
+      localDirty: false
+    })
+    expect(mergedOn1.profile.roleNames.receptionist).toBe('Race Staff 1')
+    expect(localFirst.computeSharedDataHash(mergedOn1)).toBe(
+      localFirst.computeSharedDataHash(recep3)
+    )
+
+    // Clean device (!localDirty) must NEVER revert a newer record (v4) to an older out-of-order snapshot (v3)
+    const cleanV4 = JSON.parse(JSON.stringify(basePayload))
+    cleanV4.updatedAt = 20000
+    cleanV4.parts = [{ ...p1Updated, title: 'Shared Race Part v4', updatedAt: 20000 }]
+
+    const staleV3 = JSON.parse(JSON.stringify(basePayload))
+    staleV3.updatedAt = 19000
+    staleV3.parts = [{ ...p1Updated, title: 'Shared Race Part v3', updatedAt: 19000 }]
+
+    const mergedAfterStale = localFirst.mergeStatePayloads(cleanV4, staleV3, {
+      conflictStrategy: 'local',
+      lastSyncedAt: 20000,
+      localDirty: false
+    })
+    expect(mergedAfterStale.parts.find((p) => p.id === 'race_part_a').title).toBe(
+      'Shared Race Part v4'
+    )
+
+    // Device with unrelated localDirty change (!localChanged && !remoteChanged on this part)
+    // still adopts newer remote v4 over older local v3
+    const dirtyUnrelatedV3 = JSON.parse(JSON.stringify(staleV3))
+    dirtyUnrelatedV3.updatedAt = 25000
+    const mergedWhenUnrelatedDirty = localFirst.mergeStatePayloads(dirtyUnrelatedV3, cleanV4, {
+      conflictStrategy: 'local',
+      lastSyncedAt: 22000,
+      localDirty: true
+    })
+    expect(mergedWhenUnrelatedDirty.parts.find((p) => p.id === 'race_part_a').title).toBe(
+      'Shared Race Part v4'
+    )
+
+    // Receiving a stale/subset remote snapshot when local state hasn't changed since last upload
+    // must invalidate lastSyncedHashKey so the repair write-back is NOT skipped as a duplicate!
+    const repairPass = 'repair-writeback-pass-2026'
+    const repairCode = 'REPAIR-01'
+    localFirst.SyncManager.settings.passphrase = repairPass
+    localFirst.SyncManager.settings.enabledTargets = ['firestore']
+    localFirst.SyncTargets.Firestore.setSyncCode(repairCode)
+    const fullLocalPayload = localFirst.getPayloadFromState()
+    const fullLocalHash = localFirst.computeDataHash(fullLocalPayload)
+    localFirst.SyncTargets.Firestore.lastSyncedHashKey = `${repairCode}:${fullLocalHash}`
+
+    // Simulate a racing peer overwriting Firestore with a subset missing race_part_b
+    const subsetPeerPayload = JSON.parse(JSON.stringify(fullLocalPayload))
+    subsetPeerPayload.parts = subsetPeerPayload.parts.filter((p) => p.id !== 'race_part_b')
+    const subsetCipher = await E2EE.encrypt(subsetPeerPayload, repairPass)
+    const subsetHash = localFirst.computeDataHash(subsetPeerPayload)
+
+    let snapshotCallback = null
+    const origInit = localFirst.SyncTargets.Firestore.init
+    const origDb = localFirst.SyncTargets.Firestore.db
+    localFirst.SyncTargets.Firestore.init = async () => {}
+    localFirst.SyncTargets.Firestore.db = {
+      collection: () => ({
+        doc: () => ({
+          onSnapshot: (cb) => {
+            snapshotCallback = cb
+            return () => {}
+          }
+        })
+      })
+    }
+    const debouncedSpy = vi
+      .spyOn(localFirst.SyncManager, 'broadcastWriteDebounced')
+      .mockResolvedValue([])
+    try {
+      await localFirst.SyncTargets.Firestore.startLiveSync()
+      expect(typeof snapshotCallback).toBe('function')
+      snapshotCallback({
+        exists: true,
+        metadata: { hasPendingWrites: false },
+        data: () => ({
+          ciphertext: subsetCipher,
+          hashOfdata: subsetHash
+        })
+      })
+      await localFirst.SyncTargets.Firestore._incomingChain
+      expect(debouncedSpy).toHaveBeenCalled()
+      expect(localFirst.SyncTargets.Firestore.lastSyncedHashKey).toBeNull()
+    } finally {
+      debouncedSpy.mockRestore()
+      localFirst.SyncTargets.Firestore.stopLiveSync()
+      localFirst.SyncTargets.Firestore.init = origInit
+      localFirst.SyncTargets.Firestore.db = origDb
+    }
+  })
 })

@@ -1005,6 +1005,30 @@ exports.onShopBookingRequestCreate = functions.region("europe-west2").
     if (!isValid) {
         console.warn(`[Security] Invalid or forged booking request at shop_bookings/${shopId}/requests/${requestId}. Deleting.`);
         await snap.ref.delete();
+        return null;
+    }
+    // Server-side Instant Booking policy verification: verify the shop's current
+    // ECDSA-signed public policy and stamp the request so stale client caches
+    // cannot confirm a booking after the shop turned Instant Booking off.
+    try {
+        const verifiedShop = await (0, mcpPublic_1.loadVerifiedPublicShopById)(db, shopId);
+        if (verifiedShop && verifiedShop.instantBookingEnabled) {
+            await snap.ref.update({
+                instantBookingConfirmed: true,
+                instantBookingConfirmedAt: firestore_1.FieldValue.serverTimestamp(),
+                instantBookingPolicyUpdatedAt: verifiedShop.instantBookingUpdatedAt || 0,
+                instantBookingSince: verifiedShop.instantBookingSince || "",
+            });
+        }
+        else {
+            await snap.ref.update({
+                instantBookingConfirmed: false,
+                instantBookingCheckedAt: firestore_1.FieldValue.serverTimestamp(),
+            });
+        }
+    }
+    catch (err) {
+        console.warn(`[InstantBooking] Could not verify public policy for shop ${shopId}:`, err);
     }
     return null;
 });
@@ -1017,10 +1041,23 @@ exports.onShopBookingRequestUpdate = functions.region("europe-west2").
     const requestId = String(context.params.requestId || "").trim();
     if (!beforeData || !afterData)
         return null;
+    // Ignore the server's own Instant Booking policy stamp update (status, sealed
+    // payload, signature, and any client ack fields are unchanged).
+    const isServerStampOnly = afterData.status === beforeData.status &&
+        afterData.ciphertext === beforeData.ciphertext &&
+        afterData.writerPublicKey === beforeData.writerPublicKey &&
+        afterData.signature === beforeData.signature &&
+        (afterData.ackPublicKey || "") === (beforeData.ackPublicKey || "") &&
+        (afterData.ackSignature || "") === (beforeData.ackSignature || "") &&
+        typeof afterData.instantBookingConfirmed === "boolean" &&
+        beforeData.instantBookingConfirmed === undefined;
+    if (isServerStampOnly) {
+        return null;
+    }
     const ackStatus = typeof afterData.status === "string" ? afterData.status.trim() : "";
     const ackPk = typeof afterData.ackPublicKey === "string" ? afterData.ackPublicKey.trim() : "";
     const ackSig = typeof afterData.ackSignature === "string" ? afterData.ackSignature.trim() : "";
-    const allowedStatuses = ["imported", "accepted", "rejected", "dismissed"];
+    const allowedStatuses = ["imported", "accepted", "rejected", "cancelled", "dismissed"];
     const ackPayload = `shop_booking_ack:${shopId}:${requestId}:${ackStatus}`;
     const validAck = allowedStatuses.includes(ackStatus) &&
         ackPk.length > 0 &&

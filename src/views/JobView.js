@@ -298,6 +298,7 @@ export function renderJobView(container, app, params = {}) {
           job.booking.deliveryStatus === 'queued_offline' ||
           job.booking.status === 'accepted' ||
           job.booking.status === 'rejected' ||
+          job.booking.status === 'cancelled' ||
           Boolean(job.booking.bookingRequestId))
     )
     const isSignedOff = localFirst.isJobSignedOff(job)
@@ -305,8 +306,19 @@ export function renderJobView(container, app, params = {}) {
     const isWorkLocked = localFirst.isJobWorkLocked(job, role)
     const canEditPartsLabour = !isWorkLocked
     const isBookingAccepted = job.booking?.status === 'accepted'
+    const isBookingCancelled = job.booking?.status === 'cancelled'
     const canDecideBooking =
-      !isReadOnly && localFirst.canManageCustomers() && !isBookingAccepted && !isSignedOff
+      !isReadOnly &&
+      localFirst.canManageCustomers() &&
+      !isBookingAccepted &&
+      !isBookingCancelled &&
+      !isSignedOff
+    const canManageConfirmedBooking =
+      !isReadOnly &&
+      localFirst.canManageCustomers() &&
+      isBookingAccepted &&
+      !isSelfBookedOwnShop &&
+      !isSignedOff
     const isJobCompleted = st === 'Ready' || st === 'Collected' || st === 'filed'
     const isInvoicePaid = Boolean(job.invoice?.paid || job.invoice?.status === 'paid')
     const isWalkInCheckIn = Boolean(job.booking?.walkInCheckIn)
@@ -393,18 +405,35 @@ export function renderJobView(container, app, params = {}) {
           : job.booking &&
               !job.booking.selfBooked &&
               !isWalkInCheckIn &&
-              (job.booking.status === 'accepted' || job.booking.status === 'rejected')
+              (job.booking.status === 'accepted' ||
+                job.booking.status === 'rejected' ||
+                job.booking.status === 'cancelled')
             ? job.booking.status === 'accepted'
               ? `
               <div class="status-banner status-banner-success" data-testid="booking-decision-alert" data-booking-status="accepted">
                 <span>
-                  &#9989; <strong>Accepted</strong> by ${escapeHtml(job.booking.shopName || job.shopName || 'Bike Shop')}!
+                  &#9989; <strong>${
+                    job.booking.rescheduledAt
+                      ? 'Rescheduled'
+                      : job.booking.instantBooked
+                        ? 'Confirmed (Instant Booking)'
+                        : 'Accepted'
+                  }</strong> by ${escapeHtml(job.booking.shopName || job.shopName || 'Bike Shop')}!
                   ${job.booking.shopConfirmedTime ? `Confirmed drop-off time: <strong>${escapeHtml(job.booking.shopConfirmedTime)}</strong>.` : ''}
                   ${job.booking.customerDropOffTime ? ` (${isCustomer ? 'You requested' : 'Customer requested'}: ${escapeHtml(job.booking.customerDropOffTime)})` : ''}
                 </span>
               </div>
             `
-              : `
+              : job.booking.status === 'cancelled'
+                ? `
+              <div class="status-banner status-banner-error" data-testid="booking-decision-alert" data-booking-status="cancelled">
+                <span>
+                  &#10060; <strong>Cancelled</strong> by ${escapeHtml(job.booking.shopName || job.shopName || 'Bike Shop')}.
+                  Reason: <strong>${escapeHtml(job.booking.cancellationReason || job.booking.rejectionReason || 'No reason provided')}</strong>
+                </span>
+              </div>
+            `
+                : `
               <div class="status-banner status-banner-error" data-testid="booking-decision-alert" data-booking-status="rejected">
                 <span>
                   &#10060; <strong>Rejected</strong> by ${escapeHtml(job.booking.shopName || job.shopName || 'Bike Shop')}.
@@ -1134,10 +1163,14 @@ export function renderJobView(container, app, params = {}) {
                 <span data-testid="booking-status-label">
                   ${
                     job.booking?.status === 'accepted'
-                      ? '&#9989; Accepted'
-                      : job.booking?.status === 'rejected'
-                        ? '&#10060; Rejected'
-                        : '&#9203; Pending'
+                      ? job.booking?.instantBooked
+                        ? '&#9889; Accepted (Instant Booking)'
+                        : '&#9989; Accepted'
+                      : job.booking?.status === 'cancelled'
+                        ? '&#10060; Cancelled'
+                        : job.booking?.status === 'rejected'
+                          ? '&#10060; Rejected'
+                          : '&#9203; Pending'
                   }
                 </span>
               </span>
@@ -1152,6 +1185,12 @@ export function renderJobView(container, app, params = {}) {
               ${
                 job.booking?.status === 'rejected' && job.booking?.rejectionReason
                   ? `<span><strong>Rejection Reason:</strong> <span data-testid="booking-rejection-reason-display">${escapeHtml(job.booking.rejectionReason)}</span></span>`
+                  : ''
+              }
+              ${
+                job.booking?.status === 'cancelled' &&
+                (job.booking?.cancellationReason || job.booking?.rejectionReason)
+                  ? `<span><strong>Cancellation Reason:</strong> <span data-testid="booking-cancellation-reason-display">${escapeHtml(job.booking.cancellationReason || job.booking.rejectionReason)}</span></span>`
                   : ''
               }
             </div>
@@ -1225,6 +1264,54 @@ export function renderJobView(container, app, params = {}) {
                         class="btn btn-secondary btn-sm"
                       >
                         Reject Job
+                      </button>
+                    </div>
+                  </div>
+                `
+                : ''
+            }
+            ${
+              canManageConfirmedBooking
+                ? `
+                  <div data-testid="shop-booking-manage-panel" style="margin-top: 10px; padding-top: 10px; border-top: 1px solid rgba(15,23,42,0.08);">
+                    <div class="form-row-2" style="align-items: flex-end; gap: 8px; margin-bottom: 8px;">
+                      <label class="form-field" style="margin: 0;">
+                        <span>Reschedule confirmed drop-off time</span>
+                        <input
+                          type="text"
+                          id="shop-reschedule-dropoff-time"
+                          data-testid="shop-reschedule-dropoff-time"
+                          placeholder="e.g. 2026-12-15 11:00"
+                          value="${escapeHtml(job.booking?.shopConfirmedTime || job.booking?.customerDropOffTime || '')}"
+                        />
+                      </label>
+                      <button
+                        type="button"
+                        id="btn-reschedule-job"
+                        data-testid="btn-reschedule-job"
+                        class="btn btn-secondary btn-sm"
+                      >
+                        Reschedule
+                      </button>
+                    </div>
+                    <div class="form-row-2" style="align-items: flex-end; gap: 8px;">
+                      <label class="form-field" style="margin: 0;">
+                        <span>Cancel booking reason</span>
+                        <input
+                          type="text"
+                          id="shop-cancel-reason"
+                          data-testid="shop-cancel-reason"
+                          placeholder="e.g. Workshop closed for maintenance"
+                          value=""
+                        />
+                      </label>
+                      <button
+                        type="button"
+                        id="btn-cancel-booking"
+                        data-testid="btn-cancel-booking"
+                        class="btn btn-secondary btn-sm"
+                      >
+                        Cancel Booking
                       </button>
                     </div>
                   </div>
@@ -1724,6 +1811,30 @@ export function renderJobView(container, app, params = {}) {
           wrapper.querySelector('#shop-rejection-reason')?.value.trim() || ''
         localFirst.rejectJobBooking(job.id, { rejectionReason }).then(() => {
           statusBanner = `Rejected job. Reason: ${rejectionReason || 'Unable to accept booking at this time'}`
+          render()
+        })
+      })
+    }
+
+    const rescheduleJobBtn = wrapper.querySelector('#btn-reschedule-job')
+    if (rescheduleJobBtn) {
+      rescheduleJobBtn.addEventListener('click', () => {
+        const nextTime =
+          wrapper.querySelector('#shop-reschedule-dropoff-time')?.value.trim() || ''
+        if (!nextTime) return
+        localFirst.rescheduleJobBooking(job.id, { shopConfirmedTime: nextTime }).then(() => {
+          statusBanner = `Rescheduled confirmed drop-off time to ${nextTime}.`
+          render()
+        })
+      })
+    }
+
+    const cancelBookingBtn = wrapper.querySelector('#btn-cancel-booking')
+    if (cancelBookingBtn) {
+      cancelBookingBtn.addEventListener('click', () => {
+        const reason = wrapper.querySelector('#shop-cancel-reason')?.value.trim() || ''
+        localFirst.cancelJobBooking(job.id, { reason }).then(() => {
+          statusBanner = `Cancelled booking. Reason: ${reason || 'Booking cancelled by bike shop'}`
           render()
         })
       })

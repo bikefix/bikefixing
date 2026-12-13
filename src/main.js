@@ -577,6 +577,9 @@ const startAppAndSync = () => {
             ) {
               localFirst.flushOfflineQueues().catch(() => {})
             }
+            if (typeof localFirst.reconcilePendingBookingRequests === 'function') {
+              localFirst.reconcilePendingBookingRequests().catch(() => {})
+            }
           }
         })
         .catch((e) => {
@@ -589,6 +592,9 @@ if (typeof window !== 'undefined') {
   window.addEventListener('online', () => {
     if (typeof localFirst.flushOfflineQueues === 'function') {
       localFirst.flushOfflineQueues().catch(() => {})
+    }
+    if (typeof localFirst.reconcilePendingBookingRequests === 'function') {
+      localFirst.reconcilePendingBookingRequests().catch(() => {})
     }
   })
 }

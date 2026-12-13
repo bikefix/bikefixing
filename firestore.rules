@@ -354,17 +354,29 @@ service cloud.firestore {
         && request.resource.data.writerPublicKey.size() > 0
         && request.resource.data.signature is string
         && request.resource.data.signature.size() > 0
-        && request.resource.data.status == 'pending';
+        && request.resource.data.status == 'pending'
+        && !request.resource.data.keys().hasAny([
+          'instantBookingConfirmed',
+          'instantBookingConfirmedAt',
+          'instantBookingCheckedAt',
+          'instantBookingPolicyUpdatedAt',
+          'instantBookingSince'
+        ]);
       allow update: if request.resource.data.shopId == resource.data.shopId
         && request.resource.data.requestId == resource.data.requestId
         && request.resource.data.ciphertext == resource.data.ciphertext
         && request.resource.data.writerPublicKey == resource.data.writerPublicKey
         && request.resource.data.signature == resource.data.signature
-        && request.resource.data.status in ['imported', 'accepted', 'rejected', 'dismissed']
+        && request.resource.data.status in ['imported', 'accepted', 'rejected', 'cancelled', 'dismissed']
         && request.resource.data.ackPublicKey is string
         && request.resource.data.ackPublicKey.size() > 0
         && request.resource.data.ackSignature is string
-        && request.resource.data.ackSignature.size() > 0;
+        && request.resource.data.ackSignature.size() > 0
+        && request.resource.data.get('instantBookingConfirmed', null) == resource.data.get('instantBookingConfirmed', null)
+        && request.resource.data.get('instantBookingConfirmedAt', null) == resource.data.get('instantBookingConfirmedAt', null)
+        && request.resource.data.get('instantBookingCheckedAt', null) == resource.data.get('instantBookingCheckedAt', null)
+        && request.resource.data.get('instantBookingPolicyUpdatedAt', null) == resource.data.get('instantBookingPolicyUpdatedAt', null)
+        && request.resource.data.get('instantBookingSince', null) == resource.data.get('instantBookingSince', null);
       allow delete: if false;
     }
   }

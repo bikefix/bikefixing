@@ -117,7 +117,8 @@ flowchart TB
    3. **Customer Menu:** At least 1 part/service marked **Show on Customer Menu**.
    4. **Published to Cloud:** Published to `shop_public/{shopId}`.
 4. **Automatic Booking Inbox Key & MCP Discovery:**
-   - Publishing automatically includes your shop's public **ECDH `bookingEncryptionPublicKey`** (keeping the private decryption key strictly local + encrypted for Receptionist devices) so customers can send sealed bookings directly into your **Pending Approval** queue.
+   - Publishing automatically includes your shop's public **ECDH `bookingEncryptionPublicKey`** (keeping the private decryption key strictly local + encrypted for Receptionist devices) so customers can send sealed bookings directly into your **Pending Approval** queue — or confirm immediately if you turn on **Instant Booking** in **`/options`**.
+   - **Instant Booking (Optional, `/options`):** When enabled, Bikefix records the active date (`instantBookingSince`), republishes your signed `shop_public` policy, and lets the server verify and stamp incoming requests so customers receive instant confirmation with their preferred drop-off time even while your workshop devices are offline. When a shop device reconnects, stamped bookings import directly into **Booked** (skipping Pending Approval), and you can still **Reschedule** the confirmed drop-off time or **Cancel** the booking at any time from the job page.
    - Your ECDSA-verified opening hours, location, pages, and Customer Menu are also discoverable via Bikefix's read-only **Public MCP Server** (`https://bikefix.co.uk/mcp` and `npm run mcp:public`).
    - You can delist/remove your public shop data anytime via a private-key-signed removal without losing local workshop records.
 

@@ -573,6 +573,18 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
         publicKey: b.ownerPublicKey || b.publicKey || existing?.publicKey || '',
         bookingEncryptionPublicKey:
           b.bookingEncryptionPublicKey || existing?.bookingEncryptionPublicKey || '',
+        instantBookingEnabled:
+          b.instantBookingEnabled !== undefined
+            ? Boolean(b.instantBookingEnabled)
+            : Boolean(existing?.instantBookingEnabled),
+        instantBookingSince:
+          b.instantBookingSince !== undefined
+            ? String(b.instantBookingSince || '').trim()
+            : String(existing?.instantBookingSince || '').trim(),
+        instantBookingUpdatedAt:
+          Number(b.instantBookingUpdatedAt || 0) ||
+          Number(existing?.instantBookingUpdatedAt || 0) ||
+          0,
         publicPartCount: Array.isArray(b.publicParts) ? b.publicParts.length : 0,
         _bundle: b
       })
@@ -1417,7 +1429,9 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
                     j &&
                     j.booking &&
                     !j.booking.selfBooked &&
-                    (j.booking.status === 'accepted' || j.booking.status === 'rejected')
+                    (j.booking.status === 'accepted' ||
+                      j.booking.status === 'rejected' ||
+                      j.booking.status === 'cancelled')
                 )
                 if (decidedJobs.length === 0) return ''
                 return decidedJobs
@@ -1431,9 +1445,22 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
                       const requested = b.customerDropOffTime
                         ? ` (Requested: ${escapeAttr(b.customerDropOffTime)})`
                         : ''
+                      const heading = b.rescheduledAt
+                        ? 'Rescheduled'
+                        : b.instantBooked
+                          ? 'Confirmed (Instant Booking)'
+                          : 'Accepted'
                       return `
                         <div class="status-banner status-banner-success" data-testid="booking-decision-alert" data-booking-status="accepted" data-job-id="${escapeAttr(j.id)}">
-                          <span>&#9989; <strong>Accepted</strong> by ${shopLbl} for <strong>${escapeAttr(j.name)}</strong>!${confirmed}${requested}</span>
+                          <span>&#9989; <strong>${heading}</strong> by ${shopLbl} for <strong>${escapeAttr(j.name)}</strong>!${confirmed}${requested}</span>
+                          <a href="/job/${escapeAttr(j.id)}" class="btn btn-secondary btn-sm">View Job</a>
+                        </div>
+                      `
+                    }
+                    if (b.status === 'cancelled') {
+                      return `
+                        <div class="status-banner status-banner-error" data-testid="booking-decision-alert" data-booking-status="cancelled" data-job-id="${escapeAttr(j.id)}">
+                          <span>&#10060; <strong>Cancelled</strong> by ${shopLbl} for <strong>${escapeAttr(j.name)}</strong>. Reason: ${escapeAttr(b.cancellationReason || b.rejectionReason || 'No reason provided')}</span>
                           <a href="/job/${escapeAttr(j.id)}" class="btn btn-secondary btn-sm">View Job</a>
                         </div>
                       `
@@ -1756,6 +1783,7 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
                         job.booking.deliveryStatus === 'queued_offline' ||
                         job.booking.status === 'accepted' ||
                         job.booking.status === 'rejected' ||
+                        job.booking.status === 'cancelled' ||
                         Boolean(job.booking.bookingRequestId))
                   )
                   const pricing = getJobPricingBreakdown(job.services)
@@ -1763,14 +1791,18 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
                   const bookingStatusBadge =
                     job.booking && !job.booking.selfBooked
                       ? job.booking.status === 'accepted'
-                        ? ''
-                        : job.booking.status === 'rejected'
-                          ? `<span class="shared-badge" style="background: rgba(220, 38, 38, 0.14); color: #b91c1c;">&#10060; Rejected</span>`
-                          : job.booking.deliveryStatus === 'sent'
-                            ? `<span class="shared-badge" data-testid="booking-delivery-badge">&#128232; Sent to ${escapeAttr(job.booking.shopName || job.shopName || 'Bike Shop')} &mdash; Pending Approval</span>`
-                            : job.booking.deliveryStatus === 'queued_offline'
-                              ? `<span class="local-badge" data-testid="booking-delivery-badge">&#128225; Saved Offline &mdash; Will Auto-Send</span>`
-                              : `<span class="local-badge">&#9203; Pending Shop Confirmation</span>`
+                        ? job.booking.instantBooked
+                          ? `<span class="shared-badge" data-testid="job-card-instant-booking-badge">&#9889; Instant Booking${job.booking.instantBookingSince ? ` (since ${escapeAttr(job.booking.instantBookingSince)})` : ''}</span>`
+                          : ''
+                        : job.booking.status === 'cancelled'
+                          ? `<span class="shared-badge" data-testid="job-card-cancelled-badge" style="background: rgba(220, 38, 38, 0.14); color: #b91c1c;">&#10060; Cancelled</span>`
+                          : job.booking.status === 'rejected'
+                            ? `<span class="shared-badge" style="background: rgba(220, 38, 38, 0.14); color: #b91c1c;">&#10060; Rejected</span>`
+                            : job.booking.deliveryStatus === 'sent'
+                              ? `<span class="shared-badge" data-testid="booking-delivery-badge">&#128232; Sent to ${escapeAttr(job.booking.shopName || job.shopName || 'Bike Shop')} &mdash; Pending Approval</span>`
+                              : job.booking.deliveryStatus === 'queued_offline'
+                                ? `<span class="local-badge" data-testid="booking-delivery-badge">&#128225; Saved Offline &mdash; Will Auto-Send</span>`
+                                : `<span class="local-badge">&#9203; Pending Shop Confirmation</span>`
                       : ''
                   const hasBookingMeta = Boolean(
                     job.booking &&
@@ -1778,7 +1810,8 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
                       (bookingStatusBadge ||
                         job.booking.customerDropOffTime ||
                         job.booking.shopConfirmedTime ||
-                        (job.booking.status === 'rejected' && job.booking.rejectionReason))
+                        ((job.booking.status === 'rejected' || job.booking.status === 'cancelled') &&
+                          (job.booking.cancellationReason || job.booking.rejectionReason)))
                   )
 
                   return `
@@ -1889,8 +1922,18 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
                                     : ''
                                 }
                                 ${
-                                  job.booking.status === 'rejected' && job.booking.rejectionReason
-                                    ? `<span><strong>Reason:</strong> ${escapeAttr(job.booking.rejectionReason)}</span>`
+                                  (job.booking.status === 'rejected' ||
+                                    job.booking.status === 'cancelled') &&
+                                  (job.booking.cancellationReason || job.booking.rejectionReason)
+                                    ? `<span><strong>Reason:</strong> ${escapeAttr(job.booking.cancellationReason || job.booking.rejectionReason)}</span>`
+                                    : ''
+                                }
+                                ${
+                                  (isShop || isReceptionist) &&
+                                  job.booking.status === 'accepted' &&
+                                  job.booking.instantBooked &&
+                                  !isSignedOff
+                                    ? `<a href="${escapeAttr(jobHref)}" class="btn btn-secondary btn-sm" data-testid="btn-card-manage-instant-${escapeAttr(job.id)}">Reschedule / Cancel</a>`
                                     : ''
                                 }
                               </div>`
@@ -2821,9 +2864,24 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
         newJobShopImportStatus = `Loading Customer Menu from ${shopLabel}...`
       }
 
+      const shopInstantEnabled = localFirst.isShopInstantBookingEnabled(
+        activeSelectedShopId,
+        availableShop
+      )
+      const shopInstantSince = String(
+        availableShop?.instantBookingSince ||
+          availableShop?._bundle?.instantBookingSince ||
+          selectedShopInfo?.instantBookingSince ||
+          ''
+      ).trim()
       contextWrap.innerHTML = `
         <div class="panel-hint" data-testid="new-job-shop-context">
           Booking shop: <strong>${escapeHtml(shopLabel)}</strong>
+          ${
+            shopInstantEnabled
+              ? ` <span class="shared-badge" data-testid="booking-form-instant-badge">&#9889; Instant Booking${shopInstantSince ? ` (since ${escapeHtml(shopInstantSince)})` : ''}</span>`
+              : ''
+          }
           <div id="new-job-shop-import-status" data-testid="new-job-shop-import-status" style="margin-top: 4px;">
             ${escapeHtml(newJobShopImportStatus || 'Loading verified Customer Menu...')}
           </div>
@@ -3074,6 +3132,18 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
         ? localFirst.state.profile?.shopName || chosenShopMeta?.shopName || ''
         : chosenShopMeta?.shopName ||
           (isBookingIntoOwnShop ? localFirst.state.profile?.shopName || '' : '')
+      const isShopInstantBooking =
+        !isBookingIntoOwnShop &&
+        Boolean(chosenShopIdForJob) &&
+        localFirst.isShopInstantBookingEnabled(chosenShopIdForJob, chosenShopMeta)
+      const shopInstantSince = isShopInstantBooking
+        ? String(
+            chosenShopMeta?.instantBookingSince ||
+              chosenShopMeta?._bundle?.instantBookingSince ||
+              localFirst.state.selectedShopInfo?.instantBookingSince ||
+              ''
+          ).trim()
+        : ''
       const bookingBlock = isBookingIntoOwnShop
         ? customerDropOffTime || !isStaffBooking
           ? {
@@ -3089,13 +3159,27 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
               selfBooked: true
             }
           : null
-        : {
-            status: 'pending',
-            customerDropOffTime,
-            shopConfirmedTime: '',
-            rejectionReason: '',
-            shopName: chosenShopMeta?.shopName || ''
-          }
+        : isShopInstantBooking
+          ? {
+              status: 'accepted',
+              instantBooked: true,
+              instantBookingPendingVerify: true,
+              ...(shopInstantSince ? { instantBookingSince: shopInstantSince } : {}),
+              customerDropOffTime,
+              shopConfirmedTime: customerDropOffTime,
+              rejectionReason: '',
+              shopName: resolvedShopName || chosenShopMeta?.shopName || '',
+              decidedAt: Date.now(),
+              decidedBy: `${resolvedShopName || chosenShopMeta?.shopName || 'Bike Shop'} (Instant Booking)`,
+              decidedByPublicKey: targetShopPk || ''
+            }
+          : {
+              status: 'pending',
+              customerDropOffTime,
+              shopConfirmedTime: '',
+              rejectionReason: '',
+              shopName: chosenShopMeta?.shopName || ''
+            }
 
       const newJob = {
         id: 'job_' + Date.now().toString(36) + '_' + Math.random().toString(36).substring(2, 7),
@@ -3204,7 +3288,9 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
             if (!wrapper.isConnected) return
             if (res && res.sent) {
               setBanner(
-                `Booking request sent to ${shopDisplay}! Waiting in their Pending Approval queue — you'll see a live update here once they accept or reply.`,
+                isShopInstantBooking
+                  ? `Booking confirmed with ${shopDisplay} via Instant Booking!${customerDropOffTime ? ` Confirmed drop-off time: ${customerDropOffTime}.` : ''}`
+                  : `Booking request sent to ${shopDisplay}! Waiting in their Pending Approval queue — you'll see a live update here once they accept or reply.`,
                 'success'
               )
             } else if (res && res.queuedOffline) {

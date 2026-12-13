@@ -22,7 +22,10 @@ export function createInitialState() {
       vatNumber: '',
       paymentTerms: '',
       bookingEncryptionPublicKey: '',
-      bookingEncryptionPrivateKeyJwk: ''
+      bookingEncryptionPrivateKeyJwk: '',
+      instantBookingEnabled: false,
+      instantBookingSince: '',
+      instantBookingUpdatedAt: 0
     },
     bikes,
     deletedBikeIds: [],

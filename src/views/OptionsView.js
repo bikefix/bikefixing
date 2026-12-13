@@ -41,6 +41,13 @@ export function renderOptionsView(container, app) {
   function render() {
     const activeRole = localFirst.state?.role || ''
     const opts = localFirst.getFeatureOptions()
+    const instantPolicy =
+      typeof localFirst.getInstantBookingPolicy === 'function'
+        ? localFirst.getInstantBookingPolicy()
+        : { enabled: Boolean(opts.shopAutoAcceptBookings), since: '', updatedAt: 0 }
+    if (instantPolicy.enabled) {
+      opts.shopAutoAcceptBookings = true
+    }
     const syncScopes = localFirst.getFeatureOptionSyncScopes()
     const enabledCount = Object.values(opts).filter(Boolean).length
     const backHref = preserveEmulatorQuery('/jobs')
@@ -111,6 +118,13 @@ export function renderOptionsView(container, app) {
                           <div>
                             <div><strong>${escapeHtml(item.title)}</strong></div>
                             <div class="panel-hint" style="margin:2px 0 0;">${escapeHtml(item.description)}</div>
+                            ${
+                              item.key === 'shopAutoAcceptBookings' &&
+                              instantPolicy.enabled &&
+                              instantPolicy.since
+                                ? `<div class="panel-hint" data-testid="instant-booking-since" style="margin:4px 0 0; font-weight:600; color: var(--accent-color);">&#9889; Instant Booking active since ${escapeHtml(instantPolicy.since)}</div>`
+                                : ''
+                            }
                           </div>
                         </label>
                         <label style="display:flex; align-items:center; gap:6px; font-size:0.82rem; white-space:nowrap;">
@@ -150,7 +164,11 @@ export function renderOptionsView(container, app) {
         const key = e.currentTarget.getAttribute('data-option-key')
         if (!key) return
         const enabled = Boolean(e.currentTarget.checked)
-        localFirst.setFeatureOptions({ [key]: enabled })
+        if (key === 'shopAutoAcceptBookings' && typeof localFirst.setInstantBooking === 'function') {
+          localFirst.setInstantBooking(enabled, { autoAcceptExisting: false })
+        } else {
+          localFirst.setFeatureOptions({ [key]: enabled })
+        }
         const def = FEATURE_OPTION_DEFS.find((d) => d.key === key)
         feedbackMsg = `${def?.title || key} ${enabled ? 'enabled' : 'disabled'}.`
         feedbackType = 'success'
@@ -180,6 +198,9 @@ export function renderOptionsView(container, app) {
         updates[d.key] = true
       })
       localFirst.setFeatureOptions(updates)
+      if (updates.shopAutoAcceptBookings && typeof localFirst.setInstantBooking === 'function') {
+        localFirst.setInstantBooking(true, { autoAcceptExisting: false })
+      }
       feedbackMsg = `Enabled all optional tools for your current role.`
       feedbackType = 'success'
       render()
@@ -194,6 +215,9 @@ export function renderOptionsView(container, app) {
         updates[d.key] = false
       })
       localFirst.setFeatureOptions(updates)
+      if (typeof localFirst.setInstantBooking === 'function') {
+        localFirst.setInstantBooking(false, { autoAcceptExisting: false })
+      }
       feedbackMsg = 'All optional features turned OFF (minimal UI active).'
       feedbackType = 'info'
       render()

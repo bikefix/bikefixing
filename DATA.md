@@ -283,8 +283,8 @@ Allows customers to send a repair booking directly into a bike shop's live **Pen
 **How sealing works:**
 1. The customer's browser generates an ephemeral **ECDH P-256** keypair, derives a shared secret with the shop's ECDSA-verified `bookingEncryptionPublicKey` from `shop_public/{shopId}` via **HKDF-SHA256**, and encrypts `{ docId, password, editorSecret, jobId, shopId, submittedAt }` with **AES-256-GCM** (`ENC:ecdh1:...`).
 2. The customer signs `shop_booking:{shopId}:{requestId}:{ciphertext}` with their device ECDSA key and writes the request doc.
-3. Cloud Function `onShopBookingRequestCreate` verifies the ECDSA signature and deletes forged/malformed spam automatically.
-4. **Bike Shop Owner** and **Receptionist** devices listen live to `where('status', '==', 'pending')`, unseal the envelope locally using `bookingEncryptionPrivateKeyJwk`, download & verify `shared_jobs/{docId}`, trigger the freewheel alert sound, display the job in **Pending Approval**, and post a signed acknowledgement (`onShopBookingRequestUpdate`).
+3. Cloud Function `onShopBookingRequestCreate` verifies the ECDSA signature and deletes forged/malformed spam automatically. For valid requests, it also verifies the shop's current ECDSA-signed `shop_public/{shopId}` bundle and stamps `instantBookingConfirmed: true` (plus `instantBookingSince` / `instantBookingPolicyUpdatedAt` / `instantBookingConfirmedAt`) when **Instant Booking** is active, or `instantBookingConfirmed: false` otherwise. Firestore rules forbid clients from writing or modifying these server-stamp fields.
+4. **Bike Shop Owner** and **Receptionist** devices listen live to `where('status', '==', 'pending')`, unseal the envelope locally using `bookingEncryptionPrivateKeyJwk`, download & verify `shared_jobs/{docId}`, trigger the freewheel alert sound, and either import server-stamped **Instant Booking** requests directly as **Booked** (acknowledging `'accepted'`) or display standard requests in **Pending Approval** and post a signed acknowledgement (`onShopBookingRequestUpdate`).
 
 **Document structure:**
 ```json
@@ -294,13 +294,16 @@ Allows customers to send a repair booking directly into a bike shop's live **Pen
   "ciphertext": "ENC:ecdh1:<ephemeralPubKey + iv + AES-256-GCM sealed envelope>",
   "writerPublicKey": "<customer's ECDSA P-256 public key>",
   "signature": "<base64 ECDSA SHA-256 signature>",
-  "status": "pending | imported | accepted | rejected",
+  "status": "pending | imported | accepted | rejected | cancelled",
+  "instantBookingConfirmed": true,
+  "instantBookingSince": "2026-12-13",
+  "instantBookingPolicyUpdatedAt": 1732600000000,
   "ackPublicKey": "<shop or receptionist ECDSA public key (on update)>",
   "ackSignature": "<signed shop_booking_ack payload (on update)>",
   "createdAt": 1732600000000
 }
 ```
-> **Rule:** `ciphertext` must start with `ENC:`; immutable `ciphertext`/`writerPublicKey`/`signature` on updates; `onShopBookingRequestCreate` & `onShopBookingRequestUpdate` enforce ECDSA signatures server-side.
+> **Rule:** `ciphertext` must start with `ENC:`; immutable `ciphertext`/`writerPublicKey`/`signature` and server-only `instantBooking*` stamp fields on updates; `onShopBookingRequestCreate` & `onShopBookingRequestUpdate` enforce ECDSA signatures server-side (while ignoring the server's own stamp update).
 
 ---
 
@@ -318,6 +321,9 @@ Read by customers (and the read-only Public MCP server) to discover local bike s
   "openingHours": "Mon–Fri 9:00–18:00, Sat 10:00–16:00",
   "phone": "+44 20 7946 0001",
   "bookingEncryptionPublicKey": "<base64 SPKI ECDH P-256 public key>",
+  "instantBookingEnabled": true,
+  "instantBookingSince": "2026-12-13",
+  "instantBookingUpdatedAt": 1732600000000,
   "mapListed": true,
   "chunked": false,
   "pages": [

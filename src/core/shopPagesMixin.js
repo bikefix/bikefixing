@@ -188,6 +188,20 @@ export class ShopPagesMethods {
         meta.verifiedShop !== undefined
           ? Boolean(meta.verifiedShop)
           : Boolean(prevInfo?.verifiedShop) || resolvedVerifiedCount >= 3
+      const resolvedInstantEnabled =
+        meta.instantBookingEnabled !== undefined
+          ? Boolean(meta.instantBookingEnabled)
+          : Boolean(prevInfo?.instantBookingEnabled)
+      const resolvedInstantSince =
+        meta.instantBookingSince !== undefined
+          ? String(meta.instantBookingSince || '').trim()
+          : resolvedInstantEnabled
+            ? String(prevInfo?.instantBookingSince || '').trim()
+            : ''
+      const resolvedInstantUpdatedAt =
+        meta.instantBookingUpdatedAt !== undefined
+          ? Number(meta.instantBookingUpdatedAt || 0) || 0
+          : Number(prevInfo?.instantBookingUpdatedAt || 0) || 0
       this.state.selectedShopInfo = {
         shopId: cleanId,
         shopName: resolvedName,
@@ -206,6 +220,9 @@ export class ShopPagesMethods {
                 String(prevInfo?.bookingEncryptionPublicKey || '').trim()
             }
           : {}),
+        instantBookingEnabled: resolvedInstantEnabled,
+        instantBookingSince: resolvedInstantSince,
+        instantBookingUpdatedAt: resolvedInstantUpdatedAt,
         verifiedShop: resolvedVerifiedShop,
         verifiedCustomerCount: resolvedVerifiedCount
       }
@@ -326,6 +343,12 @@ export class ShopPagesMethods {
       phone: String(stored?.phone || '').trim(),
       geohash: normalizeGeohash(stored?.geohash || found?.geohash || '', 8),
       publicKey: this.getSelectedShopPublicKey(),
+      ...(stored?.bookingEncryptionPublicKey
+        ? { bookingEncryptionPublicKey: String(stored.bookingEncryptionPublicKey).trim() }
+        : {}),
+      instantBookingEnabled: Boolean(stored?.instantBookingEnabled),
+      instantBookingSince: String(stored?.instantBookingSince || '').trim(),
+      instantBookingUpdatedAt: Number(stored?.instantBookingUpdatedAt || 0) || 0,
       verifiedShop: Boolean(stored?.verifiedShop) || verifiedCustomerCount >= 3,
       verifiedCustomerCount
     }

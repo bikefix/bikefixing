@@ -52,6 +52,9 @@ interface RawShopPublicBundle {
   openingHours?: string;
   phone?: string;
   bookingEncryptionPublicKey?: string;
+  instantBookingEnabled?: boolean;
+  instantBookingSince?: string;
+  instantBookingUpdatedAt?: number;
   mapListed?: boolean;
   pages?: RawShopPage[];
   publicParts?: RawPublicPart[];
@@ -96,6 +99,9 @@ export interface VerifiedPublicShop {
   mapListed: boolean;
   verifiedShop: boolean;
   verifiedCustomerCount: number;
+  instantBookingEnabled: boolean;
+  instantBookingSince: string;
+  instantBookingUpdatedAt: number;
   ownerPublicKey: string;
   updatedAt: number;
   publicParts: VerifiedPublicPart[];
@@ -224,7 +230,7 @@ function getShopPageSignaturePayload(page: RawShopPage): string {
   });
 }
 
-function getShopPublicBundleSignaturePayload(bundle: RawShopPublicBundle): string {
+export function getShopPublicBundleSignaturePayload(bundle: RawShopPublicBundle): string {
   return JSON.stringify({
     shopId: bundle.shopId,
     shopName: bundle.shopName,
@@ -233,6 +239,15 @@ function getShopPublicBundleSignaturePayload(bundle: RawShopPublicBundle): strin
     phone: String(bundle.phone || "").trim(),
     ...(bundle.bookingEncryptionPublicKey ?
       {bookingEncryptionPublicKey: String(bundle.bookingEncryptionPublicKey).trim()} :
+      {}),
+    ...(bundle.instantBookingEnabled !== undefined ?
+      {instantBookingEnabled: Boolean(bundle.instantBookingEnabled)} :
+      {}),
+    ...(bundle.instantBookingSince ?
+      {instantBookingSince: String(bundle.instantBookingSince).trim()} :
+      {}),
+    ...(Number(bundle.instantBookingUpdatedAt) > 0 ?
+      {instantBookingUpdatedAt: Number(bundle.instantBookingUpdatedAt)} :
       {}),
     pages: (bundle.pages || []).map((p) => ({
       id: p.id,
@@ -261,7 +276,7 @@ function getShopPublicBundleSignaturePayload(bundle: RawShopPublicBundle): strin
  * Cryptographically verifies a `shop_public` Firestore document and strips
  * every internal/private field (defense in depth). Returns null if invalid/tampered.
  */
-function verifyAndSanitizeShopBundle(
+export function verifyAndSanitizeShopBundle(
   docId: string,
   raw: RawShopPublicBundle | null | undefined
 ): VerifiedPublicShop | null {
@@ -329,6 +344,11 @@ function verifyAndSanitizeShopBundle(
 
   const verifiedCustomerCount = Math.max(0, Number(raw.verifiedCustomerCount || 0) || 0);
   const verifiedShop = Boolean(raw.verifiedShop) || verifiedCustomerCount >= 3;
+  const instantBookingEnabled = Boolean(raw.instantBookingEnabled);
+  const instantBookingSince = instantBookingEnabled ?
+    String(raw.instantBookingSince || "").trim() :
+    "";
+  const instantBookingUpdatedAt = Math.max(0, Number(raw.instantBookingUpdatedAt || 0) || 0);
 
   return {
     shopId,
@@ -341,6 +361,9 @@ function verifyAndSanitizeShopBundle(
     mapListed,
     verifiedShop,
     verifiedCustomerCount,
+    instantBookingEnabled,
+    instantBookingSince,
+    instantBookingUpdatedAt,
     ownerPublicKey: pk,
     updatedAt: typeof raw.updatedAt === "number" ? raw.updatedAt : 0,
     publicParts: verifiedParts,
@@ -405,7 +428,7 @@ async function loadAllVerifiedPublicShops(db: Firestore): Promise<VerifiedPublic
   return verified;
 }
 
-async function loadVerifiedPublicShopById(
+export async function loadVerifiedPublicShopById(
   db: Firestore,
   shopId: string
 ): Promise<VerifiedPublicShop | null> {
@@ -626,6 +649,9 @@ async function handleToolCall(
           verified: true,
           verifiedShop: s.verifiedShop,
           verifiedCustomerCount: s.verifiedCustomerCount,
+          instantBookingEnabled: s.instantBookingEnabled,
+          instantBookingSince: s.instantBookingSince,
+          instantBookingUpdatedAt: s.instantBookingUpdatedAt,
           _parts: s.publicParts,
         };
       });
@@ -658,6 +684,10 @@ async function handleToolCall(
             .map(
               (s) =>
                 `- ${s.shopName} (${s.shopId}) | Hours: ${s.openingHours || "Not listed"} | ${s.menuItemCount} menu item(s)${
+                  s.instantBookingEnabled ?
+                    ` | Instant Booking${s.instantBookingSince ? ` (since ${s.instantBookingSince})` : ""}` :
+                    ""
+                }${
                   s.distanceKm !== null ? ` | ${s.distanceKm} km away` : ""
                 }`
             )
@@ -750,6 +780,9 @@ async function handleToolCall(
       verified: true,
       verifiedShop: shop.verifiedShop,
       verifiedCustomerCount: shop.verifiedCustomerCount,
+      instantBookingEnabled: shop.instantBookingEnabled,
+      instantBookingSince: shop.instantBookingSince,
+      instantBookingUpdatedAt: shop.instantBookingUpdatedAt,
       menuItemCount: shop.publicParts.length,
       publicParts: shop.publicParts,
       pages: shop.pages,
@@ -759,6 +792,11 @@ async function handleToolCall(
       `Opening Hours: ${shop.openingHours || "Not listed"}\n` +
       `Phone: ${shop.phone || "Not listed"}\n` +
       `Location: ${shop.geohash || "Not listed"}\n` +
+      `Instant Booking: ${
+        shop.instantBookingEnabled ?
+          `Enabled${shop.instantBookingSince ? ` (since ${shop.instantBookingSince})` : ""}` :
+          "Disabled"
+      }\n` +
       `Customer Menu: ${shop.publicParts.length} verified item(s), ${shop.pages.length} storefront page(s).`;
     return toolResult(data, summary);
   }

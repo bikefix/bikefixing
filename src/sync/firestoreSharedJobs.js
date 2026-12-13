@@ -555,7 +555,10 @@ export function createFirestoreSharedJobMethods(core) {
                         currentTargetJob.description = remoteJob.description
                       }
                       if (typeof core._ensureCustomerForEntity === 'function') {
-                        core._ensureCustomerForEntity(currentTargetJob)
+                        core._ensureCustomerForEntity(currentTargetJob, {
+                          deterministicId: true,
+                          recordEvent: true
+                        })
                       }
                       core._ensureBikeForJob(currentTargetJob)
                       currentTargetJob.updatedAt = Math.max(
@@ -792,7 +795,9 @@ export function createFirestoreSharedJobMethods(core) {
                   }
                   if (
                     nextBooking &&
-                    (nextBooking.status === 'accepted' || nextBooking.status === 'rejected') &&
+                    (nextBooking.status === 'accepted' ||
+                      nextBooking.status === 'rejected' ||
+                      nextBooking.status === 'cancelled') &&
                     (nextBooking.status !== prevBookingStatus ||
                       (nextBooking.decidedAt || 0) !== prevBookingDecidedAt) &&
                     nextBooking.decidedByPublicKey !== core.CLIENT_ID

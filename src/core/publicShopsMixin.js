@@ -51,6 +51,15 @@ export class PublicShopsMethods {
       ...(bundle.bookingEncryptionPublicKey
         ? { bookingEncryptionPublicKey: String(bundle.bookingEncryptionPublicKey).trim() }
         : {}),
+      ...(bundle.instantBookingEnabled !== undefined
+        ? { instantBookingEnabled: Boolean(bundle.instantBookingEnabled) }
+        : {}),
+      ...(bundle.instantBookingSince
+        ? { instantBookingSince: String(bundle.instantBookingSince).trim() }
+        : {}),
+      ...(Number(bundle.instantBookingUpdatedAt) > 0
+        ? { instantBookingUpdatedAt: Number(bundle.instantBookingUpdatedAt) }
+        : {}),
       pages: (bundle.pages || []).map((p) => ({
         id: p.id,
         url: p.url,
@@ -163,6 +172,15 @@ export class PublicShopsMethods {
       this.saveState(true)
     }
 
+    const instantPolicy =
+      typeof this.getInstantBookingPolicy === 'function'
+        ? this.getInstantBookingPolicy()
+        : {
+            enabled: Boolean(this.state?.profile?.instantBookingEnabled),
+            since: String(this.state?.profile?.instantBookingSince || '').trim(),
+            updatedAt: Number(this.state?.profile?.instantBookingUpdatedAt || 0) || 0
+          }
+
     const baseBundle = {
       type: 'bikefix_shop_public',
       encrypted: false,
@@ -172,6 +190,9 @@ export class PublicShopsMethods {
       openingHours,
       phone,
       bookingEncryptionPublicKey,
+      instantBookingEnabled: Boolean(instantPolicy.enabled),
+      ...(instantPolicy.since ? { instantBookingSince: instantPolicy.since } : {}),
+      ...(instantPolicy.updatedAt > 0 ? { instantBookingUpdatedAt: instantPolicy.updatedAt } : {}),
       mapListed: Boolean(geohash.length >= 4 && publicParts.length > 0 && openingHours.length > 0),
       pages,
       publicParts,
@@ -698,6 +719,9 @@ export class PublicShopsMethods {
       phone: bundle.phone || '',
       geohash: bundle.geohash || '',
       bookingEncryptionPublicKey: String(bundle.bookingEncryptionPublicKey || '').trim(),
+      instantBookingEnabled: Boolean(bundle.instantBookingEnabled),
+      instantBookingSince: String(bundle.instantBookingSince || '').trim(),
+      instantBookingUpdatedAt: Number(bundle.instantBookingUpdatedAt || 0) || 0,
       verifiedShop: Boolean(bundle.verifiedShop),
       verifiedCustomerCount: Number(bundle.verifiedCustomerCount || 0) || 0
     })
@@ -901,6 +925,9 @@ export class PublicShopsMethods {
           publicKey: '',
           verifiedShop: false,
           verifiedCustomerCount: 0,
+          instantBookingEnabled: false,
+          instantBookingSince: '',
+          instantBookingUpdatedAt: 0,
           isSelected: id === selectedShopId,
           cachedPartsCount: 0,
           cachedPagesCount: 0,
@@ -932,6 +959,15 @@ export class PublicShopsMethods {
       )
       entry.verifiedShop =
         entry.verifiedShop || Boolean(b.verifiedShop) || entry.verifiedCustomerCount >= 3
+      if (b.instantBookingEnabled !== undefined) {
+        entry.instantBookingEnabled = Boolean(b.instantBookingEnabled)
+      }
+      if (b.instantBookingSince) {
+        entry.instantBookingSince = String(b.instantBookingSince).trim()
+      }
+      if (Number(b.instantBookingUpdatedAt) > 0) {
+        entry.instantBookingUpdatedAt = Number(b.instantBookingUpdatedAt)
+      }
       const bundleParts = Array.isArray(b.publicParts)
         ? b.publicParts.filter((p) => p && p.customerSelectable !== false)
         : []
@@ -1731,6 +1767,9 @@ export class PublicShopsMethods {
         phone: bundle.phone || '',
         geohash: bundle.geohash || '',
         bookingEncryptionPublicKey: String(bundle.bookingEncryptionPublicKey || '').trim(),
+        instantBookingEnabled: Boolean(bundle.instantBookingEnabled),
+        instantBookingSince: String(bundle.instantBookingSince || '').trim(),
+        instantBookingUpdatedAt: Number(bundle.instantBookingUpdatedAt || 0) || 0,
         verifiedShop: Boolean(bundle.verifiedShop),
         verifiedCustomerCount: Number(bundle.verifiedCustomerCount || 0) || 0
       })

@@ -107,7 +107,8 @@ flowchart LR
 ### Step 4: Drop-Off Confirmation (or Scanning a Walk-In Tracking QR) (`/job/:id`)
 
 - **If you booked in-app (Step 3):**
-  - The bike shop's Owner or Receptionist receives your booking live in **Pending Approval** and either:
+  - If the shop has **Instant Booking** enabled (marked with a **`⚡ Instant Booking`** badge on the map, shop footer, and booking form), your booking is confirmed immediately with your preferred drop-off time once verified against the shop's signed public policy — no Pending Approval wait. Even if the shop's workshop devices are temporarily offline, your confirmation is stamped server-side and the encrypted job imports directly as **Booked** when they reconnect; the shop can still **Reschedule** your confirmed drop-off time or **Cancel** with a reason, which updates your job live.
+  - Otherwise, the bike shop's Owner or Receptionist receives your booking live in **Pending Approval** and either:
     - **Accepts** with a **Shop Confirmed Drop-off Time** (both your requested time and the shop's confirmed time appear clearly with a green `✅ Accepted` banner — and the job automatically locks so **only the bike shop can edit** status, details, parts/labour, or workshop logs, while **Job Chat** stays completely open!), or
     - **Rejects** with a clear **Rejection Reason** (for example, if the workshop is fully booked).
   - You see the shop's response live on `/jobs` and `/job/:id`.

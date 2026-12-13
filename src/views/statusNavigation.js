@@ -24,7 +24,11 @@ export function getStaffStatusNavigationData(core) {
   })
 
   const items = []
-  if (role === 'shop' || role === 'receptionist') {
+  const instantBookingOn = Boolean(core?.getInstantBookingPolicy?.()?.enabled)
+  if (
+    (role === 'shop' || role === 'receptionist') &&
+    (!instantBookingOn || pendingApprovalJobs.length > 0)
+  ) {
     items.push({ status: 'PendingApproval', label: 'Pending Approval', count: pendingApprovalJobs.length })
   }
   STATUS_ICON_ORDER.forEach((status) => {

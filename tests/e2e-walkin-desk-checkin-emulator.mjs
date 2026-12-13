@@ -366,11 +366,21 @@ async function run() {
         servicesCount: (j?.services || []).length,
         customerCount: (window.HabitualCore.state.customers || []).filter(
           (c) => c.name === 'Maya Patel'
-        ).length
+        ).length,
+        allCustomers: (window.HabitualCore.state.customers || []).map((c) => ({
+          id: c.id,
+          name: c.name,
+          phone: c.phone,
+          email: c.email
+        }))
       }
     })
     assert.equal(zeroPartsCheck.servicesCount, 0, 'Job must reach ToDo with zero parts added')
-    assert.equal(zeroPartsCheck.customerCount, 1, 'Maya Patel must be saved to /customers directory')
+    assert.equal(
+      zeroPartsCheck.customerCount,
+      1,
+      `Maya Patel must be saved to /customers directory (got: ${JSON.stringify(zeroPartsCheck.allCustomers)})`
+    )
 
     // Verify Desk QR has AUTOMATICALLY rotated to a brand-new unique QR for the next walk-in customer!
     const deskJobUrl = deskPage.url()

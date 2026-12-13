@@ -1,5 +1,6 @@
 import { getServerTimestamp } from './firebaseClient.js'
 import { COLLECTIONS, STORAGE_KEYS, SIGNING_CONTRACTS } from '../core/constants.js'
+import { hashNow } from '../core/geoPricing.js'
 import { playFreewheelSound } from '../core/freewheelSound.js'
 
 const MAX_STORED_PROCESSED_IDS = 300
@@ -431,6 +432,9 @@ export function createFirestoreBookingInboxMethods(core) {
           sentAt: Date.now()
         }
         core.saveState(true)
+        if (firestoreSent && !isContactUpdate && !freshJob.booking?.walkInCheckIn) {
+          this.watchOutgoingBookingRequest(shopId, requestId, freshJob.id).catch(() => {})
+        }
         core.emitChange('booking_request_sent', {
           jobId: freshJob.id,
           shopId,
@@ -505,6 +509,170 @@ export function createFirestoreBookingInboxMethods(core) {
         }
       }
       return { attempted: entries.length, flushed }
+    },
+
+    async _applyBookingRequestServerStamp(jobId, requestData) {
+      if (!requestData || typeof requestData.instantBookingConfirmed !== 'boolean') {
+        return { applied: false }
+      }
+      const job = (core.state?.jobs || []).find((j) => j && j.id === jobId)
+      if (!job || !job.booking) return { applied: false }
+      if (
+        job.booking.status === 'rejected' ||
+        job.booking.status === 'cancelled' ||
+        job.booking.selfBooked ||
+        job.booking.walkInCheckIn
+      ) {
+        return { applied: false }
+      }
+
+      const now = Date.now()
+      const shopName = job.booking.shopName || job.shopName || 'Bike Shop'
+      if (requestData.instantBookingConfirmed === true) {
+        const alreadyVerified =
+          job.booking.status === 'accepted' &&
+          Boolean(job.booking.instantBooked) &&
+          !job.booking.instantBookingPendingVerify &&
+          Number(job.booking.instantBookingVerifiedAt || 0) > 0
+        if (alreadyVerified) return { applied: false, confirmed: true }
+
+        const confirmedTime =
+          String(job.booking.shopConfirmedTime || '').trim() ||
+          String(job.booking.customerDropOffTime || '').trim()
+        job.booking = {
+          ...job.booking,
+          status: 'accepted',
+          instantBooked: true,
+          instantBookingPendingVerify: false,
+          instantBookingVerifiedAt: now,
+          instantBookingSince:
+            String(requestData.instantBookingSince || '').trim() ||
+            String(job.booking.instantBookingSince || '').trim(),
+          shopConfirmedTime: confirmedTime,
+          rejectionReason: '',
+          decidedAt: job.booking.decidedAt || now,
+          decidedBy: job.booking.decidedBy || `${shopName} (Instant Booking)`
+        }
+        job.updatedAt = Math.max(now, (Number(job.updatedAt || 0) || 0) + 1)
+        await core.saveJob(job)
+        core.emitChange('booking_instant_confirmed', {
+          jobId: job.id,
+          shopId: job.shopId,
+          booking: { ...job.booking }
+        })
+        return { applied: true, confirmed: true }
+      }
+
+      // Server verified shop does NOT have Instant Booking enabled:
+      // revert any optimistic instant confirmation from a stale client cache.
+      if (job.booking.instantBookingPendingVerify || (job.booking.instantBooked && !job.booking.instantBookingVerifiedAt)) {
+        job.booking = {
+          ...job.booking,
+          status: 'pending',
+          instantBooked: false,
+          instantBookingPendingVerify: false,
+          shopConfirmedTime: '',
+          decidedAt: 0,
+          decidedBy: ''
+        }
+        job.updatedAt = Math.max(now, (Number(job.updatedAt || 0) || 0) + 1)
+        await core.saveJob(job)
+        core.emitChange('booking_instant_reverted', {
+          jobId: job.id,
+          shopId: job.shopId,
+          booking: { ...job.booking }
+        })
+        return { applied: true, confirmed: false }
+      }
+      return { applied: false, confirmed: false }
+    },
+
+    async watchOutgoingBookingRequest(shopId, requestId, jobId) {
+      const cleanShopId = String(shopId || '').trim()
+      const cleanReqId = String(requestId || '').trim()
+      if (!cleanShopId || !cleanReqId || !jobId) return null
+      if (!this._outgoingBookingWatchers) this._outgoingBookingWatchers = new Map()
+      const watchKey = `${cleanShopId}:${cleanReqId}`
+      if (this._outgoingBookingWatchers.has(watchKey)) {
+        return this._outgoingBookingWatchers.get(watchKey)
+      }
+      try {
+        await this.init()
+        const docRef = this.db
+          .collection(COLLECTIONS.SHOP_BOOKINGS)
+          .doc(cleanShopId)
+          .collection(COLLECTIONS.SHOP_BOOKING_REQUESTS)
+          .doc(cleanReqId)
+        const unsub = docRef.onSnapshot(
+          (snap) => {
+            if (!snap || !snap.exists) return
+            const data = snap.data() || {}
+            if (typeof data.instantBookingConfirmed === 'boolean') {
+              this._applyBookingRequestServerStamp(jobId, data).catch(() => {})
+              const stop = this._outgoingBookingWatchers?.get(watchKey)
+              if (typeof stop === 'function') {
+                stop()
+                this._outgoingBookingWatchers.delete(watchKey)
+              }
+            }
+          },
+          () => {}
+        )
+        this._outgoingBookingWatchers.set(watchKey, unsub)
+        return unsub
+      } catch {
+        return null
+      }
+    },
+
+    async reconcilePendingBookingRequests() {
+      const jobs = Array.isArray(core.state?.jobs) ? core.state.jobs : []
+      const candidates = jobs.filter(
+        (j) =>
+          j &&
+          j.booking &&
+          !j.booking.selfBooked &&
+          j.booking.bookingRequestId &&
+          j.booking.deliveryStatus === 'sent' &&
+          j.booking.deliveredVia !== 'lan' &&
+          (j.booking.status === 'pending' || Boolean(j.booking.instantBookingPendingVerify))
+      )
+      if (candidates.length === 0) return { checked: 0, updated: 0 }
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+        return { checked: 0, updated: 0, offline: true }
+      }
+      let checked = 0
+      let updated = 0
+      try {
+        await this.init()
+        for (const job of candidates) {
+          const shopId = String(job.shopId || '').trim()
+          const reqId = String(job.booking.bookingRequestId || '').trim()
+          if (!shopId || !reqId) continue
+          checked += 1
+          try {
+            const snap = await this.db
+              .collection(COLLECTIONS.SHOP_BOOKINGS)
+              .doc(shopId)
+              .collection(COLLECTIONS.SHOP_BOOKING_REQUESTS)
+              .doc(reqId)
+              .get()
+            if (!snap || !snap.exists) continue
+            const data = snap.data() || {}
+            if (typeof data.instantBookingConfirmed === 'boolean') {
+              const res = await this._applyBookingRequestServerStamp(job.id, data)
+              if (res.applied) updated += 1
+            } else if (data.status === 'pending') {
+              await this.watchOutgoingBookingRequest(shopId, reqId, job.id)
+            }
+          } catch {
+            // ignore individual doc read failure
+          }
+        }
+      } catch {
+        // ignore Firestore init error in offline/unit test mode
+      }
+      return { checked, updated }
     },
 
     async acknowledgeShopBookingRequest(
@@ -760,7 +928,7 @@ export function createFirestoreBookingInboxMethods(core) {
                     contactSnap.walkInCustomerContactSyncAt || Date.now(),
                   updatedAt: Math.max(existingLocal.updatedAt || 0, contactSnap.updatedAt || Date.now())
                 },
-                { allowWalkInCustomerContactUpdate: true }
+                { allowWalkInCustomerContactUpdate: true, deterministicCustomerId: true }
               )
             }
           }
@@ -833,11 +1001,61 @@ export function createFirestoreBookingInboxMethods(core) {
         this._processedBookingReqIds.add(requestId)
         persistProcessedBookingRequestId(requestId)
         playFreewheelSound()
+        const isServerInstantStamped = data.instantBookingConfirmed === true
         const willAutoAccept =
-          decryptedJob.booking.status === 'pending' &&
           !decryptedJob.booking.selfBooked &&
-          typeof core.shouldAutoAcceptBookings === 'function' &&
-          core.shouldAutoAcceptBookings()
+          (isServerInstantStamped ||
+            (decryptedJob.booking.status === 'pending' &&
+              typeof core.shouldAutoAcceptBookings === 'function' &&
+              core.shouldAutoAcceptBookings()))
+        if (willAutoAccept) {
+          const shopName =
+            core.state?.profile?.shopName ||
+            core.state?.profile?.displayName ||
+            decryptedJob.shopName ||
+            'Bike Shop'
+          const confirmedTime =
+            String(decryptedJob.booking?.shopConfirmedTime || '').trim() ||
+            String(decryptedJob.booking?.customerDropOffTime || '').trim()
+          const nowTs = Date.now()
+          const todayKey =
+            typeof core.getTodayKey === 'function'
+              ? core.getTodayKey()
+              : new Date(nowTs).toISOString().slice(0, 10)
+          decryptedJob.booking = {
+            ...(decryptedJob.booking || {}),
+            status: 'accepted',
+            instantBooked: true,
+            instantBookingPendingVerify: false,
+            ...(isServerInstantStamped ? { instantBookingVerifiedAt: nowTs } : {}),
+            ...(data.instantBookingSince
+              ? { instantBookingSince: String(data.instantBookingSince).trim() }
+              : {}),
+            customerDropOffTime: decryptedJob.booking?.customerDropOffTime || '',
+            shopConfirmedTime: confirmedTime,
+            rejectionReason: '',
+            shopName,
+            decidedAt: decryptedJob.booking?.decidedAt || nowTs,
+            decidedBy:
+              decryptedJob.booking?.decidedBy || `${shopName} (Instant Booking)`,
+            decidedByPublicKey: core.CLIENT_ID || ''
+          }
+          decryptedJob.Booked = decryptedJob.Booked || hashNow()
+          decryptedJob.status = 'Booked'
+          decryptedJob.updatedAt = Math.max(nowTs, (Number(decryptedJob.updatedAt || 0) || 0) + 1)
+          if (!decryptedJob.logs) decryptedJob.logs = {}
+          const existingLog = decryptedJob.logs[todayKey] || { count: 0, note: '' }
+          const acceptMsg = confirmedTime
+            ? `[Instant Booking] Confirmed drop-off time: ${confirmedTime}`
+            : '[Instant Booking] Booking confirmed automatically'
+          if (!String(existingLog.note || '').includes(acceptMsg)) {
+            decryptedJob.logs[todayKey] = {
+              count: (existingLog.count || 0) + 1,
+              note: existingLog.note ? `${existingLog.note} • ${acceptMsg}` : acceptMsg,
+              status: 'Booked'
+            }
+          }
+        }
         if (
           typeof Notification !== 'undefined' &&
           Notification.permission === 'granted' &&
@@ -846,9 +1064,9 @@ export function createFirestoreBookingInboxMethods(core) {
         ) {
           try {
             new Notification(
-              willAutoAccept ? 'New Bike Booking Auto-Accepted' : 'New Bike Booking Pending Approval',
+              willAutoAccept ? 'New Instant Booking Confirmed' : 'New Bike Booking Pending Approval',
               {
-                body: `${decryptedJob.customer?.name || 'Customer'} requested a repair for ${decryptedJob.name || 'a bike'}.`
+                body: `${decryptedJob.customer?.name || 'Customer'} booked a repair for ${decryptedJob.name || 'a bike'}.`
               }
             )
           } catch {
@@ -856,22 +1074,20 @@ export function createFirestoreBookingInboxMethods(core) {
           }
         }
 
-        await core.saveJob(decryptedJob)
+        await core.saveJob(decryptedJob, { deterministicCustomerId: true })
         if (!importedViaLanSnapshot) {
           this.startPerHabitLiveSync(decryptedJob)
         }
-        const importedAck = this.acknowledgeShopBookingRequest(shopId, requestId, 'imported', {
-          viaLan
-        }).catch(() => {})
-        let autoAccepted = false
-        if (willAutoAccept && typeof core.autoAcceptPendingBookings === 'function') {
-          // Ensure the 'imported' ack lands before the 'accepted' ack so it can't overwrite it
-          await importedAck
-          const acceptedIds = await core
-            .autoAcceptPendingBookings({ jobIds: [decryptedJob.id] })
-            .catch(() => [])
-          autoAccepted = acceptedIds.includes(decryptedJob.id)
+        if (willAutoAccept) {
+          await this.acknowledgeShopBookingRequest(shopId, requestId, 'accepted', {
+            viaLan
+          }).catch(() => {})
+        } else {
+          this.acknowledgeShopBookingRequest(shopId, requestId, 'imported', {
+            viaLan
+          }).catch(() => {})
         }
+        const autoAccepted = Boolean(willAutoAccept)
 
         core.emitChange('incoming_booking', {
           jobId: decryptedJob.id,

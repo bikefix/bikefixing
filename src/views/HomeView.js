@@ -177,6 +177,16 @@ export function renderHomeView(container, app, params = {}) {
         bookingEncryptionPublicKey: String(
           b.bookingEncryptionPublicKey || existing?.bookingEncryptionPublicKey || ''
         ).trim(),
+        instantBookingEnabled:
+          b.instantBookingEnabled !== undefined
+            ? Boolean(b.instantBookingEnabled)
+            : Boolean(existing?.instantBookingEnabled),
+        instantBookingSince:
+          b.instantBookingSince !== undefined
+            ? String(b.instantBookingSince || '').trim()
+            : String(existing?.instantBookingSince || '').trim(),
+        instantBookingUpdatedAt:
+          Number(b.instantBookingUpdatedAt || 0) || Number(existing?.instantBookingUpdatedAt || 0) || 0,
         verifiedShop: Boolean(b.verifiedShop) || Number(b.verifiedCustomerCount || 0) >= 3,
         verifiedCustomerCount: Number(b.verifiedCustomerCount || 0) || 0,
         pageCount: Array.isArray(b.pages) ? b.pages.length : existing?.pageCount || 0,
@@ -223,6 +233,14 @@ export function renderHomeView(container, app, params = {}) {
       bookingEncryptionPublicKey: String(
         shop.bookingEncryptionPublicKey || shop._bundle?.bookingEncryptionPublicKey || ''
       ).trim(),
+      instantBookingEnabled: Boolean(
+        shop.instantBookingEnabled || shop._bundle?.instantBookingEnabled
+      ),
+      instantBookingSince: String(
+        shop.instantBookingSince || shop._bundle?.instantBookingSince || ''
+      ).trim(),
+      instantBookingUpdatedAt:
+        Number(shop.instantBookingUpdatedAt || shop._bundle?.instantBookingUpdatedAt || 0) || 0,
       verifiedShop: Boolean(shop.verifiedShop),
       verifiedCustomerCount: Number(shop.verifiedCustomerCount || 0) || 0
     }
@@ -308,7 +326,10 @@ export function renderHomeView(container, app, params = {}) {
       const partsText = shop.publicPartCount > 0 ? ` · ${shop.publicPartCount} menu items` : ''
       const isShopVerified = Boolean(shop.verifiedShop || Number(shop.verifiedCustomerCount || 0) >= 3)
       const verifiedPinText = isShopVerified ? ' · ✓ Verified' : ''
-      btn.textContent = `📍 ${shop.shopName} (${shop.geohash})${hoursText}${partsText}${verifiedPinText}`
+      const instantPinText = shop.instantBookingEnabled
+        ? ` · ⚡ Instant Booking${shop.instantBookingSince ? ` (since ${shop.instantBookingSince})` : ''}`
+        : ''
+      btn.textContent = `📍 ${shop.shopName} (${shop.geohash})${hoursText}${partsText}${verifiedPinText}${instantPinText}`
       btn.addEventListener('click', () => {
         selectShop(shop)
       })
@@ -716,6 +737,15 @@ export function renderHomeView(container, app, params = {}) {
             ? `${activeShop.shopName}${hoursSuffix}`
             : `Showing ${activeShop.shopName}${hoursSuffix} content`
         shopBarEl.appendChild(badge)
+        if (activeShop.instantBookingEnabled) {
+          const instantBadge = document.createElement('span')
+          instantBadge.className = 'shared-badge'
+          instantBadge.setAttribute('data-testid', 'home-instant-booking-badge')
+          instantBadge.textContent = activeShop.instantBookingSince
+            ? `⚡ Instant Booking (since ${activeShop.instantBookingSince})`
+            : '⚡ Instant Booking'
+          shopBarEl.appendChild(instantBadge)
+        }
         if (
           activeShop.bookingEncryptionPublicKey ||
           activeShop._bundle?.bookingEncryptionPublicKey ||
@@ -986,6 +1016,9 @@ export function renderHomeView(container, app, params = {}) {
                 (matched.openingHours && !curInfo?.openingHours) ||
                 (matched.phone && !curInfo?.phone) ||
                 Boolean(matched.verifiedShop) !== Boolean(curInfo?.verifiedShop) ||
+                Boolean(matched.instantBookingEnabled) !== Boolean(curInfo?.instantBookingEnabled) ||
+                String(matched.instantBookingSince || '').trim() !==
+                  String(curInfo?.instantBookingSince || '').trim() ||
                 (Number(matched.verifiedCustomerCount || 0) || 0) !==
                   (Number(curInfo?.verifiedCustomerCount || 0) || 0))
             ) {
@@ -999,6 +1032,9 @@ export function renderHomeView(container, app, params = {}) {
                   openingHours: matched.openingHours || '',
                   phone: matched.phone || '',
                   geohash: matched.geohash || '',
+                  instantBookingEnabled: Boolean(matched.instantBookingEnabled),
+                  instantBookingSince: String(matched.instantBookingSince || '').trim(),
+                  instantBookingUpdatedAt: Number(matched.instantBookingUpdatedAt || 0) || 0,
                   verifiedShop: Boolean(matched.verifiedShop),
                   verifiedCustomerCount: Number(matched.verifiedCustomerCount || 0) || 0
                 }

@@ -165,9 +165,9 @@ export const FEATURE_OPTION_DEFS = Object.freeze([
   {
     key: 'shopAutoAcceptBookings',
     role: 'shop',
-    title: 'Auto-Accept Customer Bookings',
+    title: 'Instant Booking',
     description:
-      'Automatically accepts incoming customer booking requests (confirming their preferred drop-off time) instead of waiting in Pending Approval. Turning this on also accepts any bookings already pending.'
+      'Customer bookings arrive already confirmed with their preferred drop-off time instead of waiting in Pending Approval. You can still reschedule or cancel any booking once it arrives.'
   }
 ])
 

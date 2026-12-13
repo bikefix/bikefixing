@@ -864,18 +864,33 @@ class LocalFirstCore extends EventTarget {
         let text = ''
         let eventKey = ''
 
-        if (booking && (booking.status === 'accepted' || booking.status === 'rejected')) {
+        if (
+          booking &&
+          (booking.status === 'accepted' ||
+            booking.status === 'rejected' ||
+            booking.status === 'cancelled')
+        ) {
           prefKey = 'bookingUpdates'
           notifType = 'booking_decision'
-          eventKey = `booking_${docId || jobId}_${booking.status}_${booking.decidedAt || ''}`
+          const isRescheduled =
+            booking.status === 'accepted' && Number(booking.rescheduledAt || 0) > 0
+          eventKey = `booking_${docId || jobId}_${booking.status}_${booking.rescheduledAt || booking.decidedAt || ''}`
           title =
-            booking.status === 'accepted'
-              ? `Booking Accepted: ${jobName}`
-              : `Booking Rejected: ${jobName}`
+            booking.status === 'cancelled'
+              ? `Booking Cancelled: ${jobName}`
+              : booking.status === 'rejected'
+                ? `Booking Rejected: ${jobName}`
+                : isRescheduled
+                  ? `Booking Rescheduled: ${jobName}`
+                  : `Booking Accepted: ${jobName}`
           text =
-            booking.status === 'accepted'
-              ? `${shopName} accepted your booking${booking.shopConfirmedTime ? ` (${booking.shopConfirmedTime})` : ''}.`
-              : `${shopName} could not accept: ${booking.rejectionReason || 'See job details'}`
+            booking.status === 'cancelled'
+              ? `${shopName} cancelled your booking: ${booking.cancellationReason || booking.rejectionReason || 'See job details'}`
+              : booking.status === 'rejected'
+                ? `${shopName} could not accept: ${booking.rejectionReason || 'See job details'}`
+                : isRescheduled
+                  ? `${shopName} rescheduled your drop-off time${booking.shopConfirmedTime ? ` to ${booking.shopConfirmedTime}` : ''}.`
+                  : `${shopName} accepted your booking${booking.shopConfirmedTime ? ` (${booking.shopConfirmedTime})` : ''}.`
         } else if (nextStatus === 'Ready' && nextStatus !== prevStatus) {
           prefKey = 'ready'
           eventKey = `status_${docId || jobId}_Ready_${targetJob?.Ready || timestamp}`
@@ -2651,7 +2666,7 @@ class LocalFirstCore extends EventTarget {
       .sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0))
   }
 
-  _ensureCustomerForEntity(entity, { deterministicId = false } = {}) {
+  _ensureCustomerForEntity(entity, { deterministicId = false, recordEvent = !deterministicId } = {}) {
     if (!entity || !this.state) return null
     if (!Array.isArray(this.state.customers)) this.state.customers = []
     const deletedSet =
@@ -2692,7 +2707,7 @@ class LocalFirstCore extends EventTarget {
       }
       if (modified) {
         existing.updatedAt = Date.now()
-        if (!deterministicId) {
+        if (recordEvent) {
           this.recordUpdateEvent({
             type: 'customer_upsert',
             customerId: existing.id,
@@ -2705,10 +2720,7 @@ class LocalFirstCore extends EventTarget {
     }
 
     const candidateId =
-      entity.customerId ||
-      (deterministicId
-        ? this._deterministicLegacyCustomerId(name, phone, email)
-        : 'cust_' + Date.now().toString(36) + '_' + Math.random().toString(36).substring(2, 7))
+      entity.customerId || this._deterministicLegacyCustomerId(name, phone, email)
     if (deletedSet && deletedSet.has(candidateId)) {
       return null
     }
@@ -2729,7 +2741,7 @@ class LocalFirstCore extends EventTarget {
     })
     if (!created) return null
     this.state.customers.push(created)
-    if (!deterministicId) {
+    if (recordEvent) {
       this.recordUpdateEvent({
         type: 'customer_upsert',
         customerId: created.id,
@@ -4207,6 +4219,9 @@ class LocalFirstCore extends EventTarget {
                     ).trim()
                   }
                 : {}),
+              instantBookingEnabled: Boolean(parsed.selectedShopInfo.instantBookingEnabled),
+              instantBookingSince: String(parsed.selectedShopInfo.instantBookingSince || '').trim(),
+              instantBookingUpdatedAt: Number(parsed.selectedShopInfo.instantBookingUpdatedAt || 0) || 0,
               verifiedShop: Boolean(parsed.selectedShopInfo.verifiedShop),
               verifiedCustomerCount: Number(parsed.selectedShopInfo.verifiedCustomerCount || 0) || 0
             }
@@ -4749,9 +4764,16 @@ class LocalFirstCore extends EventTarget {
     if (!job || !job.sharing || !job.sharing.enabled) return true
     if (job.sharing.readOnly === true) return true
     if (this.state?.role === 'customer' && this.isJobLockedForCustomer(job, 'customer')) {
-      // A freshly claimed walk-in ticket must still be able to publish its initial encrypted
-      // shared_jobs doc & customer contact details concurrently with the shop filling bike details.
-      if (!this._isWalkInCustomerContactPatchAllowed(job, options)) return true
+      // A freshly claimed walk-in ticket or freshly created Instant Booking must still be able
+      // to publish its initial encrypted shared_jobs doc so the shop can decrypt it on import.
+      const allowInitialInstantUpload = Boolean(
+        job.booking?.instantBooked &&
+          !this.isJobSignedOff(job) &&
+          (!job._lastUploadedDataHash || options.allowInitialInstantBookingUpload)
+      )
+      if (!this._isWalkInCustomerContactPatchAllowed(job, options) && !allowInitialInstantUpload) {
+        return true
+      }
     }
     return false
   }
@@ -5154,7 +5176,10 @@ class LocalFirstCore extends EventTarget {
         this.canManageCustomers()
     )
     if (!isPendingExternalBooking) {
-      this._ensureCustomerForEntity(habit)
+      this._ensureCustomerForEntity(habit, {
+        deterministicId: Boolean(options.deterministicCustomerId),
+        recordEvent: true
+      })
     }
     this._ensureBikeForJob(habit)
 
@@ -5407,8 +5432,84 @@ class LocalFirstCore extends EventTarget {
     return this.saveJob(job)
   }
 
+  getInstantBookingPolicy() {
+    const profile = this.state?.profile || {}
+    const legacyFeatureOn = this.isFeatureEnabled('shopAutoAcceptBookings')
+    const hasExplicitProfilePolicy =
+      Number(profile.instantBookingUpdatedAt || 0) > 0 ||
+      Boolean(String(profile.instantBookingSince || '').trim()) ||
+      Boolean(profile.instantBookingEnabled)
+    const enabled = hasExplicitProfilePolicy
+      ? Boolean(profile.instantBookingEnabled)
+      : Boolean(legacyFeatureOn)
+    const since = enabled
+      ? String(profile.instantBookingSince || '').trim() ||
+        (legacyFeatureOn ? this.getTodayKey() : '')
+      : ''
+    const updatedAt = Number(profile.instantBookingUpdatedAt || 0) || 0
+    return { enabled, since, updatedAt }
+  }
+
+  setInstantBooking(enabled, { autoAcceptExisting = true, republish = true } = {}) {
+    if (!this.state) this.state = createInitialState()
+    if (!this.state.profile || typeof this.state.profile !== 'object') {
+      this.state.profile = {}
+    }
+    const nextEnabled = Boolean(enabled)
+    const prev = this.getInstantBookingPolicy()
+    const now = Date.now()
+    const nextSince = nextEnabled ? (prev.enabled && prev.since ? prev.since : this.getTodayKey()) : ''
+
+    this.state.profile.instantBookingEnabled = nextEnabled
+    this.state.profile.instantBookingSince = nextSince
+    this.state.profile.instantBookingUpdatedAt = now
+
+    this.setFeatureOptions({ shopAutoAcceptBookings: nextEnabled })
+
+    if (
+      republish &&
+      this.state.role === 'shop' &&
+      Boolean(this.state.profile.lastPublicPublishAt) &&
+      typeof this.publishPublicShopShare === 'function'
+    ) {
+      this.publishPublicShopShare().catch(() => {})
+    }
+
+    if (nextEnabled && autoAcceptExisting) {
+      this.autoAcceptPendingBookings().catch(() => {})
+    }
+
+    const policy = { enabled: nextEnabled, since: nextSince, updatedAt: now }
+    this.emitChange('instant_booking_policy', policy)
+    return policy
+  }
+
+  isShopInstantBookingEnabled(shopId = '', shopMeta = null) {
+    if (shopMeta && typeof shopMeta === 'object') {
+      if (shopMeta.instantBookingEnabled !== undefined) {
+        return Boolean(shopMeta.instantBookingEnabled)
+      }
+      if (shopMeta._bundle && shopMeta._bundle.instantBookingEnabled !== undefined) {
+        return Boolean(shopMeta._bundle.instantBookingEnabled)
+      }
+    }
+    const cleanId = String(shopId || this.getSelectedShopId() || '').trim()
+    const info = this.state?.selectedShopInfo
+    if (info && (!cleanId || info.shopId === cleanId)) {
+      return Boolean(info.instantBookingEnabled)
+    }
+    return false
+  }
+
+  reconcilePendingBookingRequests() {
+    if (!this.SyncTargets?.Firestore?.reconcilePendingBookingRequests) {
+      return Promise.resolve({ checked: 0, updated: 0 })
+    }
+    return this.SyncTargets.Firestore.reconcilePendingBookingRequests()
+  }
+
   shouldAutoAcceptBookings() {
-    return this.isWorkshopStaffRole() && this.isFeatureEnabled('shopAutoAcceptBookings')
+    return this.isWorkshopStaffRole() && this.getInstantBookingPolicy().enabled
   }
 
   async autoAcceptPendingBookings({ jobIds = null } = {}) {
@@ -5423,6 +5524,103 @@ class LocalFirstCore extends EventTarget {
       if (saved) accepted.push(job.id)
     }
     return accepted
+  }
+
+  rescheduleJobBooking(jobId, { shopConfirmedTime = '', note = '' } = {}) {
+    const job = (this.state.jobs || []).find((h) => h.id === jobId)
+    if (!job) return Promise.resolve(null)
+    const cleanTime = String(shopConfirmedTime || '').trim()
+    if (!cleanTime) return Promise.resolve(null)
+    const shopName =
+      this.state?.profile?.shopName ||
+      this.state?.profile?.displayName ||
+      job.shopName ||
+      'Bike Shop'
+    const decidedBy = this.state?.profile?.displayName || shopName
+    const now = Date.now()
+    const todayKey = this.getTodayKey()
+
+    job.booking = {
+      ...(job.booking || {}),
+      status: 'accepted',
+      customerDropOffTime: job.booking?.customerDropOffTime || '',
+      shopConfirmedTime: cleanTime,
+      rejectionReason: '',
+      cancellationReason: '',
+      shopName,
+      rescheduledAt: now,
+      decidedAt: now,
+      decidedBy,
+      decidedByPublicKey: this.CLIENT_ID || ''
+    }
+    job.Booked = job.Booked || hashNow()
+    job.status = getStatus(job)
+    job.updatedAt = Math.max(now, (Number(job.updatedAt || 0) || 0) + 1)
+    if (!job.logs) job.logs = {}
+    const existingLog = job.logs[todayKey] || { count: 0, note: '' }
+    const msg = `[Rescheduled] New confirmed drop-off time: ${cleanTime}${note ? ` (${note})` : ''}`
+    job.logs[todayKey] = {
+      count: (existingLog.count || 0) + 1,
+      note: existingLog.note ? `${existingLog.note} • ${msg}` : msg,
+      status: job.status
+    }
+    return this.saveJob(job)
+  }
+
+  cancelJobBooking(jobId, { reason = '' } = {}) {
+    const job = (this.state.jobs || []).find((h) => h.id === jobId)
+    if (!job) return Promise.resolve(null)
+    const cleanReason =
+      String(reason || '').trim() || 'Booking cancelled by bike shop'
+    const shopName =
+      this.state?.profile?.shopName ||
+      this.state?.profile?.displayName ||
+      job.shopName ||
+      'Bike Shop'
+    const decidedBy = this.state?.profile?.displayName || shopName
+    const now = Date.now()
+    const todayKey = this.getTodayKey()
+
+    job.booking = {
+      ...(job.booking || {}),
+      status: 'cancelled',
+      cancellationReason: cleanReason,
+      rejectionReason: cleanReason,
+      shopName,
+      cancelledAt: now,
+      decidedAt: now,
+      decidedBy,
+      decidedByPublicKey: this.CLIENT_ID || ''
+    }
+    const currentMaxHash = STATUSES.reduce((maxH, st) => {
+      if (job[st] && String(job[st]) >= maxH) return String(job[st])
+      return maxH
+    }, '')
+    let nextHash = hashNow()
+    if (currentMaxHash && nextHash <= currentMaxHash) {
+      nextHash = (parseInt(currentMaxHash, 36) + 1).toString(36)
+    }
+    job.AwaitingCustomer = nextHash
+    job.status = 'AwaitingCustomer'
+    job.updatedAt = Math.max(now, (Number(job.updatedAt || 0) || 0) + 1)
+    if (!job.logs) job.logs = {}
+    const existingLog = job.logs[todayKey] || { count: 0, note: '' }
+    const cancelMsg = `[Cancelled] ${cleanReason}`
+    job.logs[todayKey] = {
+      count: (existingLog.count || 0) + 1,
+      note: existingLog.note ? `${existingLog.note} • ${cancelMsg}` : cancelMsg,
+      status: 'AwaitingCustomer'
+    }
+
+    if (job.booking?.bookingRequestId && (job.shopId || this.getActiveShopId())) {
+      this.SyncTargets?.Firestore?.acknowledgeShopBookingRequest?.(
+        job.shopId || this.getActiveShopId(),
+        job.booking.bookingRequestId,
+        'cancelled'
+      ).catch(() => {})
+    }
+
+    return this.saveJob(job)
   }
 
   rejectJobBooking(jobId, { rejectionReason = '' } = {}) {

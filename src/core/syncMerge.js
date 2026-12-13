@@ -76,6 +76,9 @@ export function splitPayloadIntoBuckets(payload, currentYear = CURRENT_YEAR) {
             paymentTerms: src.profile.paymentTerms || '',
             bookingEncryptionPublicKey: src.profile.bookingEncryptionPublicKey || '',
             bookingEncryptionPrivateKeyJwk: src.profile.bookingEncryptionPrivateKeyJwk || '',
+            instantBookingEnabled: Boolean(src.profile.instantBookingEnabled),
+            instantBookingSince: String(src.profile.instantBookingSince || '').trim(),
+            instantBookingUpdatedAt: Number(src.profile.instantBookingUpdatedAt || 0) || 0,
             displayName: src.profile.displayName || ''
           }
         : {},
@@ -133,7 +136,22 @@ export function assembleBucketsIntoPayload(bucketMap = {}, currentYear = CURRENT
     vatNumber: pickBucketProfile('vatNumber'),
     paymentTerms: pickBucketProfile('paymentTerms'),
     bookingEncryptionPublicKey: pickBucketProfile('bookingEncryptionPublicKey'),
-    bookingEncryptionPrivateKeyJwk: pickBucketProfile('bookingEncryptionPrivateKeyJwk')
+    bookingEncryptionPrivateKeyJwk: pickBucketProfile('bookingEncryptionPrivateKeyJwk'),
+    instantBookingEnabled: Boolean(
+      (Number(jobsProfile.instantBookingUpdatedAt || 0) || 0) >=
+        (Number(partsProfile.instantBookingUpdatedAt || 0) || 0)
+        ? jobsProfile.instantBookingEnabled ?? partsProfile.instantBookingEnabled
+        : partsProfile.instantBookingEnabled ?? jobsProfile.instantBookingEnabled
+    ),
+    instantBookingSince:
+      (Number(jobsProfile.instantBookingUpdatedAt || 0) || 0) >=
+      (Number(partsProfile.instantBookingUpdatedAt || 0) || 0)
+        ? String(jobsProfile.instantBookingSince || partsProfile.instantBookingSince || '').trim()
+        : String(partsProfile.instantBookingSince || jobsProfile.instantBookingSince || '').trim(),
+    instantBookingUpdatedAt: Math.max(
+      Number(jobsProfile.instantBookingUpdatedAt || 0) || 0,
+      Number(partsProfile.instantBookingUpdatedAt || 0) || 0
+    )
   }
   const jobsList = Array.isArray(jobsB.jobs)
     ? jobsB.jobs
@@ -486,6 +504,20 @@ export function mergeStatePayloads(
   if (mergedOwnerName) {
     mergedRoleNames.shop = mergedOwnerName
   }
+  const localInstantTs = Number(localPayload.profile?.instantBookingUpdatedAt || 0) || 0
+  const remoteInstantTs = Number(remotePayload.profile?.instantBookingUpdatedAt || 0) || 0
+  const instantWinner =
+    remoteInstantTs > localInstantTs
+      ? remotePayload.profile || {}
+      : localInstantTs > remoteInstantTs
+        ? localPayload.profile || {}
+        : primaryProfile
+  const mergedInstantUpdatedAt = Math.max(localInstantTs, remoteInstantTs)
+  const mergedInstantEnabled = Boolean(instantWinner.instantBookingEnabled)
+  const mergedInstantSince = mergedInstantEnabled
+    ? String(instantWinner.instantBookingSince || '').trim()
+    : ''
+
   const mergedProfile = {
     ...secondaryProfile,
     ...primaryProfile,
@@ -504,6 +536,9 @@ export function mergeStatePayloads(
     paymentTerms: pickNonEmpty('paymentTerms'),
     bookingEncryptionPublicKey: pickNonEmpty('bookingEncryptionPublicKey'),
     bookingEncryptionPrivateKeyJwk: pickNonEmpty('bookingEncryptionPrivateKeyJwk'),
+    instantBookingEnabled: mergedInstantEnabled,
+    instantBookingSince: mergedInstantSince,
+    instantBookingUpdatedAt: mergedInstantUpdatedAt,
     ...(mergedPublishAt > 0 ? { lastPublicPublishAt: mergedPublishAt } : {})
   }
 

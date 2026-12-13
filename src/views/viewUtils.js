@@ -1006,6 +1006,13 @@ export function renderSelectedShopFooter(footerEl, core = localFirst, options = 
   const verifiedBadge = isVerifiedShop
     ? `<span class="selected-shop-verified" data-testid="selected-shop-verified-badge" title="Verified Bike Shop — confirmed active back-and-forth chats with 3+ customers">&#10003; Verified</span>`
     : ''
+  const instantBookingBadge = info.instantBookingEnabled
+    ? `<span class="shared-badge" data-testid="selected-shop-instant-booking-badge" title="${escapeAttr(
+        info.instantBookingSince
+          ? `Instant Booking enabled since ${info.instantBookingSince}`
+          : 'Instant Booking enabled — bookings confirm immediately'
+      )}">&#9889; Instant Booking${info.instantBookingSince ? ` (since ${escapeHtml(info.instantBookingSince)})` : ''}</span>`
+    : ''
   const canStartMapChat =
     !onBookingPage &&
     typeof core.startDirectChatWithShop === 'function' &&
@@ -1025,6 +1032,7 @@ export function renderSelectedShopFooter(footerEl, core = localFirst, options = 
         <span class="selected-shop-footer-label">&#128690; Selected Bike Shop:</span>
         <strong class="selected-shop-footer-name" data-testid="selected-shop-footer-name">${escapeHtml(info.shopName)}</strong>
         ${verifiedBadge}
+        ${instantBookingBadge}
         ${metaParts.length > 0 ? `<span class="selected-shop-footer-meta" data-testid="selected-shop-footer-meta">${escapeHtml(metaParts.join(' · '))}</span>` : ''}
       </div>
       <div class="selected-shop-footer-actions">

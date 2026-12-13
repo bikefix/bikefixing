@@ -71,6 +71,7 @@ export const emulatorSuites = [
   'tests/e2e-booking-accept-emulator.mjs',
   'tests/e2e-booking-reject-emulator.mjs',
   'tests/e2e-booking-inbox-emulator.mjs',
+  'tests/e2e-instant-booking-emulator.mjs',
   'tests/e2e-default-shop-booking-emulator.mjs',
   'tests/e2e-customer-notifications-emulator.mjs',
   'tests/e2e-options-reminders-emulator.mjs',

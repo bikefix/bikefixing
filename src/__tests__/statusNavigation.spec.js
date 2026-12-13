@@ -61,4 +61,33 @@ describe('Staff status navigation', () => {
       items: []
     })
   })
+
+  it('hides Pending Approval from the top nav when Instant Booking is enabled and no pending bookings exist', async () => {
+    localFirst.setRole('shop', { displayName: 'Bike Shop' })
+    localFirst.setInstantBooking(true, { republish: false, autoAcceptExisting: false })
+
+    const menuWhenEmpty = getStaffStatusNavigationData(localFirst)
+    expect(menuWhenEmpty.items.some((item) => item.status === 'PendingApproval')).toBe(false)
+
+    // Safety net: if a pending booking still exists, keep it reachable until cleared
+    await localFirst.saveJob({
+      id: 'job_leftover_pending',
+      status: 'Booked',
+      booking: { status: 'pending', selfBooked: false }
+    })
+    const menuWithPending = getStaffStatusNavigationData(localFirst)
+    expect(menuWithPending.items.find((item) => item.status === 'PendingApproval')?.count).toBe(1)
+
+    // Turning Instant Booking off restores the Pending Approval icon even at 0
+    await localFirst.acceptJobBooking('job_leftover_pending')
+    expect(
+      getStaffStatusNavigationData(localFirst).items.some((item) => item.status === 'PendingApproval')
+    ).toBe(false)
+
+    localFirst.setInstantBooking(false, { republish: false, autoAcceptExisting: false })
+    expect(
+      getStaffStatusNavigationData(localFirst).items.find((item) => item.status === 'PendingApproval')
+        ?.count
+    ).toBe(0)
+  })
 })

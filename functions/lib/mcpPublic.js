@@ -44,6 +44,9 @@ var __rest = (this && this.__rest) || function (s, e) {
     return t;
 };
 Object.defineProperty(exports, "__esModule", { value: true });
+exports.getShopPublicBundleSignaturePayload = getShopPublicBundleSignaturePayload;
+exports.verifyAndSanitizeShopBundle = verifyAndSanitizeShopBundle;
+exports.loadVerifiedPublicShopById = loadVerifiedPublicShopById;
 exports.createMcpPublicHandler = createMcpPublicHandler;
 const functions = __importStar(require("firebase-functions/v1"));
 const crypto = __importStar(require("crypto"));
@@ -169,8 +172,14 @@ function getShopPageSignaturePayload(page) {
     });
 }
 function getShopPublicBundleSignaturePayload(bundle) {
-    return JSON.stringify(Object.assign(Object.assign({ shopId: bundle.shopId, shopName: bundle.shopName, geohash: normalizeGeohash(bundle.geohash || "", 8), openingHours: String(bundle.openingHours || "").trim(), phone: String(bundle.phone || "").trim() }, (bundle.bookingEncryptionPublicKey ?
+    return JSON.stringify(Object.assign(Object.assign(Object.assign(Object.assign(Object.assign({ shopId: bundle.shopId, shopName: bundle.shopName, geohash: normalizeGeohash(bundle.geohash || "", 8), openingHours: String(bundle.openingHours || "").trim(), phone: String(bundle.phone || "").trim() }, (bundle.bookingEncryptionPublicKey ?
         { bookingEncryptionPublicKey: String(bundle.bookingEncryptionPublicKey).trim() } :
+        {})), (bundle.instantBookingEnabled !== undefined ?
+        { instantBookingEnabled: Boolean(bundle.instantBookingEnabled) } :
+        {})), (bundle.instantBookingSince ?
+        { instantBookingSince: String(bundle.instantBookingSince).trim() } :
+        {})), (Number(bundle.instantBookingUpdatedAt) > 0 ?
+        { instantBookingUpdatedAt: Number(bundle.instantBookingUpdatedAt) } :
         {})), { pages: (bundle.pages || []).map((p) => ({
             id: p.id,
             url: p.url,
@@ -260,6 +269,11 @@ function verifyAndSanitizeShopBundle(docId, raw) {
     const mapListed = Boolean(geohash.length >= 4 && openingHours.length > 0 && verifiedParts.length > 0);
     const verifiedCustomerCount = Math.max(0, Number(raw.verifiedCustomerCount || 0) || 0);
     const verifiedShop = Boolean(raw.verifiedShop) || verifiedCustomerCount >= 3;
+    const instantBookingEnabled = Boolean(raw.instantBookingEnabled);
+    const instantBookingSince = instantBookingEnabled ?
+        String(raw.instantBookingSince || "").trim() :
+        "";
+    const instantBookingUpdatedAt = Math.max(0, Number(raw.instantBookingUpdatedAt || 0) || 0);
     return {
         shopId,
         shopName: String(raw.shopName || shopId),
@@ -271,6 +285,9 @@ function verifyAndSanitizeShopBundle(docId, raw) {
         mapListed,
         verifiedShop,
         verifiedCustomerCount,
+        instantBookingEnabled,
+        instantBookingSince,
+        instantBookingUpdatedAt,
         ownerPublicKey: pk,
         updatedAt: typeof raw.updatedAt === "number" ? raw.updatedAt : 0,
         publicParts: verifiedParts,
@@ -508,6 +525,9 @@ async function handleToolCall(db, name, rawArgs) {
                 verified: true,
                 verifiedShop: s.verifiedShop,
                 verifiedCustomerCount: s.verifiedCustomerCount,
+                instantBookingEnabled: s.instantBookingEnabled,
+                instantBookingSince: s.instantBookingSince,
+                instantBookingUpdatedAt: s.instantBookingUpdatedAt,
                 _parts: s.publicParts,
             };
         });
@@ -537,7 +557,9 @@ async function handleToolCall(db, name, rawArgs) {
         const summary = cleanShops.length === 0
             ? "No verified bike shops matched your criteria."
             : cleanShops
-                .map((s) => `- ${s.shopName} (${s.shopId}) | Hours: ${s.openingHours || "Not listed"} | ${s.menuItemCount} menu item(s)${s.distanceKm !== null ? ` | ${s.distanceKm} km away` : ""}`)
+                .map((s) => `- ${s.shopName} (${s.shopId}) | Hours: ${s.openingHours || "Not listed"} | ${s.menuItemCount} menu item(s)${s.instantBookingEnabled ?
+                ` | Instant Booking${s.instantBookingSince ? ` (since ${s.instantBookingSince})` : ""}` :
+                ""}${s.distanceKm !== null ? ` | ${s.distanceKm} km away` : ""}`)
                 .join("\n");
         return toolResult({ count: cleanShops.length, shops: cleanShops }, summary);
     }
@@ -606,6 +628,9 @@ async function handleToolCall(db, name, rawArgs) {
             verified: true,
             verifiedShop: shop.verifiedShop,
             verifiedCustomerCount: shop.verifiedCustomerCount,
+            instantBookingEnabled: shop.instantBookingEnabled,
+            instantBookingSince: shop.instantBookingSince,
+            instantBookingUpdatedAt: shop.instantBookingUpdatedAt,
             menuItemCount: shop.publicParts.length,
             publicParts: shop.publicParts,
             pages: shop.pages,
@@ -614,6 +639,9 @@ async function handleToolCall(db, name, rawArgs) {
             `Opening Hours: ${shop.openingHours || "Not listed"}\n` +
             `Phone: ${shop.phone || "Not listed"}\n` +
             `Location: ${shop.geohash || "Not listed"}\n` +
+            `Instant Booking: ${shop.instantBookingEnabled ?
+                `Enabled${shop.instantBookingSince ? ` (since ${shop.instantBookingSince})` : ""}` :
+                "Disabled"}\n` +
             `Customer Menu: ${shop.publicParts.length} verified item(s), ${shop.pages.length} storefront page(s).`;
         return toolResult(data, summary);
     }

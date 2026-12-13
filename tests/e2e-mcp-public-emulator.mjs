@@ -204,6 +204,16 @@ async function run() {
       Boolean(json?.fields?.signature?.stringValue)
     )
 
+    // Enable Instant Booking on /options -> auto-republishes signed public bundle with policy + date
+    await shopPage.goto(`${server.baseUrl}/options?emulator=1`, { waitUntil: 'domcontentloaded' })
+    await shopPage.waitForSelector('[data-testid="opt-toggle-shopAutoAcceptBookings"]')
+    await shopPage.check('[data-testid="opt-toggle-shopAutoAcceptBookings"]')
+    await shopPage.waitForSelector('[data-testid="instant-booking-since"]')
+    await waitForEmulatorDoc('shop_public', 'shop_islington_spokes', (json) =>
+      json?.fields?.instantBookingEnabled?.booleanValue === true &&
+      Boolean(json?.fields?.instantBookingSince?.stringValue)
+    )
+
     // ------------------------------------------------------------------
     // 2. Seed a FORGED / TAMPERED `shop_public` document directly in Firestore
     // ------------------------------------------------------------------
@@ -294,6 +304,15 @@ async function run() {
     assert.equal(foundData?.shops?.[0]?.verified, true)
     assert.equal(foundData?.shops?.[0]?.verifiedShop, false)
     assert.equal(foundData?.shops?.[0]?.verifiedCustomerCount, 0)
+    assert.equal(foundData?.shops?.[0]?.instantBookingEnabled, true)
+    assert.ok(
+      /^\d{4}-\d{2}-\d{2}$/.test(String(foundData?.shops?.[0]?.instantBookingSince || '')),
+      'MCP find_bike_shops must expose instantBookingSince date'
+    )
+    assert.ok(
+      Number(foundData?.shops?.[0]?.instantBookingUpdatedAt || 0) > 0,
+      'MCP find_bike_shops must expose instantBookingUpdatedAt'
+    )
     assert.ok(
       !JSON.stringify(findRes.json).includes('Forged Scam Cycles'),
       'Forged shop with invalid ECDSA signature MUST be rejected'
@@ -334,6 +353,15 @@ async function run() {
     assert.equal(detailData?.pages?.length, 1)
     assert.equal(detailData?.verifiedShop, false)
     assert.equal(detailData?.verifiedCustomerCount, 0)
+    assert.equal(detailData?.instantBookingEnabled, true)
+    assert.ok(
+      /^\d{4}-\d{2}-\d{2}$/.test(String(detailData?.instantBookingSince || '')),
+      'MCP get_shop_details must expose instantBookingSince date'
+    )
+    assert.ok(
+      Number(detailData?.instantBookingUpdatedAt || 0) > 0,
+      'MCP get_shop_details must expose instantBookingUpdatedAt'
+    )
 
     // 3g2. Once server marks shop verified (3+ customer back-and-forth chats), MCP exposes verifiedShop=true!
     const verifyShopRes = await fetch(

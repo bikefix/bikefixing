@@ -72,6 +72,7 @@ export function renderJobView(container, app, params = {}) {
   let detailOtherFormOpen = false
   let detailOtherDraft = emptyOtherDraft()
   let statusDropdownOpen = false
+  let jobDraftSaveTimer = null
   const serviceContextMenu = createLongPressContextMenu(wrapper)
   const closeServiceContextMenu = () => serviceContextMenu.close()
   let syncJobVoiceControls = null
@@ -124,6 +125,30 @@ export function renderJobView(container, app, params = {}) {
     )
   }
 
+  function persistJobChatDraft({ save = false } = {}) {
+    const job = findJob()
+    const inputEl = wrapper.querySelector('#chat-msg-input')
+    if (!job || !inputEl) return
+    localFirst.setConversationDraft(job, inputEl.value)
+    if (save) localFirst.saveState(true)
+  }
+
+  function scheduleJobDraftSave() {
+    if (jobDraftSaveTimer) clearTimeout(jobDraftSaveTimer)
+    jobDraftSaveTimer = setTimeout(() => {
+      jobDraftSaveTimer = null
+      localFirst.saveState(true)
+    }, 300)
+  }
+
+  function flushJobDraftSave() {
+    if (jobDraftSaveTimer) {
+      clearTimeout(jobDraftSaveTimer)
+      jobDraftSaveTimer = null
+    }
+    persistJobChatDraft({ save: true })
+  }
+
   function setupChatSubscription(job) {
     if (unsubChat) {
       unsubChat()
@@ -172,7 +197,6 @@ export function renderJobView(container, app, params = {}) {
 
     // Preserve active draft inputs across background sync re-renders
     const draftState = captureInputDrafts(wrapper, [
-      'chat-msg-input',
       'detail-part-search',
       'detail-other-name',
       'detail-other-item-price',
@@ -183,6 +207,12 @@ export function renderJobView(container, app, params = {}) {
     ])
 
     const job = findJob()
+    if (job) {
+      const currentChatInput = wrapper.querySelector('#chat-msg-input')
+      if (currentChatInput) {
+        localFirst.setConversationDraft(job, currentChatInput.value)
+      }
+    }
     if (!job) {
       wrapper.innerHTML = `
         <div class="card edit-card">
@@ -1209,6 +1239,10 @@ export function renderJobView(container, app, params = {}) {
     `
 
     // Restore any in-progress draft input values before binding events so filtered lists reflect them
+    const restoredChatInput = wrapper.querySelector('#chat-msg-input')
+    if (restoredChatInput) {
+      restoredChatInput.value = localFirst.getConversationDraft(job)
+    }
     restoreInputDrafts(wrapper, draftState, { restoreFocus: false })
 
     renderChatList(job)
@@ -1800,6 +1834,10 @@ export function renderJobView(container, app, params = {}) {
       const inp = wrapper.querySelector('#chat-msg-input')
       const txt = inp?.value.trim() || ''
       if (!txt) return
+      if (jobDraftSaveTimer) {
+        clearTimeout(jobDraftSaveTimer)
+        jobDraftSaveTimer = null
+      }
       inp.value = ''
       syncJobDraftPreview()
 
@@ -1819,6 +1857,15 @@ export function renderJobView(container, app, params = {}) {
       disabled: Boolean(job.conversationEnded)
     })
     if (chatInputEl) {
+      chatInputEl.addEventListener('input', () => {
+        const currentJob = findJob()
+        if (!currentJob) return
+        localFirst.setConversationDraft(currentJob, chatInputEl.value)
+        scheduleJobDraftSave()
+      })
+      chatInputEl.addEventListener('blur', () => {
+        persistJobChatDraft({ save: true })
+      })
       chatInputEl.addEventListener('keydown', (e) => {
         if (e.key === 'Enter' && !e.shiftKey) {
           e.preventDefault()
@@ -1856,7 +1903,6 @@ export function renderJobView(container, app, params = {}) {
         'shop-confirmed-dropoff-time',
         'shop-rejection-reason',
         'customer-dropoff-time-input',
-        'chat-msg-input',
         'detail-edit-bike-make',
         'detail-edit-bike-model',
         'detail-edit-bike-color',
@@ -1932,17 +1978,28 @@ export function renderJobView(container, app, params = {}) {
     if (e.key === 'Escape') closeStatusDropdownIfOpen()
   }
 
+  const onPageHide = () => {
+    flushJobDraftSave()
+  }
+
   if (typeof document !== 'undefined') {
     document.addEventListener('pointerdown', onDocStatusDropdownPointer, true)
     document.addEventListener('keydown', onDocStatusDropdownKeyDown, true)
   }
+  if (typeof window !== 'undefined') {
+    window.addEventListener('pagehide', onPageHide)
+  }
 
   return () => {
+    flushJobDraftSave()
     voiceRecorder.destroy()
     closeServiceContextMenu()
     if (typeof document !== 'undefined') {
       document.removeEventListener('pointerdown', onDocStatusDropdownPointer, true)
       document.removeEventListener('keydown', onDocStatusDropdownKeyDown, true)
+    }
+    if (typeof window !== 'undefined') {
+      window.removeEventListener('pagehide', onPageHide)
     }
     unsubState()
     if (unsubChat) unsubChat()

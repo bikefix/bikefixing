@@ -3227,6 +3227,55 @@ describe('Jobs, Bikes, Roles & Routing', () => {
     }
   })
 
+  it('keeps the conversation list scrolled in place when selecting another conversation', async () => {
+    localFirst.setRole('shop', {
+      displayName: 'Alice Owner',
+      shopName: 'Hackney Cycles'
+    })
+    await localFirst.saveJob({
+      id: 'job_chat_scroll_1',
+      name: 'Brompton M6L',
+      status: 'ToDo',
+      customer: { name: 'Clara Bell', phone: '07700900111' }
+    })
+    await localFirst.saveJob({
+      id: 'job_chat_scroll_2',
+      name: 'Canyon Roadlite',
+      status: 'Booked',
+      customer: { name: 'Sam Hill', phone: '07700900222' }
+    })
+    localFirst.postConversationMessage(
+      localFirst.state.jobs.find((j) => j.id === 'job_chat_scroll_1'),
+      'Hinge clamp ready',
+      { msgId: 'msg_scroll_1' }
+    )
+    localFirst.postConversationMessage(
+      localFirst.state.jobs.find((j) => j.id === 'job_chat_scroll_2'),
+      'Checking chain wear',
+      { msgId: 'msg_scroll_2' }
+    )
+
+    const chatWrap = document.createElement('div')
+    document.body.appendChild(chatWrap)
+    const cleanupChat = renderChatView(chatWrap, {})
+    try {
+      const listEl = chatWrap.querySelector('[data-testid="chat-conversations-list"]')
+      listEl.scrollTop = 140
+      const otherBtn = Array.from(
+        chatWrap.querySelectorAll('[data-testid="chat-conv-item"]')
+      ).find((el) => !el.classList.contains('is-active'))
+      otherBtn.click()
+
+      // Selecting a conversation re-renders the view, but must not reset the list to the top
+      const nextListEl = chatWrap.querySelector('[data-testid="chat-conversations-list"]')
+      expect(nextListEl).not.toBe(listEl)
+      expect(nextListEl.scrollTop).toBe(140)
+    } finally {
+      cleanupChat()
+      chatWrap.remove()
+    }
+  })
+
   it('notifies the other participant when a conversation is deleted so they are not left hanging', async () => {
     localFirst.setRole('shop', {
       displayName: 'Alice Owner',
@@ -3939,6 +3988,158 @@ describe('Jobs, Bikes, Roles & Routing', () => {
     } finally {
       cleanupChat()
       chatWrap.remove()
+    }
+  })
+
+  it('keeps a separate composer draft per chat and persists it', async () => {
+    localFirst.setRole('shop', {
+      displayName: 'Alice Owner',
+      shopName: 'Hackney Cycles'
+    })
+    await localFirst.saveJob({
+      id: 'job_draft_1',
+      name: 'Draft Bike One',
+      status: 'ToDo',
+      customer: { name: 'Clara Bell' }
+    })
+    await localFirst.saveJob({
+      id: 'job_draft_2',
+      name: 'Draft Bike Two',
+      status: 'ToDo',
+      customer: { name: 'Sam Hill' }
+    })
+    localFirst.postConversationMessage(
+      localFirst.state.jobs.find((j) => j.id === 'job_draft_1'),
+      'First thread message',
+      { msgId: 'msg_draft_1' }
+    )
+    localFirst.postConversationMessage(
+      localFirst.state.jobs.find((j) => j.id === 'job_draft_2'),
+      'Second thread message',
+      { msgId: 'msg_draft_2' }
+    )
+
+    const chatWrap = document.createElement('div')
+    document.body.appendChild(chatWrap)
+    const cleanupChat = renderChatView(chatWrap, {})
+    try {
+      const getConvBtn = (id) =>
+        Array.from(chatWrap.querySelectorAll('[data-testid="chat-conv-item"]')).find(
+          (el) => el.getAttribute('data-conv-id') === id
+        )
+      const getInput = () => chatWrap.querySelector('[data-testid="chat-page-msg-input"]')
+
+      getConvBtn('job_draft_1').click()
+      getInput().value = 'Draft for bike one'
+      getInput().dispatchEvent(new Event('input'))
+
+      getConvBtn('job_draft_2').click()
+      expect(getInput().value).toBe('')
+
+      getInput().value = 'Draft for bike two'
+      getInput().dispatchEvent(new Event('input'))
+
+      getConvBtn('job_draft_1').click()
+      expect(getInput().value).toBe('Draft for bike one')
+      getConvBtn('job_draft_2').click()
+      expect(getInput().value).toBe('Draft for bike two')
+
+      const conversations = localFirst.getChatConversations()
+      expect(conversations.find((c) => c.id === 'job_draft_1').draft).toBe('Draft for bike one')
+      expect(conversations.find((c) => c.id === 'job_draft_2').draft).toBe('Draft for bike two')
+
+      // Drafts live in the persisted local chat data...
+      localFirst.saveState(true)
+      const persisted = JSON.parse(localStorage.getItem(STORAGE_KEYS.STATE))
+      expect(persisted.jobs.find((j) => j.id === 'job_draft_1').chatDraft).toBe(
+        'Draft for bike one'
+      )
+      expect(persisted.jobs.find((j) => j.id === 'job_draft_2').chatDraft).toBe(
+        'Draft for bike two'
+      )
+
+      // ...and survive reloading that payload into state.
+      localFirst.applyPayloadToState(persisted)
+      getConvBtn('job_draft_2').click()
+      getConvBtn('job_draft_1').click()
+      expect(getInput().value).toBe('Draft for bike one')
+
+      // Sending only clears the active chat's draft.
+      chatWrap.querySelector('[data-testid="btn-send-chat-page"]').click()
+      expect(
+        localFirst.getConversationDraft(localFirst.state.jobs.find((j) => j.id === 'job_draft_1'))
+      ).toBe('')
+      expect(
+        localFirst.getConversationDraft(localFirst.state.jobs.find((j) => j.id === 'job_draft_2'))
+      ).toBe('Draft for bike two')
+
+      // Direct chats keep their own draft in the same local chat data.
+      const { conversation: directConversation } = await localFirst.createDirectChat({
+        title: 'Direct Draft Chat',
+        shopName: 'Hackney Cycles'
+      })
+      localFirst.setConversationDraft(directConversation, 'Direct draft text')
+      localFirst.saveState(true)
+      const directPersisted = JSON.parse(localStorage.getItem(STORAGE_KEYS.STATE))
+      expect(
+        directPersisted.directChats.find((dc) => dc.id === directConversation.id).chatDraft
+      ).toBe('Direct draft text')
+      expect(
+        localFirst.getChatConversations().find((c) => c.id === directConversation.id).draft
+      ).toBe('Direct draft text')
+    } finally {
+      cleanupChat()
+      chatWrap.remove()
+    }
+  })
+
+  it('restores job detail chat drafts and keeps them out of shared job payloads', async () => {
+    localFirst.setRole('shop', {
+      displayName: 'Alice Owner',
+      shopName: 'Hackney Cycles'
+    })
+    await localFirst.saveJob({
+      id: 'job_ui_draft',
+      name: 'Detail Draft Bike',
+      status: 'ToDo',
+      customer: { name: 'Casey Rider' }
+    })
+    const job = localFirst.state.jobs.find((j) => j.id === 'job_ui_draft')
+    localFirst.setConversationDraft(job, 'Saved detail draft')
+
+    const jobWrap = document.createElement('div')
+    document.body.appendChild(jobWrap)
+    const cleanupJob = renderJobView(jobWrap, {}, { id: 'job_ui_draft' })
+    try {
+      const input = jobWrap.querySelector('#chat-msg-input')
+      expect(input.value).toBe('Saved detail draft')
+
+      input.value = 'Updated detail draft'
+      input.dispatchEvent(new Event('input'))
+      expect(
+        localFirst.getConversationDraft(localFirst.state.jobs.find((j) => j.id === 'job_ui_draft'))
+      ).toBe('Updated detail draft')
+
+      // Unsent drafts must never be uploaded to the shared customer job.
+      const sharedPayload = localFirst.getPerHabitPayload(
+        localFirst.state.jobs.find((j) => j.id === 'job_ui_draft')
+      )
+      expect(sharedPayload.chatDraft).toBeUndefined()
+      expect(JSON.stringify(sharedPayload)).not.toContain('Updated detail draft')
+    } finally {
+      cleanupJob()
+      jobWrap.remove()
+    }
+
+    // Re-opening the job restores the saved draft.
+    const reopenedWrap = document.createElement('div')
+    document.body.appendChild(reopenedWrap)
+    const cleanupReopened = renderJobView(reopenedWrap, {}, { id: 'job_ui_draft' })
+    try {
+      expect(reopenedWrap.querySelector('#chat-msg-input').value).toBe('Updated detail draft')
+    } finally {
+      cleanupReopened()
+      reopenedWrap.remove()
     }
   })
 })

@@ -41,6 +41,8 @@ export function renderChatView(container, app, params = {}) {
   let remotePublicShops = []
   let unsubPublicShops = null
   const localSentMsgIds = new Set()
+  let renderedConv = null
+  let draftSaveTimer = null
   const chatContextMenu = createLongPressContextMenu(wrapper)
   const getMappablePublicShops = () => {
     if (localFirst.isWorkshopStaffRole()) return []
@@ -167,6 +169,37 @@ export function renderChatView(container, app, params = {}) {
     return conversations[0]
   }
 
+  function findConversationById(convId, conversations = getConversations()) {
+    if (!convId) return null
+    return conversations.find((c) => c.id === convId || c.docId === convId) || null
+  }
+
+  function persistRenderedDraft({ save = false } = {}) {
+    if (!renderedConv) return
+    const inputEl = wrapper.querySelector('#chat-page-msg-input')
+    if (!inputEl) return
+    const currentConv = findConversationById(renderedConv.id)
+    const thread = currentConv?.thread || renderedConv.thread
+    localFirst.setConversationDraft(thread, inputEl.value)
+    if (save) localFirst.saveState(true)
+  }
+
+  function scheduleDraftSave() {
+    if (draftSaveTimer) clearTimeout(draftSaveTimer)
+    draftSaveTimer = setTimeout(() => {
+      draftSaveTimer = null
+      localFirst.saveState(true)
+    }, 300)
+  }
+
+  function flushDraftSave() {
+    if (draftSaveTimer) {
+      clearTimeout(draftSaveTimer)
+      draftSaveTimer = null
+    }
+    persistRenderedDraft({ save: true })
+  }
+
   function getConversationQrUrl(conv) {
     if (!conv) return ''
     if (conv.kind === 'direct') {
@@ -251,13 +284,24 @@ export function renderChatView(container, app, params = {}) {
   function render() {
     chatContextMenu.close()
     bgRenderGuard.clearPending()
+    const sidebarEl = wrapper.querySelector('[data-testid="chat-conversations-list"]')
+    const sidebarScrollTop = sidebarEl ? sidebarEl.scrollTop : 0
+    const convs = getConversations()
+    if (renderedConv) {
+      const inputEl = wrapper.querySelector('#chat-page-msg-input')
+      const previousConv = findConversationById(renderedConv.id, convs)
+      if (inputEl) {
+        localFirst.setConversationDraft(
+          previousConv?.thread || renderedConv.thread,
+          inputEl.value
+        )
+      }
+    }
     const drafts = captureInputDrafts(wrapper, [
-      'chat-page-msg-input',
       'chat-guest-name-input',
       'chat-qr-topic-input'
     ])
 
-    const convs = getConversations()
     const activeConv = getSelectedConversation(convs)
     ensureChatSubscription(activeConv)
 
@@ -496,8 +540,18 @@ export function renderChatView(container, app, params = {}) {
       )
     }
 
+    const chatInputEl = wrapper.querySelector('#chat-page-msg-input')
+    if (chatInputEl && activeConv) {
+      chatInputEl.value = localFirst.getConversationDraft(activeConv.thread)
+    }
+    renderedConv = activeConv
+
     restoreInputDrafts(wrapper, drafts)
     bindEvents(convs, activeConv)
+    const nextSidebarEl = wrapper.querySelector('[data-testid="chat-conversations-list"]')
+    if (nextSidebarEl && sidebarScrollTop > 0) {
+      nextSidebarEl.scrollTop = sidebarScrollTop
+    }
   }
 
   function bindEvents(convs, activeConv) {
@@ -516,6 +570,9 @@ export function renderChatView(container, app, params = {}) {
         selectedId = ''
         showShareQrPanel = false
       }
+      if (renderedConv && (renderedConv.id === convId || renderedConv.docId === convId)) {
+        renderedConv = null
+      }
       if (app && typeof window !== 'undefined') {
         window.dispatchEvent(new CustomEvent('bikefix-route-change', { detail: app.route || {} }))
       }
@@ -528,6 +585,7 @@ export function renderChatView(container, app, params = {}) {
       btn.addEventListener('click', () => {
         if (chatContextMenu.shouldSuppressClick()) return
         if (!convId) return
+        persistRenderedDraft({ save: true })
         selectedId = convId
         showShareQrPanel = false
         render()
@@ -650,6 +708,10 @@ export function renderChatView(container, app, params = {}) {
       const txt = inp?.value.trim() || ''
       if (!txt) return
       applyGuestNameFromDom()
+      if (draftSaveTimer) {
+        clearTimeout(draftSaveTimer)
+        draftSaveTimer = null
+      }
       inp.value = ''
       syncDraftPreview()
       const posted = localFirst.postConversationMessage(activeConv.thread, txt, {
@@ -664,6 +726,14 @@ export function renderChatView(container, app, params = {}) {
     wrapper.querySelector('#btn-send-chat-page')?.addEventListener('click', submitMessage)
     syncVoiceControls = bindVoiceRecorderDom(wrapper, voiceRecorder, {
       disabled: Boolean(activeConv?.conversationEnded)
+    })
+    chatInputEl?.addEventListener('input', () => {
+      if (!activeConv) return
+      localFirst.setConversationDraft(activeConv.thread, chatInputEl.value)
+      scheduleDraftSave()
+    })
+    chatInputEl?.addEventListener('blur', () => {
+      persistRenderedDraft({ save: true })
     })
     chatInputEl?.addEventListener('keydown', (e) => {
       if (e.key === 'Enter' && !e.shiftKey) {
@@ -694,8 +764,12 @@ export function renderChatView(container, app, params = {}) {
   const onHashChange = () => {
     resolveShareHashIfPresent()
   }
+  const onPageHide = () => {
+    flushDraftSave()
+  }
   if (typeof window !== 'undefined') {
     window.addEventListener('hashchange', onHashChange)
+    window.addEventListener('pagehide', onPageHide)
   }
 
   return () => {
@@ -704,9 +778,11 @@ export function renderChatView(container, app, params = {}) {
     stopChatSubscription()
     if (typeof unsubPublicShops === 'function') unsubPublicShops()
     unsubState()
+    flushDraftSave()
     bgRenderGuard.destroy()
     if (typeof window !== 'undefined') {
       window.removeEventListener('hashchange', onHashChange)
+      window.removeEventListener('pagehide', onPageHide)
     }
   }
 }

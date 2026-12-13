@@ -62,6 +62,8 @@ export const emulatorSuites = [
   'tests/e2e-parts-customers-multi-device-sync-emulator.mjs',
   'tests/e2e-customer-multi-device-sync-backup-emulator.mjs',
   'tests/e2e-sync-merge-conflicts-emulator.mjs',
+  'tests/e2e-sync-convergence-race-emulator.mjs',
+  'tests/e2e-offline-outbox-flap-emulator.mjs',
   'tests/e2e-cloud-backup-fields-emulator.mjs',
   'tests/e2e-firefox-role-switch-emulator.mjs',
   'tests/e2e-csv-customer-menu-cross-browser-emulator.mjs',
@@ -85,6 +87,7 @@ export const emulatorSuites = [
 ]
 
 export const standaloneSuites = [
+  'tests/e2e-sync-fuzz.mjs',
   'tests/e2e-lan-sync-browser.mjs',
   'tests/e2e-workshop-roles-pwa.mjs',
   'tests/e2e-routes-offline.mjs',

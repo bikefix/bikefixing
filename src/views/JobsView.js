@@ -26,7 +26,6 @@ import {
   roleLabelFor,
   slugToShopId,
   checkURLHashForDeviceSync,
-  triggerFileDownload,
   renderPartPickerRowHtml,
   renderOtherPartPickerOptionHtml,
   renderOtherPartFormHtml,
@@ -45,15 +44,11 @@ import {
   rotateActiveDeskToken,
   isDeskTokenClaimed
 } from './jobs/DeskCheckInModal.js'
-import { bindPendingBookingsEvents } from './jobs/PendingBookingsPanel.js'
 import { bindAwaitingPartsEvents } from './jobs/AwaitingPartsPanel.js'
-import { bindPartsCatalogueEvents } from './jobs/PartsCataloguePanel.js'
-import { bindShopPagesEvents } from './jobs/PagesManagerPanel.js'
-import { bindBikesPanelEvents } from './jobs/BikesPanel.js'
+import { bindJobsDashboardEvents } from './jobs/dashboardEvents.js'
 import {
   buildCustomerIndex,
   formatBikeShortLabel,
-  bindCustomersPanelEvents,
   filterCustomersList
 } from './jobs/CustomersPanel.js'
 
@@ -1067,328 +1062,264 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
       )
     })
 
-    const dismissBtn = wrapper.querySelector('#btn-dismiss-banner')
-    if (dismissBtn) {
-      dismissBtn.addEventListener('click', () => {
-        statusBannerMsg = ''
-        render()
-      })
-    }
-
-    wrapper
-      .querySelector('#btn-enable-ready-notifications')
-      ?.addEventListener('click', async () => {
-        const nextPerm = await localFirst.requestBrowserNotificationPermission()
-        if (nextPerm === 'granted') {
-          const targetJob = pendingNotificationPromptJob
-          pendingNotificationPromptJob = null
-          navigateToNotificationsPage(targetJob)
-          return
-        }
-        if (pendingNotificationPromptJob) {
-          pendingNotificationPromptJob = {
-            ...pendingNotificationPromptJob,
-            denied: nextPerm === 'denied'
-          }
-        }
-        render()
-      })
-
-    wrapper.querySelector('#btn-dismiss-notif-prompt')?.addEventListener('click', () => {
-      pendingNotificationPromptJob = null
-      render()
-    })
-
-    const dismissSafetyBtn = wrapper.querySelector('#btn-dismiss-safety-banner')
-    if (dismissSafetyBtn) {
-      dismissSafetyBtn.addEventListener('click', () => {
-        backupBannerDismissed = true
-        render()
-      })
-    }
-
-    const quickExportBtn = wrapper.querySelector('#btn-quick-export-backup')
-    if (quickExportBtn) {
-      quickExportBtn.addEventListener('click', () => {
-        const payload = localFirst.getPayloadFromState()
-        const jsonStr = JSON.stringify(payload, null, 2)
-        try {
-          if (
-            typeof Blob !== 'undefined' &&
-            typeof URL !== 'undefined' &&
-            typeof URL.createObjectURL === 'function'
-          ) {
-            triggerFileDownload(jsonStr, `bikefix-backup-${localFirst.getTodayKey()}.json`)
-          }
-        } catch {
-          // ignore in headless/jsdom
-        }
-        try {
-          localStorage.setItem('bikefix_last_backup_at', String(Date.now()))
-        } catch {
-          // ignore
-        }
-        setBanner('Exported JSON backup!', 'success')
-      })
-    }
-
-    wrapper.querySelectorAll('[data-action="open-role-switcher"]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        showRoleSwitcher = true
-        isInShopOwnerSetup = false
-        render()
-      })
-    })
-
-    const toggleCustomersBtn = wrapper.querySelector('#btn-toggle-customers')
-    if (toggleCustomersBtn) {
-      toggleCustomersBtn.addEventListener('click', () => {
-        if (app && app.router && typeof app.router.push === 'function') {
-          app.router.push('/customers')
-          return
-        }
-        showCustomersPanel = !showCustomersPanel
-        showDeskCheckInModal = false
-        deskCheckInPrintPlacard = false
-        showShopPages = false
-        showPartsCatalogue = false
-        showCreateForm = false
-        showImportForm = false
-        showAddBikeForm = false
-        syncRouteUrl(showCustomersPanel ? '/customers' : '/jobs')
-        render()
-      })
-    }
-
-    bindPendingBookingsEvents(wrapper, { setBanner })
-
-    bindCustomersPanelEvents(wrapper, {
-      getCustomers: () => cachedCustomers,
-      getCustomerIndex: () => cachedCustomerIndex,
-      getCustomerSearchQuery: () => customerSearchQuery,
-      setCustomerSearchQuery: (q) => {
-        customerSearchQuery = q
-      },
-      getCustomerDrillPath: () => customerDrillPath,
-      setCustomerDrillPath: (val) => {
-        customerDrillPath = Array.isArray(val) ? val : []
-      },
-      getShowAddCustomerForm: () => showAddCustomerForm,
-      setShowAddCustomerForm: (val) => {
-        showAddCustomerForm = Boolean(val)
-      },
-      getEditingCustomerId: () => editingCustomerId,
-      setEditingCustomerId: (id) => {
-        editingCustomerId = id
-      },
-      getExpandedCustomerId: () => expandedCustomerId,
-      setExpandedCustomerId: (id) => {
-        expandedCustomerId = id
-      },
-      onBookInForCustomer: (customerId, bikeId = '') => {
-        preselectedCustomerId = customerId
-        const custBikes =
-          cachedCustomerIndex?.bikesByCustomerId.get(customerId) ||
-          localFirst.getBikesForCustomer(customerId)
-        const resolvedBikeId = bikeId || (custBikes.length === 1 ? custBikes[0].id : '')
-        preselectedBikeId = resolvedBikeId
-        explicitNewBikeForCustomer = false
-        const custObj =
-          cachedCustomerIndex?.byId.get(customerId) || localFirst.getCustomer(customerId) || null
-        const resolvedBike = resolvedBikeId
-          ? custBikes.find((b) => b.id === resolvedBikeId) || localFirst.getBike(resolvedBikeId)
-          : null
-        prefillCustomerName = custObj?.name || resolvedBike?.customer?.name || ''
-        prefillCustomerPhone =
-          custObj?.phone || resolvedBike?.phone || resolvedBike?.customer?.phone || ''
-        prefillCustomerEmail = custObj?.email || resolvedBike?.customer?.email || ''
-        prefillMake = resolvedBike?.make || ''
-        prefillModel = resolvedBike?.model || ''
-        prefillBikeColor =
-          resolvedBike?.color && resolvedBike.color.toLowerCase() !== '#33b679'
-            ? resolvedBike.color
-            : ''
-        newJobCustomerSearchQuery = ''
-        newJobCustomerPath = []
-        showCustomersPanel = false
-        showDeskCheckInModal = false
-        deskCheckInPrintPlacard = false
-        showShopPages = false
-        showPartsCatalogue = false
-        showAddBikeForm = false
-        showImportForm = false
-        showCreateForm = true
-        syncRouteUrl('/jobs/new')
-        render()
-      },
-      setBanner,
-      render
-    })
-
-    bindShopPagesEvents(wrapper, {
+    const ctx = {
       app,
-      getEditingShopPageId: () => editingShopPageId,
-      setEditingShopPageId: (id) => {
-        editingShopPageId = id
-      },
-      onClose: () => {
-        showShopPages = false
-        editingShopPageId = null
-        syncRouteUrl('/jobs')
-        render()
-      },
+      render,
       setBanner,
-      render
-    })
-
-    const togglePartsBtn = wrapper.querySelector('#btn-toggle-parts-catalogue')
-    if (togglePartsBtn) {
-      togglePartsBtn.addEventListener('click', () => {
-        showPartsCatalogue = !showPartsCatalogue
-        showDeskCheckInModal = false
-        deskCheckInPrintPlacard = false
-        showCustomersPanel = false
-        showShopPages = false
-        showAddBikeForm = false
-        showCreateForm = false
-        showImportForm = false
-        syncRouteUrl(showPartsCatalogue ? '/parts' : '/jobs')
-        render()
-      })
+      resetNewJobFormState,
+      syncRouteUrl,
+      navigateToNotificationsPage
     }
-
-    bindPartsCatalogueEvents(wrapper, {
-      getEditingPartId: () => editingPartId,
-      setEditingPartId: (id) => {
-        editingPartId = id
-      },
-      setPartsSearchQuery: (q) => {
-        partsSearchQuery = q
-      },
-      setPartsCatPath: (p) => {
-        partsCatPath = p
-      },
-      onClose: () => {
-        showPartsCatalogue = false
-        partsCatPath = ''
-        syncRouteUrl('/jobs')
-        render()
-      },
-      setBanner,
-      render
-    })
-
-    bindBikesPanelEvents(wrapper, {
-      getEditingBikeId: () => editingBikeId,
-      setEditingBikeId: (id) => {
-        editingBikeId = id
-      },
-      getExpandedBikeHistoryId: () => expandedBikeHistoryId,
-      setExpandedBikeHistoryId: (id) => {
-        expandedBikeHistoryId = id
-      },
-      setShowAddBikeForm: (val) => {
-        showAddBikeForm = val
-      },
-      onToggleCollapsed: () => {
-        const curCollapsed =
-          bikesSectionCollapsed !== null
-            ? bikesSectionCollapsed
-            : (localFirst.state.bikes || []).length > 12
-        bikesSectionCollapsed = !curCollapsed
-        render()
-      },
-      onShowMoreBikes: () => {
-        visibleBikesLimit += 24
-        render()
-      },
-      setBanner,
-      render
-    })
-
-    wrapper.querySelector('#btn-show-more-jobs')?.addEventListener('click', () => {
-      visibleJobsLimit += 40
-      render()
-    })
-
-    wrapper.querySelectorAll('.job-card[data-job-href]').forEach((card) => {
-      const openCardJob = () => {
-        const href = card.getAttribute('data-job-href')
-        if (href) {
-          navigateApp(app, href)
-        }
+    Object.defineProperties(ctx, {
+    backupBannerDismissed: {
+      get: () => backupBannerDismissed,
+      set: (value) => {
+        backupBannerDismissed = value
       }
-      card.addEventListener('click', (e) => {
-        if (
-          e.target?.closest?.('a, button, select, option, input, textarea, label, .bike-history-drawer')
-        ) {
-          return
-        }
-        const selectionText =
-          typeof window !== 'undefined' && typeof window.getSelection === 'function'
-            ? String(window.getSelection()?.toString() || '')
-            : ''
-        if (selectionText.trim().length > 0) return
-        openCardJob()
-      })
-      card.addEventListener('keydown', (e) => {
-        if (e.target !== card) return
-        if (e.key === 'Enter' || e.key === ' ') {
-          e.preventDefault()
-          openCardJob()
-        }
-      })
+    },
+    bikeFilterId: {
+      get: () => bikeFilterId,
+      set: (value) => {
+        bikeFilterId = value
+      }
+    },
+    bikesSectionCollapsed: {
+      get: () => bikesSectionCollapsed,
+      set: (value) => {
+        bikesSectionCollapsed = value
+      }
+    },
+    cachedCustomerIndex: {
+      get: () => cachedCustomerIndex,
+      set: (value) => {
+        cachedCustomerIndex = value
+      }
+    },
+    cachedCustomers: {
+      get: () => cachedCustomers,
+      set: (value) => {
+        cachedCustomers = value
+      }
+    },
+    customerDrillPath: {
+      get: () => customerDrillPath,
+      set: (value) => {
+        customerDrillPath = value
+      }
+    },
+    customerSearchQuery: {
+      get: () => customerSearchQuery,
+      set: (value) => {
+        customerSearchQuery = value
+      }
+    },
+    deskCheckInPrintPlacard: {
+      get: () => deskCheckInPrintPlacard,
+      set: (value) => {
+        deskCheckInPrintPlacard = value
+      }
+    },
+    editingBikeId: {
+      get: () => editingBikeId,
+      set: (value) => {
+        editingBikeId = value
+      }
+    },
+    editingCustomerId: {
+      get: () => editingCustomerId,
+      set: (value) => {
+        editingCustomerId = value
+      }
+    },
+    editingPartId: {
+      get: () => editingPartId,
+      set: (value) => {
+        editingPartId = value
+      }
+    },
+    editingShopPageId: {
+      get: () => editingShopPageId,
+      set: (value) => {
+        editingShopPageId = value
+      }
+    },
+    expandedBikeHistoryId: {
+      get: () => expandedBikeHistoryId,
+      set: (value) => {
+        expandedBikeHistoryId = value
+      }
+    },
+    expandedCustomerId: {
+      get: () => expandedCustomerId,
+      set: (value) => {
+        expandedCustomerId = value
+      }
+    },
+    explicitNewBikeForCustomer: {
+      get: () => explicitNewBikeForCustomer,
+      set: (value) => {
+        explicitNewBikeForCustomer = value
+      }
+    },
+    isInShopOwnerSetup: {
+      get: () => isInShopOwnerSetup,
+      set: (value) => {
+        isInShopOwnerSetup = value
+      }
+    },
+    newJobCustomerPath: {
+      get: () => newJobCustomerPath,
+      set: (value) => {
+        newJobCustomerPath = value
+      }
+    },
+    newJobCustomerSearchQuery: {
+      get: () => newJobCustomerSearchQuery,
+      set: (value) => {
+        newJobCustomerSearchQuery = value
+      }
+    },
+    partsCatPath: {
+      get: () => partsCatPath,
+      set: (value) => {
+        partsCatPath = value
+      }
+    },
+    partsSearchQuery: {
+      get: () => partsSearchQuery,
+      set: (value) => {
+        partsSearchQuery = value
+      }
+    },
+    pendingNotificationPromptJob: {
+      get: () => pendingNotificationPromptJob,
+      set: (value) => {
+        pendingNotificationPromptJob = value
+      }
+    },
+    prefillBikeColor: {
+      get: () => prefillBikeColor,
+      set: (value) => {
+        prefillBikeColor = value
+      }
+    },
+    prefillCustomerEmail: {
+      get: () => prefillCustomerEmail,
+      set: (value) => {
+        prefillCustomerEmail = value
+      }
+    },
+    prefillCustomerName: {
+      get: () => prefillCustomerName,
+      set: (value) => {
+        prefillCustomerName = value
+      }
+    },
+    prefillCustomerPhone: {
+      get: () => prefillCustomerPhone,
+      set: (value) => {
+        prefillCustomerPhone = value
+      }
+    },
+    prefillMake: {
+      get: () => prefillMake,
+      set: (value) => {
+        prefillMake = value
+      }
+    },
+    prefillModel: {
+      get: () => prefillModel,
+      set: (value) => {
+        prefillModel = value
+      }
+    },
+    preselectedBikeId: {
+      get: () => preselectedBikeId,
+      set: (value) => {
+        preselectedBikeId = value
+      }
+    },
+    preselectedCustomerId: {
+      get: () => preselectedCustomerId,
+      set: (value) => {
+        preselectedCustomerId = value
+      }
+    },
+    showAddBikeForm: {
+      get: () => showAddBikeForm,
+      set: (value) => {
+        showAddBikeForm = value
+      }
+    },
+    showAddCustomerForm: {
+      get: () => showAddCustomerForm,
+      set: (value) => {
+        showAddCustomerForm = value
+      }
+    },
+    showCreateForm: {
+      get: () => showCreateForm,
+      set: (value) => {
+        showCreateForm = value
+      }
+    },
+    showCustomersPanel: {
+      get: () => showCustomersPanel,
+      set: (value) => {
+        showCustomersPanel = value
+      }
+    },
+    showDeskCheckInModal: {
+      get: () => showDeskCheckInModal,
+      set: (value) => {
+        showDeskCheckInModal = value
+      }
+    },
+    showImportForm: {
+      get: () => showImportForm,
+      set: (value) => {
+        showImportForm = value
+      }
+    },
+    showPartsCatalogue: {
+      get: () => showPartsCatalogue,
+      set: (value) => {
+        showPartsCatalogue = value
+      }
+    },
+    showRoleSwitcher: {
+      get: () => showRoleSwitcher,
+      set: (value) => {
+        showRoleSwitcher = value
+      }
+    },
+    showShopPages: {
+      get: () => showShopPages,
+      set: (value) => {
+        showShopPages = value
+      }
+    },
+    statusBannerMsg: {
+      get: () => statusBannerMsg,
+      set: (value) => {
+        statusBannerMsg = value
+      }
+    },
+    visibleBikesLimit: {
+      get: () => visibleBikesLimit,
+      set: (value) => {
+        visibleBikesLimit = value
+      }
+    },
+    visibleJobsLimit: {
+      get: () => visibleJobsLimit,
+      set: (value) => {
+        visibleJobsLimit = value
+      }
+    },
     })
 
-    const toggleAddBikeBtn = wrapper.querySelector('#btn-toggle-add-bike')
-    if (toggleAddBikeBtn) {
-      toggleAddBikeBtn.addEventListener('click', () => {
-        showAddBikeForm = !showAddBikeForm
-        showDeskCheckInModal = false
-        deskCheckInPrintPlacard = false
-        showCreateForm = false
-        showCustomersPanel = false
-        showShopPages = false
-        showImportForm = false
-        showPartsCatalogue = false
-        syncRouteUrl('/jobs')
-        render()
-      })
-    }
-
-    wrapper.querySelectorAll('[data-action="new-job-for-bike"]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        resetNewJobFormState({ clearHash: true })
-        preselectedBikeId = btn.getAttribute('data-bike-id') || ''
-        const pickedBike = preselectedBikeId ? localFirst.getBike(preselectedBikeId) : null
-        preselectedCustomerId = pickedBike?.customerId || ''
-        showCreateForm = true
-        showDeskCheckInModal = false
-        deskCheckInPrintPlacard = false
-        showCustomersPanel = false
-        showAddBikeForm = false
-        showImportForm = false
-        showPartsCatalogue = false
-        syncRouteUrl('/jobs/new')
-        render()
-      })
-    })
-
-    wrapper.querySelectorAll('[data-action="filter-by-bike"]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const bId = btn.getAttribute('data-bike-id')
-        bikeFilterId = bikeFilterId === bId ? '' : bId
-        render()
-      })
-    })
-
-    const clearBikeFilterBtn = wrapper.querySelector('#btn-clear-bike-filter')
-    if (clearBikeFilterBtn) {
-      clearBikeFilterBtn.addEventListener('click', () => {
-        bikeFilterId = ''
-        render()
-      })
-    }
+    bindJobsDashboardEvents(wrapper, ctx)
 
     const readCreateFormFieldsIntoDraft = () => {
       if (!showCreateForm || !wrapper.querySelector('[data-testid="create-job-panel"]')) {

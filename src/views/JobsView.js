@@ -3,74 +3,30 @@ import { renderRoleOnboarding } from './RoleOnboarding.js'
 import { emptyOtherDraft } from '../otherPart.js'
 import { bindProfileConflictEvents } from '../conflictPrompt.js'
 import { formatUserError } from '../core/errorMessages.js'
-import { primeFreewheelAudio } from '../core/freewheelSound.js'
 import {
   escapeHtml,
   roleLabelFor,
   slugToShopId,
-  checkURLHashForDeviceSync,
-  preserveEmulatorQuery,
   navigateApp,
   verifySignOffBadges,
-  parseNewJobDraftFromHash,
-  writeNewJobDraftToUrlHash
+  parseNewJobDraftFromHash
 } from './viewUtils.js'
 import { bindShareModalEvents } from './jobs/ShareModal.js'
 import { renderCreateJobFormHtml } from './jobs/createJobFormHtml.js'
 import { renderJobsDashboardHtml } from './jobs/dashboardHtml.js'
 import {
   bindDeskCheckInModalEvents,
-  getOrCreateActiveDeskToken,
   rotateActiveDeskToken,
   isDeskTokenClaimed
 } from './jobs/DeskCheckInModal.js'
 import { bindAwaitingPartsEvents } from './jobs/AwaitingPartsPanel.js'
 import { bindJobsDashboardEvents } from './jobs/dashboardEvents.js'
 import { bindNewJobFormEvents } from './jobs/newJobFormEvents.js'
+import { createJobsViewHelpers } from './jobs/jobsViewHelpers.js'
 import { buildCustomerIndex } from './jobs/CustomersPanel.js'
 
 export { renderRoleOnboarding }
 
-function parseShareHashOrQuery() {
-  if (typeof window === 'undefined') return null
-  const hash = window.location.hash || ''
-  const search = window.location.search || ''
-
-  if (hash.startsWith('#share-invite?') || hash.startsWith('#share?')) {
-    const isInvite = hash.startsWith('#share-invite?')
-    const qStr = hash.substring(hash.indexOf('?') + 1)
-    const params = new URLSearchParams(qStr)
-    const docId = params.get('col') || params.get('docId') || params.get('id')
-    if (docId) {
-      return {
-        isInvite,
-        docId,
-        token: params.get('token') || '',
-        password: params.get('pwd') || params.get('password') || '',
-        editorSecret: params.get('ed') || '',
-        readOnly: params.get('ro') === '1' && params.get('editor') !== '1',
-        chat: params.get('chat') === '1'
-      }
-    }
-  }
-
-  if (search) {
-    const params = new URLSearchParams(search)
-    const docId = params.get('share') || params.get('col')
-    if (docId) {
-      return {
-        isInvite: Boolean(params.get('token')),
-        docId,
-        token: params.get('token') || '',
-        password: params.get('pwd') || params.get('password') || '',
-        editorSecret: params.get('ed') || '',
-        readOnly: params.get('ro') === '1' && params.get('editor') !== '1',
-        chat: params.get('chat') === '1'
-      }
-    }
-  }
-  return null
-}
 
 export function renderJobsView(container, app, params = {}, routeMeta = {}) {
   const wrapper = document.createElement('div')
@@ -278,460 +234,433 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
     window.addEventListener('pointercancel', onPointerRelease, true)
   }
 
-  function prepareDeskCheckInPage() {
-    if (!activeDeskCheckInToken || isDeskTokenClaimed(activeDeskCheckInToken)) {
-      activeDeskCheckInToken = getOrCreateActiveDeskToken()
-    }
-    const profile = localFirst.state?.profile || {}
-    const hasBookingKey = Boolean(
-      profile.bookingEncryptionPublicKey && profile.bookingEncryptionPrivateKeyJwk
-    )
-    const hasClientId = Boolean(localFirst.CLIENT_ID)
-    if (hasBookingKey && hasClientId) {
-      deskCheckInKeyReady = true
-      localFirst.startShopBookingInboxListener?.().catch(() => {})
-      return
-    }
-    deskCheckInKeyReady = false
-    if (deskCheckInInitInFlight) return
-    deskCheckInInitInFlight = true
-    Promise.all([
-      localFirst.CryptoKeys.getOrCreateUserKeyPair(),
-      hasBookingKey
-        ? Promise.resolve({
-            publicKeyBase64: profile.bookingEncryptionPublicKey,
-            privateKeyJwk: profile.bookingEncryptionPrivateKeyJwk
-          })
-        : localFirst.CryptoKeys.getOrCreateBookingKeyPair()
-    ])
-      .then(([userKp, bookingKp]) => {
-        if (userKp?.publicKeyBase64) {
-          localFirst.CLIENT_ID = userKp.publicKeyBase64
-        }
-        if (
-          bookingKp?.publicKeyBase64 &&
-          bookingKp?.privateKeyJwk &&
-          localFirst.state?.profile
-        ) {
-          const changed =
-            localFirst.state.profile.bookingEncryptionPublicKey !== bookingKp.publicKeyBase64 ||
-            localFirst.state.profile.bookingEncryptionPrivateKeyJwk !== bookingKp.privateKeyJwk
-          if (changed) {
-            localFirst.state.profile.bookingEncryptionPublicKey = bookingKp.publicKeyBase64
-            localFirst.state.profile.bookingEncryptionPrivateKeyJwk = bookingKp.privateKeyJwk
-            localFirst.saveState()
-          }
-        }
-        localFirst.startShopBookingInboxListener?.().catch(() => {})
-      })
-      .catch(() => {})
-      .finally(() => {
-        deskCheckInInitInFlight = false
-        deskCheckInKeyReady = true
-        if (showDeskCheckInModal && !destroyed) render()
-      })
-  }
-
-  function ensurePublicShopsSubscription() {
-    if (unsubPublicShops) return
-    if (
-      localFirst.state?.role === 'customer' &&
-      app &&
-      typeof app.getPublicShops === 'function'
-    ) {
-      unsubPublicShops = app.getPublicShops((shops) => {
-        remotePublicShops = Array.isArray(shops) ? shops : []
-        localFirst.maybeAutoSelectDefaultShop(remotePublicShops).catch(() => {})
-        if (
-          showCreateForm &&
-          localFirst.state.role === 'customer' &&
-          typeof syncCreateFormShopContext === 'function'
-        ) {
-          syncCreateFormShopContext()
-        }
-      })
-    }
-  }
-
-  function ensureShopBookingInboxSubscription() {
-    if (typeof localFirst.canManageCustomers === 'function' && localFirst.canManageCustomers()) {
-      primeFreewheelAudio()
-      if (typeof localFirst.startShopBookingInboxListener === 'function') {
-        localFirst.startShopBookingInboxListener().catch(() => {})
+  const ctx = { app, wrapper, render, createCustomPartId }
+  Object.defineProperties(ctx, {
+    activeDeskCheckInToken: {
+      get: () => activeDeskCheckInToken,
+      set: (value) => {
+        activeDeskCheckInToken = value
       }
-    } else if (typeof localFirst.stopShopBookingInboxListener === 'function') {
-      localFirst.stopShopBookingInboxListener()
-    }
-  }
-
-  function navigateToNotificationsPage(jobObj = null) {
-    const targetUrl = jobObj && jobObj.id ? `/notifications?job=${encodeURIComponent(jobObj.id)}` : '/notifications'
-    const fullUrl = preserveEmulatorQuery(targetUrl)
-    const usedRouter = navigateApp(app, fullUrl, { allowLocationFallback: false })
-    if (
-      !usedRouter &&
-      typeof window !== 'undefined' &&
-      window.location &&
-      typeof window.history?.pushState === 'function'
-    ) {
-      window.history.pushState(window.history.state || {}, '', fullUrl)
-    }
-    return usedRouter
-  }
-
-  function syncRouteUrl(targetPath) {
-    if (
-      !app ||
-      !app.router ||
-      typeof window === 'undefined' ||
-      !window.history ||
-      typeof window.history.pushState !== 'function'
-    ) {
-      return
-    }
-    const cleanTarget = String(targetPath || '/jobs').replace(/\/+$/, '') || '/'
-    const curPath = (window.location.pathname || '/').replace(/\/+$/, '') || '/'
-    if (curPath === cleanTarget) return
-    if (typeof app.router.record === 'function') {
-      app.router.record(preserveEmulatorQuery(cleanTarget))
-    } else {
-      window.history.pushState(window.history.state || {}, '', preserveEmulatorQuery(cleanTarget))
-    }
-    if (app.route) {
-      app.route.path = cleanTarget
-    }
-    if (typeof window.dispatchEvent === 'function') {
-      window.dispatchEvent(new CustomEvent('bikefix-route-change', { detail: { path: cleanTarget } }))
-    }
-  }
-
-  function resetNewJobFormState({ clearHash = true } = {}) {
-    preselectedBikeId = ''
-    preselectedCustomerId = ''
-    explicitNewBikeForCustomer = false
-    newJobCustomerSearchQuery = ''
-    newJobCustomerPath = []
-    prefillMake = ''
-    prefillModel = ''
-    prefillCustomerName = ''
-    prefillCustomerPhone = ''
-    prefillCustomerEmail = ''
-    prefillBikeColor = ''
-    prefillDue = ''
-    prefillStatus = ''
-    prefillDropOff = ''
-    prefillNotes = ''
-    prefillTriage = []
-    pendingNewJobParts = []
-    pendingDeepLinkParts = []
-    newJobPartSearchQuery = ''
-    newJobPartCatPath = ''
-    newJobOtherFormOpen = false
-    newJobOtherDraft = emptyOtherDraft()
-    newJobMaxPriceValue = '45'
-    if (clearHash) {
-      writeNewJobDraftToUrlHash(null)
-    }
-  }
-
-  function applyPendingDeepLinkParts() {
-    if (pendingDeepLinkParts.length === 0) return
-    const selectable = localFirst.getSelectablePartsForRole()
-    const isStaff = localFirst.state?.role && localFirst.state.role !== 'customer'
-    const remaining = []
-    pendingDeepLinkParts.forEach((entry) => {
-      if (entry?.type === 'other' && String(entry.title || '').trim()) {
-        pendingNewJobParts.push({
-          partId: createCustomPartId(),
-          custom: true,
-          title: String(entry.title).trim(),
-          itemPrice: Math.max(0, Number(entry.itemPrice) || 0),
-          labourPrice: Math.max(0, Number(entry.labourPrice) || 0),
-          num: Math.max(1, parseInt(entry.num || 1, 10) || 1)
-        })
-        return
+    },
+    activeShareModalJobId: {
+      get: () => activeShareModalJobId,
+      set: (value) => {
+        activeShareModalJobId = value
       }
-      const pid = typeof entry === 'string' ? entry : entry?.partId
-      const qty = Math.max(1, parseInt(entry?.num || 1, 10) || 1)
-      if (!pid) return
-      const catPart =
-        (Array.isArray(selectable) ? selectable.find((p) => p && p.id === pid) : null) ||
-        (isStaff ? localFirst.getPart(pid) : null)
-      if (!catPart) {
-        remaining.push({ partId: pid, num: qty })
-        return
+    },
+    backupBannerDismissed: {
+      get: () => backupBannerDismissed,
+      set: (value) => {
+        backupBannerDismissed = value
       }
-      const existing = pendingNewJobParts.find((item) => item.partId === catPart.id)
-      if (existing) {
-        existing.num = qty
-      } else {
-        pendingNewJobParts.push({
-          partId: catPart.id,
-          title: catPart.title,
-          make: catPart.make || '',
-          jobDescription: catPart.jobDescription || catPart.content || '',
-          itemPrice: +catPart.itemPrice || 0,
-          labourPrice: +catPart.labourPrice || 0,
-          num: qty
-        })
+    },
+    bikeFilterId: {
+      get: () => bikeFilterId,
+      set: (value) => {
+        bikeFilterId = value
       }
-    })
-    pendingDeepLinkParts = remaining
-  }
-
-  function activateDeepLinkedShop(targetShop) {
-    if (!targetShop || localFirst.isWorkshopStaffRole()) return
-    const existingPk =
-      localFirst.getSelectedShopId() === targetShop ? localFirst.getSelectedShopPublicKey() : ''
-    localFirst.setSelectedShop(targetShop, existingPk)
-    if (typeof localFirst.importPublicPartsForShop === 'function') {
-      localFirst
-        .importPublicPartsForShop(targetShop)
-        .then(() => {
-          applyPendingDeepLinkParts()
-          if (!wrapper.isConnected) return
-          if (showCreateForm && typeof syncCreateFormShopContext === 'function') {
-            syncCreateFormShopContext()
-          } else {
-            render()
-          }
-        })
-        .catch(() => {})
-    }
-  }
-
-  if (pendingDeepLinkShopId) {
-    if (localFirst.isWorkshopStaffRole()) {
-      pendingDeepLinkShopId = ''
-    } else if (localFirst.hasRole()) {
-      activateDeepLinkedShop(pendingDeepLinkShopId)
-      pendingDeepLinkShopId = ''
-    } else {
-      // Still mark the shop as selected immediately so the persistent footer informs the visitor
-      localFirst.setSelectedShop(pendingDeepLinkShopId)
-    }
-  }
-  applyPendingDeepLinkParts()
-
-  function setBanner(msg, type = 'info') {
-    statusBannerMsg = msg
-    statusBannerType = type
-    render()
-  }
-
-  function getMergedAvailableShopsForCustomer() {
-    const base = localFirst.getAvailableShops()
-    const byId = new Map(base.map((s) => [s.shopId, { ...s }]))
-    ;(remotePublicShops || []).forEach((b) => {
-      if (!b || !b.shopId) return
-      const existing = byId.get(b.shopId)
-      byId.set(b.shopId, {
-        shopId: b.shopId,
-        shopName: b.shopName || existing?.shopName || b.shopId,
-        geohash: b.geohash || existing?.geohash || '',
-        openingHours: b.openingHours || existing?.openingHours || '',
-        phone: b.phone || existing?.phone || '',
-        publicKey: b.ownerPublicKey || b.publicKey || existing?.publicKey || '',
-        bookingEncryptionPublicKey:
-          b.bookingEncryptionPublicKey || existing?.bookingEncryptionPublicKey || '',
-        instantBookingEnabled:
-          b.instantBookingEnabled !== undefined
-            ? Boolean(b.instantBookingEnabled)
-            : Boolean(existing?.instantBookingEnabled),
-        instantBookingSince:
-          b.instantBookingSince !== undefined
-            ? String(b.instantBookingSince || '').trim()
-            : String(existing?.instantBookingSince || '').trim(),
-        instantBookingUpdatedAt:
-          Number(b.instantBookingUpdatedAt || 0) ||
-          Number(existing?.instantBookingUpdatedAt || 0) ||
-          0,
-        publicPartCount: Array.isArray(b.publicParts) ? b.publicParts.length : 0,
-        _bundle: b
-      })
-    })
-    return Array.from(byId.values())
-      .filter((s) => localFirst.isShopEligibleForPublicMap(s))
-      .sort((a, b) =>
-        String(a.shopName || a.shopId).localeCompare(String(b.shopName || b.shopId))
-      )
-  }
-
-  function handleUrlShareImport() {
-    const syncPairPromise = checkURLHashForDeviceSync()
-    if (syncPairPromise && typeof syncPairPromise.then === 'function') {
-      syncPairPromise
-        .then((res) => {
-          if (res) {
-            setBanner(
-              `Device connected. Sync is ready (Channel ${res.code}).`,
-              'success'
-            )
-          }
-        })
-        .catch((err) => {
-          setBanner(formatUserError(err, { kind: 'pairing' }), 'error')
-        })
-      return
-    }
-
-    const shareInfo = parseShareHashOrQuery()
-    if (!shareInfo || !shareInfo.docId) return
-
-    const { isInvite, docId, token, password, editorSecret, readOnly, chat } = shareInfo
-    const isCustomerTrackingQrScan = Boolean(readOnly && !isInvite && password)
-    const wasFreshDevice = !localFirst.hasRole()
-    if (typeof window !== 'undefined' && window.history && window.history.replaceState) {
-      window.history.replaceState(
-        {},
-        '',
-        `${window.location.pathname}${window.location.search || ''}`
-      )
-    }
-
-    const importJob = (pwdToUse) => {
-      if (!pwdToUse) {
-        showImportForm = true
-        setBanner(`Enter the share key/password to unlock shared job ${docId}.`, 'info')
-        return
+    },
+    bikesSectionCollapsed: {
+      get: () => bikesSectionCollapsed,
+      set: (value) => {
+        bikesSectionCollapsed = value
       }
-      if (wasFreshDevice && isCustomerTrackingQrScan) {
-        isImportingCustomerQr = true
-        customerQrImportError = ''
+    },
+    cachedCustomerIndex: {
+      get: () => cachedCustomerIndex,
+      set: (value) => {
+        cachedCustomerIndex = value
       }
-      setBanner('Loading shared job...', 'info')
-      const preStep =
-        isInvite && token
-          ? localFirst.SyncTargets.Firestore.redeemShareInviteToken(docId, token)
-          : !readOnly && editorSecret
-            ? localFirst.SyncTargets.Firestore.registerUserPublicKeyForChat(docId, pwdToUse, {
-                mode: 'editor',
-                editorSecret
-              })
-            : chat
-              ? localFirst.SyncTargets.Firestore.registerUserPublicKeyForChat(docId, pwdToUse, {
-                  mode: 'chat'
-                })
-              : Promise.resolve()
-
-      preStep
-        .then(() =>
-          localFirst.SyncTargets.Firestore.downloadPerHabitBackup(docId, pwdToUse, {
-            readOnly: isInvite ? false : readOnly
-          })
-        )
-        .then((decryptedJob) => {
-          if (!decryptedJob) throw new Error('Could not load shared job')
-          if (!localFirst.hasRole() && isCustomerTrackingQrScan) {
-            const custDisplayName =
-              String(decryptedJob.customer?.name || '').trim() || 'Cyclist'
-            localFirst.setRole('customer', { displayName: custDisplayName })
-            if (app) {
-              app.user = {
-                uid: localFirst.CLIENT_ID,
-                role: 'customer',
-                displayName: custDisplayName
-              }
-            }
-          }
-          return localFirst.saveJob(decryptedJob).then(() => {
-            localFirst.SyncTargets.Firestore.startPerHabitLiveSync(decryptedJob)
-            isImportingCustomerQr = false
-            customerQrImportError = ''
-            if (isCustomerTrackingQrScan && app && app.router && typeof app.router.replace === 'function') {
-              const qs =
-                typeof window !== 'undefined' && window.location ? window.location.search || '' : ''
-              app.router.replace(`/jobs/${encodeURIComponent(decryptedJob.id)}${qs}`)
-              return
-            }
-            setBanner(
-              `Shared job "${decryptedJob.name}" verified & saved locally!`,
-              'success'
-            )
-          })
-        })
-        .catch((err) => {
-          const friendly = formatUserError(err, { kind: 'shared_job' })
-          if (isImportingCustomerQr) {
-            isImportingCustomerQr = false
-            customerQrImportError = friendly
-            render()
-            return
-          }
-          setBanner(friendly, 'error')
-        })
-    }
-
-    importJob(password)
-  }
-
-  function importSharedLinkOrCode(rawInput, explicitPwd = '', asReadOnly = undefined) {
-    const trimmed = (rawInput || '').trim()
-    if (!trimmed) return
-
-    let docId = trimmed
-    let pwd = explicitPwd.trim()
-    let token = ''
-    let editorSecret = ''
-    let readOnly =
-      asReadOnly !== undefined ? asReadOnly : localFirst.state.role === 'customer'
-    let chat = true
-
-    if (trimmed.includes('#share') || trimmed.includes('?')) {
-      const qIdx = trimmed.indexOf('?')
-      if (qIdx !== -1) {
-        const params = new URLSearchParams(trimmed.substring(qIdx + 1))
-        docId = params.get('col') || params.get('docId') || params.get('share') || docId
-        pwd = params.get('pwd') || params.get('password') || pwd
-        token = params.get('token') || ''
-        editorSecret = params.get('ed') || ''
-        if (params.get('editor') === '1' || token) readOnly = false
-        else if (params.get('ro') === '1') readOnly = true
+    },
+    cachedCustomers: {
+      get: () => cachedCustomers,
+      set: (value) => {
+        cachedCustomers = value
       }
-    } else if (trimmed.includes(':')) {
-      const [idPart, pwdPart] = trimmed.split(':')
-      docId = idPart.trim()
-      if (!pwd && pwdPart) pwd = pwdPart.trim()
-    }
-
-    if (!docId || !pwd) {
-      setBanner(
-        'Please provide both the Share ID and Share Key (or paste a full share link).',
-        'error'
-      )
-      return
-    }
-
-    setBanner('Loading shared job...', 'info')
-    const preStep = token
-      ? localFirst.SyncTargets.Firestore.redeemShareInviteToken(docId, token)
-      : !readOnly && editorSecret
-        ? localFirst.SyncTargets.Firestore.registerUserPublicKeyForChat(docId, pwd, {
-            mode: 'editor',
-            editorSecret
-          })
-        : chat
-          ? localFirst.SyncTargets.Firestore.registerUserPublicKeyForChat(docId, pwd, {
-              mode: 'chat'
-            })
-          : Promise.resolve()
-
-    preStep
-      .then(() =>
-        localFirst.SyncTargets.Firestore.downloadPerHabitBackup(docId, pwd, { readOnly })
-      )
-      .then((decryptedJob) => {
-        if (!decryptedJob) throw new Error('Shared job not found')
-        return localFirst.saveJob(decryptedJob).then(() => {
-          localFirst.SyncTargets.Firestore.startPerHabitLiveSync(decryptedJob)
-          showImportForm = false
-          setBanner(`Verified and imported shared job "${decryptedJob.name}"!`, 'success')
-        })
-      })
-      .catch((err) => {
-        setBanner(formatUserError(err, { kind: 'shared_job' }), 'error')
-      })
-  }
+    },
+    customerDrillPath: {
+      get: () => customerDrillPath,
+      set: (value) => {
+        customerDrillPath = value
+      }
+    },
+    customerQrImportError: {
+      get: () => customerQrImportError,
+      set: (value) => {
+        customerQrImportError = value
+      }
+    },
+    customerSearchQuery: {
+      get: () => customerSearchQuery,
+      set: (value) => {
+        customerSearchQuery = value
+      }
+    },
+    deskCheckInInitInFlight: {
+      get: () => deskCheckInInitInFlight,
+      set: (value) => {
+        deskCheckInInitInFlight = value
+      }
+    },
+    deskCheckInKeyReady: {
+      get: () => deskCheckInKeyReady,
+      set: (value) => {
+        deskCheckInKeyReady = value
+      }
+    },
+    deskCheckInPrintPlacard: {
+      get: () => deskCheckInPrintPlacard,
+      set: (value) => {
+        deskCheckInPrintPlacard = value
+      }
+    },
+    destroyed: {
+      get: () => destroyed,
+      set: (value) => {
+        destroyed = value
+      }
+    },
+    editingBikeId: {
+      get: () => editingBikeId,
+      set: (value) => {
+        editingBikeId = value
+      }
+    },
+    editingCustomerId: {
+      get: () => editingCustomerId,
+      set: (value) => {
+        editingCustomerId = value
+      }
+    },
+    editingPartId: {
+      get: () => editingPartId,
+      set: (value) => {
+        editingPartId = value
+      }
+    },
+    editingShopPageId: {
+      get: () => editingShopPageId,
+      set: (value) => {
+        editingShopPageId = value
+      }
+    },
+    expandedBikeHistoryId: {
+      get: () => expandedBikeHistoryId,
+      set: (value) => {
+        expandedBikeHistoryId = value
+      }
+    },
+    expandedCustomerId: {
+      get: () => expandedCustomerId,
+      set: (value) => {
+        expandedCustomerId = value
+      }
+    },
+    explicitNewBikeForCustomer: {
+      get: () => explicitNewBikeForCustomer,
+      set: (value) => {
+        explicitNewBikeForCustomer = value
+      }
+    },
+    isImportingCustomerQr: {
+      get: () => isImportingCustomerQr,
+      set: (value) => {
+        isImportingCustomerQr = value
+      }
+    },
+    isInShopOwnerSetup: {
+      get: () => isInShopOwnerSetup,
+      set: (value) => {
+        isInShopOwnerSetup = value
+      }
+    },
+    lastObservedSelectedShopId: {
+      get: () => lastObservedSelectedShopId,
+      set: (value) => {
+        lastObservedSelectedShopId = value
+      }
+    },
+    newJobCustomerPath: {
+      get: () => newJobCustomerPath,
+      set: (value) => {
+        newJobCustomerPath = value
+      }
+    },
+    newJobCustomerSearchQuery: {
+      get: () => newJobCustomerSearchQuery,
+      set: (value) => {
+        newJobCustomerSearchQuery = value
+      }
+    },
+    newJobMaxPriceValue: {
+      get: () => newJobMaxPriceValue,
+      set: (value) => {
+        newJobMaxPriceValue = value
+      }
+    },
+    newJobOtherDraft: {
+      get: () => newJobOtherDraft,
+      set: (value) => {
+        newJobOtherDraft = value
+      }
+    },
+    newJobOtherFormOpen: {
+      get: () => newJobOtherFormOpen,
+      set: (value) => {
+        newJobOtherFormOpen = value
+      }
+    },
+    newJobPartCatPath: {
+      get: () => newJobPartCatPath,
+      set: (value) => {
+        newJobPartCatPath = value
+      }
+    },
+    newJobPartSearchQuery: {
+      get: () => newJobPartSearchQuery,
+      set: (value) => {
+        newJobPartSearchQuery = value
+      }
+    },
+    newJobShopImportStatus: {
+      get: () => newJobShopImportStatus,
+      set: (value) => {
+        newJobShopImportStatus = value
+      }
+    },
+    partsCatPath: {
+      get: () => partsCatPath,
+      set: (value) => {
+        partsCatPath = value
+      }
+    },
+    partsSearchQuery: {
+      get: () => partsSearchQuery,
+      set: (value) => {
+        partsSearchQuery = value
+      }
+    },
+    pendingDeepLinkParts: {
+      get: () => pendingDeepLinkParts,
+      set: (value) => {
+        pendingDeepLinkParts = value
+      }
+    },
+    pendingDeepLinkShopId: {
+      get: () => pendingDeepLinkShopId,
+      set: (value) => {
+        pendingDeepLinkShopId = value
+      }
+    },
+    pendingNewJobParts: {
+      get: () => pendingNewJobParts,
+      set: (value) => {
+        pendingNewJobParts = value
+      }
+    },
+    pendingNotificationPromptJob: {
+      get: () => pendingNotificationPromptJob,
+      set: (value) => {
+        pendingNotificationPromptJob = value
+      }
+    },
+    prefillBikeColor: {
+      get: () => prefillBikeColor,
+      set: (value) => {
+        prefillBikeColor = value
+      }
+    },
+    prefillCustomerEmail: {
+      get: () => prefillCustomerEmail,
+      set: (value) => {
+        prefillCustomerEmail = value
+      }
+    },
+    prefillCustomerName: {
+      get: () => prefillCustomerName,
+      set: (value) => {
+        prefillCustomerName = value
+      }
+    },
+    prefillCustomerPhone: {
+      get: () => prefillCustomerPhone,
+      set: (value) => {
+        prefillCustomerPhone = value
+      }
+    },
+    prefillDropOff: {
+      get: () => prefillDropOff,
+      set: (value) => {
+        prefillDropOff = value
+      }
+    },
+    prefillDue: {
+      get: () => prefillDue,
+      set: (value) => {
+        prefillDue = value
+      }
+    },
+    prefillMake: {
+      get: () => prefillMake,
+      set: (value) => {
+        prefillMake = value
+      }
+    },
+    prefillModel: {
+      get: () => prefillModel,
+      set: (value) => {
+        prefillModel = value
+      }
+    },
+    prefillNotes: {
+      get: () => prefillNotes,
+      set: (value) => {
+        prefillNotes = value
+      }
+    },
+    prefillStatus: {
+      get: () => prefillStatus,
+      set: (value) => {
+        prefillStatus = value
+      }
+    },
+    prefillTriage: {
+      get: () => prefillTriage,
+      set: (value) => {
+        prefillTriage = value
+      }
+    },
+    preselectedBikeId: {
+      get: () => preselectedBikeId,
+      set: (value) => {
+        preselectedBikeId = value
+      }
+    },
+    preselectedCustomerId: {
+      get: () => preselectedCustomerId,
+      set: (value) => {
+        preselectedCustomerId = value
+      }
+    },
+    remotePublicShops: {
+      get: () => remotePublicShops,
+      set: (value) => {
+        remotePublicShops = value
+      }
+    },
+    shareModalPrintMode: {
+      get: () => shareModalPrintMode,
+      set: (value) => {
+        shareModalPrintMode = value
+      }
+    },
+    shopMenuLoadFor: {
+      get: () => shopMenuLoadFor,
+      set: (value) => {
+        shopMenuLoadFor = value
+      }
+    },
+    showAddBikeForm: {
+      get: () => showAddBikeForm,
+      set: (value) => {
+        showAddBikeForm = value
+      }
+    },
+    showAddCustomerForm: {
+      get: () => showAddCustomerForm,
+      set: (value) => {
+        showAddCustomerForm = value
+      }
+    },
+    showCreateForm: {
+      get: () => showCreateForm,
+      set: (value) => {
+        showCreateForm = value
+      }
+    },
+    showCustomersPanel: {
+      get: () => showCustomersPanel,
+      set: (value) => {
+        showCustomersPanel = value
+      }
+    },
+    showDeskCheckInModal: {
+      get: () => showDeskCheckInModal,
+      set: (value) => {
+        showDeskCheckInModal = value
+      }
+    },
+    showImportForm: {
+      get: () => showImportForm,
+      set: (value) => {
+        showImportForm = value
+      }
+    },
+    showPartsCatalogue: {
+      get: () => showPartsCatalogue,
+      set: (value) => {
+        showPartsCatalogue = value
+      }
+    },
+    showRoleSwitcher: {
+      get: () => showRoleSwitcher,
+      set: (value) => {
+        showRoleSwitcher = value
+      }
+    },
+    showShopPages: {
+      get: () => showShopPages,
+      set: (value) => {
+        showShopPages = value
+      }
+    },
+    statusBannerMsg: {
+      get: () => statusBannerMsg,
+      set: (value) => {
+        statusBannerMsg = value
+      }
+    },
+    statusBannerType: {
+      get: () => statusBannerType,
+      set: (value) => {
+        statusBannerType = value
+      }
+    },
+    syncCreateFormShopContext: {
+      get: () => syncCreateFormShopContext,
+      set: (value) => {
+        syncCreateFormShopContext = value
+      }
+    },
+    unsubPublicShops: {
+      get: () => unsubPublicShops,
+      set: (value) => {
+        unsubPublicShops = value
+      }
+    },
+    visibleBikesLimit: {
+      get: () => visibleBikesLimit,
+      set: (value) => {
+        visibleBikesLimit = value
+      }
+    },
+    visibleJobsLimit: {
+      get: () => visibleJobsLimit,
+      set: (value) => {
+        visibleJobsLimit = value
+      }
+    },
+  })
+  const helpers = createJobsViewHelpers(wrapper, ctx)
+  Object.assign(ctx, {
+    setBanner: helpers.setBanner,
+    resetNewJobFormState: helpers.resetNewJobFormState,
+    syncRouteUrl: helpers.syncRouteUrl,
+    navigateToNotificationsPage: helpers.navigateToNotificationsPage,
+    applyPendingDeepLinkParts: helpers.applyPendingDeepLinkParts,
+    getMergedAvailableShopsForCustomer: helpers.getMergedAvailableShopsForCustomer,
+    importSharedLinkOrCode: helpers.importSharedLinkOrCode
+  })
 
   function render() {
     if (isImportingCustomerQr) {
@@ -796,11 +725,11 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
             const targetShop = pendingDeepLinkShopId
             pendingDeepLinkShopId = ''
             if (!localFirst.isWorkshopStaffRole()) {
-              activateDeepLinkedShop(targetShop)
+              helpers.activateDeepLinkedShop(targetShop)
             }
           }
-          applyPendingDeepLinkParts()
-          handleUrlShareImport()
+          helpers.applyPendingDeepLinkParts()
+          helpers.handleUrlShareImport()
           if (initialQuery.switchRole === '1' && app?.router?.replace) {
             app.router.replace('/jobs')
             return
@@ -832,8 +761,8 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
             showCreateForm = false
             showImportForm = false
             showAddBikeForm = false
-            syncRouteUrl('/desk-qr')
-            prepareDeskCheckInPage()
+            helpers.syncRouteUrl('/desk-qr')
+            helpers.prepareDeskCheckInPage()
             render()
           }
         }
@@ -990,7 +919,7 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
 
     if (showDeskCheckInModal && isShop) {
       if (!activeDeskCheckInToken || isDeskTokenClaimed(activeDeskCheckInToken) || !deskCheckInKeyReady) {
-        prepareDeskCheckInPage()
+        helpers.prepareDeskCheckInPage()
       }
     }
 
@@ -1033,380 +962,12 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
 
   function bindEvents() {
     bindProfileConflictEvents(wrapper, localFirst, (resolved) => {
-      setBanner(
+      helpers.setBanner(
         `Saved chosen shop details (${resolved.shopName || 'Shop'}${resolved.openingHours ? ` • ${resolved.openingHours}` : ''}) and synced across devices.`,
         'success'
       )
     })
 
-    const ctx = {
-      app,
-      render,
-      setBanner,
-      resetNewJobFormState,
-      syncRouteUrl,
-      navigateToNotificationsPage,
-      applyPendingDeepLinkParts,
-      createCustomPartId,
-      getMergedAvailableShopsForCustomer,
-      importSharedLinkOrCode
-    }
-    Object.defineProperties(ctx, {
-    backupBannerDismissed: {
-      get: () => backupBannerDismissed,
-      set: (value) => {
-        backupBannerDismissed = value
-      }
-    },
-    bikeFilterId: {
-      get: () => bikeFilterId,
-      set: (value) => {
-        bikeFilterId = value
-      }
-    },
-    bikesSectionCollapsed: {
-      get: () => bikesSectionCollapsed,
-      set: (value) => {
-        bikesSectionCollapsed = value
-      }
-    },
-    cachedCustomerIndex: {
-      get: () => cachedCustomerIndex,
-      set: (value) => {
-        cachedCustomerIndex = value
-      }
-    },
-    cachedCustomers: {
-      get: () => cachedCustomers,
-      set: (value) => {
-        cachedCustomers = value
-      }
-    },
-    customerDrillPath: {
-      get: () => customerDrillPath,
-      set: (value) => {
-        customerDrillPath = value
-      }
-    },
-    customerSearchQuery: {
-      get: () => customerSearchQuery,
-      set: (value) => {
-        customerSearchQuery = value
-      }
-    },
-    deskCheckInPrintPlacard: {
-      get: () => deskCheckInPrintPlacard,
-      set: (value) => {
-        deskCheckInPrintPlacard = value
-      }
-    },
-    editingBikeId: {
-      get: () => editingBikeId,
-      set: (value) => {
-        editingBikeId = value
-      }
-    },
-    editingCustomerId: {
-      get: () => editingCustomerId,
-      set: (value) => {
-        editingCustomerId = value
-      }
-    },
-    editingPartId: {
-      get: () => editingPartId,
-      set: (value) => {
-        editingPartId = value
-      }
-    },
-    editingShopPageId: {
-      get: () => editingShopPageId,
-      set: (value) => {
-        editingShopPageId = value
-      }
-    },
-    expandedBikeHistoryId: {
-      get: () => expandedBikeHistoryId,
-      set: (value) => {
-        expandedBikeHistoryId = value
-      }
-    },
-    expandedCustomerId: {
-      get: () => expandedCustomerId,
-      set: (value) => {
-        expandedCustomerId = value
-      }
-    },
-    explicitNewBikeForCustomer: {
-      get: () => explicitNewBikeForCustomer,
-      set: (value) => {
-        explicitNewBikeForCustomer = value
-      }
-    },
-    isInShopOwnerSetup: {
-      get: () => isInShopOwnerSetup,
-      set: (value) => {
-        isInShopOwnerSetup = value
-      }
-    },
-    newJobCustomerPath: {
-      get: () => newJobCustomerPath,
-      set: (value) => {
-        newJobCustomerPath = value
-      }
-    },
-    newJobCustomerSearchQuery: {
-      get: () => newJobCustomerSearchQuery,
-      set: (value) => {
-        newJobCustomerSearchQuery = value
-      }
-    },
-    partsCatPath: {
-      get: () => partsCatPath,
-      set: (value) => {
-        partsCatPath = value
-      }
-    },
-    partsSearchQuery: {
-      get: () => partsSearchQuery,
-      set: (value) => {
-        partsSearchQuery = value
-      }
-    },
-    pendingNotificationPromptJob: {
-      get: () => pendingNotificationPromptJob,
-      set: (value) => {
-        pendingNotificationPromptJob = value
-      }
-    },
-    prefillBikeColor: {
-      get: () => prefillBikeColor,
-      set: (value) => {
-        prefillBikeColor = value
-      }
-    },
-    prefillCustomerEmail: {
-      get: () => prefillCustomerEmail,
-      set: (value) => {
-        prefillCustomerEmail = value
-      }
-    },
-    prefillCustomerName: {
-      get: () => prefillCustomerName,
-      set: (value) => {
-        prefillCustomerName = value
-      }
-    },
-    prefillCustomerPhone: {
-      get: () => prefillCustomerPhone,
-      set: (value) => {
-        prefillCustomerPhone = value
-      }
-    },
-    prefillMake: {
-      get: () => prefillMake,
-      set: (value) => {
-        prefillMake = value
-      }
-    },
-    prefillModel: {
-      get: () => prefillModel,
-      set: (value) => {
-        prefillModel = value
-      }
-    },
-    preselectedBikeId: {
-      get: () => preselectedBikeId,
-      set: (value) => {
-        preselectedBikeId = value
-      }
-    },
-    preselectedCustomerId: {
-      get: () => preselectedCustomerId,
-      set: (value) => {
-        preselectedCustomerId = value
-      }
-    },
-    showAddBikeForm: {
-      get: () => showAddBikeForm,
-      set: (value) => {
-        showAddBikeForm = value
-      }
-    },
-    showAddCustomerForm: {
-      get: () => showAddCustomerForm,
-      set: (value) => {
-        showAddCustomerForm = value
-      }
-    },
-    showCreateForm: {
-      get: () => showCreateForm,
-      set: (value) => {
-        showCreateForm = value
-      }
-    },
-    showCustomersPanel: {
-      get: () => showCustomersPanel,
-      set: (value) => {
-        showCustomersPanel = value
-      }
-    },
-    showDeskCheckInModal: {
-      get: () => showDeskCheckInModal,
-      set: (value) => {
-        showDeskCheckInModal = value
-      }
-    },
-    showImportForm: {
-      get: () => showImportForm,
-      set: (value) => {
-        showImportForm = value
-      }
-    },
-    showPartsCatalogue: {
-      get: () => showPartsCatalogue,
-      set: (value) => {
-        showPartsCatalogue = value
-      }
-    },
-    showRoleSwitcher: {
-      get: () => showRoleSwitcher,
-      set: (value) => {
-        showRoleSwitcher = value
-      }
-    },
-    showShopPages: {
-      get: () => showShopPages,
-      set: (value) => {
-        showShopPages = value
-      }
-    },
-    statusBannerMsg: {
-      get: () => statusBannerMsg,
-      set: (value) => {
-        statusBannerMsg = value
-      }
-    },
-    visibleBikesLimit: {
-      get: () => visibleBikesLimit,
-      set: (value) => {
-        visibleBikesLimit = value
-      }
-    },
-    visibleJobsLimit: {
-      get: () => visibleJobsLimit,
-      set: (value) => {
-        visibleJobsLimit = value
-      }
-    },
-    activeShareModalJobId: {
-      get: () => activeShareModalJobId,
-      set: (value) => {
-        activeShareModalJobId = value
-      }
-    },
-    lastObservedSelectedShopId: {
-      get: () => lastObservedSelectedShopId,
-      set: (value) => {
-        lastObservedSelectedShopId = value
-      }
-    },
-    newJobMaxPriceValue: {
-      get: () => newJobMaxPriceValue,
-      set: (value) => {
-        newJobMaxPriceValue = value
-      }
-    },
-    newJobOtherDraft: {
-      get: () => newJobOtherDraft,
-      set: (value) => {
-        newJobOtherDraft = value
-      }
-    },
-    newJobOtherFormOpen: {
-      get: () => newJobOtherFormOpen,
-      set: (value) => {
-        newJobOtherFormOpen = value
-      }
-    },
-    newJobPartCatPath: {
-      get: () => newJobPartCatPath,
-      set: (value) => {
-        newJobPartCatPath = value
-      }
-    },
-    newJobPartSearchQuery: {
-      get: () => newJobPartSearchQuery,
-      set: (value) => {
-        newJobPartSearchQuery = value
-      }
-    },
-    newJobShopImportStatus: {
-      get: () => newJobShopImportStatus,
-      set: (value) => {
-        newJobShopImportStatus = value
-      }
-    },
-    pendingDeepLinkParts: {
-      get: () => pendingDeepLinkParts,
-      set: (value) => {
-        pendingDeepLinkParts = value
-      }
-    },
-    pendingNewJobParts: {
-      get: () => pendingNewJobParts,
-      set: (value) => {
-        pendingNewJobParts = value
-      }
-    },
-    prefillDropOff: {
-      get: () => prefillDropOff,
-      set: (value) => {
-        prefillDropOff = value
-      }
-    },
-    prefillDue: {
-      get: () => prefillDue,
-      set: (value) => {
-        prefillDue = value
-      }
-    },
-    prefillNotes: {
-      get: () => prefillNotes,
-      set: (value) => {
-        prefillNotes = value
-      }
-    },
-    prefillStatus: {
-      get: () => prefillStatus,
-      set: (value) => {
-        prefillStatus = value
-      }
-    },
-    prefillTriage: {
-      get: () => prefillTriage,
-      set: (value) => {
-        prefillTriage = value
-      }
-    },
-    shareModalPrintMode: {
-      get: () => shareModalPrintMode,
-      set: (value) => {
-        shareModalPrintMode = value
-      }
-    },
-    shopMenuLoadFor: {
-      get: () => shopMenuLoadFor,
-      set: (value) => {
-        shopMenuLoadFor = value
-      }
-    },
-    syncCreateFormShopContext: {
-      get: () => syncCreateFormShopContext,
-      set: (value) => {
-        syncCreateFormShopContext = value
-      }
-    },
-    })
 
     bindJobsDashboardEvents(wrapper, ctx)
 
@@ -1438,7 +999,7 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
       onClose: () => {
         showDeskCheckInModal = false
         deskCheckInPrintPlacard = false
-        syncRouteUrl('/jobs')
+        helpers.syncRouteUrl('/jobs')
         render()
       },
       onTogglePrintPlacard: (val) => {
@@ -1468,7 +1029,7 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
     })
   }
 
-  handleUrlShareImport()
+  helpers.handleUrlShareImport()
   render()
 
   const safeBackgroundRender = () => {
@@ -1608,14 +1169,14 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
       return
     }
     if (detail && detail.type === 'role') {
-      ensurePublicShopsSubscription()
-      ensureShopBookingInboxSubscription()
+      helpers.ensurePublicShopsSubscription()
+      helpers.ensureShopBookingInboxSubscription()
     }
     if (
       detail &&
       (detail.type === 'multi_device_sync' || detail.type === 'public_shop_published')
     ) {
-      ensureShopBookingInboxSubscription()
+      helpers.ensureShopBookingInboxSubscription()
     }
     const isSyncEvent = detail && (detail.type === 'multi_device_sync' || detail.type === 'apply')
     if (
@@ -1648,8 +1209,8 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
     }
   })
 
-  ensurePublicShopsSubscription()
-  ensureShopBookingInboxSubscription()
+  helpers.ensurePublicShopsSubscription()
+  helpers.ensureShopBookingInboxSubscription()
 
   return () => {
     destroyed = true

@@ -78,11 +78,21 @@ test used a fixed 60ms sleep (now `vi.waitFor`); `deviceSync.spec.js` paired-dev
   overrides body color/background/font). Kept the `*` reset and body typography rules.
   Verified by line-diff (only the palette block missing) + build + `e2e-routes-offline`.
 
-## Phase 5 — Consistency sweeps
+## Phase 5 — Consistency sweeps ✅
 
-- Logging: ~89 `console.*` sites → one small logger in `core/`.
-- Rendering: 94 `innerHTML`, 424 inline `style=` → standardise on existing escape helpers (`viewUtils.js`/`markdown.js`) for user-derived content.
-- `functions/` is half TS / half JS — finished by Phase 1 deletions.
+- Logging: app `console.*` sites (36 by audit time: 31 warn / 5 error) now route through
+  `src/core/logger.js` (forwards args unchanged; single seam for future filtering/prefixing).
+  Node-side scripts/functions keep native `console` (reviewed, intentional).
+- Rendering audit (77 `innerHTML` assignments): most interpolations already escape via
+  `escapeHtml`/`escapeAttr`/`html`` `; fixed the genuine user-data gaps — banner messages
+  (`statusBannerMsg`/`statusBanner` in Jobs/Job views, which embed job/customer/shop names)
+  and JobView detail fields (`job.name`, customer name/phone, `job.description`, bike
+  make/model, log note/status/date, `bikeColor` style attributes) now escape at render sites.
+  Internal-constant strings (notification rows — one intentionally contains `<code>` markup —
+  option titles) left as-is. Inline `style=`: 425 occurrences are static presentation hints,
+  only ~21 are dynamic (all now escapeAttr/sanitized) — wholesale conversion to classes was
+  assessed as cosmetic churn with cascade risk, not done.
+- `functions/` half-TS/half-JS — finished by Phase 1 deletions.
 
 ## Phase 6 — Test files ✅
 

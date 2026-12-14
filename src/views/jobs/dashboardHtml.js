@@ -477,7 +477,7 @@ export function renderJobsDashboardHtml({
                       data-job-id="${job.id}"
                       data-job-href="${escapeAttr(jobHref)}"
                       tabindex="0"
-                      style="border-left: 5px solid ${bikeColor};"
+                      style="border-left: 5px solid ${escapeAttr(bikeColor)};"
                     >
                       <div class="job-card-header">
                         <div>

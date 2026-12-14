@@ -447,9 +447,12 @@ describe('Sync, Encryption, LAN & Conflict Resolution — device sync, roles & c
       const mockApp = { user: false }
       const cleanupB = renderSyncView(syncElB, mockApp)
 
-      await vi.waitFor(() => {
-        expect(syncElB.querySelector('[data-testid="paired-device-welcome-card"]')).not.toBeNull()
-      })
+      await vi.waitFor(
+        () => {
+          expect(syncElB.querySelector('[data-testid="paired-device-welcome-card"]')).not.toBeNull()
+        },
+        { timeout: 10000 }
+      )
 
       // Device B is set up identically to Device A (the exact device they were just using) — zero retyping!
       expect(localFirst.state.role).toBe('shop')

@@ -2,25 +2,23 @@ import localFirst, { STATUSES, getStatus } from '../localFirst.js'
 import { renderRoleOnboarding } from './RoleOnboarding.js'
 import { emptyOtherDraft } from '../otherPart.js'
 import { bindProfileConflictEvents } from '../conflictPrompt.js'
-import { formatUserError } from '../core/errorMessages.js'
 import {
   escapeHtml,
   roleLabelFor,
   slugToShopId,
-  navigateApp,
   verifySignOffBadges,
   parseNewJobDraftFromHash
 } from './viewUtils.js'
 import { renderCreateJobFormHtml } from './jobs/createJobFormHtml.js'
 import { renderJobsDashboardHtml } from './jobs/dashboardHtml.js'
 import {
-  rotateActiveDeskToken,
   isDeskTokenClaimed
 } from './jobs/DeskCheckInModal.js'
 import { bindJobsDashboardEvents } from './jobs/dashboardEvents.js'
 import { bindNewJobFormEvents } from './jobs/newJobFormEvents.js'
 import { createJobsViewHelpers } from './jobs/jobsViewHelpers.js'
 import { bindJobsListEvents } from './jobs/jobsListEvents.js'
+import { bindJobsViewSubscriptions } from './jobs/jobsSubscriptions.js'
 import { buildCustomerIndex } from './jobs/CustomersPanel.js'
 
 export { renderRoleOnboarding }
@@ -232,7 +230,7 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
     window.addEventListener('pointercancel', onPointerRelease, true)
   }
 
-  const ctx = { app, wrapper, render, createCustomPartId }
+  const ctx = { app, wrapper, render, createCustomPartId, onPointerDownInWrapper, onPointerRelease }
   Object.defineProperties(ctx, {
     activeDeskCheckInToken: { get: () => activeDeskCheckInToken, set: (value) => { activeDeskCheckInToken = value } },
     activeShareModalJobId: { get: () => activeShareModalJobId, set: (value) => { activeShareModalJobId = value } },
@@ -304,6 +302,9 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
     visibleBikesLimit: { get: () => visibleBikesLimit, set: (value) => { visibleBikesLimit = value } },
     visibleJobsLimit: { get: () => visibleJobsLimit, set: (value) => { visibleJobsLimit = value } },
     searchQuery: { get: () => searchQuery, set: (value) => { searchQuery = value } },
+    isPointerActiveInWrapper: { get: () => isPointerActiveInWrapper, set: (value) => { isPointerActiveInWrapper = value } },
+    pendingBackgroundRender: { get: () => pendingBackgroundRender, set: (value) => { pendingBackgroundRender = value } },
+    pointerResetTimer: { get: () => pointerResetTimer, set: (value) => { pointerResetTimer = value } },
   })
   const helpers = createJobsViewHelpers(wrapper, ctx)
   Object.assign(ctx, {
@@ -633,200 +634,5 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
   helpers.handleUrlShareImport()
   render()
 
-  const safeBackgroundRender = () => {
-    if (isPointerActiveInWrapper) {
-      pendingBackgroundRender = true
-      return
-    }
-    const draftValues = new Map()
-    const activeId =
-      typeof document !== 'undefined' &&
-      document.activeElement &&
-      wrapper.contains(document.activeElement)
-        ? document.activeElement.id
-        : ''
-    wrapper
-      .querySelectorAll(
-        '[data-testid="pending-approval-section"] input[id], [data-testid="create-job-panel"] input[id], [data-testid="create-job-panel"] textarea[id]'
-      )
-      .forEach((el) => {
-        if (el.id && (el.value || el.id === activeId)) {
-          draftValues.set(el.id, el.value)
-        }
-      })
-    render()
-    draftValues.forEach((val, id) => {
-      const nextEl = wrapper.querySelector(`#${CSS.escape ? CSS.escape(id) : id}`)
-      if (nextEl && 'value' in nextEl && nextEl.value !== val) {
-        nextEl.value = val
-      }
-      if (nextEl && id === activeId && typeof nextEl.focus === 'function') {
-        nextEl.focus()
-      }
-    })
-  }
-
-  const unsub = localFirst.subscribe((detail) => {
-    if (detail && detail.type === 'job_message_notification' && detail.notification) {
-      const n = detail.notification
-      statusBannerMsg = `New message on "${n.jobName}" from ${n.senderName}: ${n.text}`
-      statusBannerType = 'info'
-    }
-    if (detail && detail.type === 'booking_decision_notification' && detail.booking) {
-      const b = detail.booking
-      if (b.status === 'accepted') {
-        statusBannerMsg = `Accepted by ${b.shopName || 'Bike Shop'}! Confirmed drop-off time: ${b.shopConfirmedTime || b.customerDropOffTime || 'Confirmed'}.`
-        statusBannerType = 'success'
-      } else if (b.status === 'rejected') {
-        statusBannerMsg = `Rejected by ${b.shopName || 'Bike Shop'}. Reason: ${b.rejectionReason || 'No reason given'}`
-        statusBannerType = 'error'
-      }
-      safeBackgroundRender()
-      return
-    }
-    if (showCreateForm && localFirst.state.role === 'customer') {
-      const nextSelectedShopId = localFirst.getSelectedShopId()
-      if (nextSelectedShopId !== lastObservedSelectedShopId) {
-        const hadPreviousShop = Boolean(lastObservedSelectedShopId)
-        lastObservedSelectedShopId = nextSelectedShopId
-        newJobShopImportStatus = ''
-        shopMenuLoadFor = ''
-        if (hadPreviousShop) {
-          pendingNewJobParts = []
-          pendingDeepLinkParts = []
-          newJobMaxPriceValue = '45'
-          newJobOtherFormOpen = false
-          newJobOtherDraft = emptyOtherDraft()
-        }
-        if (typeof syncCreateFormShopContext === 'function') {
-          syncCreateFormShopContext()
-        }
-      }
-    }
-    if (detail && detail.type === 'sync_error') {
-      statusBannerMsg = detail.message || formatUserError(detail.error, { kind: 'channel' })
-      statusBannerType = 'error'
-      safeBackgroundRender()
-      return
-    }
-    if (detail && detail.type === 'shop_verification' && showCreateForm) {
-      const searchEl = wrapper.querySelector('#new-job-part-search')
-      if (searchEl) searchEl.dispatchEvent(new Event('input', { bubbles: true }))
-      return
-    }
-    const handleMatchedDeskClaim = (claimedJob) => {
-      if (!claimedJob || !claimedJob.id) return false
-      const claimedToken = String(claimedJob.booking?.deskToken || '').trim()
-      if (!claimedToken) return false
-      const wasActiveToken = Boolean(activeDeskCheckInToken && claimedToken === activeDeskCheckInToken)
-      if (wasActiveToken) {
-        activeDeskCheckInToken = rotateActiveDeskToken(claimedToken)
-      }
-      if (showDeskCheckInModal && wasActiveToken) {
-        showDeskCheckInModal = false
-        deskCheckInPrintPlacard = false
-        render()
-        if (navigateApp(app, `/jobs/${encodeURIComponent(claimedJob.id)}`)) {
-          return true
-        }
-      }
-      return false
-    }
-
-    if (detail && detail.type === 'incoming_booking' && detail.job) {
-      const incoming = detail.job
-      if (incoming.booking?.walkInCheckIn && handleMatchedDeskClaim(incoming)) {
-        return
-      }
-      const who = incoming.customer?.name || 'Walk-in customer'
-      const bikeLbl = incoming.name || 'a bike'
-      statusBannerMsg = incoming.booking?.walkInCheckIn
-        ? `Walk-in check-in at desk: ${who} (${bikeLbl}) — click Fill Out to add bike details!`
-        : `New booking request from ${who} (${bikeLbl}) — waiting in Pending Approval!`
-      statusBannerType = incoming.booking?.walkInCheckIn ? 'success' : 'info'
-      safeBackgroundRender()
-      return
-    }
-    if (
-      showDeskCheckInModal &&
-      activeDeskCheckInToken &&
-      detail &&
-      (detail.type === 'multi_device_sync' || detail.type === 'apply')
-    ) {
-      const syncedClaim = (localFirst.state.jobs || []).find(
-        (j) => j && j.booking?.deskToken === activeDeskCheckInToken
-      )
-      if (syncedClaim && handleMatchedDeskClaim(syncedClaim)) {
-        return
-      }
-    }
-    if (
-      detail &&
-      (detail.type === 'booking_request_sent' || detail.type === 'booking_request_queued')
-    ) {
-      if (!showCreateForm) {
-        safeBackgroundRender()
-      }
-      return
-    }
-    if (detail && detail.type === 'role') {
-      helpers.ensurePublicShopsSubscription()
-      helpers.ensureShopBookingInboxSubscription()
-    }
-    if (
-      detail &&
-      (detail.type === 'multi_device_sync' || detail.type === 'public_shop_published')
-    ) {
-      helpers.ensureShopBookingInboxSubscription()
-    }
-    const isSyncEvent = detail && (detail.type === 'multi_device_sync' || detail.type === 'apply')
-    if (
-      isSyncEvent &&
-      statusBannerMsg.includes('waiting in Pending Approval') &&
-      localFirst.getPendingApprovalBookings().length === 0
-    ) {
-      statusBannerMsg = ''
-    }
-    const isTypingInPartsForm =
-      showPartsCatalogue &&
-      (Boolean(editingPartId) ||
-        Boolean(wrapper.querySelector('#cat-part-title')?.value.trim()))
-    const isTypingInCustomersForm =
-      showCustomersPanel &&
-      (showAddCustomerForm || Boolean(editingCustomerId) || Boolean(customerSearchQuery.trim()))
-    if (
-      !showRoleSwitcher &&
-      !isInShopOwnerSetup &&
-      !showCreateForm &&
-      !showImportForm &&
-      !showAddBikeForm &&
-      !showShopPages &&
-      !activeShareModalJobId &&
-      !showDeskCheckInModal &&
-      !isTypingInCustomersForm &&
-      (!showPartsCatalogue || (isSyncEvent && !isTypingInPartsForm))
-    ) {
-      safeBackgroundRender()
-    }
-  })
-
-  helpers.ensurePublicShopsSubscription()
-  helpers.ensureShopBookingInboxSubscription()
-
-  return () => {
-    destroyed = true
-    unsub()
-    if (typeof unsubPublicShops === 'function') unsubPublicShops()
-    if (pointerResetTimer) {
-      clearTimeout(pointerResetTimer)
-      pointerResetTimer = null
-    }
-    wrapper.removeEventListener('pointerdown', onPointerDownInWrapper, true)
-    wrapper.removeEventListener('mousedown', onPointerDownInWrapper, true)
-    if (typeof window !== 'undefined') {
-      window.removeEventListener('pointerup', onPointerRelease, true)
-      window.removeEventListener('mouseup', onPointerRelease, true)
-      window.removeEventListener('pointercancel', onPointerRelease, true)
-    }
-  }
+  return bindJobsViewSubscriptions(wrapper, ctx, helpers)
 }

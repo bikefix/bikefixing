@@ -11,18 +11,16 @@ import {
   verifySignOffBadges,
   parseNewJobDraftFromHash
 } from './viewUtils.js'
-import { bindShareModalEvents } from './jobs/ShareModal.js'
 import { renderCreateJobFormHtml } from './jobs/createJobFormHtml.js'
 import { renderJobsDashboardHtml } from './jobs/dashboardHtml.js'
 import {
-  bindDeskCheckInModalEvents,
   rotateActiveDeskToken,
   isDeskTokenClaimed
 } from './jobs/DeskCheckInModal.js'
-import { bindAwaitingPartsEvents } from './jobs/AwaitingPartsPanel.js'
 import { bindJobsDashboardEvents } from './jobs/dashboardEvents.js'
 import { bindNewJobFormEvents } from './jobs/newJobFormEvents.js'
 import { createJobsViewHelpers } from './jobs/jobsViewHelpers.js'
+import { bindJobsListEvents } from './jobs/jobsListEvents.js'
 import { buildCustomerIndex } from './jobs/CustomersPanel.js'
 
 export { renderRoleOnboarding }
@@ -236,420 +234,76 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
 
   const ctx = { app, wrapper, render, createCustomPartId }
   Object.defineProperties(ctx, {
-    activeDeskCheckInToken: {
-      get: () => activeDeskCheckInToken,
-      set: (value) => {
-        activeDeskCheckInToken = value
-      }
-    },
-    activeShareModalJobId: {
-      get: () => activeShareModalJobId,
-      set: (value) => {
-        activeShareModalJobId = value
-      }
-    },
-    backupBannerDismissed: {
-      get: () => backupBannerDismissed,
-      set: (value) => {
-        backupBannerDismissed = value
-      }
-    },
-    bikeFilterId: {
-      get: () => bikeFilterId,
-      set: (value) => {
-        bikeFilterId = value
-      }
-    },
-    bikesSectionCollapsed: {
-      get: () => bikesSectionCollapsed,
-      set: (value) => {
-        bikesSectionCollapsed = value
-      }
-    },
-    cachedCustomerIndex: {
-      get: () => cachedCustomerIndex,
-      set: (value) => {
-        cachedCustomerIndex = value
-      }
-    },
-    cachedCustomers: {
-      get: () => cachedCustomers,
-      set: (value) => {
-        cachedCustomers = value
-      }
-    },
-    customerDrillPath: {
-      get: () => customerDrillPath,
-      set: (value) => {
-        customerDrillPath = value
-      }
-    },
-    customerQrImportError: {
-      get: () => customerQrImportError,
-      set: (value) => {
-        customerQrImportError = value
-      }
-    },
-    customerSearchQuery: {
-      get: () => customerSearchQuery,
-      set: (value) => {
-        customerSearchQuery = value
-      }
-    },
-    deskCheckInInitInFlight: {
-      get: () => deskCheckInInitInFlight,
-      set: (value) => {
-        deskCheckInInitInFlight = value
-      }
-    },
-    deskCheckInKeyReady: {
-      get: () => deskCheckInKeyReady,
-      set: (value) => {
-        deskCheckInKeyReady = value
-      }
-    },
-    deskCheckInPrintPlacard: {
-      get: () => deskCheckInPrintPlacard,
-      set: (value) => {
-        deskCheckInPrintPlacard = value
-      }
-    },
-    destroyed: {
-      get: () => destroyed,
-      set: (value) => {
-        destroyed = value
-      }
-    },
-    editingBikeId: {
-      get: () => editingBikeId,
-      set: (value) => {
-        editingBikeId = value
-      }
-    },
-    editingCustomerId: {
-      get: () => editingCustomerId,
-      set: (value) => {
-        editingCustomerId = value
-      }
-    },
-    editingPartId: {
-      get: () => editingPartId,
-      set: (value) => {
-        editingPartId = value
-      }
-    },
-    editingShopPageId: {
-      get: () => editingShopPageId,
-      set: (value) => {
-        editingShopPageId = value
-      }
-    },
-    expandedBikeHistoryId: {
-      get: () => expandedBikeHistoryId,
-      set: (value) => {
-        expandedBikeHistoryId = value
-      }
-    },
-    expandedCustomerId: {
-      get: () => expandedCustomerId,
-      set: (value) => {
-        expandedCustomerId = value
-      }
-    },
-    explicitNewBikeForCustomer: {
-      get: () => explicitNewBikeForCustomer,
-      set: (value) => {
-        explicitNewBikeForCustomer = value
-      }
-    },
-    isImportingCustomerQr: {
-      get: () => isImportingCustomerQr,
-      set: (value) => {
-        isImportingCustomerQr = value
-      }
-    },
-    isInShopOwnerSetup: {
-      get: () => isInShopOwnerSetup,
-      set: (value) => {
-        isInShopOwnerSetup = value
-      }
-    },
-    lastObservedSelectedShopId: {
-      get: () => lastObservedSelectedShopId,
-      set: (value) => {
-        lastObservedSelectedShopId = value
-      }
-    },
-    newJobCustomerPath: {
-      get: () => newJobCustomerPath,
-      set: (value) => {
-        newJobCustomerPath = value
-      }
-    },
-    newJobCustomerSearchQuery: {
-      get: () => newJobCustomerSearchQuery,
-      set: (value) => {
-        newJobCustomerSearchQuery = value
-      }
-    },
-    newJobMaxPriceValue: {
-      get: () => newJobMaxPriceValue,
-      set: (value) => {
-        newJobMaxPriceValue = value
-      }
-    },
-    newJobOtherDraft: {
-      get: () => newJobOtherDraft,
-      set: (value) => {
-        newJobOtherDraft = value
-      }
-    },
-    newJobOtherFormOpen: {
-      get: () => newJobOtherFormOpen,
-      set: (value) => {
-        newJobOtherFormOpen = value
-      }
-    },
-    newJobPartCatPath: {
-      get: () => newJobPartCatPath,
-      set: (value) => {
-        newJobPartCatPath = value
-      }
-    },
-    newJobPartSearchQuery: {
-      get: () => newJobPartSearchQuery,
-      set: (value) => {
-        newJobPartSearchQuery = value
-      }
-    },
-    newJobShopImportStatus: {
-      get: () => newJobShopImportStatus,
-      set: (value) => {
-        newJobShopImportStatus = value
-      }
-    },
-    partsCatPath: {
-      get: () => partsCatPath,
-      set: (value) => {
-        partsCatPath = value
-      }
-    },
-    partsSearchQuery: {
-      get: () => partsSearchQuery,
-      set: (value) => {
-        partsSearchQuery = value
-      }
-    },
-    pendingDeepLinkParts: {
-      get: () => pendingDeepLinkParts,
-      set: (value) => {
-        pendingDeepLinkParts = value
-      }
-    },
-    pendingDeepLinkShopId: {
-      get: () => pendingDeepLinkShopId,
-      set: (value) => {
-        pendingDeepLinkShopId = value
-      }
-    },
-    pendingNewJobParts: {
-      get: () => pendingNewJobParts,
-      set: (value) => {
-        pendingNewJobParts = value
-      }
-    },
-    pendingNotificationPromptJob: {
-      get: () => pendingNotificationPromptJob,
-      set: (value) => {
-        pendingNotificationPromptJob = value
-      }
-    },
-    prefillBikeColor: {
-      get: () => prefillBikeColor,
-      set: (value) => {
-        prefillBikeColor = value
-      }
-    },
-    prefillCustomerEmail: {
-      get: () => prefillCustomerEmail,
-      set: (value) => {
-        prefillCustomerEmail = value
-      }
-    },
-    prefillCustomerName: {
-      get: () => prefillCustomerName,
-      set: (value) => {
-        prefillCustomerName = value
-      }
-    },
-    prefillCustomerPhone: {
-      get: () => prefillCustomerPhone,
-      set: (value) => {
-        prefillCustomerPhone = value
-      }
-    },
-    prefillDropOff: {
-      get: () => prefillDropOff,
-      set: (value) => {
-        prefillDropOff = value
-      }
-    },
-    prefillDue: {
-      get: () => prefillDue,
-      set: (value) => {
-        prefillDue = value
-      }
-    },
-    prefillMake: {
-      get: () => prefillMake,
-      set: (value) => {
-        prefillMake = value
-      }
-    },
-    prefillModel: {
-      get: () => prefillModel,
-      set: (value) => {
-        prefillModel = value
-      }
-    },
-    prefillNotes: {
-      get: () => prefillNotes,
-      set: (value) => {
-        prefillNotes = value
-      }
-    },
-    prefillStatus: {
-      get: () => prefillStatus,
-      set: (value) => {
-        prefillStatus = value
-      }
-    },
-    prefillTriage: {
-      get: () => prefillTriage,
-      set: (value) => {
-        prefillTriage = value
-      }
-    },
-    preselectedBikeId: {
-      get: () => preselectedBikeId,
-      set: (value) => {
-        preselectedBikeId = value
-      }
-    },
-    preselectedCustomerId: {
-      get: () => preselectedCustomerId,
-      set: (value) => {
-        preselectedCustomerId = value
-      }
-    },
-    remotePublicShops: {
-      get: () => remotePublicShops,
-      set: (value) => {
-        remotePublicShops = value
-      }
-    },
-    shareModalPrintMode: {
-      get: () => shareModalPrintMode,
-      set: (value) => {
-        shareModalPrintMode = value
-      }
-    },
-    shopMenuLoadFor: {
-      get: () => shopMenuLoadFor,
-      set: (value) => {
-        shopMenuLoadFor = value
-      }
-    },
-    showAddBikeForm: {
-      get: () => showAddBikeForm,
-      set: (value) => {
-        showAddBikeForm = value
-      }
-    },
-    showAddCustomerForm: {
-      get: () => showAddCustomerForm,
-      set: (value) => {
-        showAddCustomerForm = value
-      }
-    },
-    showCreateForm: {
-      get: () => showCreateForm,
-      set: (value) => {
-        showCreateForm = value
-      }
-    },
-    showCustomersPanel: {
-      get: () => showCustomersPanel,
-      set: (value) => {
-        showCustomersPanel = value
-      }
-    },
-    showDeskCheckInModal: {
-      get: () => showDeskCheckInModal,
-      set: (value) => {
-        showDeskCheckInModal = value
-      }
-    },
-    showImportForm: {
-      get: () => showImportForm,
-      set: (value) => {
-        showImportForm = value
-      }
-    },
-    showPartsCatalogue: {
-      get: () => showPartsCatalogue,
-      set: (value) => {
-        showPartsCatalogue = value
-      }
-    },
-    showRoleSwitcher: {
-      get: () => showRoleSwitcher,
-      set: (value) => {
-        showRoleSwitcher = value
-      }
-    },
-    showShopPages: {
-      get: () => showShopPages,
-      set: (value) => {
-        showShopPages = value
-      }
-    },
-    statusBannerMsg: {
-      get: () => statusBannerMsg,
-      set: (value) => {
-        statusBannerMsg = value
-      }
-    },
-    statusBannerType: {
-      get: () => statusBannerType,
-      set: (value) => {
-        statusBannerType = value
-      }
-    },
-    syncCreateFormShopContext: {
-      get: () => syncCreateFormShopContext,
-      set: (value) => {
-        syncCreateFormShopContext = value
-      }
-    },
-    unsubPublicShops: {
-      get: () => unsubPublicShops,
-      set: (value) => {
-        unsubPublicShops = value
-      }
-    },
-    visibleBikesLimit: {
-      get: () => visibleBikesLimit,
-      set: (value) => {
-        visibleBikesLimit = value
-      }
-    },
-    visibleJobsLimit: {
-      get: () => visibleJobsLimit,
-      set: (value) => {
-        visibleJobsLimit = value
-      }
-    },
+    activeDeskCheckInToken: { get: () => activeDeskCheckInToken, set: (value) => { activeDeskCheckInToken = value } },
+    activeShareModalJobId: { get: () => activeShareModalJobId, set: (value) => { activeShareModalJobId = value } },
+    backupBannerDismissed: { get: () => backupBannerDismissed, set: (value) => { backupBannerDismissed = value } },
+    bikeFilterId: { get: () => bikeFilterId, set: (value) => { bikeFilterId = value } },
+    bikesSectionCollapsed: { get: () => bikesSectionCollapsed, set: (value) => { bikesSectionCollapsed = value } },
+    cachedCustomerIndex: { get: () => cachedCustomerIndex, set: (value) => { cachedCustomerIndex = value } },
+    cachedCustomers: { get: () => cachedCustomers, set: (value) => { cachedCustomers = value } },
+    customerDrillPath: { get: () => customerDrillPath, set: (value) => { customerDrillPath = value } },
+    customerQrImportError: { get: () => customerQrImportError, set: (value) => { customerQrImportError = value } },
+    customerSearchQuery: { get: () => customerSearchQuery, set: (value) => { customerSearchQuery = value } },
+    deskCheckInInitInFlight: { get: () => deskCheckInInitInFlight, set: (value) => { deskCheckInInitInFlight = value } },
+    deskCheckInKeyReady: { get: () => deskCheckInKeyReady, set: (value) => { deskCheckInKeyReady = value } },
+    deskCheckInPrintPlacard: { get: () => deskCheckInPrintPlacard, set: (value) => { deskCheckInPrintPlacard = value } },
+    destroyed: { get: () => destroyed, set: (value) => { destroyed = value } },
+    editingBikeId: { get: () => editingBikeId, set: (value) => { editingBikeId = value } },
+    editingCustomerId: { get: () => editingCustomerId, set: (value) => { editingCustomerId = value } },
+    editingPartId: { get: () => editingPartId, set: (value) => { editingPartId = value } },
+    editingShopPageId: { get: () => editingShopPageId, set: (value) => { editingShopPageId = value } },
+    expandedBikeHistoryId: { get: () => expandedBikeHistoryId, set: (value) => { expandedBikeHistoryId = value } },
+    expandedCustomerId: { get: () => expandedCustomerId, set: (value) => { expandedCustomerId = value } },
+    explicitNewBikeForCustomer: { get: () => explicitNewBikeForCustomer, set: (value) => { explicitNewBikeForCustomer = value } },
+    isImportingCustomerQr: { get: () => isImportingCustomerQr, set: (value) => { isImportingCustomerQr = value } },
+    isInShopOwnerSetup: { get: () => isInShopOwnerSetup, set: (value) => { isInShopOwnerSetup = value } },
+    lastObservedSelectedShopId: { get: () => lastObservedSelectedShopId, set: (value) => { lastObservedSelectedShopId = value } },
+    newJobCustomerPath: { get: () => newJobCustomerPath, set: (value) => { newJobCustomerPath = value } },
+    newJobCustomerSearchQuery: { get: () => newJobCustomerSearchQuery, set: (value) => { newJobCustomerSearchQuery = value } },
+    newJobMaxPriceValue: { get: () => newJobMaxPriceValue, set: (value) => { newJobMaxPriceValue = value } },
+    newJobOtherDraft: { get: () => newJobOtherDraft, set: (value) => { newJobOtherDraft = value } },
+    newJobOtherFormOpen: { get: () => newJobOtherFormOpen, set: (value) => { newJobOtherFormOpen = value } },
+    newJobPartCatPath: { get: () => newJobPartCatPath, set: (value) => { newJobPartCatPath = value } },
+    newJobPartSearchQuery: { get: () => newJobPartSearchQuery, set: (value) => { newJobPartSearchQuery = value } },
+    newJobShopImportStatus: { get: () => newJobShopImportStatus, set: (value) => { newJobShopImportStatus = value } },
+    partsCatPath: { get: () => partsCatPath, set: (value) => { partsCatPath = value } },
+    partsSearchQuery: { get: () => partsSearchQuery, set: (value) => { partsSearchQuery = value } },
+    pendingDeepLinkParts: { get: () => pendingDeepLinkParts, set: (value) => { pendingDeepLinkParts = value } },
+    pendingDeepLinkShopId: { get: () => pendingDeepLinkShopId, set: (value) => { pendingDeepLinkShopId = value } },
+    pendingNewJobParts: { get: () => pendingNewJobParts, set: (value) => { pendingNewJobParts = value } },
+    pendingNotificationPromptJob: { get: () => pendingNotificationPromptJob, set: (value) => { pendingNotificationPromptJob = value } },
+    prefillBikeColor: { get: () => prefillBikeColor, set: (value) => { prefillBikeColor = value } },
+    prefillCustomerEmail: { get: () => prefillCustomerEmail, set: (value) => { prefillCustomerEmail = value } },
+    prefillCustomerName: { get: () => prefillCustomerName, set: (value) => { prefillCustomerName = value } },
+    prefillCustomerPhone: { get: () => prefillCustomerPhone, set: (value) => { prefillCustomerPhone = value } },
+    prefillDropOff: { get: () => prefillDropOff, set: (value) => { prefillDropOff = value } },
+    prefillDue: { get: () => prefillDue, set: (value) => { prefillDue = value } },
+    prefillMake: { get: () => prefillMake, set: (value) => { prefillMake = value } },
+    prefillModel: { get: () => prefillModel, set: (value) => { prefillModel = value } },
+    prefillNotes: { get: () => prefillNotes, set: (value) => { prefillNotes = value } },
+    prefillStatus: { get: () => prefillStatus, set: (value) => { prefillStatus = value } },
+    prefillTriage: { get: () => prefillTriage, set: (value) => { prefillTriage = value } },
+    preselectedBikeId: { get: () => preselectedBikeId, set: (value) => { preselectedBikeId = value } },
+    preselectedCustomerId: { get: () => preselectedCustomerId, set: (value) => { preselectedCustomerId = value } },
+    remotePublicShops: { get: () => remotePublicShops, set: (value) => { remotePublicShops = value } },
+    shareModalPrintMode: { get: () => shareModalPrintMode, set: (value) => { shareModalPrintMode = value } },
+    shopMenuLoadFor: { get: () => shopMenuLoadFor, set: (value) => { shopMenuLoadFor = value } },
+    showAddBikeForm: { get: () => showAddBikeForm, set: (value) => { showAddBikeForm = value } },
+    showAddCustomerForm: { get: () => showAddCustomerForm, set: (value) => { showAddCustomerForm = value } },
+    showCreateForm: { get: () => showCreateForm, set: (value) => { showCreateForm = value } },
+    showCustomersPanel: { get: () => showCustomersPanel, set: (value) => { showCustomersPanel = value } },
+    showDeskCheckInModal: { get: () => showDeskCheckInModal, set: (value) => { showDeskCheckInModal = value } },
+    showImportForm: { get: () => showImportForm, set: (value) => { showImportForm = value } },
+    showPartsCatalogue: { get: () => showPartsCatalogue, set: (value) => { showPartsCatalogue = value } },
+    showRoleSwitcher: { get: () => showRoleSwitcher, set: (value) => { showRoleSwitcher = value } },
+    showShopPages: { get: () => showShopPages, set: (value) => { showShopPages = value } },
+    statusBannerMsg: { get: () => statusBannerMsg, set: (value) => { statusBannerMsg = value } },
+    statusBannerType: { get: () => statusBannerType, set: (value) => { statusBannerType = value } },
+    syncCreateFormShopContext: { get: () => syncCreateFormShopContext, set: (value) => { syncCreateFormShopContext = value } },
+    unsubPublicShops: { get: () => unsubPublicShops, set: (value) => { unsubPublicShops = value } },
+    visibleBikesLimit: { get: () => visibleBikesLimit, set: (value) => { visibleBikesLimit = value } },
+    visibleJobsLimit: { get: () => visibleJobsLimit, set: (value) => { visibleJobsLimit = value } },
+    searchQuery: { get: () => searchQuery, set: (value) => { searchQuery = value } },
   })
   const helpers = createJobsViewHelpers(wrapper, ctx)
   Object.assign(ctx, {
@@ -973,60 +627,7 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
 
     bindNewJobFormEvents(wrapper, ctx)
 
-    const searchInput = wrapper.querySelector('#jobs-search-input')
-    if (searchInput) {
-      searchInput.addEventListener('input', (e) => {
-        searchQuery = e.target.value
-        render()
-        const refocused = wrapper.querySelector('#jobs-search-input')
-        if (refocused) {
-          refocused.focus()
-          refocused.setSelectionRange(searchQuery.length, searchQuery.length)
-        }
-      })
-    }
-
-    wrapper.querySelectorAll('[data-action="change-status"]').forEach((sel) => {
-      sel.addEventListener('change', () => {
-        const jobId = sel.getAttribute('data-job-id')
-        localFirst.updateJobStatus(jobId, sel.value)
-      })
-    })
-
-    bindAwaitingPartsEvents(wrapper, { onChanged: () => render() })
-
-    bindDeskCheckInModalEvents(wrapper, {
-      onClose: () => {
-        showDeskCheckInModal = false
-        deskCheckInPrintPlacard = false
-        helpers.syncRouteUrl('/jobs')
-        render()
-      },
-      onTogglePrintPlacard: (val) => {
-        deskCheckInPrintPlacard = Boolean(val)
-        render()
-      },
-      onRotateToken: () => {
-        activeDeskCheckInToken = rotateActiveDeskToken(activeDeskCheckInToken)
-        deskCheckInPrintPlacard = false
-        render()
-      }
-    })
-
-    bindShareModalEvents(wrapper, {
-      getActiveShareModalJobId: () => activeShareModalJobId,
-      onClose: () => {
-        activeShareModalJobId = null
-        shareModalPrintMode = null
-        showDeskCheckInModal = false
-        deskCheckInPrintPlacard = false
-        render()
-      },
-      onSetPrintMode: (mode) => {
-        shareModalPrintMode = mode || null
-        render()
-      }
-    })
+    bindJobsListEvents(wrapper, ctx)
   }
 
   helpers.handleUrlShareImport()

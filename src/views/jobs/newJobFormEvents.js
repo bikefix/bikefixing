@@ -1,0 +1,1000 @@
+import localFirst from '../../localFirst.js'
+import {
+  renderGroupedCustomerResultsHtml,
+  bindCustomerPickerNavigation
+} from '../../customerPicker.js'
+import {
+  filterPartsList,
+  renderGroupedPartResultsHtml,
+  bindPartPickerNavigation
+} from '../../partPicker.js'
+import {
+  emptyOtherDraft,
+  bindOtherPartForm,
+  copyPartIntoDraft,
+  resolveOtherPartDraft
+} from '../../otherPart.js'
+import { renderSafeMarkdown } from '../../markdown.js'
+import {
+  escapeAttr,
+  escapeHtml,
+  formatMoney,
+  roleLabelFor,
+  renderPartPickerRowHtml,
+  renderOtherPartPickerOptionHtml,
+  renderOtherPartFormHtml,
+  writeNewJobDraftToUrlHash
+} from '../viewUtils.js'
+import { filterCustomersList, formatBikeShortLabel } from './CustomersPanel.js'
+
+export function bindNewJobFormEvents(wrapper, ctx) {
+    const readCreateFormFieldsIntoDraft = () => {
+      if (!ctx.showCreateForm || !wrapper.querySelector('[data-testid="create-job-panel"]')) {
+        return null
+      }
+      const isCustomerRole = localFirst.state?.role === 'customer'
+      const defaultCustomerDisplayName = isCustomerRole
+        ? localFirst.state?.profile?.displayName || roleLabelFor('customer')
+        : ''
+      const makeVal = wrapper.querySelector('#new-bike-make')?.value ?? ''
+      const modelVal = wrapper.querySelector('#new-bike-model')?.value ?? ''
+      const custNameVal = wrapper.querySelector('#new-customer-name')?.value ?? ''
+      const custPhoneVal = wrapper.querySelector('#new-customer-phone')?.value ?? ''
+      const custEmailVal = wrapper.querySelector('#new-customer-email')?.value ?? ''
+      const colorVal = wrapper.querySelector('#new-bike-color')?.value ?? ''
+      const dueVal = wrapper.querySelector('#new-job-due')?.value ?? ''
+      const statusVal = wrapper.querySelector('#new-job-status')?.value ?? ''
+      const dropoffVal = wrapper.querySelector('#new-job-dropoff-time')?.value ?? ''
+      const notesVal = wrapper.querySelector('#new-job-notes')?.value ?? ''
+      const checkedTriageIds = Array.from(
+        wrapper.querySelectorAll('[data-booking-triage-id]:checked')
+      )
+        .map((chk) => chk.getAttribute('data-booking-triage-id') || '')
+        .filter(Boolean)
+
+      ctx.prefillMake = makeVal
+      ctx.prefillModel = modelVal
+      ctx.prefillCustomerName =
+        isCustomerRole && !ctx.prefillCustomerName && custNameVal === defaultCustomerDisplayName
+          ? ''
+          : custNameVal
+      ctx.prefillCustomerPhone = custPhoneVal
+      ctx.prefillCustomerEmail = custEmailVal
+      ctx.prefillBikeColor = colorVal && colorVal.toLowerCase() !== '#33b679' ? colorVal : ''
+      ctx.prefillDue = dueVal && dueVal !== localFirst.getTodayKey() ? dueVal : ''
+      ctx.prefillStatus = statusVal && statusVal !== 'Booked' ? statusVal : ''
+      ctx.prefillDropOff = dropoffVal
+      ctx.prefillNotes = notesVal
+      ctx.prefillTriage = checkedTriageIds
+
+      const combinedParts = []
+      const seenPartIds = new Set()
+      ctx.pendingNewJobParts.forEach((p) => {
+        if (p?.custom) {
+          combinedParts.push({
+            type: 'other',
+            title: p.title,
+            itemPrice: p.itemPrice,
+            labourPrice: p.labourPrice,
+            num: Math.max(1, parseInt(p.num || 1, 10) || 1)
+          })
+          return
+        }
+        if (p && p.partId && !seenPartIds.has(p.partId)) {
+          seenPartIds.add(p.partId)
+          combinedParts.push({ partId: p.partId, num: Math.max(1, parseInt(p.num || 1, 10) || 1) })
+        }
+      })
+      ctx.pendingDeepLinkParts.forEach((p) => {
+        if (p?.type === 'other') {
+          combinedParts.push({
+            type: 'other',
+            title: p.title,
+            itemPrice: p.itemPrice,
+            labourPrice: p.labourPrice,
+            num: Math.max(1, parseInt(p.num || 1, 10) || 1)
+          })
+          return
+        }
+        const pid = typeof p === 'string' ? p : p?.partId
+        if (pid && !seenPartIds.has(pid)) {
+          seenPartIds.add(pid)
+          combinedParts.push({ partId: pid, num: Math.max(1, parseInt(p?.num || 1, 10) || 1) })
+        }
+      })
+
+      return {
+        customerId: ctx.preselectedCustomerId,
+        bikeId: ctx.preselectedBikeId,
+        make: makeVal,
+        model: modelVal,
+        name: ctx.prefillCustomerName,
+        phone: custPhoneVal,
+        email: custEmailVal,
+        color: ctx.prefillBikeColor,
+        due: ctx.prefillDue,
+        status: ctx.prefillStatus,
+        dropoff: dropoffVal,
+        notes: notesVal,
+        parts: combinedParts,
+        triage: checkedTriageIds
+      }
+    }
+
+    const persistNewJobDraftToUrlHash = () => {
+      const draft = readCreateFormFieldsIntoDraft()
+      if (!draft) return
+      writeNewJobDraftToUrlHash(draft)
+    }
+
+    const applySelectedBikeToCreateForm = (nextBikeId, { focusNewBikeInput = false } = {}) => {
+      readCreateFormFieldsIntoDraft()
+      ctx.preselectedBikeId = nextBikeId || ''
+      const pickedBike = ctx.preselectedBikeId ? localFirst.getBike(ctx.preselectedBikeId) : null
+      if (pickedBike) {
+        ctx.explicitNewBikeForCustomer = false
+        if (pickedBike.customerId) {
+          ctx.preselectedCustomerId = pickedBike.customerId
+        }
+        const linkedCust = ctx.preselectedCustomerId
+          ? localFirst.getCustomer(ctx.preselectedCustomerId)
+          : null
+        ctx.prefillMake = pickedBike.make || ''
+        ctx.prefillModel = pickedBike.model || ''
+        ctx.prefillBikeColor =
+          pickedBike.color && pickedBike.color.toLowerCase() !== '#33b679'
+            ? pickedBike.color
+            : ''
+        if (linkedCust?.name || pickedBike.customer?.name) {
+          ctx.prefillCustomerName = linkedCust?.name || pickedBike.customer?.name || ''
+        }
+        if (linkedCust?.phone || pickedBike.phone || pickedBike.customer?.phone) {
+          ctx.prefillCustomerPhone =
+            linkedCust?.phone || pickedBike.phone || pickedBike.customer?.phone || ''
+        }
+        if (linkedCust?.email || pickedBike.customer?.email) {
+          ctx.prefillCustomerEmail = linkedCust?.email || pickedBike.customer?.email || ''
+        }
+      } else {
+        ctx.explicitNewBikeForCustomer = true
+        ctx.prefillMake = ''
+        ctx.prefillModel = ''
+        ctx.prefillBikeColor = ''
+      }
+      ctx.render()
+      persistNewJobDraftToUrlHash()
+      if (!pickedBike && focusNewBikeInput) {
+        wrapper.querySelector('#new-bike-make')?.focus()
+      }
+    }
+
+    const bikeSelect = wrapper.querySelector('#new-job-bike-select')
+    if (bikeSelect) {
+      bikeSelect.addEventListener('change', () => {
+        applySelectedBikeToCreateForm(bikeSelect.value)
+      })
+    }
+
+    wrapper.querySelectorAll('[data-action="pick-customer-bike"]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const bikeId = btn.getAttribute('data-bike-id') || ''
+        applySelectedBikeToCreateForm(bikeId, { focusNewBikeInput: !bikeId })
+      })
+    })
+
+    const renderNewJobCustomerResults = () => {
+      const resultsEl = wrapper.querySelector('#new-job-customer-results')
+      if (!resultsEl) return
+      const q = (ctx.newJobCustomerSearchQuery || '').trim()
+      if (!q && ctx.preselectedCustomerId && ctx.newJobCustomerPath.length === 0) {
+        resultsEl.innerHTML = ''
+        return
+      }
+      const matches = filterCustomersList(ctx.cachedCustomers, q, ctx.cachedCustomerIndex)
+      if (matches.length === 0) {
+        resultsEl.innerHTML = q
+          ? `<div class="panel-hint" style="margin:4px 0 0;">No match for "${escapeHtml(q)}". Enter their details below to add them.</div>`
+          : ''
+        return
+      }
+      resultsEl.innerHTML = renderGroupedCustomerResultsHtml(
+        matches,
+        (c) => {
+          const bikes =
+            ctx.cachedCustomerIndex?.bikesByCustomerId.get(c.id) || localFirst.getBikesForCustomer(c.id)
+          const bikesHint =
+            bikes.length > 0
+              ? bikes
+                  .slice(0, 2)
+                  .map(formatBikeShortLabel)
+                  .filter(Boolean)
+                  .join(', ')
+              : ''
+          return `
+            <button
+              type="button"
+              class="customer-picker-option ${ctx.preselectedCustomerId === c.id ? 'active' : ''}"
+              data-action="pick-existing-customer"
+              data-customer-id="${escapeAttr(c.id)}"
+              data-testid="pick-customer-${escapeAttr(c.id)}"
+            >
+              <span>
+                <strong>${escapeHtml(c.name || c.phone || c.email || 'Customer')}</strong>
+                ${c.phone ? ` &middot; ${escapeHtml(c.phone)}` : ''}
+                ${c.email ? ` &middot; ${escapeHtml(c.email)}` : ''}
+              </span>
+              <span class="panel-hint" style="margin:0;">
+                ${bikes.length} bike${bikes.length === 1 ? '' : 's'}${bikesHint ? ` (${escapeHtml(bikesHint)})` : ''}
+              </span>
+            </button>
+          `
+        },
+        {
+          drillPath: ctx.newJobCustomerPath,
+          selectedCustomerId: ctx.preselectedCustomerId,
+          itemsWrapperClass: 'customer-picker-item-list',
+          itemsWrapperAttrs: 'data-testid="customer-picker-item-grid"'
+        }
+      )
+
+      bindCustomerPickerNavigation(
+        resultsEl,
+        () => ctx.newJobCustomerPath,
+        (nextPath) => {
+          ctx.newJobCustomerPath = nextPath
+          renderNewJobCustomerResults()
+        }
+      )
+
+      resultsEl.querySelectorAll('[data-action="pick-existing-customer"]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const custId = btn.getAttribute('data-customer-id') || ''
+          if (!custId) return
+          readCreateFormFieldsIntoDraft()
+          ctx.preselectedCustomerId = custId
+          ctx.newJobCustomerSearchQuery = ''
+          ctx.newJobCustomerPath = []
+          const custObj =
+            ctx.cachedCustomerIndex?.byId.get(custId) || localFirst.getCustomer(custId) || null
+          const custBikes =
+            ctx.cachedCustomerIndex?.bikesByCustomerId.get(custId) ||
+            localFirst.getBikesForCustomer(custId)
+          const singleBike = custBikes.length === 1 ? custBikes[0] : null
+          ctx.preselectedBikeId = singleBike ? singleBike.id : ''
+          ctx.explicitNewBikeForCustomer = false
+          ctx.prefillCustomerName = custObj?.name || singleBike?.customer?.name || ''
+          ctx.prefillCustomerPhone =
+            custObj?.phone || singleBike?.phone || singleBike?.customer?.phone || ''
+          ctx.prefillCustomerEmail = custObj?.email || singleBike?.customer?.email || ''
+          ctx.prefillMake = singleBike?.make || ''
+          ctx.prefillModel = singleBike?.model || ''
+          ctx.prefillBikeColor =
+            singleBike?.color && singleBike.color.toLowerCase() !== '#33b679'
+              ? singleBike.color
+              : ''
+          ctx.render()
+          persistNewJobDraftToUrlHash()
+        })
+      })
+    }
+
+    const newJobCustomerSearchInput = wrapper.querySelector('#new-job-customer-search')
+    if (newJobCustomerSearchInput) {
+      renderNewJobCustomerResults()
+      newJobCustomerSearchInput.addEventListener('input', (e) => {
+        ctx.newJobCustomerSearchQuery = e.target.value
+        ctx.newJobCustomerPath = []
+        renderNewJobCustomerResults()
+      })
+    }
+
+    const clearSelectedCustomerBtn = wrapper.querySelector('#btn-clear-selected-customer')
+    if (clearSelectedCustomerBtn) {
+      clearSelectedCustomerBtn.addEventListener('click', () => {
+        readCreateFormFieldsIntoDraft()
+        ctx.preselectedCustomerId = ''
+        ctx.preselectedBikeId = ''
+        ctx.explicitNewBikeForCustomer = false
+        ctx.newJobCustomerSearchQuery = ''
+        ctx.newJobCustomerPath = []
+        ctx.prefillCustomerName = ''
+        ctx.prefillCustomerPhone = ''
+        ctx.prefillCustomerEmail = ''
+        ctx.prefillMake = ''
+        ctx.prefillModel = ''
+        ctx.prefillBikeColor = ''
+        ctx.render()
+        persistNewJobDraftToUrlHash()
+        wrapper.querySelector('#new-customer-name')?.focus()
+      })
+    }
+
+    const syncMaxPriceFromSelectedItems = () => {
+      const partsTotal = ctx.pendingNewJobParts.reduce(
+        (acc, item) => acc + ((+item.itemPrice || 0) + (+item.labourPrice || 0)) * (+item.num || 1),
+        0
+      )
+      const baseTotal = partsTotal
+      const nextVal =
+        baseTotal > 0 ? (Math.round(baseTotal * 1.1 * 100) / 100).toFixed(2) : '45'
+      ctx.newJobMaxPriceValue = nextVal
+    }
+
+    const renderNewJobStagedParts = () => {
+      const stagedEl = wrapper.querySelector('#new-job-staged-parts')
+      syncMaxPriceFromSelectedItems()
+      if (!stagedEl) return
+      if (ctx.pendingNewJobParts.length === 0) {
+        stagedEl.innerHTML = ''
+        return
+      }
+      const total = ctx.pendingNewJobParts.reduce(
+        (acc, item) => acc + ((+item.itemPrice || 0) + (+item.labourPrice || 0)) * (+item.num || 1),
+        0
+      )
+      stagedEl.innerHTML = `
+        <div class="staged-parts-header">
+          <strong>Selected Parts (${ctx.pendingNewJobParts.reduce((a, b) => a + (+b.num || 1), 0)})</strong>
+          <span>Total: ${formatMoney(total, ctx.app)}</span>
+        </div>
+        ${ctx.pendingNewJobParts
+          .map((item, idx) => {
+            const lineTotal = ((+item.itemPrice || 0) + (+item.labourPrice || 0)) * (+item.num || 1)
+            const descMd = item.jobDescription || ''
+            return `
+              <div class="staged-part-row" data-staged-part-id="${escapeAttr(item.partId)}" style="flex-wrap: wrap;">
+                <span class="staged-part-title">${escapeAttr(item.title)}</span>
+                <label class="staged-part-qty-wrap">
+                  <span>Qty</span>
+                  <input type="number" min="1" step="1" class="staged-part-qty" data-stage-qty-idx="${idx}" value="${item.num}" />
+                </label>
+                <span class="staged-part-price">${formatMoney(lineTotal, ctx.app)}</span>
+                <button type="button" class="btn btn-text btn-sm" data-remove-staged-part="${idx}" title="Remove part">&times;</button>
+                ${
+                  descMd
+                    ? `<div class="panel-hint" data-testid="staged-part-desc-${escapeAttr(item.partId)}" style="width:100%; margin: 4px 0 0; font-size:0.84rem;">${renderSafeMarkdown(descMd)}</div>`
+                    : ''
+                }
+              </div>
+            `
+          })
+          .join('')}
+      `
+      stagedEl.querySelectorAll('[data-stage-qty-idx]').forEach((qtyInp) => {
+        qtyInp.addEventListener('change', (e) => {
+          const idx = parseInt(qtyInp.getAttribute('data-stage-qty-idx'), 10)
+          const nextQty = Math.max(1, parseInt(e.target.value || '1', 10) || 1)
+          if (ctx.pendingNewJobParts[idx]) {
+            ctx.pendingNewJobParts[idx].num = nextQty
+            renderNewJobStagedParts()
+            persistNewJobDraftToUrlHash()
+          }
+        })
+      })
+      stagedEl.querySelectorAll('[data-remove-staged-part]').forEach((remBtn) => {
+        remBtn.addEventListener('click', () => {
+          const idx = parseInt(remBtn.getAttribute('data-remove-staged-part'), 10)
+          ctx.pendingNewJobParts.splice(idx, 1)
+          renderNewJobStagedParts()
+          persistNewJobDraftToUrlHash()
+        })
+      })
+    }
+
+    const renderNewJobOtherForm = () => {
+      const formWrap = wrapper.querySelector('#new-job-other-part-form')
+      if (!formWrap) return
+      if (!ctx.newJobOtherFormOpen) {
+        formWrap.innerHTML = ''
+        return
+      }
+      formWrap.innerHTML = renderOtherPartFormHtml(
+        'new-job',
+        localFirst.isWorkshopStaffRole(),
+        ctx.newJobOtherDraft
+      )
+      const form = formWrap.querySelector('form')
+      bindOtherPartForm(form, 'new-job', ctx.newJobOtherDraft, renderNewJobOtherForm)
+      form?.addEventListener('submit', async (event) => {
+        event.preventDefault()
+        if (!form.checkValidity()) {
+          form.reportValidity()
+          return
+        }
+        const { part, awaitParts } = await resolveOtherPartDraft(ctx.newJobOtherDraft, {
+          customId: ctx.createCustomPartId()
+        })
+        ctx.pendingNewJobParts.push(part)
+        if (awaitParts) {
+          ctx.prefillStatus = 'AwaitingParts'
+          const statusSel = wrapper.querySelector('#new-job-status')
+          if (statusSel) statusSel.value = 'AwaitingParts'
+        }
+        renderNewJobStagedParts()
+        ctx.newJobOtherFormOpen = false
+        ctx.newJobOtherDraft = emptyOtherDraft()
+        renderNewJobOtherForm()
+        persistNewJobDraftToUrlHash()
+      })
+      form?.querySelector('[data-action="new-job-cancel-other-part"]')?.addEventListener(
+        'click',
+        () => {
+          ctx.newJobOtherFormOpen = false
+          ctx.newJobOtherDraft = emptyOtherDraft()
+          renderNewJobOtherForm()
+        }
+      )
+    }
+
+    const renderNewJobPartResults = () => {
+      const resultsEl = wrapper.querySelector('#new-job-part-results')
+      if (!resultsEl) return
+      let partsHtml = ''
+      const allParts = localFirst.getSelectablePartsForRole()
+      if (allParts.length === 0) {
+        if (localFirst.state.role === 'customer') {
+          partsHtml = localFirst.getSelectedShopId()
+            ? `<div class="panel-hint" style="margin:0;">No Customer Menu items yet. Choose Other to add a custom item.</div>`
+            : `<div class="panel-hint" style="margin:0;">Choose a shop on the homepage to load its menu.</div>`
+        } else {
+          partsHtml = `<div class="panel-hint" style="margin:0;">No shop parts yet. Add them in Parts or choose Other.</div>`
+        }
+      } else {
+        const matches = filterPartsList(allParts, ctx.newJobPartSearchQuery)
+        if (matches.length === 0) {
+          partsHtml = `<div class="panel-hint" style="margin:0;">No parts match "${escapeAttr(ctx.newJobPartSearchQuery)}".</div>`
+        } else {
+          partsHtml = renderGroupedPartResultsHtml(
+            matches,
+            (p) =>
+              renderPartPickerRowHtml(p, {
+                app: ctx.app,
+                buttonAttrs: `data-action="stage-new-job-part" data-part-id="${escapeAttr(p.id)}"`
+              }),
+            { catPath: ctx.newJobPartCatPath }
+          )
+        }
+      }
+      resultsEl.innerHTML = `${partsHtml}<div class="part-picker-item-grid part-picker-other-grid">${renderOtherPartPickerOptionHtml()}</div>`
+      bindPartPickerNavigation(resultsEl, (nextPath) => {
+        ctx.newJobPartCatPath = nextPath
+        renderNewJobPartResults()
+      })
+      if (!resultsEl._newJobOtherHandler) {
+        resultsEl._newJobOtherHandler = (event) => {
+          const option = event.target?.closest?.('[data-action="open-other-part"]')
+          if (!option || !resultsEl.contains(option)) return
+          ctx.newJobOtherFormOpen = !ctx.newJobOtherFormOpen
+          renderNewJobOtherForm()
+          if (ctx.newJobOtherFormOpen) {
+            wrapper.querySelector('#new-job-other-name')?.focus()
+          }
+        }
+        resultsEl.addEventListener('click', resultsEl._newJobOtherHandler)
+      }
+
+      resultsEl.querySelectorAll('[data-action="stage-new-job-part"]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const partId = btn.getAttribute('data-part-id') || ''
+          const catPart = localFirst.getPart(partId)
+          if (!catPart) return
+          if (ctx.newJobOtherFormOpen && ctx.newJobOtherDraft.copyMode) {
+            copyPartIntoDraft(ctx.newJobOtherDraft, catPart)
+            renderNewJobOtherForm()
+            return
+          }
+          const existing = ctx.pendingNewJobParts.find((item) => item.partId === catPart.id)
+          if (existing) {
+            existing.num = (+existing.num || 1) + 1
+          } else {
+            ctx.pendingNewJobParts.push({
+              partId: catPart.id,
+              title: catPart.title,
+              make: catPart.make || '',
+              jobDescription: catPart.jobDescription || catPart.content || '',
+              itemPrice: +catPart.itemPrice || 0,
+              labourPrice: +catPart.labourPrice || 0,
+              num: 1
+            })
+          }
+          renderNewJobStagedParts()
+          persistNewJobDraftToUrlHash()
+        })
+      })
+    }
+
+    const createJobPanelEl = wrapper.querySelector('[data-testid="create-job-panel"]')
+    if (createJobPanelEl) {
+      const draftFieldIds = [
+        '#new-customer-name',
+        '#new-customer-phone',
+        '#new-customer-email',
+        '#new-bike-make',
+        '#new-bike-model',
+        '#new-bike-color',
+        '#new-job-due',
+        '#new-job-status',
+        '#new-job-dropoff-time',
+        '#new-job-notes'
+      ]
+      draftFieldIds.forEach((sel) => {
+        const el = createJobPanelEl.querySelector(sel)
+        if (!el) return
+        el.addEventListener('input', persistNewJobDraftToUrlHash)
+        el.addEventListener('change', persistNewJobDraftToUrlHash)
+      })
+      createJobPanelEl.querySelectorAll('[data-booking-triage-id]').forEach((chk) => {
+        chk.addEventListener('change', persistNewJobDraftToUrlHash)
+      })
+    }
+
+    const newJobPartSearchInput = wrapper.querySelector('#new-job-part-search')
+    if (newJobPartSearchInput) {
+      renderNewJobPartResults()
+      renderNewJobStagedParts()
+      renderNewJobOtherForm()
+      newJobPartSearchInput.addEventListener('input', (e) => {
+        ctx.newJobPartSearchQuery = e.target.value
+        renderNewJobPartResults()
+      })
+    }
+
+    const renderNewJobShopContext = () => {
+      const contextWrap = wrapper.querySelector('#new-job-shop-context')
+      if (!contextWrap) return
+      const activeSelectedShopId = localFirst.getSelectedShopId()
+      ctx.lastObservedSelectedShopId = activeSelectedShopId
+      const saveBtn = wrapper.querySelector('#btn-save-job')
+      if (saveBtn && localFirst.state.role === 'customer') {
+        saveBtn.textContent = activeSelectedShopId ? 'Send Booking Request' : 'Save Job'
+      }
+
+      if (!activeSelectedShopId) {
+        ctx.shopMenuLoadFor = ''
+        contextWrap.innerHTML = `
+          <div class="panel-hint" data-testid="new-job-shop-context">
+            No shop selected. <a href="/">Choose a shop on the homepage</a> to send a booking request.
+            You can still save this job locally.
+          </div>
+        `
+        return
+      }
+
+      const availableShop = ctx.getMergedAvailableShopsForCustomer().find(
+        (shop) => shop.shopId === activeSelectedShopId
+      )
+      const selectedShopInfo = localFirst.getSelectedShopInfo()
+      const shopLabel =
+        availableShop?.shopName || selectedShopInfo?.shopName || activeSelectedShopId
+      const shouldLoadMenu = ctx.shopMenuLoadFor !== activeSelectedShopId
+      if (shouldLoadMenu) {
+        ctx.shopMenuLoadFor = activeSelectedShopId
+        ctx.newJobShopImportStatus = `Loading Customer Menu from ${shopLabel}...`
+      }
+
+      const shopInstantEnabled = localFirst.isShopInstantBookingEnabled(
+        activeSelectedShopId,
+        availableShop
+      )
+      const shopInstantSince = String(
+        availableShop?.instantBookingSince ||
+          availableShop?._bundle?.instantBookingSince ||
+          selectedShopInfo?.instantBookingSince ||
+          ''
+      ).trim()
+      contextWrap.innerHTML = `
+        <div class="panel-hint" data-testid="new-job-shop-context">
+          Booking shop: <strong>${escapeHtml(shopLabel)}</strong>
+          ${
+            shopInstantEnabled
+              ? ` <span class="shared-badge" data-testid="booking-form-instant-badge">&#9889; Instant Booking${shopInstantSince ? ` (since ${escapeHtml(shopInstantSince)})` : ''}</span>`
+              : ''
+          }
+          <div id="new-job-shop-import-status" data-testid="new-job-shop-import-status" style="margin-top: 4px;">
+            ${escapeHtml(ctx.newJobShopImportStatus || 'Loading verified Customer Menu...')}
+          </div>
+        </div>
+      `
+
+      if (!shouldLoadMenu) return
+      localFirst
+        .importPublicPartsForShop(activeSelectedShopId, availableShop?._bundle || null)
+        .then((res) => {
+          if (!wrapper.isConnected || localFirst.getSelectedShopId() !== activeSelectedShopId) return
+          ctx.applyPendingDeepLinkParts()
+          ctx.newJobShopImportStatus =
+            res.partCount > 0
+              ? `Loaded ${res.partCount} verified Customer Menu item(s) from ${shopLabel}.`
+              : `${shopLabel} does not have a verified Customer Menu.`
+          renderNewJobShopContext()
+          renderNewJobStagedParts()
+          renderNewJobPartResults()
+        })
+        .catch((err) => {
+          if (!wrapper.isConnected || localFirst.getSelectedShopId() !== activeSelectedShopId) return
+          ctx.newJobShopImportStatus = `Could not load Customer Menu from ${shopLabel}: ${err.message}`
+          renderNewJobShopContext()
+          renderNewJobPartResults()
+        })
+    }
+
+    if (ctx.showCreateForm && localFirst.state.role === 'customer') {
+      renderNewJobShopContext()
+      ctx.syncCreateFormShopContext = () => {
+        renderNewJobShopContext()
+        renderNewJobStagedParts()
+        renderNewJobPartResults()
+      }
+    } else {
+      ctx.syncCreateFormShopContext = null
+    }
+
+    const toggleImportBtn = wrapper.querySelector('#btn-toggle-import')
+    if (toggleImportBtn) {
+      toggleImportBtn.addEventListener('click', () => {
+        ctx.showImportForm = !ctx.showImportForm
+        if (ctx.showCreateForm) {
+          ctx.resetNewJobFormState({ clearHash: true })
+        }
+        ctx.showCreateForm = false
+        ctx.showDeskCheckInModal = false
+        ctx.deskCheckInPrintPlacard = false
+        ctx.showCustomersPanel = false
+        ctx.showShopPages = false
+        ctx.showAddBikeForm = false
+        ctx.showPartsCatalogue = false
+        ctx.syncRouteUrl('/jobs')
+        ctx.render()
+      })
+    }
+
+    const cancelCreateBtn = wrapper.querySelector('#btn-cancel-create')
+    if (cancelCreateBtn) {
+      cancelCreateBtn.addEventListener('click', () => {
+        ctx.showCreateForm = false
+        ctx.resetNewJobFormState({ clearHash: true })
+        ctx.syncRouteUrl('/jobs')
+        ctx.render()
+      })
+    }
+
+    const cancelImportBtn = wrapper.querySelector('#btn-cancel-import')
+    if (cancelImportBtn) {
+      cancelImportBtn.addEventListener('click', () => {
+        ctx.showImportForm = false
+        ctx.render()
+      })
+    }
+
+    const confirmImportBtn = wrapper.querySelector('#btn-confirm-import')
+    if (confirmImportBtn) {
+      confirmImportBtn.addEventListener('click', () => {
+        const linkVal = wrapper.querySelector('#import-share-link')?.value || ''
+        const pwdVal = wrapper.querySelector('#import-share-pwd')?.value || ''
+        ctx.importSharedLinkOrCode(linkVal, pwdVal)
+      })
+    }
+
+    const submitNewJob = ({ openTrackingQr = false } = {}) => {
+      const chosenBikeId =
+        wrapper.querySelector('#new-job-bike-select')?.value || ctx.preselectedBikeId || ''
+      const make = wrapper.querySelector('#new-bike-make')?.value.trim() || ''
+      const model = wrapper.querySelector('#new-bike-model')?.value.trim() || ''
+      const custName = wrapper.querySelector('#new-customer-name')?.value.trim() || ''
+      const custPhone = wrapper.querySelector('#new-customer-phone')?.value.trim() || ''
+      const custEmail = wrapper.querySelector('#new-customer-email')?.value.trim() || ''
+      const color = wrapper.querySelector('#new-bike-color')?.value || '#33B679'
+      const due = wrapper.querySelector('#new-job-due')?.value || localFirst.getTodayKey()
+      const initialStatus = wrapper.querySelector('#new-job-status')?.value || 'Booked'
+      const maxPrice = parseFloat(ctx.newJobMaxPriceValue)
+      const rawNotes = wrapper.querySelector('#new-job-notes')?.value.trim() || ''
+      const checkedTriage = Array.from(
+        wrapper.querySelectorAll('[data-booking-triage-label]:checked')
+      )
+        .map((chk) => chk.getAttribute('data-booking-triage-label') || '')
+        .filter(Boolean)
+      const notes =
+        checkedTriage.length > 0
+          ? [rawNotes, `[Triage: ${checkedTriage.join(', ')}]`].filter(Boolean).join(' ')
+          : rawNotes
+
+      let customerIdToUse = ctx.preselectedCustomerId || ''
+      if (custName || custPhone || custEmail) {
+        const matchedExisting = customerIdToUse
+          ? localFirst.getCustomer(customerIdToUse)
+          : localFirst.findMatchingCustomer({
+              name: custName,
+              phone: custPhone,
+              email: custEmail
+            })
+        const nextCustomerId =
+          matchedExisting?.id ||
+          customerIdToUse ||
+          'cust_' + Date.now().toString(36) + '_' + Math.random().toString(36).substring(2, 7)
+        localFirst.saveCustomer(
+          {
+            id: nextCustomerId,
+            name: custName || matchedExisting?.name || '',
+            phone: custPhone || matchedExisting?.phone || '',
+            email: custEmail || matchedExisting?.email || ''
+          },
+          { skipSave: true, propagateToBikes: Boolean(matchedExisting) }
+        )
+        customerIdToUse = nextCustomerId
+      }
+
+      let bikeIdToUse = chosenBikeId
+      if (bikeIdToUse) {
+        localFirst.saveBike({
+          id: bikeIdToUse,
+          make,
+          model,
+          color,
+          ...(customerIdToUse ? { customerId: customerIdToUse } : {}),
+          phone: custPhone,
+          customer: { name: custName, phone: custPhone, email: custEmail }
+        })
+      } else if (make || model) {
+        const newBikeId =
+          'bike_' + Date.now().toString(36) + '_' + Math.random().toString(36).substring(2, 7)
+        localFirst.saveBike({
+          id: newBikeId,
+          make,
+          model,
+          color,
+          ...(customerIdToUse ? { customerId: customerIdToUse } : {}),
+          phone: custPhone,
+          customer: { name: custName, phone: custPhone, email: custEmail }
+        })
+        bikeIdToUse = newBikeId
+      }
+
+      const jobName =
+        `${make} ${model}`.trim() || (custName ? `${custName}'s Bike` : 'Bike Repair Job')
+      const todayKey = localFirst.getTodayKey()
+      const services = []
+
+      if (ctx.pendingNewJobParts.length > 0) {
+        const baseTs = Date.now()
+        ctx.pendingNewJobParts.forEach((item, idx) => {
+          const itemPrice = +item.itemPrice || 0
+          const labourPriceVal = +item.labourPrice || 0
+          services.push({
+            id: `prt_${baseTs}_${idx}`,
+            type: 'part',
+            partId: item.partId,
+            title: item.title,
+            ...(item.custom && localFirst.isWorkshopStaffRole()
+              ? { cost: Math.max(0, Number(item.cost) || 0) }
+              : {}),
+            ...(item.jobDescription ? { description: item.jobDescription } : {}),
+            itemPrice,
+            labourPrice: labourPriceVal,
+            price: itemPrice + labourPriceVal,
+            num: Math.max(1, parseInt(item.num || '1', 10) || 1)
+          })
+        })
+      }
+
+      const chosenShopIdForJob =
+        localFirst.state.role === 'customer'
+          ? localFirst.getSelectedShopId() || ''
+          : localFirst.getActiveShopId()
+      const chosenShopMeta = chosenShopIdForJob
+        ? ctx.getMergedAvailableShopsForCustomer().find((s) => s.shopId === chosenShopIdForJob)
+        : null
+      const customerDropOffTime =
+        wrapper.querySelector('#new-job-dropoff-time')?.value.trim() || ''
+      const targetShopPk =
+        chosenShopMeta?.publicKey ||
+        (localFirst.state.role === 'customer' ? localFirst.getSelectedShopPublicKey() : '')
+      const isStaffBooking = localFirst.state.role !== 'customer'
+      const ownShopId = String(localFirst.state.profile?.shopId || '').trim()
+      const isBookingIntoOwnShop =
+        isStaffBooking ||
+        Boolean(
+          (ownShopId && chosenShopIdForJob && chosenShopIdForJob === ownShopId) ||
+            (targetShopPk && localFirst.CLIENT_ID && targetShopPk === localFirst.CLIENT_ID)
+        )
+      const resolvedShopName = isStaffBooking
+        ? localFirst.state.profile?.shopName || chosenShopMeta?.shopName || ''
+        : chosenShopMeta?.shopName ||
+          (isBookingIntoOwnShop ? localFirst.state.profile?.shopName || '' : '')
+      const isShopInstantBooking =
+        !isBookingIntoOwnShop &&
+        Boolean(chosenShopIdForJob) &&
+        localFirst.isShopInstantBookingEnabled(chosenShopIdForJob, chosenShopMeta)
+      const shopInstantSince = isShopInstantBooking
+        ? String(
+            chosenShopMeta?.instantBookingSince ||
+              chosenShopMeta?._bundle?.instantBookingSince ||
+              localFirst.state.selectedShopInfo?.instantBookingSince ||
+              ''
+          ).trim()
+        : ''
+      const bookingBlock = isBookingIntoOwnShop
+        ? customerDropOffTime || !isStaffBooking
+          ? {
+              status: 'accepted',
+              customerDropOffTime,
+              shopConfirmedTime: customerDropOffTime,
+              rejectionReason: '',
+              shopName: resolvedShopName,
+              decidedAt: Date.now(),
+              decidedBy:
+                localFirst.state.profile?.displayName || resolvedShopName || 'Bike Shop',
+              decidedByPublicKey: localFirst.CLIENT_ID || '',
+              selfBooked: true
+            }
+          : null
+        : isShopInstantBooking
+          ? {
+              status: 'accepted',
+              instantBooked: true,
+              instantBookingPendingVerify: true,
+              ...(shopInstantSince ? { instantBookingSince: shopInstantSince } : {}),
+              customerDropOffTime,
+              shopConfirmedTime: customerDropOffTime,
+              rejectionReason: '',
+              shopName: resolvedShopName || chosenShopMeta?.shopName || '',
+              decidedAt: Date.now(),
+              decidedBy: `${resolvedShopName || chosenShopMeta?.shopName || 'Bike Shop'} (Instant Booking)`,
+              decidedByPublicKey: targetShopPk || ''
+            }
+          : {
+              status: 'pending',
+              customerDropOffTime,
+              shopConfirmedTime: '',
+              rejectionReason: '',
+              shopName: chosenShopMeta?.shopName || ''
+            }
+
+      const newJob = {
+        id: 'job_' + Date.now().toString(36) + '_' + Math.random().toString(36).substring(2, 7),
+        name: jobName,
+        description: notes,
+        ...(checkedTriage.length > 0 ? { bookingTriage: checkedTriage } : {}),
+        category: 'Repair',
+        colorTheme: color,
+        createdByRole: localFirst.state.role || 'customer',
+        ...(chosenShopIdForJob ? { shopId: chosenShopIdForJob } : {}),
+        ...(resolvedShopName ? { shopName: resolvedShopName } : {}),
+        ...(targetShopPk ? { shopPublicKey: targetShopPk, ownerPublicKey: targetShopPk } : {}),
+        ...(bookingBlock ? { booking: bookingBlock } : {}),
+        bike: bikeIdToUse,
+        theBike: { id: bikeIdToUse, make, model, color },
+        ...(customerIdToUse ? { customerId: customerIdToUse } : {}),
+        customer: { name: custName, phone: custPhone, email: custEmail },
+        phone: custPhone,
+        email: custEmail,
+        services,
+        ...(Number.isFinite(maxPrice) && maxPrice > 0 ? { maxPrice } : {}),
+        due,
+        status: initialStatus,
+        createdAt: todayKey,
+        updatedAt: Date.now(),
+        logs: {
+          [todayKey]: {
+            count: 1,
+            note: notes ? `[${initialStatus}] ${notes}` : `Status → ${initialStatus}`,
+            status: initialStatus
+          }
+        }
+      }
+
+      if (openTrackingQr) {
+        const shareDocId = localFirst.generateShareDocId()
+        newJob.sharing = {
+          enabled: true,
+          docId: shareDocId,
+          collection: shareDocId,
+          password: localFirst.generateRandomPassword(16),
+          editorSecret: localFirst.generateRandomPassword(16),
+          readOnly: false,
+          enableChat: true
+        }
+      }
+
+      localFirst.saveJob(newJob)
+      ctx.showCreateForm = false
+      ctx.resetNewJobFormState({ clearHash: true })
+
+      const isCustomerRole = localFirst.state.role === 'customer'
+      const notifPerm =
+        isCustomerRole && !openTrackingQr
+          ? localFirst.getBrowserNotificationPermission()
+          : 'unsupported'
+      const shouldRedirectToNotifications = Boolean(
+        isCustomerRole && !openTrackingQr && notifPerm === 'granted'
+      )
+
+      if (!shouldRedirectToNotifications) {
+        ctx.syncRouteUrl('/jobs')
+        if (isCustomerRole && !openTrackingQr && (notifPerm === 'default' || notifPerm === 'denied')) {
+          ctx.pendingNotificationPromptJob = {
+            id: newJob.id,
+            name: jobName,
+            denied: notifPerm === 'denied'
+          }
+        }
+      }
+
+      if (openTrackingQr) {
+        ctx.activeShareModalJobId = newJob.id
+        ctx.shareModalPrintMode = null
+        localFirst
+          .enableJobSharing(newJob.id, { allowOfflineFallback: true })
+          .catch((err) => {
+            console.warn('Offline or Firestore share upload warning:', err)
+          })
+          .finally(() => {
+            if (ctx.activeShareModalJobId === newJob.id) {
+              ctx.render()
+            }
+          })
+        ctx.setBanner(`Booked in "${jobName}" — Customer Tracking QR ready!`, 'success')
+      } else if (
+        isCustomerRole &&
+        !isBookingIntoOwnShop &&
+        chosenShopIdForJob
+      ) {
+        const shopDisplay = resolvedShopName || chosenShopIdForJob
+        const bookingEncKey =
+          chosenShopMeta?.bookingEncryptionPublicKey ||
+          (localFirst.state.selectedShopInfo?.shopId === chosenShopIdForJob
+            ? localFirst.state.selectedShopInfo.bookingEncryptionPublicKey || ''
+            : '')
+        if (!shouldRedirectToNotifications) {
+          ctx.setBanner(`Sending booking request to ${shopDisplay}...`, 'info')
+        }
+        localFirst
+          .submitBookingRequestToShop(newJob.id, {
+            shopId: chosenShopIdForJob,
+            bookingEncryptionPublicKey: bookingEncKey
+          })
+          .then((res) => {
+            if (!wrapper.isConnected) return
+            if (res && res.sent) {
+              ctx.setBanner(
+                isShopInstantBooking
+                  ? `Booking confirmed with ${shopDisplay} via Instant Booking!${customerDropOffTime ? ` Confirmed drop-off time: ${customerDropOffTime}.` : ''}`
+                  : `Booking request sent to ${shopDisplay}! Waiting in their Pending Approval queue — you'll see a live update here once they accept or reply.`,
+                'success'
+              )
+            } else if (res && res.queuedOffline) {
+              ctx.setBanner(
+                `Saved "${jobName}" locally — it will auto-send to ${shopDisplay} as soon as you're back online.`,
+                'info'
+              )
+            } else {
+              ctx.setBanner(
+                `Saved job "${jobName}" locally! Use Share to send the booking link to ${shopDisplay}.`,
+                'info'
+              )
+            }
+          })
+          .catch(() => {
+            if (wrapper.isConnected) {
+              ctx.setBanner(`Saved job "${jobName}" locally!`, 'info')
+            }
+          })
+      } else if (!shouldRedirectToNotifications) {
+        ctx.setBanner(`Saved job "${jobName}" locally!`, 'success')
+      }
+
+      if (shouldRedirectToNotifications) {
+        ctx.navigateToNotificationsPage(newJob)
+      }
+    }
+
+    const saveJobBtn = wrapper.querySelector('#btn-save-job')
+    if (saveJobBtn) {
+      saveJobBtn.addEventListener('click', () => submitNewJob({ openTrackingQr: false }))
+    }
+
+    const bookInQrBtn = wrapper.querySelector('#btn-book-in-qr')
+    if (bookInQrBtn) {
+      bookInQrBtn.addEventListener('click', () => submitNewJob({ openTrackingQr: true }))
+    }
+
+}

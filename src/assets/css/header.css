@@ -1,0 +1,335 @@
+/* Header Navigation & Local-First Jobs UI */
+.app-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 16px;
+}
+
+.app-nav {
+  position: fixed;
+  top: 14px;
+  right: var(--app-content-right);
+  z-index: 1100;
+  display: flex;
+  align-items: center;
+  max-width: 100%;
+  gap: 6px;
+}
+
+.status-nav-icons {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.status-nav-icons[hidden] {
+  display: none;
+}
+
+.context-nav {
+  position: relative;
+}
+
+.context-nav[hidden] {
+  display: none;
+}
+
+.context-nav-toggle {
+  display: inline-flex;
+  width: 34px;
+  height: 34px;
+  align-items: center;
+  justify-content: center;
+  padding: 6px !important;
+}
+
+.context-nav-menu {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  min-width: 150px;
+  max-height: calc(100vh - 64px);
+  overflow-y: auto;
+  padding: 5px;
+  border: 1px solid var(--border-dark);
+  border-radius: 8px;
+  background: rgba(30, 30, 30, 0.96);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.4);
+  backdrop-filter: blur(8px);
+}
+
+.context-nav-menu[hidden] {
+  display: none;
+}
+
+.context-nav-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  box-sizing: border-box;
+  padding: 9px 11px;
+  border: none;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--text-primary);
+  font: inherit;
+  text-align: left;
+  text-decoration: none;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.context-nav-role {
+  margin-bottom: 4px;
+  border-bottom: 1px solid var(--border-dark);
+  font-weight: 700;
+}
+
+.context-nav-divider {
+  margin: 5px 0;
+  border: 0;
+  border-top: 1px solid var(--border-dark);
+}
+
+.context-nav-item-primary {
+  color: var(--accent-color);
+  font-weight: 600;
+}
+
+.context-nav-item-danger {
+  color: #ef5350;
+}
+
+.context-nav-item-icon {
+  flex: 0 0 auto;
+}
+
+.context-nav-item:hover,
+.context-nav-item:focus-visible {
+  background: rgba(255, 255, 255, 0.1);
+  color: var(--accent-color);
+  outline: none;
+}
+
+.context-nav-item-danger:hover,
+.context-nav-item-danger:focus-visible {
+  background: rgba(239, 83, 80, 0.16);
+  color: #ff7961;
+}
+
+.app-nav .btn {
+  position: relative;
+  padding: 8px 10px;
+  background: rgba(30, 30, 30, 0.9);
+  backdrop-filter: blur(8px);
+  border: 1px solid var(--border-dark);
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.35);
+}
+
+.app-nav .btn:hover {
+  border-color: var(--accent-color);
+  color: var(--accent-color);
+}
+
+.status-nav-badge {
+  position: absolute;
+  top: -7px;
+  right: -7px;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 4px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--surface-raised);
+  border-radius: 999px;
+  background: #000000;
+  color: #ffffff;
+  font-size: 0.68rem;
+  font-weight: 800;
+  line-height: 1;
+}
+
+.status-nav-badge[hidden] {
+  display: none;
+}
+
+.status-nav-icon-link {
+  display: inline-flex;
+  width: 34px;
+  height: 34px;
+  align-items: center;
+  justify-content: center;
+  padding: 6px !important;
+}
+
+.app-nav .app-nav-back-btn {
+  display: inline-flex;
+  width: 34px;
+  height: 34px;
+  align-items: center;
+  justify-content: center;
+  padding: 6px !important;
+}
+
+.app-nav .app-nav-back-btn[hidden] {
+  display: none;
+}
+
+.app-nav .app-nav-add-job-btn {
+  display: inline-flex;
+  width: 34px;
+  height: 34px;
+  flex: 0 0 34px;
+  aspect-ratio: 1 / 1;
+  align-items: center;
+  justify-content: center;
+  padding: 0 !important;
+  border: none;
+  border-radius: 999px;
+  background: var(--accent-color);
+  color: #ffffff;
+  backdrop-filter: none;
+}
+
+.status-nav-icon-link[aria-current='page'] {
+  border-color: var(--accent-color);
+  color: var(--accent-color);
+}
+
+.app-nav > a.btn[aria-current='page'] {
+  border-color: var(--accent-color);
+  color: var(--accent-color);
+}
+
+.app-nav .app-nav-add-job-btn:hover,
+.app-nav .app-nav-add-job-btn:focus-visible,
+.app-nav > a.app-nav-add-job-btn[aria-current='page'] {
+  border: none;
+  background: #ff7a14;
+  color: #ffffff;
+}
+
+@media (max-width: 520px) {
+  .app-nav {
+    top: 8px;
+    right: var(--app-content-right);
+    gap: 2px;
+  }
+
+  .status-nav-icons {
+    gap: 1px;
+  }
+
+  .status-nav-icon-link,
+  .context-nav-toggle,
+  .app-nav > a.btn {
+    width: 32px;
+    height: 32px;
+    padding: 4px !important;
+  }
+
+  .status-nav-icon-link,
+  .context-nav-toggle,
+  .app-nav .app-nav-back-btn {
+    width: 50px;
+    height: 42px;
+    flex: 0 1 50px;
+  }
+
+  .app-nav .app-nav-add-job-btn {
+    width: 42px;
+    height: 42px;
+    flex: 0 0 42px;
+    border-radius: 999px;
+    padding: 0 !important;
+  }
+
+  .status-nav-badge {
+    top: -6px;
+    right: -6px;
+    min-width: 16px;
+    height: 16px;
+  }
+}
+
+.app-shell.hide-app-logo .app-header {
+  position: sticky;
+  top: 0;
+  z-index: 1100;
+  padding: 0 0 5px 0;
+  min-height: 1px;
+  justify-content: flex-end;
+}
+
+.app-shell.hide-app-logo .app-header a.logo {
+  display: none;
+}
+
+.app-shell.hide-app-logo .app-nav {
+  position: static;
+  margin-left: auto;
+}
+
+#app:has(.app-shell.is-booking-page),
+#app:has(.app-shell.hide-app-logo) {
+  padding-top: 12px;
+}
+
+.booking-page-card {
+  margin-top: 0;
+}
+
+.btn-sm {
+  padding: 6px 12px;
+  font-size: 0.78rem;
+}
+
+.form-field input[type='tel'],
+.form-field input[type='email'],
+.form-field input[type='password'],
+.form-field input[type='date'],
+.form-select,
+.jobs-search-input,
+.part-picker-box input[type='search'],
+.reception-customer-picker input[type='search'],
+.add-log-row input,
+.chat-input-row input,
+.chat-input-row textarea,
+.add-service-row input {
+  width: 100%;
+  padding: 10px 12px;
+  background-color: rgba(255, 255, 255, 0.06);
+  border: 1px solid var(--border-dark);
+  border-radius: 4px;
+  color: var(--text-primary);
+  font-family: inherit;
+  font-size: 0.95rem;
+}
+
+.part-picker-box input[type='search'],
+.reception-customer-picker input[type='search'],
+input[type='search'] {
+  appearance: none;
+  -webkit-appearance: none;
+}
+
+.form-select option {
+  background-color: var(--surface-dark);
+  color: var(--text-primary);
+}
+
+.form-row-2 {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 16px;
+}
+
+.form-row-3 {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 16px;
+}

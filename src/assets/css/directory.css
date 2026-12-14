@@ -1,0 +1,188 @@
+/* UK Bike Shop Directory Autocomplete & Location Guess */
+.shop-directory-suggestions {
+  display: none;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 4px;
+  max-height: 220px;
+  overflow-y: auto;
+}
+
+.shop-directory-option {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  width: 100%;
+  padding: 6px 10px;
+  text-align: left;
+  background: var(--surface-raised);
+  color: var(--text-primary);
+  border: 1px solid var(--border-dark);
+  border-radius: 6px;
+  cursor: pointer;
+  font-size: 0.86rem;
+}
+
+.shop-directory-option:hover,
+.shop-directory-option:focus-visible {
+  border-color: var(--accent, #2196f3);
+}
+
+.shop-directory-option-meta {
+  font-size: 0.76rem;
+  color: var(--text-secondary);
+}
+
+.shop-directory-guess {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 10px;
+  background: rgba(33, 150, 243, 0.1);
+  border: 1px solid rgba(33, 150, 243, 0.35);
+  border-radius: 6px;
+  font-size: 0.82rem;
+}
+
+.shop-directory-guess-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+
+.part-picker-more {
+  font-size: 0.78rem;
+  color: var(--text-secondary);
+  text-align: center;
+  padding: 4px 0 2px;
+}
+
+.staged-parts-list {
+  margin-top: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.staged-parts-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 0.85rem;
+  padding-top: 6px;
+  border-top: 1px dashed rgba(15, 23, 42, 0.15);
+}
+
+.staged-part-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 8px;
+  background: rgba(51, 182, 121, 0.08);
+  border: 1px solid rgba(51, 182, 121, 0.25);
+  border-radius: 6px;
+  font-size: 0.86rem;
+}
+
+.staged-part-title {
+  flex: 1;
+  font-weight: 600;
+}
+
+.staged-part-qty-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 0.78rem;
+}
+
+.staged-part-qty {
+  width: 54px;
+  padding: 2px 6px;
+}
+
+.staged-part-price {
+  font-weight: 600;
+  min-width: 58px;
+  text-align: right;
+}
+
+.part-picker-breadcrumbs {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 4px;
+}
+
+.part-picker-breadcrumb-btn {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 10px;
+  border-radius: 6px;
+  border: 1px solid var(--border-dark);
+  background: var(--surface-raised);
+  color: var(--text-primary);
+  font-size: 0.8rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.part-picker-breadcrumb-btn:hover,
+.part-picker-breadcrumb-btn:focus-visible {
+  border-color: var(--accent-color);
+}
+
+.part-picker-breadcrumb-btn.active {
+  background: var(--accent-color);
+  border-color: var(--accent-color);
+  color: #fff;
+}
+
+.part-picker-breadcrumb-sep {
+  font-size: 0.8rem;
+  color: var(--text-secondary);
+}
+
+.part-picker-cat-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.part-picker-cat-btn {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 2px;
+  min-width: 110px;
+  max-width: 220px;
+  padding: 8px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--border-dark);
+  background: var(--surface-raised);
+  color: var(--text-primary);
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.part-picker-cat-btn:hover,
+.part-picker-cat-btn:focus-visible {
+  border-color: var(--accent-color);
+  background: rgba(237, 104, 3, 0.14);
+}
+
+.part-picker-cat-btn-name {
+  font-size: 0.84rem;
+  font-weight: 700;
+  line-height: 1.25;
+}
+
+.part-picker-cat-btn-count {
+  font-size: 0.74rem;
+  color: var(--text-secondary);
+}

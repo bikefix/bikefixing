@@ -1,0 +1,54 @@
+/* First-Time Role Onboarding */
+.role-onboarding-card {
+  max-width: 760px;
+  margin: 24px auto;
+  border: 1px solid var(--border-dark);
+}
+
+.onboarding-subtitle {
+  font-size: 1rem;
+  margin-bottom: 18px;
+}
+
+.role-choice-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 16px;
+  margin-top: 12px;
+}
+
+.role-choice-btn {
+  background: rgba(255, 255, 255, 0.04);
+  border: 2px solid var(--border-dark);
+  border-radius: 8px;
+  padding: 20px;
+  color: var(--text-primary);
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.2s ease, background-color 0.2s ease;
+}
+
+.role-choice-btn:hover {
+  border-color: var(--accent-color);
+  background: rgba(237, 104, 3, 0.1);
+}
+
+.role-icon {
+  display: block;
+  font-size: 2rem;
+  margin-bottom: 8px;
+}
+
+.role-title {
+  display: block;
+  font-size: 1.15rem;
+  font-weight: 700;
+  margin-bottom: 8px;
+}
+
+.role-desc {
+  display: block;
+  font-size: 0.85rem;
+  color: var(--text-secondary);
+  line-height: 1.45;
+}

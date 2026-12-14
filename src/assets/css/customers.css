@@ -1,0 +1,233 @@
+/* Reception Customer Directory, Inline Picker & Customer Tracking QR */
+.customer-card-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.customer-card-name {
+  font-size: 1rem;
+}
+
+.customer-sublist {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.customer-subrow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.reception-customer-picker {
+  margin-bottom: 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--border-dark);
+  border-radius: 8px;
+  background: rgba(51, 182, 121, 0.05);
+}
+
+.selected-customer-chip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 8px 10px;
+  margin-bottom: 8px;
+  border-radius: 6px;
+  border: 1px solid rgba(51, 182, 121, 0.45);
+  background: rgba(51, 182, 121, 0.12);
+}
+
+.selected-customer-chip:last-child,
+.customer-bike-picker:last-child {
+  margin-bottom: 0;
+}
+
+.customer-picker-results {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 6px;
+}
+
+.customer-picker-item-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+#customers-list-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.customer-picker-option {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  width: 100%;
+  text-align: left;
+  padding: 8px 10px;
+  border: 1px solid var(--border-dark);
+  border-radius: 6px;
+  background: var(--surface-card, rgba(255, 255, 255, 0.04));
+  color: inherit;
+  cursor: pointer;
+}
+
+.customer-picker-option:hover,
+.customer-picker-option.active {
+  border-color: #33b679;
+  background: rgba(51, 182, 121, 0.14);
+}
+
+.customer-bike-picker {
+  margin-bottom: 10px;
+}
+
+.customer-bike-picker-label {
+  font-size: 0.85rem;
+  font-weight: 600;
+  margin-bottom: 6px;
+}
+
+.customer-bike-option-main {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.customer-bike-swatch {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  flex: 0 0 auto;
+}
+
+.shared-with-block {
+  margin-bottom: 14px;
+  padding: 10px 12px;
+  border: 1px solid var(--border-dark);
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.03);
+}
+
+.shared-with-label {
+  margin: 0 0 8px;
+  font-size: 0.78rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text-secondary);
+}
+
+.shared-with-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.shared-with-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 10px;
+  border: 1px solid var(--border-dark);
+  border-radius: 999px;
+  background: rgba(51, 182, 121, 0.14);
+  font-size: 0.85rem;
+}
+
+.shared-with-chip[data-share-role='customer'] {
+  background: rgba(66, 165, 245, 0.14);
+}
+
+.shared-with-chip[data-share-role='editor'] {
+  background: rgba(237, 104, 3, 0.14);
+}
+
+.shared-with-role {
+  font-size: 0.7rem;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text-secondary);
+}
+
+.shared-with-you {
+  font-size: 0.7rem;
+  font-weight: 700;
+  color: var(--accent-color);
+}
+
+.tracking-qr-box {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 10px;
+  padding: 16px;
+  margin-bottom: 14px;
+  border-radius: 10px;
+  border: 1px solid var(--border-dark);
+  background: rgba(255, 255, 255, 0.03);
+}
+
+.tracking-qr-svg {
+  padding: 10px;
+  background: #ffffff;
+  border-radius: 10px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.tracking-qr-caption {
+  margin: 0;
+  font-size: 0.9rem;
+  max-width: 440px;
+  opacity: 0.9;
+}
+
+.tracking-qr-actions {
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.staff-share-details {
+  margin-top: 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--border-dark);
+  border-radius: 8px;
+}
+
+.staff-share-details summary {
+  cursor: pointer;
+  font-weight: 600;
+  font-size: 0.9rem;
+}
+
+.receipt-qr-block {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.receipt-qr-svg {
+  background: #ffffff;
+  padding: 4px;
+  border: 1px solid #ddd;
+  border-radius: 6px;
+  line-height: 0;
+}

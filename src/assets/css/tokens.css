@@ -1,0 +1,60 @@
+:root {
+  color-scheme: dark;
+  --accent-color: #ed6803;
+  --bg-dark: rgb(18, 18, 18);
+  --surface-dark: #1e1e1e;
+  --surface-raised: #252525;
+  --border-dark: rgba(255, 255, 255, 0.16);
+  --text-primary: #ffffff;
+  --text-secondary: rgba(255, 255, 255, 0.78);
+  /* Right edge of the centred page column (matches #app's max-width + padding). */
+  --app-content-right: max(2rem, calc((100% - 1280px) / 2 + 2rem));
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html {
+  /* Keep scrolled-into-view targets clear of the sticky top menu. */
+  scroll-padding-top: 60px;
+}
+
+body {
+  margin: 0;
+  font-family: Arial, Helvetica, sans-serif;
+  background-color: var(--bg-dark);
+  color: var(--text-primary);
+  min-height: 100vh;
+}
+
+#app {
+  max-width: 1280px;
+  margin: 0 auto;
+  padding: 2rem;
+  font-weight: normal;
+  width: 100%;
+}
+
+.app-header {
+  overflow: visible;
+  padding: 20px 56px 20px 10px;
+}
+
+.app-header a.logo {
+  display: inline-flex;
+  align-items: center;
+  color: var(--text-primary);
+  text-decoration: none;
+  padding: 4px;
+  border-radius: 4px;
+  font-size: 25px;
+  font-weight: bold;
+  max-width: 100%;
+}
+
+.app-header a.logo img {
+  max-width: 100%;
+  height: auto;
+  display: block;
+}

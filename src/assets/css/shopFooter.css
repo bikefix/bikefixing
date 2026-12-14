@@ -1,0 +1,81 @@
+/* Persistent Selected Bike Shop Footer */
+body.has-selected-shop-footer {
+  padding-bottom: 74px;
+}
+
+.selected-shop-footer {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0; /* Hidden by default, slides up when a shop working TODO */
+  z-index: 900;
+  background: rgba(24, 24, 27, 0.96);
+  backdrop-filter: blur(8px);
+  border-top: 2px solid var(--accent-color);
+  box-shadow: 0 -4px 18px rgba(0, 0, 0, 0.35);
+  padding: 10px 16px;
+}
+
+.selected-shop-footer-inner {
+  max-width: 1280px;
+  margin: 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px 16px;
+}
+
+.selected-shop-footer-info {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  font-size: 0.9rem;
+}
+
+.selected-shop-footer-label {
+  color: var(--text-secondary);
+}
+
+.selected-shop-footer-name {
+  color: var(--text-primary);
+}
+
+.selected-shop-verified {
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: #33b679;
+  background: rgba(51, 182, 121, 0.14);
+  border: 1px solid rgba(51, 182, 121, 0.35);
+  border-radius: 999px;
+  padding: 2px 8px;
+}
+
+.selected-shop-footer-meta {
+  font-size: 0.82rem;
+  color: var(--text-secondary);
+}
+
+.selected-shop-footer-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.selected-shop-home-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 5px 8px;
+}
+
+.selected-shop-close-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 1.15rem;
+  line-height: 1;
+  padding: 4px 8px;
+}

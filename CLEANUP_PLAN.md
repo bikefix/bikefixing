@@ -65,10 +65,18 @@ Known flakes (pre-existing, both fixed during Phase 3): `chat.spec.js` conversat
 test used a fixed 60ms sleep (now `vi.waitFor`); `deviceSync.spec.js` paired-device-welcome
 `vi.waitFor` needed a 10s timeout under parallel load.
 
-## Phase 4 — CSS
+## Phase 4 — CSS ✅
 
-- `src/assets/main.css` (3,280 lines): split per view/component, keep `:root` tokens in one place.
-- `src/assets/base.css`: audit `--vt-c-*` Vue-template variables; delete unreferenced ones.
+- `src/assets/main.css` (3,280 lines) split by its section comments into 20 files under
+  `src/assets/css/` (`tokens`, `components`, `header`, `onboarding`, `jobs`, `awaitingParts`,
+  `shareDetail`, `bikes`, `partPicker`, `directory`, `shopPages`, `shopFooter`, `panels`,
+  `customers`, `invoice`, `pendingApproval`, `checkin`, `signoff`, `notifications`, `chat`);
+  `main.css` is now a 21-line `@import` entry preserving the original cascade order
+  (verified: concatenated sections sequence-identical to the original file).
+- `src/assets/base.css`: removed the unused Vue-template palette (`--vt-c-*`, `--color-*`,
+  `--section-gap` — zero usages outside the file; `main.css` defines its own palette and
+  overrides body color/background/font). Kept the `*` reset and body typography rules.
+  Verified by line-diff (only the palette block missing) + build + `e2e-routes-offline`.
 
 ## Phase 5 — Consistency sweeps
 

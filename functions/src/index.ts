@@ -1663,6 +1663,3 @@ exports.deleteSharedConversation = functions.region("europe-west2").
  * Customer Menus, and storefront pages (strictly zero private data).
  */
 exports.mcpPublic = createMcpPublicHandler(db);
-
-//exports.users = require("./users")
-//exports.sync  = require("./sync")

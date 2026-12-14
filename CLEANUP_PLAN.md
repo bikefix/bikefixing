@@ -1,0 +1,72 @@
+# Bikefix — Code Cleanup Plan
+
+Baseline (2026-12-14): ESLint clean (`--max-warnings=0`), 154/154 unit tests pass.
+Structure (`core/` · `sync/` · `views/` · `router/`) is sound — this is consolidation, not a rewrite.
+~64k LOC in `src/`, ~30k LOC in tests.
+
+Every phase ends with the same gate: `lint --max-warnings=0` → `vitest run` → `vite build`,
+plus one relevant E2E suite if `sync/` or views changed.
+
+## Phase 0 — Safety baseline ✅ (done informally: tree was clean, tests green)
+
+1. Commit WIP / tag current state before starting.
+2. Record baseline: `npm run test:production` (or `npx vitest run` + emulator spot-check).
+
+## Phase 1 — Delete dead code & junk ✅ (this change; no behaviour change)
+
+| Item | Evidence |
+|---|---|
+| `functions/src/users.js` (590), `sync.js` (77), `color.js` (63) | Exports commented out in `functions/src/index.ts`; `users.js` contained hardcoded private keys and required uninstalled deps (`vue`, `crypo.js`). **Note:** git history still contains those keys — rotate if ever live. |
+| `functions/lib/*` | Committed TS build output + sourcemaps. Now gitignored; regenerate via `npm run build` in `functions/`. |
+| `src/core/types.js`, `src/core/statusBannerAutoDismiss.js` | Zero references in src/tests. |
+| `src/crypto.js` legacy exports (`sign`, `verify`, `generate`, `sha256`, `getSig`, ~133 lines) | Only `CryptoKeys`/`E2EE`/`arrayBufferToBase64`/`base64ToArrayBuffer` are imported anywhere. |
+| `debug_states/*.pth`, `results/*.wav` | Committed binaries unrelated to the app. |
+| `yarn.lock` | npm is the only package manager used (`package-lock.json`); duplicate lockfile removed. |
+| Dead `functions/` deps: `crypo.js`, `jsurl`, `moment`, `nodemailer`, `title-case` | Only `users.js` used them; remaining TS sources import only `firebase-functions`/`firebase-admin`. |
+| Commented `exports.users/sync` lines in `functions/src/index.ts` | Removed with the files above. |
+
+## Phase 2 — One config per job
+
+- **ESLint:** root has legacy `.eslintrc.cjs` (v8); `functions/` has both `.eslintrc.js` and flat `eslint.config.mjs` (v9). Standardise on flat config everywhere.
+- Move root `deploy.js` + `bump-version.js` into `scripts/`; update `package.json` scripts.
+- Consider `checkJs: true` in `jsconfig.json` (currently `false`) after Phase 3 splits.
+
+## Phase 3 — Split the god files (incremental, one domain per commit)
+
+Keep `localFirst`'s default-export singleton API stable (router, all views, all sync targets import it) — extract internals by domain into `src/core/`, following the existing mixin pattern:
+
+| File | LOC | Split along |
+|---|---|---|
+| `src/localFirst.js` | 7,111 | storage/quota/IndexedDB migration · notifications · roles/staff · feature-options · jobs+labour+parts · bikes/reminders/history |
+| `src/views/JobsView.js` | 3,625 | list/filter/pagination/search/render (panels already exist under `views/jobs/`) |
+| `src/views/SyncView.js` | 2,269 | cloud · LAN · backup sections |
+| `src/views/JobView.js` | 2,262 | header/labour/parts/chat-details sections |
+| `src/views/viewUtils.js` | 1,088 | escape/format helpers vs navigation/footer helpers |
+| `src/main.js` | 714 | bootstrap vs emulator-query/render helpers |
+
+`syncMerge.js` (1,596) and `firestoreBookingInbox.js` (1,234) are cohesive — leave unless touched anyway.
+
+## Phase 4 — CSS
+
+- `src/assets/main.css` (3,280 lines): split per view/component, keep `:root` tokens in one place.
+- `src/assets/base.css`: audit `--vt-c-*` Vue-template variables; delete unreferenced ones.
+
+## Phase 5 — Consistency sweeps
+
+- Logging: ~89 `console.*` sites → one small logger in `core/`.
+- Rendering: 94 `innerHTML`, 424 inline `style=` → standardise on existing escape helpers (`viewUtils.js`/`markdown.js`) for user-derived content.
+- `functions/` is half TS / half JS — finished by Phase 1 deletions.
+
+## Phase 6 — Test files
+
+Split monolith specs by topic with shared fixtures in `testSetup.js` (pure moves, no assertion changes):
+`jobsAndRoles.spec.js` (4,443), `syncAndCrypto.spec.js` (4,101), `partsAndPages.spec.js` (3,446), `publicShops.spec.js` (2,402).
+
+## Phase 7 — Docs (optional, last)
+
+`README.md` + `CUSTOMER_JOURNEY.md` + `SHOP_OWNER_JOURNEY.md` + `DATA.md` ≈ 1,277 lines with overlap.
+Trim README to TL;DR + links; keep journey/data docs as single source.
+
+---
+
+**Suggested order:** 0 → 1 → 2 → 6 → 3 → 4 → 5 → 7.

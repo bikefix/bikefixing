@@ -464,7 +464,11 @@ describe('Jobs, Bikes, Roles & Routing — chat & voice notes', () => {
         document.body.appendChild(peerWrap)
         const cleanupPeer = renderChatView(peerWrap, {})
         try {
-          await new Promise((r) => setTimeout(r, 60))
+          await vi.waitFor(() => {
+            expect(
+              peerWrap.querySelector('[data-testid="conversation-ended-banner"]')
+            ).not.toBeNull()
+          })
           const endedBanner = peerWrap.querySelector('[data-testid="conversation-ended-banner"]')
           expect(endedBanner).not.toBeNull()
           expect(endedBanner.textContent).toContain('Alice Owner ended this conversation')

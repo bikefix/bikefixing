@@ -14,6 +14,7 @@ import {
   createBackgroundRenderGuard
 } from './viewUtils.js'
 import { renderSyncPageHtml } from './sync/syncPageHtml.js'
+import { bindRecoveryEvents } from './sync/recoveryEvents.js'
 
 
 export { checkURLHashForDeviceSync }
@@ -44,6 +45,36 @@ export function renderSyncView(container, app) {
 
   const bgRenderGuard = createBackgroundRenderGuard(wrapper, () => {
     if (!destroyed) render()
+  })
+
+  const ctx = {
+    app,
+    wrapper,
+    render,
+    setFeedback,
+    loadStorageStatus,
+    loadDeviceStatus,
+    loadIdbCachedShops,
+    updateAppUser,
+    isFirestoreShareMode
+  }
+  Object.defineProperties(ctx, {
+    publicKeyStr: { get: () => publicKeyStr, set: (value) => { publicKeyStr = value } },
+    feedbackMsg: { get: () => feedbackMsg, set: (value) => { feedbackMsg = value } },
+    feedbackType: { get: () => feedbackType, set: (value) => { feedbackType = value } },
+    showMasterPassphrase: { get: () => showMasterPassphrase, set: (value) => { showMasterPassphrase = value } },
+    cachedIdbPublicShops: { get: () => cachedIdbPublicShops, set: (value) => { cachedIdbPublicShops = value } },
+    pendingImportBackup: { get: () => pendingImportBackup, set: (value) => { pendingImportBackup = value } },
+    pairingInProgress: { get: () => pairingInProgress, set: (value) => { pairingInProgress = value } },
+    pairedSummary: { get: () => pairedSummary, set: (value) => { pairedSummary = value } },
+    storageStatus: { get: () => storageStatus, set: (value) => { storageStatus = value } },
+    deviceStatus: { get: () => deviceStatus, set: (value) => { deviceStatus = value } },
+    oneTimeRecoveryCode: { get: () => oneTimeRecoveryCode, set: (value) => { oneTimeRecoveryCode = value } },
+    pendingRevokeTarget: { get: () => pendingRevokeTarget, set: (value) => { pendingRevokeTarget = value } },
+    revokeInProgress: { get: () => revokeInProgress, set: (value) => { revokeInProgress = value } },
+    enablingFirestoreInFlight: { get: () => enablingFirestoreInFlight, set: (value) => { enablingFirestoreInFlight = value } },
+    destroyed: { get: () => destroyed, set: (value) => { destroyed = value } },
+    feedbackEpoch: { get: () => feedbackEpoch, set: (value) => { feedbackEpoch = value } },
   })
 
   function setFeedback(msg, type = 'info', expectedEpoch = null) {
@@ -337,114 +368,7 @@ export function renderSyncView(container, app) {
       render()
     })
 
-    wrapper.querySelector('#btn-generate-recovery-code')?.addEventListener('click', () => {
-      localFirst.SyncManager.generateRecoveryCode()
-        .then(({ code, syncedTargets }) => {
-          oneTimeRecoveryCode = code
-          const syncNote =
-            Array.isArray(syncedTargets) && syncedTargets.length > 0
-              ? ` Synced hash to ${syncedTargets.join(' & ')}.`
-              : ''
-          setFeedback(
-            `Recovery Code generated and displayed below. Store it offline — it is required to revoke paired devices.${syncNote}`,
-            'success'
-          )
-          loadDeviceStatus()
-          render()
-        })
-        .catch((err) => {
-          setFeedback(`Could not generate Recovery Code: ${formatUserError(err)}`, 'error')
-          render()
-        })
-    })
-
-    wrapper.querySelector('#btn-copy-recovery-code')?.addEventListener('click', () => {
-      if (oneTimeRecoveryCode && navigator.clipboard) {
-        navigator.clipboard.writeText(oneTimeRecoveryCode).catch(() => {})
-      }
-      const btn = wrapper.querySelector('#btn-copy-recovery-code')
-      if (btn) btn.textContent = 'Copied!'
-    })
-
-    wrapper.querySelector('#btn-dismiss-recovery-code')?.addEventListener('click', () => {
-      oneTimeRecoveryCode = ''
-      render()
-    })
-
-    wrapper.querySelector('#btn-unlock-owner-key')?.addEventListener('click', () => {
-      const codeInput = wrapper.querySelector('#input-unlock-owner-key-code')
-      const recoveryCode = codeInput ? codeInput.value.trim() : ''
-      if (!recoveryCode) {
-        setFeedback('Enter your 24-digit recovery code to restore shop owner access.', 'error')
-        render()
-        return
-      }
-      localFirst.SyncManager.unlockOwnerSigningKeyWithRecoveryCode(recoveryCode)
-        .then((res) => {
-          if (res?.publicKey) publicKeyStr = res.publicKey
-          setFeedback(
-            'Shop owner access restored. This device can manage the public storefront.',
-            'success'
-          )
-          loadDeviceStatus()
-          render()
-        })
-        .catch((err) => {
-          setFeedback(`Could not restore shop owner access: ${formatUserError(err)}`, 'error')
-          render()
-        })
-    })
-
-    wrapper.querySelectorAll('[data-action="revoke-sync-device"]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const publicKey = btn.getAttribute('data-public-key') || ''
-        if (!publicKey) return
-        const label = btn.getAttribute('data-device-label') || 'Paired Device'
-        pendingRevokeTarget = { publicKey, label }
-        revokeInProgress = false
-        render()
-        wrapper.querySelector('#input-revoke-recovery-code')?.focus()
-      })
-    })
-
-    wrapper.querySelector('#btn-cancel-revoke-device')?.addEventListener('click', () => {
-      pendingRevokeTarget = null
-      revokeInProgress = false
-      render()
-    })
-
-    wrapper.querySelector('#btn-confirm-revoke-device')?.addEventListener('click', () => {
-      if (!pendingRevokeTarget || revokeInProgress) return
-      const inputEl = wrapper.querySelector('#input-revoke-recovery-code')
-      const recoveryCode = inputEl ? inputEl.value.trim() : ''
-      if (!recoveryCode) {
-        setFeedback('Enter your offline 24-digit Recovery Code to confirm device revocation.', 'error')
-        render()
-        return
-      }
-      const targetKey = pendingRevokeTarget.publicKey
-      revokeInProgress = true
-      render()
-      localFirst.SyncManager.revokeDevice(targetKey, recoveryCode)
-        .then(() => {
-          localFirst.SyncManager.markDeviceRevoked(targetKey)
-          return localFirst.SyncManager.generateAndRotateMasterPassphrase().then(() => {
-            pendingRevokeTarget = null
-            revokeInProgress = false
-            setFeedback(
-              'Device removed and sync passphrase updated. Re-pair your trusted devices using the new link.',
-              'success'
-            )
-            loadDeviceStatus()
-            render()
-          })
-        })
-        .catch((err) => {
-          revokeInProgress = false
-          setFeedback(`Could not revoke device: ${formatUserError(err)}`, 'error')
-          render()
-        })
-    })
+    bindRecoveryEvents(wrapper, ctx)
 
     wrapper.querySelector('#btn-paired-toggle-identity')?.addEventListener('click', () => {
       if (!pairedSummary) return

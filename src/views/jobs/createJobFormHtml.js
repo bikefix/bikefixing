@@ -15,7 +15,7 @@ export function renderCreateJobFormHtml({
   return `        ${
           statusBannerMsg
             ? `<div class="status-banner status-banner-${statusBannerType}" data-testid="status-banner" style="margin-bottom: 10px;">
-                <span>${statusBannerMsg}</span>
+                <span>${escapeHtml(statusBannerMsg)}</span>
                 <button type="button" id="btn-dismiss-banner" class="btn btn-text btn-sm">&times;</button>
               </div>`
             : ''

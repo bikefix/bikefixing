@@ -130,7 +130,7 @@ export function renderBikesListSectionHtml({
                     const isEditingBike = editingBikeId === bike.id
                     const textFg = app && app.fg ? app.fg(bike.color || '#33B679') : '#fff'
                     return `
-                      <div class="bike-item-card" data-bike-id="${bike.id}" style="border-left: 4px solid ${bike.color || '#33B679'};">
+                      <div class="bike-item-card" data-bike-id="${escapeAttr(bike.id)}" style="border-left: 4px solid ${escapeAttr(bike.color || '#33B679')};">
                         <div class="job-card-header">
                           <div>
                             <span class="bike-color-pill" style="background:${escapeAttr(bike.color || '#33B679')};color:${textFg}">

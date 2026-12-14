@@ -4,6 +4,7 @@ import {
   formatMoney,
   calcPrice,
   escapeHtml,
+  escapeAttr,
   preserveEmulatorQuery,
   renderBikeHistoryEntryHtml
 } from '../viewUtils.js'
@@ -35,7 +36,7 @@ export function renderJobDetailHtml({
 }) {
   return `      ${activePrintMode ? buildPrintableTicketHtml(job, activePrintMode, app) : ''}
 
-      ${statusBanner ? `<div class="status-banner status-banner-info" data-testid="job-status-banner">${statusBanner}</div>` : ''}
+      ${statusBanner ? `<div class="status-banner status-banner-info" data-testid="job-status-banner">${escapeHtml(statusBanner)}</div>` : ''}
 
       ${
         isWalkInCheckIn && walkInNeedsDetails
@@ -140,10 +141,10 @@ export function renderJobDetailHtml({
         </div>
       </div>
 
-      <div class="card edit-card" data-testid="job-main-card" style="border-top: 5px solid ${bikeColor};">
+      <div class="card edit-card" data-testid="job-main-card" style="border-top: 5px solid ${escapeAttr(bikeColor)};">
         <div class="card-title job-detail-header">
           <div class="job-detail-title-row">
-            <h2>${job.name}</h2>
+            <h2>${escapeHtml(job.name)}</h2>
             <div class="status-pipeline status-dropdown job-header-status" data-testid="job-status-dropdown">
               <button
                 type="button"
@@ -181,8 +182,8 @@ export function renderJobDetailHtml({
             </div>
           </div>
           <div class="job-detail-sub">
-            ${job.customer?.name ? `<span> ${job.customer.name}</span>` : ''}
-            ${job.phone || job.customer?.phone ? `<span>${job.phone || job.customer.phone}</span>` : ''}
+            ${job.customer?.name ? `<span> ${escapeHtml(job.customer.name)}</span>` : ''}
+            ${job.phone || job.customer?.phone ? `<span>${escapeHtml(job.phone || job.customer.phone)}</span>` : ''}
             ${!showBookingWorkflow && directDropOffTime ? `<span><strong>Drop-off:</strong> ${escapeHtml(directDropOffTime)}</span>` : ''}
           </div>
         </div>
@@ -262,7 +263,7 @@ export function renderJobDetailHtml({
           `
                 : ''
           }
-          ${job.description ? `<p class="job-desc">${job.description}</p>` : ''}
+          ${job.description ? `<p class="job-desc">${escapeHtml(job.description)}</p>` : ''}
           ${
             !isCustomer && featureOptions.recCustomerRecall && customerVisitRecall.totalVisits > 0
               ? `
@@ -633,7 +634,7 @@ export function renderJobDetailHtml({
         <div class="card edit-card" data-testid="job-bike-history-card">
           <div class="card-title job-card-header">
             <div>
-              <h3>&#128690; Bike History: ${linkedBike.make || ''} ${linkedBike.model || ''}</h3>
+              <h3>&#128690; Bike History: ${escapeHtml(linkedBike.make || '')} ${escapeHtml(linkedBike.model || '')}</h3>
               <span class="panel-hint">
                 This bike is saved separately from the job so it can be reused and track all past maintenance &amp; jobs done.
               </span>
@@ -703,9 +704,9 @@ export function renderJobDetailHtml({
                       const entry = job.logs[d]
                       return `
                         <div class="job-log-item">
-                          <strong>${d}</strong>
-                          ${entry.status ? `<span class="status-pill">${entry.status}</span>` : ''}
-                          <span>${entry.note || `Logged (${entry.count || 1})`}</span>
+                          <strong>${escapeHtml(d)}</strong>
+                          ${entry.status ? `<span class="status-pill">${escapeHtml(entry.status)}</span>` : ''}
+                          <span>${escapeHtml(entry.note || `Logged (${entry.count || 1})`)}</span>
                         </div>
                       `
                     })

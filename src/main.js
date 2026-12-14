@@ -12,11 +12,11 @@ import {
   getContextNavigationSignature,
   renderContextNavigationMenu
 } from './views/contextNavigation.js'
-import { getFirestoreDbAsync } from './sync/firebaseClient.js'
 
 export { localFirst, CryptoKeys, E2EE }
 import { renderAppShellHtml } from './app/appShellHtml.js'
 import { gbpFormatter, renderStatusIconSvg } from './app/appHelpers.js'
+import { getPublicShops } from './app/publicShops.js'
 
 export function asyncUser(field = 'uid') {
   return localFirst.loadStateAsync().then(() =>
@@ -81,55 +81,7 @@ export const app = {
   },
 
   getPublicShops(cb = () => {}) {
-    let unsub = null
-    let cancelled = false
-
-    SimpleIDB.get('shop_public')
-      .then((cached) => {
-        if (!cancelled && Array.isArray(cached) && cached.length > 0 && cb) {
-          cb(cached)
-        }
-      })
-      .catch(() => {})
-
-    getFirestoreDbAsync()
-      .then((db) => {
-        if (cancelled || !db) return
-        this.fs = db
-        unsub = db.collection('shop_public').onSnapshot(
-          (snapshot) => {
-            if (cancelled) return
-            const rawShops = []
-            snapshot.forEach((doc) => {
-              const d = doc.data() || {}
-              if (d.shopId || doc.id) {
-                rawShops.push({ shopId: doc.id, ...d })
-              }
-            })
-            Promise.all(
-              rawShops.map((shop) =>
-                shop.chunked && typeof localFirst.hydratePublicShopBundle === 'function'
-                  ? localFirst.hydratePublicShopBundle(shop, db).catch(() => shop)
-                  : Promise.resolve(shop)
-              )
-            ).then((shops) => {
-              SimpleIDB.set('shop_public', shops).catch(() => {})
-              if (!cancelled && cb) cb(shops)
-            })
-          },
-          () => {
-            // Offline or permission fallback
-          }
-        )
-      })
-      .catch(() => {
-        // Offline or unit-test fallback
-      })
-
-    return () => {
-      cancelled = true
-      if (typeof unsub === 'function') unsub()
-    }
+    return getPublicShops(this, cb)
   },
 
   fg(bg) {

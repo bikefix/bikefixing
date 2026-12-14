@@ -1,0 +1,106 @@
+export function renderAppShellHtml() {
+  return `      <div class="app-shell">
+        <main class="app-main">
+          <div class="app-container">
+            <header class="app-header" data-testid="app-header">
+              <a href="/" class="logo">
+                <img alt="bikefix logo" class="logo" src="/bikefix.png" width="300" height="125" />
+              </a>
+              <nav class="app-nav no-print">
+                <a
+                  href="/jobs"
+                  class="btn btn-secondary btn-sm app-nav-back-btn"
+                  data-testid="nav-back-btn"
+                  data-history-back
+                  aria-label="Back"
+                  title="Back"
+                  hidden
+                >
+                  <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="display:block;">
+                    <path d="M19 12H5M12 19l-7-7 7-7"></path>
+                  </svg>
+                </a>
+                <div
+                  class="status-nav-icons"
+                  data-testid="staff-status-icons"
+                  role="group"
+                  aria-label="Job status categories"
+                  hidden
+                ></div>
+                <a
+                  href="/jobs"
+                  class="btn btn-secondary btn-sm"
+                  data-testid="nav-jobs-icon"
+                  aria-label="Open Bikefix jobs"
+                  title="Open Bikefix"
+                >
+                  <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="display:block;">
+                    <circle cx="5.5" cy="16.5" r="3.5"></circle>
+                    <circle cx="18.5" cy="16.5" r="3.5"></circle>
+                    <path d="M5.5 16.5h6l4-6h-6zM11.5 16.5L9 9M7.5 9h3M18.5 16.5L14 7.5h2.5"></path>
+                  </svg>
+                </a>
+                <a
+                  href="/chat"
+                  class="btn btn-secondary btn-sm"
+                  data-testid="nav-chat-icon"
+                  aria-label="Open Chat"
+                  title="Open Chat"
+                  style="display: none;"
+                >
+                  <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="display:block;">
+                    <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path>
+                  </svg>
+                </a>
+                <a
+                  href="/jobs/new"
+                  id="btn-toggle-create"
+                  class="btn btn-sm app-nav-add-job-btn"
+                  data-testid="btn-new-job"
+                  aria-label="Add job"
+                  title="Add job"
+                >
+                  <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="display:block;">
+                    <path d="M12 5v14M5 12h14"></path>
+                  </svg>
+                </a>
+                <div class="context-nav" data-testid="context-navigation" hidden>
+                  <button
+                    type="button"
+                    class="btn btn-secondary btn-sm context-nav-toggle"
+                    data-testid="nav-more-icon"
+                    aria-label="More navigation"
+                    aria-haspopup="true"
+                    aria-expanded="false"
+                    aria-controls="nav-more-menu"
+                    title="More"
+                  >
+                    <svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor" aria-hidden="true" style="display:block;">
+                      <circle cx="12" cy="5" r="1.8"></circle>
+                      <circle cx="12" cy="12" r="1.8"></circle>
+                      <circle cx="12" cy="19" r="1.8"></circle>
+                    </svg>
+                  </button>
+                  <div
+                    class="context-nav-menu"
+                    id="nav-more-menu"
+                    data-testid="nav-more-menu"
+                    role="menu"
+                    hidden
+                  ></div>
+                </div>
+              </nav>
+            </header>
+            <div id="router-outlet"></div>
+          </div>
+        </main>
+        <footer
+          id="selected-shop-footer"
+          class="app-footer selected-shop-footer"
+          data-testid="selected-shop-footer"
+          aria-live="polite"
+          style="display: none;"
+        ></footer>
+      </div>
+    `
+}

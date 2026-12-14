@@ -7,13 +7,13 @@ import {
 } from '../core/errorMessages.js'
 import { STORAGE_KEYS, LEGACY_STORAGE_KEYS } from '../core/constants.js'
 import {
-  roleLabelFor,
   syncAppUser,
   checkURLHashForDeviceSync,
   triggerFileDownload,
   createBackgroundRenderGuard
 } from './viewUtils.js'
 import { renderSyncPageHtml } from './sync/syncPageHtml.js'
+import { bindPairedIdentityEvents } from './sync/pairedIdentityEvents.js'
 import { bindRecoveryEvents } from './sync/recoveryEvents.js'
 
 
@@ -370,112 +370,7 @@ export function renderSyncView(container, app) {
 
     bindRecoveryEvents(wrapper, ctx)
 
-    wrapper.querySelector('#btn-paired-toggle-identity')?.addEventListener('click', () => {
-      if (!pairedSummary) return
-      pairedSummary.editingIdentity = !pairedSummary.editingIdentity
-      if (pairedSummary.editingIdentity) {
-        pairedSummary.selectedRole = localFirst.state?.role || pairedSummary.selectedRole || 'shop'
-        pairedSummary.draftName =
-          String(localFirst.state?.profile?.displayName || '').trim() ||
-          localFirst.getNameForRole(pairedSummary.selectedRole) ||
-          ''
-      }
-      render()
-    })
-
-    wrapper.querySelectorAll('[data-paired-role]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        if (!pairedSummary) return
-        const nextRole = btn.getAttribute('data-paired-role') || ''
-        if (!nextRole) return
-        pairedSummary.selectedRole = nextRole
-        pairedSummary.draftName = localFirst.getNameForRole(nextRole) || ''
-        render()
-      })
-    })
-
-    wrapper.querySelector('#paired-display-name')?.addEventListener('input', (e) => {
-      if (!pairedSummary) return
-      pairedSummary.draftName = e.target.value
-    })
-
-    wrapper.querySelector('#btn-paired-cancel-identity')?.addEventListener('click', () => {
-      if (!pairedSummary) return
-      pairedSummary.editingIdentity = false
-      render()
-    })
-
-    wrapper.querySelector('#btn-paired-apply-identity')?.addEventListener('click', () => {
-      if (!pairedSummary) return
-      const targetRole = pairedSummary.selectedRole || localFirst.state?.role || 'shop'
-      const typedName = wrapper.querySelector('#paired-display-name')?.value.trim() || ''
-      const chosenName =
-        typedName || localFirst.getNameForRole(targetRole) || roleLabelFor(targetRole)
-      localFirst.setRole(targetRole, { displayName: chosenName })
-      updateAppUser()
-      pairedSummary.editingIdentity = false
-      pairedSummary.selectedRole = targetRole
-      pairedSummary.draftName = chosenName
-      setFeedback(
-        `This device is now set as ${roleLabelFor(targetRole)} (${chosenName}) — shop details and synced data unchanged.`,
-        'success'
-      )
-      render()
-    })
-
-    wrapper.querySelector('#btn-sync-publish-public')?.addEventListener('click', () => {
-      localFirst.publishPublicShopShare().then((res) => {
-        if (!res.syncedToCloud) {
-          setFeedback(
-            res.syncError
-              ? `Could not publish public shop listing: ${res.syncError}`
-              : 'Could not reach cloud Firestore right now. Connect to the internet to sync your Customer Menu & opening hours to the map.',
-            'error'
-          )
-        } else if (res.readiness?.listedOnMap) {
-          setFeedback(
-            `Synced "${res.shopName}" (${res.publicParts.length} Customer Menu item(s), opening hours: ${res.openingHours}) to the cloud. Eligible for public map listing!`,
-            'success'
-          )
-        } else {
-          const missing = (res.readiness?.missingItems || []).join(', ')
-          setFeedback(
-            `Synced to cloud, but not yet listed on the public map. Still needed: ${missing}.`,
-            'info'
-          )
-        }
-        render()
-      })
-    })
-
-    wrapper.querySelector('#btn-sync-remove-public')?.addEventListener('click', () => {
-      if (
-        typeof window !== 'undefined' &&
-        typeof window.confirm === 'function' &&
-        !window.__VITEST__ &&
-        !window.confirm(
-          'Remove your bike shop’s public listing, pages, and Customer Menu from the cloud? Your local workshop data will stay on this device.'
-        )
-      ) {
-        return
-      }
-      localFirst
-        .removePublicShopShare({ simpleIdb: app?.SimpleIDB || null })
-        .then((res) => {
-          cachedIdbPublicShops = cachedIdbPublicShops.filter((b) => b && b.shopId !== res.shopId)
-          setFeedback(
-            res.deleted
-              ? `Removed public data for "${res.shopId}". Your local workshop data is unchanged.`
-              : `No public cloud listing was found for "${res.shopId}".`,
-            res.deleted ? 'success' : 'info'
-          )
-          render()
-        })
-        .catch((err) => {
-          setFeedback(`Could not remove public data: ${formatUserError(err)}`, 'error')
-          render()
-        })
-    })
+    bindPairedIdentityEvents(wrapper, ctx)
 
     wrapper.querySelector('#btn-toggle-show-passphrase')?.addEventListener('click', () => {
       showMasterPassphrase = !showMasterPassphrase

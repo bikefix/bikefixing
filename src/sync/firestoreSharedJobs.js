@@ -655,7 +655,7 @@ export function createFirestoreSharedJobMethods(core) {
                         (currentTargetJob.theBike?.make &&
                           currentTargetJob.theBike.make !== 'Walk-in'))
                   )
-                  const syncFields = wasAlreadySignedOff
+                  const syncFields = wasAlreadyLocked
                     ? ['bikeRecord', 'shopBilling']
                     : isStaffPreservingLocalWorkOverWalkInPatch
                       ? ['customer', 'phone', 'email']
@@ -700,11 +700,13 @@ export function createFirestoreSharedJobMethods(core) {
                   ) {
                     currentTargetJob.description = remoteJob.description
                   }
+                  let servicesAppliedFromRemote = false
                   if (
-                    !wasAlreadySignedOff &&
+                    !wasAlreadyLocked &&
                     !isStaffPreservingLocalWorkOverWalkInPatch &&
                     Array.isArray(remoteJob.services)
                   ) {
+                    servicesAppliedFromRemote = true
                     if (
                       hasPendingLocalUpload &&
                       Array.isArray(currentTargetJob.services) &&
@@ -726,6 +728,12 @@ export function createFirestoreSharedJobMethods(core) {
                   }
                   if (verifiedIncomingSignOff) {
                     currentTargetJob.signOff = verifiedIncomingSignOff
+                  } else if (
+                    servicesAppliedFromRemote &&
+                    !(remoteJob.signOff && remoteJob.signOff.signature) &&
+                    typeof core._clearStaleSignOff === 'function'
+                  ) {
+                    core._clearStaleSignOff(currentTargetJob)
                   }
                   if (remoteJob.booking && typeof remoteJob.booking === 'object') {
                     const localDecidedAt = Number(currentTargetJob.booking?.decidedAt || 0) || 0

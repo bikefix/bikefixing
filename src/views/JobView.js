@@ -455,10 +455,11 @@ export function renderJobView(container, app, params = {}) {
       !isSelfBookedOwnShop &&
       !isSignedOff
     const isJobCompleted = st === 'Ready' || st === 'Collected' || st === 'filed'
+    const isCollected = st === 'Collected' || st === 'filed'
     const isInvoicePaid = Boolean(job.invoice?.paid || job.invoice?.status === 'paid')
     const isWalkInCheckIn = Boolean(job.booking?.walkInCheckIn)
     const walkInNeedsDetails = Boolean(isWalkInCheckIn && job.booking?.needsShopDetails)
-    const canEditJobDetails = !isCustomer && !isReadOnly && !isSignedOff
+    const canEditJobDetails = !isCustomer && !isReadOnly && !isWorkLocked
     const canAddWorkshopLog = !isWorkLocked
     const canSignOff = !isCustomer && !isReadOnly && !isSignedOff
     const featureOptions = localFirst.getFeatureOptions()
@@ -693,7 +694,11 @@ export function renderJobView(container, app, params = {}) {
                 : ''
             }
             <div class="panel-hint" style="margin: 6px 0 0; font-size: 0.82rem;">
-              Work details are locked and permanently saved in this bike&rsquo;s service history. You can still message each other in Job Chat above.
+              ${
+                isCollected
+                  ? 'Work details are locked and permanently saved in this bike&rsquo;s service history. You can still message each other in Job Chat above.'
+                  : 'Signed off, but not locked yet &mdash; extras can still be added to the invoice while Ready (e.g. a lock or light when the customer arrives). Adding or removing parts clears this sign-off so it can be re-signed when the bike is Collected. You can still message each other in Job Chat above.'
+              }
             </div>
           </div>
           `
@@ -1026,7 +1031,11 @@ export function renderJobView(container, app, params = {}) {
             <div class="shop-signoff-panel ${isJobCompleted ? 'is-ready' : ''}" data-testid="shop-signoff-panel">
               <h4 style="margin-top: 0;">&#9997;&#65039; Bike Shop Sign-Off</h4>
               <p class="panel-hint" style="margin: 0 0 10px;">
-                Sign off to lock the work details and add a verified service record to the bike&rsquo;s history.
+                ${
+                  isCollected
+                    ? 'Sign off to lock the work details and add a verified service record to the bike&rsquo;s history.'
+                    : 'The job stays editable while Ready so extras can be added at collection (e.g. a lock or light). It locks &mdash; and is signed off &mdash; when marked Collected.'
+                }
               </p>
               <div class="add-log-row" style="margin-bottom: 8px;">
                 <input

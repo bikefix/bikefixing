@@ -5419,7 +5419,11 @@ class LocalFirstCore extends EventTarget {
           }
         }
       }
-      if (this.isJobWorkLocked(existingJob) && !options.allowPostSignOffMetadataUpdate) {
+      if (
+        this.isJobWorkLocked(existingJob) &&
+        !options.allowPostSignOffMetadataUpdate &&
+        !this._isWalkInCustomerContactPatchAllowed(existingJob, options)
+      ) {
         return Promise.resolve(false)
       }
     }

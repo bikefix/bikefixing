@@ -518,20 +518,14 @@ async function run() {
       )
     )
 
-    // Return to /job/:id, mark Collected, AND cryptographically Sign Off the completed job!
+    // Return to /job/:id and mark Collected (which cryptographically signs off & locks the job)
     await deskPage.click('[data-testid="nav-back-btn"]')
     await deskPage.waitForSelector('[data-testid="btn-status-dropdown"]')
     await selectJobDetailStatus(deskPage, 'Collected')
     await waitForStatus(deskPage, 'Collected')
     await waitForStatus(custPage, 'Collected')
 
-    // Front Desk Alex signs off the finished repair with a safety-check note
-    await deskPage.waitForSelector('[data-testid="shop-signoff-panel"]')
-    await deskPage.fill(
-      '[data-testid="signoff-note-input"]',
-      'Test ridden, 3-speed hub & brakes checked safe'
-    )
-    await deskPage.click('[data-testid="btn-signoff-job"]')
+    // Marking Collected automatically signs off & locks the completed job (final invoice total)
     await deskPage.waitForFunction(
       () =>
         document

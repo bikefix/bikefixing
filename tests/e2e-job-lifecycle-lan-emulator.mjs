@@ -636,8 +636,12 @@ async function run() {
     )
 
     // Verify customer edit-lock is active on accepted job while chat stayed open
+    // (at Collected the job auto-signs-off, so the sign-off banner replaces the lock notice)
     const customerLockAudit = await customerPage.evaluate(() => ({
-      hasLockNotice: Boolean(document.querySelector('[data-testid="customer-job-locked-notice"]')),
+      hasLockNotice: Boolean(
+        document.querySelector('[data-testid="customer-job-locked-notice"]') ||
+          document.querySelector('[data-testid="job-signoff-banner"]')
+      ),
       hasPartsEditor: Boolean(document.querySelector('[data-testid="job-parts-labour-editor"]')),
       hasLogEditor: Boolean(document.querySelector('[data-testid="workshop-log-editor"]')),
       allStatusDisabled: Array.from(document.querySelectorAll('[data-status-step]')).every(
@@ -649,13 +653,7 @@ async function run() {
     assert.equal(customerLockAudit.hasLogEditor, false, 'Customer must not see workshop log editor')
     assert.equal(customerLockAudit.allStatusDisabled, true, 'Customer status buttons must all be disabled')
 
-    // Receptionist signs off the completed repair -> verified sign-off syncs over LAN (Owner & Mechanic) + Firebase (Customer)
-    await receptionPage.waitForSelector('[data-testid="shop-signoff-panel"]')
-    await receptionPage.fill(
-      '[data-testid="signoff-note-input"]',
-      'Full service, chain & cassette checked on test ride'
-    )
-    await receptionPage.click('[data-testid="btn-signoff-job"]')
+    // Marking Collected automatically signed the completed repair off -> verified sign-off syncs over LAN (Owner & Mechanic) + Firebase (Customer)
     for (const [label, page] of [
       ['Receptionist', receptionPage],
       ['Customer', customerPage],

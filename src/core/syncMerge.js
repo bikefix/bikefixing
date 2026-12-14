@@ -322,6 +322,15 @@ function mergeJobRecord(
   if (STATUSES.some((st) => merged[st])) {
     merged.status = getStatus(merged)
   }
+  if (
+    merged.signOff &&
+    Array.isArray(merged.signOff.services) &&
+    merged.status !== 'Collected' &&
+    merged.status !== 'filed' &&
+    !signOffMatchesServices(merged.signOff, merged.services)
+  ) {
+    delete merged.signOff
+  }
   return merged
 }
 
@@ -340,6 +349,27 @@ function mergeJobSharing(primaryS, secondaryS) {
   const editorSecret = primaryS?.editorSecret || secondaryS?.editorSecret || ''
   if (editorSecret) base.editorSecret = editorSecret
   return base
+}
+
+function signOffMatchesServices(signOff, services) {
+  if (!signOff) return true
+  const normalizeKeys = (list) =>
+    (Array.isArray(list) ? list : [])
+      .map((srv) =>
+        JSON.stringify({
+          title: String(srv?.title || '').trim(),
+          type: String(srv?.type || 'service').trim(),
+          num: Number(srv?.num || 1) || 1,
+          price: Math.round((Number(srv?.price || 0) || 0) * 100) / 100
+        })
+      )
+      .sort()
+  const currentKeys = normalizeKeys(services)
+  const signedKeys = normalizeKeys(signOff.services)
+  return (
+    currentKeys.length === signedKeys.length &&
+    currentKeys.every((key, idx) => key === signedKeys[idx])
+  )
 }
 
 function mergeJobSignOff(primarySo, secondarySo) {

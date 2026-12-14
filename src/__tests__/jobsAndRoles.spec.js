@@ -2346,17 +2346,51 @@ describe('Jobs, Bikes, Roles & Routing', () => {
     })
     expect(tamperedCheck.valid).toBe(false)
 
-    // After sign-off, work edits are locked even for shop, while Ready -> Collected handover remains allowed
+    // Signed off at Ready is NOT locked yet: extras can still be added to the invoice when the
+    // customer arrives (e.g. a lock or light), which clears the preliminary sign-off for re-signing.
     expect(shopDetailEl.querySelector('[data-testid="job-signoff-banner"]')).not.toBeNull()
     expect(shopDetailEl.querySelector('[data-testid="shop-signoff-panel"]')).toBeNull()
-    expect(shopDetailEl.querySelector('[data-testid="job-parts-labour-editor"]')).toBeNull()
-    expect(shopDetailEl.querySelector('[data-testid="workshop-log-editor"]')).toBeNull()
-    expect(await localFirst.addJobPart('job_lock_signoff_1', { title: 'Late Part', itemPrice: 5 })).toBeNull()
-    expect(localFirst.canUpdateJobStatusTo(signedJob, 'ToDo', 'shop')).toBe(false)
+    expect(localFirst.isJobWorkLocked(signedJob, 'shop')).toBe(false)
+    expect(localFirst.canUpdateJobStatusTo(signedJob, 'ToDo', 'shop')).toBe(true)
     expect(localFirst.canUpdateJobStatusTo(signedJob, 'Collected', 'shop')).toBe(true)
+    const lateLock = await localFirst.addJobPart('job_lock_signoff_1', {
+      title: 'Late Lock',
+      itemPrice: 15,
+      labourPrice: 0
+    })
+    expect(lateLock).not.toBeNull()
+    const editedJob = localFirst.state.jobs.find((j) => j.id === 'job_lock_signoff_1')
+    expect(localFirst.isJobSignedOff(editedJob)).toBe(false)
+    expect(
+      localFirst
+        .getBike(bike.id)
+        .history.find((h) => h.id === 'signoff_job_lock_signoff_1')
+    ).toBeUndefined()
+
+    // Fresh shop view at Ready still shows the parts/labour + log editors and sign-off panel
+    cleanupShopDetail()
+    const shopReadyEl = document.createElement('div')
+    const cleanupShopReady = renderJobView(shopReadyEl, {}, { id: 'job_lock_signoff_1' })
+    expect(shopReadyEl.querySelector('[data-testid="job-parts-labour-editor"]')).not.toBeNull()
+    expect(shopReadyEl.querySelector('[data-testid="shop-signoff-panel"]')).not.toBeNull()
+    cleanupShopReady()
+    expect(
+      await localFirst.saveLog('job_lock_signoff_1', '2026-12-04', 1, 'Added lock at collection')
+    ).not.toBe(false)
+
+    // Re-signing at Ready captures the added lock in the signed total
+    await localFirst.signOffJob('job_lock_signoff_1')
+    const resignedJob = localFirst.state.jobs.find((j) => j.id === 'job_lock_signoff_1')
+    expect(localFirst.isJobSignedOff(resignedJob)).toBe(true)
+    expect(resignedJob.signOff.totalCost).toBe(140)
+
+    // Marking Collected locks the job: work edits are rejected, only filing remains
     await localFirst.updateJobStatus('job_lock_signoff_1', 'Collected')
     expect(getStatus(localFirst.state.jobs.find((j) => j.id === 'job_lock_signoff_1'))).toBe('Collected')
-    cleanupShopDetail()
+    expect(localFirst.isJobWorkLocked(resignedJob, 'shop')).toBe(true)
+    expect(await localFirst.addJobPart('job_lock_signoff_1', { title: 'Too Late Part', itemPrice: 5 })).toBeNull()
+    expect(localFirst.canUpdateJobStatusTo(resignedJob, 'ToDo', 'shop')).toBe(false)
+    expect(localFirst.canUpdateJobStatusTo(resignedJob, 'filed', 'shop')).toBe(true)
 
     // 4. Signed-off repair is permanently stamped into bike.history[] and survives job deletion!
     const stampedBike = localFirst.getBike(bike.id)
@@ -2364,7 +2398,7 @@ describe('Jobs, Bikes, Roles & Routing', () => {
     expect(signedEntry).toBeDefined()
     expect(signedEntry.signedOff).toBe(true)
     expect(signedEntry.shop).toBe('Camden Cycles')
-    expect(signedEntry.cost).toBe(125)
+    expect(signedEntry.cost).toBe(140)
 
     // Customer deletes the old job card from /jobs -> verified history stays on the bike forever!
     localFirst.setRole('customer', { displayName: 'Sam Rider' })
@@ -2388,6 +2422,53 @@ describe('Jobs, Bikes, Roles & Routing', () => {
         ?.getAttribute('data-verified')
     ).toBe('true')
     cleanupCustBikes()
+  })
+
+  it('keeps a Ready job editable for collection-time extras and locks + signs off only at Collected', async () => {
+    localFirst.setRole('shop', { displayName: 'Alex', shopName: 'Camden Cycles' })
+    const bike = await localFirst.saveBike({
+      make: 'Trek',
+      model: 'FX 3',
+      color: '#3366ff',
+      customer: { name: 'Jamie', phone: '07700 900001' }
+    })
+    await localFirst.saveJob({
+      id: 'job_collect_lock_1',
+      name: 'Trek FX 3',
+      bike: bike.id,
+      customer: { name: 'Jamie', phone: '07700 900001' },
+      services: [{ id: 'svc_puncture', title: 'Puncture Repair', type: 'service', price: 20, num: 1 }],
+      logs: {}
+    })
+    await localFirst.updateJobStatus('job_collect_lock_1', 'Ready')
+
+    // Ready but unsigned: still fully editable, nothing locked
+    let job = localFirst.state.jobs.find((j) => j.id === 'job_collect_lock_1')
+    expect(localFirst.isJobSignedOff(job)).toBe(false)
+    expect(localFirst.isJobWorkLocked(job, 'shop')).toBe(false)
+
+    // Customer arrives and wants a light added to the invoice before paying
+    const light = await localFirst.addJobPart('job_collect_lock_1', {
+      title: 'Front Light',
+      itemPrice: 18,
+      labourPrice: 0
+    })
+    expect(light).not.toBeNull()
+
+    // Collected: automatically signed off with the final total (incl. the light) and locked
+    await localFirst.updateJobStatus('job_collect_lock_1', 'Collected')
+    job = localFirst.state.jobs.find((j) => j.id === 'job_collect_lock_1')
+    expect(getStatus(job)).toBe('Collected')
+    expect(localFirst.isJobSignedOff(job)).toBe(true)
+    expect(job.signOff.totalCost).toBe(38)
+    expect((await localFirst.verifyJobSignOff(job.signOff)).valid).toBe(true)
+    expect(localFirst.isJobWorkLocked(job, 'shop')).toBe(true)
+    expect(await localFirst.addJobPart('job_collect_lock_1', { title: 'Too Late', itemPrice: 5 })).toBeNull()
+    expect(
+      localFirst
+        .getBike(bike.id)
+        .history.find((h) => h.id === 'signoff_job_collect_lock_1')?.cost
+    ).toBe(38)
   })
 
   it('asks customer for browser notification permission after saving a job, routes to /notifications when enabled (all alerts ON by default), and filters browser alerts per preference', async () => {

@@ -1820,7 +1820,10 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
                   const awaitingParts = getAwaitingPartsForJob(job)
                   const isStaffCardView = isShop
                   const canManageAwaitingParts =
-                    isStaffCardView && st === 'AwaitingParts' && !isReadOnly && !isSignedOff
+                    isStaffCardView &&
+                    st === 'AwaitingParts' &&
+                    !isReadOnly &&
+                    !localFirst.isJobWorkLocked(job, role)
                   const hideCardBodyForAwaitingParts =
                     canManageAwaitingParts && awaitingParts.length > 0
                   const jobHref = preserveEmulatorQuery(`/job/${job.id}`)

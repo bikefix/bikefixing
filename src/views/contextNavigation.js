@@ -82,7 +82,11 @@ export function getJobContextNavigationItems(localFirst, job, options = {}) {
   const isReadOnly = Boolean(job.sharing && job.sharing.readOnly)
   const isSignedOff =
     typeof localFirst.isJobSignedOff === 'function' ? localFirst.isJobSignedOff(job) : false
-  const canEditJobDetails = !isCustomer && !isReadOnly && !isSignedOff
+  const isWorkLocked =
+    typeof localFirst.isJobWorkLocked === 'function'
+      ? localFirst.isJobWorkLocked(job, role)
+      : isSignedOff
+  const canEditJobDetails = !isCustomer && !isReadOnly && !isWorkLocked
   const st = getStatus(job)
   const isJobCompleted = st === 'Ready' || st === 'Collected' || st === 'filed'
   const isDetailEditOpen = Boolean(options.isDetailEditOpen)

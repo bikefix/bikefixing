@@ -1,4 +1,5 @@
 import { STORAGE_KEYS, LEGACY_STORAGE_KEYS } from './core/constants.js'
+import { logger } from './core/logger.js'
 
 function getSubtleCrypto() {
   if (typeof globalThis !== 'undefined' && globalThis.crypto && globalThis.crypto.subtle) {
@@ -430,7 +431,7 @@ export const CryptoKeys = {
           localStorage.getItem(LEGACY_STORAGE_KEYS.EC_KEYPAIR)
         if (item) stored = JSON.parse(item)
       } catch (e) {
-        console.warn('Error reading stored keypair:', e)
+        logger.warn('Error reading stored keypair:', e)
       }
     }
 
@@ -482,7 +483,7 @@ export const CryptoKeys = {
             })
             localStorage.setItem(STORAGE_KEYS.EC_KEYPAIR, serialized)
           } catch (e) {
-            console.warn('Unable to store keypair in localStorage:', e)
+            logger.warn('Unable to store keypair in localStorage:', e)
           }
         }
         const result = {
@@ -566,7 +567,7 @@ export const CryptoKeys = {
             })
             localStorage.setItem(STORAGE_KEYS.EC_KEYPAIR, serialized)
           } catch (e) {
-            console.warn('Unable to store imported keypair in localStorage:', e)
+            logger.warn('Unable to store imported keypair in localStorage:', e)
           }
         }
         const result = {
@@ -623,7 +624,7 @@ export const CryptoKeys = {
         )
       })
       .catch((err) => {
-        console.warn('Signature verification failed with error:', err)
+        logger.warn('Signature verification failed with error:', err)
         return false
       })
   },

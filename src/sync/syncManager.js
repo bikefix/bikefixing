@@ -1,5 +1,6 @@
 import { STORAGE_KEYS, LEGACY_STORAGE_KEYS } from '../core/constants.js'
 import { normalizeRole, isBlankOrGenericDisplayName, normalizeRoleNames } from '../core/geoPricing.js'
+import { logger } from '../core/logger.js'
 
 export function createSyncManager(core) {
   let initialEnabledTargets = []
@@ -533,7 +534,7 @@ export function createSyncManager(core) {
           return core.SyncTargets.Firestore.uploadBackup(encryptedData)
         })
         .catch((err) => {
-          console.warn('Firestore direct post error:', err)
+          logger.warn('Firestore direct post error:', err)
         })
     },
 
@@ -879,7 +880,7 @@ export function createSyncManager(core) {
             }).catch((e) => {
               anyFailed = true
               if (options.throwOnError) throw e
-              console.warn('Firestore Sync Write Warning:', e)
+              logger.warn('Firestore Sync Write Warning:', e)
             })
           )
         }
@@ -900,7 +901,7 @@ export function createSyncManager(core) {
               (e) => {
                 anyFailed = true
                 if (options.throwOnError) throw e
-                console.warn('Local LAN Sync Write Warning:', e)
+                logger.warn('Local LAN Sync Write Warning:', e)
               }
             )
           )

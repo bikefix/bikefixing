@@ -2,6 +2,7 @@ import { getServerTimestamp } from './firebaseClient.js'
 import { COLLECTIONS, STORAGE_KEYS, SIGNING_CONTRACTS } from '../core/constants.js'
 import { hashNow } from '../core/geoPricing.js'
 import { playFreewheelSound } from '../core/freewheelSound.js'
+import { logger } from '../core/logger.js'
 
 const MAX_STORED_PROCESSED_IDS = 300
 
@@ -1100,7 +1101,7 @@ export function createFirestoreBookingInboxMethods(core) {
         return { imported: true, jobId: decryptedJob.id, requestId, viaLan, autoAccepted }
       } catch (err) {
         if (err?.message !== 'Firestore not available in unit test environment') {
-          console.warn('[ShopBookingInbox] Could not process incoming booking request:', err)
+          logger.warn('[ShopBookingInbox] Could not process incoming booking request:', err)
         }
         return { skipped: true, error: String(err?.message || err || '') }
       } finally {
@@ -1201,7 +1202,7 @@ export function createFirestoreBookingInboxMethods(core) {
         },
         (err) => {
           if (err?.message !== 'Firestore not available in unit test environment') {
-            console.warn('[ShopBookingInbox] listener note:', err)
+            logger.warn('[ShopBookingInbox] listener note:', err)
           }
         }
       )

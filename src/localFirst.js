@@ -62,6 +62,7 @@ import { RolesMethods } from './core/rolesMixin.js'
 import { NotificationsMethods } from './core/notificationsMixin.js'
 import { StorageMethods } from './core/storageMixin.js'
 import { FeatureOptionsMethods } from './core/featureOptionsMixin.js'
+import { logger } from './core/logger.js'
 
 export {
   generateQRCodeSVG,
@@ -101,7 +102,7 @@ class LocalFirstCore extends EventTarget {
     super()
     const migrationFailures = migrateLegacyStorageKeys()
     migrationFailures.forEach(({ legacyKey, error }) => {
-      console.warn(`Could not migrate legacy storage key "${legacyKey}":`, error)
+      logger.warn(`Could not migrate legacy storage key "${legacyKey}":`, error)
     })
     this.STORAGE_KEY = STORAGE_KEY
     this.CURRENT_YEAR = CURRENT_YEAR
@@ -1213,7 +1214,7 @@ class LocalFirstCore extends EventTarget {
           .catch(() => {})
       }
     } catch (e) {
-      console.error('Failed synchronous loadState:', e)
+      logger.error('Failed synchronous loadState:', e)
     }
     return this.state
   }
@@ -1306,7 +1307,7 @@ class LocalFirstCore extends EventTarget {
             quotaTriggeredMigration = true
             this.autoMigrateToIndexedDB(payloadStr, 'quota_exceeded')
           } else {
-            console.warn('LocalStorage save fallback warning:', e)
+            logger.warn('LocalStorage save fallback warning:', e)
           }
         }
       } else {
@@ -1344,7 +1345,7 @@ class LocalFirstCore extends EventTarget {
         if (this.activeStorageEngine === 'localStorage' && this.isQuotaExceededError(err)) {
           this.autoMigrateToIndexedDB(payloadStr, 'quota_exceeded')
         } else {
-          console.error('Failed to save state to driver:', err)
+          logger.error('Failed to save state to driver:', err)
         }
       })
     }

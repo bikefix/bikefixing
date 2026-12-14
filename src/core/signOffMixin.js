@@ -1,5 +1,6 @@
 import { STATUSES, hashNow, normalizeJobStatus, getStatus } from './geoPricing.js'
 import { SIGNING_CONTRACTS } from './constants.js'
+import { logger } from './logger.js'
 
 export class SignOffMethods {
   isJobSignedOff(job) {
@@ -439,7 +440,7 @@ export class SignOffMethods {
     ) {
       await this.SyncTargets.Firestore.uploadPerHabitBackup(job, true).catch((e) => {
         if (e?.message !== 'Firestore not available in unit test environment') {
-          console.warn('[signOffJob] upload warning:', e)
+          logger.warn('[signOffJob] upload warning:', e)
         }
       })
     }

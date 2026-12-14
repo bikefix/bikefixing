@@ -1,6 +1,7 @@
 import { normalizeRole, isBlankOrGenericDisplayName } from './geoPricing.js'
 import { normalizeVoiceNote, formatVoiceNoteLabel } from './constants.js'
 import { createInitialState } from './stateSchema.js'
+import { logger } from './logger.js'
 
 export class ChatMethods {
   _serializeDirectChat(dc) {
@@ -558,7 +559,7 @@ export class ChatMethods {
           }
         })
         .catch((err) => {
-          console.warn('Encrypted chat cloud send fallback (saved locally):', err)
+          logger.warn('Encrypted chat cloud send fallback (saved locally):', err)
         })
     } else if (isJobThread) {
       this.saveJob(thread, { allowPostSignOffMetadataUpdate: true })
@@ -594,7 +595,7 @@ export class ChatMethods {
         sharingOverride: { ...thread.sharing }
       }
     ).catch((err) => {
-      console.warn('Encrypted conversation-end notice fallback:', err)
+      logger.warn('Encrypted conversation-end notice fallback:', err)
       return null
     })
   }
@@ -617,7 +618,7 @@ export class ChatMethods {
       this.SyncTargets.Firestore.requestSharedConversationDeletion(shareDocId, {
         deleteShareDoc
       }).catch((err) => {
-        console.warn('Shared conversation server cleanup request warning:', err)
+        logger.warn('Shared conversation server cleanup request warning:', err)
         return null
       })
     )

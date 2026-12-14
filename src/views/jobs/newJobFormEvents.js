@@ -26,6 +26,7 @@ import {
   writeNewJobDraftToUrlHash
 } from '../viewUtils.js'
 import { filterCustomersList, formatBikeShortLabel } from './CustomersPanel.js'
+import { logger } from '../../core/logger.js'
 
 export function bindNewJobFormEvents(wrapper, ctx) {
     const readCreateFormFieldsIntoDraft = () => {
@@ -925,7 +926,7 @@ export function bindNewJobFormEvents(wrapper, ctx) {
         localFirst
           .enableJobSharing(newJob.id, { allowOfflineFallback: true })
           .catch((err) => {
-            console.warn('Offline or Firestore share upload warning:', err)
+            logger.warn('Offline or Firestore share upload warning:', err)
           })
           .finally(() => {
             if (ctx.activeShareModalJobId === newJob.id) {

@@ -6,6 +6,7 @@ import {
   normalizeVoiceNote,
   formatVoiceNoteLabel
 } from '../core/constants.js'
+import { logger } from '../core/logger.js'
 
 function readOfflineChatOutbox() {
   if (typeof localStorage === 'undefined') return []
@@ -287,7 +288,7 @@ export function createFirestoreChatMethods(core) {
         )
       })
       .catch((err) => {
-        console.warn('registerUserPublicKeyForChat warning:', err)
+        logger.warn('registerUserPublicKeyForChat warning:', err)
         return null
       })
   },

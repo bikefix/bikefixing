@@ -1,4 +1,5 @@
 import { STORAGE_KEYS, LEGACY_STORAGE_KEYS } from './constants.js'
+import { logger } from './logger.js'
 
 export class StorageMethods {
   getLocalStorageUsageBytes(replacementPayloadStr) {
@@ -61,7 +62,7 @@ export class StorageMethods {
             localStorage.removeItem(this.STORAGE_KEY)
             localStorage.removeItem(LEGACY_STORAGE_KEYS.STATE)
           } catch (err) {
-            console.warn('Could not clear local state after IndexedDB migration:', err)
+            logger.warn('Could not clear local state after IndexedDB migration:', err)
           }
         }
         this.requestPersistentStorage().catch(() => {})
@@ -78,10 +79,10 @@ export class StorageMethods {
           try {
             localStorage.setItem(STORAGE_KEYS.ACTIVE_STORAGE_ENGINE, previousEngine)
           } catch (storageErr) {
-            console.warn('Could not restore the previous storage engine setting:', storageErr)
+            logger.warn('Could not restore the previous storage engine setting:', storageErr)
           }
         }
-        console.error('Failed to migrate state to IndexedDB:', err)
+        logger.error('Failed to migrate state to IndexedDB:', err)
         return { migrated: false, engine: previousEngine, reason, error: err }
       })
   }

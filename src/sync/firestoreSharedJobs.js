@@ -5,6 +5,7 @@ import {
   prepareFirestoreCiphertext,
   resolveFirestoreCiphertext
 } from './firestoreChunking.js'
+import { logger } from '../core/logger.js'
 
 function readDirtySharedJobIds() {
   if (typeof localStorage === 'undefined') return []
@@ -136,7 +137,7 @@ export function createFirestoreSharedJobMethods(core) {
           .then(resolve)
           .catch((err) => {
             if (err?.message !== 'Firestore not available in unit test environment') {
-              console.warn('[uploadPerHabitBackupDebounced] error:', err)
+              logger.warn('[uploadPerHabitBackupDebounced] error:', err)
             }
             resolve(null)
           })
@@ -574,7 +575,7 @@ export function createFirestoreSharedJobMethods(core) {
                       }
                       return
                     }
-                    console.warn(
+                    logger.warn(
                       'Ignored post-acceptance job overwrite from customer key on accepted job:',
                       docId
                     )
@@ -628,7 +629,7 @@ export function createFirestoreSharedJobMethods(core) {
                     if (check && check.valid) {
                       verifiedIncomingSignOff = { ...remoteJob.signOff }
                     } else {
-                      console.warn('Rejected invalid job signOff signature on shared job:', docId)
+                      logger.warn('Rejected invalid job signOff signature on shared job:', docId)
                     }
                   }
 
@@ -920,17 +921,17 @@ export function createFirestoreSharedJobMethods(core) {
                   }
                 })
                 .catch((err) => {
-                  console.warn('Rejected or failed to decrypt shared job snapshot:', err)
+                  logger.warn('Rejected or failed to decrypt shared job snapshot:', err)
                 })
             },
             (err) => {
-              console.warn('Shared job snapshot error:', err)
+              logger.warn('Shared job snapshot error:', err)
             }
           )
         self.perHabitListeners[habitId] = unsub
       })
       .catch((e) => {
-        console.warn('Firestore live sync init warning:', e)
+        logger.warn('Firestore live sync init warning:', e)
       })
   },
 

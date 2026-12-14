@@ -1,4 +1,5 @@
 import localFirst from '../localFirst.js'
+import { logger } from '../core/logger.js'
 
 export function initApp(app, asyncUser) {
 if (typeof window !== 'undefined') {
@@ -86,7 +87,7 @@ const startAppAndSync = () => {
           }
         })
         .catch((e) => {
-          console.warn('Local-first startup note:', e)
+          logger.warn('Local-first startup note:', e)
         })
     })
 }

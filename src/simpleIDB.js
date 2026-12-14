@@ -1,3 +1,4 @@
+import { logger } from './core/logger.js'
 function openDB() {
   return new Promise((resolve, reject) => {
     if (typeof indexedDB === 'undefined') {
@@ -16,7 +17,7 @@ function openDB() {
 }
 
 // Initialize database store on load
-openDB().catch((e) => console.error('SimpleIDB init error:', e))
+openDB().catch((e) => logger.error('SimpleIDB init error:', e))
 
 export default {
   getItem(key, cb) {

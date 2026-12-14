@@ -1,5 +1,6 @@
 import localFirst from '../localFirst.js'
 import { preserveEmulatorQuery } from '../views/viewUtils.js'
+import { logger } from '../core/logger.js'
 
 const loadHomeView = () => import('../views/HomeView.js').then((m) => m.renderHomeView)
 const loadAssumedRoleView = (loadView, role, fallbackName) => () =>
@@ -284,7 +285,7 @@ export function createRouter(outlet, app) {
     try {
       renderFn = route.render || (await route.load())
     } catch (err) {
-      console.error(`Failed to load route "${cleanPath}":`, err)
+      logger.error(`Failed to load route "${cleanPath}":`, err)
       outlet.innerHTML = `
         <div class="card edit-card" data-testid="route-offline-error">
           <div class="card-title"><h2>Page Unavailable Offline</h2></div>

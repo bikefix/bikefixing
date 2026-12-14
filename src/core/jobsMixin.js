@@ -1,5 +1,6 @@
 import { STATUSES, hashNow, normalizeJobStatus, getStatus } from './geoPricing.js'
 import { createInitialState } from './stateSchema.js'
+import { logger } from './logger.js'
 
 export class JobsMethods {
   saveJob(jobData, options = {}) {
@@ -182,7 +183,7 @@ export class JobsMethods {
           : this.SyncTargets.Firestore.uploadPerHabitBackupDebounced(habit, 600, options)
       firestorePromise = uploadCall.catch((e) => {
         if (e?.message !== 'Firestore not available in unit test environment') {
-          console.warn('Auto upload per-job backup error:', e)
+          logger.warn('Auto upload per-job backup error:', e)
         }
       })
     }

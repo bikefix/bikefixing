@@ -11,6 +11,7 @@ import {
   prepareFirestoreCiphertext,
   resolveFirestoreCiphertext
 } from './firestoreChunking.js'
+import { logger } from '../core/logger.js'
 
 function generateRandomSyncCode() {
   const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
@@ -682,7 +683,7 @@ export function createFirestoreBackupMethods(core) {
                 return
               }
               if (!data.ciphertext.startsWith('ENC:')) {
-                console.warn(
+                logger.warn(
                   'Unencrypted live Firestore payload rejected by zero-knowledge policy.'
                 )
                 return
@@ -802,7 +803,7 @@ export function createFirestoreBackupMethods(core) {
                     self.lastSeenRemoteKey = remoteSnapshotKey
                   })
                   .catch((err) => {
-                    console.warn('Firestore live sync decrypt error:', err)
+                    logger.warn('Firestore live sync decrypt error:', err)
                     if (isWrongPassphraseError(err)) {
                       core.emitChange('sync_error', {
                         target: 'firestore',
@@ -821,12 +822,12 @@ export function createFirestoreBackupMethods(core) {
               self._incomingChain = nextIncoming.catch(() => {})
             },
             (err) => {
-              console.warn('Firestore multi-device onSnapshot error:', err)
+              logger.warn('Firestore multi-device onSnapshot error:', err)
             }
           )
       })
       .catch((e) => {
-        console.warn('Firestore live sync init warning:', e)
+        logger.warn('Firestore live sync init warning:', e)
       })
   },
 

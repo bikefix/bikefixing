@@ -32,7 +32,7 @@ plus one relevant E2E suite if `sync/` or views changed.
 - Dead scaffold `functions/index.js` removed.
 - Consider `checkJs: true` in `jsconfig.json` (currently `false`) after Phase 3 splits. *(deferred)*
 
-## Phase 3 — Split the god files (incremental, one domain per commit) — `localFirst.js` ✅, views/main pending
+## Phase 3 — Split the god files (incremental, one domain per commit) ✅ complete
 
 Keep `localFirst`'s default-export singleton API stable (router, all views, all sync targets import it) — extract internals by domain into `src/core/`, following the existing mixin pattern:
 
@@ -44,20 +44,26 @@ commit each, lint + full vitest between every extraction: `featureOptionsMixin`,
 `chatMixin`. Audit: all 180 original `LocalFirstCore` methods present exactly once across
 core + mixins, no duplicates. Public API (`localFirst` default/named exports) unchanged.
 
-Still pending:
+Views/main (same incremental pattern — templates as pure `renderXHtml(ctx)` builders, event
+bindings as `bindXEvents(wrapper, ctx)` with getter/setter accessors over closure state;
+`viewUtils.js` is now a 9-line barrel re-exporting `views/utils/*`, all 36 exports preserved):
 
-| File | LOC | Split along |
-| `src/views/JobsView.js` | 3,625 | list/filter/pagination/search/render (panels already exist under `views/jobs/`) |
-| `src/views/SyncView.js` | 2,269 | cloud · LAN · backup sections |
-| `src/views/JobView.js` | 2,262 | header/labour/parts/chat-details sections |
-| `src/views/viewUtils.js` | 1,088 | escape/format helpers vs navigation/footer helpers |
-| `src/main.js` | 714 | bootstrap vs emulator-query/render helpers |
+| File | Before → After | Extracted modules |
+|---|---|---|
+| `src/views/JobsView.js` | 3,625 → 638 | `jobs/createJobFormHtml`, `jobs/dashboardHtml`, `jobs/dashboardEvents`, `jobs/newJobFormEvents`, `jobs/jobsViewHelpers`, `jobs/jobsListEvents`, `jobs/jobsSubscriptions` |
+| `src/views/SyncView.js` | 2,269 → 384 | `sync/syncPageHtml`, `sync/recoveryEvents`, `sync/pairedIdentityEvents`, `sync/firestoreEvents`, `sync/backupEvents` |
+| `src/views/JobView.js` | 2,262 → 555 | `job/sharedParticipants`, `job/jobDetailHtml`, `job/bindJobDetailEvents` |
+| `src/views/viewUtils.js` | 1,088 → 9 (barrel) | `utils/textFormat`, `shopRoutes`, `historyBadges`, `inputDrafts`, `syncHash`, `partPickerHtml`, `geohashMap`, `newJobDraft`, `shopFooter` |
+| `src/main.js` | 714 → 107 | `app/appShellHtml`, `app/appHelpers`, `app/publicShops`, `app/chrome`, `app/bootstrap` (`asyncUser` stays in main — it closes over the `app` singleton) |
+
+Verified per extraction (lint + build + vitest) and finally in a real browser:
+`e2e-routes-offline` and `e2e-workshop-roles-pwa` PASS (app boots, all routes offline).
 
 `syncMerge.js` (1,596) and `firestoreBookingInbox.js` (1,234) are cohesive — leave unless touched anyway.
 
-Known flake (pre-existing): `chat.spec.js` "notifies the other participant when a conversation
-is deleted" used a fixed 60ms sleep before asserting the ended-banner render; replaced with
-`vi.waitFor` during Phase 3 verification.
+Known flakes (pre-existing, both fixed during Phase 3): `chat.spec.js` conversation-deleted
+test used a fixed 60ms sleep (now `vi.waitFor`); `deviceSync.spec.js` paired-device-welcome
+`vi.waitFor` needed a 10s timeout under parallel load.
 
 ## Phase 4 — CSS
 

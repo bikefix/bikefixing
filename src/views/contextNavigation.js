@@ -56,15 +56,13 @@ export function getContextNavigationItems(localFirst) {
     href: '/jobs?switchRole=1'
   })
 
-  if (role === 'shop' || role === 'receptionist') {
-    items.push({ id: 'customers', label: 'Customers', href: '/customers' })
-  }
-  if (role === 'shop' || role === 'mechanic' || role === 'receptionist') {
-    items.push({ id: 'parts', label: 'Parts', href: '/parts' })
-  }
-  if (role === 'shop') {
+  if (localFirst.isWorkshopStaffRole?.(role) || role === 'shop') {
     const pageCount = localFirst.getShopPages(null, [], { includeUnpublished: true }).length
-    items.push({ id: 'pages', label: `Pages (${pageCount})`, href: '/pages' })
+    items.push(
+      { id: 'customers', label: 'Customers', href: '/customers' },
+      { id: 'parts', label: 'Parts', href: '/parts' },
+      { id: 'pages', label: `Pages (${pageCount})`, href: '/pages' }
+    )
   }
 
   items.push(

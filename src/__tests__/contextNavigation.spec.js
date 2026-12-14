@@ -21,7 +21,7 @@ describe('Context navigation menu', () => {
     expect(getContextNavigationItems(localFirst)).toEqual([
       {
         id: 'role',
-        label: 'Bike Shop Owner (Bike Shop)',
+        label: 'Workshop (Bike Shop)',
         icon: '&#128295;',
         href: '/jobs?switchRole=1'
       },
@@ -42,26 +42,39 @@ describe('Context navigation menu', () => {
       'Pages (1)'
     )
 
-    localFirst.setRole('receptionist', { displayName: 'Receptionist' })
+    // Legacy staff roles normalize seamlessly to Workshop ('shop')
+    localFirst.setRole('receptionist', { displayName: 'Sam' })
+    expect(getContextNavigationItems(localFirst).find((item) => item.id === 'role').label).toBe(
+      'Workshop (Sam)'
+    )
     expect(getContextNavigationItems(localFirst).map((item) => item.id)).toEqual([
       'role',
       'customers',
       'parts',
+      'pages',
       'profile',
       'sync',
       'options'
     ])
 
-    localFirst.setRole('mechanic', { displayName: 'Mechanic' })
+    localFirst.setRole('mechanic', { displayName: 'Dave' })
+    expect(getContextNavigationItems(localFirst).find((item) => item.id === 'role').label).toBe(
+      'Workshop (Dave)'
+    )
     expect(getContextNavigationItems(localFirst).map((item) => item.id)).toEqual([
       'role',
+      'customers',
       'parts',
+      'pages',
       'profile',
       'sync',
       'options'
     ])
 
-    localFirst.setRole('customer', { displayName: 'Customer' })
+    localFirst.setRole('customer', { displayName: 'Clara' })
+    expect(getContextNavigationItems(localFirst).find((item) => item.id === 'role').label).toBe(
+      'Rider (Clara)'
+    )
     expect(getContextNavigationItems(localFirst).map((item) => item.id)).toEqual([
       'role',
       'profile',

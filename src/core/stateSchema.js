@@ -6,7 +6,7 @@ export function createInitialState() {
   const parts = []
   const state = {
     version: 3,
-    role: null, // 'shop' | 'mechanic' | 'receptionist' | 'customer' | null (null triggers first-time prompt)
+    role: null, // 'shop' | 'customer' | null (null triggers first-time prompt)
     profile: {
       displayName: '',
       ownerName: '',

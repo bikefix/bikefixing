@@ -23,7 +23,8 @@ import {
   onboardRole,
   waitForActiveRole,
   getActiveRoleText,
-  clickContextMenuItem
+  clickContextMenuItem,
+  clickStatusNav
 } from './e2e-helpers.mjs'
 
 const { chromium } = loadPlaywright()
@@ -70,7 +71,7 @@ async function run() {
     await pageA.waitForSelector('#onboarding-display-name')
     await pageA.fill('#onboarding-display-name', 'Private Client Alpha')
     await pageA.click('#btn-choose-customer')
-    await waitForActiveRole(pageA, 'Cyclist')
+    await waitForActiveRole(pageA, 'Rider')
 
     await pageA.click('[data-testid="btn-add-bike"]')
     await pageA.fill('#bike-form-make', 'Kona')
@@ -83,7 +84,7 @@ async function run() {
     await pageA.waitForSelector('#onboarding-display-name')
     await pageA.fill('#onboarding-display-name', 'Pi Workshop')
     await pageA.click('#btn-choose-shop')
-    await waitForActiveRole(pageA, 'Bike Shop Owner')
+    await waitForActiveRole(pageA, 'Workshop')
 
     await pageA.click('[data-testid="btn-new-job"]')
     await pageA.waitForSelector('#new-job-bike-select')
@@ -209,10 +210,12 @@ async function run() {
     await pageB.goto(`${preview.baseUrl}/jobs`, { waitUntil: 'domcontentloaded' })
     await waitForActiveRole(pageB)
 
-    // Device B preserves its Mechanic role and sees the ToDo job + synced part
+    // Device B preserves its local Workshop identity ("Workshop Tablet") and sees the ToDo job + synced part
     const badgeB = await getActiveRoleText(pageB)
-    assert.ok(badgeB.includes('Mechanic'), 'Device B must preserve Mechanic role after LAN pairing')
+    assert.ok(badgeB.includes('Workshop'), 'Device B must preserve Workshop role after LAN pairing')
+    assert.ok(badgeB.includes('Workshop Tablet'), 'Device B must preserve its per-device displayName after LAN pairing')
 
+    await clickStatusNav(pageB, 'ToDo')
     await pageB.waitForFunction(() => {
       const jobs = document.querySelector('[data-testid="jobs-list"]')?.textContent || ''
       return jobs.includes('Sutra LTD') && jobs.includes('Bottom Bracket Overhaul')

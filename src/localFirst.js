@@ -3,6 +3,7 @@ import { generateQRCodeSVG } from './qr.js'
 import {
   STATUSES,
   ROLES,
+  normalizeRole,
   DEFAULT_SHOP_ID,
   DEFAULT_SHOP_NAME,
   DEFAULT_SHOP_PUBLIC_KEY,
@@ -17,6 +18,7 @@ import {
   COLOR_PALETTE,
   formatDateKey,
   hashNow,
+  normalizeJobStatus,
   getStatus,
   getJobPricingBreakdown,
   STORAGE_KEY,
@@ -68,6 +70,7 @@ export {
   generateQRCodeSVG,
   STATUSES,
   ROLES,
+  normalizeRole,
   DEFAULT_SHOP_ID,
   DEFAULT_SHOP_NAME,
   DEFAULT_SHOP_PUBLIC_KEY,
@@ -82,6 +85,7 @@ export {
   COLOR_PALETTE,
   formatDateKey,
   hashNow,
+  normalizeJobStatus,
   getStatus,
   getJobPricingBreakdown,
   LocalStorageDriver,
@@ -1188,12 +1192,70 @@ class LocalFirstCore extends EventTarget {
   }
 
   hasRole() {
-    return Boolean(this.state && ROLES.includes(this.state.role))
+    return Boolean(this.state && normalizeRole(this.state.role))
   }
 
   isWorkshopStaffRole(roleOverride) {
-    const role = roleOverride !== undefined ? roleOverride : this.state?.role
-    return role === 'shop' || role === 'mechanic' || role === 'receptionist'
+    const role = normalizeRole(roleOverride !== undefined ? roleOverride : this.state?.role)
+    return role === 'shop'
+  }
+
+  getLastShopStatusTab() {
+    const validTabs = [
+      'PendingApproval',
+      'Booked',
+      'ToDo',
+      'AwaitingCustomer',
+      'AwaitingParts',
+      'Ready',
+      'Collected'
+    ]
+    let saved = ''
+    if (typeof localStorage !== 'undefined') {
+      try {
+        saved = String(localStorage.getItem(STORAGE_KEYS.LAST_STATUS_TAB) || '').trim()
+      } catch {
+        // ignore
+      }
+    }
+    if (saved && saved !== 'PendingApproval') {
+      saved = normalizeJobStatus(saved) || saved
+    }
+    const candidate = validTabs.includes(saved) ? saved : 'Booked'
+    if (candidate === 'PendingApproval') {
+      const instantOn = Boolean(this.getInstantBookingPolicy?.()?.enabled)
+      const hasPending = (this.state?.jobs || []).some(
+        (job) => job && job.booking && !job.booking.selfBooked && job.booking.status === 'pending'
+      )
+      if (instantOn && !hasPending) return 'Booked'
+    }
+    return candidate
+  }
+
+  setLastShopStatusTab(status) {
+    const validTabs = [
+      'PendingApproval',
+      'Booked',
+      'ToDo',
+      'AwaitingCustomer',
+      'AwaitingParts',
+      'Ready',
+      'Collected'
+    ]
+    const rawClean = String(status || '').trim()
+    const clean =
+      rawClean && rawClean !== 'PendingApproval'
+        ? normalizeJobStatus(rawClean) || rawClean
+        : rawClean
+    if (!validTabs.includes(clean)) return this.getLastShopStatusTab()
+    if (typeof localStorage !== 'undefined') {
+      try {
+        localStorage.setItem(STORAGE_KEYS.LAST_STATUS_TAB, clean)
+      } catch {
+        // ignore
+      }
+    }
+    return clean
   }
 
   getActiveShopId() {
@@ -1269,27 +1331,20 @@ class LocalFirstCore extends EventTarget {
     return [...nextList]
   }
 
-  getNameForRole(role) {
+  getNameForRole(rawRole) {
+    const role = normalizeRole(rawRole)
     const profile = this.state?.profile || {}
     const roleNames = normalizeRoleNames(profile.roleNames)
-    const currentRole = this.state?.role
+    const currentRole = normalizeRole(this.state?.role)
     const currentDisplay = String(profile.displayName || '').trim()
     if (role === 'shop') {
       return (
-        String(profile.ownerName || '').trim() ||
         roleNames.shop ||
         (currentRole === 'shop' && !isBlankOrGenericDisplayName(currentDisplay)
           ? currentDisplay
-          : '')
+          : '') ||
+        String(profile.ownerName || '').trim()
       )
-    }
-    if (role === 'mechanic' || role === 'receptionist') {
-      if (roleNames[role]) return roleNames[role]
-      if (currentRole === role && !isBlankOrGenericDisplayName(currentDisplay)) {
-        return currentDisplay
-      }
-      const savedList = normalizeStaffNames(profile.staffNames)[role]
-      return savedList[0] || ''
     }
     if (role === 'customer') {
       if (roleNames.customer) return roleNames.customer
@@ -1300,9 +1355,10 @@ class LocalFirstCore extends EventTarget {
     return ''
   }
 
-  setRole(role, profileUpdates = {}) {
-    if (role !== null && !ROLES.includes(role)) {
-      throw new Error('Role must be "shop", "mechanic", "receptionist", "customer", or null')
+  setRole(rawRole, profileUpdates = {}) {
+    const role = rawRole === null ? null : normalizeRole(rawRole)
+    if (rawRole !== null && !role) {
+      throw new Error('Role must be "workshop" ("shop"), "rider" ("customer"), or null')
     }
     const prevProfile = { ...(this.state.profile || {}) }
     const prevStaffNames = normalizeStaffNames(prevProfile.staffNames)
@@ -1325,42 +1381,39 @@ class LocalFirstCore extends EventTarget {
       mergedProfile.geohash = normalizeGeohash(mergedProfile.geohash, 8)
     }
     if (role === 'shop') {
-      const shopLabel =
-        profileUpdates.shopName ||
-        prevProfile.shopName ||
-        profileUpdates.displayName ||
-        mergedProfile.displayName ||
-        this.CLIENT_ID ||
-        'shop'
-      mergedProfile.shopName = shopLabel
-      mergedProfile.shopId =
-        profileUpdates.shopId ||
-        (profileUpdates.shopName ? slugifyShopId(shopLabel) : prevProfile.shopId || slugifyShopId(shopLabel))
+      const explicitShopName = String(profileUpdates.shopName ?? prevProfile.shopName ?? '').trim()
+      if (explicitShopName) {
+        mergedProfile.shopName = explicitShopName
+        mergedProfile.shopId =
+          profileUpdates.shopId ||
+          (profileUpdates.shopName
+            ? slugifyShopId(explicitShopName)
+            : prevProfile.shopId || slugifyShopId(explicitShopName))
+      } else if (profileUpdates.shopId !== undefined) {
+        mergedProfile.shopId = profileUpdates.shopId
+      }
       if (profileUpdates.ownerName !== undefined) {
         mergedProfile.ownerName = String(profileUpdates.ownerName || '').trim()
-      } else if (!isBlankOrGenericDisplayName(mergedProfile.displayName)) {
+      } else if (
+        explicitShopName &&
+        !String(prevProfile.ownerName || '').trim() &&
+        !isBlankOrGenericDisplayName(mergedProfile.displayName)
+      ) {
         mergedProfile.ownerName = String(mergedProfile.displayName).trim()
       }
-      if (mergedProfile.ownerName) {
+      const cleanShopName = String(mergedProfile.displayName || '').trim()
+      if (!isBlankOrGenericDisplayName(cleanShopName)) {
+        mergedRoleNames.shop = cleanShopName
+      } else if (mergedProfile.ownerName && !mergedRoleNames.shop) {
         mergedRoleNames.shop = mergedProfile.ownerName
       }
     } else if (profileUpdates.shopId !== undefined) {
       mergedProfile.shopId = profileUpdates.shopId
-    } else if ((role === 'mechanic' || role === 'receptionist') && profileUpdates.shopName) {
-      mergedProfile.shopId = prevProfile.shopId || slugifyShopId(profileUpdates.shopName)
     }
     if (mergedProfile.ownerName === undefined) {
       mergedProfile.ownerName = String(prevProfile.ownerName || '').trim()
     }
-    if (role === 'mechanic' || role === 'receptionist') {
-      const cleanName = String(mergedProfile.displayName || '').trim()
-      if (!isBlankOrGenericDisplayName(cleanName)) {
-        mergedRoleNames[role] = cleanName
-        const updatedStaff = mergeStaffNames(mergedStaffNames, { [role]: [cleanName] })
-        mergedStaffNames.mechanic = updatedStaff.mechanic
-        mergedStaffNames.receptionist = updatedStaff.receptionist
-      }
-    } else if (role === 'customer') {
+    if (role === 'customer') {
       const cleanName = String(mergedProfile.displayName || '').trim()
       if (!isBlankOrGenericDisplayName(cleanName)) {
         mergedRoleNames.customer = cleanName
@@ -1401,50 +1454,13 @@ class LocalFirstCore extends EventTarget {
   }
 
   // Role-based job filtering for /jobs:
-  // - 'shop' (Bike Shop Owner): full list of all workshop jobs
-  // - 'mechanic' (Mechanic): ONLY the To-Do list (plus walk-in bookings), or Collected when selected
-  // - 'receptionist' (Receptionist): bikes still in the shop, or Collected when selected
-  // - 'customer' (Customer): ONLY their own jobs (no shop queues/lists)
-  getVisibleJobsForRole(roleOverride, statusOverride = '') {
-    const role = roleOverride || (this.state && this.state.role) || null
+  // - 'shop' (Workshop): full list of all workshop jobs (filtered by top-bar status tabs)
+  // - 'customer' (Rider): ONLY their own jobs (no shop queues/lists)
+  getVisibleJobsForRole(roleOverride) {
+    const role = normalizeRole(roleOverride || (this.state && this.state.role) || null)
     const allJobs = (this.state && this.state.jobs) || []
     if (role === 'shop') {
       return [...allJobs]
-    }
-    if (role === 'mechanic') {
-      if (statusOverride === 'Collected') {
-        return allJobs.filter((job) => getStatus(job) === 'Collected')
-      }
-      return allJobs.filter(
-        (job) =>
-          getStatus(job) === 'ToDo' ||
-          (getStatus(job) === 'Booked' && Boolean(job && job.booking?.walkInCheckIn))
-      )
-    }
-    if (role === 'receptionist') {
-      if (statusOverride === 'Collected') {
-        return allJobs.filter((job) => getStatus(job) === 'Collected')
-      }
-      const priorityOrder = {
-        Ready: 0,
-        AwaitingCustomer: 1,
-        AwaitingParts: 2,
-        ToDo: 3,
-        Booked: 4
-      }
-      return allJobs
-        .filter((job) => {
-          const st = getStatus(job)
-          return st !== 'Collected' && st !== 'filed'
-        })
-        .sort((a, b) => {
-          const stA = getStatus(a)
-          const stB = getStatus(b)
-          const pA = priorityOrder[stA] !== undefined ? priorityOrder[stA] : 5
-          const pB = priorityOrder[stB] !== undefined ? priorityOrder[stB] : 5
-          if (pA !== pB) return pA - pB
-          return (b.updatedAt || 0) - (a.updatedAt || 0)
-        })
     }
     if (role === 'customer') {
       const custName = (this.state?.profile?.displayName || '').trim().toLowerCase()
@@ -1456,18 +1472,14 @@ class LocalFirstCore extends EventTarget {
         if (job.bike && myBikeIds.has(job.bike)) return true
         if (
           custName &&
-          custName !== 'customer' &&
+          !isBlankOrGenericDisplayName(custName) &&
           job.customer?.name &&
           job.customer.name.trim().toLowerCase() === custName
         ) {
           return true
         }
-        // Fallback: if created locally on this customer device without a shop tag
-        if (
-          job.createdByRole !== 'shop' &&
-          job.createdByRole !== 'mechanic' &&
-          job.createdByRole !== 'receptionist'
-        ) {
+        // Fallback: if created locally on this rider device without a shop tag
+        if (normalizeRole(job.createdByRole) !== 'shop') {
           return true
         }
         return false
@@ -1477,7 +1489,10 @@ class LocalFirstCore extends EventTarget {
   }
 
   getReceptionistInShopSummary() {
-    const visibleJobs = this.getVisibleJobsForRole('receptionist')
+    const visibleJobs = (this.state?.jobs || []).filter((job) => {
+      const st = getStatus(job)
+      return st !== 'Collected' && st !== 'filed'
+    })
     const inShopJobs = []
     let pendingApproval = 0
     const counts = {
@@ -1840,9 +1855,50 @@ class LocalFirstCore extends EventTarget {
 
     this.postConversationMessage(
       job,
-      `Part arrived: ${entry.title}${entry.num > 1 ? ` \u00d7${entry.num}` : ''} \u2014 moved back to Parts & Labour.`,
+      `Arrived: ${entry.title}${entry.num > 1 ? ` \u00d7${entry.num}` : ''}.`,
       { senderName: 'Workshop' }
     )
+
+    // When the last awaited part arrives, move the job back to the status it was in before.
+    if (!job.awaitingParts && getStatus(job) === 'AwaitingParts') {
+      const prevStatus = STATUSES.reduce((best, st) => {
+        if (st === 'AwaitingParts') return best
+        const h = job[st]
+        if (h && (!best || String(h) >= String(job[best]))) return st
+        return best
+      }, null)
+      const returnStatus =
+        prevStatus && STATUSES.includes(prevStatus) && prevStatus !== 'AwaitingParts'
+          ? prevStatus
+          : 'Booked'
+      const currentMaxHash = STATUSES.reduce((maxH, st) => {
+        if (job[st] && job[st] >= maxH) return job[st]
+        return maxH
+      }, '')
+      let nextHash = hashNow()
+      if (currentMaxHash && nextHash <= currentMaxHash) {
+        nextHash = (parseInt(currentMaxHash, 36) + 1).toString(36)
+      }
+      job[returnStatus] = nextHash
+      job.status = returnStatus
+      job.updatedAt = Math.max(Date.now(), Number(job.updatedAt || 0) + 1)
+      const statusLabel =
+        {
+          Booked: 'Booked',
+          ToDo: 'To-Do',
+          AwaitingCustomer: 'Awaiting Customer',
+          AwaitingParts: 'Awaiting Parts',
+          Ready: 'Ready',
+          Collected: 'Collected',
+          filed: 'Filed'
+        }[returnStatus] || returnStatus
+      this.postConversationMessage(
+        job,
+        `All awaited parts have arrived. Job moved back to ${statusLabel}.`,
+        { senderName: 'Workshop' }
+      )
+    }
+
     return this.saveJob(job).then(() => this.getJobAwaitingParts(job))
   }
 
@@ -2300,11 +2356,7 @@ class LocalFirstCore extends EventTarget {
       addedBy:
         entry.addedBy ||
         this.state.profile?.displayName ||
-        (this.state.role === 'shop'
-          ? 'Bike Shop'
-          : this.state.role === 'mechanic'
-            ? 'Mechanic'
-            : 'Customer'),
+        (this.isWorkshopStaffRole() ? 'Workshop' : 'Rider'),
       timestamp: Date.now()
     }
 
@@ -3005,8 +3057,8 @@ class LocalFirstCore extends EventTarget {
   }
 
   canManageCustomers(roleOverride) {
-    const r = roleOverride !== undefined ? roleOverride : this.state?.role
-    return r === 'shop' || r === 'receptionist'
+    const r = normalizeRole(roleOverride !== undefined ? roleOverride : this.state?.role)
+    return r === 'shop'
   }
 
   _getCustomersCsvHeaders(bikeSlotCount = 6) {
@@ -4029,8 +4081,11 @@ class LocalFirstCore extends EventTarget {
         .map((p) => this._normalizeAwaitingPartEntry(p))
         .filter(Boolean)
     }
+    if (habit.InProgress && (!habit.ToDo || String(habit.InProgress) > String(habit.ToDo))) {
+      base.ToDo = habit.InProgress
+    }
     STATUSES.forEach((st) => {
-      if (habit[st]) base[st] = habit[st]
+      if (habit[st] && (!base[st] || String(habit[st]) > String(base[st]))) base[st] = habit[st]
     })
     return base
   }
@@ -4233,23 +4288,33 @@ class LocalFirstCore extends EventTarget {
     if (!this.state) this.state = createInitialState()
 
     if (parsed.role !== undefined) {
-      this.state.role = parsed.role
+      this.state.role = parsed.role === null ? null : normalizeRole(parsed.role)
     }
     if (parsed.profile && typeof parsed.profile === 'object') {
-      const shopLabel = parsed.profile.shopName || parsed.profile.displayName || ''
+      const shopLabel = String(parsed.profile.shopName || '').trim()
       const inferredOwnerName =
         String(parsed.profile.ownerName || '').trim() ||
-        (this.state.role === 'shop' && !isBlankOrGenericDisplayName(parsed.profile.displayName)
+        (this.state.role === 'shop' &&
+        shopLabel &&
+        !isBlankOrGenericDisplayName(parsed.profile.displayName)
           ? String(parsed.profile.displayName || '').trim()
           : '')
       const restoredRoleNames = normalizeRoleNames(parsed.profile.roleNames)
-      if (inferredOwnerName) restoredRoleNames.shop = inferredOwnerName
+      if (
+        this.state.role === 'shop' &&
+        !isBlankOrGenericDisplayName(parsed.profile.displayName) &&
+        !restoredRoleNames.shop
+      ) {
+        restoredRoleNames.shop = String(parsed.profile.displayName || '').trim()
+      } else if (inferredOwnerName && !restoredRoleNames.shop) {
+        restoredRoleNames.shop = inferredOwnerName
+      }
       this.state.profile = {
         displayName: parsed.profile.displayName || '',
         ownerName: inferredOwnerName,
         staffNames: normalizeStaffNames(parsed.profile.staffNames),
         roleNames: restoredRoleNames,
-        shopName: parsed.profile.shopName || '',
+        shopName: shopLabel,
         shopId:
           parsed.profile.shopId ||
           (this.state.role === 'shop' && shopLabel ? slugifyShopId(shopLabel) : ''),
@@ -4546,12 +4611,15 @@ class LocalFirstCore extends EventTarget {
         habitObj.bikeRecord = h.bikeRecord
       }
 
+      if (h.InProgress && (!h.ToDo || String(h.InProgress) > String(h.ToDo))) {
+        habitObj.ToDo = h.InProgress
+      }
       STATUSES.forEach((st) => {
-        if (h[st]) habitObj[st] = h[st]
+        if (h[st] && (!habitObj[st] || String(h[st]) > String(habitObj[st]))) habitObj[st] = h[st]
       })
       if (!STATUSES.some((st) => habitObj[st])) {
-        const initStatus =
-          typeof h.status === 'string' && STATUSES.includes(h.status) ? h.status : 'Booked'
+        const normalizedInit = typeof h.status === 'string' ? normalizeJobStatus(h.status) : null
+        const initStatus = normalizedInit || 'Booked'
         habitObj[initStatus] = hashNow()
       }
       habitObj.status = getStatus(habitObj)
@@ -4876,6 +4944,63 @@ class LocalFirstCore extends EventTarget {
     return Boolean(job && job.signOff && job.signOff.signedAt && job.signOff.signature)
   }
 
+  isJobCollected(job) {
+    if (!job) return false
+    const st = getStatus(job)
+    return st === 'Collected' || st === 'filed'
+  }
+
+  _signOffServiceKeys(services) {
+    const list = Array.isArray(services) ? services : []
+    return list
+      .map((srv) =>
+        JSON.stringify({
+          title: String(srv?.title || '').trim(),
+          type: String(srv?.type || 'service').trim(),
+          num: Number(srv?.num || 1) || 1,
+          price: Math.round((Number(srv?.price || 0) || 0) * 100) / 100
+        })
+      )
+      .sort()
+  }
+
+  isSignOffStaleForJob(job) {
+    if (!this.isJobSignedOff(job)) return false
+    const currentKeys = this._signOffServiceKeys(job.services)
+    const signedKeys = this._signOffServiceKeys(job.signOff.services)
+    if (currentKeys.length !== signedKeys.length) return true
+    if (currentKeys.some((key, idx) => key !== signedKeys[idx])) return true
+    if (String(job.signOff.invoiceNumber || '') !== String(job.invoice?.invoiceNumber || '')) {
+      return true
+    }
+    return false
+  }
+
+  _clearStaleSignOff(job) {
+    if (!job || !this.isJobSignedOff(job)) return false
+    delete job.signOff
+    const bikeId = job.bike || (job.theBike && job.theBike.id) || ''
+    const bike = bikeId ? this.getBike(bikeId) : null
+    if (bike && Array.isArray(bike.history)) {
+      const nextHistory = bike.history.filter(
+        (h) => h && !(h.id === `signoff_${job.id}` || (h.jobId === job.id && h.signedOff))
+      )
+      if (nextHistory.length !== bike.history.length) {
+        bike.history = nextHistory
+        if (Array.isArray(bike.reminders)) {
+          bike.reminders = bike.reminders.filter((r) => r && r.id !== `rem_signoff_${job.id}`)
+        }
+        bike.updatedAt = Math.max(Number(bike.updatedAt || 0) || 0, Date.now())
+        this.recordUpdateEvent({
+          type: 'bike_upsert',
+          bikeId: bike.id,
+          bikeData: this._serializeBike(bike)
+        })
+      }
+    }
+    return true
+  }
+
   isJobLockedForCustomer(job, role = this.state?.role) {
     if (!job) return false
     const activeRole = role !== undefined ? role : this.state?.role
@@ -4891,21 +5016,20 @@ class LocalFirstCore extends EventTarget {
   isJobWorkLocked(job, role = this.state?.role) {
     if (!job) return false
     if (job.sharing && job.sharing.readOnly) return true
-    if (this.isJobSignedOff(job)) return true
+    if (this.isJobCollected(job)) return true
     return this.isJobLockedForCustomer(job, role)
   }
 
-  canUpdateJobStatusTo(job, targetStatus, role = this.state?.role) {
-    if (!job || !STATUSES.includes(targetStatus)) return false
+  canUpdateJobStatusTo(job, rawTargetStatus, role = this.state?.role) {
+    const targetStatus = normalizeJobStatus(rawTargetStatus)
+    if (!job || !targetStatus) return false
     const activeRole = role !== undefined ? role : this.state?.role
     if (job.sharing && job.sharing.readOnly) return false
     if (this.isJobLockedForCustomer(job, activeRole)) return false
-    if (this.isJobSignedOff(job)) {
+    const current = getStatus(job)
+    if (current === 'Collected' || current === 'filed') {
       if (activeRole === 'customer') return false
-      const current = getStatus(job)
-      if (current === 'Ready') return targetStatus === 'Collected' || targetStatus === 'filed'
-      if (current === 'Collected') return targetStatus === 'filed'
-      return false
+      return current === 'Collected' && targetStatus === 'filed'
     }
     return true
   }
@@ -5100,9 +5224,13 @@ class LocalFirstCore extends EventTarget {
       throw new Error('Cannot sign off a read-only shared job.')
     }
     if (this.isJobSignedOff(job)) {
-      this._stampSignedJobToBikeHistory(job)
-      this.saveState()
-      return job.signOff
+      if (!this.isJobCollected(job) && this.isSignOffStaleForJob(job)) {
+        this._clearStaleSignOff(job)
+      } else {
+        this._stampSignedJobToBikeHistory(job)
+        this.saveState()
+        return job.signOff
+      }
     }
 
     this._ensureBikeForJob(job)
@@ -5140,13 +5268,7 @@ class LocalFirstCore extends EventTarget {
       this.state.profile?.displayName ||
       'Bike Shop'
     const shopId = job.shopId || this.getActiveShopId() || ''
-    const signedByName =
-      this.state.profile?.displayName ||
-      (this.state.role === 'mechanic'
-        ? 'Mechanic'
-        : this.state.role === 'receptionist'
-          ? 'Receptionist'
-          : shopName)
+    const signedByName = this.state.profile?.displayName || shopName
     const signedByRole = this.state.role || 'shop'
     const bikeName =
       `${linkedBike?.make || job.theBike?.make || ''} ${linkedBike?.model || job.theBike?.model || ''}`.trim() ||
@@ -5297,7 +5419,7 @@ class LocalFirstCore extends EventTarget {
           }
         }
       }
-      if (this.isJobSignedOff(existingJob) && !options.allowPostSignOffMetadataUpdate) {
+      if (this.isJobWorkLocked(existingJob) && !options.allowPostSignOffMetadataUpdate) {
         return Promise.resolve(false)
       }
     }
@@ -5305,11 +5427,17 @@ class LocalFirstCore extends EventTarget {
     if (!habit.id) {
       habit.id = 'job_' + Date.now().toString(36) + '_' + Math.random().toString(36).substring(2, 7)
     }
-    if (existingJob && this.isJobSignedOff(existingJob)) {
+    if (existingJob && this.isJobCollected(existingJob)) {
       habit = {
         ...habit,
-        signOff: { ...existingJob.signOff },
-        services: Array.isArray(existingJob.services) ? [...existingJob.services] : []
+        services: Array.isArray(existingJob.services) ? [...existingJob.services] : habit.services,
+        ...(this.isJobSignedOff(existingJob) ? { signOff: { ...existingJob.signOff } } : {})
+      }
+    } else if (existingJob && this.isJobSignedOff(existingJob)) {
+      const candidate = habit && habit.signOff ? habit : existingJob
+      if (this.isSignOffStaleForJob(candidate)) {
+        this._clearStaleSignOff(existingJob)
+        if (habit && habit !== existingJob) delete habit.signOff
       }
     }
     const prevUpdatedAt = Number(existingJob?.updatedAt || habit.updatedAt || 0) || 0
@@ -5353,11 +5481,16 @@ class LocalFirstCore extends EventTarget {
     }
     this._ensureBikeForJob(habit)
 
+    if (habit.InProgress) {
+      if (!habit.ToDo || String(habit.InProgress) > String(habit.ToDo)) {
+        habit.ToDo = habit.InProgress
+      }
+      delete habit.InProgress
+    }
     if (!STATUSES.some((st) => habit[st])) {
-      const initialSt =
-        typeof habit.status === 'string' && STATUSES.includes(habit.status)
-          ? habit.status
-          : 'Booked'
+      const normalizedInit =
+        typeof habit.status === 'string' ? normalizeJobStatus(habit.status) : null
+      const initialSt = normalizedInit || 'Booked'
       habit[initialSt] = hashNow()
     }
     habit.status = getStatus(habit)
@@ -5444,8 +5577,9 @@ class LocalFirstCore extends EventTarget {
     return firestorePromise
   }
 
-  updateJobStatus(jobId, newStatus, note = '') {
-    if (!STATUSES.includes(newStatus)) return Promise.resolve(false)
+  updateJobStatus(jobId, rawNewStatus, note = '') {
+    const newStatus = normalizeJobStatus(rawNewStatus)
+    if (!newStatus) return Promise.resolve(false)
     const job = (this.state.jobs || []).find((h) => h.id === jobId)
     if (!job || !this.canUpdateJobStatusTo(job, newStatus)) return Promise.resolve(false)
 
@@ -5502,6 +5636,17 @@ class LocalFirstCore extends EventTarget {
       count: (existingLog.count || 0) + 1,
       note: statusNote,
       status: newStatus
+    }
+
+    const shouldSignOffOnCollection =
+      (newStatus === 'Collected' || newStatus === 'filed') &&
+      this.isWorkshopStaffRole() &&
+      !(job.sharing && job.sharing.readOnly) &&
+      (!this.isJobSignedOff(job) || this.isSignOffStaleForJob(job))
+    if (shouldSignOffOnCollection) {
+      return this.signOffJob(job.id, { targetStatus: newStatus }).catch(() =>
+        this.saveJob(job, { allowPostSignOffMetadataUpdate: true })
+      )
     }
 
     return this.saveJob(job, {
@@ -6359,8 +6504,8 @@ class LocalFirstCore extends EventTarget {
     const ownShopName = String(this.state.profile?.shopName || '').trim()
 
     const visibleJobs =
-      role === 'customer' || role === 'mechanic'
-        ? this.getVisibleJobsForRole(role)
+      normalizeRole(role) === 'customer'
+        ? this.getVisibleJobsForRole('customer')
         : this.state.jobs || []
 
     const conversations = []
@@ -6763,13 +6908,7 @@ class LocalFirstCore extends EventTarget {
     return (
       explicitName ||
       this.state?.profile?.displayName ||
-      (this.state?.role === 'shop'
-        ? 'Bike Shop'
-        : this.state?.role === 'mechanic'
-          ? 'Mechanic'
-          : this.state?.role === 'receptionist'
-            ? 'Receptionist'
-            : 'Cyclist')
+      (this.isWorkshopStaffRole() ? 'Workshop' : 'Rider')
     )
   }
 
@@ -6827,7 +6966,7 @@ class LocalFirstCore extends EventTarget {
           console.warn('Encrypted chat cloud send fallback (saved locally):', err)
         })
     } else if (isJobThread) {
-      this.saveJob(thread)
+      this.saveJob(thread, { allowPostSignOffMetadataUpdate: true })
     } else {
       this.saveState()
     }

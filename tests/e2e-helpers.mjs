@@ -318,16 +318,16 @@ export async function onboardRole(page, baseUrl, role, displayName) {
   await page.goto(`${baseUrl}/jobs?emulator=1`, { waitUntil: 'domcontentloaded' })
   await waitForRoleOnboarding(page)
   await page.fill('#onboarding-display-name', displayName)
-  const btnMap = {
-    shop: '#btn-choose-shop',
-    mechanic: '#btn-choose-mechanic',
-    receptionist: '#btn-choose-receptionist',
-    customer: '#btn-choose-customer'
-  }
-  await page.click(btnMap[role] || '#btn-choose-shop')
-  if (role === 'shop') {
-    await page.waitForSelector('[data-testid="btn-complete-shop-setup"]')
-    await page.click('[data-testid="btn-complete-shop-setup"]')
+  const isRider = role === 'customer' || role === 'rider'
+  await page.click(isRider ? '#btn-choose-customer' : '#btn-choose-shop')
+  if (!isRider) {
+    if (role === 'mechanic' || role === 'receptionist') {
+      await page.waitForSelector('[data-testid="btn-join-existing-shop"]')
+      await page.click('[data-testid="btn-join-existing-shop"]')
+    } else {
+      await page.waitForSelector('[data-testid="btn-complete-shop-setup"]')
+      await page.click('[data-testid="btn-complete-shop-setup"]')
+    }
   }
   await waitForActiveRole(page)
 }

@@ -604,9 +604,13 @@ export function createFirestoreSharedJobMethods(core) {
                     typeof core.isJobSignedOff === 'function' &&
                       core.isJobSignedOff(currentTargetJob)
                   )
+                  const wasAlreadyLocked = Boolean(
+                    wasAlreadySignedOff &&
+                      ['Collected', 'filed'].includes(getStatus(currentTargetJob))
+                  )
                   let verifiedIncomingSignOff = null
                   if (
-                    !wasAlreadySignedOff &&
+                    !wasAlreadyLocked &&
                     remoteJob.signOff &&
                     typeof remoteJob.signOff === 'object' &&
                     remoteJob.signOff.signature &&

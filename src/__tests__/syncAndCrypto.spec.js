@@ -989,7 +989,7 @@ describe('Sync, Encryption, LAN & Conflict Resolution', () => {
 
       expect(localFirst.SyncManager.isTargetEnabled('localLan')).toBe(true)
       expect(localFirst.SyncManager.isTargetEnabled('firestore')).toBe(false)
-      expect(localFirst.state.role).toBe('mechanic')
+      expect(localFirst.state.role).toBe('shop')
       expect(localFirst.state.habits.some((j) => j.name === 'Brompton LAN Sync')).toBe(true)
       expect(localFirst.state.bikes.some((b) => b.id === 'bike_lan_1')).toBe(true)
       expect(localFirst.getPartsCatalogue().some((p) => p.title === 'LAN Synced Brake Pads')).toBe(
@@ -1148,8 +1148,8 @@ describe('Sync, Encryption, LAN & Conflict Resolution', () => {
     localFirst.applyPayloadToState(mergedForB)
     const restoredB = localFirst.getPayloadFromState()
 
-    // ONLY device role & device user displayName stay local to Device B
-    expect(restoredB.role).toBe('mechanic')
+    // ONLY device role (normalized to 'shop') & device user displayName stay local to Device B
+    expect(restoredB.role).toBe('shop')
     expect(restoredB.profile.displayName).toBe('Sam Mechanic')
 
     // EVERY other setting MUST have synced from Device A -> Device B
@@ -1187,7 +1187,7 @@ describe('Sync, Encryption, LAN & Conflict Resolution', () => {
     const buckets = localFirst.splitPayloadIntoBuckets(deviceAPayload)
     const assembled = localFirst.assembleBucketsIntoPayload(buckets)
     const mergedViaLan = localFirst.mergeStatePayloads(deviceBPayload, assembled)
-    expect(mergedViaLan.role).toBe('mechanic')
+    expect(mergedViaLan.role).toBe('shop')
     expect(mergedViaLan.profile.displayName).toBe('Sam Mechanic')
     expect(mergedViaLan.profile.shopName).toBe('Camden Cycle Works')
     expect(mergedViaLan.profile.openingHours).toBe('Mon-Sat 08:30-18:00')
@@ -1355,20 +1355,14 @@ describe('Sync, Encryption, LAN & Conflict Resolution', () => {
     expect(localFirst.state.profile.displayName).toBe('Marcus')
     activeView.cleanup()
 
-    // Switch to Mechanic -> Receptionist -> Customer
+    // Switch to Rider -> back to Workshop
     activeView = mountRoleSwitcher()
     container = activeView.container
-    container.querySelector('#btn-choose-mechanic').click()
-    expect(localFirst.state.role).toBe('mechanic')
+    container.querySelector('#btn-choose-customer').click()
+    expect(localFirst.state.role).toBe('customer')
     activeView.cleanup()
 
-    activeView = mountRoleSwitcher()
-    container = activeView.container
-    container.querySelector('#btn-choose-receptionist').click()
-    expect(localFirst.state.role).toBe('receptionist')
-    activeView.cleanup()
-
-    // Switching back to Bike Shop Owner from Receptionist also skips setup and preserves owner name & shop
+    // Switching back to Workshop from Rider also skips setup and preserves owner name & shop
     activeView = mountRoleSwitcher()
     container = activeView.container
     container.querySelector('#btn-choose-shop').click()
@@ -1586,7 +1580,7 @@ describe('Sync, Encryption, LAN & Conflict Resolution', () => {
       localFirst.SyncManager.toggleTarget('firestore', true, { skipAutoSync: true })
       await localFirst.SyncManager.pullAndMergeAll({ detectConflicts: true })
 
-      expect(localFirst.state.role).toBe('receptionist')
+      expect(localFirst.state.role).toBe('shop')
       expect(localFirst.state.profile.shopName).toBe('Camden Bikefix')
       expect(localFirst.state.profile.phone).toBe('+44 20 7946 0001')
       expect(localFirst.state.profile.email).toBe('workshop@camdenbikefix.co.uk')
@@ -1633,7 +1627,7 @@ describe('Sync, Encryption, LAN & Conflict Resolution', () => {
         },
         localFirst.getPayloadFromState()
       )
-      expect(mergedOnMechanic.role).toBe('mechanic')
+      expect(mergedOnMechanic.role).toBe('shop')
       expect(mergedOnMechanic.profile.displayName).toBe('Sam Mechanic')
       expect(mergedOnMechanic.profile.ownerName).toBe('Marcus')
       expect(mergedOnMechanic.profile.phone).toBe('+44 20 7946 9999')
@@ -1724,7 +1718,7 @@ describe('Sync, Encryption, LAN & Conflict Resolution', () => {
 
       const pairingLink = localFirst.SyncManager.getDevicePairingLink()
       expect(pairingLink).toContain(`code=${syncCode}`)
-      expect(pairingLink).toContain('role=mechanic')
+      expect(pairingLink).toContain('role=shop')
       expect(pairingLink).toContain('name=Sam')
 
       // Verify QR code SVG builds cleanly from this pairing URL
@@ -1753,7 +1747,7 @@ describe('Sync, Encryption, LAN & Conflict Resolution', () => {
       })
 
       // Device B is set up identically to Device A (the exact device they were just using) — zero retyping!
-      expect(localFirst.state.role).toBe('mechanic')
+      expect(localFirst.state.role).toBe('shop')
       expect(localFirst.state.profile.displayName).toBe('Sam')
       expect(localFirst.state.profile.ownerName).toBe('Marcus')
       expect(localFirst.state.profile.shopName).toBe('Camden Bikefix')
@@ -1761,9 +1755,6 @@ describe('Sync, Encryption, LAN & Conflict Resolution', () => {
       expect(localFirst.state.profile.phone).toBe('+44 20 7946 0001')
       expect(localFirst.state.profile.email).toBe('workshop@camdenbikefix.co.uk')
       expect(localFirst.state.profile.geohash).toBe('gcpvj0du')
-      expect(localFirst.state.profile.staffNames.mechanic).toEqual(['Sam', 'Priya'])
-      expect(localFirst.state.profile.staffNames.receptionist).toEqual(['Jo'])
-      expect(localFirst.state.profile.roleNames.receptionist).toBe('Jo')
       expect(localFirst.state.dayBoundaryMode).toBe('4am')
       expect(localFirst.state.parts.map((p) => p.id)).toContain('p_qr_pad')
       expect(localFirst.state.shopPages.map((p) => p.id)).toContain('sp_qr_home')
@@ -1771,56 +1762,56 @@ describe('Sync, Encryption, LAN & Conflict Resolution', () => {
       expect(localFirst.state.jobs.map((j) => j.id)).toContain('job_qr_1')
 
       // Paired & Ready card shows active identity, shop summary, and Continue CTA
-      expect(syncElB.querySelector('[data-testid="paired-active-identity"]').textContent).toContain('Mechanic')
+      expect(syncElB.querySelector('[data-testid="paired-active-identity"]').textContent).toContain('Workshop')
       expect(syncElB.querySelector('[data-testid="paired-active-identity"]').textContent).toContain('Sam')
       expect(syncElB.querySelector('[data-testid="paired-synced-summary"]').textContent).toContain('Camden Bikefix')
       expect(syncElB.querySelector('[data-testid="btn-paired-continue-jobs"]').getAttribute('href')).toBe('/jobs')
 
-      // 3. On Device B, user switches role & name right from the Paired & Ready card to a new Receptionist ("Elena")
+      // 3. On Device B, user updates their local Your Name or switches between Rider and Workshop
       syncElB.querySelector('[data-testid="btn-paired-toggle-identity"]').click()
       expect(syncElB.querySelector('[data-testid="paired-identity-editor"]')).not.toBeNull()
-
-      syncElB.querySelector('[data-testid="paired-role-receptionist"]').click()
-      // Auto-fills remembered Receptionist name ("Jo") and lists synced Receptionists in dropdown!
-      expect(syncElB.querySelector('[data-testid="paired-display-name"]').value).toBe('Jo')
-      expect(syncElB.querySelector('[data-testid="paired-staff-select"]').textContent).toContain('Jo')
+      expect(syncElB.querySelector('[data-testid="paired-staff-select"]')).toBeNull()
 
       const nameInput = syncElB.querySelector('[data-testid="paired-display-name"]')
       nameInput.value = 'Elena'
       nameInput.dispatchEvent(new Event('input'))
       syncElB.querySelector('[data-testid="btn-paired-apply-identity"]').click()
 
-      expect(localFirst.state.role).toBe('receptionist')
+      expect(localFirst.state.role).toBe('shop')
       expect(localFirst.state.profile.displayName).toBe('Elena')
       expect(localFirst.state.profile.ownerName).toBe('Marcus')
       expect(localFirst.state.profile.shopName).toBe('Camden Bikefix')
-      expect(localFirst.state.profile.staffNames.receptionist).toEqual(['Jo', 'Elena'])
 
-      // Switching back to Bike Shop Owner pre-fills Marcus AND keeps shopName = Camden Bikefix!
+      // Switching to Rider and back to Workshop remembers per-device Workshop name ("Elena") and keeps shopName!
+      syncElB.querySelector('[data-testid="btn-paired-toggle-identity"]').click()
+      syncElB.querySelector('[data-testid="paired-role-customer"]').click()
+      syncElB.querySelector('[data-testid="btn-paired-apply-identity"]').click()
+      expect(localFirst.state.role).toBe('customer')
+
       syncElB.querySelector('[data-testid="btn-paired-toggle-identity"]').click()
       syncElB.querySelector('[data-testid="paired-role-shop"]').click()
-      expect(syncElB.querySelector('[data-testid="paired-display-name"]').value).toBe('Marcus')
+      expect(syncElB.querySelector('[data-testid="paired-display-name"]').value).toBe('Elena')
       syncElB.querySelector('[data-testid="btn-paired-apply-identity"]').click()
 
       expect(localFirst.state.role).toBe('shop')
-      expect(localFirst.state.profile.displayName).toBe('Marcus')
+      expect(localFirst.state.profile.displayName).toBe('Elena')
       expect(localFirst.state.profile.shopName).toBe('Camden Bikefix')
       expect(localFirst.state.profile.shopId).toBe('shop_camden_bikefix')
 
       cleanupB()
       syncElB.remove()
 
-      // 4. Already-configured Device C (Receptionist "Front Desk") scanning the same QR link
+      // 4. Already-configured Device C (Workshop "Front Desk") scanning the same QR link
       //    preserves its own local role & name while receiving all synced workshop data!
       localFirst.SyncTargets.Firestore.stopLiveSync()
       localStorage.clear()
       localFirst.resetState()
-      localFirst.setRole('receptionist', { displayName: 'Front Desk' })
+      localFirst.setRole('shop', { displayName: 'Front Desk' })
 
       window.history.replaceState(null, '', `/sync${hashPart}`)
       const resC = await checkURLHashForDeviceSync()
       expect(resC.hadLocalRole).toBe(true)
-      expect(localFirst.state.role).toBe('receptionist')
+      expect(localFirst.state.role).toBe('shop')
       expect(localFirst.state.profile.displayName).toBe('Front Desk')
       expect(localFirst.state.profile.shopName).toBe('Camden Bikefix')
       expect(localFirst.state.profile.ownerName).toBe('Marcus')
@@ -2897,6 +2888,7 @@ describe('Sync, Encryption, LAN & Conflict Resolution', () => {
         localFirst.setRole('mechanic', { displayName: 'Dave Bench' })
         const mechKp = await CryptoKeys.getOrCreateUserKeyPair()
         localFirst.CLIENT_ID = mechKp.publicKeyBase64
+        await localFirst.savePart({ id: 'p_dave_tube', title: '700c Inner Tube', itemPrice: 6 })
         localFirst.SyncTargets.Firestore.setSyncCode(syncCode)
         localFirst.SyncManager.settings.passphrase = syncPass
         localFirst.SyncManager.settings.enabledTargets = ['firestore']
@@ -2914,6 +2906,9 @@ describe('Sync, Encryption, LAN & Conflict Resolution', () => {
           mechKp.publicKeyBase64
         )
         expect(localFirst.CLIENT_ID).toBe(mechKp.publicKeyBase64)
+        // Secondary Workshop device keeps its own keypair unless unlocked with the 24-digit Recovery Code; Riders never see the unlock card
+        expect(localFirst.SyncManager.hasRecoverableOwnerSigningKey()).toBe(true)
+        localFirst.setRole('customer', { displayName: 'Dave Rider' })
         expect(localFirst.SyncManager.hasRecoverableOwnerSigningKey()).toBe(false)
 
         // Replacement Owner device joins even AFTER Mechanic synced:
@@ -3992,7 +3987,7 @@ describe('Sync, Encryption, LAN & Conflict Resolution', () => {
     const recep1 = JSON.parse(JSON.stringify(basePayload))
     recep1.role = 'receptionist'
     recep1.profile.displayName = 'Race Staff 1'
-    recep1.profile.roleNames = { shop: 'Race Owner', receptionist: 'Race Staff 1' }
+    recep1.profile.roleNames = { shop: 'Race Staff 1' }
     recep1.profile.staffNames = { mechanic: ['Race Staff 2'], receptionist: ['Race Staff 1', 'Race Staff 3'] }
     recep1.parts = [p1Updated, p2]
     recep1.updateLog = [{ id: 'evt_only_on_1', timestamp: Date.now(), type: 'part_upsert', partId: 'race_part_a' }]
@@ -4000,7 +3995,7 @@ describe('Sync, Encryption, LAN & Conflict Resolution', () => {
     const recep3 = JSON.parse(JSON.stringify(basePayload))
     recep3.role = 'receptionist'
     recep3.profile.displayName = 'Race Staff 3'
-    recep3.profile.roleNames = { shop: 'Race Owner', receptionist: 'Race Staff 3' }
+    recep3.profile.roleNames = { shop: 'Race Staff 3' }
     recep3.profile.staffNames = { mechanic: ['Race Staff 2'], receptionist: ['Race Staff 3', 'Race Staff 1'] }
     recep3.parts = [p2, p1Updated]
     recep3.updateLog = []
@@ -4012,7 +4007,7 @@ describe('Sync, Encryption, LAN & Conflict Resolution', () => {
       lastSyncedAt: Date.now(),
       localDirty: false
     })
-    expect(mergedOn1.profile.roleNames.receptionist).toBe('Race Staff 1')
+    expect(mergedOn1.profile.roleNames.shop).toBe('Race Staff 1')
     expect(localFirst.computeSharedDataHash(mergedOn1)).toBe(
       localFirst.computeSharedDataHash(recep3)
     )

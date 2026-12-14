@@ -13,7 +13,8 @@ import {
   startPreviewServer,
   onboardRole,
   selectJobDetailStatus,
-  clickContextMenuItem
+  clickContextMenuItem,
+  clickStatusNav
 } from './e2e-helpers.mjs'
 
 const { chromium } = loadPlaywright()
@@ -81,16 +82,19 @@ async function run() {
     await page.selectOption('#new-job-status', 'ToDo')
     await page.click('[data-testid="btn-save-new-job"]')
 
-    // Switch role to Mechanic via Profile (/login)
+    // Select ToDo status tab in top bar and set per-device Workshop name on /login
     await page.goto(`${server.baseUrl}/login`, { waitUntil: 'domcontentloaded' })
-    await page.click('[data-testid="select-role-mechanic"]')
+    await page.fill('#identity-display-name', 'Dave Bench')
+    await page.click('[data-testid="select-role-shop"]')
     await page.goto(`${server.baseUrl}/jobs`, { waitUntil: 'domcontentloaded' })
+    await clickStatusNav(page, 'ToDo')
 
-    // Mechanic sees ONLY the ToDo job (Canyon Grail), NOT the Booked job (Giant Defy)
-    await page.waitForSelector('[data-testid="mechanic-todo-banner"]')
+    // ToDo tab sees ONLY the ToDo job (Canyon Grail), NOT the Booked job (Giant Defy), and remembers ToDo across /jobs visits
+    await page.goto(`${server.baseUrl}/jobs`, { waitUntil: 'domcontentloaded' })
+    await page.waitForSelector('[data-testid="shop-jobs-filter-bar"]')
     const mechJobsText = await page.textContent('[data-testid="jobs-list"]')
-    assert.ok(mechJobsText.includes('Canyon Grail'), 'Mechanic should see ToDo job')
-    assert.ok(!mechJobsText.includes('Giant Defy'), 'Mechanic must NOT see Booked job in To-Do queue')
+    assert.ok(mechJobsText.includes('Canyon Grail'), 'Remembered ToDo tab should show ToDo job')
+    assert.ok(!mechJobsText.includes('Giant Defy'), 'Remembered ToDo tab must NOT show Booked job')
 
     // Open JobView, add KMC X11 Chain part + follow link to /parts to add Hanger Alignment (£20) and pick it on the job
     await page.click('.job-card a[href^="/job/"]')
@@ -173,7 +177,13 @@ async function run() {
 
     await page.goto(`${server.baseUrl}/jobs`, { waitUntil: 'domcontentloaded' })
     await page.waitForFunction(() =>
-      document.querySelector('[data-testid="jobs-list"]')?.textContent.includes('No jobs are currently in the To-Do queue')
+      document.querySelector('[data-testid="jobs-list"]')?.textContent.includes(
+        'No workshop jobs match the current filter.'
+      )
+    )
+    await clickStatusNav(page, 'Ready')
+    await page.waitForFunction(() =>
+      document.querySelector('[data-testid="jobs-list"]')?.textContent.includes('Canyon Grail')
     )
 
     console.log(

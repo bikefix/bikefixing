@@ -58,7 +58,7 @@ async function run() {
     await page.waitForSelector('#onboarding-display-name')
     await page.fill('#onboarding-display-name', 'Test Customer')
     await page.click('#btn-choose-customer')
-    await waitForActiveRole(page, 'Cyclist')
+    await waitForActiveRole(page, 'Rider')
 
     const xssPayload = '"/><img src=x onerror="window.__XSS_PWNED__=true">'
     await page.click('[data-testid="btn-add-bike"]')
@@ -81,12 +81,14 @@ async function run() {
       document.querySelector('[data-testid="bikes-list-section"]')?.textContent.includes('Brompton T Line Urban')
     )
 
-    // Return to the front-desk role for workshop-only flows.
+    // Return to Workshop mode for workshop-only flows.
     await clickContextMenuItem(page, 'role')
     await page.waitForSelector('#onboarding-display-name')
     await page.fill('#onboarding-display-name', 'Sam Reception')
-    await page.click('#btn-choose-receptionist')
-    await waitForActiveRole(page, 'Receptionist')
+    await page.click('#btn-choose-shop')
+    await page.waitForSelector('[data-testid="btn-join-existing-shop"]')
+    await page.click('[data-testid="btn-join-existing-shop"]')
+    await waitForActiveRole(page, 'Workshop')
 
     // 3. Parts CSV Import, Search, and Inline Edit
     await clickContextMenuItem(page, 'parts')

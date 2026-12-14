@@ -357,9 +357,6 @@ export function renderSyncView(container, app) {
                     .filter(Boolean)
                     .join(' · ')
                   const editRole = pairedSummary.selectedRole || activeRole
-                  const isStaffEdit = editRole === 'mechanic' || editRole === 'receptionist'
-                  const savedStaff = isStaffEdit ? localFirst.getStaffNames(editRole) : []
-                  const staffWord = editRole === 'mechanic' ? 'mechanic' : 'receptionist'
                   return `
                     <div
                       class="sync-card"
@@ -410,10 +407,10 @@ export function renderSyncView(container, app) {
                           style="margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--border-dark);"
                         >
                           <div class="panel-hint" style="margin: 0 0 8px 0;">
-                            Only changes this device &mdash; your Bike Shop Owner name, shop details, and other devices stay untouched.
+                            Only changes this device &mdash; your shop details and other devices stay untouched.
                           </div>
                           <div class="role-toggle-row" style="flex-wrap: wrap; gap: 6px; margin-bottom: 10px;">
-                            ${['shop', 'mechanic', 'receptionist', 'customer']
+                            ${['shop', 'customer']
                               .map(
                                 (r) => `
                               <button
@@ -428,33 +425,14 @@ export function renderSyncView(container, app) {
                               )
                               .join('')}
                           </div>
-                          ${
-                            isStaffEdit && savedStaff.length > 0
-                              ? `
-                            <label class="form-field" style="margin-bottom: 8px;">
-                              <span>Saved ${staffWord === 'mechanic' ? 'Mechanics' : 'Receptionists'}</span>
-                              <select id="paired-staff-select" data-testid="paired-staff-select" class="form-select">
-                                <option value="">-- Choose saved ${staffWord} --</option>
-                                ${savedStaff
-                                  .map(
-                                    (n) =>
-                                      `<option value="${escapeAttr(n)}" ${n === pairedSummary.draftName ? 'selected' : ''}>${escapeHtml(n)}</option>`
-                                  )
-                                  .join('')}
-                                <option value="__new__">+ Add new ${staffWord}...</option>
-                              </select>
-                            </label>
-                          `
-                              : ''
-                          }
                           <label class="form-field" style="margin-bottom: 10px;">
-                            <span>${editRole === 'shop' ? 'Owner Name' : editRole === 'mechanic' ? 'Mechanic Name' : editRole === 'receptionist' ? 'Receptionist Name' : 'Your Name'}</span>
+                            <span>Your Name</span>
                             <input
                               type="text"
                               id="paired-display-name"
                               data-testid="paired-display-name"
                               value="${escapeAttr(pairedSummary.draftName || '')}"
-                              placeholder="${isStaffEdit ? `Enter ${staffWord} name` : 'Enter your name'}"
+                              placeholder="Enter your name (this device)"
                             />
                           </label>
                           <div class="role-toggle-row" style="gap: 8px;">
@@ -1368,22 +1346,6 @@ export function renderSyncView(container, app) {
         pairedSummary.draftName = localFirst.getNameForRole(nextRole) || ''
         render()
       })
-    })
-
-    wrapper.querySelector('#paired-staff-select')?.addEventListener('change', (e) => {
-      if (!pairedSummary) return
-      const picked = e.target.value
-      const nameInput = wrapper.querySelector('#paired-display-name')
-      if (picked === '__new__') {
-        pairedSummary.draftName = ''
-        if (nameInput) {
-          nameInput.value = ''
-          nameInput.focus()
-        }
-      } else if (picked) {
-        pairedSummary.draftName = picked
-        if (nameInput) nameInput.value = picked
-      }
     })
 
     wrapper.querySelector('#paired-display-name')?.addEventListener('input', (e) => {

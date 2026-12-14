@@ -589,8 +589,8 @@ describe('Parts Catalogue, Pictures & Storefront Pages', () => {
     localFirst.applyPayloadToState(mergedOnB)
     localFirst.saveState(true)
 
-    // Role preservation: Device B stays Mechanic (not flipped to Shop Owner!)
-    expect(localFirst.state.role).toBe('mechanic')
+    // Role preservation: Device B stays Workshop ('shop', normalized from legacy 'mechanic')
+    expect(localFirst.state.role).toBe('shop')
 
     // Shop geohash & profile synced cleanly
     expect(localFirst.state.profile.geohash).toBe('gcpvj0du')
@@ -1192,8 +1192,8 @@ describe('Parts Catalogue, Pictures & Storefront Pages', () => {
     expect(editBtn.getAttribute('href')).toBe('/pages?edit=home_intro')
     cleanupOwner()
 
-    // 3. Customer, Mechanic, and Receptionist must NOT see the edit button on HomeView
-    for (const nonOwnerRole of ['customer', 'mechanic', 'receptionist']) {
+    // 3. Rider ('customer' / 'rider') must NOT see the edit button on HomeView
+    for (const nonOwnerRole of ['customer', 'rider']) {
       localFirst.resetState()
       localFirst.setRole(nonOwnerRole, { displayName: 'StaffOrCust' })
       await localFirst.applyPublicShopBundleForCustomer(camdenBundle)
@@ -2118,9 +2118,9 @@ describe('Parts Catalogue, Pictures & Storefront Pages', () => {
       {},
       peopleRoute.meta
     )
-    expect(localFirst.state.role).toBe('receptionist')
-    expect(peopleHomeApp.user.role).toBe('receptionist')
-    expect(peopleHomeEl.querySelector('[data-testid="receptionist-inshop-panel"]')).not.toBeNull()
+    expect(localFirst.state.role).toBe('shop')
+    expect(peopleHomeApp.user.role).toBe('shop')
+    expect(peopleHomeEl.querySelector('[data-testid="shop-jobs-filter-bar"]')).not.toBeNull()
     cleanupPeopleHome?.()
 
     // 2. Bike Shop Owner: /jobs/new opens Create Job directly & prefills deep-link query params
@@ -2269,11 +2269,11 @@ describe('Parts Catalogue, Pictures & Storefront Pages', () => {
 
     cleanupShopJobs()
 
-    // 2. Receptionist job lists do not render duplicate status categories inside JobsView.
+    // 2. Legacy staff role normalizes to Workshop and does not render duplicate status categories inside JobsView.
     localFirst.setRole('receptionist', { displayName: 'Sam Desk' })
     const recJobsEl = document.createElement('div')
     const cleanupRecJobs = renderJobsView(recJobsEl, {}, {}, { section: 'jobs' })
-    expect(recJobsEl.querySelector('[data-testid="receptionist-inshop-panel"]')).not.toBeNull()
+    expect(recJobsEl.querySelector('[data-testid="shop-jobs-filter-bar"]')).not.toBeNull()
     expect(recJobsEl.querySelector('[data-testid="job-status-categories"]')).toBeNull()
     expect(recJobsEl.querySelector('[data-status-filter]')).toBeNull()
     expect(recJobsEl.querySelector('[data-testid="jobs-list"]')).not.toBeNull()
@@ -2282,15 +2282,15 @@ describe('Parts Catalogue, Pictures & Storefront Pages', () => {
     const recPartsEl = document.createElement('div')
     const cleanupRecParts = renderJobsView(recPartsEl, {}, {}, { section: 'parts' })
     expect(recPartsEl.querySelector('[data-testid="parts-catalogue-panel"]')).not.toBeNull()
-    expect(recPartsEl.querySelector('[data-testid="receptionist-inshop-panel"]')).toBeNull()
+    expect(recPartsEl.querySelector('[data-testid="shop-jobs-filter-bar"]')).toBeNull()
     expect(recPartsEl.querySelector('[data-status-filter]')).toBeNull()
     expect(recPartsEl.querySelector('[data-testid="jobs-list"]')).toBeNull()
     cleanupRecParts()
 
     const recPagesEl = document.createElement('div')
     const cleanupRecPages = renderJobsView(recPagesEl, {}, {}, { section: 'pages' })
-    expect(recPagesEl.querySelector('[data-testid="route-role-notice"]')).not.toBeNull()
-    expect(recPagesEl.querySelector('[data-testid="receptionist-inshop-panel"]')).toBeNull()
+    expect(recPagesEl.querySelector('[data-testid="shop-pages-panel"]')).not.toBeNull()
+    expect(recPagesEl.querySelector('[data-testid="shop-jobs-filter-bar"]')).toBeNull()
     expect(recPagesEl.querySelector('[data-testid="jobs-list"]')).toBeNull()
     cleanupRecPages()
 
@@ -2891,7 +2891,7 @@ describe('Parts Catalogue, Pictures & Storefront Pages', () => {
     expect(custFree).toBeNull()
     cleanupCust()
 
-    // 3. Mechanic: keeps labeled non-zero breakdown
+    // 3. Legacy 'mechanic' normalizes to Workshop: shows compact total-only workshop pricing
     localFirst.setRole('mechanic', { displayName: 'Leo Wrench' })
     const mechEl = document.createElement('div')
     const cleanupMech = renderJobView(mechEl, {}, { id: 'job_price_fmt' })
@@ -2899,17 +2899,17 @@ describe('Parts Catalogue, Pictures & Storefront Pages', () => {
       findPickerTile(mechEl, 'data-detail-quick-add-part', 'p_both_nonzero')
         ?.querySelector('.part-picker-price')
         ?.textContent.trim()
-    ).toBe('Part £28.00 + Labour £12.00')
+    ).toBe('£40.00')
     expect(
       findPickerTile(mechEl, 'data-detail-quick-add-part', 'p_labour_only')
         ?.querySelector('.part-picker-price')
         ?.textContent.trim()
-    ).toBe('Labour £25.00')
+    ).toBe('£25.00')
     expect(
       findPickerTile(mechEl, 'data-detail-quick-add-part', 'p_part_only')
         ?.querySelector('.part-picker-price')
         ?.textContent.trim()
-    ).toBe('Part £7.50')
+    ).toBe('£7.50')
     expect(
       findPickerTile(mechEl, 'data-detail-quick-add-part', 'p_free_item')?.querySelector('.part-picker-price')
     ).toBeNull()

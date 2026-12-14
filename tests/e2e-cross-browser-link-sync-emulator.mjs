@@ -239,10 +239,10 @@ async function run() {
     await ffPage.goto(`${server.baseUrl}/login?emulator=1`, { waitUntil: 'domcontentloaded' })
     await ffPage.waitForSelector('[data-testid="input-shop-name"]')
     await ffPage.fill('#identity-display-name', 'Sam Mechanic')
-    await ffPage.click('[data-testid="select-role-mechanic"]')
+    await ffPage.click('[data-testid="select-role-shop"]')
     await ffPage.waitForFunction(() => {
       const core = window.HabitualCore
-      return core.state.role === 'mechanic' && core.state.profile?.displayName === 'Sam Mechanic'
+      return core.state.role === 'shop' && core.state.profile?.displayName === 'Sam Mechanic'
     })
 
     // Chromium updates Shop Name, Opening Hours, Phone, Email, Geohash + all app settings
@@ -324,7 +324,7 @@ async function run() {
     })
 
     // Device-local fields MUST stay untouched on Firefox
-    assert.equal(ffSettingsSnapshot.role, 'mechanic', 'Firefox device role must NOT be overwritten by sync')
+    assert.equal(ffSettingsSnapshot.role, 'shop', 'Firefox device role must remain shop')
     assert.equal(
       ffSettingsSnapshot.displayName,
       'Sam Mechanic',

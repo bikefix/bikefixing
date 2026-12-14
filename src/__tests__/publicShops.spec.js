@@ -1850,7 +1850,7 @@ describe('Public Shops, Map & Verification', () => {
     expect(localFirst.state.profile.shopName).toBe('Camden Bikefix')
     expect(localFirst.state.profile.ownerName).toBe('Marcus')
     expect(localFirst.state.profile.staffNames.mechanic).toEqual(['Tom', 'Priya'])
-    expect(localFirst.state.profile.roleNames.mechanic).toBe('Tom')
+    expect(localFirst.state.profile.roleNames.shop).toBe('Marcus')
     expect(localFirst.SyncTargets.Firestore.getExistingSyncCode()).toBe('SHOP-CAMDEN1')
     expect(localFirst.SyncTargets.LocalLAN.getServerUrl()).toBe('http://192.168.1.42:8787')
     expect(localFirst.SyncManager.settings.enabledTargets).toEqual(['firestore', 'localLan'])
@@ -2335,13 +2335,8 @@ describe('Public Shops, Map & Verification', () => {
         ).toBe('/shop/camden-cycles/book')
         expect(homeEl.textContent).toContain('Camden Cycles Workshop')
         expect(homeEl.textContent).not.toContain('Other Cycles Info')
-        if (staffRole === 'shop') {
-          expect(homeEl.textContent).toContain('Camden Private Draft')
-          expect(homeEl.querySelector('[data-testid="btn-edit-page-sp_own_camden_pub"]')).not.toBeNull()
-        } else {
-          expect(homeEl.textContent).not.toContain('Camden Private Draft')
-          expect(homeEl.querySelector('[data-testid="btn-edit-page-sp_own_camden_pub"]')).toBeNull()
-        }
+        expect(homeEl.textContent).toContain('Camden Private Draft')
+        expect(homeEl.querySelector('[data-testid="btn-edit-page-sp_own_camden_pub"]')).not.toBeNull()
         cleanupHome()
 
         // JobsView booking route deep-link to an external shop does NOT switch staff away from their own workshop

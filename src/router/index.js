@@ -8,13 +8,15 @@ const loadAssumedRoleView = (loadView, role, fallbackName) => () =>
     if (localFirst.state.role !== role) {
       const displayName = localFirst.getNameForRole(role) || fallbackName
       localFirst.setRole(role, { displayName })
-      if (app) {
-        app.user = {
-          ...(localFirst.state.profile || {}),
-          uid: localFirst.CLIENT_ID,
-          role,
-          displayName
-        }
+    }
+    if (app) {
+      const activeName =
+        localFirst.state.profile?.displayName || localFirst.getNameForRole(role) || fallbackName
+      app.user = {
+        ...(localFirst.state.profile || {}),
+        uid: localFirst.CLIENT_ID,
+        role,
+        displayName: activeName
       }
     }
     return renderView(container, app, params, meta)
@@ -23,12 +25,12 @@ const loadAssumedRoleView = (loadView, role, fallbackName) => () =>
 const loadCustomerHomeView = loadAssumedRoleView(
   () => import('../views/JobsView.js').then((m) => m.renderJobsView),
   'customer',
-  'Cyclist'
+  'Rider'
 )
-const loadReceptionistHomeView = loadAssumedRoleView(
+const loadWorkshopHomeView = loadAssumedRoleView(
   () => import('../views/JobsView.js').then((m) => m.renderJobsView),
-  'receptionist',
-  'Receptionist'
+  'shop',
+  'Workshop'
 )
 
 export const routes = [
@@ -43,7 +45,7 @@ export const routes = [
     path: '/people',
     name: 'receptionist-home',
     meta: { section: 'jobs' },
-    load: loadReceptionistHomeView
+    load: loadWorkshopHomeView
   },
   {
     path: '/shop/:shopSlug/checkin',

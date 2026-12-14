@@ -3,6 +3,7 @@ import {
   STATUSES,
   getStatus,
   isBlankOrGenericDisplayName,
+  normalizeRole,
   normalizeStaffNames,
   mergeStaffNames,
   normalizeRoleNames
@@ -345,7 +346,7 @@ function mergeJobSignOff(primarySo, secondarySo) {
   const pValid = Boolean(primarySo && primarySo.signedAt && primarySo.signature)
   const sValid = Boolean(secondarySo && secondarySo.signedAt && secondarySo.signature)
   if (pValid && sValid) {
-    return Number(secondarySo.signedAt) < Number(primarySo.signedAt)
+    return Number(secondarySo.signedAt) > Number(primarySo.signedAt)
       ? { ...secondarySo }
       : { ...primarySo }
   }
@@ -404,15 +405,17 @@ export function mergeStatePayloads(
 
   const localJobs = localPayload.jobs || localPayload.habits || []
   const remoteJobs = remotePayload.jobs || remotePayload.habits || []
+  const localRole = normalizeRole(localPayload.role)
+  const remoteRole = normalizeRole(remotePayload.role)
   const localIsUnconfigured =
-    !localPayload.role &&
+    !localRole &&
     localJobs.length === 0 &&
     (!Array.isArray(localPayload.bikes) || localPayload.bikes.length === 0) &&
     (!Array.isArray(localPayload.customers) || localPayload.customers.length === 0) &&
     !String(localPayload.profile?.shopName || '').trim() &&
     isBlankOrGenericDisplayName(localPayload.profile?.displayName)
   const remoteHasData = Boolean(
-    remotePayload.role ||
+    remoteRole ||
       remoteJobs.length > 0 ||
       (Array.isArray(remotePayload.bikes) && remotePayload.bikes.length > 0) ||
       (Array.isArray(remotePayload.customers) && remotePayload.customers.length > 0) ||
@@ -460,27 +463,36 @@ export function mergeStatePayloads(
   const extractOwnerName = (payload, fallbackDisplay) => {
     const explicit = String((payload.profile && payload.profile.ownerName) || '').trim()
     if (explicit) return explicit
-    if (payload.role === 'shop' && !isBlankOrGenericDisplayName(fallbackDisplay)) {
+    if (
+      normalizeRole(payload.role) === 'shop' &&
+      String((payload.profile && payload.profile.shopName) || '').trim() &&
+      !isBlankOrGenericDisplayName(fallbackDisplay)
+    ) {
       return fallbackDisplay
     }
     return ''
   }
+  const localExplicitOwner = String((localPayload.profile && localPayload.profile.ownerName) || '').trim()
+  const remoteExplicitOwner = String((remotePayload.profile && remotePayload.profile.ownerName) || '').trim()
   const localOwnerName = extractOwnerName(localPayload, localDisplayName)
   const remoteOwnerName = extractOwnerName(remotePayload, remoteDisplayName)
-  const mergedOwnerName = remoteIsNewer
-    ? remoteOwnerName || localOwnerName
-    : localOwnerName || remoteOwnerName
+  const mergedOwnerName =
+    localExplicitOwner && !remoteExplicitOwner
+      ? localExplicitOwner
+      : remoteExplicitOwner && !localExplicitOwner
+        ? remoteExplicitOwner
+        : remoteIsNewer
+          ? remoteOwnerName || localOwnerName
+          : localOwnerName || remoteOwnerName
 
   // Device-local role & user name:
-  // - If this device already has a role/custom user name (e.g. a Mechanic or Receptionist), preserve it.
-  // - If this device is fresh/blank, match the synced role's displayName (owner name for shop role,
-  //   or remote displayName for mechanic/receptionist/customer); they can change it locally afterwards.
-  const mergedRole = localPayload.role || remotePayload.role || null
+  // - If this device already has a role/custom user name, preserve it.
+  // - If this device is fresh/blank, match the synced role's displayName; they can change it locally afterwards.
+  const mergedRole = localRole || remoteRole || null
   const matchRemoteDisplay =
-    !localPayload.role &&
+    !localRole &&
     mergedRole &&
-    mergedRole === remotePayload.role &&
-    mergedRole !== 'shop' &&
+    mergedRole === remoteRole &&
     !isBlankOrGenericDisplayName(remoteDisplayName)
   const mergedDisplayName = !isBlankOrGenericDisplayName(localDisplayName)
     ? localDisplayName
@@ -501,9 +513,19 @@ export function mergeStatePayloads(
   )
   const localRoleNames = normalizeRoleNames(localPayload.profile?.roleNames)
   const remoteRoleNames = normalizeRoleNames(remotePayload.profile?.roleNames)
-  const mergedRoleNames = { ...remoteRoleNames, ...localRoleNames }
-  if (mergedOwnerName) {
-    mergedRoleNames.shop = mergedOwnerName
+  const cleanLocalDisplay = !isBlankOrGenericDisplayName(localDisplayName) ? localDisplayName : ''
+  const mergedRoleNames = {
+    shop:
+      localRoleNames.shop ||
+      (localRole === 'shop' && cleanLocalDisplay ? cleanLocalDisplay : '') ||
+      mergedOwnerName ||
+      remoteRoleNames.shop ||
+      '',
+    customer:
+      localRoleNames.customer ||
+      (localRole === 'customer' && cleanLocalDisplay ? cleanLocalDisplay : '') ||
+      remoteRoleNames.customer ||
+      ''
   }
   const localInstantTs = Number(localPayload.profile?.instantBookingUpdatedAt || 0) || 0
   const remoteInstantTs = Number(remotePayload.profile?.instantBookingUpdatedAt || 0) || 0

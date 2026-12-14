@@ -45,11 +45,7 @@ export function asyncUser(field = 'uid') {
         role: localFirst.state.role,
         displayName:
           localFirst.state.profile?.displayName ||
-          (localFirst.state.role === 'shop'
-            ? 'Bike Shop'
-            : localFirst.state.role === 'customer'
-              ? 'Customer'
-              : ''),
+          (localFirst.isWorkshopStaffRole() ? 'Workshop' : 'Rider'),
         ...(localFirst.state.profile || {})
       }
       if (localFirst.hasRole()) {
@@ -312,8 +308,7 @@ export const app = {
       const pendingApproval = Boolean(
         job.booking && !job.booking.selfBooked && job.booking.status === 'pending'
       )
-      const role = localFirst.state.role
-      if (pendingApproval && (role === 'shop' || role === 'receptionist')) {
+      if (pendingApproval && localFirst.isWorkshopStaffRole()) {
         return 'PendingApproval'
       }
       return getStatus(job)
@@ -381,13 +376,21 @@ export const app = {
       const isStaff = staffNavigation.visible
       if (statusIconsEl) {
         statusIconsEl.hidden = !isStaff
-        const statusParam = new URLSearchParams(
+        const rawStatusParam = new URLSearchParams(
           typeof window !== 'undefined' ? window.location.search : ''
         ).get('status')
+        const statusParam =
+          rawStatusParam && rawStatusParam !== 'PendingApproval'
+            ? localFirst.normalizeJobStatus?.(rawStatusParam) || rawStatusParam
+            : rawStatusParam
+        if (statusParam) {
+          localFirst.setLastShopStatusTab?.(statusParam)
+        }
         const activeStatus =
           statusParam ||
           getJobPageStatus(pathname) ||
-          (localFirst.state.role === 'mechanic' ? 'ToDo' : 'Booked')
+          localFirst.getLastShopStatusTab?.() ||
+          'Booked'
         statusIconsEl.replaceChildren(
           ...staffNavigation.items.map((item) => {
             const link = document.createElement('a')
@@ -591,13 +594,7 @@ if (localFirst.hasRole()) {
     role: localFirst.state.role,
     displayName:
       localFirst.state.profile?.displayName ||
-      (localFirst.state.role === 'shop'
-        ? 'Bike Shop Owner'
-        : localFirst.state.role === 'mechanic'
-          ? 'Mechanic'
-          : localFirst.state.role === 'receptionist'
-            ? 'Receptionist'
-            : 'Customer')
+      (localFirst.isWorkshopStaffRole() ? 'Workshop' : 'Rider')
   }
 }
 

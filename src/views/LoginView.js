@@ -174,23 +174,7 @@ export function renderLoginView(container, app) {
                 class="btn ${role === 'shop' ? 'btn-primary' : 'btn-secondary'}"
                 data-testid="select-role-shop"
               >
-                &#128295; Bike Shop Owner
-              </button>
-              <button
-                type="button"
-                id="btn-role-mechanic"
-                class="btn ${role === 'mechanic' ? 'btn-primary' : 'btn-secondary'}"
-                data-testid="select-role-mechanic"
-              >
-                &#128736; Mechanic
-              </button>
-              <button
-                type="button"
-                id="btn-role-receptionist"
-                class="btn ${role === 'receptionist' ? 'btn-primary' : 'btn-secondary'}"
-                data-testid="select-role-receptionist"
-              >
-                &#128203; Receptionist
+                &#128295; Workshop
               </button>
               <button
                 type="button"
@@ -198,7 +182,7 @@ export function renderLoginView(container, app) {
                 class="btn ${role === 'customer' ? 'btn-primary' : 'btn-secondary'}"
                 data-testid="select-role-customer"
               >
-                &#128690; Cyclist
+                &#128690; Rider
               </button>
             </div>
           </div>
@@ -226,50 +210,15 @@ export function renderLoginView(container, app) {
               : ''
           }
 
-          ${(() => {
-            const isStaffRole = role === 'mechanic' || role === 'receptionist'
-            const savedStaff = isStaffRole ? localFirst.getStaffNames(role) : []
-            const savedMechCount = localFirst.getStaffNames('mechanic').length
-            const savedRecCount = localFirst.getStaffNames('receptionist').length
-            const roleWord = role === 'mechanic' ? 'mechanic' : 'receptionist'
-            return `
           <div class="form-row-3">
             <label class="form-field">
-              <span>${role === 'shop' ? 'Your Name (Owner)' : role === 'mechanic' ? 'Mechanic Name' : role === 'receptionist' ? 'Receptionist Name' : 'Your Name'}</span>
-              ${
-                isStaffRole && savedStaff.length > 0
-                  ? `
-                <select
-                  id="identity-staff-select"
-                  data-testid="select-saved-staff"
-                  class="form-select"
-                  style="margin-bottom: 6px;"
-                >
-                  <option value="">-- Choose saved ${roleWord} --</option>
-                  ${savedStaff
-                    .map(
-                      (n) =>
-                        `<option value="${escapeAttr(n)}" ${n === (profile.displayName || '') ? 'selected' : ''}>${escapeAttr(n)}</option>`
-                    )
-                    .join('')}
-                  <option value="__new__">+ Add new ${roleWord}...</option>
-                </select>
-              `
-                  : ''
-              }
+              <span>Your Name</span>
               <input
                 type="text"
                 id="identity-display-name"
                 value="${escapeAttr(profile.displayName || '')}"
-                placeholder="${isStaffRole ? `Enter ${roleWord} name` : 'Display Name'}"
+                placeholder="Display Name (this device)"
               />
-              ${
-                role === 'shop' && (savedMechCount > 0 || savedRecCount > 0)
-                  ? `<div class="panel-hint" style="margin: 4px 0 0 0;">Saved staff: ${savedMechCount} mechanic(s), ${savedRecCount} receptionist(s).</div>`
-                  : isStaffRole
-                    ? `<div class="panel-hint" style="margin: 4px 0 0 0;">Saved to the ${roleWord} list on save${profile.ownerName ? ` (Shop Owner stays ${escapeAttr(profile.ownerName)})` : ''}.</div>`
-                    : ''
-              }
             </label>
             <label class="form-field">
               <span>Phone (optional)</span>
@@ -280,8 +229,6 @@ export function renderLoginView(container, app) {
               <input type="email" id="identity-email" value="${escapeAttr(profile.email || '')}" placeholder="Email" />
             </label>
           </div>
-          `
-          })()}
 
           ${
             role !== 'customer'
@@ -530,8 +477,6 @@ export function renderLoginView(container, app) {
 
     ;[
       ['#btn-role-shop', 'shop'],
-      ['#btn-role-mechanic', 'mechanic'],
-      ['#btn-role-receptionist', 'receptionist'],
       ['#btn-role-customer', 'customer']
     ].forEach(([selector, targetRole]) => {
       wrapper.querySelector(selector)?.addEventListener('click', () => {
@@ -555,27 +500,6 @@ export function renderLoginView(container, app) {
     wrapper.querySelector('#btn-save-profile')?.addEventListener('click', () => {
       saveProfileWithRole(localFirst.state.role || 'customer')
     })
-
-    const staffSelect = wrapper.querySelector('#identity-staff-select')
-    if (staffSelect) {
-      staffSelect.addEventListener('change', () => {
-        const picked = staffSelect.value
-        const nameInput = wrapper.querySelector('#identity-display-name')
-        if (picked === '__new__') {
-          if (nameInput) {
-            nameInput.value = ''
-            nameInput.focus()
-          }
-          return
-        }
-        if (picked) {
-          if (nameInput) nameInput.value = picked
-          saveProfileWithRole(localFirst.state.role || 'mechanic', {
-            displayNameOverride: picked
-          })
-        }
-      })
-    }
 
     const applyGeohashValue = (rawVal, explicitLabel = '', { notifyDirectory = true } = {}) => {
       const hash = normalizeGeohash(rawVal, 8)

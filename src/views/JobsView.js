@@ -143,14 +143,19 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
   const initialUrlDraft = allowDraftHash ? parseNewJobDraftFromHash() : null
 
   const initialStatuses = STATUSES.filter((st) => st !== 'filed')
-  const requestedStatus = initialQuery.status
-  const hasRequestedStatus = Boolean(requestedStatus)
-  let statusFilter =
+  const rawRequestedStatus = initialQuery.status
+  const requestedStatus =
+    rawRequestedStatus && rawRequestedStatus !== 'PendingApproval'
+      ? localFirst.normalizeJobStatus?.(rawRequestedStatus) || rawRequestedStatus
+      : rawRequestedStatus
+  const isValidRequestedStatus =
     requestedStatus === 'PendingApproval' || initialStatuses.includes(requestedStatus)
-      ? requestedStatus
-      : localFirst.state.role === 'mechanic'
-        ? 'ToDo'
-        : 'Booked'
+  if (isValidRequestedStatus) {
+    localFirst.setLastShopStatusTab?.(requestedStatus)
+  }
+  let statusFilter = isValidRequestedStatus
+    ? requestedStatus
+    : localFirst.getLastShopStatusTab?.() || 'Booked'
   let bikeFilterId = ''
   let searchQuery = ''
   let showCreateForm = initialRouteSection === 'new-job' || Boolean(initialUrlDraft)
@@ -888,20 +893,16 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
     }
 
     const role = localFirst.state.role
-    const isShop = role === 'shop'
-    const isMechanic = role === 'mechanic'
-    const isReceptionist = role === 'receptionist'
-    const isCustomer = role === 'customer'
+    const isShop = localFirst.isWorkshopStaffRole(role)
+    const isCustomer = !isShop
 
     const roleLabel = roleLabelFor(role)
     const displayName = localFirst.state.profile?.displayName || roleLabel
 
     // Role-based jobs list:
-    // - Bike Shop Owner ('shop'): full list of jobs with status tabs & search
-    // - Mechanic ('mechanic'): To-Do jobs and walk-ins, with Collected available by status route
-    // - Receptionist ('receptionist'): bikes in the shop, with Collected available by status route
-    // - Customer ('customer'): ONLY their own jobs (no shop filter lists)
-    const roleVisibleJobs = localFirst.getVisibleJobsForRole(role, statusFilter)
+    // - Workshop ('shop'): full list of jobs with status tabs & search
+    // - Rider ('customer'): ONLY their own jobs (no shop filter lists)
+    const roleVisibleJobs = localFirst.getVisibleJobsForRole(role)
     const allBikes = localFirst.state.bikes || []
     const allJobsAll = localFirst.state.jobs || []
     const bikeById = new Map()
@@ -975,7 +976,7 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
       if (bikeFilterId && job.bike !== bikeFilterId && job.theBike?.id !== bikeFilterId) {
         return false
       }
-      if ((isShop || isReceptionist) && searchQuery.trim()) {
+      if (isShop && searchQuery.trim()) {
         const q = searchQuery.toLowerCase()
         const haystack = [
           job.name,
@@ -997,32 +998,26 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
       return true
     }
 
-    const allPendingApprovalJobs =
-      isShop || isReceptionist
-        ? roleVisibleJobs
-            .filter(isPendingApprovalJob)
-            .sort(
-              (a, b) =>
-                (b.booking?.receivedAt || b.updatedAt || 0) -
-                (a.booking?.receivedAt || a.updatedAt || 0)
-            )
-        : []
+    const allPendingApprovalJobs = isShop
+      ? roleVisibleJobs
+          .filter(isPendingApprovalJob)
+          .sort(
+            (a, b) =>
+              (b.booking?.receivedAt || b.updatedAt || 0) -
+              (a.booking?.receivedAt || a.updatedAt || 0)
+          )
+      : []
     const filteredPendingJobs = allPendingApprovalJobs.filter(matchesSearchAndBike)
     const showPendingSection =
-      (isShop || isReceptionist) &&
-      filteredPendingJobs.length > 0 &&
-      statusFilter === 'PendingApproval'
+      isShop && filteredPendingJobs.length > 0 && statusFilter === 'PendingApproval'
 
     const filteredJobs =
-      (isShop || isReceptionist) && statusFilter === 'PendingApproval'
+      isShop && statusFilter === 'PendingApproval'
         ? []
         : roleVisibleJobs.filter((job) => {
-            if ((isShop || isReceptionist) && isPendingApprovalJob(job)) return false
+            if (isShop && isPendingApprovalJob(job)) return false
             const st = getStatus(job)
-            if (
-              (isShop || isReceptionist || (isMechanic && hasRequestedStatus)) &&
-              st !== statusFilter
-            ) {
+            if (isShop && st !== statusFilter) {
               return false
             }
             return matchesSearchAndBike(job)
@@ -1048,7 +1043,7 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
                 : ''
             }
             ${
-              isShop || isReceptionist
+              isShop
                 ? `
               <div class="reception-customer-picker" data-testid="reception-customer-picker">
                 ${
@@ -1270,7 +1265,7 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
             </div>
 
             ${
-              !isShop && !isReceptionist
+              !isShop
                 ? `
               <div class="form-row-3">
                 <label class="form-field">
@@ -1385,7 +1380,7 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
           <div class="card-actions">
             <button type="button" id="btn-cancel-create" class="btn btn-secondary">Cancel</button>
             ${
-              isShop || isReceptionist
+              isShop
                 ? `
               <button type="button" id="btn-save-job" class="btn btn-secondary" data-testid="btn-save-new-job">Save Job</button>
               <button type="button" id="btn-book-in-qr" class="btn btn-primary" data-testid="btn-book-in-qr">Book In &amp; Show Tracking QR</button>
@@ -1405,7 +1400,7 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
       return
     }
 
-    if (showDeskCheckInModal && (isShop || isReceptionist)) {
+    if (showDeskCheckInModal && isShop) {
       if (!activeDeskCheckInToken || isDeskTokenClaimed(activeDeskCheckInToken) || !deskCheckInKeyReady) {
         prepareDeskCheckInPage()
       }
@@ -1418,20 +1413,18 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
       !showCustomersPanel &&
       !showImportForm
 
-    wrapper.innerHTML = `
-      <div class="jobs-header card${showDeskCheckInModal ? ' no-print' : ''}">
+    const jobsHeaderContent = `
+        ${
+          isCustomer
+            ? `
         <div class="jobs-header-top">
           <div class="jobs-header-actions">
-            ${
-              isCustomer
-                ? `
-              <a href="/notifications" class="btn btn-secondary btn-sm" data-testid="nav-notifications-link">&#128276; Notifications</a>
-            `
-                : ''
-            }
-
+            <a href="/notifications" class="btn btn-secondary btn-sm" data-testid="nav-notifications-link">&#128276; Notifications</a>
           </div>
         </div>
+        `
+            : ''
+        }
 
         ${
           statusBannerMsg
@@ -1601,24 +1594,19 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
             />
           </div>
         `
-            : isShowingJobsList && isReceptionist
-              ? `
-          <div class="jobs-filters" data-testid="receptionist-inshop-panel">
-            <input
-              type="search"
-              id="jobs-search-input"
-              class="jobs-search-input"
-              placeholder="Search customers or bikes..."
-              value="${searchQuery.replace(/"/g, '&quot;')}"
-            />
-          </div>
-        `
-              : ''
+            : ''
         }
-      </div>
+    `.trim()
+
+    wrapper.innerHTML = `
+      ${
+        jobsHeaderContent
+          ? `<div class="jobs-header card${showDeskCheckInModal ? ' no-print' : ''}">${jobsHeaderContent}</div>`
+          : ''
+      }
 
       ${
-        showDeskCheckInModal && !isShop && !isReceptionist
+        showDeskCheckInModal && !isShop
           ? `
         <div class="card edit-card jobs-panel" data-testid="route-role-notice">
           <div class="card-title">
@@ -1626,7 +1614,7 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
           </div>
           <div class="card-text">
             <p class="panel-hint" style="margin-top: 0;">
-              Front-desk walk-in check-in QR codes at <code>/desk-qr</code> are managed by the <strong>Bike Shop Owner</strong> and <strong>Receptionist</strong> roles.
+              Front-desk walk-in check-in QR codes at <code>/desk-qr</code> are managed in <strong>Workshop</strong> mode.
             </p>
             <div class="role-toggle-row">
               <button type="button" class="btn btn-primary btn-sm" data-action="open-role-switcher">Switch Role</button>
@@ -1639,7 +1627,7 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
       }
 
       ${
-        showDeskCheckInModal && (isShop || isReceptionist)
+        showDeskCheckInModal && isShop
           ? renderDeskCheckInModalHtml({
               open: true,
               printPlacard: deskCheckInPrintPlacard,
@@ -1658,7 +1646,7 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
           </div>
           <div class="card-text">
             <p class="panel-hint" style="margin-top: 0;">
-              Storefront pages at <code>/pages</code> are managed by the <strong>Bike Shop Owner</strong> role.
+              Storefront pages at <code>/pages</code> are managed in <strong>Workshop</strong> mode.
             </p>
             <div class="role-toggle-row">
               <button type="button" class="btn btn-primary btn-sm" data-action="open-role-switcher">Switch Role</button>
@@ -1679,7 +1667,7 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
           </div>
           <div class="card-text">
             <p class="panel-hint" style="margin-top: 0;">
-              Cyclists don&rsquo;t need a personal parts list &mdash; choose a bike shop when booking a job to browse their verified Customer Menu.
+              Riders don&rsquo;t need a personal parts list &mdash; choose a bike shop when booking a job to browse their verified Customer Menu.
             </p>
             <div class="role-toggle-row">
               <a href="/jobs/new" class="btn btn-primary btn-sm">Book a Repair Job</a>
@@ -1711,7 +1699,7 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
       }
 
       ${
-        showCustomersPanel && (isShop || isReceptionist)
+        showCustomersPanel && isShop
           ? renderCustomersPanelHtml({
               customers: allCustomers,
               customerSearchQuery,
@@ -1776,21 +1764,15 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
               <p>${
                 statusFilter === 'PendingApproval'
                   ? 'No customer bookings are currently waiting for approval.'
-                  : isMechanic
-                    ? 'No jobs are currently in the To-Do queue.'
-                    : isReceptionist
-                      ? 'No bikes are currently in the shop matching this view.'
-                      : isCustomer
-                        ? 'You have no active repair jobs yet.'
-                        : 'No workshop jobs match the current filter.'
+                  : isCustomer
+                    ? 'You have no active repair jobs yet.'
+                    : 'No workshop jobs match the current filter.'
               }</p>
               <p class="panel-hint">
                 ${
-                  isShop || isReceptionist
-                    ? 'Click "+Job" above to book in a bike locally, or move a job to ToDo for the mechanic.'
-                    : isMechanic
-                      ? 'When a job is marked "ToDo", it will appear here ready for you to add parts, labour, and workshop notes.'
-                      : 'Scan a Tracking QR link from your bike shop, or click "+ Job" above to book a repair for your bike.'
+                  isShop
+                    ? 'Click "+" above to book in a bike locally, or select another status queue from the top bar.'
+                    : 'Scan a Tracking QR link from your bike shop, or click "+" above to book a repair for your bike.'
                 }
               </p>
             </div>
@@ -1836,7 +1818,7 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
                   )
                   const pricing = getJobPricingBreakdown(job.services)
                   const awaitingParts = getAwaitingPartsForJob(job)
-                  const isStaffCardView = isShop || isMechanic || isReceptionist
+                  const isStaffCardView = isShop
                   const canManageAwaitingParts =
                     isStaffCardView && st === 'AwaitingParts' && !isReadOnly && !isSignedOff
                   const hideCardBodyForAwaitingParts =
@@ -1923,7 +1905,7 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
                                     &#128274; ${
                                       isCustomer && isReadOnly
                                         ? 'Live Shop Tracking'
-                                        : isShop || isReceptionist
+                                        : isShop
                                           ? 'Tracking QR Active'
                                           : 'Shared'
                                     }
@@ -1935,9 +1917,7 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
                         </div>
                         <div class="job-status-Wrap">
                           ${
-                            !isReadOnly &&
-                            (isShop || isMechanic || isReceptionist) &&
-                            allowedCardStatuses.length > 1
+                            !isReadOnly && isShop && allowedCardStatuses.length > 1
                               ? `
                             <select class="form-select status-select" data-action="change-status" data-job-id="${job.id}">
                               ${allowedCardStatuses
@@ -1995,7 +1975,7 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
                                     : ''
                                 }
                                 ${
-                                  (isShop || isReceptionist) &&
+                                  isShop &&
                                   job.booking.status === 'accepted' &&
                                   job.booking.instantBooked &&
                                   !isSignedOff
@@ -2040,16 +2020,6 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
         }
       </div>
       `
-          : ''
-      }
-
-      ${
-        isShowingJobsList && isMechanic
-          ? `<div class="jobs-filters" data-testid="mechanic-todo-banner">
-              <span class="panel-hint">
-                Showing only jobs currently marked <strong>ToDo</strong> (${filteredJobs.length} job${filteredJobs.length === 1 ? '' : 's'} in queue).
-              </span>
-            </div>`
           : ''
       }
 
@@ -3024,46 +2994,6 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
       }
     } else {
       syncCreateFormShopContext = null
-    }
-
-    const backToJobsBtn = wrapper.querySelector('#btn-back-to-jobs')
-    if (backToJobsBtn) {
-      backToJobsBtn.addEventListener('click', (e) => {
-        if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) {
-          return
-        }
-        e.preventDefault()
-        showDeskCheckInModal = false
-        deskCheckInPrintPlacard = false
-        showShopPages = false
-        editingShopPageId = null
-        showPartsCatalogue = false
-        partsCatPath = ''
-        showCustomersPanel = false
-        showImportForm = false
-        showCreateForm = false
-        syncRouteUrl('/jobs')
-        render()
-      })
-    }
-
-    const toggleCreateBtn = wrapper.querySelector('#btn-toggle-create')
-    if (toggleCreateBtn) {
-      toggleCreateBtn.addEventListener('click', () => {
-        showCreateForm = !showCreateForm
-        if (!showCreateForm) {
-          resetNewJobFormState({ clearHash: true })
-        }
-        showCustomersPanel = false
-        showDeskCheckInModal = false
-        deskCheckInPrintPlacard = false
-        showShopPages = false
-        showImportForm = false
-        showAddBikeForm = false
-        showPartsCatalogue = false
-        syncRouteUrl(showCreateForm ? '/jobs/new' : '/jobs')
-        render()
-      })
     }
 
     const toggleImportBtn = wrapper.querySelector('#btn-toggle-import')

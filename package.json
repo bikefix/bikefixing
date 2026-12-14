@@ -1,6 +1,6 @@
 {
   "name": "bikefix",
-  "version": "3.9.26",
+  "version": "3.9.29",
   "private": true,
   "type": "module",
   "scripts": {

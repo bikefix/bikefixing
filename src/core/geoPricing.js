@@ -10,7 +10,24 @@ export const STATUSES = [
   'filed'
 ]
 
-export const ROLES = ['shop', 'mechanic', 'receptionist', 'customer']
+export const ROLES = ['shop', 'customer']
+
+export function normalizeRole(rawRole) {
+  if (!rawRole || typeof rawRole !== 'string') return null
+  const clean = rawRole.trim().toLowerCase()
+  if (
+    clean === 'shop' ||
+    clean === 'workshop' ||
+    clean === 'mechanic' ||
+    clean === 'receptionist'
+  ) {
+    return 'shop'
+  }
+  if (clean === 'customer' || clean === 'rider' || clean === 'cyclist') {
+    return 'customer'
+  }
+  return null
+}
 export const DEFAULT_SHOP_ID = 'shop_bikefix'
 export const DEFAULT_SHOP_NAME = 'bikefix'
 export const DEFAULT_SHOP_PUBLIC_KEY =
@@ -325,11 +342,28 @@ export function hashNow(n = 0) {
   return Math.floor(Date.now() / (15 * 60 * 1000) + n).toString(36)
 }
 
+export function normalizeJobStatus(rawStatus) {
+  if (!rawStatus || typeof rawStatus !== 'string') return null
+  const trimmed = rawStatus.trim()
+  if (!trimmed) return null
+  if (STATUSES.includes(trimmed)) return trimmed
+  const lower = trimmed.toLowerCase().replace(/[\s_-]+/g, '')
+  if (lower === 'inprogress') return 'ToDo'
+  return STATUSES.find((st) => st.toLowerCase() === lower) || null
+}
+
 export function getStatus(job) {
   if (!job) return 'Booked'
   const legacyJob = { ...job, ...(typeof job.status === 'object' ? job.status : {}) }
-  if (typeof job.status === 'string' && STATUSES.includes(job.status) && !legacyJob[job.status]) {
-    return job.status
+  if (
+    legacyJob.InProgress &&
+    (!legacyJob.ToDo || String(legacyJob.InProgress) > String(legacyJob.ToDo))
+  ) {
+    legacyJob.ToDo = legacyJob.InProgress
+  }
+  const normalizedStatus = typeof job.status === 'string' ? normalizeJobStatus(job.status) : null
+  if (normalizedStatus && !legacyJob[normalizedStatus]) {
+    return normalizedStatus
   }
   return STATUSES.reduce((a, v) => {
     if (legacyJob[v] && (!legacyJob[a] || legacyJob[a] <= legacyJob[v])) {
@@ -381,9 +415,13 @@ export function slugifyShopId(value) {
 export const GENERIC_ROLE_DISPLAY_NAMES = new Set([
   'bike shop owner',
   'bike shop',
+  'shop',
+  'workshop',
   'mechanic',
   'receptionist',
-  'customer'
+  'customer',
+  'cyclist',
+  'rider'
 ])
 
 export function isBlankOrGenericDisplayName(name) {
@@ -425,12 +463,14 @@ export function mergeStaffNames(a, b) {
 export function normalizeRoleNames(raw) {
   const src = raw && typeof raw === 'object' ? raw : {}
   const out = {}
-  ROLES.forEach((r) => {
-    const clean = String(src[r] || '').trim()
-    if (clean && !isBlankOrGenericDisplayName(clean)) {
-      out[r] = clean
-    }
-  })
+  const shopCandidate = String(src.shop || src.receptionist || src.mechanic || '').trim()
+  if (shopCandidate && !isBlankOrGenericDisplayName(shopCandidate)) {
+    out.shop = shopCandidate
+  }
+  const customerCandidate = String(src.customer || src.rider || '').trim()
+  if (customerCandidate && !isBlankOrGenericDisplayName(customerCandidate)) {
+    out.customer = customerCandidate
+  }
   return out
 }
 

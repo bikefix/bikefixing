@@ -30,6 +30,7 @@ export const STORAGE_KEYS = Object.freeze({
   DEVICE_REGISTRY: 'bikefix_sync_devices',
   RECOVERY_CODE_HASH: 'bikefix_sync_recovery_code_hash',
   WRAPPED_OWNER_KEY: 'bikefix_wrapped_owner_keypair',
+  LAST_STATUS_TAB: 'bikefix_last_status_tab',
   USE_EMULATOR: 'bikefix_use_firestore_emulator'
 })
 
@@ -94,49 +95,49 @@ export const FEATURE_OPTION_DEFS = Object.freeze([
   },
   {
     key: 'mechBundles',
-    role: 'mechanic',
+    role: 'shop',
     title: '1-Tap Repair Bundles & Macros',
     description:
       'Quick workshop buttons (Puncture £20, Gear Tune £25, Brake Service £30, Safety Check £35) inside job detail.'
   },
   {
     key: 'mechBenchChecklist',
-    role: 'mechanic',
+    role: 'shop',
     title: 'Bench Safety Checklist, Spec Recall & Next-Check Sign-Off',
     description:
-      'Brakes/chain/tyres quick checks, past parts fitted on the bike, and optional cyclist next-check reminder on Sign-Off.'
+      'Brakes/chain/tyres quick checks, past parts fitted on the bike, and optional rider next-check reminder on Sign-Off.'
   },
   {
     key: 'mechChatTemplates',
-    role: 'mechanic',
+    role: 'shop',
     title: 'Quick Reply Templates & Voice Dictation',
     description:
       '1-tap quote & status reply chips in Job Chat plus microphone voice-to-note dictation on workshop logs.'
   },
   {
     key: 'jobActivityLogs',
-    role: 'mechanic',
+    role: 'shop',
     title: 'Activity & Workshop Logs on Job Page',
     description:
       'Shows the Activity & Workshop Logs card on each job page for recording and viewing workshop progress notes.'
   },
   {
     key: 'recCollectionAlerts',
-    role: 'receptionist',
+    role: 'shop',
     title: 'Overdue Collection Follow-Ups & Courtesy Loaner Tag',
     description:
       'Highlights bikes waiting Ready for 3+ days and tracks shop loaner bikes or courtesy locks during handover.'
   },
   {
     key: 'recDeskSummary',
-    role: 'receptionist',
+    role: 'shop',
     title: 'Daily Front-Desk Counter Summary',
     description:
       'Shows a compact strip for today’s check-ins, unpaid vs. paid Ready jobs, and completed collections.'
   },
   {
     key: 'recCustomerRecall',
-    role: 'receptionist',
+    role: 'shop',
     title: 'Returning Customer Visit Recall & Loaner Handover Prompt',
     description:
       'Highlights prior workshop visits on jobs and reminds staff to collect courtesy loaners at handover.'

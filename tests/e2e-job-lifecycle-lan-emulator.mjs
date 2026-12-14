@@ -322,13 +322,13 @@ async function run() {
     assert.equal(staffCheck[0].role, 'shop')
     assert.equal(staffCheck[0].lan, true)
     assert.equal(staffCheck[0].fs, false)
-    assert.equal(staffCheck[1].role, 'receptionist')
+    assert.equal(staffCheck[1].role, 'shop')
     assert.equal(staffCheck[1].lan, true)
     assert.equal(staffCheck[1].fs, false)
     assert.equal(staffCheck[1].shopId, 'shop_bristol_lan_cycles')
-    assert.equal(staffCheck[1].hasBookingPrivKey, true, 'Receptionist must receive booking decryption key over LAN')
-    assert.ok(staffCheck[1].partCount >= 3, 'Receptionist must receive full Parts Catalogue over LAN')
-    assert.equal(staffCheck[2].role, 'mechanic')
+    assert.equal(staffCheck[1].hasBookingPrivKey, true, 'Receptionist device must receive booking decryption key over LAN')
+    assert.ok(staffCheck[1].partCount >= 3, 'Receptionist device must receive full Parts Catalogue over LAN')
+    assert.equal(staffCheck[2].role, 'shop')
     assert.equal(staffCheck[2].lan, true)
     assert.equal(staffCheck[2].fs, false)
     assert.equal(staffCheck[2].shopId, 'shop_bristol_lan_cycles')
@@ -474,6 +474,7 @@ async function run() {
     //    adds LAN-synced shop parts, asks Customer about quote, Customer
     //    approves, Mechanic completes repair (`Ready`)
     // ------------------------------------------------------------------
+    await clickStatusNav(mechanicPage, 'ToDo')
     await mechanicPage.waitForFunction(
       () =>
         (document.querySelector('[data-testid="jobs-list"]')?.textContent || '').includes(

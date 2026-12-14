@@ -1,4 +1,5 @@
 import localFirst, {
+  normalizeRole,
   normalizeGeohash,
   encodeGeohash,
   decodeGeohashBounds
@@ -60,16 +61,12 @@ export function calcPrice(services = [], app) {
 }
 
 export function roleLabelFor(role) {
-  if (role === 'shop') return 'Bike Shop Owner'
-  if (role === 'mechanic') return 'Mechanic'
-  if (role === 'receptionist') return 'Receptionist'
-  return 'Cyclist'
+  if (normalizeRole(role) === 'shop') return 'Workshop'
+  return 'Rider'
 }
 
 export function roleIconFor(role) {
-  if (role === 'shop') return '&#128295;'
-  if (role === 'mechanic') return '&#128736;'
-  if (role === 'receptionist') return '&#128203;'
+  if (normalizeRole(role) === 'shop') return '&#128295;'
   return '&#128690;'
 }
 
@@ -497,7 +494,7 @@ export function formatPartPriceHtml(
   const hasItem = Number.isFinite(itemPrice) && Math.round(itemPrice * 100) > 0
   const hasLabour = Number.isFinite(labourPrice) && Math.round(labourPrice * 100) > 0
   if (!hasItem && !hasLabour) return ''
-  if (role === 'shop' || role === 'receptionist') {
+  if (normalizeRole(role) === 'shop') {
     const total = (hasItem ? itemPrice : 0) + (hasLabour ? labourPrice : 0)
     const val = formatMoney(total, app)
     return includeTotal ? `<strong>${val}</strong>` : val
@@ -978,9 +975,7 @@ export function renderSelectedShopFooter(footerEl, core = localFirst, options = 
   const isStaff =
     core && typeof core.isWorkshopStaffRole === 'function'
       ? core.isWorkshopStaffRole()
-      : core?.state?.role === 'shop' ||
-        core?.state?.role === 'mechanic' ||
-        core?.state?.role === 'receptionist'
+      : normalizeRole(core?.state?.role) === 'shop'
   const info =
     !isStaff && core && typeof core.getSelectedShopInfo === 'function'
       ? core.getSelectedShopInfo()

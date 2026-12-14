@@ -1,5 +1,5 @@
 import { STORAGE_KEYS, LEGACY_STORAGE_KEYS } from '../core/constants.js'
-import { ROLES, isBlankOrGenericDisplayName, normalizeRoleNames } from '../core/geoPricing.js'
+import { normalizeRole, isBlankOrGenericDisplayName, normalizeRoleNames } from '../core/geoPricing.js'
 
 export function createSyncManager(core) {
   let initialEnabledTargets = []
@@ -663,8 +663,7 @@ export function createSyncManager(core) {
       const proofPart = lanProof
         ? `&lp=${encodeURIComponent(JSON.stringify(lanProof))}`
         : ''
-      const activeRole =
-        core.state && ROLES.includes(core.state.role) ? core.state.role : ''
+      const activeRole = normalizeRole(core.state?.role) || ''
       const activeName = String(core.state?.profile?.displayName || '')
         .trim()
         .slice(0, 60)
@@ -686,7 +685,7 @@ export function createSyncManager(core) {
       const hadLocalRole = Boolean(core.hasRole())
       const hadLocalName = !isBlankOrGenericDisplayName(core.state?.profile?.displayName)
       const hints = pairingHints && typeof pairingHints === 'object' ? pairingHints : {}
-      const hintRole = ROLES.includes(hints.role) ? hints.role : ''
+      const hintRole = normalizeRole(hints.role) || ''
       const hintName = String(hints.displayName || '')
         .trim()
         .slice(0, 60)

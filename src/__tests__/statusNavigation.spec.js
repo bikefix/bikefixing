@@ -33,8 +33,8 @@ describe('Staff status navigation', () => {
     expect(menu.items.find((item) => item.status === 'Collected').count).toBe(1)
   })
 
-  it('offers role-appropriate categories to mechanics and hides the menu from customers', async () => {
-    localFirst.setRole('mechanic', { displayName: 'Mechanic' })
+  it('normalizes legacy staff roles to Workshop categories and hides the menu from Riders', async () => {
+    localFirst.setRole('mechanic', { displayName: 'Dave' })
     await localFirst.saveJob({ id: 'job_mechanic_todo', status: 'ToDo' })
     await localFirst.saveJob({
       id: 'job_mechanic_walkin',
@@ -43,9 +43,10 @@ describe('Staff status navigation', () => {
     })
     await localFirst.saveJob({ id: 'job_mechanic_ready', status: 'Ready' })
 
-    const mechanicMenu = getStaffStatusNavigationData(localFirst)
-    expect(mechanicMenu.visible).toBe(true)
-    expect(mechanicMenu.items.map((item) => item.status)).toEqual([
+    const workshopMenu = getStaffStatusNavigationData(localFirst)
+    expect(workshopMenu.visible).toBe(true)
+    expect(workshopMenu.items.map((item) => item.status)).toEqual([
+      'PendingApproval',
       'Booked',
       'ToDo',
       'AwaitingCustomer',
@@ -53,9 +54,9 @@ describe('Staff status navigation', () => {
       'Ready',
       'Collected'
     ])
-    expect(mechanicMenu.items.find((item) => item.status === 'Ready').count).toBe(0)
+    expect(workshopMenu.items.find((item) => item.status === 'Ready').count).toBe(1)
 
-    localFirst.setRole('customer', { displayName: 'Customer' })
+    localFirst.setRole('rider', { displayName: 'Clara' })
     expect(getStaffStatusNavigationData(localFirst)).toEqual({
       visible: false,
       items: []

@@ -4,7 +4,7 @@
  */
 
 /**
- * @typedef {'shop' | 'mechanic' | 'receptionist' | 'customer'} BikefixRole
+ * @typedef {'shop' | 'customer'} BikefixRole
  */
 
 /**

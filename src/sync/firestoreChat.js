@@ -588,13 +588,7 @@ export function createFirestoreChatMethods(core) {
         senderName:
           senderName ||
           (core.state.profile && core.state.profile.displayName) ||
-          (core.state.role === 'shop'
-            ? 'Bike Shop'
-            : core.state.role === 'mechanic'
-              ? 'Mechanic'
-              : core.state.role === 'receptionist'
-                ? 'Receptionist'
-                : 'Customer'),
+          (core.isWorkshopStaffRole?.() ? 'Workshop' : 'Rider'),
         senderRole: core.state.role || 'customer',
         senderPublicKey: userKey.publicKeyBase64,
         timestamp: Date.now()

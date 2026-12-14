@@ -101,49 +101,23 @@ async function run() {
       'Firefox role switcher snapped closed during active Cloud Sync!'
     )
 
-    // 2b. Switch to Mechanic in Firefox
-    await ffPage.fill('#onboarding-display-name', 'Sam Mechanic')
-    await ffPage.click('#btn-choose-mechanic')
-    await ffPage.waitForSelector('[data-testid="mechanic-todo-banner"]')
-    await ffPage.waitForTimeout(800)
+    // 2b. Switch to Rider in Firefox
+    await ffPage.fill('#onboarding-display-name', 'Alex Rider')
+    await ffPage.click('#btn-choose-customer')
+    await waitForActiveRole(ffPage, 'Rider')
     let ffState = await ffPage.evaluate(() => ({
       role: window.HabitualCore.state.role,
       displayName: window.HabitualCore.state.profile?.displayName,
-      badge: document.querySelector('[data-testid="nav-menu-role"]')?.textContent || ''
-    }))
-    assert.equal(ffState.role, 'mechanic', 'Firefox should be in mechanic role')
-    assert.ok(ffState.badge.includes('Mechanic'), `Expected Mechanic badge, got: ${ffState.badge}`)
-
-    // 2c. Switch to Receptionist in Firefox
-    await clickContextMenuItem(ffPage, 'role')
-    await ffPage.waitForSelector('[data-testid="role-onboarding"]')
-    await ffPage.fill('#onboarding-display-name', 'Jo Reception')
-    await ffPage.click('#btn-choose-receptionist')
-    await ffPage.waitForSelector('[data-testid="receptionist-inshop-panel"]')
-    ffState = await ffPage.evaluate(() => ({
-      role: window.HabitualCore.state.role,
-      badge: document.querySelector('[data-testid="nav-menu-role"]')?.textContent || ''
-    }))
-    assert.equal(ffState.role, 'receptionist', 'Firefox should be in receptionist role')
-    assert.ok(ffState.badge.includes('Receptionist'), `Expected Receptionist badge, got: ${ffState.badge}`)
-
-    // 2d. Switch to Customer in Firefox
-    await clickContextMenuItem(ffPage, 'role')
-    await ffPage.waitForSelector('[data-testid="role-onboarding"]')
-    await ffPage.fill('#onboarding-display-name', 'Alex Rider')
-    await ffPage.click('#btn-choose-customer')
-    await waitForActiveRole(ffPage, 'Cyclist')
-    ffState = await ffPage.evaluate(() => ({
-      role: window.HabitualCore.state.role,
       hasCustomerNotifLink: Boolean(document.querySelector('[data-testid="nav-notifications-link"]')),
       badge: document.querySelector('[data-testid="nav-menu-role"]')?.textContent || ''
     }))
-    assert.equal(ffState.role, 'customer', 'Firefox should be in customer role')
-    assert.equal(ffState.hasCustomerNotifLink, true, 'Customer view should render notifications link')
-    assert.ok(ffState.badge.includes('Cyclist'), 'Context menu role should show Cyclist')
+    assert.equal(ffState.role, 'customer', 'Firefox should be in customer (Rider) role')
+    assert.equal(ffState.displayName, 'Alex Rider', 'Firefox should save per-device Rider name')
+    assert.equal(ffState.hasCustomerNotifLink, true, 'Rider view should render notifications link')
+    assert.ok(ffState.badge.includes('Rider'), `Context menu role should show Rider, got: ${ffState.badge}`)
 
-    // 2e. Switch back to Bike Shop Owner when shop profile is ALREADY filled -> skips
-    // Shop Owner Setup and goes straight into the workshop, receiving live Cloud Sync updates!
+    // 2c. Switch back to Workshop when shop profile is ALREADY filled -> skips
+    // Shop Setup and goes straight into the workshop, receiving live Cloud Sync updates!
     await clickContextMenuItem(ffPage, 'role')
     await ffPage.waitForSelector('[data-testid="role-onboarding"]')
     await ffPage.click('#btn-choose-shop')
@@ -152,7 +126,7 @@ async function run() {
     assert.equal(
       setupShown,
       false,
-      'Clicking Bike Shop Owner with an already-filled profile must skip shop setup and go straight to workshop'
+      'Clicking Workshop with an already-filled profile must skip shop setup and go straight to workshop'
     )
     const ownerReturnState = await ffPage.evaluate(() => ({
       role: window.HabitualCore.state.role,
@@ -218,12 +192,21 @@ async function run() {
       'Switching to Customer on /login must not wipe openingHours'
     )
 
-    // Switch to Mechanic on /login and confirm Chromium's role stayed 'shop'
-    await ffPage.click('#btn-role-mechanic')
-    await ffPage.waitForFunction(() => window.HabitualCore?.state?.role === 'mechanic')
+    // Switch Firefox back to Workshop with its own local name on /login and confirm Chromium's identity stayed untouched
+    await ffPage.fill('#identity-display-name', 'Sam Bench')
+    await ffPage.click('#btn-role-shop')
+    await ffPage.waitForFunction(
+      () =>
+        window.HabitualCore?.state?.role === 'shop' &&
+        window.HabitualCore?.state?.profile?.displayName === 'Sam Bench'
+    )
     await ffPage.waitForTimeout(800)
-    const chromeRole = await chromePage.evaluate(() => window.HabitualCore.state.role)
-    assert.equal(chromeRole, 'shop', 'Switching role in Firefox must not change Chromium role')
+    const chromeIdentity = await chromePage.evaluate(() => ({
+      role: window.HabitualCore.state.role,
+      displayName: window.HabitualCore.state.profile?.displayName
+    }))
+    assert.equal(chromeIdentity.role, 'shop', 'Switching role in Firefox must not change Chromium role')
+    assert.equal(chromeIdentity.displayName, 'Marcus', 'Updating Your Name in Firefox must not overwrite Chromium displayName')
 
     assert.equal(ffErrors.length, 0, `Unexpected Firefox page errors: ${ffErrors.join('; ')}`)
 

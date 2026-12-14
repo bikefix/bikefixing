@@ -4,7 +4,7 @@ import {
   copyPartIntoDraft,
   resolveOtherPartDraft
 } from '../otherPart.js'
-import localFirst, { STATUSES, getStatus } from '../localFirst.js'
+import localFirst, { STATUSES, normalizeRole, getStatus } from '../localFirst.js'
 import { renderRoleOnboarding } from './RoleOnboarding.js'
 import {
   filterPartsList,
@@ -421,9 +421,7 @@ export function renderJobView(container, app, params = {}) {
     const isSelfBookedOwnShop =
       Boolean(job.booking?.selfBooked) ||
       ((!job.booking || job.booking.status !== 'pending') &&
-        (job.createdByRole === 'shop' ||
-          job.createdByRole === 'receptionist' ||
-          job.createdByRole === 'mechanic'))
+        normalizeRole(job.createdByRole) === 'shop')
     const showBookingWorkflow =
       !isSelfBookedOwnShop &&
       !job.booking?.walkInCheckIn &&

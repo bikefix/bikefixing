@@ -16,15 +16,14 @@ export function renderRoleOnboarding(wrapper, onSelected, options = {}) {
     onOpenDeskQr = null
   } = options
   if (typeof onShopSetupChange === 'function') onShopSetupChange(false)
-  const savedMechanics = localFirst.getStaffNames('mechanic')
-  const savedReceptionists = localFirst.getStaffNames('receptionist')
-  const savedOwnerName = localFirst.getNameForRole('shop')
+  const savedWorkshopName = localFirst.getNameForRole('shop')
+  const savedRiderName = localFirst.getNameForRole('customer')
   const showDeskQrLink = localFirst.canManageCustomers()
   const initialNameVal = canCancel ? '' : localFirst.state.profile?.displayName || ''
   wrapper.innerHTML = `
     <div class="card edit-card role-onboarding-card" data-testid="role-onboarding">
       <div class="card-title" style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
-        <h2>${canCancel ? 'Switch Role' : 'Welcome to Bikefix Jobs'}</h2>
+        <h2>${canCancel ? 'Switch Role' : 'Welcome to Bikefix'}</h2>
         ${
           canCancel
             ? `<button type="button" id="btn-cancel-role-switch" data-testid="btn-cancel-role-switch" class="btn btn-text btn-sm">Cancel</button>`
@@ -33,93 +32,30 @@ export function renderRoleOnboarding(wrapper, onSelected, options = {}) {
       </div>
       <div class="card-text">
         <p class="onboarding-subtitle">
-          Choose your role. Data stays on this device; no account is needed.
+          Choose your mode. Data stays on this device; no account is needed.
         </p>
 
         <label class="form-field">
-          <span>${canCancel ? 'Name for the role you choose (optional — each role keeps its own name)' : 'Your Name or Shop Name (optional)'}</span>
-          <input type="text" id="onboarding-display-name" placeholder="${canCancel ? 'e.g. Sam (Mechanic) or Jo (Receptionist)' : 'e.g. Bikefix Workshop or Alex'}" value="${escapeAttr(
+          <span>Your Name (optional — saved on this device)</span>
+          <input type="text" id="onboarding-display-name" placeholder="e.g. Alex or Sam" value="${escapeAttr(
             initialNameVal
           )}" />
         </label>
 
-        ${
-          savedMechanics.length > 0 || savedReceptionists.length > 0
-            ? `
-          <div class="form-row-2" data-testid="onboarding-saved-staff-row" style="margin-top: 8px;">
-            ${
-              savedMechanics.length > 0
-                ? `
-              <label class="form-field">
-                <span>Saved Mechanics</span>
-                <select id="onboarding-mechanic-select" data-testid="onboarding-mechanic-select" class="form-select">
-                  <option value="">-- Choose saved mechanic --</option>
-                  ${savedMechanics
-                    .map(
-                      (n) =>
-                        `<option value="${escapeAttr(n)}" ${n === localFirst.getNameForRole('mechanic') ? 'selected' : ''}>${escapeAttr(n)}</option>`
-                    )
-                    .join('')}
-                  <option value="__new__">+ Add new mechanic...</option>
-                </select>
-              </label>
-            `
-                : ''
-            }
-            ${
-              savedReceptionists.length > 0
-                ? `
-              <label class="form-field">
-                <span>Saved Receptionists</span>
-                <select id="onboarding-receptionist-select" data-testid="onboarding-receptionist-select" class="form-select">
-                  <option value="">-- Choose saved receptionist --</option>
-                  ${savedReceptionists
-                    .map(
-                      (n) =>
-                        `<option value="${escapeAttr(n)}" ${n === localFirst.getNameForRole('receptionist') ? 'selected' : ''}>${escapeAttr(n)}</option>`
-                    )
-                    .join('')}
-                  <option value="__new__">+ Add new receptionist...</option>
-                </select>
-              </label>
-            `
-                : ''
-            }
-          </div>
-        `
-            : ''
-        }
-
         <div class="role-choice-grid">
           <button type="button" id="btn-choose-customer" class="role-choice-btn" data-role="customer">
             <span class="role-icon">&#128690;</span>
-            <span class="role-title">I'm a Cyclist</span>
+            <span class="role-title">Rider${savedRiderName ? ` (${escapeAttr(savedRiderName)})` : ''}</span>
             <span class="role-desc">
-              Manage your bikes and jobs, or track a repair link from your shop.
+              Manage your bikes, book repairs, and track live updates from your workshop.
             </span>
           </button>
 
           <button type="button" id="btn-choose-shop" class="role-choice-btn" data-role="shop">
             <span class="role-icon">&#128295;</span>
-            <span class="role-title">I'm a Bike Shop Owner${savedOwnerName ? ` (${escapeAttr(savedOwnerName)})` : ''}</span>
+            <span class="role-title">Workshop${savedWorkshopName ? ` (${escapeAttr(savedWorkshopName)})` : ''}</span>
             <span class="role-desc">
-              Manage all jobs and shop parts, and share private links with customers.
-            </span>
-          </button>
-
-          <button type="button" id="btn-choose-mechanic" class="role-choice-btn" data-role="mechanic">
-            <span class="role-icon">&#128736;</span>
-            <span class="role-title">I'm a Mechanic</span>
-            <span class="role-desc">
-              Work through the <strong>To-Do list</strong>, add parts and labour, and mark jobs Ready.
-            </span>
-          </button>
-
-          <button type="button" id="btn-choose-receptionist" class="role-choice-btn" data-role="receptionist">
-            <span class="role-icon">&#128203;</span>
-            <span class="role-title">I'm a Receptionist</span>
-            <span class="role-desc">
-              Track bikes in the shop, job status, customer details, prices, and collection.
+              Manage workshop jobs, customers, parts catalogue, and public shop pages.
             </span>
           </button>
         </div>
@@ -178,35 +114,21 @@ export function renderRoleOnboarding(wrapper, onSelected, options = {}) {
   }
 
   const nameInput = wrapper.querySelector('#onboarding-display-name')
-  const mechSelect = wrapper.querySelector('#onboarding-mechanic-select')
-  const recSelect = wrapper.querySelector('#onboarding-receptionist-select')
-
-  ;[mechSelect, recSelect].forEach((sel) => {
-    if (!sel) return
-    sel.addEventListener('change', () => {
-      if (sel.value === '__new__') {
-        nameInput.value = ''
-        nameInput.focus()
-      } else if (sel.value) {
-        nameInput.value = sel.value
-      }
-    })
-  })
 
   wrapper.querySelector('#btn-choose-shop').addEventListener('click', () => {
     const existingProfile = localFirst.state.profile || {}
     const hasFilledShopProfile = Boolean(String(existingProfile.shopName || '').trim())
     if (hasFilledShopProfile) {
-      const typedOwner = nameInput.value.trim()
-      const ownerDisplayName =
-        typedOwner ||
+      const typedName = nameInput.value.trim()
+      const workshopDisplayName =
+        typedName ||
         localFirst.getNameForRole('shop') ||
         existingProfile.ownerName ||
         existingProfile.shopName ||
-        'Bike Shop Owner'
+        'Workshop'
       localFirst.setRole('shop', {
-        displayName: ownerDisplayName,
-        ownerName: typedOwner || existingProfile.ownerName || ownerDisplayName,
+        displayName: workshopDisplayName,
+        ...(existingProfile.ownerName ? {} : { ownerName: typedName || workshopDisplayName }),
         shopName: existingProfile.shopName
       })
       if (onSelected) onSelected('shop')
@@ -215,24 +137,12 @@ export function renderRoleOnboarding(wrapper, onSelected, options = {}) {
     renderShopOwnerSetup(wrapper, nameInput.value.trim(), onSelected, options)
   })
 
-  const bindQuickRole = (selector, roleKey, fallbackName) => {
-    wrapper.querySelector(selector).addEventListener('click', () => {
-      const selEl =
-        roleKey === 'mechanic' ? mechSelect : roleKey === 'receptionist' ? recSelect : null
-      const selectedStaff =
-        selEl && selEl.value && selEl.value !== '__new__' ? selEl.value.trim() : ''
-      const displayName =
-        nameInput.value.trim() ||
-        selectedStaff ||
-        localFirst.getNameForRole(roleKey) ||
-        fallbackName
-      localFirst.setRole(roleKey, { displayName })
-      if (onSelected) onSelected(roleKey)
-    })
-  }
-  bindQuickRole('#btn-choose-mechanic', 'mechanic', 'Mechanic')
-  bindQuickRole('#btn-choose-receptionist', 'receptionist', 'Receptionist')
-  bindQuickRole('#btn-choose-customer', 'customer', 'Cyclist')
+  wrapper.querySelector('#btn-choose-customer').addEventListener('click', () => {
+    const displayName =
+      nameInput.value.trim() || localFirst.getNameForRole('customer') || 'Rider'
+    localFirst.setRole('customer', { displayName })
+    if (onSelected) onSelected('customer')
+  })
 
   const onboardingInstallBtn = wrapper.querySelector('#btn-pwa-install-onboarding')
   if (onboardingInstallBtn) {
@@ -403,7 +313,7 @@ function renderShopOwnerSetup(wrapper, initialName, onSelected, options = {}) {
           </div>
         </div>
 
-        <div class="card-actions" style="justify-content: flex-start; padding-left: 0; margin-top: 16px; gap: 8px;">
+        <div class="card-actions" style="justify-content: flex-start; padding-left: 0; margin-top: 16px; gap: 8px; flex-wrap: wrap;">
           <button
             type="button"
             id="btn-complete-shop-setup"
@@ -411,6 +321,15 @@ function renderShopOwnerSetup(wrapper, initialName, onSelected, options = {}) {
             class="btn btn-primary"
           >
             Continue to Workshop
+          </button>
+          <button
+            type="button"
+            id="btn-join-existing-shop"
+            data-testid="btn-join-existing-shop"
+            class="btn btn-secondary"
+            title="Skip shop setup if you are pairing this device with an existing workshop via Sync"
+          >
+            Joining Existing Workshop
           </button>
           <button
             type="button"
@@ -530,6 +449,16 @@ function renderShopOwnerSetup(wrapper, initialName, onSelected, options = {}) {
     renderRoleOnboarding(wrapper, onSelected, options)
   })
 
+  wrapper.querySelector('#btn-join-existing-shop').addEventListener('click', () => {
+    destroyMap()
+    if (typeof onShopSetupChange === 'function') onShopSetupChange(false)
+    const staffName = ownerNameInput.value.trim() || initialName || 'Workshop'
+    localFirst.setRole('shop', {
+      displayName: staffName
+    })
+    if (onSelected) onSelected('shop')
+  })
+
   wrapper.querySelector('#btn-complete-shop-setup').addEventListener('click', () => {
     const shopName = shopNameInput.value.trim()
     const ownerName = ownerNameInput.value.trim()
@@ -541,7 +470,7 @@ function renderShopOwnerSetup(wrapper, initialName, onSelected, options = {}) {
       destroyMap()
       if (typeof onShopSetupChange === 'function') onShopSetupChange(false)
       localFirst.setRole('shop', {
-        displayName: ownerName || shopName || 'Bike Shop Owner',
+        displayName: ownerName || shopName || 'Workshop',
         ownerName: ownerName || '',
         shopName: shopName || ownerName || 'Bike Shop',
         phone,

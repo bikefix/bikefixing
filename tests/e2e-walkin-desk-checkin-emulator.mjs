@@ -40,7 +40,8 @@ import {
   watchBeat,
   selectJobDetailStatus,
   waitForActiveRole,
-  clickContextMenuItem
+  clickContextMenuItem,
+  clickStatusNav
 } from './e2e-helpers.mjs'
 
 const { chromium } = loadPlaywright()
@@ -419,6 +420,7 @@ async function run() {
     await watchBeat(
       'Step 4 (Workshop Mechanic): Dave sees the 0-part Brompton C Line Explore in To-Do, adds Service + Brompton Gear Cable Kit (£75 total), chats Maya, and marks Ready...'
     )
+    await clickStatusNav(mechPage, 'ToDo')
     await mechPage.waitForFunction(
       () =>
         (document.querySelector('[data-testid="jobs-list"]')?.textContent || '').includes(

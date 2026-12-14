@@ -4,6 +4,7 @@ import jsQR from 'jsqr'
 import { createTestContextMenuApp, resetTestEnv } from './testSetup.js'
 import { CryptoKeys } from '../crypto.js'
 import localFirst, {
+  STATUSES,
   getStatus,
   STORAGE_KEYS,
   COLLECTIONS,
@@ -50,7 +51,7 @@ describe('Jobs, Bikes, Roles & Routing', () => {
     resetTestEnv()
   })
 
-  it('prompts first-time visitors on /jobs to choose Bike Shop or Cyclist', () => {
+  it('prompts first-time visitors on /jobs to choose Workshop or Rider', () => {
     const container = document.createElement('div')
     expect(localFirst.hasRole()).toBe(false)
 
@@ -58,13 +59,17 @@ describe('Jobs, Bikes, Roles & Routing', () => {
 
     const onboarding = container.querySelector('[data-testid="role-onboarding"]')
     expect(onboarding).not.toBeNull()
-    expect(onboarding.textContent).toContain('Choose your role. Data stays on this device; no account is needed.')
-    expect(onboarding.textContent).toContain('Bike Shop')
-    expect(onboarding.textContent).toContain('Cyclist')
-    expect(onboarding.textContent).toContain('Manage your bikes and jobs, or track a repair link from your shop.')
-    expect(onboarding.textContent).toContain('Manage all jobs and shop parts, and share private links with customers.')
+    expect(onboarding.textContent).toContain('Choose your mode. Data stays on this device; no account is needed.')
+    expect(onboarding.textContent).toContain('Workshop')
+    expect(onboarding.textContent).toContain('Rider')
+    expect(onboarding.textContent).toContain(
+      'Manage your bikes, book repairs, and track live updates from your workshop.'
+    )
+    expect(onboarding.textContent).toContain(
+      'Manage workshop jobs, customers, parts catalogue, and public shop pages.'
+    )
 
-    // Choose "I'm a Bike Shop" -> shows Bike Shop Owner setup step before proceeding
+    // Choose "Workshop" -> shows Workshop setup step before proceeding when shopName is unset
     const nameInput = container.querySelector('#onboarding-display-name')
     nameInput.value = 'Camden Bikefix'
     container.querySelector('#btn-choose-shop').click()
@@ -244,7 +249,7 @@ describe('Jobs, Bikes, Roles & Routing', () => {
       status: 'Collected'
     })
 
-    // 1. Bike Shop Owner defaults to Booked; category navigation lives in the global header.
+    // 1. Workshop defaults to Booked when no previous status tab has been picked on this device.
     const shopContainer = document.createElement('div')
     renderJobsView(shopContainer, {})
     expect(shopContainer.querySelector('[data-testid="shop-jobs-filter-bar"]')).not.toBeNull()
@@ -252,38 +257,37 @@ describe('Jobs, Bikes, Roles & Routing', () => {
     expect(shopContainer.querySelectorAll('.job-card').length).toBe(1)
     expect(shopContainer.querySelector('.job-card').textContent).toContain('Trek FX (Booked)')
 
+    // 2. Selecting ToDo shows ToDo jobs AND persists ToDo as the remembered status tab on this device
     const todoShopContainer = document.createElement('div')
     renderJobsView(todoShopContainer, { route: { query: { status: 'ToDo' } } })
     expect(todoShopContainer.querySelectorAll('.job-card').length).toBe(1)
     expect(todoShopContainer.querySelector('.job-card').textContent).toContain(
       'Specialized Sirrus (ToDo)'
     )
+    expect(localFirst.getLastShopStatusTab()).toBe('ToDo')
 
-    // 2. Mechanic ONLY sees the To-Do list (job_todo_1) and no full shop filter tabs
+    // Re-opening /jobs without a ?status= query remembers ToDo (including when legacy staff roles normalize to Workshop)
     localFirst.setRole('mechanic', { displayName: 'Dave Mechanic' })
-    const mechContainer = document.createElement('div')
-    renderJobsView(mechContainer, {})
-    expect(mechContainer.querySelector('[data-testid="shop-jobs-filter-bar"]')).toBeNull()
-    expect(mechContainer.querySelector('[data-testid="job-status-categories"]')).toBeNull()
-    expect(mechContainer.querySelector('[data-testid="mechanic-todo-banner"]')).not.toBeNull()
-    const mechCards = mechContainer.querySelectorAll('.job-card')
-    expect(mechCards.length).toBe(1)
-    expect(mechCards[0].textContent).toContain('Specialized Sirrus (ToDo)')
+    expect(localFirst.state.role).toBe('shop')
+    const rememberedContainer = document.createElement('div')
+    renderJobsView(rememberedContainer, {})
+    expect(rememberedContainer.querySelector('[data-testid="shop-jobs-filter-bar"]')).not.toBeNull()
+    expect(rememberedContainer.querySelector('[data-testid="job-status-categories"]')).toBeNull()
+    expect(rememberedContainer.querySelector('[data-testid="mechanic-todo-banner"]')).toBeNull()
+    const rememberedCards = rememberedContainer.querySelectorAll('.job-card')
+    expect(rememberedCards.length).toBe(1)
+    expect(rememberedCards[0].textContent).toContain('Specialized Sirrus (ToDo)')
 
-    const mechCollectedContainer = document.createElement('div')
-    renderJobsView(mechCollectedContainer, { route: { query: { status: 'Collected' } } })
-    expect(mechCollectedContainer.querySelectorAll('.job-card').length).toBe(1)
-    expect(mechCollectedContainer.querySelector('.job-card').textContent).toContain('Collected Trek')
+    const collectedContainer = document.createElement('div')
+    renderJobsView(collectedContainer, { route: { query: { status: 'Collected' } } })
+    expect(collectedContainer.querySelectorAll('.job-card').length).toBe(1)
+    expect(collectedContainer.querySelector('.job-card').textContent).toContain('Collected Trek')
+    expect(localFirst.getLastShopStatusTab()).toBe('Collected')
 
-    localFirst.setRole('receptionist', { displayName: 'Sam Desk' })
-    const recCollectedContainer = document.createElement('div')
-    renderJobsView(recCollectedContainer, { route: { query: { status: 'Collected' } } })
-    expect(recCollectedContainer.querySelectorAll('.job-card').length).toBe(1)
-    expect(recCollectedContainer.querySelector('.job-card').textContent).toContain('Collected Trek')
-
-    // 3. Customer does NOT see shop filter lists or other shop jobs — only their own job
-    localFirst.setRole('customer', { displayName: 'Alex' })
-    // Clear bikes created while in shop mode so customer only owns their job
+    // 3. Rider does NOT see shop filter lists or other shop jobs — only their own job
+    localFirst.setRole('rider', { displayName: 'Alex' })
+    expect(localFirst.state.role).toBe('customer')
+    // Clear bikes created while in shop mode so rider only owns their job
     localFirst.state.bikes = []
     const custContainer = document.createElement('div')
     renderJobsView(custContainer, {})
@@ -308,11 +312,12 @@ describe('Jobs, Bikes, Roles & Routing', () => {
       id: 'job_awaiting_parts_1',
       name: 'Brompton G Line',
       description: 'Customer reports squealing rear brake',
-      status: 'AwaitingParts',
+      status: 'ToDo',
       services: [
         { id: 'svc_await_labour', type: 'labour', title: 'Brake service', price: 30, num: 1 }
       ]
     })
+    await localFirst.updateJobStatus('job_awaiting_parts_1', 'AwaitingParts', 'Waiting for parts')
 
     // Awaited parts are normalised/merged and stay separate from billable services.
     await localFirst.addJobAwaitingPart('job_awaiting_parts_1', {
@@ -381,6 +386,8 @@ describe('Jobs, Bikes, Roles & Routing', () => {
     })
     storedJob = localFirst.state.jobs.find((j) => j.id === 'job_awaiting_parts_1')
     expect(storedJob.awaitingParts).toBeUndefined()
+    // Returns to the status it was in before AwaitingParts (ToDo in this case).
+    expect(getStatus(storedJob)).toBe('ToDo')
     expect(storedJob.services).toHaveLength(2)
     expect(
       storedJob.services.some(
@@ -389,7 +396,12 @@ describe('Jobs, Bikes, Roles & Routing', () => {
     ).toBe(true)
     expect(
       Object.values(storedJob.chat || {}).some((msg) =>
-        String(msg.txt || '').includes('Part arrived: Shimano B01S Brake Pads')
+        String(msg.txt || '').includes('Arrived: Shimano B01S Brake Pads')
+      )
+    ).toBe(true)
+    expect(
+      Object.values(storedJob.chat || {}).some((msg) =>
+        String(msg.txt || '').includes('Job moved back to To-Do')
       )
     ).toBe(true)
     await vi.waitFor(() => {
@@ -410,6 +422,38 @@ describe('Jobs, Bikes, Roles & Routing', () => {
       'title:continental race tube'
     )
     expect(remaining.map((p) => p.title)).not.toContain('Continental Race Tube')
+
+    // No separate InProgress status exists; jobs stay in ToDo until Ready (legacy InProgress normalizes to ToDo).
+    expect(STATUSES).not.toContain('InProgress')
+    await localFirst.saveJob({
+      id: 'job_awaiting_return_booked',
+      name: 'Brompton P Line',
+      status: 'AwaitingParts',
+      services: []
+    })
+    await localFirst.addJobAwaitingPart('job_awaiting_return_booked', { title: 'Chain', num: 1 })
+    let bookedJob = localFirst.state.jobs.find((j) => j.id === 'job_awaiting_return_booked')
+    bookedJob.Booked = '1'
+    delete bookedJob.ToDo
+    await localFirst.saveJob(bookedJob)
+    await localFirst.setJobAwaitingPartStatus('job_awaiting_return_booked', 'title:chain', 'arrived')
+    bookedJob = localFirst.state.jobs.find((j) => j.id === 'job_awaiting_return_booked')
+    expect(getStatus(bookedJob)).toBe('Booked')
+
+    await localFirst.saveJob({
+      id: 'job_awaiting_return_todo',
+      name: 'Brompton T Line',
+      status: 'InProgress',
+      services: []
+    })
+    expect(getStatus(localFirst.state.jobs.find((j) => j.id === 'job_awaiting_return_todo'))).toBe(
+      'ToDo'
+    )
+    await localFirst.updateJobStatus('job_awaiting_return_todo', 'AwaitingParts', 'Waiting for part')
+    await localFirst.addJobAwaitingPart('job_awaiting_return_todo', { title: 'Tyre', num: 1 })
+    await localFirst.setJobAwaitingPartStatus('job_awaiting_return_todo', 'title:tyre', 'arrived')
+    const todoReturnJob = localFirst.state.jobs.find((j) => j.id === 'job_awaiting_return_todo')
+    expect(getStatus(todoReturnJob)).toBe('ToDo')
   })
 
   it('includes valid PWA manifest, offline service worker, and index.html manifest link', async () => {
@@ -540,8 +584,8 @@ describe('Jobs, Bikes, Roles & Routing', () => {
     cleanupDetail()
   })
 
-  it('remembers separate names per role, keeps the Bike Shop Owner always as the owner, and offers saved mechanics & receptionists in dropdowns across /profile, Switch Role, and sync', () => {
-    // 1. Bike Shop Owner sets up their shop
+  it('remembers per-device Your Name across Workshop and Rider on /profile, Switch Mode, and multi-device sync', () => {
+    // 1. Workshop sets up shop profile
     localFirst.setRole('shop', {
       displayName: 'Marcus',
       shopName: 'Camden Bikefix',
@@ -551,57 +595,33 @@ describe('Jobs, Bikes, Roles & Routing', () => {
     })
     expect(localFirst.state.profile.ownerName).toBe('Marcus')
 
-    // 2. On /profile, add two mechanics ("Sam Mechanic" and "Priya Spoke")
+    // 2. On /profile, only Workshop and Rider mode buttons exist (no saved staff dropdowns)
     const profileEl = document.createElement('div')
     renderLoginView(profileEl, {})
-    profileEl.querySelector('#identity-display-name').value = 'Sam Mechanic'
-    profileEl.querySelector('#btn-role-mechanic').click()
-    expect(localFirst.state.role).toBe('mechanic')
-    expect(localFirst.state.profile.displayName).toBe('Sam Mechanic')
-    expect(localFirst.state.profile.ownerName).toBe('Marcus')
-    expect(localFirst.getStaffNames('mechanic')).toEqual(['Sam Mechanic'])
+    expect(profileEl.querySelector('[data-testid="select-saved-staff"]')).toBeNull()
+    expect(profileEl.querySelector('#btn-role-mechanic')).toBeNull()
+    expect(profileEl.querySelector('#btn-role-receptionist')).toBeNull()
 
-    // Add second mechanic
-    profileEl.querySelector('#identity-display-name').value = 'Priya Spoke'
-    profileEl.querySelector('#btn-save-profile').click()
-    expect(localFirst.getStaffNames('mechanic')).toEqual(['Sam Mechanic', 'Priya Spoke'])
+    // Switch to Rider with name "Clara Rider"
+    profileEl.querySelector('#identity-display-name').value = 'Clara Rider'
+    profileEl.querySelector('#btn-role-customer').click()
+    expect(localFirst.state.role).toBe('customer')
+    expect(localFirst.state.profile.displayName).toBe('Clara Rider')
     expect(localFirst.state.profile.ownerName).toBe('Marcus')
 
-    // Dropdown on /profile lists BOTH saved mechanics and lets you switch directly
-    const mechDropdown = profileEl.querySelector('[data-testid="select-saved-staff"]')
-    expect(mechDropdown).not.toBeNull()
-    const mechOptions = Array.from(mechDropdown.options).map((o) => o.value)
-    expect(mechOptions).toContain('Sam Mechanic')
-    expect(mechOptions).toContain('Priya Spoke')
-
-    mechDropdown.value = 'Sam Mechanic'
-    mechDropdown.dispatchEvent(new Event('change', { bubbles: true }))
-    expect(localFirst.state.profile.displayName).toBe('Sam Mechanic')
-
-    // 3. Switch to Receptionist and add two receptionists ("Jo Frontdesk" and "Maya Desk")
-    profileEl.querySelector('#identity-display-name').value = 'Jo Frontdesk'
-    profileEl.querySelector('#btn-role-receptionist').click()
-    profileEl.querySelector('#identity-display-name').value = 'Maya Desk'
-    profileEl.querySelector('#btn-save-profile').click()
-
-    expect(localFirst.state.role).toBe('receptionist')
-    expect(localFirst.getStaffNames('receptionist')).toEqual(['Jo Frontdesk', 'Maya Desk'])
-    expect(localFirst.getStaffNames('mechanic')).toEqual(['Sam Mechanic', 'Priya Spoke'])
-    expect(localFirst.state.profile.ownerName).toBe('Marcus')
-
-    const recDropdown = profileEl.querySelector('[data-testid="select-saved-staff"]')
-    const recOptions = Array.from(recDropdown.options).map((o) => o.value)
-    expect(recOptions).toContain('Jo Frontdesk')
-    expect(recOptions).toContain('Maya Desk')
-    expect(recOptions).not.toContain('Sam Mechanic')
-
-    // 4. Switching back to Bike Shop Owner on /profile WITHOUT typing restores "Marcus" (NOT "Maya Desk"!)
+    // Switching back to Workshop WITHOUT typing restores this device's Workshop name ("Marcus")
     profileEl.querySelector('#btn-role-shop').click()
     expect(localFirst.state.role).toBe('shop')
     expect(localFirst.state.profile.displayName).toBe('Marcus')
+
+    // Updating Your Name on this Workshop device to "Priya Spoke" keeps ownerName intact
+    profileEl.querySelector('#identity-display-name').value = 'Priya Spoke'
+    profileEl.querySelector('#btn-save-profile').click()
+    expect(localFirst.state.profile.displayName).toBe('Priya Spoke')
+    expect(localFirst.state.profile.roleNames.shop).toBe('Priya Spoke')
     expect(localFirst.state.profile.ownerName).toBe('Marcus')
 
-    // 5. Switch Role (RoleOnboarding) shows BOTH Saved Mechanics and Saved Receptionists dropdowns + Owner name
+    // 3. Switch Mode (RoleOnboarding) offers Rider and Workshop with per-device Your Name
     const switchEl = document.createElement('div')
     let chosenRole = ''
     renderRoleOnboarding(
@@ -611,23 +631,18 @@ describe('Jobs, Bikes, Roles & Routing', () => {
       },
       { canCancel: true }
     )
-    expect(switchEl.querySelector('#btn-choose-shop').textContent).toContain('Marcus')
-    const onboardMechSel = switchEl.querySelector('[data-testid="onboarding-mechanic-select"]')
-    const onboardRecSel = switchEl.querySelector('[data-testid="onboarding-receptionist-select"]')
-    expect(onboardMechSel).not.toBeNull()
-    expect(onboardRecSel).not.toBeNull()
-    expect(Array.from(onboardMechSel.options).map((o) => o.value)).toContain('Priya Spoke')
-    expect(Array.from(onboardRecSel.options).map((o) => o.value)).toContain('Jo Frontdesk')
+    expect(switchEl.querySelector('[data-testid="onboarding-mechanic-select"]')).toBeNull()
+    expect(switchEl.querySelector('[data-testid="onboarding-receptionist-select"]')).toBeNull()
+    expect(switchEl.querySelector('#btn-choose-shop').textContent).toContain('Priya Spoke')
+    expect(switchEl.querySelector('#btn-choose-customer').textContent).toContain('Clara Rider')
 
-    // Pick Priya Spoke from the Saved Mechanics dropdown and click Mechanic
-    onboardMechSel.value = 'Priya Spoke'
-    onboardMechSel.dispatchEvent(new Event('change', { bubbles: true }))
-    switchEl.querySelector('#btn-choose-mechanic').click()
-    expect(chosenRole).toBe('mechanic')
-    expect(localFirst.state.profile.displayName).toBe('Priya Spoke')
-    expect(localFirst.state.profile.ownerName).toBe('Marcus')
+    switchEl.querySelector('#btn-choose-customer').click()
+    expect(chosenRole).toBe('customer')
+    expect(localFirst.state.profile.displayName).toBe('Clara Rider')
 
-    // 6. Multi-device sync union-merges staff directories while keeping owner & local role/name intact
+    localFirst.setRole('shop', { displayName: 'Priya Spoke' })
+
+    // 4. Multi-device sync keeps each Workshop device's own local Your Name while preserving ownerName
     const payloadDeviceA = localFirst.getPayloadFromState()
     const payloadDeviceB = {
       ...payloadDeviceA,
@@ -636,25 +651,14 @@ describe('Jobs, Bikes, Roles & Routing', () => {
       profile: {
         ...payloadDeviceA.profile,
         displayName: 'Tariq Wrench',
-        staffNames: {
-          mechanic: ['Tariq Wrench'],
-          receptionist: ['Chloe Desk']
-        }
+        roleNames: { shop: 'Tariq Wrench' }
       }
     }
     const merged = localFirst.mergeStatePayloads(payloadDeviceA, payloadDeviceB)
+    expect(merged.role).toBe('shop')
     expect(merged.profile.ownerName).toBe('Marcus')
     expect(merged.profile.displayName).toBe('Priya Spoke')
-    expect(merged.profile.staffNames.mechanic).toEqual([
-      'Sam Mechanic',
-      'Priya Spoke',
-      'Tariq Wrench'
-    ])
-    expect(merged.profile.staffNames.receptionist).toEqual([
-      'Jo Frontdesk',
-      'Maya Desk',
-      'Chloe Desk'
-    ])
+    expect(merged.profile.roleNames.shop).toBe('Priya Spoke')
   })
 
   it('auto-escapes unsafe interpolations in html`` templates and exposes centralized storage/signing constants', () => {
@@ -759,7 +763,7 @@ describe('Jobs, Bikes, Roles & Routing', () => {
       cleanup()
     }
 
-    for (const hiddenRole of ['mechanic', 'customer']) {
+    for (const hiddenRole of ['rider', 'customer']) {
       localFirst.setRole(hiddenRole, { displayName: 'Hidden Check' })
       const el = document.createElement('div')
       const cleanup = renderCustomersView(el, {})
@@ -1182,8 +1186,8 @@ describe('Jobs, Bikes, Roles & Routing', () => {
       'cus_dd6d20ed19a96887162a45bc,,Bob,Carter,bob@example.com,,02079460222,3a Solway Road,,London,se22 9bg,Landline only contact,Brompton Electric,,,,ElectricBike,Soul Rig,Cotic,Soul,2021,MountainBike,Town Bike,Surly,Steamroller,2019,SingleSpeed,Cargo Mule,Tern,GSD,2023,ECargo,,,,,,,,,,'
     ].join('\n')
 
-    // 1. Blocked for mechanic, customer, and unset role (both API and UI!)
-    for (const blockedRole of [null, 'mechanic', 'customer']) {
+    // 1. Blocked for Rider ('customer' / 'rider') and unset role (both API and UI!)
+    for (const blockedRole of [null, 'rider', 'customer']) {
       localFirst.setRole(blockedRole, { displayName: blockedRole || 'Anon' })
       expect(() => localFirst.importCustomersFromCsv(sampleCsv)).toThrow(
         /Only the Bike Shop Owner or Receptionist/i
@@ -1483,8 +1487,8 @@ describe('Jobs, Bikes, Roles & Routing', () => {
     expect(recPageEl.querySelector('[data-testid="route-role-notice"]')).toBeNull()
     cleanupRecPage()
 
-    // 3. Mechanic and Customer are blocked on /customers with a role notice (zero customer data rendered)
-    for (const blockedRole of ['mechanic', 'customer']) {
+    // 3. Rider ('rider' / 'customer') is blocked on /customers with a role notice (zero customer data rendered)
+    for (const blockedRole of ['rider', 'customer']) {
       localFirst.setRole(blockedRole, { displayName: `Blocked ${blockedRole}` })
       const blockedEl = document.createElement('div')
       const cleanupBlocked = renderCustomersView(blockedEl, mockApp)
@@ -1967,11 +1971,12 @@ describe('Jobs, Bikes, Roles & Routing', () => {
       services: [{ id: 's1', type: 'service', title: 'Full Service', price: 85, num: 1 }]
     })
 
-    // 1. While pending: Shop Owner & Receptionist see Accept/Reject; Mechanic does NOT; no completed invoice callout yet
+    // 1. While pending: Workshop ('shop' & legacy aliases) sees Accept/Reject; Rider ('customer') does NOT; no completed invoice callout yet
     for (const [role, shouldSeeDecision] of [
       ['shop', true],
       ['receptionist', true],
-      ['mechanic', false]
+      ['mechanic', true],
+      ['customer', false]
     ]) {
       localFirst.setRole(role, { displayName: `User ${role}` })
       const el = document.createElement('div')
@@ -2123,14 +2128,14 @@ describe('Jobs, Bikes, Roles & Routing', () => {
     expect(shopJobsEl.querySelector('[data-testid="desk-checkin-qr-modal"]')).toBeNull()
     cleanupShopJobs()
 
-    localFirst.setRole('mechanic', { displayName: 'Dave' })
-    const mechEl = document.createElement('div')
-    const cleanupMech = renderJobsView(mechEl, {
+    localFirst.setRole('customer', { displayName: 'Dave Rider' })
+    const riderSwitchEl = document.createElement('div')
+    const cleanupRiderSwitch = renderJobsView(riderSwitchEl, {
       route: { query: { switchRole: '1' }, meta: { section: 'jobs' } }
     })
-    expect(mechEl.querySelector('[data-testid="role-onboarding"]')).not.toBeNull()
-    expect(mechEl.querySelector('[data-testid="btn-desk-checkin-qr"]')).toBeNull()
-    cleanupMech()
+    expect(riderSwitchEl.querySelector('[data-testid="role-onboarding"]')).not.toBeNull()
+    expect(riderSwitchEl.querySelector('[data-testid="btn-desk-checkin-qr"]')).toBeNull()
+    cleanupRiderSwitch()
 
     // 3. Brand-new walk-in customer (fresh storage, NO role yet) scans /shop/camden-cycles/checkin?t=<token>
     //    -> IMMEDIATELY auto-claims the unique ticket BEFORE even filling out the form!
@@ -2713,10 +2718,13 @@ describe('Jobs, Bikes, Roles & Routing', () => {
       services: []
     })
 
-    // Mechanic sees claimed Desk QR walk-in immediately, while non-walk-in Booked job remains hidden
-    const mechVisible = localFirst.getVisibleJobsForRole('mechanic').map((j) => j.id)
-    expect(mechVisible).toContain('job_walkin_concurrent_20')
-    expect(mechVisible).not.toContain('job_regular_booked')
+    // Workshop sees claimed Desk QR walk-in alongside Booked jobs, whereas Rider does not see unowned shop jobs
+    const shopVisible = localFirst.getVisibleJobsForRole('mechanic').map((j) => j.id)
+    expect(shopVisible).toContain('job_walkin_concurrent_20')
+    expect(shopVisible).toContain('job_regular_booked')
+    expect(localFirst.getVisibleJobsForRole('customer').map((j) => j.id)).not.toContain(
+      'job_regular_booked'
+    )
 
     // Mechanic fills bike & adds £20 Puncture Repair -> moves to ToDo (needsShopDetails: false)
     localFirst.setRole('mechanic', { displayName: 'Dave Mechanic', shopName: 'Camden Puncture Desk' })

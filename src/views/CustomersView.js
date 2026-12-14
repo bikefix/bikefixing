@@ -89,11 +89,11 @@ export function renderCustomersView(container, app) {
       wrapper.innerHTML = `
         <div class="card edit-card jobs-panel" data-testid="route-role-notice">
           <div class="card-title">
-            <h2>Customers Directory (Shop Owner &amp; Receptionist Only)</h2>
+            <h2>Customers Directory (Workshop Only)</h2>
           </div>
           <div class="card-text">
             <p class="panel-hint" style="margin-top: 0;">
-              Only shop owners and receptionists can view customer records or import CSVs.
+              Only Workshop mode can view customer records or import CSVs.
             </p>
             <div class="role-toggle-row">
               <button type="button" class="btn btn-primary btn-sm" data-action="open-role-switcher">

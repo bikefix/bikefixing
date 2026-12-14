@@ -135,11 +135,12 @@ async function run() {
     await waitForActiveRole(ffPage, 'Cyclist')
     ffState = await ffPage.evaluate(() => ({
       role: window.HabitualCore.state.role,
-      heading: document.querySelector('.jobs-title')?.textContent?.trim() || '',
+      hasCustomerNotifLink: Boolean(document.querySelector('[data-testid="nav-notifications-link"]')),
       badge: document.querySelector('[data-testid="nav-menu-role"]')?.textContent || ''
     }))
     assert.equal(ffState.role, 'customer', 'Firefox should be in customer role')
-    assert.equal(ffState.heading, 'My Bikes', 'Customer heading should be My Bikes')
+    assert.equal(ffState.hasCustomerNotifLink, true, 'Customer view should render notifications link')
+    assert.ok(ffState.badge.includes('Cyclist'), 'Context menu role should show Cyclist')
 
     // 2e. Switch back to Bike Shop Owner when shop profile is ALREADY filled -> skips
     // Shop Owner Setup and goes straight into the workshop, receiving live Cloud Sync updates!

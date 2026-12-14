@@ -316,7 +316,6 @@ export function renderChatView(container, app, params = {}) {
       <div class="chat-page-shell" data-testid="chat-page">
         <div class="chat-page-topbar">
           <div class="chat-page-topbar-left">
-            <a href="${escapeAttr(preserveEmulatorQuery('/jobs'))}" class="btn btn-secondary btn-sm" data-testid="chat-back-to-jobs" data-history-back>&larr; Jobs</a>
             <h2 style="margin: 0;">Chats</h2>
           </div>
           <div class="chat-page-topbar-actions">

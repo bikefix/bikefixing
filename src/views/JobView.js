@@ -50,8 +50,95 @@ import {
   BENCH_CHECK_ITEMS,
   CHAT_QUICK_TEMPLATES
 } from './jobs/RoleExtrasPanel.js'
+import { renderAwaitingPartsHtml, bindAwaitingPartsEvents } from './jobs/AwaitingPartsPanel.js'
 
 export { buildPrintableTicketHtml }
+
+const GENERIC_SHARE_NAMES = new Set(['participant', 'customer', 'shop', 'workshop', 'you'])
+
+function buildSharedJobParticipants(job, { linkedBike = null } = {}) {
+  if (!job) return []
+  const role = localFirst.state?.role || ''
+  const shopName = String(
+    job.booking?.shopName ||
+      job.shopName ||
+      (role && role !== 'customer' ? localFirst.state?.profile?.shopName : '') ||
+      ''
+  ).trim()
+  const customerName = String(
+    job.customer?.name || linkedBike?.customer?.name || ''
+  ).trim()
+  const myKey = String(localFirst.CLIENT_ID || '').trim()
+  const myName = String(localFirst.state?.profile?.displayName || '').trim()
+
+  const participants = []
+  const seenNames = new Set()
+  const addParticipant = (kind, name) => {
+    const clean = String(name || '').trim()
+    if (!clean) return
+    const dedupeKey = clean.toLowerCase()
+    if (seenNames.has(dedupeKey)) return
+    seenNames.add(dedupeKey)
+    participants.push({ kind, name: clean })
+  }
+
+  if (shopName) addParticipant('shop', shopName)
+  if (customerName) addParticipant('customer', customerName)
+
+  // Chat messages carry the sender's friendly name, so use those to label
+  // additional co-editors who joined through an editor link.
+  const knownNames = new Set(
+    [shopName, customerName, myName].filter(Boolean).map((name) => name.toLowerCase())
+  )
+  const chatNames = new Map()
+  Object.values(job.chat || {}).forEach((entry) => {
+    if (!entry) return
+    const name = String(entry.senderName || entry.endedByName || '').trim()
+    const key = String(entry.senderPublicKey || entry.writerPublicKey || '').trim()
+    const lowerName = name.toLowerCase()
+    if (!name || GENERIC_SHARE_NAMES.has(lowerName) || lowerName.startsWith('participant (')) {
+      return
+    }
+    if (key && myKey && key === myKey) return
+    if (String(entry.senderRole || '').trim().toLowerCase() === 'customer') {
+      if (!customerName) addParticipant('customer', name)
+      return
+    }
+    if (knownNames.has(lowerName)) return
+    chatNames.set(lowerName, name)
+  })
+  chatNames.forEach((name) => addParticipant('editor', name))
+
+  return participants.map((participant) => ({
+    ...participant,
+    isViewer:
+      (participant.kind === 'shop' && Boolean(role) && role !== 'customer') ||
+      (participant.kind === 'customer' && role === 'customer')
+  }))
+}
+
+function renderSharedJobParticipantsHtml(participants) {
+  if (!participants || participants.length === 0) return ''
+  const roleLabels = { shop: 'Bike Shop', customer: 'Customer', editor: 'Co-editor' }
+  return `
+    <div class="shared-with-block" data-testid="shared-job-participants">
+      <p class="shared-with-label">Shared with</p>
+      <div class="shared-with-chips">
+        ${participants
+          .map(
+            (participant) => `
+          <span class="shared-with-chip" data-share-role="${participant.kind}">
+            <span class="shared-with-role">${roleLabels[participant.kind] || 'Person'}</span>
+            <strong>${escapeHtml(participant.name)}</strong>
+            ${participant.isViewer ? '<span class="shared-with-you">You</span>' : ''}
+          </span>
+        `
+          )
+          .join('')}
+      </div>
+    </div>
+  `
+}
 
 export function renderJobView(container, app, params = {}) {
   const jobId = params.id || ''
@@ -325,6 +412,9 @@ export function renderJobView(container, app, params = {}) {
     const isShared = Boolean(job.sharing && job.sharing.enabled)
     const links = localFirst.getShareLinks(job)
     const linkedBike = job.bike ? localFirst.getBike(job.bike) : null
+    const sharedParticipantsHtml = renderSharedJobParticipantsHtml(
+      buildSharedJobParticipants(job, { linkedBike })
+    )
     const bikeColor = linkedBike?.color || job.colorTheme || job.theBike?.color || '#33B679'
     const bikeFullHistory = linkedBike ? localFirst.getBikeFullHistory(linkedBike.id) : []
     const logDates = Object.keys(job.logs || {}).sort().reverse()
@@ -393,10 +483,6 @@ export function renderJobView(container, app, params = {}) {
     syncJobContextMenu(job, isDetailEditOpen)
 
     wrapper.innerHTML = `
-      <div class="job-detail-nav">
-        <a href="/jobs" class="btn btn-secondary btn-sm" data-history-back>&larr; Back</a>
-      </div>
-
       ${activePrintMode ? buildPrintableTicketHtml(job, activePrintMode, app) : ''}
 
       ${statusBanner ? `<div class="status-banner status-banner-info" data-testid="job-status-banner">${statusBanner}</div>` : ''}
@@ -784,6 +870,8 @@ export function renderJobView(container, app, params = {}) {
 
           <h3>Parts &amp; Labour</h3>
 
+          ${renderAwaitingPartsHtml(job, { variant: 'detail', canEdit: canEditPartsLabour })}
+
           <div class="services-list">
             ${
               (job.services || []).length === 0
@@ -1080,13 +1168,14 @@ export function renderJobView(container, app, params = {}) {
             &#128274; ${
               isCustomer
                 ? `Synced with ${escapeHtml(job.booking?.shopName || job.shopName || 'Bike Shop')} &mdash; Open on another device`
-                : 'Live synced with customer &mdash; Tracking QR &amp; Co-Editor Link'
+                : `Live synced with ${escapeHtml(job.customer?.name || linkedBike?.customer?.name || 'customer')} &mdash; Tracking QR &amp; Co-Editor Link`
             }
           </summary>
           <div class="card-text" style="padding-top: 12px;">
             <p class="panel-hint" style="margin-top: 0;">
-              &#128274; This job syncs with your shop.
+              &#128274; This job syncs in real time with the people below.
             </p>
+            ${sharedParticipantsHtml}
             <div class="tracking-qr-box" data-testid="job-detail-tracking-qr">
               <div class="tracking-qr-svg">${localFirst.generateQRCodeSVG(links.customerUrl, 192)}</div>
               <p class="tracking-qr-caption">
@@ -1130,8 +1219,9 @@ export function renderJobView(container, app, params = {}) {
               isShared && links
                 ? `
               <p class="panel-hint">
-                &#128274; This job syncs with your other devices.
+                &#128274; This job syncs in real time with the people below.
               </p>
+              ${sharedParticipantsHtml}
               <div class="tracking-qr-box" data-testid="job-detail-tracking-qr">
                 <div class="tracking-qr-svg">${localFirst.generateQRCodeSVG(links.customerUrl, 192)}</div>
                 <p class="tracking-qr-caption">
@@ -1835,12 +1925,67 @@ export function renderJobView(container, app, params = {}) {
           if (!currentJob || localFirst.isJobWorkLocked(currentJob)) return null
           const srv = Array.isArray(currentJob.services) ? currentJob.services[idx] : null
           if (!srv) return null
+          const isLabour = srv.type === 'labour'
+          const srvTitle = String(srv.title || '').trim()
+          const normalizedTitle = srvTitle.toLowerCase()
+          const alreadyAwaiting =
+            !isLabour &&
+            localFirst
+              .getJobAwaitingParts(currentJob)
+              .some(
+                (p) =>
+                  (srv.partId && p.partId === srv.partId) ||
+                  String(p.title || '')
+                    .trim()
+                    .toLowerCase() === normalizedTitle
+              )
+          const actions = []
+          if (!isLabour) {
+            actions.push(
+              alreadyAwaiting
+                ? {
+                    label: 'Already waiting for this part',
+                    testId: 'service-context-already-waiting',
+                    disabled: true
+                  }
+                : {
+                    label: 'Waiting for this part',
+                    testId: 'service-context-awaiting',
+                    attrs: { 'data-await-part-index': idx },
+                    onClick: async () => {
+                      const latestJob = findJob() || job
+                      if (!latestJob || localFirst.isJobWorkLocked(latestJob)) return
+                      const latestSrv = Array.isArray(latestJob.services)
+                        ? latestJob.services[idx]
+                        : null
+                      if (!latestSrv || latestSrv.type === 'labour') return
+                      const title = String(latestSrv.title || '').trim() || 'Part'
+                      const num = Number(latestSrv.num) > 0 ? Number(latestSrv.num) : 1
+                      await localFirst.addJobAwaitingPart(latestJob.id, {
+                        partId: latestSrv.partId || '',
+                        title,
+                        num
+                      })
+                      if (getStatus(latestJob) !== 'AwaitingParts') {
+                        await localFirst.updateJobStatus(
+                          latestJob.id,
+                          'AwaitingParts',
+                          `Waiting for: ${title}`
+                        )
+                      }
+                      statusBanner = `Waiting for part: ${title}.`
+                      render()
+                    }
+                  }
+            )
+          }
           return {
-            title: srv.title || 'Item',
+            title: srvTitle || 'Item',
             menuTestId: 'service-context-menu',
             deleteTestId: 'service-context-delete',
             menuAttrs: { 'data-service-index': idx },
             deleteAttrs: { 'data-remove-service': idx },
+            actions,
             onDelete: () => {
               const latestJob = findJob() || job
               if (!latestJob || localFirst.isJobWorkLocked(latestJob)) return
@@ -1854,6 +1999,8 @@ export function renderJobView(container, app, params = {}) {
         }
       })
     })
+
+    bindAwaitingPartsEvents(wrapper, { onChanged: () => render() })
 
     const addBikeHistBtn = wrapper.querySelector('#btn-job-add-bike-history')
     if (addBikeHistBtn && job.bike) {

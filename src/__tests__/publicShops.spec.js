@@ -491,8 +491,7 @@ describe('Public Shops, Map & Verification', () => {
 
     // 5. Customer's part/labour search box renders ONLY the genuine signed part and rejects the tampered part
     const custJobsContainer = document.createElement('div')
-    renderJobsView(custJobsContainer, {})
-    custJobsContainer.querySelector('#btn-toggle-create').click()
+    renderJobsView(custJobsContainer, {}, {}, { section: 'new-job' })
     const resultsText = custJobsContainer.querySelector('[data-testid="new-job-part-results"]').textContent
     expect(resultsText).toContain('Verified Tube & Fit')
     expect(resultsText).not.toContain('Tampered Labour Price Part')
@@ -787,20 +786,22 @@ describe('Public Shops, Map & Verification', () => {
       shopName: 'No Menu Workshop',
       publicParts: []
     }
-    const custContainer = document.createElement('div')
-    document.body.appendChild(custContainer)
-    const cleanupJobs = renderJobsView(custContainer, {
+    const mockCustApp = {
       getPublicShops(cb) {
         cb([publicBundle, ineligibleNoHoursBundle, ineligibleNoMenuBundle])
         return () => {}
       }
-    })
+    }
+    const custContainer = document.createElement('div')
+    document.body.appendChild(custContainer)
+    let cleanupJobs = renderJobsView(custContainer, mockCustApp)
 
     // Customers do not see a personal Parts Catalogue button
     expect(custContainer.querySelector('[data-testid="btn-parts-catalogue"]')).toBeNull()
 
-    // Customer clicks "+ Job" to book a repair
-    custContainer.querySelector('#btn-toggle-create').click()
+    // Customer opens /jobs/new via the top-menu "+" button to book a repair
+    cleanupJobs()
+    cleanupJobs = renderJobsView(custContainer, mockCustApp, {}, { section: 'new-job' })
 
     // Removed "Pick Part (optional)" dropdown must not be present
     expect(custContainer.querySelector('#new-job-part-select')).toBeNull()
@@ -822,7 +823,8 @@ describe('Public Shops, Map & Verification', () => {
     custContainer.querySelector('#btn-cancel-create').click()
     const shopImport = await localFirst.importPublicPartsForShop(publicBundle.shopId, publicBundle)
     expect(shopImport.partCount).toBe(1)
-    custContainer.querySelector('#btn-toggle-create').click()
+    cleanupJobs()
+    cleanupJobs = renderJobsView(custContainer, mockCustApp, {}, { section: 'new-job' })
 
     expect(custContainer.querySelector('[data-testid="new-job-shop-select"]')).toBeNull()
     expect(custContainer.querySelector('[data-testid="new-job-shop-context"]').textContent).toContain(

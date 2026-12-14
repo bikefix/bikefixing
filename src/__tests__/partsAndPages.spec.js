@@ -654,8 +654,7 @@ describe('Parts Catalogue, Pictures & Storefront Pages', () => {
 
     // 1. Create New Job: search for "schwalbe", add it twice (qty becomes 2), then search "tube", add it too
     const jobsContainer = document.createElement('div')
-    renderJobsView(jobsContainer, {})
-    jobsContainer.querySelector('#btn-toggle-create').click()
+    renderJobsView(jobsContainer, {}, {}, { section: 'new-job' })
 
     jobsContainer.querySelector('#new-bike-make').value = 'Surly'
     jobsContainer.querySelector('#new-bike-model').value = 'Long Haul Trucker'
@@ -810,8 +809,7 @@ describe('Parts Catalogue, Pictures & Storefront Pages', () => {
 
     // 1. Changing the bike make does not change the parts list or add a make-specific category.
     const jobsContainer = document.createElement('div')
-    renderJobsView(jobsContainer, {})
-    jobsContainer.querySelector('#btn-toggle-create').click()
+    renderJobsView(jobsContainer, {}, {}, { section: 'new-job' })
 
     const makeInp = jobsContainer.querySelector('#new-bike-make')
     makeInp.value = 'Brompton'
@@ -1044,8 +1042,7 @@ describe('Parts Catalogue, Pictures & Storefront Pages', () => {
     await localFirst.verifyAllForSelectedShop()
 
     const custContainer = document.createElement('div')
-    renderJobsView(custContainer, {})
-    custContainer.querySelector('#btn-toggle-create').click()
+    renderJobsView(custContainer, {}, {}, { section: 'new-job' })
     custContainer
       .querySelector('[data-testid="new-job-part-results"] button.part-picker-cat-btn[data-part-category="General"]')
       ?.click()
@@ -1404,8 +1401,7 @@ describe('Parts Catalogue, Pictures & Storefront Pages', () => {
 
     // Opening Create Job MUST NOT show HTML/Markdown description in the parts picker, only once staged
     const container = document.createElement('div')
-    const cleanupJobs = renderJobsView(container, {})
-    container.querySelector('#btn-toggle-create').click()
+    const cleanupJobs = renderJobsView(container, {}, {}, { section: 'new-job' })
 
     expect(container.querySelector('[data-testid="part-picker-desc-SVC_STD"]')).toBeNull()
     expect(container.querySelector('[data-testid="new-job-part-results"]').textContent).not.toContain(
@@ -1444,8 +1440,7 @@ describe('Parts Catalogue, Pictures & Storefront Pages', () => {
     await localFirst.applyPublicShopBundleForCustomer(pubBundle)
     localFirst.setSelectedShop(pubBundle.shopId, pubBundle.ownerPublicKey)
     const custContainer = document.createElement('div')
-    const cleanupCust = renderJobsView(custContainer, {})
-    custContainer.querySelector('#btn-toggle-create').click()
+    const cleanupCust = renderJobsView(custContainer, {}, {}, { section: 'new-job' })
 
     expect(custContainer.querySelector('[data-testid="part-picker-desc-SVC_STD"]')).toBeNull()
     expect(
@@ -2181,13 +2176,13 @@ describe('Parts Catalogue, Pictures & Storefront Pages', () => {
     const partsEl = document.createElement('div')
     const cleanupParts = renderJobsView(partsEl, {}, {}, { section: 'parts' })
     expect(partsEl.querySelector('[data-testid="parts-catalogue-panel"]')).not.toBeNull()
-    expect(partsEl.querySelector('.jobs-title').textContent.trim()).toBe('Parts Catalogue')
+    expect(partsEl.querySelector('.jobs-title')).toBeNull()
     cleanupParts()
 
     const pagesEl = document.createElement('div')
     const cleanupPages = renderJobsView(pagesEl, {}, {}, { section: 'pages' })
     expect(pagesEl.querySelector('[data-testid="shop-pages-panel"]')).not.toBeNull()
-    expect(pagesEl.querySelector('.jobs-title').textContent.trim()).toBe('Shop Pages')
+    expect(pagesEl.querySelector('.jobs-title')).toBeNull()
     cleanupPages()
 
     // Dedicated /desk-qr route opens Desk QR as its own page (not a modal popup)
@@ -2200,7 +2195,7 @@ describe('Parts Catalogue, Pictures & Storefront Pages', () => {
     await new Promise((r) => setTimeout(r, 20))
     expect(deskQrEl.querySelector('[data-testid="desk-checkin-qr-modal"]')).not.toBeNull()
     expect(deskQrEl.querySelector('.share-modal-backdrop')).toBeNull()
-    expect(deskQrEl.querySelector('.jobs-title').textContent.trim()).toBe('Desk QR')
+    expect(deskQrEl.querySelector('.jobs-title')).toBeNull()
     expect(deskQrEl.querySelector('[data-testid="shop-jobs-filter-bar"]')).toBeNull()
     expect(deskQrEl.querySelector('[data-testid="jobs-list"]')).toBeNull()
     expect(deskQrEl.querySelector('[data-testid="desk-checkin-qr-svg"] svg')).not.toBeNull()
@@ -2246,7 +2241,7 @@ describe('Parts Catalogue, Pictures & Storefront Pages', () => {
     expect(shopJobsEl.querySelector('[data-testid="job-status-categories"]')).toBeNull()
     expect(shopJobsEl.querySelector('[data-status-filter]')).toBeNull()
     expect(shopJobsEl.querySelector('[data-testid="jobs-list"]')).not.toBeNull()
-    expect(shopJobsEl.querySelector('[data-testid="btn-new-job"]')).not.toBeNull()
+    expect(shopJobsEl.querySelector('[data-testid="btn-new-job"]')).toBeNull()
     expect(shopJobsEl.querySelector('[data-testid="btn-jobs-link"]')).toBeNull()
 
     expect(shopJobsEl.querySelector('[data-testid="btn-parts-catalogue"]')).toBeNull()
@@ -2269,7 +2264,7 @@ describe('Parts Catalogue, Pictures & Storefront Pages', () => {
     expect(pagesEl.querySelector('[data-status-filter]')).toBeNull()
     expect(pagesEl.querySelector('[data-testid="jobs-list"]')).toBeNull()
     expect(pagesEl.querySelector('[data-testid="btn-new-job"]')).toBeNull()
-    expect(pagesEl.querySelector('[data-testid="btn-jobs-link"]')?.getAttribute('href')).toBe('/jobs')
+    expect(pagesEl.querySelector('[data-testid="btn-jobs-link"]')).toBeNull()
     cleanupPages()
 
     cleanupShopJobs()
@@ -2566,8 +2561,7 @@ describe('Parts Catalogue, Pictures & Storefront Pages', () => {
 
     // 1. Create Job tiles add once per click and have no nested action controls.
     const jobsEl = document.createElement('div')
-    const cleanupJobs = renderJobsView(jobsEl, {})
-    jobsEl.querySelector('#btn-toggle-create').click()
+    const cleanupJobs = renderJobsView(jobsEl, {}, {}, { section: 'new-job' })
 
     const stageAddBtn = jobsEl.querySelector(
       '[data-action="stage-new-job-part"][data-part-id="p_step_1"]'
@@ -3203,6 +3197,111 @@ describe('Parts Catalogue, Pictures & Storefront Pages', () => {
         lockedCleanup()
         lockedContainer.remove()
       }
+    } finally {
+      cleanup()
+      detailContainer.remove()
+    }
+  })
+
+  it('marks a parts-table item as waiting for this part from the context menu', async () => {
+    localFirst.setRole('shop', { displayName: 'Marcus', shopName: 'Camden Cycles' })
+    await localFirst.saveJob({
+      id: 'job_ctx_waiting_part',
+      name: 'Brompton C Line',
+      status: 'ToDo',
+      services: [
+        {
+          id: 'svc_wait_pads',
+          title: 'Shimano B01S Brake Pads',
+          partId: 'part_ctx_brake_pads',
+          itemPrice: 18,
+          labourPrice: 8,
+          price: 26,
+          num: 2
+        },
+        { id: 'svc_wait_labour', type: 'labour', title: 'Brake fitting', price: 20, num: 1 }
+      ]
+    })
+
+    const detailContainer = document.createElement('div')
+    document.body.appendChild(detailContainer)
+    const cleanup = renderJobView(detailContainer, {}, { id: 'job_ctx_waiting_part' })
+
+    try {
+      // Part row context menu offers both "Waiting for this part" and Delete.
+      let partRow = detailContainer.querySelector('.services-table tbody tr')
+      partRow.dispatchEvent(
+        new MouseEvent('contextmenu', {
+          bubbles: true,
+          cancelable: true,
+          clientX: 120,
+          clientY: 200
+        })
+      )
+      let menu = detailContainer.querySelector('[data-testid="service-context-menu"]')
+      expect(menu).not.toBeNull()
+      const waitingBtn = menu.querySelector('[data-testid="service-context-awaiting"]')
+      expect(waitingBtn).not.toBeNull()
+      expect(waitingBtn.textContent).toContain('Waiting for this part')
+      expect(menu.querySelector('[data-testid="service-context-delete"]')).not.toBeNull()
+
+      waitingBtn.click()
+      expect(detailContainer.querySelector('[data-testid="service-context-menu"]')).toBeNull()
+      await vi.waitFor(() => {
+        expect(localFirst.getJobAwaitingParts('job_ctx_waiting_part')).toHaveLength(1)
+      })
+      expect(localFirst.getJobAwaitingParts('job_ctx_waiting_part')[0]).toMatchObject({
+        partId: 'part_ctx_brake_pads',
+        title: 'Shimano B01S Brake Pads',
+        num: 2,
+        status: 'needs_order'
+      })
+      await vi.waitFor(() => {
+        expect(getStatus(localFirst.state.jobs.find((j) => j.id === 'job_ctx_waiting_part'))).toBe(
+          'AwaitingParts'
+        )
+      })
+      await vi.waitFor(() => {
+        expect(detailContainer.querySelector('[data-testid="job-awaiting-parts"]')).not.toBeNull()
+      })
+
+      // The part stays on the parts & labour table; it is only flagged as waited-for.
+      expect(detailContainer.querySelector('.services-table').textContent).toContain(
+        'Shimano B01S Brake Pads'
+      )
+
+      // Re-opening the menu shows the item as already waiting instead of duplicating it.
+      partRow = detailContainer.querySelector('.services-table tbody tr')
+      partRow.dispatchEvent(
+        new MouseEvent('contextmenu', {
+          bubbles: true,
+          cancelable: true,
+          clientX: 120,
+          clientY: 200
+        })
+      )
+      menu = detailContainer.querySelector('[data-testid="service-context-menu"]')
+      expect(menu.querySelector('[data-testid="service-context-awaiting"]')).toBeNull()
+      const alreadyBtn = menu.querySelector('[data-testid="service-context-already-waiting"]')
+      expect(alreadyBtn).not.toBeNull()
+      expect(alreadyBtn.disabled).toBe(true)
+      expect(alreadyBtn.textContent).toContain('Already waiting for this part')
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+
+      // Labour rows do not offer the waiting action.
+      const labourRow = detailContainer.querySelectorAll('.services-table tbody tr')[1]
+      labourRow.dispatchEvent(
+        new MouseEvent('contextmenu', {
+          bubbles: true,
+          cancelable: true,
+          clientX: 120,
+          clientY: 200
+        })
+      )
+      menu = detailContainer.querySelector('[data-testid="service-context-menu"]')
+      expect(menu.querySelector('[data-testid="service-context-awaiting"]')).toBeNull()
+      expect(menu.querySelector('[data-testid="service-context-already-waiting"]')).toBeNull()
+      expect(menu.querySelector('[data-testid="service-context-delete"]')).not.toBeNull()
     } finally {
       cleanup()
       detailContainer.remove()

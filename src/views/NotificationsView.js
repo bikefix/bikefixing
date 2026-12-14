@@ -114,14 +114,11 @@ export function renderNotificationsView(container, app) {
               Choose when Bikefix alerts you in your browser while your bike is with the shop.
             </p>
           </div>
-          <div class="role-toggle-row">
-            <a href="${preserveEmulatorQuery('/jobs')}" class="btn btn-secondary btn-sm" data-testid="btn-notifications-back-jobs" data-history-back>&larr; Back to Jobs</a>
-            ${
-              focusJob
-                ? `<a href="${backHref}" class="btn btn-primary btn-sm" data-testid="btn-notifications-open-job">Open Ticket &rarr;</a>`
-                : ''
-            }
-          </div>
+          ${
+            focusJob
+              ? `<div class="role-toggle-row"><a href="${backHref}" class="btn btn-primary btn-sm" data-testid="btn-notifications-open-job">Open Ticket &rarr;</a></div>`
+              : ''
+          }
         </div>
 
         <div class="card-text">

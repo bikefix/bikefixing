@@ -63,9 +63,6 @@ export function renderOptionsView(container, app) {
               Keep Bikefix simple by default, or turn on extra tools for your workflow. All options start OFF and stay on <strong>Just this device</strong> unless you set a feature to <strong>All devices (Sync)</strong> (${enabledCount}/${FEATURE_OPTION_DEFS.length} active).
             </div>
           </div>
-          <a href="${escapeAttr(backHref)}" class="btn btn-secondary btn-sm" data-testid="btn-options-back" data-history-back>
-            &larr; Back
-          </a>
         </div>
 
         <div class="card-text">

@@ -60,6 +60,7 @@ export function createLongPressContextMenu(wrapper, { longPressMs = LONG_PRESS_M
     deleteLabel = 'Delete',
     menuAttrs = {},
     deleteAttrs = {},
+    actions = [],
     menuOpenClass = 'is-menu-open',
     onDelete
   }) {
@@ -74,6 +75,26 @@ export function createLongPressContextMenu(wrapper, { longPressMs = LONG_PRESS_M
       if (val !== undefined && val !== null) menu.setAttribute(attr, String(val))
     })
 
+    const renderActionHtml = (action, index) => {
+      const actionAttrs = Object.entries(action.attrs || {})
+        .filter(([, val]) => val !== undefined && val !== null)
+        .map(([attr, val]) => `${escapeHtml(attr)}="${escapeHtml(String(val))}"`)
+        .join(' ')
+      return `
+        <button
+          type="button"
+          class="service-context-menu-item${action.danger ? ' service-context-menu-danger' : ''}"
+          role="menuitem"
+          data-context-action-index="${index}"
+          data-testid="${escapeHtml(action.testId || `context-action-${index}`)}"
+          ${actionAttrs}
+          ${action.disabled ? 'disabled' : ''}
+        >
+          ${escapeHtml(action.label || 'Action')}
+        </button>
+      `
+    }
+
     const deleteBtnAttrHtml = Object.entries(deleteAttrs)
       .filter(([, val]) => val !== undefined && val !== null)
       .map(([attr, val]) => `${escapeHtml(attr)}="${escapeHtml(String(val))}"`)
@@ -81,6 +102,7 @@ export function createLongPressContextMenu(wrapper, { longPressMs = LONG_PRESS_M
 
     menu.innerHTML = `
       <div class="service-context-menu-title">${escapeHtml(title)}</div>
+      ${(Array.isArray(actions) ? actions : []).map(renderActionHtml).join('')}
       <button
         type="button"
         class="service-context-menu-item service-context-menu-danger"
@@ -125,6 +147,18 @@ export function createLongPressContextMenu(wrapper, { longPressMs = LONG_PRESS_M
         close()
       })
     }
+
+    const actionList = Array.isArray(actions) ? actions : []
+    menu.querySelectorAll('[data-context-action-index]').forEach((btn) => {
+      const action = actionList[Number(btn.getAttribute('data-context-action-index'))]
+      if (!action || action.disabled) return
+      btn.addEventListener('click', () => {
+        if (typeof action.onClick === 'function') {
+          action.onClick()
+        }
+        close()
+      })
+    })
 
     const onOutsidePointer = (e) => {
       if (activeMenuEl && activeMenuEl.contains(e.target)) return

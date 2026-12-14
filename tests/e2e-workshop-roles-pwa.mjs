@@ -130,12 +130,19 @@ async function run() {
     await page.click('[data-testid="nav-more-icon"]')
     await page.waitForSelector('[data-testid="nav-menu-divider"]', { state: 'visible' })
     const jobMenuState = await page.evaluate(() => ({
-      hasInlineRoleBadge: Boolean(document.querySelector('.job-detail-nav .role-badge')),
-      inlineNavLinks: document.querySelectorAll('.job-detail-nav a, .job-detail-nav button').length,
+      hasInlineJobNav: Boolean(document.querySelector('.job-detail-nav')),
+      hasTopBackBtn: Boolean(
+        document.querySelector('[data-testid="nav-back-btn"]:not([hidden])')
+      ),
+      hasTopAddJobBtn: Boolean(document.querySelector('[data-testid="btn-new-job"]')),
+      addJobBorderRadius: getComputedStyle(document.querySelector('[data-testid="btn-new-job"]'))
+        .borderRadius,
       roleItemsInMenu: document.querySelectorAll('[data-testid="nav-menu-role"]').length
     }))
-    assert.equal(jobMenuState.hasInlineRoleBadge, false, 'Job nav must not duplicate role badge')
-    assert.equal(jobMenuState.inlineNavLinks, 1, 'Job nav must keep only the Back button')
+    assert.equal(jobMenuState.hasInlineJobNav, false, 'JobView must not render inline .job-detail-nav')
+    assert.equal(jobMenuState.hasTopBackBtn, true, 'Top menu must show left-arrow Back button on JobView')
+    assert.equal(jobMenuState.hasTopAddJobBtn, true, 'Top menu must always show + Add Job button')
+    assert.equal(jobMenuState.addJobBorderRadius, '999px', 'Add Job button must be completely rounded')
     assert.equal(jobMenuState.roleItemsInMenu, 1, 'Context menu must keep a single role item')
     await clickContextMenuItem(page, 'print-tag')
     await page.waitForSelector('[data-testid="print-ticket-sheet"]')

@@ -8,6 +8,7 @@ import { preserveEmulatorQuery, renderSelectedShopFooter } from './views/viewUti
 import { getStaffStatusNavigationData } from './views/statusNavigation.js'
 import {
   buildContextNavigationSections,
+  getBackNavigationTarget,
   getContextNavigationSignature,
   renderContextNavigationMenu
 } from './views/contextNavigation.js'
@@ -178,6 +179,19 @@ export const app = {
                 <img alt="bikefix logo" class="logo" src="/bikefix.png" width="300" height="125" />
               </a>
               <nav class="app-nav no-print">
+                <a
+                  href="/jobs"
+                  class="btn btn-secondary btn-sm app-nav-back-btn"
+                  data-testid="nav-back-btn"
+                  data-history-back
+                  aria-label="Back"
+                  title="Back"
+                  hidden
+                >
+                  <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="display:block;">
+                    <path d="M19 12H5M12 19l-7-7 7-7"></path>
+                  </svg>
+                </a>
                 <div
                   class="status-nav-icons"
                   data-testid="staff-status-icons"
@@ -208,6 +222,18 @@ export const app = {
                 >
                   <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="display:block;">
                     <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path>
+                  </svg>
+                </a>
+                <a
+                  href="/jobs/new"
+                  id="btn-toggle-create"
+                  class="btn btn-sm app-nav-add-job-btn"
+                  data-testid="btn-new-job"
+                  aria-label="Add job"
+                  title="Add job"
+                >
+                  <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="display:block;">
+                    <path d="M12 5v14M5 12h14"></path>
                   </svg>
                 </a>
                 <div class="context-nav" data-testid="context-navigation" hidden>
@@ -260,12 +286,13 @@ export const app = {
     const isJobLogoHiddenRoute = (pathname = '') => {
       const clean = String(pathname || '/').replace(/\/+$/, '') || '/'
       return (
+        isBookingRoute(clean) ||
         clean === '/jobs' ||
         clean === '/bike' ||
         clean === '/people' ||
         clean === '/chat' ||
         /^\/chat\/[^/]+$/.test(clean) ||
-        (/^\/jobs?\/[^/]+$/.test(clean) && clean !== '/jobs/new')
+        /^\/jobs?\/[^/]+(\/invoice)?$/.test(clean)
       )
     }
     const isRouteWithin = (pathname = '', base = '') => {
@@ -291,9 +318,11 @@ export const app = {
       }
       return getStatus(job)
     }
+    const backNavEl = root.querySelector('[data-testid="nav-back-btn"]')
     const chatNavEl = root.querySelector('[data-testid="nav-chat-icon"]')
     const statusIconsEl = root.querySelector('[data-testid="staff-status-icons"]')
     const jobsNavEl = root.querySelector('[data-testid="nav-jobs-icon"]')
+    const addJobNavEl = root.querySelector('[data-testid="btn-new-job"]')
     const contextNavEl = root.querySelector('[data-testid="context-navigation"]')
     const contextMenuButtonEl = root.querySelector('[data-testid="nav-more-icon"]')
     const contextMenuEl = root.querySelector('[data-testid="nav-more-menu"]')
@@ -316,12 +345,32 @@ export const app = {
     }
     const syncChrome = () => {
       const pathname = typeof window !== 'undefined' ? window.location.pathname : '/'
+      const search = typeof window !== 'undefined' ? window.location.search : ''
       const onBookingPage = typeof window !== 'undefined' && isBookingRoute(pathname)
-      const hideLogo = typeof window !== 'undefined' && !onBookingPage && isJobLogoHiddenRoute(pathname)
-      if (headerEl) headerEl.style.display = onBookingPage ? 'none' : ''
+      const hideLogo = typeof window !== 'undefined' && isJobLogoHiddenRoute(pathname)
+      if (headerEl) headerEl.style.display = ''
       if (shellEl) {
         shellEl.classList.toggle('is-booking-page', onBookingPage)
         shellEl.classList.toggle('hide-app-logo', hideLogo)
+      }
+      if (backNavEl) {
+        const historyDepth =
+          typeof window !== 'undefined' &&
+          Number.isFinite(window.history?.state?.__bikefixHistoryDepth)
+            ? window.history.state.__bikefixHistoryDepth
+            : 0
+        const backTarget = getBackNavigationTarget(pathname, localFirst, {
+          search,
+          historyDepth
+        })
+        backNavEl.hidden = !backTarget
+        if (backTarget) {
+          backNavEl.href = preserveEmulatorQuery(backTarget)
+        }
+      }
+      if (addJobNavEl) {
+        addJobNavEl.href = preserveEmulatorQuery('/jobs/new')
+        setNavCurrent(addJobNavEl, onBookingPage)
       }
       if (chatNavEl) {
         const showChat = typeof localFirst.hasUsedChat === 'function' && localFirst.hasUsedChat()
@@ -422,6 +471,12 @@ export const app = {
       window.addEventListener('mouseup', onContextMenuPointerRelease, true)
       window.addEventListener('pointercancel', onContextMenuPointerRelease, true)
     }
+    addJobNavEl?.addEventListener('click', (event) => {
+      const curPath = typeof window !== 'undefined' ? window.location.pathname : '/'
+      if (isBookingRoute(curPath)) {
+        event.preventDefault()
+      }
+    })
     contextMenuButtonEl?.addEventListener('click', () => {
       setContextMenuOpen(!contextMenuOpen)
     })

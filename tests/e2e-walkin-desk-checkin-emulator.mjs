@@ -517,7 +517,7 @@ async function run() {
     )
 
     // Return to /job/:id, mark Collected, AND cryptographically Sign Off the completed job!
-    await deskPage.click('[data-testid="invoice-toolbar"] a[href^="/job"]')
+    await deskPage.click('[data-testid="nav-back-btn"]')
     await deskPage.waitForSelector('[data-testid="btn-status-dropdown"]')
     await selectJobDetailStatus(deskPage, 'Collected')
     await waitForStatus(deskPage, 'Collected')

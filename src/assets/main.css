@@ -293,6 +293,7 @@ body {
   z-index: 1100;
   display: flex;
   align-items: center;
+  max-width: 100%;
   gap: 6px;
 }
 
@@ -444,6 +445,35 @@ body {
   padding: 6px !important;
 }
 
+.app-nav .app-nav-back-btn {
+  display: inline-flex;
+  width: 34px;
+  height: 34px;
+  align-items: center;
+  justify-content: center;
+  padding: 6px !important;
+}
+
+.app-nav .app-nav-back-btn[hidden] {
+  display: none;
+}
+
+.app-nav .app-nav-add-job-btn {
+  display: inline-flex;
+  width: 34px;
+  height: 34px;
+  flex: 0 0 34px;
+  aspect-ratio: 1 / 1;
+  align-items: center;
+  justify-content: center;
+  padding: 0 !important;
+  border: none;
+  border-radius: 999px;
+  background: var(--accent-color);
+  color: #ffffff;
+  backdrop-filter: none;
+}
+
 .status-nav-icon-link[aria-current='page'] {
   border-color: var(--accent-color);
   color: var(--accent-color);
@@ -452,6 +482,14 @@ body {
 .app-nav > a.btn[aria-current='page'] {
   border-color: var(--accent-color);
   color: var(--accent-color);
+}
+
+.app-nav .app-nav-add-job-btn:hover,
+.app-nav .app-nav-add-job-btn:focus-visible,
+.app-nav > a.app-nav-add-job-btn[aria-current='page'] {
+  border: none;
+  background: #ff7a14;
+  color: #ffffff;
 }
 
 @media (max-width: 520px) {
@@ -474,9 +512,19 @@ body {
   }
 
   .status-nav-icon-link,
-  .context-nav-toggle {
+  .context-nav-toggle,
+  .app-nav .app-nav-back-btn {
     width: 50px;
     height: 42px;
+    flex: 0 1 50px;
+  }
+
+  .app-nav .app-nav-add-job-btn {
+    width: 42px;
+    height: 42px;
+    flex: 0 0 42px;
+    border-radius: 999px;
+    padding: 0 !important;
   }
 
   .status-nav-badge {
@@ -485,10 +533,6 @@ body {
     min-width: 16px;
     height: 16px;
   }
-}
-
-.app-shell.is-booking-page .app-header {
-  display: none;
 }
 
 .app-shell.hide-app-logo .app-header {
@@ -841,6 +885,123 @@ input[type='search'] {
   text-decoration: none;
 }
 
+/* Awaiting-parts chips + state selectors on job cards and job detail */
+.awaiting-parts-panel {
+  margin-top: 10px;
+  padding: 10px 12px;
+  border: 1px solid rgba(237, 104, 3, 0.4);
+  border-radius: 6px;
+  background: rgba(237, 104, 3, 0.08);
+}
+
+.awaiting-parts-card {
+  margin-top: 0;
+}
+
+.awaiting-parts-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.awaiting-parts-count {
+  font-size: 0.8rem;
+  color: var(--text-secondary);
+}
+
+.awaiting-parts-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.awaiting-part-chip {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 8px;
+  border: 1px solid var(--accent-color);
+  border-radius: 999px;
+  background: rgba(237, 104, 3, 0.18);
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+
+.awaiting-part-name {
+  min-width: 0;
+}
+
+.awaiting-part-qty {
+  opacity: 0.8;
+}
+
+.awaiting-part-state,
+.awaiting-part-state-pill {
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 0.74rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.awaiting-part-state {
+  appearance: none;
+  -webkit-appearance: none;
+  padding-right: 20px;
+  border: 1px solid transparent;
+  color: var(--text-primary);
+  font-family: inherit;
+  cursor: pointer;
+}
+
+.awaiting-part-state option {
+  background-color: var(--surface-dark);
+  color: var(--text-primary);
+}
+
+.awaiting-part-state-needs_order {
+  border-color: rgba(237, 104, 3, 0.7);
+  background-color: rgba(237, 104, 3, 0.2);
+  color: #ffb066;
+}
+
+.awaiting-part-state-ordered {
+  border-color: rgba(59, 130, 246, 0.7);
+  background-color: rgba(59, 130, 246, 0.2);
+  color: #93c5fd;
+}
+
+.awaiting-part-state-arrived {
+  border-color: rgba(34, 197, 94, 0.7);
+  background-color: rgba(34, 197, 94, 0.2);
+  color: #86efac;
+}
+
+.awaiting-part-state:focus-visible {
+  outline: 2px solid var(--accent-color);
+  outline-offset: 1px;
+}
+
+.awaiting-part-remove {
+  padding: 0 0 0 2px;
+  border: none;
+  background: transparent;
+  color: inherit;
+  font-size: 1rem;
+  line-height: 1;
+  cursor: pointer;
+  opacity: 0.8;
+}
+
+.awaiting-part-remove:hover,
+.awaiting-part-remove:focus-visible {
+  opacity: 1;
+}
+
 .bike-color-pill {
   display: inline-block;
   padding: 4px 12px;
@@ -1053,6 +1214,16 @@ input[type='search'] {
 .service-context-menu-danger:hover,
 .service-context-menu-danger:focus-visible {
   background: rgba(239, 83, 80, 0.16);
+}
+
+.service-context-menu-item:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.service-context-menu-item:disabled:hover,
+.service-context-menu-item:disabled:focus-visible {
+  background: transparent;
 }
 
 .add-log-row,
@@ -1974,6 +2145,61 @@ body.has-selected-shop-footer {
   flex: 0 0 auto;
 }
 
+.shared-with-block {
+  margin-bottom: 14px;
+  padding: 10px 12px;
+  border: 1px solid var(--border-dark);
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.03);
+}
+
+.shared-with-label {
+  margin: 0 0 8px;
+  font-size: 0.78rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text-secondary);
+}
+
+.shared-with-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.shared-with-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 10px;
+  border: 1px solid var(--border-dark);
+  border-radius: 999px;
+  background: rgba(51, 182, 121, 0.14);
+  font-size: 0.85rem;
+}
+
+.shared-with-chip[data-share-role='customer'] {
+  background: rgba(66, 165, 245, 0.14);
+}
+
+.shared-with-chip[data-share-role='editor'] {
+  background: rgba(237, 104, 3, 0.14);
+}
+
+.shared-with-role {
+  font-size: 0.7rem;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text-secondary);
+}
+
+.shared-with-you {
+  font-size: 0.7rem;
+  font-weight: 700;
+  color: var(--accent-color);
+}
+
 .tracking-qr-box {
   display: flex;
   flex-direction: column;
@@ -2045,7 +2271,7 @@ body.has-selected-shop-footer {
 
 .invoice-toolbar {
   display: flex;
-  justify-content: space-between;
+  justify-content: flex-end;
   align-items: center;
   flex-wrap: wrap;
   gap: 10px;

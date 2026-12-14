@@ -135,9 +135,19 @@ async function run() {
     )
     await page.waitForSelector('[data-testid="create-job-panel"]')
     assert.equal(
-      await page.isVisible('[data-testid="app-header"]'),
+      await page.isVisible('[data-testid="app-header"] a.logo'),
       false,
-      'Global logo header must be hidden on dedicated /jobs/new booking page'
+      'Global logo must be hidden on dedicated /jobs/new booking page'
+    )
+    assert.equal(
+      await page.isVisible('[data-testid="nav-back-btn"]'),
+      true,
+      'Top-menu back arrow must be visible on /jobs/new'
+    )
+    assert.equal(
+      await page.isVisible('[data-testid="btn-new-job"]'),
+      true,
+      'Top-menu rounded orange + Add Job button must always be visible'
     )
     assert.equal(
       await page.$('.jobs-header'),
@@ -230,13 +240,17 @@ async function run() {
     const savedJobId = await page.evaluate(() => window.HabitualCore.state.jobs[0]?.id)
     assert.ok(savedJobId, 'Saved offline job must have an ID')
 
-    // 3e. Clicking header buttons from /jobs syncs the browser URL (/parts, /pages, /jobs, /jobs/new)
+    // 3e. Clicking top-menu buttons from /jobs syncs the browser URL (/parts, /pages, back arrow -> /parts -> /jobs, + -> /jobs/new)
     await clickContextMenuItem(page, 'parts')
     assert.equal(new URL(page.url()).pathname, '/parts')
+    assert.equal(await page.isVisible('[data-testid="nav-back-btn"]'), true)
     await clickContextMenuItem(page, 'pages')
     assert.equal(new URL(page.url()).pathname, '/pages')
-    await page.click('[data-testid="btn-jobs-link"]')
-    assert.equal(new URL(page.url()).pathname, '/jobs')
+    await page.click('[data-testid="nav-back-btn"]')
+    await page.waitForFunction(() => window.location.pathname === '/parts')
+    await page.click('[data-testid="nav-back-btn"]')
+    await page.waitForFunction(() => window.location.pathname === '/jobs')
+    assert.equal(await page.isVisible('[data-testid="nav-back-btn"]'), false)
     await page.click('[data-testid="btn-new-job"]')
     assert.equal(new URL(page.url()).pathname, '/jobs/new')
 

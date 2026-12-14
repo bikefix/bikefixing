@@ -87,17 +87,6 @@ export function renderCustomersView(container, app) {
 
     if (!canManage) {
       wrapper.innerHTML = `
-        <div class="jobs-header card">
-          <div class="jobs-header-top">
-            <div>
-              <h1 class="jobs-title">Customers</h1>
-              <div class="role-badge-row">
-                <a href="/jobs" class="local-first-pill" data-history-back>&larr; All Jobs</a>
-              </div>
-            </div>
-          </div>
-        </div>
-
         <div class="card edit-card jobs-panel" data-testid="route-role-notice">
           <div class="card-title">
             <h2>Customers Directory (Shop Owner &amp; Receptionist Only)</h2>
@@ -132,11 +121,6 @@ export function renderCustomersView(container, app) {
         <div class="jobs-header-top">
           <div>
             <h1 class="jobs-title">Customers</h1>
-          </div>
-          <div class="jobs-header-actions">
-            <a href="/jobs" class="btn btn-primary" data-testid="btn-jobs-link">
-              Jobs
-            </a>
           </div>
         </div>
 

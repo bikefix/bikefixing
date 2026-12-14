@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import localFirst from '../localFirst.js'
 import {
   buildContextNavigationSections,
+  getBackNavigationTarget,
   getContextNavigationItems,
   getJobContextNavigationItems,
   renderContextNavigationMenu
@@ -155,11 +156,8 @@ describe('Context navigation menu', () => {
     const container = document.createElement('div')
     const cleanup = renderJobView(container, app, { id: 'job_ctx_view' })
 
-    // Only Back stays in .job-detail-nav (no inline action links or role badge)
-    const navEl = container.querySelector('.job-detail-nav')
-    expect(navEl).not.toBeNull()
-    expect(navEl.querySelectorAll('a, button').length).toBe(1)
-    expect(navEl.querySelector('a[data-history-back]')).not.toBeNull()
+    // Back button now lives in the global top menu (.app-nav), not inline inside JobView
+    expect(container.querySelector('.job-detail-nav')).toBeNull()
     expect(container.querySelector('.role-badge')).toBeNull()
 
     // Context menu has <hr> followed by job actions
@@ -192,5 +190,37 @@ describe('Context navigation menu', () => {
     expect(app.contextMenuEl.querySelector('[data-testid="nav-menu-divider"]')).toBeNull()
     expect(app.contextMenuEl.querySelector('[data-testid="nav-menu-edit-details"]')).toBeNull()
     expect(app.contextMenuEl.querySelector('[data-testid="nav-menu-invoice"]')).toBeNull()
+  })
+
+  it('computes top-menu back arrow targets only on non-root routes', () => {
+    // Before choosing a role: root routes hide Back, sub-pages fall back to /
+    expect(getBackNavigationTarget('/', localFirst)).toBeNull()
+    expect(getBackNavigationTarget('/jobs/new', localFirst)).toBe('/')
+    expect(getBackNavigationTarget('/shop/camden-cycles', localFirst)).toBeNull()
+    expect(
+      getBackNavigationTarget('/shop/camden-cycles', localFirst, { historyDepth: 1 })
+    ).toBe('/')
+    expect(getBackNavigationTarget('/shop/camden-cycles/book', localFirst)).toBe(
+      '/shop/camden-cycles'
+    )
+
+    // With an active role: main jobs dashboards hide Back; sub-pages and detail views show Back
+    localFirst.setRole('shop', { displayName: 'Alex Owner' })
+    expect(getBackNavigationTarget('/', localFirst)).toBeNull()
+    expect(getBackNavigationTarget('/jobs', localFirst)).toBeNull()
+    expect(getBackNavigationTarget('/jobs', localFirst, { search: '?status=ToDo' })).toBeNull()
+    expect(getBackNavigationTarget('/jobs', localFirst, { search: '?switchRole=1' })).toBe('/jobs')
+    expect(getBackNavigationTarget('/bike', localFirst)).toBeNull()
+    expect(getBackNavigationTarget('/people', localFirst)).toBeNull()
+    expect(getBackNavigationTarget('/jobs/new', localFirst)).toBe('/jobs')
+    expect(getBackNavigationTarget('/jobs/job_123', localFirst)).toBe('/jobs')
+    expect(getBackNavigationTarget('/job/job_123', localFirst)).toBe('/jobs')
+    expect(getBackNavigationTarget('/jobs/job_123/invoice', localFirst)).toBe('/jobs/job_123')
+    expect(getBackNavigationTarget('/parts', localFirst)).toBe('/jobs')
+    expect(getBackNavigationTarget('/pages', localFirst)).toBe('/jobs')
+    expect(getBackNavigationTarget('/customers', localFirst)).toBe('/jobs')
+    expect(getBackNavigationTarget('/chat', localFirst)).toBe('/jobs')
+    expect(getBackNavigationTarget('/options', localFirst)).toBe('/jobs')
+    expect(getBackNavigationTarget('/sync', localFirst)).toBe('/jobs')
   })
 })

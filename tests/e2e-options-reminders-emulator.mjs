@@ -45,7 +45,7 @@ async function run() {
     await custPage.waitForSelector('[data-testid="onboarding-options-link"]')
     await custPage.click('[data-testid="onboarding-options-link"]')
     await custPage.waitForSelector('[data-testid="options-view"]')
-    await custPage.click('[data-testid="btn-options-back"]')
+    await custPage.click('[data-testid="nav-back-btn"]')
     await custPage.waitForSelector('[data-testid="role-onboarding"]')
     await onboardRole(custPage, server.baseUrl, 'customer', 'Maya Cycles')
 

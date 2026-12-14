@@ -1,6 +1,46 @@
 import { getStatus } from '../localFirst.js'
 import { preserveEmulatorQuery, roleIconFor, roleLabelFor } from './viewUtils.js'
 
+export function getBackNavigationTarget(pathname = '/', localFirst = null, options = {}) {
+  const clean = String(pathname || '/').replace(/\/+$/, '') || '/'
+  const search = typeof options.search === 'string' ? options.search : ''
+  const historyDepth = Number.isFinite(options.historyDepth) ? options.historyDepth : 0
+  const hasRole = Boolean(localFirst?.hasRole?.())
+  const isStaff = Boolean(localFirst?.isWorkshopStaffRole?.())
+  const defaultFallback = hasRole ? '/jobs' : '/'
+
+  if (clean === '/') return null
+
+  if (clean === '/jobs' || clean === '/bike' || clean === '/people') {
+    const params = new URLSearchParams(search)
+    return params.get('switchRole') === '1' ? '/jobs' : null
+  }
+
+  const invoiceMatch = clean.match(/^\/jobs?\/([^/]+)\/invoice$/)
+  if (invoiceMatch) {
+    return `/jobs/${encodeURIComponent(decodeURIComponent(invoiceMatch[1]))}`
+  }
+
+  if (clean === '/jobs/new') {
+    return defaultFallback
+  }
+
+  if (/^\/jobs?\/[^/]+$/.test(clean)) {
+    return '/jobs'
+  }
+
+  const shopSubMatch = clean.match(/^\/shop\/([^/]+)\/(.+)$/)
+  if (shopSubMatch) {
+    return isStaff ? '/jobs' : `/shop/${encodeURIComponent(decodeURIComponent(shopSubMatch[1]))}`
+  }
+
+  if (/^\/shop\/[^/]+$/.test(clean)) {
+    return historyDepth > 0 ? '/' : null
+  }
+
+  return defaultFallback
+}
+
 export function getContextNavigationItems(localFirst) {
   if (!localFirst?.hasRole?.()) return []
 

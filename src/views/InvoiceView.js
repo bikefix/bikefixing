@@ -430,10 +430,6 @@ export function renderInvoiceView(container, app, params = {}) {
     wrapper.innerHTML = `
       <div class="invoice-toolbar no-print" data-testid="invoice-toolbar">
         <div class="role-toggle-row">
-          <a href="/jobs/${escapeAttr(job.id)}" class="btn btn-secondary btn-sm" data-history-back>&larr; Back to Job</a>
-          <a href="/jobs" class="btn btn-text btn-sm">All Jobs</a>
-        </div>
-        <div class="role-toggle-row">
           ${
             canEdit
               ? `

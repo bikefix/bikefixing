@@ -114,10 +114,7 @@ describe('Jobs, Bikes, Roles & Routing', () => {
     const container = document.createElement('div')
     localFirst.setRole('shop', { displayName: 'Bikefix Workshop' })
 
-    renderJobsView(container, {})
-
-    // Open New Job form
-    container.querySelector('[data-testid="btn-new-job"]').click()
+    renderJobsView(container, {}, {}, { section: 'new-job' })
     expect(container.querySelector('[data-testid="create-job-panel"]')).not.toBeNull()
 
     container.querySelector('#new-bike-make').value = 'Brompton'
@@ -296,6 +293,123 @@ describe('Jobs, Bikes, Roles & Routing', () => {
     const custCards = custContainer.querySelectorAll('.job-card')
     expect(custCards.length).toBe(1)
     expect(custCards[0].textContent).toContain('Alex Brompton')
+  })
+
+  it('shows awaiting-part states on the jobs card and moves arrived parts back to Parts & Labour', async () => {
+    localFirst.setRole('shop', { displayName: 'Marcus', shopName: 'Camden Cycles' })
+    await localFirst.savePart({
+      id: 'part_await_brake_pads',
+      title: 'Shimano B01S Brake Pads',
+      category: 'Brakes',
+      itemPrice: 18,
+      labourPrice: 8
+    })
+    await localFirst.saveJob({
+      id: 'job_awaiting_parts_1',
+      name: 'Brompton G Line',
+      description: 'Customer reports squealing rear brake',
+      status: 'AwaitingParts',
+      services: [
+        { id: 'svc_await_labour', type: 'labour', title: 'Brake service', price: 30, num: 1 }
+      ]
+    })
+
+    // Awaited parts are normalised/merged and stay separate from billable services.
+    await localFirst.addJobAwaitingPart('job_awaiting_parts_1', {
+      title: 'Shimano B01S Brake Pads',
+      num: 1
+    })
+    const awaited = await localFirst.addJobAwaitingPart('job_awaiting_parts_1', {
+      partId: 'part_await_brake_pads',
+      title: 'Shimano B01S Brake Pads',
+      num: 1
+    })
+    expect(awaited).toHaveLength(1)
+    expect(awaited[0]).toMatchObject({
+      partId: 'part_await_brake_pads',
+      title: 'Shimano B01S Brake Pads',
+      num: 2,
+      status: 'needs_order'
+    })
+    let storedJob = localFirst.state.jobs.find((j) => j.id === 'job_awaiting_parts_1')
+    expect(storedJob.services).toHaveLength(1)
+
+    // The /jobs card shows the awaited parts (no picker/search) and hides the usual detail body.
+    const listEl = document.createElement('div')
+    const cleanupList = renderJobsView(listEl, { route: { query: { status: 'AwaitingParts' } } })
+    let card = listEl.querySelector('.job-card')
+    expect(card).not.toBeNull()
+    expect(card.textContent).toContain('Brompton G Line')
+    expect(card.querySelector('[data-testid="job-card-awaiting-parts"]')).not.toBeNull()
+    expect(card.querySelector('[data-testid="awaiting-parts-picker"]')).toBeNull()
+    expect(card.querySelector('[data-testid="awaiting-part-input"]')).toBeNull()
+    expect(card.querySelector('[data-testid="awaiting-part-chip"]').textContent).toContain(
+      'Shimano B01S Brake Pads'
+    )
+    expect(card.querySelector('.job-desc')).toBeNull()
+    expect(card.querySelector('.job-services-summary')).toBeNull()
+    expect(card.textContent).not.toContain('Customer reports squealing rear brake')
+    expect(card.textContent).not.toContain('Total:')
+
+    // Clicking the part's state selector moves it from needs-ordering to ordered.
+    let stateSelect = card.querySelector('[data-testid="awaiting-part-status"]')
+    expect(stateSelect.value).toBe('needs_order')
+    stateSelect.value = 'ordered'
+    stateSelect.dispatchEvent(new Event('change', { bubbles: true }))
+    await vi.waitFor(() => {
+      expect(localFirst.getJobAwaitingParts('job_awaiting_parts_1')[0].status).toBe('ordered')
+    })
+    card = listEl.querySelector('.job-card')
+    expect(card.querySelector('[data-testid="awaiting-part-status"]').value).toBe('ordered')
+    expect(card.textContent).toContain('2 ordered')
+    cleanupList()
+
+    // The full job page still contains the parts & labour and the awaited parts list.
+    const detailEl = document.createElement('div')
+    const cleanupDetail = renderJobView(detailEl, {}, { id: 'job_awaiting_parts_1' })
+    expect(detailEl.textContent).toContain('Shimano B01S Brake Pads')
+    expect(detailEl.textContent).toContain('Brake service')
+    expect(detailEl.querySelector('[data-testid="job-awaiting-parts"]')).not.toBeNull()
+    stateSelect = detailEl.querySelector('[data-testid="awaiting-part-status"]')
+    expect(stateSelect.value).toBe('ordered')
+
+    // Arrived is transient: note arrival in chat, return the part to Parts & Labour, then remove it.
+    stateSelect.value = 'arrived'
+    stateSelect.dispatchEvent(new Event('change', { bubbles: true }))
+    await vi.waitFor(() => {
+      expect(localFirst.getJobAwaitingParts('job_awaiting_parts_1')).toHaveLength(0)
+    })
+    storedJob = localFirst.state.jobs.find((j) => j.id === 'job_awaiting_parts_1')
+    expect(storedJob.awaitingParts).toBeUndefined()
+    expect(storedJob.services).toHaveLength(2)
+    expect(
+      storedJob.services.some(
+        (s) => s.title === 'Shimano B01S Brake Pads' && s.num === 2 && s.price === 26
+      )
+    ).toBe(true)
+    expect(
+      Object.values(storedJob.chat || {}).some((msg) =>
+        String(msg.txt || '').includes('Part arrived: Shimano B01S Brake Pads')
+      )
+    ).toBe(true)
+    await vi.waitFor(() => {
+      expect(detailEl.querySelector('[data-testid="job-awaiting-parts"]')).toBeNull()
+    })
+    expect(detailEl.querySelector('.services-table').textContent).toContain(
+      'Shimano B01S Brake Pads'
+    )
+    cleanupDetail()
+
+    // Removing a waited part keeps the job otherwise intact.
+    await localFirst.addJobAwaitingPart('job_awaiting_parts_1', {
+      title: 'Continental Race Tube',
+      num: 1
+    })
+    const remaining = await localFirst.removeJobAwaitingPart(
+      'job_awaiting_parts_1',
+      'title:continental race tube'
+    )
+    expect(remaining.map((p) => p.title)).not.toContain('Continental Race Tube')
   })
 
   it('includes valid PWA manifest, offline service worker, and index.html manifest link', async () => {
@@ -697,8 +811,7 @@ describe('Jobs, Bikes, Roles & Routing', () => {
       })
 
       const el = document.createElement('div')
-      const cleanup = renderJobsView(el, {})
-      el.querySelector('[data-testid="btn-new-job"]').click()
+      const cleanup = renderJobsView(el, {}, {}, { section: 'new-job' })
 
       el.querySelector('#new-customer-name').value = 'Priya Patel'
       el.querySelector('#new-customer-phone').value = '07700 900555'
@@ -979,8 +1092,7 @@ describe('Jobs, Bikes, Roles & Routing', () => {
       shopId: 'shop_camden_cycles'
     })
     const shopEl = document.createElement('div')
-    const cleanupShop = renderJobsView(shopEl, {})
-    shopEl.querySelector('[data-testid="btn-new-job"]').click()
+    const cleanupShop = renderJobsView(shopEl, {}, {}, { section: 'new-job' })
     shopEl.querySelector('#new-bike-make').value = 'Brompton'
     shopEl.querySelector('#new-bike-model').value = 'T Line'
     shopEl.querySelector('#new-job-dropoff-time').value = 'Tomorrow 09:30'
@@ -1004,8 +1116,7 @@ describe('Jobs, Bikes, Roles & Routing', () => {
     localFirst.setRole('customer', { displayName: 'Marcus' })
     localFirst.setSelectedShop('shop_camden_cycles')
     const selfCustEl = document.createElement('div')
-    const cleanupSelfCust = renderJobsView(selfCustEl, {})
-    selfCustEl.querySelector('[data-testid="btn-new-job"]').click()
+    const cleanupSelfCust = renderJobsView(selfCustEl, {}, {}, { section: 'new-job' })
     selfCustEl.querySelector('#new-bike-make').value = 'Surly'
     selfCustEl.querySelector('#new-bike-model').value = 'Straggler'
     selfCustEl.querySelector('#new-job-dropoff-time').value = 'Friday 14:00'
@@ -1028,8 +1139,7 @@ describe('Jobs, Bikes, Roles & Routing', () => {
     localFirst.setRole('customer', { displayName: 'External Rider' })
     localFirst.setSelectedShop('shop_other_workshop', 'pk_other_shop_123')
     const extCustEl = document.createElement('div')
-    const cleanupExtCust = renderJobsView(extCustEl, {})
-    extCustEl.querySelector('[data-testid="btn-new-job"]').click()
+    const cleanupExtCust = renderJobsView(extCustEl, {}, {}, { section: 'new-job' })
     extCustEl.querySelector('#new-bike-make').value = 'Trek'
     extCustEl.querySelector('#new-bike-model').value = 'Domane'
     extCustEl.querySelector('#new-job-dropoff-time').value = 'Monday 10:00'
@@ -1326,7 +1436,7 @@ describe('Jobs, Bikes, Roles & Routing', () => {
     const pageEl = document.createElement('div')
     const cleanupPage = renderCustomersView(pageEl, mockApp)
     expect(pageEl.querySelector('[data-testid="customers-page-header"]')).not.toBeNull()
-    expect(pageEl.querySelector('[data-testid="btn-jobs-link"]')?.getAttribute('href')).toBe('/jobs')
+    expect(pageEl.querySelector('[data-testid="btn-jobs-link"]')).toBeNull()
     expect(pageEl.querySelector('[data-testid="btn-customers-book-in"]')).toBeNull()
     expect(pageEl.querySelector('[data-testid="customers-total-count"]').textContent).toBe('1')
     expect(pageEl.querySelector('[data-testid="customers-panel"]')).not.toBeNull()
@@ -1691,6 +1801,9 @@ describe('Jobs, Bikes, Roles & Routing', () => {
     const syncDetails = custDetailEl.querySelector('[data-testid="shared-job-sync-details"]')
     expect(syncDetails).not.toBeNull()
     expect(syncDetails.open).toBe(false)
+    expect(
+      syncDetails.querySelector('[data-testid="shared-job-participants"]').textContent
+    ).toContain('Camden Cycles')
     const chatCard = custDetailEl.querySelector('[data-testid="job-chat-card"]')
     const mainCard = custDetailEl.querySelector('[data-testid="job-main-card"]')
     expect(chatCard).not.toBeNull()
@@ -1763,6 +1876,76 @@ describe('Jobs, Bikes, Roles & Routing', () => {
     expect(shopDetailEl.querySelector('[data-testid="shop-booking-decision-panel"]')).toBeNull()
     expect(shopDetailEl.querySelector('[data-testid="btn-accept-job"]')).toBeNull()
     cleanupShopDetail()
+  })
+
+  it('lists the shop and people a shared job is synced with in the Shared Job Sync panel', async () => {
+    localFirst.setRole('customer', { displayName: 'Jamie Rider' })
+    await localFirst.saveJob({
+      id: 'job_shared_with_list',
+      name: 'Shared Touring Bike',
+      createdByRole: 'customer',
+      shopId: 'shop_camden_cycles',
+      shopName: 'Camden Cycles',
+      customer: { name: 'Jamie Rider', phone: '07700100157' },
+      phone: '07700100157',
+      sharing: {
+        enabled: true,
+        docId: 'doc_shared_with_list',
+        password: 'pw-shared-list',
+        readOnly: false,
+        allowedPublicKeys: ['shop-key', 'mechanic-key']
+      },
+      chat: {
+        '1-shop': {
+          txt: 'We have your bike ready.',
+          senderName: 'Camden Cycles',
+          senderRole: 'shop',
+          senderPublicKey: 'shop-key',
+          timestamp: 1
+        },
+        '2-mechanic': {
+          txt: 'Serviced the drivetrain.',
+          senderName: 'Sam Wrench',
+          senderRole: 'mechanic',
+          senderPublicKey: 'mechanic-key',
+          timestamp: 2
+        }
+      }
+    })
+
+    const customerEl = document.createElement('div')
+    const customerApp = createTestContextMenuApp()
+    const cleanupCustomer = renderJobView(customerEl, customerApp, {
+      id: 'job_shared_with_list'
+    })
+    const customerParticipants = customerEl.querySelector(
+      '[data-testid="shared-job-participants"]'
+    )
+    expect(customerParticipants).not.toBeNull()
+    expect(customerParticipants.textContent).toContain('Bike Shop')
+    expect(customerParticipants.textContent).toContain('Camden Cycles')
+    expect(customerParticipants.textContent).toContain('Customer')
+    expect(customerParticipants.textContent).toContain('Jamie Rider')
+    expect(customerParticipants.textContent).toContain('Co-editor')
+    expect(customerParticipants.textContent).toContain('Sam Wrench')
+    expect(customerParticipants.querySelectorAll('.shared-with-you').length).toBe(1)
+    cleanupCustomer()
+
+    localFirst.setRole('shop', {
+      displayName: 'Alex',
+      shopName: 'Camden Cycles',
+      shopId: 'shop_camden_cycles'
+    })
+    const shopEl = document.createElement('div')
+    const shopApp = createTestContextMenuApp()
+    const cleanupShop = renderJobView(shopEl, shopApp, { id: 'job_shared_with_list' })
+    const shopParticipants = shopEl.querySelector('[data-testid="shared-job-participants"]')
+    expect(shopParticipants).not.toBeNull()
+    expect(shopParticipants.textContent).toContain('Camden Cycles')
+    expect(shopParticipants.textContent).toContain('Jamie Rider')
+    expect(shopParticipants.textContent).toContain('Sam Wrench')
+    expect(shopParticipants.querySelectorAll('.shared-with-you').length).toBe(1)
+    cleanupShop()
   })
 
   it('removes Accept/Reject controls for all roles once accepted and highlights the Invoice link once completed', async () => {
@@ -1904,7 +2087,7 @@ describe('Jobs, Bikes, Roles & Routing', () => {
     await new Promise((r) => setTimeout(r, 20))
     expect(shopJobsEl.querySelector('[data-testid="desk-checkin-qr-modal"]')).not.toBeNull()
     expect(shopJobsEl.querySelector('.share-modal-backdrop')).toBeNull()
-    expect(shopJobsEl.querySelector('.jobs-title').textContent.trim()).toBe('Desk QR')
+    expect(shopJobsEl.querySelector('.jobs-title')).toBeNull()
     expect(shopJobsEl.querySelector('[data-testid="shop-jobs-filter-bar"]')).toBeNull()
     expect(shopJobsEl.querySelector('[data-testid="jobs-list"]')).toBeNull()
     const deskUrl1 = shopJobsEl.querySelector('[data-testid="desk-checkin-url"]').value
@@ -2246,8 +2429,7 @@ describe('Jobs, Bikes, Roles & Routing', () => {
       }
 
       const custEl = document.createElement('div')
-      const cleanupCust = renderJobsView(custEl, mockApp)
-      custEl.querySelector('#btn-toggle-create').click()
+      const cleanupCust = renderJobsView(custEl, mockApp, {}, { section: 'new-job' })
       custEl.querySelector('#new-bike-make').value = 'Specialized'
       custEl.querySelector('#new-bike-model').value = 'Allez'
       custEl.querySelector('#btn-save-job').click()
@@ -2271,8 +2453,7 @@ describe('Jobs, Bikes, Roles & Routing', () => {
       //    Saving another new job takes them straight to /notifications
       pushedUrls = []
       const custEl2 = document.createElement('div')
-      const cleanupCust2 = renderJobsView(custEl2, mockApp)
-      custEl2.querySelector('#btn-toggle-create').click()
+      const cleanupCust2 = renderJobsView(custEl2, mockApp, {}, { section: 'new-job' })
       custEl2.querySelector('#new-bike-make').value = 'Cannondale'
       custEl2.querySelector('#new-bike-model').value = 'CAAD13'
       custEl2.querySelector('#btn-save-job').click()
@@ -2645,8 +2826,7 @@ describe('Jobs, Bikes, Roles & Routing', () => {
     // Test shopBookingTriage checkboxes on Create Job form
     localFirst.setFeatureOptions({ shopBookingTriage: true })
     const triageEl = document.createElement('div')
-    const cleanupTriage = renderJobsView(triageEl, {})
-    triageEl.querySelector('#btn-toggle-create').click()
+    const cleanupTriage = renderJobsView(triageEl, {}, {}, { section: 'new-job' })
     expect(triageEl.querySelector('[data-testid="booking-triage-section"]')).not.toBeNull()
     triageEl.querySelector('#new-bike-make').value = 'Specialized'
     triageEl.querySelector('#new-bike-model').value = 'Turbo Vado'
@@ -3367,8 +3547,14 @@ describe('Jobs, Bikes, Roles & Routing', () => {
       }
       try {
         expect(localFirst.deleteConversation(shopDirect.id)).toBe(true)
-        await new Promise((r) => setTimeout(r, 40))
-        expect(chatMessagesDocs.size).toBe(1)
+        await vi.waitFor(() => {
+          expect(chatMessagesDocs.size).toBe(1)
+          expect(
+            cloudCalls.some(
+              (c) => c.fnName === 'deleteSharedConversation' && c.data?.docId === docId
+            )
+          ).toBe(true)
+        })
         const delCall = cloudCalls.find(
           (c) => c.fnName === 'deleteSharedConversation' && c.data?.docId === docId
         )

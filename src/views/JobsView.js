@@ -58,6 +58,11 @@ import {
   bindPendingBookingsEvents
 } from './jobs/PendingBookingsPanel.js'
 import {
+  renderAwaitingPartsHtml,
+  bindAwaitingPartsEvents,
+  getAwaitingPartsForJob
+} from './jobs/AwaitingPartsPanel.js'
+import {
   renderPartsCatalogueHtml,
   bindPartsCatalogueEvents
 } from './jobs/PartsCataloguePanel.js'
@@ -1406,22 +1411,6 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
       }
     }
 
-    const headingTitle = showDeskCheckInModal
-      ? 'Desk QR'
-      : showShopPages
-        ? 'Shop Pages'
-        : showPartsCatalogue
-          ? 'Parts Catalogue'
-          : showCustomersPanel
-            ? 'Customers'
-            : isShop
-              ? 'Workshop'
-              : isMechanic
-                ? 'To-Do'
-                : isReceptionist
-                  ? 'Reception'
-                  : 'My Bikes'
-
     const isShowingJobsList =
       !showDeskCheckInModal &&
       !showShopPages &&
@@ -1432,9 +1421,6 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
     wrapper.innerHTML = `
       <div class="jobs-header card${showDeskCheckInModal ? ' no-print' : ''}">
         <div class="jobs-header-top">
-          <div>
-            <h1 class="jobs-title">${headingTitle}</h1>
-          </div>
           <div class="jobs-header-actions">
             ${
               isCustomer
@@ -1443,21 +1429,7 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
             `
                 : ''
             }
-            ${
-              isShowingJobsList
-                ? isShop || isReceptionist || isCustomer
-                  ? `
-              <button type="button" id="btn-toggle-create" class="btn btn-primary" data-testid="btn-new-job">
-                + Job
-              </button>
-            `
-                  : ''
-                : `
-              <a href="${escapeAttr(preserveEmulatorQuery('/jobs'))}" id="btn-back-to-jobs" class="btn btn-primary" data-testid="btn-jobs-link">
-                Jobs
-              </a>
-            `
-            }
+
           </div>
         </div>
 
@@ -1863,6 +1835,12 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
                         Boolean(job.booking.bookingRequestId))
                   )
                   const pricing = getJobPricingBreakdown(job.services)
+                  const awaitingParts = getAwaitingPartsForJob(job)
+                  const isStaffCardView = isShop || isMechanic || isReceptionist
+                  const canManageAwaitingParts =
+                    isStaffCardView && st === 'AwaitingParts' && !isReadOnly && !isSignedOff
+                  const hideCardBodyForAwaitingParts =
+                    canManageAwaitingParts && awaitingParts.length > 0
                   const jobHref = preserveEmulatorQuery(`/job/${job.id}`)
                   const bookingStatusBadge =
                     job.booking && !job.booking.selfBooked
@@ -1976,6 +1954,18 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
                       </div>
 
                       <div class="card-text job-card-body">
+                        ${
+                          canManageAwaitingParts
+                            ? renderAwaitingPartsHtml(job, {
+                                canEdit: true,
+                                variant: 'card'
+                              })
+                            : ''
+                        }
+                        ${
+                          hideCardBodyForAwaitingParts
+                            ? ''
+                            : `
                         ${job.description ? `<p class="job-desc">${escapeAttr(job.description)}</p>` : ''}
                         <div class="job-meta-row">
                           <span><strong>Total:</strong> ${calcPrice(job.services, app)}</span>
@@ -2030,6 +2020,8 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
                                   .join(', ')}
                               </div>`
                             : ''
+                        }
+                        `
                         }
                       </div>
                     </article>
@@ -3461,6 +3453,8 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
         localFirst.updateJobStatus(jobId, sel.value)
       })
     })
+
+    bindAwaitingPartsEvents(wrapper, { onChanged: () => render() })
 
     bindDeskCheckInModalEvents(wrapper, {
       onClose: () => {

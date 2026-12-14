@@ -106,11 +106,22 @@ Result — 17 focused files (338–1,182 lines each), each importing only what i
 `partsCatalogue`, `customerParts`, `backupAndRouting`, `partsUi` (from partsAndPages) ·
 `shopPublishing`, `shopSync`, `shopDiscovery` (from publicShops).
 
-## Phase 7 — Docs (optional, last)
+## Phase 7 — Docs ✅
 
-`README.md` + `CUSTOMER_JOURNEY.md` + `SHOP_OWNER_JOURNEY.md` + `DATA.md` ≈ 1,277 lines with overlap.
-Trim README to TL;DR + links; keep journey/data docs as single source.
+`README.md` trimmed (281 → 216 lines): Features condensed to a summary index linking to the
+journey guides (canonical detail), LAN section reduced to run commands + link to `DATA.md` §5
+(full Pi/systemd/backup guide lives there), Project Structure updated for the new module layout,
+and stale counts corrected (Vitest 22 files/154 tests; E2E 28 emulator + 5 standalone = 33 suites).
+MCP section kept (unique to README). Journey/DATA docs unchanged as single sources.
+
+## Deferred: `checkJs`
+
+Measured with a temp config (functions' tsc 5.9, `checkJs: true`, src only):
+**1,388 errors** (1,335 × TS2339 property-does-not-exist — the codebase's dynamic JS shapes).
+Enabling in `jsconfig.json` now would flood editor diagnostics with no gate benefit (no
+typecheck step exists in build/test scripts). Revisit when adding real types/JSDoc to core
+modules; consider scoped `checkJs` per-file (`// @ts-check`) starting from `core/` leaves.
 
 ---
 
-**Suggested order:** 0 → 1 → 2 → 6 → 3 → 4 → 5 → 7.
+All phases 0–7 complete. **Suggested order was:** 0 → 1 → 2 → 6 → 3 → 4 → 5 → 7.

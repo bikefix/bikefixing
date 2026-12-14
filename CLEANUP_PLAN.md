@@ -32,13 +32,21 @@ plus one relevant E2E suite if `sync/` or views changed.
 - Dead scaffold `functions/index.js` removed.
 - Consider `checkJs: true` in `jsconfig.json` (currently `false`) after Phase 3 splits. *(deferred)*
 
-## Phase 3 — Split the god files (incremental, one domain per commit)
+## Phase 3 — Split the god files (incremental, one domain per commit) — `localFirst.js` ✅, views/main pending
 
 Keep `localFirst`'s default-export singleton API stable (router, all views, all sync targets import it) — extract internals by domain into `src/core/`, following the existing mixin pattern:
 
+Done: `src/localFirst.js` 7,111 → **1,391 lines** (constructor/identity/events, update log, job
+serialisation + payload persistence, sync wiring). Extracted verbatim into 12 new mixins, one
+commit each, lint + full vitest between every extraction: `featureOptionsMixin`,
+`storageMixin`, `notificationsMixin`, `rolesMixin`, `jobPartsMixin`, `bikesMixin`,
+`customersMixin`, `customerCsvMixin`, `signOffMixin`, `jobsMixin`, `syncSharingMixin`,
+`chatMixin`. Audit: all 180 original `LocalFirstCore` methods present exactly once across
+core + mixins, no duplicates. Public API (`localFirst` default/named exports) unchanged.
+
+Still pending:
+
 | File | LOC | Split along |
-|---|---|---|
-| `src/localFirst.js` | 7,111 | storage/quota/IndexedDB migration · notifications · roles/staff · feature-options · jobs+labour+parts · bikes/reminders/history |
 | `src/views/JobsView.js` | 3,625 | list/filter/pagination/search/render (panels already exist under `views/jobs/`) |
 | `src/views/SyncView.js` | 2,269 | cloud · LAN · backup sections |
 | `src/views/JobView.js` | 2,262 | header/labour/parts/chat-details sections |
@@ -46,6 +54,10 @@ Keep `localFirst`'s default-export singleton API stable (router, all views, all 
 | `src/main.js` | 714 | bootstrap vs emulator-query/render helpers |
 
 `syncMerge.js` (1,596) and `firestoreBookingInbox.js` (1,234) are cohesive — leave unless touched anyway.
+
+Known flake (pre-existing): `chat.spec.js` "notifies the other participant when a conversation
+is deleted" used a fixed 60ms sleep before asserting the ended-banner render; replaced with
+`vi.waitFor` during Phase 3 verification.
 
 ## Phase 4 — CSS
 

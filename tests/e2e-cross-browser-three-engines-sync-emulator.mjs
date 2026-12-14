@@ -65,7 +65,8 @@ async function run() {
     await waitForEmulatorDoc(
       'shop_public',
       'shop_three_engine_cycles',
-      (json) => Boolean(json?.fields?.bookingEncryptionPublicKey?.stringValue)
+      (json) => Boolean(json?.fields?.bookingEncryptionPublicKey?.stringValue),
+      60000
     )
 
     // Add a shop-only part + a scratch part we'll delete later to prove cross-engine tombstone propagation

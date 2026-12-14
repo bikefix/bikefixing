@@ -2,7 +2,7 @@
  * Bikefix Deployment & Release Script (adapted from Habitual)
  *
  * Workflow:
- *  1. Bumps application version using `bump-version.js` (skipped with `--no-bump`)
+ *  1. Bumps application version using `scripts/bump-version.js` (skipped with `--no-bump`)
  *  2. Runs ESLint across `src` and `tests` (`--max-warnings=0`) and builds Vite (`dist/`) + Cloud Functions (`functions/`)
  *  3. Runs Vitest unit test suite (`npx vitest run`)
  *  4. Runs Playwright + Firestore Emulator E2E suites one at a time (each in isolation with per-suite timing & summary)
@@ -10,25 +10,25 @@
  *  6. Deploys to Firebase Hosting, Cloud Functions & Rules (`npx firebase deploy`, skipped with `--no-deploy`)
  *
  * Usage:
- *  node deploy.js [bumpType] [--no-bump] [--no-push] [--no-deploy] [--no-playwright] [--hosting-only] [--keep-going] [--e2e-only=<filter>]
+ *  node scripts/deploy.js [bumpType] [--no-bump] [--no-push] [--no-deploy] [--no-playwright] [--hosting-only] [--keep-going] [--e2e-only=<filter>]
  *  npm run deploy [-- [bumpType] [flags...]]
  *
  * Examples:
- *  node deploy.js                         -> Interactive version prompt + full test/e2e/git/firebase pipeline
- *  node deploy.js bugfix                  -> Bump patch version, build, test, e2e, git push, firebase deploy
- *  node deploy.js minor --no-push         -> Bump minor version, build, test, e2e, deploy without git push
- *  node deploy.js --no-bump --no-push --no-deploy -> Dry-run build + unit tests + E2E emulator tests one by one
- *  node deploy.js --no-bump --no-push --no-deploy --keep-going -> Run all E2E suites and list every failure
+ *  node scripts/deploy.js                         -> Interactive version prompt + full test/e2e/git/firebase pipeline
+ *  node scripts/deploy.js bugfix                  -> Bump patch version, build, test, e2e, git push, firebase deploy
+ *  node scripts/deploy.js minor --no-push         -> Bump minor version, build, test, e2e, deploy without git push
+ *  node scripts/deploy.js --no-bump --no-push --no-deploy -> Dry-run build + unit tests + E2E emulator tests one by one
+ *  node scripts/deploy.js --no-bump --no-push --no-deploy --keep-going -> Run all E2E suites and list every failure
  */
 
 import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { emulatorSuites, standaloneSuites } from './tests/run-e2e-emulator.mjs'
+import { emulatorSuites, standaloneSuites } from '../tests/run-e2e-emulator.mjs'
 
 const __filename = fileURLToPath(import.meta.url)
-const rootDir = path.dirname(__filename)
+const rootDir = path.dirname(path.dirname(__filename))
 const packageJsonPath = path.join(rootDir, 'package.json')
 
 function getVersion() {
@@ -116,7 +116,7 @@ async function deploy() {
 
   if (flags.has('--help') || flags.has('-h')) {
     console.log(
-      'Usage: node deploy.js [bumpType] [--no-bump] [--no-push] [--no-deploy] [--no-playwright] [--hosting-only] [--keep-going] [--e2e-only=<filter>]'
+      'Usage: node scripts/deploy.js [bumpType] [--no-bump] [--no-push] [--no-deploy] [--no-playwright] [--hosting-only] [--keep-going] [--e2e-only=<filter>]'
     )
     process.exit(0)
   }
@@ -136,7 +136,7 @@ async function deploy() {
 
   // 1. Version Bump using bump-version.js
   if (!skipBump) {
-    const bumpCmd = bumpType ? `node bump-version.js ${bumpType}` : 'node bump-version.js'
+    const bumpCmd = bumpType ? `node scripts/bump-version.js ${bumpType}` : 'node scripts/bump-version.js'
     if (!runStep(bumpCmd, 'Step 1/6: Bumping Version')) {
       console.error('\nAborting deployment because version bump failed or was cancelled.')
       process.exit(1)

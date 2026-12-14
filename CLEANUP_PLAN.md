@@ -25,11 +25,12 @@ plus one relevant E2E suite if `sync/` or views changed.
 | Dead `functions/` deps: `crypo.js`, `jsurl`, `moment`, `nodemailer`, `title-case` | Only `users.js` used them; remaining TS sources import only `firebase-functions`/`firebase-admin`. |
 | Commented `exports.users/sync` lines in `functions/src/index.ts` | Removed with the files above. |
 
-## Phase 2 — One config per job
+## Phase 2 — One config per job ✅
 
-- **ESLint:** root has legacy `.eslintrc.cjs` (v8); `functions/` has both `.eslintrc.js` and flat `eslint.config.mjs` (v9). Standardise on flat config everywhere.
-- Move root `deploy.js` + `bump-version.js` into `scripts/`; update `package.json` scripts.
-- Consider `checkJs: true` in `jsconfig.json` (currently `false`) after Phase 3 splits.
+- **ESLint:** standardised on flat config + ESLint 9 everywhere (root v8 `.eslintrc.cjs` and `functions/.eslintrc.js` deleted). Root config adds `globals` (browser+node) preserving the old env/rules; 12 unused `catch (e)` params converted to optional catch binding. `functions/eslint.config.mjs` now ignores `lib/**`, scopes the TS unused-vars rule to `src/**/*.ts`, and both lints pass (functions was previously failing with 72 errors, mostly from linting generated `lib/`).
+- `deploy.js` + `bump-version.js` moved to `scripts/` (rootDir/import/command paths updated; `npm run bump`/`deploy` and README tree updated).
+- Dead scaffold `functions/index.js` removed.
+- Consider `checkJs: true` in `jsconfig.json` (currently `false`) after Phase 3 splits. *(deferred)*
 
 ## Phase 3 — Split the god files (incremental, one domain per commit)
 

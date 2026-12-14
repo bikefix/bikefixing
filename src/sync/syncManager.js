@@ -16,7 +16,7 @@ export function createSyncManager(core) {
         localStorage.getItem(LEGACY_STORAGE_KEYS.SYNC_PASSPHRASE) ||
         ''
     }
-  } catch (e) {
+  } catch {
     initialEnabledTargets = []
     initialPassphrase = ''
   }
@@ -49,7 +49,7 @@ export function createSyncManager(core) {
             JSON.stringify(this.settings.enabledTargets)
           )
           localStorage.setItem(STORAGE_KEYS.SYNC_PASSPHRASE, this.settings.passphrase || '')
-        } catch (e) {
+        } catch {
           // ignore
         }
       }
@@ -708,7 +708,7 @@ export function createSyncManager(core) {
         if (typeof localStorage !== 'undefined') {
           try {
             localStorage.setItem(STORAGE_KEYS.SYNC_SHARE_MODE, 'true')
-          } catch (e) {
+          } catch {
             // ignore
           }
         }

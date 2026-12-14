@@ -2,12 +2,12 @@
  * Version Bumping Script for Bikefix (adapted from Habitual)
  *
  * Usage:
- *   node bump-version.js          -> Prompts user to select bump type
- *   node bump-version.js show     -> Displays current version
- *   node bump-version.js bugfix   -> Bumps bugfix version (0.0.0 -> 0.0.1)
- *   node bump-version.js minor    -> Bumps minor version  (0.0.0 -> 0.1.0)
- *   node bump-version.js major    -> Bumps major version  (0.0.0 -> 1.0.0)
- *   node bump-version.js 1.2.3    -> Sets explicit version
+ *   node scripts/bump-version.js          -> Prompts user to select bump type
+ *   node scripts/bump-version.js show     -> Displays current version
+ *   node scripts/bump-version.js bugfix   -> Bumps bugfix version (0.0.0 -> 0.0.1)
+ *   node scripts/bump-version.js minor    -> Bumps minor version  (0.0.0 -> 0.1.0)
+ *   node scripts/bump-version.js major    -> Bumps major version  (0.0.0 -> 1.0.0)
+ *   node scripts/bump-version.js 1.2.3    -> Sets explicit version
  */
 
 import fs from 'node:fs'
@@ -16,7 +16,7 @@ import readline from 'node:readline'
 import { fileURLToPath } from 'node:url'
 
 const __filename = fileURLToPath(import.meta.url)
-const rootDir = path.dirname(__filename)
+const rootDir = path.dirname(path.dirname(__filename))
 const packageJsonPath = path.join(rootDir, 'package.json')
 
 function getCurrentVersion() {
@@ -97,7 +97,7 @@ async function main() {
   if (arg === '-h' || arg === '--help') {
     const currentVersion = getCurrentVersion()
     console.log(`Current version: ${currentVersion}\n`)
-    console.log('Usage: node bump-version.js [<type|version|show>]\n')
+    console.log('Usage: node scripts/bump-version.js [<type|version|show>]\n')
     console.log('  (no args)             Interactive prompt to choose bump type')
     console.log('  show | current | -v   Show current version without bumping')
     console.log('  bugfix | patch | fix  Bump bugfix version (M.m.b+1)')

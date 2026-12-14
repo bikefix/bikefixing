@@ -64,13 +64,13 @@ bikefixing/
 ├── firestore.rules              # Firestore zero-knowledge & ECDSA security rules
 ├── firebase.json                # Firebase Hosting, Firestore, Storage & Functions config
 ├── vite.config.js               # Vite build + precache-manifest plugin
-├── bump-version.js              # Semantic version bumper (npm run bump)
-├── deploy.js                    # Lint, build, Vitest, Playwright E2E, Git & Firebase release pipeline
 ├── public/
 │   ├── manifest.webmanifest     # PWA manifest
 │   ├── sw.js                    # Offline service worker (precaches all lazy chunks)
 │   └── parts-template.csv       # Header-only Parts CSV template (with Visible to Customer)
 ├── scripts/
+│   ├── bump-version.js          # Semantic version bumper (npm run bump)
+│   ├── deploy.js                # Lint, build, Vitest, Playwright E2E, Git & Firebase release pipeline
 │   ├── lan-sync-server.js       # Zero-dependency local Wi-Fi sync relay (no internet needed for local sync)
 │   └── mcp-public-server.mjs    # Read-only stdio MCP bridge for public bike shop discovery
 ├── src/

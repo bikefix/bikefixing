@@ -42,7 +42,7 @@ export function createFirestoreBackupMethods(core) {
       code = generateRandomSyncCode()
       try {
         localStorage.setItem(STORAGE_KEYS.SYNC_CODE, code)
-      } catch (e) {
+      } catch {
         // ignore
       }
     }
@@ -74,7 +74,7 @@ export function createFirestoreBackupMethods(core) {
       if (typeof localStorage !== 'undefined') {
         try {
           localStorage.setItem(STORAGE_KEYS.SYNC_CODE, formatted)
-        } catch (e) {
+        } catch {
           // ignore
         }
       }

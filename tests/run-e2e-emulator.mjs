@@ -2,7 +2,7 @@
  * Unified Production E2E Test Runner:
  * - Auto-detects a Java 21+ runtime for Firebase Firestore + Functions Emulators.
  * - Ensures functions/ TypeScript is compiled before starting the Functions Emulator.
- * - Headless & fast by default (used by `npm run test:production` and `node deploy.js`).
+ * - Headless & fast by default (used by `npm run test:production` and `node scripts/deploy.js`).
  * - Optional watch / headed flags so you can visibly follow any test in real browser windows:
  *     --watch               Open visible tiled browser window(s) with followable slow-motion (~600ms/step)
  *     --headed              Open visible browser window(s) at normal speed (add --slowmo=<ms> to slow down)

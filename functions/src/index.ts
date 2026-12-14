@@ -45,7 +45,7 @@ export function verifySignature(
       if (verifier1363.verify({key: keyObj, dsaEncoding: "ieee-p1363"}, sigBuffer)) {
         return true;
       }
-    } catch (_e1) {
+    } catch {
       // fallback to DER
     }
 
@@ -513,7 +513,7 @@ export interface JobMessageNotificationEvent {
 
 export interface ExternalMessageTransportAdapter {
   name: string;
-  send(event: JobMessageNotificationEvent): Promise<void>;
+  send(_event: JobMessageNotificationEvent): Promise<void>;
 }
 
 const externalMessageTransports: ExternalMessageTransportAdapter[] = [];

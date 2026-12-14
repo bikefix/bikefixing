@@ -293,7 +293,7 @@ export function verifyAndSanitizeShopBundle(
 
   const verifiedParts: VerifiedPublicPart[] = [];
   for (const p of Array.isArray(raw.publicParts) ? raw.publicParts : []) {
-    if (!p || !p.id || !Boolean(p.customerSelectable)) continue;
+    if (!p || !p.id || !p.customerSelectable) continue;
     if (!p.signature || p.ownerPublicKey !== pk) continue;
     const partPayload = getPartSignaturePayload(p);
     if (!verifyEcdsaSignature(pk, p.signature, partPayload)) continue;

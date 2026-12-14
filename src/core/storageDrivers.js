@@ -222,7 +222,7 @@ export const IndexedDBDriver = {
                 })
                 resolve(parsedLegacy)
                 return
-              } catch (e) {
+              } catch {
                 // fallback
               }
             }
@@ -286,7 +286,7 @@ export const IndexedDBDriver = {
           let payload
           try {
             payload = typeof value === 'string' ? JSON.parse(value) : value
-          } catch (e) {
+          } catch {
             reject(new Error('Failed to parse state for granular save.'))
             return
           }

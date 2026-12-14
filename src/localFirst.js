@@ -153,7 +153,7 @@ class LocalFirstCore extends EventTarget {
       if (!seenStorageKey && replacementPayloadStr !== undefined) {
         totalChars += this.STORAGE_KEY.length + String(replacementPayloadStr).length
       }
-    } catch (e) {
+    } catch {
       if (replacementPayloadStr !== undefined) {
         totalChars += String(replacementPayloadStr).length
       }
@@ -183,7 +183,7 @@ class LocalFirstCore extends EventTarget {
     if (typeof localStorage !== 'undefined') {
       try {
         localStorage.setItem(STORAGE_KEYS.ACTIVE_STORAGE_ENGINE, 'indexedDB')
-      } catch (e) {
+      } catch {
         // ignore
       }
     }
@@ -354,7 +354,7 @@ class LocalFirstCore extends EventTarget {
           const parsed = JSON.parse(item)
           if (parsed && parsed.publicKeySpki) return parsed.publicKeySpki
         }
-      } catch (e) {
+      } catch {
         // ignore
       }
     }
@@ -395,7 +395,7 @@ class LocalFirstCore extends EventTarget {
     if (typeof localStorage !== 'undefined') {
       try {
         localStorage.setItem(STORAGE_KEYS.STORAGE_ENGINE, engineName)
-      } catch (e) {
+      } catch {
         // ignore
       }
     }
@@ -4902,7 +4902,7 @@ class LocalFirstCore extends EventTarget {
         try {
           localStorage.removeItem(this.STORAGE_KEY)
           localStorage.setItem(STORAGE_KEYS.ACTIVE_STORAGE_ENGINE, 'indexedDB')
-        } catch (e) {
+        } catch {
           // ignore
         }
       }

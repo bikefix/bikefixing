@@ -20,21 +20,23 @@
     "test:e2e:options": "node tests/run-e2e-emulator.mjs --watch --only=options-reminders",
     "test:e2e:six-shops": "node tests/run-e2e-emulator.mjs --watch --only=six-shops-map-nearest",
     "test:functions:emulator": "node tests/run-e2e-emulator.mjs --functions-only",
-    "test:production": "npx eslint src tests --ext .js,.cjs,.mjs --max-warnings=0 && npm run build && (cd functions && npm run build) && npx vitest run && npm run test:e2e:emulator",
+    "test:production": "npx eslint src tests --max-warnings=0 && npm run build && (cd functions && npm run build) && npx vitest run && npm run test:e2e:emulator",
     "build-only": "vite build",
-    "lint": "eslint . --ext .js,.cjs,.mjs --fix --ignore-path .gitignore",
+    "lint": "eslint . --fix",
     "format": "prettier --write src/",
-    "bump": "node bump-version.js",
-    "deploy": "node deploy.js"
+    "bump": "node scripts/bump-version.js",
+    "deploy": "node scripts/deploy.js"
   },
   "dependencies": {
     "firebase": "^10.13.0",
     "leaflet": "^1.9.4"
   },
   "devDependencies": {
+    "@eslint/js": "^9.39.5",
     "@playwright/test": "^1.66.0",
     "@types/node": "^26.6.12",
-    "eslint": "^8.57.0",
+    "eslint": "^9.39.5",
+    "globals": "^17.15.0",
     "jsdom": "^24.1.0",
     "jsqr": "^1.4.0",
     "prettier": "^3.2.5",

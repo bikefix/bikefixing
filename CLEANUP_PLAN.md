@@ -58,10 +58,17 @@ Keep `localFirst`'s default-export singleton API stable (router, all views, all 
 - Rendering: 94 `innerHTML`, 424 inline `style=` → standardise on existing escape helpers (`viewUtils.js`/`markdown.js`) for user-derived content.
 - `functions/` is half TS / half JS — finished by Phase 1 deletions.
 
-## Phase 6 — Test files
+## Phase 6 — Test files ✅
 
-Split monolith specs by topic with shared fixtures in `testSetup.js` (pure moves, no assertion changes):
+Split monolith specs by topic with shared fixtures in `testSetup.js` (pure moves, no assertion changes;
+verified: concatenated `it` blocks byte-identical to originals, test titles multiset unchanged):
 `jobsAndRoles.spec.js` (4,443), `syncAndCrypto.spec.js` (4,101), `partsAndPages.spec.js` (3,446), `publicShops.spec.js` (2,402).
+
+Result — 17 focused files (338–1,182 lines each), each importing only what it uses:
+`rolesAndJobs`, `customers`, `sharedJobs`, `optionsAndLan`, `chat` (from jobsAndRoles) ·
+`cryptoAndKeys`, `qrAndLan`, `deviceSync`, `cloudSync`, `syncMerge` (from syncAndCrypto) ·
+`partsCatalogue`, `customerParts`, `backupAndRouting`, `partsUi` (from partsAndPages) ·
+`shopPublishing`, `shopSync`, `shopDiscovery` (from publicShops).
 
 ## Phase 7 — Docs (optional, last)
 

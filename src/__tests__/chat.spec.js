@@ -1,0 +1,1182 @@
+// @vitest-environment jsdom
+import { describe, it, expect, beforeEach, vi } from 'vitest'
+import { createTestContextMenuApp, resetTestEnv } from './testSetup.js'
+import { CryptoKeys } from '../crypto.js'
+import localFirst, { STORAGE_KEYS, COLLECTIONS, SIGNING_CONTRACTS } from '../localFirst.js'
+import { normalizeVoiceNote, canonicalizeAudioMime, MAX_VOICE_NOTE_DATA_URL_CHARS } from '../core/constants.js'
+import { renderJobsView } from '../views/JobsView.js'
+import { renderJobView } from '../views/JobView.js'
+import { renderHomeView } from '../views/HomeView.js'
+import { matchRoute } from '../router/index.js'
+import { renderChatView } from '../views/ChatView.js'
+import { parseChatShareHashOrQuery, renderChatMessagesToContainer } from '../views/chat/chatHelpers.js'
+import { hasMarkdownFormatting } from '../markdown.js'
+import { createBackgroundRenderGuard, renderSelectedShopFooter } from '../views/viewUtils.js'
+
+describe('Jobs, Bikes, Roles & Routing — chat & voice notes', () => {
+  beforeEach(() => {
+    resetTestEnv()
+  })
+
+  it('defers JobView background sync re-renders while a pointer click is active so buttons are never dropped mid-click', async () => {
+    localFirst.setRole('mechanic', { displayName: 'Sam Gecko', shopName: 'Three Engine Cycles' })
+    await localFirst.saveJob({
+      id: 'job_midclick_guard_1',
+      name: 'Canyon Endurace',
+      status: 'ToDo',
+      theBike: { make: 'Canyon', model: 'Endurace' }
+    })
+
+    const container = document.createElement('div')
+    const detailApp = createTestContextMenuApp()
+    document.body.appendChild(container)
+    document.body.appendChild(detailApp.contextMenuEl)
+    const cleanup = renderJobView(container, detailApp, { id: 'job_midclick_guard_1' })
+    try {
+      const statusBtn = container.querySelector('[data-testid="btn-status-dropdown"]')
+      expect(statusBtn).not.toBeNull()
+
+      // Simulate pointer press inside JobView followed immediately by a live sync event before click completes
+      statusBtn.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }))
+      localFirst.emitChange('multi_device_sync', { hasChanges: true })
+
+      // Button must still be connected (not detached by a mid-click innerHTML wipe)
+      expect(statusBtn.isConnected).toBe(true)
+
+      window.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }))
+      statusBtn.click()
+      expect(statusBtn.getAttribute('aria-expanded')).toBe('true')
+
+      // Context menu Edit Details button also remains connected across a live sync and opens the form
+      const editBtn = detailApp.contextMenuEl.querySelector('[data-testid="nav-menu-edit-details"]')
+      expect(editBtn).not.toBeNull()
+      localFirst.emitChange('multi_device_sync', { hasChanges: true })
+      expect(editBtn.isConnected).toBe(true)
+      editBtn.click()
+
+      expect(container.querySelector('[data-testid="detail-edit-bike-frame"]')).not.toBeNull()
+      await new Promise((r) => setTimeout(r, 15))
+      // Deferred pointer release timer must keep the edit form open
+      expect(container.querySelector('[data-testid="detail-edit-bike-frame"]')).not.toBeNull()
+    } finally {
+      cleanup()
+      container.remove()
+      detailApp.contextMenuEl.remove()
+    }
+  })
+
+  it('reveals the split-pane /chat page once chat is used, switches job/shop/name threads, and supports QR share-link direct chat', async () => {
+    localFirst.setRole('shop', {
+      displayName: 'Alice Owner',
+      shopName: 'Hackney Cycles'
+    })
+    await localFirst.saveJob({
+      id: 'job_chat_1',
+      name: 'Brompton M6L',
+      status: 'ToDo',
+      customer: { name: 'Clara Bell', phone: '07700900111' }
+    })
+    await localFirst.saveJob({
+      id: 'job_chat_2',
+      name: 'Canyon Roadlite',
+      status: 'Booked',
+      customer: { name: 'Sam Hill', phone: '07700900222' }
+    })
+
+    // 1. Before any chat exists, Chat nav link is hidden
+    expect(localFirst.hasUsedChat()).toBe(false)
+    let jobsWrap = document.createElement('div')
+    document.body.appendChild(jobsWrap)
+    let cleanupJobs = renderJobsView(jobsWrap, {})
+    expect(jobsWrap.querySelector('[data-testid="nav-chat-link"]')).toBeNull()
+    cleanupJobs()
+    jobsWrap.remove()
+
+    // 2. Start chatting on both jobs; Chat nav link appears and /chat routes resolve
+    localFirst.postConversationMessage(
+      localFirst.state.jobs.find((j) => j.id === 'job_chat_1'),
+      'Your hinge clamp is ready to fit',
+      { msgId: 'msg_init_1' }
+    )
+    await new Promise((r) => setTimeout(r, 10))
+    localFirst.postConversationMessage(
+      localFirst.state.jobs.find((j) => j.id === 'job_chat_2'),
+      'Checking chain wear now',
+      { msgId: 'msg_init_2' }
+    )
+    expect(localFirst.hasUsedChat()).toBe(true)
+    expect(matchRoute('/chat').route.name).toBe('chat')
+    expect(matchRoute('/chat/job_chat_1').route.name).toBe('chat-thread')
+
+    const jobDetailWrap = document.createElement('div')
+    const jobDetailApp = createTestContextMenuApp()
+    document.body.appendChild(jobDetailWrap)
+    const cleanupDetail = renderJobView(jobDetailWrap, jobDetailApp, { id: 'job_chat_1' })
+    const detailChatNav = jobDetailApp.contextMenuEl.querySelector('[data-testid="nav-menu-chats"]')
+    expect(detailChatNav).not.toBeNull()
+    expect(detailChatNav.getAttribute('href')).toContain('/chat/job_chat_1')
+    cleanupDetail()
+    jobDetailWrap.remove()
+
+    // 3. Render split-pane ChatView: conversations (job/shop/name) on left, active thread on right
+    const chatWrap = document.createElement('div')
+    document.body.appendChild(chatWrap)
+    const cleanupChat = renderChatView(chatWrap, {})
+    try {
+      const items = Array.from(chatWrap.querySelectorAll('[data-testid="chat-conv-item"]'))
+      expect(items.length).toBe(2)
+      const listText = chatWrap.querySelector('[data-testid="chat-conversations-list"]').textContent
+      expect(listText).toContain('Brompton M6L')
+      expect(listText).toContain('Hackney Cycles')
+      expect(listText).toContain('Clara Bell')
+      expect(listText).toContain('Canyon Roadlite')
+      expect(listText).toContain('Sam Hill')
+
+      // Click Brompton M6L on left -> right pane switches to that thread
+      const bromptonBtn = items.find((el) => el.getAttribute('data-conv-id') === 'job_chat_1')
+      bromptonBtn.click()
+      expect(chatWrap.querySelector('[data-testid="chat-active-title"]').textContent).toBe('Brompton M6L')
+      expect(chatWrap.querySelector('[data-testid="chat-conversation-pane"]').textContent).toContain(
+        'Your hinge clamp is ready to fit'
+      )
+
+      // Send a message from right pane -> updates thread & underlying job
+      const msgInput = chatWrap.querySelector('[data-testid="chat-page-msg-input"]')
+      msgInput.value = 'Ready for collection at 5pm!'
+      chatWrap.querySelector('[data-testid="btn-send-chat-page"]').click()
+      expect(chatWrap.querySelector('#chat-page-messages').textContent).toContain(
+        'Ready for collection at 5pm!'
+      )
+      expect(
+        Object.values(localFirst.state.jobs.find((j) => j.id === 'job_chat_1').chat || {}).some(
+          (m) => m.txt === 'Ready for collection at 5pm!'
+        )
+      ).toBe(true)
+
+      // 4. Generate a Share Chat QR code & link
+      const topicInput = chatWrap.querySelector('[data-testid="chat-qr-topic-input"]')
+      topicInput.value = 'Wheel Build Enquiry'
+      chatWrap.querySelector('[data-testid="btn-new-chat-qr"]').click()
+      await new Promise((r) => setTimeout(r, 20))
+
+      const qrPanel = chatWrap.querySelector('[data-testid="chat-share-qr-panel"]')
+      expect(qrPanel).not.toBeNull()
+      expect(chatWrap.querySelector('[data-testid="chat-share-qr-svg"] svg')).not.toBeNull()
+      const shareUrl = chatWrap.querySelector('[data-testid="chat-share-url-input"]').value
+      expect(shareUrl).toContain('/chat#chat?col=')
+      const parsedShare = parseChatShareHashOrQuery(shareUrl)
+      expect(parsedShare).toMatchObject({
+        topic: 'Wheel Build Enquiry',
+        shopName: 'Hackney Cycles',
+        creatorName: 'Alice Owner'
+      })
+
+      // Ensure directChats sync across devices & tombstones work cleanly
+      const buckets = localFirst.splitPayloadIntoBuckets(localFirst.getPayloadFromState())
+      const assembled = localFirst.assembleBucketsIntoPayload(buckets)
+      expect(assembled.directChats?.some((dc) => dc.title === 'Wheel Build Enquiry')).toBe(true)
+
+      // 5. Right-click or long-press on a conversation deletes it cleanly
+      // Right-click (contextmenu) deletes a job conversation (clears chat + preserves job)
+      const bromptonConvBtn = Array.from(
+        chatWrap.querySelectorAll('[data-testid="chat-conv-item"]')
+      ).find((el) => el.getAttribute('data-conv-id') === 'job_chat_1')
+      expect(bromptonConvBtn).toBeDefined()
+      bromptonConvBtn.dispatchEvent(
+        new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 60, clientY: 80 })
+      )
+      const ctxMenu = chatWrap.querySelector('[data-testid="chat-context-menu"]')
+      expect(ctxMenu).not.toBeNull()
+      chatWrap.querySelector('[data-testid="chat-context-delete"]').click()
+
+      // Job itself still exists with cleared chat and tombstone timestamp so old messages stay cleared on sync
+      const preservedJob = localFirst.state.jobs.find((j) => j.id === 'job_chat_1')
+      expect(preservedJob).toBeDefined()
+      expect(Object.keys(preservedJob.chat || {}).length).toBe(0)
+      expect(preservedJob.chatClearedAt).toBeGreaterThan(0)
+      expect(
+        Array.from(chatWrap.querySelectorAll('[data-testid="chat-conv-item"]')).some(
+          (el) => el.getAttribute('data-conv-id') === 'job_chat_1'
+        )
+      ).toBe(false)
+
+      // 500ms long-press on a direct QR chat deletes the direct chat + records tombstone
+      const directChatId = localFirst.state.directChats[0].id
+      const directBtn = Array.from(
+        chatWrap.querySelectorAll('[data-testid="chat-conv-item"]')
+      ).find((el) => el.getAttribute('data-conv-id') === directChatId)
+      expect(directBtn).toBeDefined()
+      directBtn.dispatchEvent(
+        new MouseEvent('mousedown', { bubbles: true, button: 0, clientX: 50, clientY: 90 })
+      )
+      await new Promise((r) => setTimeout(r, 560))
+      directBtn.dispatchEvent(
+        new MouseEvent('mouseup', { bubbles: true, button: 0, clientX: 50, clientY: 90 })
+      )
+      expect(chatWrap.querySelector('[data-testid="chat-context-menu"]')).not.toBeNull()
+      chatWrap.querySelector('[data-testid="chat-context-delete"]').click()
+      expect(localFirst.state.directChats.some((dc) => dc.id === directChatId)).toBe(false)
+      expect(localFirst.state.deletedDirectChatIds).toContain(directChatId)
+
+      // 6. Simulate a brand-new person opening the shared QR/link on their device
+      resetTestEnv()
+      window.history.replaceState({}, '', `/chat#chat?${shareUrl.split('#chat?')[1]}`)
+      const guestWrap = document.createElement('div')
+      document.body.appendChild(guestWrap)
+      const cleanupGuest = renderChatView(guestWrap, {})
+      try {
+        await new Promise((r) => setTimeout(r, 30))
+        expect(guestWrap.querySelector('[data-testid="chat-active-title"]').textContent).toBe(
+          'Wheel Build Enquiry'
+        )
+        expect(guestWrap.querySelector('[data-testid="chat-active-meta"]').textContent).toContain(
+          'Hackney Cycles'
+        )
+        const guestNameEl = guestWrap.querySelector('[data-testid="chat-guest-name-input"]')
+        if (guestNameEl) guestNameEl.value = 'Morgan Rider'
+        guestWrap.querySelector('[data-testid="chat-page-msg-input"]').value =
+          'Hi Alice, can you build 32h rims?'
+        guestWrap.querySelector('[data-testid="btn-send-chat-page"]').click()
+
+        expect(guestWrap.querySelector('#chat-page-messages').textContent).toContain(
+          'Hi Alice, can you build 32h rims?'
+        )
+        expect(localFirst.state.directChats.length).toBe(1)
+        expect(
+          Object.values(localFirst.state.directChats[0].chat || {}).some(
+            (m) => m.txt === 'Hi Alice, can you build 32h rims?'
+          )
+        ).toBe(true)
+      } finally {
+        cleanupGuest()
+        guestWrap.remove()
+        window.history.replaceState({}, '', '/')
+      }
+    } finally {
+      cleanupChat()
+      chatWrap.remove()
+    }
+  })
+
+  it('keeps the conversation list scrolled in place when selecting another conversation', async () => {
+    localFirst.setRole('shop', {
+      displayName: 'Alice Owner',
+      shopName: 'Hackney Cycles'
+    })
+    await localFirst.saveJob({
+      id: 'job_chat_scroll_1',
+      name: 'Brompton M6L',
+      status: 'ToDo',
+      customer: { name: 'Clara Bell', phone: '07700900111' }
+    })
+    await localFirst.saveJob({
+      id: 'job_chat_scroll_2',
+      name: 'Canyon Roadlite',
+      status: 'Booked',
+      customer: { name: 'Sam Hill', phone: '07700900222' }
+    })
+    localFirst.postConversationMessage(
+      localFirst.state.jobs.find((j) => j.id === 'job_chat_scroll_1'),
+      'Hinge clamp ready',
+      { msgId: 'msg_scroll_1' }
+    )
+    localFirst.postConversationMessage(
+      localFirst.state.jobs.find((j) => j.id === 'job_chat_scroll_2'),
+      'Checking chain wear',
+      { msgId: 'msg_scroll_2' }
+    )
+
+    const chatWrap = document.createElement('div')
+    document.body.appendChild(chatWrap)
+    const cleanupChat = renderChatView(chatWrap, {})
+    try {
+      const listEl = chatWrap.querySelector('[data-testid="chat-conversations-list"]')
+      listEl.scrollTop = 140
+      const otherBtn = Array.from(
+        chatWrap.querySelectorAll('[data-testid="chat-conv-item"]')
+      ).find((el) => !el.classList.contains('is-active'))
+      otherBtn.click()
+
+      // Selecting a conversation re-renders the view, but must not reset the list to the top
+      const nextListEl = chatWrap.querySelector('[data-testid="chat-conversations-list"]')
+      expect(nextListEl).not.toBe(listEl)
+      expect(nextListEl.scrollTop).toBe(140)
+    } finally {
+      cleanupChat()
+      chatWrap.remove()
+    }
+  })
+
+  it('notifies the other participant when a conversation is deleted so they are not left hanging', async () => {
+    localFirst.setRole('shop', {
+      displayName: 'Alice Owner',
+      shopName: 'Hackney Cycles'
+    })
+    const { conversation: shopDirect } = await localFirst.createDirectChat({
+      title: 'Frame Sizing Question'
+    })
+    const docId = shopDirect.sharing.docId
+    const password = shopDirect.sharing.password
+
+    // Mock Firestore /job_chats/{docId}/messages so Device A's delete writes an E2EE envelope that Device B receives
+    const chatMessagesDocs = new Map()
+    const listeners = new Set()
+    const makeMockDb = () => ({
+      collection: (col) => ({
+        doc: (id) => ({
+          get: async () => ({ exists: col === 'shared_jobs' && id === docId, data: () => ({}) }),
+          onSnapshot: () => () => {},
+          collection: (subCol) => ({
+            doc: (msgId) => ({
+              set: async (data) => {
+                if (col !== 'job_chats' || id !== docId || subCol !== 'messages') return
+                chatMessagesDocs.set(msgId, data)
+                const snap = {
+                  docs: Array.from(chatMessagesDocs.entries()).map(([k, v]) => ({
+                    id: k,
+                    data: () => v
+                  }))
+                }
+                listeners.forEach((cb) => cb(snap))
+              }
+            }),
+            onSnapshot: (cb) => {
+              if (col !== 'job_chats' || id !== docId || subCol !== 'messages') return () => {}
+              listeners.add(cb)
+              cb({
+                docs: Array.from(chatMessagesDocs.entries()).map(([k, v]) => ({
+                  id: k,
+                  data: () => v
+                }))
+              })
+              return () => listeners.delete(cb)
+            }
+          })
+        })
+      })
+    })
+
+    const origInit = localFirst.SyncTargets.Firestore.init
+    const origDb = localFirst.SyncTargets.Firestore.db
+    localFirst.SyncTargets.Firestore.init = async function () {
+      this.db = makeMockDb()
+      return this.db
+    }
+    localFirst.SyncTargets.Firestore.db = makeMockDb()
+
+    try {
+      // Alice deletes the conversation on her side -> emits encrypted signed conversation_ended envelope
+      // plus signed deleteSharedConversation cleanup call
+      const cloudCalls = []
+      const origCallCloudFn = localFirst.callCloudFunction
+      localFirst.callCloudFunction = async (fnName, data) => {
+        cloudCalls.push({ fnName, data })
+        return { success: true, docId: data?.docId, serverDeleted: false, remainingCount: 1 }
+      }
+      try {
+        expect(localFirst.deleteConversation(shopDirect.id)).toBe(true)
+        await vi.waitFor(() => {
+          expect(chatMessagesDocs.size).toBe(1)
+          expect(
+            cloudCalls.some(
+              (c) => c.fnName === 'deleteSharedConversation' && c.data?.docId === docId
+            )
+          ).toBe(true)
+        })
+        const delCall = cloudCalls.find(
+          (c) => c.fnName === 'deleteSharedConversation' && c.data?.docId === docId
+        )
+        expect(delCall).toBeDefined()
+        expect(delCall.data.docId).toBe(docId)
+        expect(delCall.data.deleteShareDoc).toBe(true)
+        expect(delCall.data.signature).toBeTruthy()
+        expect(
+          await CryptoKeys.verifySignature(
+            delCall.data.participantPublicKey,
+            delCall.data.signature,
+            SIGNING_CONTRACTS.deleteSharedConversation(docId, true, delCall.data.timestamp)
+          )
+        ).toBe(true)
+      } finally {
+        localFirst.callCloudFunction = origCallCloudFn
+      }
+
+      // Offline conversation deletes queue cleanly and flush when back online
+      const origOnLine = navigator.onLine
+      Object.defineProperty(navigator, 'onLine', { configurable: true, value: false })
+      try {
+        const offlineRes = await localFirst.SyncTargets.Firestore.requestSharedConversationDeletion(
+          'doc_offline_cleanup_1',
+          { deleteShareDoc: true }
+        )
+        expect(offlineRes.queuedOffline).toBe(true)
+        expect(localFirst.SyncTargets.Firestore.getOfflineChatDeleteOutbox().length).toBe(1)
+      } finally {
+        Object.defineProperty(navigator, 'onLine', { configurable: true, value: origOnLine })
+      }
+      const flushedCalls = []
+      const origCallOfflineFlush = localFirst.callCloudFunction
+      localFirst.callCloudFunction = async (fnName, data) => {
+        flushedCalls.push({ fnName, data })
+        return { success: true, serverDeleted: true }
+      }
+      try {
+        const flushRes = await localFirst.flushOfflineQueues()
+        expect(flushRes.chatDeletesFlushed).toBe(1)
+        expect(localFirst.SyncTargets.Firestore.getOfflineChatDeleteOutbox().length).toBe(0)
+        expect(flushedCalls.some((c) => c.data?.docId === 'doc_offline_cleanup_1')).toBe(true)
+      } finally {
+        localFirst.callCloudFunction = origCallOfflineFlush
+      }
+
+      // Switch to guest/other device key so messages appear from a different participant
+      resetTestEnv()
+      const origKp = CryptoKeys.getOrCreateUserKeyPair
+      let peerKeyPair = null
+      CryptoKeys.getOrCreateUserKeyPair = async () => {
+        if (!peerKeyPair) {
+          peerKeyPair = await window.crypto.subtle.generateKey(
+            { name: 'ECDSA', namedCurve: 'P-256' },
+            true,
+            ['sign', 'verify']
+          )
+        }
+        const spki = await window.crypto.subtle.exportKey('spki', peerKeyPair.publicKey)
+        const pkB64 = btoa(String.fromCharCode(...new Uint8Array(spki)))
+        localFirst.CLIENT_ID = pkB64
+        return { privateKey: peerKeyPair.privateKey, publicKey: peerKeyPair.publicKey, publicKeyBase64: pkB64 }
+      }
+      localFirst.SyncTargets.Firestore.init = async function () {
+        this.db = makeMockDb()
+        return this.db
+      }
+      localFirst.SyncTargets.Firestore.db = makeMockDb()
+
+      try {
+        await localFirst.joinDirectChatFromParams({
+          docId,
+          password,
+          topic: 'Frame Sizing Question',
+          shopName: 'Hackney Cycles',
+          creatorName: 'Alice Owner'
+        })
+        const peerWrap = document.createElement('div')
+        document.body.appendChild(peerWrap)
+        const cleanupPeer = renderChatView(peerWrap, {})
+        try {
+          await new Promise((r) => setTimeout(r, 60))
+          const endedBanner = peerWrap.querySelector('[data-testid="conversation-ended-banner"]')
+          expect(endedBanner).not.toBeNull()
+          expect(endedBanner.textContent).toContain('Alice Owner ended this conversation')
+          expect(peerWrap.querySelector('[data-testid="chat-conv-ended-badge"]')).not.toBeNull()
+          expect(peerWrap.querySelector('[data-testid="chat-page-msg-input"]').disabled).toBe(true)
+          expect(peerWrap.querySelector('[data-testid="btn-send-chat-page"]').disabled).toBe(true)
+
+          // Same ended indicator and disabled composer render inside JobView when a shared job chat ends
+          await localFirst.saveJob({
+            id: 'job_peer_ended',
+            name: 'Surly Disc Trucker',
+            status: 'ToDo',
+            conversationEnded: {
+              endedAt: Date.now(),
+              endedByName: 'Alice Owner'
+            }
+          })
+          const jobWrap = document.createElement('div')
+          document.body.appendChild(jobWrap)
+          const cleanupJob = renderJobView(jobWrap, {}, { id: 'job_peer_ended' })
+          try {
+            const jobEndedBanner = jobWrap.querySelector('[data-testid="conversation-ended-banner"]')
+            expect(jobEndedBanner).not.toBeNull()
+            expect(jobEndedBanner.textContent).toContain('Alice Owner ended this conversation')
+            expect(jobWrap.querySelector('#chat-msg-input').disabled).toBe(true)
+            expect(jobWrap.querySelector('#btn-send-chat').disabled).toBe(true)
+          } finally {
+            cleanupJob()
+            jobWrap.remove()
+          }
+
+          // Clicking Remove dismisses the ended conversation locally
+          peerWrap.querySelector('[data-testid="btn-remove-ended-conv"]').click()
+          expect(localFirst.state.directChats.length).toBe(0)
+        } finally {
+          cleanupPeer()
+          peerWrap.remove()
+        }
+      } finally {
+        CryptoKeys.getOrCreateUserKeyPair = origKp
+      }
+    } finally {
+      localFirst.SyncTargets.Firestore.init = origInit
+      localFirst.SyncTargets.Firestore.db = origDb
+    }
+  })
+
+  it('records, AES-GCM encrypts, ECDSA signs, syncs, and safely plays voice notes in ChatView and JobView', async () => {
+    localFirst.setRole('shop', {
+      displayName: 'Alice Owner',
+      shopName: 'Hackney Cycles'
+    })
+    const { conversation: shopDirect } = await localFirst.createDirectChat({
+      title: 'Suspension Squeak Chat'
+    })
+    const docId = shopDirect.sharing.docId
+    const password = shopDirect.sharing.password
+
+    // Reject unsafe non-audio URIs and oversized voice payloads
+    expect(normalizeVoiceNote({ dataUrl: 'javascript:alert(1)', durationSec: 3 })).toBeNull()
+    expect(normalizeVoiceNote({ dataUrl: 'https://evil.test/audio.mp3', durationSec: 3 })).toBeNull()
+    expect(
+      normalizeVoiceNote({
+        dataUrl: 'data:audio/webm;base64,' + 'A'.repeat(MAX_VOICE_NOTE_DATA_URL_CHARS + 10),
+        durationSec: 120
+      })
+    ).toBeNull()
+    const oversizedErr = await localFirst.SyncTargets.Firestore.sendSharedHabitMessage(
+      docId,
+      '',
+      'Alice Owner',
+      password,
+      'msg_too_big',
+      {
+        voiceNote: {
+          dataUrl: 'data:audio/webm;base64,' + 'A'.repeat(MAX_VOICE_NOTE_DATA_URL_CHARS + 50),
+          durationSec: 120
+        }
+      }
+    ).catch((e) => e)
+    expect(oversizedErr).toBeInstanceOf(Error)
+
+    // Mock Firestore /job_chats/{docId}/messages to verify wire ciphertext is ENC:... & peer decrypts audio
+    const storedEnvelopes = []
+    const origInit = localFirst.SyncTargets.Firestore.init
+    const origDb = localFirst.SyncTargets.Firestore.db
+    const mockDb = {
+      collection: () => ({
+        doc: () => ({
+          get: async () => ({ exists: false, data: () => ({}) }),
+          collection: () => ({
+            doc: (msgId) => ({
+              set: async (data) => {
+                storedEnvelopes.push({ msgId, ...data })
+              }
+            })
+          })
+        })
+      })
+    }
+    localFirst.SyncTargets.Firestore.init = async function () {
+      this.db = mockDb
+      return mockDb
+    }
+    localFirst.SyncTargets.Firestore.db = mockDb
+
+    // Mock MediaRecorder + navigator.mediaDevices.getUserMedia
+    const origMediaDevices = navigator.mediaDevices
+    const origMediaRecorder = window.MediaRecorder
+    let stoppedTrackCount = 0
+    class FakeMediaRecorder {
+      constructor(stream, opts = {}) {
+        this.stream = stream
+        this.mimeType = opts.mimeType || 'audio/webm'
+        this.state = 'inactive'
+        this.ondataavailable = null
+        this.onstop = null
+      }
+      start() {
+        this.state = 'recording'
+      }
+      stop() {
+        this.state = 'inactive'
+        const sampleBytes = new Uint8Array([0x1a, 0x45, 0xdf, 0xa3, 1, 2, 3, 4])
+        if (this.ondataavailable) {
+          this.ondataavailable({ data: new Blob([sampleBytes], { type: this.mimeType }) })
+        }
+        if (this.onstop) this.onstop()
+      }
+    }
+    FakeMediaRecorder.isTypeSupported = (m) => m === 'audio/webm;codecs=opus' || m === 'audio/webm'
+    Object.defineProperty(navigator, 'mediaDevices', {
+      configurable: true,
+      value: {
+        getUserMedia: async () => ({
+          getTracks: () => [{ stop: () => { stoppedTrackCount += 1 } }]
+        })
+      }
+    })
+    window.MediaRecorder = FakeMediaRecorder
+
+    const chatWrap = document.createElement('div')
+    document.body.appendChild(chatWrap)
+    const cleanupChat = renderChatView(chatWrap, {})
+    try {
+      const recBtn = chatWrap.querySelector('[data-testid="btn-record-voice-note"]')
+      expect(recBtn).not.toBeNull()
+      recBtn.click()
+      await new Promise((r) => setTimeout(r, 20))
+      expect(
+        chatWrap.querySelector('[data-testid="btn-record-voice-note"]').getAttribute('data-recording')
+      ).toBe('true')
+      expect(chatWrap.querySelector('[data-testid="btn-cancel-voice-note"]')).not.toBeNull()
+
+      // Stop & send encrypted voice note
+      chatWrap.querySelector('[data-testid="btn-record-voice-note"]').click()
+      await vi.waitFor(
+        () => {
+          expect(storedEnvelopes.length).toBe(1)
+        },
+        { timeout: 5000 }
+      )
+
+      expect(stoppedTrackCount).toBe(1)
+      const audioPlayer = chatWrap.querySelector('[data-testid="chat-voice-note-player"]')
+      expect(audioPlayer).not.toBeNull()
+      expect(audioPlayer.getAttribute('src')).toMatch(/^data:audio\/webm/i)
+
+      // Wire envelope must be zero-knowledge ENC:... (no plaintext data:audio) and ECDSA-verified
+      expect(storedEnvelopes.length).toBe(1)
+      const wire = storedEnvelopes[0]
+      expect(wire.ciphertext.startsWith('ENC:')).toBe(true)
+      expect(wire.ciphertext).not.toContain('data:audio')
+      const sigOk = await CryptoKeys.verifySignature(
+        wire.writerPublicKey,
+        wire.signature,
+        `${docId}:${wire.msgId}:${wire.ciphertext}`
+      )
+      expect(sigOk).toBe(true)
+
+      const decrypted = await CryptoKeys.decryptChatMessage(wire.ciphertext, password)
+      expect(decrypted.voiceNote?.dataUrl).toMatch(/^data:audio\/webm/i)
+      expect(decrypted.voiceNote?.durationSec).toBeGreaterThanOrEqual(1)
+
+      // JobView also supports voice note recording and encrypted playback
+      await localFirst.saveJob({
+        id: 'job_voice_1',
+        name: 'Brompton P Line',
+        status: 'ToDo',
+        chat: shopDirect.chat
+      })
+      const jobWrap = document.createElement('div')
+      document.body.appendChild(jobWrap)
+      const cleanupJob = renderJobView(jobWrap, {}, { id: 'job_voice_1' })
+      try {
+        expect(jobWrap.querySelector('[data-testid="chat-voice-note-player"]')).not.toBeNull()
+        expect(jobWrap.querySelector('[data-testid="btn-record-voice-note"]')).not.toBeNull()
+      } finally {
+        cleanupJob()
+        jobWrap.remove()
+      }
+    } finally {
+      cleanupChat()
+      chatWrap.remove()
+      Object.defineProperty(navigator, 'mediaDevices', {
+        configurable: true,
+        value: origMediaDevices
+      })
+      window.MediaRecorder = origMediaRecorder
+      localFirst.SyncTargets.Firestore.init = origInit
+      localFirst.SyncTargets.Firestore.db = origDb
+    }
+  })
+
+  it('normalizes browser audio MIME params, keeps playing audio alive across live updates, and avoids ChatView subscribe crashes', async () => {
+    expect(canonicalizeAudioMime('audio/mp4; codecs="mp4a.40.2"')).toBe(
+      'audio/mp4;codecs=mp4a.40.2'
+    )
+    expect(canonicalizeAudioMime('audio/webm; codecs=opus')).toBe('audio/webm;codecs=opus')
+
+    const safariNote = normalizeVoiceNote({
+      dataUrl: 'data:audio/mp4; codecs="mp4a.40.2";base64, AAAA BBBB == ',
+      mimeType: 'audio/mp4; codecs="mp4a.40.2"',
+      durationSec: 4
+    })
+    expect(safariNote).not.toBeNull()
+    expect(safariNote.dataUrl).toBe('data:audio/mp4;codecs=mp4a.40.2;base64,AAAABBBB==')
+    expect(safariNote.mimeType).toBe('audio/mp4;codecs=mp4a.40.2')
+
+    const listEl = document.createElement('div')
+    document.body.appendChild(listEl)
+    const initialMsgs = [
+      {
+        msgId: 'msg_audio_1',
+        senderName: 'Cyclist',
+        senderRole: 'customer',
+        timestamp: 1000,
+        voiceNote: safariNote
+      }
+    ]
+    renderChatMessagesToContainer(listEl, initialMsgs, { role: 'shop' })
+    const liveAudioEl = listEl.querySelector('[data-testid="chat-voice-note-player"]')
+    const playBtn = listEl.querySelector('[data-testid="btn-play-voice-note"]')
+    const readoutEl = listEl.querySelector('[data-testid="chat-voice-time-readout"]')
+    expect(liveAudioEl).not.toBeNull()
+    expect(playBtn).not.toBeNull()
+    expect(readoutEl?.textContent).toBe('0:00 / 0:04')
+
+    let playCalled = 0
+    liveAudioEl.play = () => {
+      playCalled += 1
+      return Promise.resolve()
+    }
+    playBtn.click()
+    expect(playCalled).toBe(1)
+
+    // Simulate active playback in JSDOM
+    Object.defineProperty(liveAudioEl, 'paused', { configurable: true, get: () => false })
+    Object.defineProperty(liveAudioEl, 'ended', { configurable: true, get: () => false })
+
+    // Adding a second message incrementally must NOT replace the playing <audio> element
+    renderChatMessagesToContainer(
+      listEl,
+      [
+        ...initialMsgs,
+        {
+          msgId: 'msg_text_2',
+          senderName: 'Shop',
+          senderRole: 'shop',
+          timestamp: 2000,
+          text: 'Got it!'
+        }
+      ],
+      { role: 'shop' }
+    )
+    expect(listEl.querySelectorAll('.chat-msg-item')).toHaveLength(2)
+    expect(listEl.querySelector('[data-testid="chat-voice-note-player"]')).toBe(liveAudioEl)
+
+    // createBackgroundRenderGuard defers full re-renders while audio is playing, then runs on pause
+    let bgRenders = 0
+    const guard = createBackgroundRenderGuard(listEl, () => {
+      bgRenders += 1
+    })
+    expect(guard.schedule()).toBe(false)
+    expect(bgRenders).toBe(0)
+    Object.defineProperty(liveAudioEl, 'paused', { configurable: true, get: () => true })
+    liveAudioEl.dispatchEvent(new Event('pause'))
+    await new Promise((r) => setTimeout(r, 15))
+    expect(bgRenders).toBe(1)
+    guard.destroy()
+
+    // Fallback error box shows after exhausting stage 0 -> 1 -> 2
+    liveAudioEl.dispatchEvent(new Event('error'))
+    liveAudioEl.dispatchEvent(new Event('error'))
+    liveAudioEl.dispatchEvent(new Event('error'))
+    const errBox = listEl.querySelector('[data-testid="chat-voice-error"]')
+    expect(errBox.hidden).toBe(false)
+    expect(errBox.textContent).toContain('Unable to play')
+
+    // ChatView bgRenderGuard handles localFirst.saveState() subscribe events cleanly
+    localFirst.setRole('shop', { displayName: 'Bike Shop' })
+    await localFirst.saveJob({
+      id: 'job_voice_sub',
+      name: 'Chain Check',
+      status: 'ToDo',
+      chat: {
+        msg_1: {
+          txt: 'Voice note (0:04)',
+          voiceNote: safariNote,
+          senderName: 'Cyclist',
+          senderRole: 'customer',
+          timestamp: 1000
+        }
+      }
+    })
+    const chatWrap = document.createElement('div')
+    document.body.appendChild(chatWrap)
+    const cleanupChat = renderChatView(chatWrap, {})
+    try {
+      localFirst.saveState(true)
+      expect(() => localFirst.saveState(true)).not.toThrow()
+      expect(chatWrap.querySelector('[data-testid="chat-voice-note-player"]')).not.toBeNull()
+    } finally {
+      cleanupChat()
+      chatWrap.remove()
+      listEl.remove()
+    }
+  })
+
+  it('lets customers start an ECDH-sealed E2EE chat directly with bike shops listed on the map', async () => {
+    // 1. Bike Shop publishes a signed public bundle with map location, menu item, and booking key
+    const bookingKp = await CryptoKeys.getOrCreateBookingKeyPair()
+    localFirst.setRole('shop', {
+      displayName: 'Canal Cycles',
+      shopName: 'Canal Cycles',
+      geohash: 'gcpvj0du',
+      openingHours: 'Mon-Sat 09:00-18:00',
+      bookingEncryptionPublicKey: bookingKp.publicKeyBase64,
+      bookingEncryptionPrivateKeyJwk: bookingKp.privateKeyJwk
+    })
+    const shopId = localFirst.getActiveShopId()
+    await localFirst.savePart({
+      id: 'part_map_1',
+      title: 'Bronze Service',
+      type: 'Labour',
+      labourPrice: 55,
+      customerSelectable: true
+    })
+    const bundle = await localFirst.buildPublicShopShareBundle()
+    expect(bundle.bookingEncryptionPublicKey).toBe(bookingKp.publicKeyBase64)
+    expect(localFirst.isShopEligibleForPublicMap(bundle)).toBe(true)
+
+    // 2. Switch to Customer context with mocked Firestore shared_jobs + shop_bookings inbox
+    resetTestEnv()
+    const origInit = localFirst.SyncTargets.Firestore.init
+    const origDb = localFirst.SyncTargets.Firestore.db
+    const sharedDocs = new Map()
+    const inboxDocs = []
+
+    const fakeDb = {
+      collection: (colName) => ({
+        doc: (id) => ({
+          id,
+          get: async () => ({
+            exists: colName === COLLECTIONS.SHARED_JOBS ? sharedDocs.has(id) : false,
+            data: () => (colName === COLLECTIONS.SHARED_JOBS ? sharedDocs.get(id) : undefined)
+          }),
+          set: async (data) => {
+            if (colName === COLLECTIONS.SHARED_JOBS) sharedDocs.set(id, data)
+          },
+          collection: () => ({
+            doc: (subId) => ({
+              set: async (subData) => {
+                inboxDocs.push({ shopId: id, requestId: subId, data: subData })
+              },
+              update: async () => {}
+            })
+          })
+        })
+      })
+    }
+    localFirst.SyncTargets.Firestore.init = async () => fakeDb
+    localFirst.SyncTargets.Firestore.db = fakeDb
+    localFirst.setRole('customer', { displayName: 'Robin Rider' })
+
+    const homeWrap = document.createElement('div')
+    document.body.appendChild(homeWrap)
+    const navigatedRoutes = []
+    const fakeApp = {
+      getPublicShops: (cb) => {
+        cb([bundle])
+        return () => {}
+      },
+      router: {
+        push: (url) => navigatedRoutes.push(url)
+      }
+    }
+
+    try {
+      renderHomeView(homeWrap, fakeApp)
+      homeWrap.querySelector('[data-testid="btn-toggle-shop-map"]').click()
+      const mapChatBtn = homeWrap.querySelector(`[data-testid="btn-map-chat-${shopId}"]`)
+      expect(mapChatBtn).not.toBeNull()
+      mapChatBtn.click()
+      await vi.waitFor(() => {
+        expect(navigatedRoutes.some((u) => u.startsWith('/chat/'))).toBe(true)
+      })
+
+      // Redirected to /chat/<docId> and created a direct chat with the shop pre-authorized
+      expect(localFirst.state.directChats.length).toBe(1)
+      const custChat = localFirst.state.directChats[0]
+      expect(custChat.shopId).toBe(shopId)
+      expect(inboxDocs.length).toBe(1)
+
+      const sealedInbox = inboxDocs[0].data
+      expect(sealedInbox.ciphertext.startsWith('ENC:')).toBe(true)
+      expect(sealedInbox.ciphertext).not.toContain(custChat.sharing.password)
+      expect(sealedInbox.ciphertext).not.toContain(custChat.sharing.docId)
+
+      // Calling startDirectChatWithShop again reuses the open thread cleanly
+      const reusedRes = await localFirst.startDirectChatWithShop(bundle)
+      expect(reusedRes.reused).toBe(true)
+      expect(reusedRes.conversation.id).toBe(custChat.id)
+
+      // Selected Shop Footer also offers Chat alongside Book Job
+      await localFirst.applyPublicShopBundleForCustomer(bundle)
+      const footerEl = document.createElement('footer')
+      renderSelectedShopFooter(footerEl, localFirst, { app: fakeApp, pathname: '/' })
+      expect(footerEl.querySelector('[data-testid="footer-chat-shop"]')).not.toBeNull()
+
+      // ChatView shows mapped shop picker for cyclists
+      const chatWrap = document.createElement('div')
+      document.body.appendChild(chatWrap)
+      const cleanupChat = renderChatView(chatWrap, fakeApp)
+      expect(chatWrap.querySelector('[data-testid="chat-map-shop-select"]').value).toBe(shopId)
+      cleanupChat()
+      chatWrap.remove()
+
+      // 3. Bike Shop receives the sealed direct_chat inbox request without creating a fake job
+      resetTestEnv()
+      localFirst.SyncTargets.Firestore.init = async () => fakeDb
+      localFirst.SyncTargets.Firestore.db = fakeDb
+      localFirst.SyncTargets.Firestore._processedBookingReqIds = new Set()
+      localFirst.setRole('shop', {
+        displayName: 'Canal Cycles',
+        shopName: 'Canal Cycles',
+        bookingEncryptionPublicKey: bookingKp.publicKeyBase64,
+        bookingEncryptionPrivateKeyJwk: bookingKp.privateKeyJwk
+      })
+      const privKey = (
+        await CryptoKeys.importBookingKeyPair({
+          privateKeyJwk: bookingKp.privateKeyJwk,
+          publicKeySpki: bookingKp.publicKeyBase64
+        })
+      ).privateKey
+
+      const inboxRes = await localFirst.SyncTargets.Firestore._processIncomingBookingRequest(
+        shopId,
+        inboxDocs[0].requestId,
+        sealedInbox,
+        privKey
+      )
+      expect(inboxRes.imported).toBe(true)
+      expect(inboxRes.directChatId).toBe(custChat.id)
+      expect(localFirst.state.jobs.length).toBe(0)
+      expect(localFirst.state.directChats.length).toBe(1)
+      expect(localFirst.state.directChats[0].shopId).toBe(shopId)
+      expect(localFirst.state.directChats[0].sharing.password).toBe(custChat.sharing.password)
+    } finally {
+      homeWrap.remove()
+      localFirst.SyncTargets.Firestore.init = origInit
+      localFirst.SyncTargets.Firestore.db = origDb
+    }
+  })
+
+  it('shows a conditional green-outlined Markdown preview bubble under chat input only when Markdown is used', async () => {
+    expect(hasMarkdownFormatting('Plain text with spaces   ')).toBe(false)
+    expect(hasMarkdownFormatting('Needs **brake pads** & `cable`')).toBe(true)
+    expect(hasMarkdownFormatting('- Check true\n- Adjust limit screw')).toBe(true)
+
+    localFirst.setRole('shop', { displayName: 'Mechanic Sam' })
+    await localFirst.saveJob({
+      id: 'job_md_preview',
+      name: 'Canyon Grail',
+      status: 'ToDo',
+      chat: {
+        msg_init: {
+          txt: 'Initial check started',
+          senderName: 'Mechanic Sam',
+          senderRole: 'shop',
+          timestamp: 1000
+        }
+      }
+    })
+
+    // 1. JobView draft Markdown preview bubble
+    const jobWrap = document.createElement('div')
+    document.body.appendChild(jobWrap)
+    const cleanupJob = renderJobView(jobWrap, {}, { id: 'job_md_preview' })
+    try {
+      const inp = jobWrap.querySelector('#chat-msg-input')
+      const jobChatList = jobWrap.querySelector('#job-chat-messages')
+      const preview = jobChatList.querySelector('[data-testid="chat-markdown-preview"]')
+      expect(inp).not.toBeNull()
+      expect(preview).not.toBeNull()
+      expect(preview.classList.contains('chat-markdown-preview-bubble')).toBe(true)
+      expect(preview.hidden).toBe(true)
+      expect(jobChatList.querySelectorAll('.chat-msg-item')).toHaveLength(1)
+
+      // Plain text keeps preview hidden
+      inp.value = 'Ready around 4pm'
+      inp.dispatchEvent(new Event('input'))
+      expect(preview.hidden).toBe(true)
+
+      // Typing Markdown reveals sanitized preview bubble inside the chat messages window
+      inp.value = 'Fitted **new chain** & `11-34 cassette` <script>alert(1)</script>'
+      inp.dispatchEvent(new Event('input'))
+      expect(preview.hidden).toBe(false)
+      expect(jobChatList.querySelectorAll('.chat-msg-item')).toHaveLength(1)
+      const bodyHtml = jobWrap.querySelector('[data-testid="chat-markdown-preview-body"]').innerHTML
+      expect(bodyHtml).toContain('<strong>new chain</strong>')
+      expect(bodyHtml).toContain('<code>11-34 cassette</code>')
+      expect(bodyHtml).not.toContain('<script>')
+
+      // Sending clears draft, hides preview, and renders formatted Markdown in chat history
+      jobWrap.querySelector('#btn-send-chat').click()
+      expect(jobWrap.querySelector('[data-testid="chat-markdown-preview"]').hidden).toBe(true)
+      const chatHtml = jobWrap.querySelector('#job-chat-messages').innerHTML
+      expect(chatHtml).toContain('<strong>new chain</strong>')
+      expect(chatHtml).toContain('<code>11-34 cassette</code>')
+    } finally {
+      cleanupJob()
+      jobWrap.remove()
+    }
+
+    // 2. ChatView draft Markdown preview bubble inside #chat-page-messages
+    const chatWrap = document.createElement('div')
+    document.body.appendChild(chatWrap)
+    const cleanupChat = renderChatView(chatWrap, {})
+    try {
+      const inp = chatWrap.querySelector('[data-testid="chat-page-msg-input"]')
+      const chatPageList = chatWrap.querySelector('#chat-page-messages')
+      const preview = chatPageList.querySelector('[data-testid="chat-markdown-preview"]')
+      expect(preview).not.toBeNull()
+      expect(preview.hidden).toBe(true)
+
+      inp.value = '- Rear *hub* serviced'
+      inp.dispatchEvent(new Event('input'))
+      expect(preview.hidden).toBe(false)
+      expect(chatWrap.querySelector('[data-testid="chat-markdown-preview-body"]').innerHTML).toContain(
+        '<li>Rear <em>hub</em> serviced</li>'
+      )
+
+      // Reverting to plain text hides preview again
+      inp.value = 'Rear hub serviced'
+      inp.dispatchEvent(new Event('input'))
+      expect(preview.hidden).toBe(true)
+    } finally {
+      cleanupChat()
+      chatWrap.remove()
+    }
+  })
+
+  it('keeps a separate composer draft per chat and persists it', async () => {
+    localFirst.setRole('shop', {
+      displayName: 'Alice Owner',
+      shopName: 'Hackney Cycles'
+    })
+    await localFirst.saveJob({
+      id: 'job_draft_1',
+      name: 'Draft Bike One',
+      status: 'ToDo',
+      customer: { name: 'Clara Bell' }
+    })
+    await localFirst.saveJob({
+      id: 'job_draft_2',
+      name: 'Draft Bike Two',
+      status: 'ToDo',
+      customer: { name: 'Sam Hill' }
+    })
+    localFirst.postConversationMessage(
+      localFirst.state.jobs.find((j) => j.id === 'job_draft_1'),
+      'First thread message',
+      { msgId: 'msg_draft_1' }
+    )
+    localFirst.postConversationMessage(
+      localFirst.state.jobs.find((j) => j.id === 'job_draft_2'),
+      'Second thread message',
+      { msgId: 'msg_draft_2' }
+    )
+
+    const chatWrap = document.createElement('div')
+    document.body.appendChild(chatWrap)
+    const cleanupChat = renderChatView(chatWrap, {})
+    try {
+      const getConvBtn = (id) =>
+        Array.from(chatWrap.querySelectorAll('[data-testid="chat-conv-item"]')).find(
+          (el) => el.getAttribute('data-conv-id') === id
+        )
+      const getInput = () => chatWrap.querySelector('[data-testid="chat-page-msg-input"]')
+
+      getConvBtn('job_draft_1').click()
+      getInput().value = 'Draft for bike one'
+      getInput().dispatchEvent(new Event('input'))
+
+      getConvBtn('job_draft_2').click()
+      expect(getInput().value).toBe('')
+
+      getInput().value = 'Draft for bike two'
+      getInput().dispatchEvent(new Event('input'))
+
+      getConvBtn('job_draft_1').click()
+      expect(getInput().value).toBe('Draft for bike one')
+      getConvBtn('job_draft_2').click()
+      expect(getInput().value).toBe('Draft for bike two')
+
+      const conversations = localFirst.getChatConversations()
+      expect(conversations.find((c) => c.id === 'job_draft_1').draft).toBe('Draft for bike one')
+      expect(conversations.find((c) => c.id === 'job_draft_2').draft).toBe('Draft for bike two')
+
+      // Drafts live in the persisted local chat data...
+      localFirst.saveState(true)
+      const persisted = JSON.parse(localStorage.getItem(STORAGE_KEYS.STATE))
+      expect(persisted.jobs.find((j) => j.id === 'job_draft_1').chatDraft).toBe(
+        'Draft for bike one'
+      )
+      expect(persisted.jobs.find((j) => j.id === 'job_draft_2').chatDraft).toBe(
+        'Draft for bike two'
+      )
+
+      // ...and survive reloading that payload into state.
+      localFirst.applyPayloadToState(persisted)
+      getConvBtn('job_draft_2').click()
+      getConvBtn('job_draft_1').click()
+      expect(getInput().value).toBe('Draft for bike one')
+
+      // Sending only clears the active chat's draft.
+      chatWrap.querySelector('[data-testid="btn-send-chat-page"]').click()
+      expect(
+        localFirst.getConversationDraft(localFirst.state.jobs.find((j) => j.id === 'job_draft_1'))
+      ).toBe('')
+      expect(
+        localFirst.getConversationDraft(localFirst.state.jobs.find((j) => j.id === 'job_draft_2'))
+      ).toBe('Draft for bike two')
+
+      // Direct chats keep their own draft in the same local chat data.
+      const { conversation: directConversation } = await localFirst.createDirectChat({
+        title: 'Direct Draft Chat',
+        shopName: 'Hackney Cycles'
+      })
+      localFirst.setConversationDraft(directConversation, 'Direct draft text')
+      localFirst.saveState(true)
+      const directPersisted = JSON.parse(localStorage.getItem(STORAGE_KEYS.STATE))
+      expect(
+        directPersisted.directChats.find((dc) => dc.id === directConversation.id).chatDraft
+      ).toBe('Direct draft text')
+      expect(
+        localFirst.getChatConversations().find((c) => c.id === directConversation.id).draft
+      ).toBe('Direct draft text')
+    } finally {
+      cleanupChat()
+      chatWrap.remove()
+    }
+  })
+
+  it('restores job detail chat drafts and keeps them out of shared job payloads', async () => {
+    localFirst.setRole('shop', {
+      displayName: 'Alice Owner',
+      shopName: 'Hackney Cycles'
+    })
+    await localFirst.saveJob({
+      id: 'job_ui_draft',
+      name: 'Detail Draft Bike',
+      status: 'ToDo',
+      customer: { name: 'Casey Rider' }
+    })
+    const job = localFirst.state.jobs.find((j) => j.id === 'job_ui_draft')
+    localFirst.setConversationDraft(job, 'Saved detail draft')
+
+    const jobWrap = document.createElement('div')
+    document.body.appendChild(jobWrap)
+    const cleanupJob = renderJobView(jobWrap, {}, { id: 'job_ui_draft' })
+    try {
+      const input = jobWrap.querySelector('#chat-msg-input')
+      expect(input.value).toBe('Saved detail draft')
+
+      input.value = 'Updated detail draft'
+      input.dispatchEvent(new Event('input'))
+      expect(
+        localFirst.getConversationDraft(localFirst.state.jobs.find((j) => j.id === 'job_ui_draft'))
+      ).toBe('Updated detail draft')
+
+      // Unsent drafts must never be uploaded to the shared customer job.
+      const sharedPayload = localFirst.getPerHabitPayload(
+        localFirst.state.jobs.find((j) => j.id === 'job_ui_draft')
+      )
+      expect(sharedPayload.chatDraft).toBeUndefined()
+      expect(JSON.stringify(sharedPayload)).not.toContain('Updated detail draft')
+    } finally {
+      cleanupJob()
+      jobWrap.remove()
+    }
+
+    // Re-opening the job restores the saved draft.
+    const reopenedWrap = document.createElement('div')
+    document.body.appendChild(reopenedWrap)
+    const cleanupReopened = renderJobView(reopenedWrap, {}, { id: 'job_ui_draft' })
+    try {
+      expect(reopenedWrap.querySelector('#chat-msg-input').value).toBe('Updated detail draft')
+    } finally {
+      cleanupReopened()
+      reopenedWrap.remove()
+    }
+  })
+})

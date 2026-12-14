@@ -1,0 +1,643 @@
+// @vitest-environment jsdom
+import { describe, it, expect, beforeEach, vi } from 'vitest'
+import { createTestContextMenuApp, resetTestEnv } from './testSetup.js'
+import localFirst, { STATUSES, getStatus, STORAGE_KEYS, COLLECTIONS, SIGNING_CONTRACTS } from '../localFirst.js'
+import { renderJobsView } from '../views/JobsView.js'
+import { renderJobView } from '../views/JobView.js'
+import { renderHomeView } from '../views/HomeView.js'
+import { renderLoginView } from '../views/LoginView.js'
+import { renderRoleOnboarding } from '../views/RoleOnboarding.js'
+import { matchRoute } from '../router/index.js'
+import { shopIdToSlug, slugToShopId, getShopStorefrontPath, getShopBookingPath, html, rawHtml } from '../views/viewUtils.js'
+
+describe('Jobs, Bikes, Roles & Routing — roles, jobs & bikes', () => {
+  beforeEach(() => {
+    resetTestEnv()
+  })
+
+  it('prompts first-time visitors on /jobs to choose Workshop or Rider', () => {
+    const container = document.createElement('div')
+    expect(localFirst.hasRole()).toBe(false)
+
+    renderJobsView(container, {})
+
+    const onboarding = container.querySelector('[data-testid="role-onboarding"]')
+    expect(onboarding).not.toBeNull()
+    expect(onboarding.textContent).toContain('Choose your mode. Data stays on this device; no account is needed.')
+    expect(onboarding.textContent).toContain('Workshop')
+    expect(onboarding.textContent).toContain('Rider')
+    expect(onboarding.textContent).toContain(
+      'Manage your bikes, book repairs, and track live updates from your workshop.'
+    )
+    expect(onboarding.textContent).toContain(
+      'Manage workshop jobs, customers, parts catalogue, and public shop pages.'
+    )
+
+    // Choose "Workshop" -> shows Workshop setup step before proceeding when shopName is unset
+    const nameInput = container.querySelector('#onboarding-display-name')
+    nameInput.value = 'Camden Bikefix'
+    container.querySelector('#btn-choose-shop').click()
+
+    expect(localFirst.hasRole()).toBe(false)
+    const shopSetup = container.querySelector('[data-testid="shop-owner-setup"]')
+    expect(shopSetup).not.toBeNull()
+    expect(shopSetup.textContent).toContain(
+      'Add your shop details to continue. Data stays on this device until you publish or sync.'
+    )
+    expect(container.querySelector('#onboarding-shop-name').value).toBe('Camden Bikefix')
+
+    container.querySelector('#onboarding-owner-name').value = 'Alex'
+    container.querySelector('#onboarding-shop-phone').value = '+44 20 7946 0001'
+    container.querySelector('#onboarding-shop-geohash').value = 'gcpvj0du'
+    container.querySelector('#btn-complete-shop-setup').click()
+
+    expect(localFirst.hasRole()).toBe(true)
+    expect(localFirst.state.role).toBe('shop')
+    expect(localFirst.state.profile.shopName).toBe('Camden Bikefix')
+    expect(localFirst.state.profile.displayName).toBe('Alex')
+    expect(localFirst.state.profile.phone).toBe('+44 20 7946 0001')
+    expect(localFirst.state.profile.geohash).toBe('gcpvj0du')
+    expect(localFirst.state.profile.shopId).toBe('shop_camden_bikefix')
+
+    // Onboarding is replaced by the local-first jobs dashboard
+    expect(container.querySelector('[data-testid="role-onboarding"]')).toBeNull()
+    expect(container.querySelector('[data-testid="shop-owner-setup"]')).toBeNull()
+    expect(container.querySelector('[data-testid="active-role-badge"]')).toBeNull()
+  })
+
+  it('allows selecting Customer role on first visit and persists locally', () => {
+    const container = document.createElement('div')
+    renderJobsView(container, {})
+
+    container.querySelector('#btn-choose-customer').click()
+
+    expect(localFirst.state.role).toBe('customer')
+    const rawSaved = localStorage.getItem(localFirst.STORAGE_KEY)
+    expect(rawSaved).toBeTruthy()
+    const parsed = JSON.parse(rawSaved)
+    expect(parsed.version).toBe(3)
+    expect(parsed.role).toBe('customer')
+  })
+
+  it('creates, updates status, logs notes, and persists repair jobs 100% locally', async () => {
+    const container = document.createElement('div')
+    localFirst.setRole('shop', { displayName: 'Bikefix Workshop' })
+
+    renderJobsView(container, {}, {}, { section: 'new-job' })
+    expect(container.querySelector('[data-testid="create-job-panel"]')).not.toBeNull()
+
+    container.querySelector('#new-bike-make').value = 'Brompton'
+    container.querySelector('#new-bike-model').value = 'C Line'
+    container.querySelector('#new-customer-name').value = 'Sarah'
+    container.querySelector('#new-job-notes').value = 'Replace rear brake cable'
+
+    container.querySelector('[data-testid="btn-save-new-job"]').click()
+
+    expect(localFirst.state.habits.length).toBe(1)
+    const job = localFirst.state.habits[0]
+    expect(job.name).toBe('Brompton C Line')
+    expect(job.customer.name).toBe('Sarah')
+    expect(job.services).toEqual([])
+    expect(job.maxPrice).toBe(45)
+    expect(getStatus(job)).toBe('Booked')
+
+    // Update status locally to Ready
+    await localFirst.updateJobStatus(job.id, 'Ready', 'Bike is ready for collection')
+    expect(getStatus(localFirst.state.habits[0])).toBe('Ready')
+
+    // Render single JobView and verify details
+    const detailContainer = document.createElement('div')
+    renderJobView(detailContainer, {}, { id: job.id })
+    expect(
+      detailContainer.querySelector('[data-testid="job-current-status"]').textContent
+    ).toBe('Ready')
+    expect(detailContainer.textContent).toContain('Brompton C Line')
+  })
+
+  it('separates reusable bikes from jobs and tracks both past jobs and customer bike history', async () => {
+    localFirst.setRole('customer', { displayName: 'Alex' })
+
+    // 1. Add a reusable bike
+    const savedBike = await localFirst.saveBike({
+      make: 'Brompton',
+      model: 'C Line Explore',
+      color: '#009688',
+      customer: { name: 'Alex' }
+    })
+    expect(localFirst.state.bikes.length).toBe(1)
+    expect(savedBike.id).toBeTruthy()
+
+    // 2. Customer adds past bike history (e.g. previous maintenance done)
+    await localFirst.addBikeHistoryEntry(savedBike.id, {
+      date: '2026-04-12',
+      title: 'Fitted Schwalbe Marathon Racer tyres',
+      notes: 'Front and rear tyres + tubes'
+    })
+
+    // 3. Create two separate jobs reusing the exact same bike
+    await localFirst.saveJob({
+      id: 'job_spring_tuneup',
+      name: 'Spring Tune-Up',
+      bike: savedBike.id,
+      services: [{ title: 'Gear Adjustment', price: 25, num: 1 }],
+      status: 'Collected',
+      createdAt: '2026-06-01'
+    })
+
+    await localFirst.saveJob({
+      id: 'job_autumn_service',
+      name: 'Autumn Service',
+      bike: savedBike.id,
+      services: [{ title: 'Brake Pads & Chain', price: 65, num: 1 }],
+      status: 'ToDo',
+      createdAt: '2026-11-19'
+    })
+
+    // Still only 1 reusable bike in state.bikes, linked to 2 jobs
+    expect(localFirst.state.bikes.length).toBe(1)
+    const bikeJobs = localFirst.getJobsForBike(savedBike.id)
+    expect(bikeJobs.length).toBe(2)
+
+    // Full bike history includes both the 2 workshop jobs and the customer's manual entry
+    const fullHistory = localFirst.getBikeFullHistory(savedBike.id)
+    expect(fullHistory.length).toBe(3)
+    expect(fullHistory.some((h) => h.title.includes('Schwalbe Marathon Racer'))).toBe(true)
+    expect(fullHistory.some((h) => h.title.includes('Gear Adjustment'))).toBe(true)
+    expect(fullHistory.some((h) => h.title.includes('Brake Pads & Chain'))).toBe(true)
+
+    // 4. Customer can also add bike history directly from the JobView UI
+    const detailContainer = document.createElement('div')
+    renderJobView(detailContainer, {}, { id: 'job_autumn_service' })
+    expect(detailContainer.querySelector('[data-testid="job-bike-history-card"]')).not.toBeNull()
+
+    detailContainer.querySelector('#job-bh-title').value = 'Oiled chain and checked hinge clamps'
+    detailContainer.querySelector('#job-bh-notes').value = 'Done at home'
+    detailContainer.querySelector('[data-testid="btn-job-add-bike-history"]').click()
+
+    await new Promise((r) => setTimeout(r, 20))
+    const updatedHistory = localFirst.getBikeFullHistory(savedBike.id)
+    expect(updatedHistory.length).toBe(4)
+    expect(
+      detailContainer.querySelector('[data-testid="job-bike-history-list"]').textContent
+    ).toContain('Oiled chain and checked hinge clamps')
+  })
+
+  it('enforces role-specific job visibility and defaults shop owners to Booked jobs', async () => {
+    // Seed 3 jobs: 1 Booked (shop), 1 ToDo (shop), 1 Customer job (Ready)
+    localFirst.setRole('shop', { displayName: 'Bikefix Owner' })
+    await localFirst.saveJob({
+      id: 'job_booked_1',
+      name: 'Trek FX (Booked)',
+      customer: { name: 'Other Customer' },
+      createdByRole: 'shop',
+      status: 'Booked'
+    })
+    await localFirst.saveJob({
+      id: 'job_todo_1',
+      name: 'Specialized Sirrus (ToDo)',
+      customer: { name: 'Other Customer' },
+      createdByRole: 'shop',
+      status: 'ToDo'
+    })
+    await localFirst.saveJob({
+      id: 'job_customer_own',
+      name: 'Alex Brompton',
+      customer: { name: 'Alex' },
+      createdByRole: 'customer',
+      status: 'Ready'
+    })
+    await localFirst.saveJob({
+      id: 'job_collected_staff',
+      name: 'Collected Trek',
+      createdByRole: 'shop',
+      status: 'Collected'
+    })
+
+    // 1. Workshop defaults to Booked when no previous status tab has been picked on this device.
+    const shopContainer = document.createElement('div')
+    renderJobsView(shopContainer, {})
+    expect(shopContainer.querySelector('[data-testid="shop-jobs-filter-bar"]')).not.toBeNull()
+    expect(shopContainer.querySelector('[data-testid="job-status-categories"]')).toBeNull()
+    expect(shopContainer.querySelectorAll('.job-card').length).toBe(1)
+    expect(shopContainer.querySelector('.job-card').textContent).toContain('Trek FX (Booked)')
+
+    // 2. Selecting ToDo shows ToDo jobs AND persists ToDo as the remembered status tab on this device
+    const todoShopContainer = document.createElement('div')
+    renderJobsView(todoShopContainer, { route: { query: { status: 'ToDo' } } })
+    expect(todoShopContainer.querySelectorAll('.job-card').length).toBe(1)
+    expect(todoShopContainer.querySelector('.job-card').textContent).toContain(
+      'Specialized Sirrus (ToDo)'
+    )
+    expect(localFirst.getLastShopStatusTab()).toBe('ToDo')
+
+    // Re-opening /jobs without a ?status= query remembers ToDo (including when legacy staff roles normalize to Workshop)
+    localFirst.setRole('mechanic', { displayName: 'Dave Mechanic' })
+    expect(localFirst.state.role).toBe('shop')
+    const rememberedContainer = document.createElement('div')
+    renderJobsView(rememberedContainer, {})
+    expect(rememberedContainer.querySelector('[data-testid="shop-jobs-filter-bar"]')).not.toBeNull()
+    expect(rememberedContainer.querySelector('[data-testid="job-status-categories"]')).toBeNull()
+    expect(rememberedContainer.querySelector('[data-testid="mechanic-todo-banner"]')).toBeNull()
+    const rememberedCards = rememberedContainer.querySelectorAll('.job-card')
+    expect(rememberedCards.length).toBe(1)
+    expect(rememberedCards[0].textContent).toContain('Specialized Sirrus (ToDo)')
+
+    const collectedContainer = document.createElement('div')
+    renderJobsView(collectedContainer, { route: { query: { status: 'Collected' } } })
+    expect(collectedContainer.querySelectorAll('.job-card').length).toBe(1)
+    expect(collectedContainer.querySelector('.job-card').textContent).toContain('Collected Trek')
+    expect(localFirst.getLastShopStatusTab()).toBe('Collected')
+
+    // 3. Rider does NOT see shop filter lists or other shop jobs — only their own job
+    localFirst.setRole('rider', { displayName: 'Alex' })
+    expect(localFirst.state.role).toBe('customer')
+    // Clear bikes created while in shop mode so rider only owns their job
+    localFirst.state.bikes = []
+    const custContainer = document.createElement('div')
+    renderJobsView(custContainer, {})
+    expect(custContainer.querySelector('[data-testid="shop-jobs-filter-bar"]')).toBeNull()
+    expect(custContainer.querySelector('[data-testid="job-status-categories"]')).toBeNull()
+    expect(custContainer.querySelector('[data-testid="mechanic-todo-banner"]')).toBeNull()
+    const custCards = custContainer.querySelectorAll('.job-card')
+    expect(custCards.length).toBe(1)
+    expect(custCards[0].textContent).toContain('Alex Brompton')
+  })
+
+  it('shows awaiting-part states on the jobs card and moves arrived parts back to Parts & Labour', async () => {
+    localFirst.setRole('shop', { displayName: 'Marcus', shopName: 'Camden Cycles' })
+    await localFirst.savePart({
+      id: 'part_await_brake_pads',
+      title: 'Shimano B01S Brake Pads',
+      category: 'Brakes',
+      itemPrice: 18,
+      labourPrice: 8
+    })
+    await localFirst.saveJob({
+      id: 'job_awaiting_parts_1',
+      name: 'Brompton G Line',
+      description: 'Customer reports squealing rear brake',
+      status: 'ToDo',
+      services: [
+        { id: 'svc_await_labour', type: 'labour', title: 'Brake service', price: 30, num: 1 }
+      ]
+    })
+    await localFirst.updateJobStatus('job_awaiting_parts_1', 'AwaitingParts', 'Waiting for parts')
+
+    // Awaited parts are normalised/merged and stay separate from billable services.
+    await localFirst.addJobAwaitingPart('job_awaiting_parts_1', {
+      title: 'Shimano B01S Brake Pads',
+      num: 1
+    })
+    const awaited = await localFirst.addJobAwaitingPart('job_awaiting_parts_1', {
+      partId: 'part_await_brake_pads',
+      title: 'Shimano B01S Brake Pads',
+      num: 1
+    })
+    expect(awaited).toHaveLength(1)
+    expect(awaited[0]).toMatchObject({
+      partId: 'part_await_brake_pads',
+      title: 'Shimano B01S Brake Pads',
+      num: 2,
+      status: 'needs_order'
+    })
+    let storedJob = localFirst.state.jobs.find((j) => j.id === 'job_awaiting_parts_1')
+    expect(storedJob.services).toHaveLength(1)
+
+    // The /jobs card shows the awaited parts (no picker/search) and hides the usual detail body.
+    const listEl = document.createElement('div')
+    const cleanupList = renderJobsView(listEl, { route: { query: { status: 'AwaitingParts' } } })
+    let card = listEl.querySelector('.job-card')
+    expect(card).not.toBeNull()
+    expect(card.textContent).toContain('Brompton G Line')
+    expect(card.querySelector('[data-testid="job-card-awaiting-parts"]')).not.toBeNull()
+    expect(card.querySelector('[data-testid="awaiting-parts-picker"]')).toBeNull()
+    expect(card.querySelector('[data-testid="awaiting-part-input"]')).toBeNull()
+    expect(card.querySelector('[data-testid="awaiting-part-chip"]').textContent).toContain(
+      'Shimano B01S Brake Pads'
+    )
+    expect(card.querySelector('.job-desc')).toBeNull()
+    expect(card.querySelector('.job-services-summary')).toBeNull()
+    expect(card.textContent).not.toContain('Customer reports squealing rear brake')
+    expect(card.textContent).not.toContain('Total:')
+
+    // Clicking the part's state selector moves it from needs-ordering to ordered.
+    let stateSelect = card.querySelector('[data-testid="awaiting-part-status"]')
+    expect(stateSelect.value).toBe('needs_order')
+    stateSelect.value = 'ordered'
+    stateSelect.dispatchEvent(new Event('change', { bubbles: true }))
+    await vi.waitFor(() => {
+      expect(localFirst.getJobAwaitingParts('job_awaiting_parts_1')[0].status).toBe('ordered')
+    })
+    card = listEl.querySelector('.job-card')
+    expect(card.querySelector('[data-testid="awaiting-part-status"]').value).toBe('ordered')
+    expect(card.textContent).toContain('2 ordered')
+    cleanupList()
+
+    // The full job page still contains the parts & labour and the awaited parts list.
+    const detailEl = document.createElement('div')
+    const cleanupDetail = renderJobView(detailEl, {}, { id: 'job_awaiting_parts_1' })
+    expect(detailEl.textContent).toContain('Shimano B01S Brake Pads')
+    expect(detailEl.textContent).toContain('Brake service')
+    expect(detailEl.querySelector('[data-testid="job-awaiting-parts"]')).not.toBeNull()
+    stateSelect = detailEl.querySelector('[data-testid="awaiting-part-status"]')
+    expect(stateSelect.value).toBe('ordered')
+
+    // Arrived is transient: note arrival in chat, return the part to Parts & Labour, then remove it.
+    stateSelect.value = 'arrived'
+    stateSelect.dispatchEvent(new Event('change', { bubbles: true }))
+    await vi.waitFor(() => {
+      expect(localFirst.getJobAwaitingParts('job_awaiting_parts_1')).toHaveLength(0)
+    })
+    storedJob = localFirst.state.jobs.find((j) => j.id === 'job_awaiting_parts_1')
+    expect(storedJob.awaitingParts).toBeUndefined()
+    // Returns to the status it was in before AwaitingParts (ToDo in this case).
+    expect(getStatus(storedJob)).toBe('ToDo')
+    expect(storedJob.services).toHaveLength(2)
+    expect(
+      storedJob.services.some(
+        (s) => s.title === 'Shimano B01S Brake Pads' && s.num === 2 && s.price === 26
+      )
+    ).toBe(true)
+    expect(
+      Object.values(storedJob.chat || {}).some((msg) =>
+        String(msg.txt || '').includes('Arrived: Shimano B01S Brake Pads')
+      )
+    ).toBe(true)
+    expect(
+      Object.values(storedJob.chat || {}).some((msg) =>
+        String(msg.txt || '').includes('Job moved back to To-Do')
+      )
+    ).toBe(true)
+    await vi.waitFor(() => {
+      expect(detailEl.querySelector('[data-testid="job-awaiting-parts"]')).toBeNull()
+    })
+    expect(detailEl.querySelector('.services-table').textContent).toContain(
+      'Shimano B01S Brake Pads'
+    )
+    cleanupDetail()
+
+    // Removing a waited part keeps the job otherwise intact.
+    await localFirst.addJobAwaitingPart('job_awaiting_parts_1', {
+      title: 'Continental Race Tube',
+      num: 1
+    })
+    const remaining = await localFirst.removeJobAwaitingPart(
+      'job_awaiting_parts_1',
+      'title:continental race tube'
+    )
+    expect(remaining.map((p) => p.title)).not.toContain('Continental Race Tube')
+
+    // No separate InProgress status exists; jobs stay in ToDo until Ready (legacy InProgress normalizes to ToDo).
+    expect(STATUSES).not.toContain('InProgress')
+    await localFirst.saveJob({
+      id: 'job_awaiting_return_booked',
+      name: 'Brompton P Line',
+      status: 'AwaitingParts',
+      services: []
+    })
+    await localFirst.addJobAwaitingPart('job_awaiting_return_booked', { title: 'Chain', num: 1 })
+    let bookedJob = localFirst.state.jobs.find((j) => j.id === 'job_awaiting_return_booked')
+    bookedJob.Booked = '1'
+    delete bookedJob.ToDo
+    await localFirst.saveJob(bookedJob)
+    await localFirst.setJobAwaitingPartStatus('job_awaiting_return_booked', 'title:chain', 'arrived')
+    bookedJob = localFirst.state.jobs.find((j) => j.id === 'job_awaiting_return_booked')
+    expect(getStatus(bookedJob)).toBe('Booked')
+
+    await localFirst.saveJob({
+      id: 'job_awaiting_return_todo',
+      name: 'Brompton T Line',
+      status: 'InProgress',
+      services: []
+    })
+    expect(getStatus(localFirst.state.jobs.find((j) => j.id === 'job_awaiting_return_todo'))).toBe(
+      'ToDo'
+    )
+    await localFirst.updateJobStatus('job_awaiting_return_todo', 'AwaitingParts', 'Waiting for part')
+    await localFirst.addJobAwaitingPart('job_awaiting_return_todo', { title: 'Tyre', num: 1 })
+    await localFirst.setJobAwaitingPartStatus('job_awaiting_return_todo', 'title:tyre', 'arrived')
+    const todoReturnJob = localFirst.state.jobs.find((j) => j.id === 'job_awaiting_return_todo')
+    expect(getStatus(todoReturnJob)).toBe('ToDo')
+  })
+
+  it('includes valid PWA manifest, offline service worker, and index.html manifest link', async () => {
+    const fs = await import('node:fs')
+    const path = await import('node:path')
+    const root = process.cwd()
+
+    const manifestRaw = fs.readFileSync(path.join(root, 'public', 'manifest.webmanifest'), 'utf8')
+    const manifest = JSON.parse(manifestRaw)
+    expect(manifest.short_name).toBe('Bikefix')
+    expect(manifest.start_url).toBe('/jobs')
+    expect(manifest.display).toBe('standalone')
+    expect(Array.isArray(manifest.icons) && manifest.icons.length > 0).toBe(true)
+
+    const swRaw = fs.readFileSync(path.join(root, 'public', 'sw.js'), 'utf8')
+    expect(swRaw).toContain('CACHE_NAME')
+    expect(swRaw).toContain('/index.html')
+
+    const htmlRaw = fs.readFileSync(path.join(root, 'index.html'), 'utf8')
+    expect(htmlRaw).toContain('rel="manifest"')
+    expect(htmlRaw).toContain('theme-color')
+  })
+
+  it('routes /shop/:shopSlug and /shop/:shopSlug/book and switches front-page book-in link only when a shop is selected', () => {
+    expect(shopIdToSlug('shop_regents_bikeworks')).toBe('regents-bikeworks')
+    expect(slugToShopId('regents-bikeworks')).toBe('shop_regents_bikeworks')
+    expect(slugToShopId('shop_regents_bikeworks')).toBe('shop_regents_bikeworks')
+    expect(getShopStorefrontPath('shop_regents_bikeworks')).toBe('/shop/regents-bikeworks')
+    expect(getShopStorefrontPath('shop_regents_bikeworks', '/servicing')).toBe(
+      '/shop/regents-bikeworks/servicing'
+    )
+    expect(getShopBookingPath('shop_regents_bikeworks')).toBe('/shop/regents-bikeworks/book')
+
+    expect(matchRoute('/shop/regents-bikeworks')).toMatchObject({
+      route: { name: 'shop-home' },
+      params: { shopSlug: 'regents-bikeworks' }
+    })
+    expect(matchRoute('/shop/regents-bikeworks/book')).toMatchObject({
+      route: { name: 'shop-book', meta: { section: 'new-job' } },
+      params: { shopSlug: 'regents-bikeworks' }
+    })
+    expect(matchRoute('/shop/regents-bikeworks/jobs/new')).toMatchObject({
+      route: { name: 'shop-job-new', meta: { section: 'new-job' } },
+      params: { shopSlug: 'regents-bikeworks' }
+    })
+    expect(matchRoute('/shop/regents-bikeworks/servicing')).toMatchObject({
+      route: { name: 'shop-page' },
+      params: { shopSlug: 'regents-bikeworks', pageSlug: 'servicing' }
+    })
+
+    // Front page "book in" button keeps Bikebook URL when NO shop is selected
+    const homeEl = document.createElement('div')
+    const cleanupHome = renderHomeView(homeEl, {})
+    const bookBtn = homeEl.querySelector('[data-testid="home-book-in-btn"]')
+    expect(bookBtn.getAttribute('href')).toBe('https://bikebook.co.uk/mechanic/bikefix/book')
+
+    // Once a bike shop is selected, "book in" switches to that shop's dedicated booking URL
+    localFirst.setSelectedShop('shop_regents_bikeworks', 'pk_regents', [], {
+      shopId: 'shop_regents_bikeworks',
+      shopName: 'Regents Bikeworks'
+    })
+    expect(bookBtn.getAttribute('href')).toBe('/shop/regents-bikeworks/book')
+
+    // Clearing the selected shop switches "book in" right back to Bikebook
+    localFirst.setSelectedShop('')
+    expect(bookBtn.getAttribute('href')).toBe('https://bikebook.co.uk/mechanic/bikefix/book')
+    cleanupHome()
+  })
+
+  it('auto-calculates the contact threshold as 10% above selected items', async () => {
+    localFirst.setRole('shop', {
+      displayName: 'Marcus',
+      shopName: 'Camden Bikefix',
+      openingHours: 'Mon-Sat 09:00-18:00',
+      geohash: 'gcpvj0du'
+    })
+    await localFirst.savePart({
+      id: 'p_max_1',
+      title: 'Full Gear Service',
+      itemPrice: 15,
+      labourPrice: 45, // £60 total
+      customerSelectable: true
+    })
+    await localFirst.savePart({
+      id: 'p_max_2',
+      title: 'Inner Tube',
+      itemPrice: 8,
+      labourPrice: 12, // £20 total
+      customerSelectable: true
+    })
+
+    const container = document.createElement('div')
+    const cleanup = renderJobsView(container, {}, {}, { section: 'new-job' })
+
+    // Both items share the default Parts category button -> click it to view them
+    container
+      .querySelector('[data-testid="new-job-part-results"] button.part-picker-cat-btn')
+      ?.click()
+
+    // Adding a £60 item -> the saved max price is £66.00 (+10%)
+    container.querySelector('[data-action="stage-new-job-part"][data-part-id="p_max_1"]').click()
+    container.querySelector('[data-action="stage-new-job-part"][data-part-id="p_max_2"]').click()
+
+    // Changing quantity of first item to 2 (£120 + £20 = £140) -> £154.00 (+10%)
+    const qtyInput = container.querySelector('[data-stage-qty-idx="0"]')
+    qtyInput.value = '2'
+    qtyInput.dispatchEvent(new Event('change', { bubbles: true }))
+
+    // Saving the job persists maxPrice through serialization & displays it on JobView
+    container.querySelector('#new-bike-make').value = 'Brompton'
+    container.querySelector('#new-bike-model').value = 'C Line'
+    container.querySelector('#btn-save-job').click()
+    cleanup()
+
+    const savedJob = localFirst.state.jobs.find((j) => j.name === 'Brompton C Line')
+    expect(savedJob.maxPrice).toBe(154)
+
+    const payload = localFirst.getPayloadFromState()
+    localFirst.resetState()
+    localFirst.applyPayloadToState(payload)
+    expect(localFirst.state.jobs.find((j) => j.id === savedJob.id)?.maxPrice).toBe(154)
+
+    const detailEl = document.createElement('div')
+    const detailApp = createTestContextMenuApp()
+    const cleanupDetail = renderJobView(detailEl, detailApp, { id: savedJob.id })
+    detailApp.contextMenuEl.querySelector('[data-testid="nav-menu-edit-details"]').click()
+    expect(detailEl.querySelector('[data-testid="detail-edit-max-price"]').value).toBe('154')
+    cleanupDetail()
+  })
+
+  it('remembers per-device Your Name across Workshop and Rider on /profile, Switch Mode, and multi-device sync', () => {
+    // 1. Workshop sets up shop profile
+    localFirst.setRole('shop', {
+      displayName: 'Marcus',
+      shopName: 'Camden Bikefix',
+      phone: '+44 20 7946 0001',
+      openingHours: 'Mon-Sat 09:00-18:00',
+      geohash: 'gcpvj0du'
+    })
+    expect(localFirst.state.profile.ownerName).toBe('Marcus')
+
+    // 2. On /profile, only Workshop and Rider mode buttons exist (no saved staff dropdowns)
+    const profileEl = document.createElement('div')
+    renderLoginView(profileEl, {})
+    expect(profileEl.querySelector('[data-testid="select-saved-staff"]')).toBeNull()
+    expect(profileEl.querySelector('#btn-role-mechanic')).toBeNull()
+    expect(profileEl.querySelector('#btn-role-receptionist')).toBeNull()
+
+    // Switch to Rider with name "Clara Rider"
+    profileEl.querySelector('#identity-display-name').value = 'Clara Rider'
+    profileEl.querySelector('#btn-role-customer').click()
+    expect(localFirst.state.role).toBe('customer')
+    expect(localFirst.state.profile.displayName).toBe('Clara Rider')
+    expect(localFirst.state.profile.ownerName).toBe('Marcus')
+
+    // Switching back to Workshop WITHOUT typing restores this device's Workshop name ("Marcus")
+    profileEl.querySelector('#btn-role-shop').click()
+    expect(localFirst.state.role).toBe('shop')
+    expect(localFirst.state.profile.displayName).toBe('Marcus')
+
+    // Updating Your Name on this Workshop device to "Priya Spoke" keeps ownerName intact
+    profileEl.querySelector('#identity-display-name').value = 'Priya Spoke'
+    profileEl.querySelector('#btn-save-profile').click()
+    expect(localFirst.state.profile.displayName).toBe('Priya Spoke')
+    expect(localFirst.state.profile.roleNames.shop).toBe('Priya Spoke')
+    expect(localFirst.state.profile.ownerName).toBe('Marcus')
+
+    // 3. Switch Mode (RoleOnboarding) offers Rider and Workshop with per-device Your Name
+    const switchEl = document.createElement('div')
+    let chosenRole = ''
+    renderRoleOnboarding(
+      switchEl,
+      (r) => {
+        chosenRole = r
+      },
+      { canCancel: true }
+    )
+    expect(switchEl.querySelector('[data-testid="onboarding-mechanic-select"]')).toBeNull()
+    expect(switchEl.querySelector('[data-testid="onboarding-receptionist-select"]')).toBeNull()
+    expect(switchEl.querySelector('#btn-choose-shop').textContent).toContain('Priya Spoke')
+    expect(switchEl.querySelector('#btn-choose-customer').textContent).toContain('Clara Rider')
+
+    switchEl.querySelector('#btn-choose-customer').click()
+    expect(chosenRole).toBe('customer')
+    expect(localFirst.state.profile.displayName).toBe('Clara Rider')
+
+    localFirst.setRole('shop', { displayName: 'Priya Spoke' })
+
+    // 4. Multi-device sync keeps each Workshop device's own local Your Name while preserving ownerName
+    const payloadDeviceA = localFirst.getPayloadFromState()
+    const payloadDeviceB = {
+      ...payloadDeviceA,
+      updatedAt: (payloadDeviceA.updatedAt || 0) + 1000,
+      role: 'mechanic',
+      profile: {
+        ...payloadDeviceA.profile,
+        displayName: 'Tariq Wrench',
+        roleNames: { shop: 'Tariq Wrench' }
+      }
+    }
+    const merged = localFirst.mergeStatePayloads(payloadDeviceA, payloadDeviceB)
+    expect(merged.role).toBe('shop')
+    expect(merged.profile.ownerName).toBe('Marcus')
+    expect(merged.profile.displayName).toBe('Priya Spoke')
+    expect(merged.profile.roleNames.shop).toBe('Priya Spoke')
+  })
+
+  it('auto-escapes unsafe interpolations in html`` templates and exposes centralized storage/signing constants', () => {
+    const xss = '<img src=x onerror=alert(1)>'
+    const rendered = html`<div title="${xss}">${xss}${rawHtml('<strong>safe</strong>')}</div>`
+    expect(rendered).toContain('&lt;img src=x onerror=alert(1)&gt;')
+    expect(rendered).not.toContain('<img src=x')
+    expect(rendered).toContain('<strong>safe</strong>')
+
+    expect(STORAGE_KEYS.STATE).toBe('bikefix_tracker_v1')
+    expect(COLLECTIONS.WORKSHOP_SYNC).toBe('workshop_sync')
+    expect(COLLECTIONS.SHOP_PUBLIC).toBe('shop_public')
+    expect(SIGNING_CONTRACTS.deletePublicShop('shop_camden', 12345)).toBe(
+      'delete_shop_public:shop_camden:12345'
+    )
+  })
+
+})

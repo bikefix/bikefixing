@@ -1,0 +1,316 @@
+import localFirst, { getStatus } from '../localFirst.js'
+import { preserveEmulatorQuery, renderSelectedShopFooter } from '../views/viewUtils.js'
+import { getStaffStatusNavigationData } from '../views/statusNavigation.js'
+import {
+  buildContextNavigationSections,
+  getBackNavigationTarget,
+  getContextNavigationSignature,
+  renderContextNavigationMenu
+} from '../views/contextNavigation.js'
+import { renderStatusIconSvg } from './appHelpers.js'
+
+export function mountAppChrome(root, app) {
+    const shellEl = root.querySelector('.app-shell')
+    const headerEl = root.querySelector('.app-header')
+    const footerEl = root.querySelector('#selected-shop-footer')
+    const isBookingRoute = (pathname = '') => {
+      const clean = String(pathname || '/').replace(/\/+$/, '') || '/'
+      return clean === '/jobs/new' || /^\/shop\/[^/]+\/(book|jobs\/new)$/.test(clean)
+    }
+    const isJobLogoHiddenRoute = (pathname = '') => {
+      const clean = String(pathname || '/').replace(/\/+$/, '') || '/'
+      return (
+        isBookingRoute(clean) ||
+        clean === '/jobs' ||
+        clean === '/bike' ||
+        clean === '/people' ||
+        clean === '/chat' ||
+        /^\/chat\/[^/]+$/.test(clean) ||
+        /^\/jobs?\/[^/]+(\/invoice)?$/.test(clean)
+      )
+    }
+    const isRouteWithin = (pathname = '', base = '') => {
+      const clean = String(pathname || '/').replace(/\/+$/, '') || '/'
+      return clean === base || clean.startsWith(`${base}/`)
+    }
+    // On a job detail page there is no ?status= query, so derive the status from
+    // the current job and highlight that icon in the top menu.
+    const getJobPageStatus = (pathname = '') => {
+      const clean = String(pathname || '').replace(/\/+$/, '') || '/'
+      const match = clean.match(/^\/jobs?\/([^/]+)$/)
+      if (!match) return ''
+      const jobId = decodeURIComponent(match[1])
+      if (!jobId || jobId === 'new') return ''
+      const job = (localFirst.state.jobs || []).find((entry) => entry.id === jobId)
+      if (!job) return ''
+      const pendingApproval = Boolean(
+        job.booking && !job.booking.selfBooked && job.booking.status === 'pending'
+      )
+      if (pendingApproval && localFirst.isWorkshopStaffRole()) {
+        return 'PendingApproval'
+      }
+      return getStatus(job)
+    }
+    const backNavEl = root.querySelector('[data-testid="nav-back-btn"]')
+    const chatNavEl = root.querySelector('[data-testid="nav-chat-icon"]')
+    const statusIconsEl = root.querySelector('[data-testid="staff-status-icons"]')
+    const jobsNavEl = root.querySelector('[data-testid="nav-jobs-icon"]')
+    const addJobNavEl = root.querySelector('[data-testid="btn-new-job"]')
+    const contextNavEl = root.querySelector('[data-testid="context-navigation"]')
+    const contextMenuButtonEl = root.querySelector('[data-testid="nav-more-icon"]')
+    const contextMenuEl = root.querySelector('[data-testid="nav-more-menu"]')
+    let contextMenuOpen = false
+    let contextMenuSignature = ''
+    let contextMenuPointerActive = false
+    let pendingContextMenuSync = false
+    const activeContextMenuActions = new Map()
+    const setContextMenuOpen = (open) => {
+      contextMenuOpen = Boolean(open)
+      if (contextMenuButtonEl) {
+        contextMenuButtonEl.setAttribute('aria-expanded', String(contextMenuOpen))
+      }
+      if (contextMenuEl) contextMenuEl.hidden = !contextMenuOpen
+    }
+    const setNavCurrent = (el, active) => {
+      if (!el) return
+      if (active) el.setAttribute('aria-current', 'page')
+      else el.removeAttribute('aria-current')
+    }
+    const syncChrome = () => {
+      const pathname = typeof window !== 'undefined' ? window.location.pathname : '/'
+      const search = typeof window !== 'undefined' ? window.location.search : ''
+      const onBookingPage = typeof window !== 'undefined' && isBookingRoute(pathname)
+      const hideLogo = typeof window !== 'undefined' && isJobLogoHiddenRoute(pathname)
+      if (headerEl) headerEl.style.display = ''
+      if (shellEl) {
+        shellEl.classList.toggle('is-booking-page', onBookingPage)
+        shellEl.classList.toggle('hide-app-logo', hideLogo)
+      }
+      if (backNavEl) {
+        const historyDepth =
+          typeof window !== 'undefined' &&
+          Number.isFinite(window.history?.state?.__bikefixHistoryDepth)
+            ? window.history.state.__bikefixHistoryDepth
+            : 0
+        const backTarget = getBackNavigationTarget(pathname, localFirst, {
+          search,
+          historyDepth
+        })
+        backNavEl.hidden = !backTarget
+        if (backTarget) {
+          backNavEl.href = preserveEmulatorQuery(backTarget)
+        }
+      }
+      if (addJobNavEl) {
+        addJobNavEl.href = preserveEmulatorQuery('/jobs/new')
+        setNavCurrent(addJobNavEl, onBookingPage)
+      }
+      if (chatNavEl) {
+        const showChat = typeof localFirst.hasUsedChat === 'function' && localFirst.hasUsedChat()
+        chatNavEl.style.display = showChat ? '' : 'none'
+        setNavCurrent(chatNavEl, isRouteWithin(pathname, '/chat'))
+      }
+      const staffNavigation = getStaffStatusNavigationData(localFirst)
+      const isStaff = staffNavigation.visible
+      if (statusIconsEl) {
+        statusIconsEl.hidden = !isStaff
+        const rawStatusParam = new URLSearchParams(
+          typeof window !== 'undefined' ? window.location.search : ''
+        ).get('status')
+        const statusParam =
+          rawStatusParam && rawStatusParam !== 'PendingApproval'
+            ? localFirst.normalizeJobStatus?.(rawStatusParam) || rawStatusParam
+            : rawStatusParam
+        if (statusParam) {
+          localFirst.setLastShopStatusTab?.(statusParam)
+        }
+        const activeStatus =
+          statusParam ||
+          getJobPageStatus(pathname) ||
+          localFirst.getLastShopStatusTab?.() ||
+          'Booked'
+        statusIconsEl.replaceChildren(
+          ...staffNavigation.items.map((item) => {
+            const link = document.createElement('a')
+            const slug = item.status
+              .replace(/([a-z])([A-Z])/g, '$1-$2')
+              .toLowerCase()
+            link.className = 'btn btn-secondary btn-sm status-nav-icon-link'
+            link.href = preserveEmulatorQuery(
+              `/jobs?status=${encodeURIComponent(item.status)}`
+            )
+            link.setAttribute('data-testid', `nav-status-${slug}`)
+            link.setAttribute(
+              'aria-label',
+              `${item.label}: ${item.count} ${item.count === 1 ? 'job' : 'jobs'}`
+            )
+            link.title = `${item.label} (${item.count})`
+            if (item.status === activeStatus) link.setAttribute('aria-current', 'page')
+            link.insertAdjacentHTML('afterbegin', renderStatusIconSvg(item.status))
+            const badge = document.createElement('span')
+            badge.className = 'status-nav-badge'
+            badge.setAttribute('aria-hidden', 'true')
+            badge.textContent = String(item.count)
+            badge.hidden = item.count === 0
+            link.appendChild(badge)
+            return link
+          })
+        )
+      }
+      if (jobsNavEl) {
+        jobsNavEl.style.display = isStaff ? 'none' : ''
+      }
+      if (contextNavEl) {
+        const hasRole = localFirst.hasRole()
+        contextNavEl.hidden = !hasRole
+        if (!hasRole) setContextMenuOpen(false)
+      }
+      const { baseItems, extraItems } = buildContextNavigationSections(
+        localFirst,
+        app._pageContextMenuItems
+      )
+      activeContextMenuActions.clear()
+      ;[...baseItems, ...extraItems].forEach((item) => {
+        if (typeof item.onClick === 'function') {
+          activeContextMenuActions.set(item.id, item.onClick)
+        }
+      })
+      const nextContextMenuSignature = getContextNavigationSignature(baseItems, extraItems)
+      if (contextMenuEl && nextContextMenuSignature !== contextMenuSignature) {
+        if (contextMenuPointerActive) {
+          pendingContextMenuSync = true
+        } else {
+          contextMenuSignature = nextContextMenuSignature
+          renderContextNavigationMenu(contextMenuEl, { baseItems, extraItems })
+        }
+      }
+    }
+    app._syncChrome = syncChrome
+    const syncFooter = () => renderSelectedShopFooter(footerEl, localFirst, { app })
+    const syncLayout = () => {
+      syncChrome()
+      syncFooter()
+    }
+    syncLayout()
+    const onContextMenuPointerDown = () => {
+      contextMenuPointerActive = true
+    }
+    const onContextMenuPointerRelease = () => {
+      if (!contextMenuPointerActive) return
+      setTimeout(() => {
+        contextMenuPointerActive = false
+        if (pendingContextMenuSync) {
+          pendingContextMenuSync = false
+          syncChrome()
+        }
+      }, 0)
+    }
+    contextMenuEl?.addEventListener('pointerdown', onContextMenuPointerDown, true)
+    contextMenuEl?.addEventListener('mousedown', onContextMenuPointerDown, true)
+    if (typeof window !== 'undefined') {
+      window.addEventListener('pointerup', onContextMenuPointerRelease, true)
+      window.addEventListener('mouseup', onContextMenuPointerRelease, true)
+      window.addEventListener('pointercancel', onContextMenuPointerRelease, true)
+    }
+    addJobNavEl?.addEventListener('click', (event) => {
+      const curPath = typeof window !== 'undefined' ? window.location.pathname : '/'
+      if (isBookingRoute(curPath)) {
+        event.preventDefault()
+      }
+    })
+    contextMenuButtonEl?.addEventListener('click', () => {
+      setContextMenuOpen(!contextMenuOpen)
+    })
+    contextMenuEl?.addEventListener('click', (event) => {
+      const itemEl = event.target?.closest?.('[role="menuitem"]')
+      if (!itemEl) return
+      contextMenuPointerActive = false
+      pendingContextMenuSync = false
+      setContextMenuOpen(false)
+      if (itemEl.tagName === 'BUTTON') {
+        const itemId = itemEl.getAttribute('data-menu-item-id') || ''
+        const handler = activeContextMenuActions.get(itemId)
+        if (typeof handler === 'function') handler(event)
+      }
+    })
+    contextNavEl?.addEventListener('keydown', (event) => {
+      const menuItems = [...(contextMenuEl?.querySelectorAll('[role="menuitem"]') || [])]
+      const currentIndex = menuItems.indexOf(event.target)
+      if (event.target === contextMenuButtonEl && ['ArrowDown', 'ArrowUp'].includes(event.key)) {
+        event.preventDefault()
+        setContextMenuOpen(true)
+        const target =
+          event.key === 'ArrowDown' ? menuItems[0] : menuItems[menuItems.length - 1]
+        target?.focus()
+        return
+      }
+      if (currentIndex < 0) return
+      let nextIndex = currentIndex
+      if (event.key === 'ArrowDown') nextIndex = (currentIndex + 1) % menuItems.length
+      else if (event.key === 'ArrowUp') {
+        nextIndex = (currentIndex - 1 + menuItems.length) % menuItems.length
+      } else if (event.key === 'Home') nextIndex = 0
+      else if (event.key === 'End') nextIndex = menuItems.length - 1
+      else return
+      event.preventDefault()
+      menuItems[nextIndex]?.focus()
+    })
+    document.addEventListener('click', (event) => {
+      if (!contextNavEl?.contains(event.target)) setContextMenuOpen(false)
+    })
+    document.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape' && contextMenuOpen) {
+        setContextMenuOpen(false)
+        contextMenuButtonEl?.focus()
+      }
+    })
+    if (typeof window !== 'undefined') {
+      window.addEventListener('bikefix-route-change', syncLayout)
+    }
+    localFirst.subscribe((detail) => {
+      if (
+        !detail ||
+        detail.type === 'save' ||
+        detail.type === 'apply' ||
+        detail.type === 'multi_device_sync' ||
+        detail.type === 'reset' ||
+        detail.type === 'role' ||
+        detail.type === 'shop_pages' ||
+        detail.type === 'selected_shop'
+      ) {
+        syncChrome()
+      }
+      if (
+        !detail ||
+        detail.type === 'selected_shop' ||
+        detail.type === 'apply' ||
+        detail.type === 'multi_device_sync' ||
+        detail.type === 'shop_pages' ||
+        detail.type === 'role'
+      ) {
+        syncFooter()
+      }
+      if (
+        detail &&
+        (detail.type === 'role' ||
+          detail.type === 'multi_device_sync' ||
+          detail.type === 'public_shop_published' ||
+          detail.type === 'apply')
+      ) {
+        if (
+          detail.type === 'multi_device_sync' &&
+          typeof localFirst.SyncTargets?.Firestore?.ensureAllSharedJobLiveSyncs === 'function'
+        ) {
+          localFirst.SyncTargets.Firestore.ensureAllSharedJobLiveSyncs()
+        }
+        if (typeof localFirst.canManageCustomers === 'function' && localFirst.canManageCustomers()) {
+          if (typeof localFirst.startShopBookingInboxListener === 'function') {
+            localFirst.startShopBookingInboxListener().catch(() => {})
+          }
+        } else if (typeof localFirst.stopShopBookingInboxListener === 'function') {
+          localFirst.stopShopBookingInboxListener()
+        }
+      }
+    })
+
+}

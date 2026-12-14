@@ -868,8 +868,6 @@ export function renderJobView(container, app, params = {}) {
               : ''
           }
 
-          <h3>Parts &amp; Labour</h3>
-
           ${renderAwaitingPartsHtml(job, { variant: 'detail', canEdit: canEditPartsLabour })}
 
           <div class="services-list">
@@ -877,14 +875,6 @@ export function renderJobView(container, app, params = {}) {
               (job.services || []).length === 0
                 ? '<p class="panel-hint">No parts or labour added yet.</p>'
                 : `<table class="services-table">
-                    <thead>
-                      <tr>
-                        <th>Item / Description</th>
-                        <th>Qty / Hrs</th>
-                        <th>Price</th>
-                        <th>Line Total</th>
-                      </tr>
-                    </thead>
                     <tbody>
                       ${(job.services || [])
                         .map((srv, idx) => {

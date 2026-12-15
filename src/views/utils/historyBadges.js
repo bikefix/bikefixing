@@ -5,8 +5,9 @@ import { escapeAttr, escapeHtml, formatMoney } from './textFormat.js'
  * Renders a single bike history record (shared between BikesPanel and JobView)
  * preserving shop ECDSA sign-off verification badges and permanent status.
  */
-export function renderBikeHistoryEntryHtml(h, { app = null, jobStillExists = false } = {}) {
+export function renderBikeHistoryEntryHtml(h, { app = null, jobStillExists = false, currentJobId = null } = {}) {
   if (!h) return ''
+  const showJobLink = jobStillExists && h.jobId && String(h.jobId) !== String(currentJobId || '')
   return `
     <div class="job-log-item ${h.signedOff ? 'job-log-item-signed' : ''}" data-history-entry-id="${escapeAttr(h.id || '')}">
       <div class="chat-msg-meta">
@@ -20,9 +21,9 @@ export function renderBikeHistoryEntryHtml(h, { app = null, jobStillExists = fal
         ${h.cost !== undefined && h.cost !== '' && Number(h.cost) > 0 ? `<span>${formatMoney(h.cost, app)}</span>` : ''}
         ${h.invoiceNumber ? `<span class="local-badge">${escapeHtml(h.invoiceNumber)}</span>` : ''}
         ${
-          jobStillExists
+          showJobLink
             ? `<a href="/job/${escapeAttr(h.jobId)}">View Job</a>`
-            : h.signedOff
+            : !jobStillExists && h.signedOff
               ? `<span class="local-badge" data-testid="permanent-bike-history-badge">Permanent Record</span>`
               : ''
         }

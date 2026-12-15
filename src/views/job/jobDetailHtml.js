@@ -571,14 +571,11 @@ export function renderJobDetailHtml({
             canSignOff
               ? `
             <div class="shop-signoff-panel ${isJobCompleted ? 'is-ready' : ''}" data-testid="shop-signoff-panel">
-              <h4 style="margin-top: 0;">&#9997;&#65039; Bike Shop Sign-Off</h4>
-              <p class="panel-hint" style="margin: 0 0 10px;">
-                ${
-                  isCollected
-                    ? 'Sign off to lock the work details and add a verified service record to the bike&rsquo;s history.'
-                    : 'The job stays editable while Ready so extras can be added at collection (e.g. a lock or light). It locks &mdash; and is signed off &mdash; when marked Collected.'
-                }
-              </p>
+              ${
+                isCollected
+                  ? `<p class="panel-hint" style="margin: 0 0 10px;">Sign off to lock the work details and add a verified service record to the bike&rsquo;s history.</p>`
+                  : ''
+              }
               <div class="add-log-row" style="margin-bottom: 8px;">
                 <input
                   type="text"
@@ -625,9 +622,6 @@ export function renderJobDetailHtml({
           <div class="card-title job-card-header">
             <div>
               <h3>&#128690; Bike History: ${escapeHtml(linkedBike.make || '')} ${escapeHtml(linkedBike.model || '')}</h3>
-              <span class="panel-hint">
-                This bike is saved separately from the job so it can be reused and track all past maintenance &amp; jobs done.
-              </span>
             </div>
             <span class="local-badge">${bikeFullHistory.length} History Record${bikeFullHistory.length === 1 ? '' : 's'}</span>
           </div>
@@ -652,7 +646,7 @@ export function renderJobDetailHtml({
                 bikeFullHistory.length === 0
                   ? '<p class="panel-hint">No bike history entries yet.</p>'
                   : bikeFullHistory
-                      .map((h) => renderBikeHistoryEntryHtml(h, { app, jobStillExists: true }))
+                      .map((h) => renderBikeHistoryEntryHtml(h, { app, jobStillExists: true, currentJobId: job?.id }))
                       .join('')
               }
             </div>

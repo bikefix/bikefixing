@@ -666,7 +666,9 @@ describe('Parts Catalogue, Pictures & Storefront Pages — customer parts, image
     // Plain part without HTML description stays workshop-only
     expect(intPart.customerSelectable).toBe(false)
 
-    // Opening Create Job MUST NOT show HTML/Markdown description in the parts picker, only once staged
+    // Opening Create Job MUST NOT show HTML/Markdown description in the parts picker.
+    // For staff it is not shown in the staged table either (mirrors JobView, where only
+    // cyclists see it) — customers DO see it once staged, asserted below.
     const container = document.createElement('div')
     const cleanupJobs = renderJobsView(container, {}, {}, { section: 'new-job' })
 
@@ -675,12 +677,13 @@ describe('Parts Catalogue, Pictures & Storefront Pages — customer parts, image
       'wheel truing'
     )
 
-    // Stage the service -> description is displayed as part of the job being added!
+    // Stage the service as staff -> row appears in the staged table, without the Markdown description
     container.querySelector('[data-action="stage-new-job-part"][data-part-id="SVC_STD"]').click()
-    const stagedDesc = container.querySelector('[data-testid="staged-part-desc-SVC_STD"]')
-    expect(stagedDesc).not.toBeNull()
-    expect(stagedDesc.innerHTML).toContain('<strong>wheel truing</strong>')
-    expect(stagedDesc.querySelector('script')).toBeNull()
+    expect(container.querySelector('[data-testid="new-job-staged-parts-table"]')).not.toBeNull()
+    expect(container.querySelector('[data-testid="staged-part-desc-SVC_STD"]')).toBeNull()
+    expect(
+      container.querySelector('[data-testid="new-job-staged-parts"]').textContent
+    ).not.toContain('wheel truing')
 
     // Save job -> description is persisted on the service, hidden in the table for workshop staff (non-cyclists), and omitted from the parts picker
     container.querySelector('#new-bike-make').value = 'Brompton'
@@ -724,6 +727,7 @@ describe('Parts Catalogue, Pictures & Storefront Pages — customer parts, image
     const custStagedDesc = custContainer.querySelector('[data-testid="staged-part-desc-SVC_STD"]')
     expect(custStagedDesc).not.toBeNull()
     expect(custStagedDesc.innerHTML).toContain('<strong>wheel truing</strong>')
+    expect(custStagedDesc.querySelector('script')).toBeNull()
     cleanupCust()
 
     // For cyclists, JobView's services table DOES show the Markdown description safely

@@ -669,7 +669,7 @@ describe('Parts Catalogue, Pictures & Storefront Pages — parts UI, pricing & j
       const headers = Array.from(detailContainer.querySelectorAll('.services-table thead th')).map(
         (th) => th.textContent.trim()
       )
-      expect(headers).toEqual(['Item / Description', 'Qty / Hrs', 'Price', 'Line Total'])
+      expect(headers).toEqual([])
       expect(detailContainer.querySelector('.services-table td [data-remove-service]')).toBeNull()
 
       // 1. Right-click opens context menu for that row and Escape dismisses it

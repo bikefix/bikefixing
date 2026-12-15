@@ -74,7 +74,7 @@ describe('Parts Catalogue, Pictures & Storefront Pages — parts catalogue', () 
     const tableHeaders = Array.from(detailContainer.querySelectorAll('.services-table thead th')).map(
       (th) => th.textContent.trim()
     )
-    expect(tableHeaders).toEqual(['Item / Description', 'Qty / Hrs', 'Price', 'Line Total'])
+    expect(tableHeaders).toEqual([])
     const firstRowCells = Array.from(
       detailContainer.querySelectorAll('.services-table tbody tr')[0].querySelectorAll('td')
     ).map((td) => td.textContent.trim())

@@ -57,7 +57,7 @@ function parseArgs(argv) {
   const options = {
     branch: 'main',
     remote: 'origin',
-    intervalSeconds: 300,
+    intervalSeconds: 900,
     deployOnStart: false,
     deployOnBump: false,
     allowDirty: false,

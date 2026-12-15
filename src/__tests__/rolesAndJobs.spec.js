@@ -152,19 +152,48 @@ describe('Jobs, Bikes, Roles & Routing — roles, jobs & bikes', () => {
       expect(el.querySelector('[data-testid="new-job-staged-parts"]').textContent).toContain(
         'Selected Parts (1)'
       )
+      // The staged table mirrors the job-page services table (same class/columns)
+      expect(itemsTable.classList.contains('services-table')).toBe(true)
+      expect(itemsTable.querySelector('[data-testid="private-part-info-p_todo_table"]')).toBeNull()
 
-      // 3. Save to To Do -> saves into the ToDo queue (no sharing) and opens the job page
+      // Mark the staged part waiting (mirrors the job-page awaiting-parts panel)
+      el.querySelector('[data-testid="btn-stage-awaiting-part"]').click()
+      const awaitingSel = el.querySelector('[data-testid="staged-awaiting-part-status"]')
+      expect(awaitingSel?.value).toBe('needs_order')
+      awaitingSel.value = 'ordered'
+      awaitingSel.dispatchEvent(new Event('change', { bubbles: true }))
+      expect(el.querySelector('[data-testid="staged-awaiting-part-status"]')?.value).toBe('ordered')
+      expect(window.location.hash).toContain('p_todo_table%3A1%3Ao')
+
+      // 3. Save to To Do -> waiting part puts the job in AwaitingParts (like the job page),
+      //    saves unshared, and opens the job page
       el.querySelector('#new-bike-make').value = 'Trek'
       el.querySelector('#new-bike-model').value = 'Domane'
       el.querySelector('#new-job-notes').value = 'Gear index'
       el.querySelector('[data-testid="btn-save-to-todo-job"]').click()
       const todoJob = localFirst.state.jobs.find((j) => j.name === 'Trek Domane')
       expect(todoJob).toBeTruthy()
-      expect(getStatus(todoJob)).toBe('ToDo')
+      expect(getStatus(todoJob)).toBe('AwaitingParts')
+      expect(todoJob.awaitingParts).toEqual([
+        { partId: 'p_todo_table', title: 'Inner Tube', num: 1, status: 'ordered' }
+      ])
       expect(todoJob.services?.[0]?.title).toBe('Inner Tube')
       expect(todoJob.sharing?.enabled).toBeFalsy()
       expect(routes).toEqual([`/jobs/${todoJob.id}`])
       routes.length = 0
+
+      // The opened job page shows the waiting part in its awaiting-parts panel, no private info
+      const todoDetailEl = document.createElement('div')
+      const cleanupTodoDetail = renderJobView(todoDetailEl, {}, { id: todoJob.id })
+      try {
+        expect(todoDetailEl.querySelector('[data-testid="job-awaiting-parts"]')).not.toBeNull()
+        expect(todoDetailEl.querySelector('[data-testid="awaiting-part-status"]')?.value).toBe(
+          'ordered'
+        )
+        expect(todoDetailEl.querySelector('.services-table [data-testid^="private-part-info-"]')).toBeNull()
+      } finally {
+        cleanupTodoDetail()
+      }
     } finally {
       cleanup()
       el.remove()

@@ -485,11 +485,11 @@ export function bindNewJobFormEvents(wrapper, ctx) {
           form.reportValidity()
           return
         }
-        const { part } = await resolveOtherPartDraft(ctx.newJobOtherDraft, {
+        const { part, awaitParts } = await resolveOtherPartDraft(ctx.newJobOtherDraft, {
           customId: ctx.createCustomPartId()
         })
+        if (awaitParts) part.awaitingStatus = 'needs_order'
         ctx.pendingNewJobParts.push(part)
-        // The initial queue is chosen by the Save to To Do / Save to Booked button.
         renderNewJobStagedParts()
         ctx.newJobOtherFormOpen = false
         ctx.newJobOtherDraft = emptyOtherDraft()
@@ -856,6 +856,21 @@ export function bindNewJobFormEvents(wrapper, ctx) {
         })
       }
 
+      // Mirror the job page: parts marked waiting (per-row toggle or the Other form's
+      // awaiting-parts flag) land in job.awaitingParts and put the job in AwaitingParts.
+      const awaitingParts = localFirst.isWorkshopStaffRole()
+        ? ctx.pendingNewJobParts
+            .filter((item) => validAwaitingStatus(item.awaitingStatus))
+            .map((item) => ({
+              partId: item.partId || '',
+              title: String(item.title || '').trim(),
+              num: Math.max(1, parseInt(item.num || 1, 10) || 1),
+              status: validAwaitingStatus(item.awaitingStatus)
+            }))
+            .filter((entry) => entry.title)
+        : []
+      const effectiveStatus = awaitingParts.length > 0 ? 'AwaitingParts' : initialStatus
+
       const chosenShopIdForJob =
         localFirst.state.role === 'customer'
           ? localFirst.getSelectedShopId() || ''
@@ -948,16 +963,17 @@ export function bindNewJobFormEvents(wrapper, ctx) {
         phone: custPhone,
         email: custEmail,
         services,
+        ...(awaitingParts.length > 0 ? { awaitingParts } : {}),
         ...(Number.isFinite(maxPrice) && maxPrice > 0 ? { maxPrice } : {}),
         due,
-        status: initialStatus,
+        status: effectiveStatus,
         createdAt: todayKey,
         updatedAt: Date.now(),
         logs: {
           [todayKey]: {
             count: 1,
-            note: notes ? `[${initialStatus}] ${notes}` : `Status → ${initialStatus}`,
-            status: initialStatus
+            note: notes ? `[${effectiveStatus}] ${notes}` : `Status → ${effectiveStatus}`,
+            status: effectiveStatus
           }
         }
       }

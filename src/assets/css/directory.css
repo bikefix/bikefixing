@@ -75,42 +75,10 @@
   border-top: 1px dashed rgba(15, 23, 42, 0.15);
 }
 
-.staged-parts-table {
-  width: 100%;
-  border-collapse: collapse;
-  font-size: 0.86rem;
-}
-
-.staged-parts-table th,
-.staged-parts-table td {
-  padding: 5px 6px;
-  text-align: left;
-  vertical-align: top;
-}
-
-.staged-parts-table th {
-  font-size: 0.75rem;
-  color: var(--text-secondary);
-  border-bottom: 1px solid rgba(15, 23, 42, 0.15);
-}
-
-.staged-parts-table tbody tr {
-  border-bottom: 1px solid rgba(15, 23, 42, 0.08);
-}
-
-.staged-part-title {
-  font-weight: 600;
-}
-
+/* Staged items reuse the job-page .services-table styling (shareDetail.css). */
 .staged-part-qty {
   width: 54px;
   padding: 2px 6px;
-}
-
-.staged-part-price {
-  font-weight: 600;
-  min-width: 58px;
-  text-align: right;
 }
 
 .part-picker-breadcrumbs {

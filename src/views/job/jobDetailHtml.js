@@ -445,19 +445,6 @@ export function renderJobDetailHtml({
                             : +(srv.labourPrice || 0)
                           const unitPrice = +(srv.price || partUnit + labUnit)
                           const lineTotal = unitPrice * qty
-                          const privPart =
-                            !isCustomer && srv.partId ? localFirst.getPrivatePart(srv.partId) : null
-                          const privSummary = !isCustomer
-                            ? [
-                                srv.cost ? `Cost ${formatMoney(srv.cost, app)}` : '',
-                                privPart?.cost ? `Cost ${formatMoney(privPart.cost, app)}` : '',
-                                privPart?.lastOrder ? `Last ordered: ${privPart.lastOrder}` : '',
-                                privPart?.orderedBy ? `By: ${privPart.orderedBy}` : '',
-                                privPart?.internalNotes ? privPart.internalNotes : ''
-                              ]
-                                .filter(Boolean)
-                                .join(' · ')
-                            : ''
                           const serviceDesc = isCustomer
                             ? srv.description ||
                               (srv.partId ? localFirst.getPart(srv.partId)?.jobDescription || '' : '')
@@ -472,11 +459,6 @@ export function renderJobDetailHtml({
                                 ${
                                   serviceDesc
                                     ? `<div class="panel-hint" data-testid="job-service-desc-${escapeHtml(srv.partId || idx)}" style="margin: 3px 0 0; font-size: 0.82rem;">${renderSafeMarkdown(serviceDesc)}</div>`
-                                    : ''
-                                }
-                                ${
-                                  privSummary
-                                    ? `<div class="panel-hint" data-testid="private-part-info-${escapeHtml(srv.partId)}" style="margin: 2px 0 0; font-size: 0.78rem;">Private: ${escapeHtml(privSummary)}</div>`
                                     : ''
                                 }
                               </td>

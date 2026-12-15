@@ -509,14 +509,15 @@ describe('Parts Catalogue, Pictures & Storefront Pages — parts UI, pricing & j
         model: 'P Line',
         notes: 'Check code=1234 lock',
         parts: [
-          { partId: 'part_draft_chain', num: 2 },
+          { partId: 'part_draft_chain', num: 2, awaitingStatus: 'ordered' },
           {
             type: 'other',
             title: 'Emergency cable',
             itemPrice: 3.5,
             labourPrice: 4,
             cost: 9876.54,
-            num: 1
+            num: 1,
+            awaitingStatus: 'needs_order'
           }
         ],
         triage: ['ebike_key']
@@ -529,13 +530,14 @@ describe('Parts Catalogue, Pictures & Storefront Pages — parts UI, pricing & j
         model: 'P Line',
         notes: 'Check code=1234 lock',
         parts: [
-          { partId: 'part_draft_chain', num: 2 },
+          { partId: 'part_draft_chain', num: 2, awaitingStatus: 'ordered' },
           {
             type: 'other',
             title: 'Emergency cable',
             itemPrice: 3.5,
             labourPrice: 4,
-            num: 1
+            num: 1,
+            awaitingStatus: 'needs_order'
           }
         ],
         triage: ['ebike_key']

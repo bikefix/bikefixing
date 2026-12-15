@@ -85,7 +85,6 @@ export class JobPartsMethods {
 
     const resolvedDescription =
       (cataloguePart && (cataloguePart.jobDescription || cataloguePart.content)) || ''
-    const isWorkshopStaff = this.isWorkshopStaffRole()
     const partEntry = {
       id: 'prt_' + Date.now().toString(36) + '_' + Math.random().toString(36).substring(2, 6),
       type: 'part',

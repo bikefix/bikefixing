@@ -392,7 +392,6 @@ export class JobsMethods {
 
     // Merge shop's private part metadata into job services
     if (Array.isArray(job.services)) {
-      const activeShopId = this.getActiveShopId()
       job.services.forEach((srv) => {
         if (srv && srv.type !== 'labour' && srv.partId) {
           const priv = this.getPrivatePart(srv.partId)

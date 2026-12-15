@@ -25,7 +25,8 @@
     "lint": "eslint . --fix",
     "format": "prettier --write src/",
     "bump": "node scripts/bump-version.js",
-    "deploy": "node scripts/deploy.js"
+    "deploy": "node scripts/deploy.js",
+    "watch-deploy": "node scripts/watch-deploy.js"
   },
   "dependencies": {
     "firebase": "^10.13.0",

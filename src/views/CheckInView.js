@@ -548,7 +548,7 @@ export function renderCheckInView(container, app, params = {}) {
             ${
               claimedJobId
                 ? `Ticket${deskCode ? ` <strong>#${escapeHtml(deskCode)}</strong>` : ''} is live at the desk. Add your contact details or open it now.`
-                : 'No app or account needed. Enter your details; the shop will add your bike and quote.'
+                : 'No account needed. The shop will add your bike and quote.'
             }
           </p>
           ${
@@ -572,25 +572,24 @@ export function renderCheckInView(container, app, params = {}) {
           ${
             claimingTicket
               ? `<div class="status-banner status-banner-info" data-testid="walkin-claiming-banner" style="margin-bottom: 12px;">
-                  <span>&#9203; Claiming unique Ticket ${deskCode ? `<strong>#${escapeHtml(deskCode)}</strong>` : ''} with ${escapeHtml(shopName)}&hellip;</span>
+                  <span>&#9203; Claiming ticket&hellip;</span>
                 </div>`
               : claimedJobId
                 ? `<div class="status-banner status-banner-success" data-testid="walkin-ticket-claimed-banner" style="margin-bottom: 12px;">
                     <span>
                       &#9989; <strong>Ticket ${deskCode ? `#${escapeHtml(deskCode)} ` : ''}Claimed!</strong>
-                      It is open at ${escapeHtml(shopName)}'s front desk.
                     </span>
                   </div>`
                 : loadingShop
                   ? `<div class="status-banner status-banner-info" style="margin-bottom: 12px;">
-                      <span>Connecting to ${escapeHtml(shopName)}&hellip; You can enter your details below.</span>
+                      <span>Connecting to ${escapeHtml(shopName)}&hellip;</span>
                     </div>`
                   : ''
           }
 
           <form id="walkin-checkin-form" data-testid="walkin-checkin-form">
             <label class="form-field">
-              <span>Your Name${claimedJobId ? ' (optional — or let the desk enter it)' : ' *'}</span>
+              <span>Your Name</span>
               <input
                 type="text"
                 id="checkin-customer-name"
@@ -604,7 +603,7 @@ export function renderCheckInView(container, app, params = {}) {
 
             <div class="form-row-2">
               <label class="form-field">
-                <span>Phone (for repair updates)</span>
+                <span>Phone</span>
                 <input
                   type="tel"
                   id="checkin-customer-phone"
@@ -615,7 +614,7 @@ export function renderCheckInView(container, app, params = {}) {
                 />
               </label>
               <label class="form-field">
-                <span>Email (optional, for your invoice)</span>
+                <span>Email</span>
                 <input
                   type="email"
                   id="checkin-customer-email"
@@ -631,9 +630,8 @@ export function renderCheckInView(container, app, params = {}) {
               savedBikes.length > 0
                 ? `
               <label class="form-field">
-                <span>Choose a saved bike (optional)</span>
                 <select id="checkin-saved-bike" data-testid="checkin-saved-bike" class="form-select">
-                  <option value="">-- New bike / let the shop fill it in --</option>
+                  <option value="">-- New bike --</option>
                   ${savedBikes
                     .map(
                       (b) => `

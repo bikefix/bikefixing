@@ -31,12 +31,8 @@ export function renderRoleOnboarding(wrapper, onSelected, options = {}) {
         }
       </div>
       <div class="card-text">
-        <p class="onboarding-subtitle">
-          Choose your mode. Data stays on this device; no account is needed.
-        </p>
-
         <label class="form-field">
-          <span>Your Name (optional — saved on this device)</span>
+          <span>Your Name</span>
           <input type="text" id="onboarding-display-name" placeholder="e.g. Alex or Sam" value="${escapeAttr(
             initialNameVal
           )}" />
@@ -192,7 +188,7 @@ function renderShopOwnerSetup(wrapper, initialName, onSelected, options = {}) {
   wrapper.innerHTML = `
     <div class="card edit-card role-onboarding-card" data-testid="shop-owner-setup">
       <div class="card-title">
-        <h2>Set Up Your Bike Shop</h2>
+        <h2>Shop Setup</h2>
       </div>
       <div class="card-text">
         <p class="onboarding-subtitle">
@@ -279,12 +275,12 @@ function renderShopOwnerSetup(wrapper, initialName, onSelected, options = {}) {
         </div>
 
         <label class="form-field" style="margin-top: 8px;">
-          <span>Opening Hours (required for public map listing)</span>
+          <span>Opening Hours</span>
           <input
             type="text"
             id="onboarding-shop-hours"
             data-testid="onboarding-shop-hours"
-            placeholder="e.g. Mon–Fri 9:00–18:00, Sat 10:00–16:00"
+            placeholder="Monday to Saturday 10:00 - 5:00"
             value="${escapeAttr(prefillOpeningHours)}"
           />
         </label>
@@ -327,7 +323,7 @@ function renderShopOwnerSetup(wrapper, initialName, onSelected, options = {}) {
             id="btn-join-existing-shop"
             data-testid="btn-join-existing-shop"
             class="btn btn-secondary"
-            title="Skip shop setup if you are pairing this device with an existing workshop via Sync"
+            title="Pair with an existing workshop via Sync"
           >
             Joining Existing Workshop
           </button>
@@ -380,7 +376,7 @@ function renderShopOwnerSetup(wrapper, initialName, onSelected, options = {}) {
   async function lookupOnboardingLocation() {
     const raw = geohashInput.value.trim()
     if (!raw) {
-      if (locationStatus) locationStatus.textContent = 'Enter a postcode, area, or click Pick on Map.'
+      if (locationStatus) locationStatus.textContent = 'Enter a postcode or click Pick on Map.'
       return ''
     }
     if (locationStatus) locationStatus.textContent = `Looking up "${raw}"...`
@@ -409,10 +405,10 @@ function renderShopOwnerSetup(wrapper, initialName, onSelected, options = {}) {
 
   wrapper.querySelector('#btn-onboarding-gps').addEventListener('click', () => {
     if (!navigator.geolocation) {
-      locationStatus.textContent = 'Geolocation is not supported in this browser.'
+      locationStatus.textContent = 'Location not available in this browser.'
       return
     }
-    locationStatus.textContent = 'Detecting current GPS location...'
+    locationStatus.textContent = 'Detecting location...'
     navigator.geolocation.getCurrentPosition(
       (pos) => {
         const hash = encodeGeohash(pos.coords.latitude, pos.coords.longitude, 8)

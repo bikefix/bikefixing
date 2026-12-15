@@ -23,7 +23,6 @@ describe('Jobs, Bikes, Roles & Routing — roles, jobs & bikes', () => {
 
     const onboarding = container.querySelector('[data-testid="role-onboarding"]')
     expect(onboarding).not.toBeNull()
-    expect(onboarding.textContent).toContain('Choose your mode. Data stays on this device; no account is needed.')
     expect(onboarding.textContent).toContain('Workshop')
     expect(onboarding.textContent).toContain('Rider')
     expect(onboarding.textContent).toContain(

@@ -151,11 +151,11 @@ export function renderLoginView(container, app) {
     wrapper.innerHTML = `
       <div class="card edit-card local-identity-card" data-testid="local-identity-view">
         <div class="card-title">
-          <h2>Profile, Role &amp; Shop Location</h2>
+          <h2>Profile</h2>
         </div>
         <div class="card-text">
           <p class="panel-hint">
-            Configure your local workshop role, contact info, and shop map location. To sync or back up your data, open <a href="/sync">Data Sync</a>.
+            Workshop role, contact info, and shop location. To sync or back up, open <a href="/sync">Data Sync</a>.
           </p>
 
           ${
@@ -166,7 +166,6 @@ export function renderLoginView(container, app) {
           ${renderProfileConflictCardHtml(localFirst.pendingProfileConflicts)}
 
           <div class="form-field">
-            <span>Active Mode / Role</span>
             <div class="role-toggle-row">
               <button
                 type="button"
@@ -217,7 +216,7 @@ export function renderLoginView(container, app) {
                 type="text"
                 id="identity-display-name"
                 value="${escapeAttr(profile.displayName || '')}"
-                placeholder="Display Name (this device)"
+                placeholder="Display Name"
               />
             </label>
             <label class="form-field">
@@ -234,29 +233,29 @@ export function renderLoginView(container, app) {
             role !== 'customer'
               ? `
             <label class="form-field" style="margin-top: 8px;">
-              <span>Opening Hours (required for public map listing)</span>
+              <span>Opening Hours</span>
               <input
                 type="text"
                 id="identity-opening-hours"
                 data-testid="input-opening-hours"
                 value="${escapeAttr(profile.openingHours || '')}"
-                placeholder="e.g. Mon–Fri 9:00–18:00, Sat 10:00–16:00"
+                placeholder="Monday to Saturday 10:00 - 5:00"
               />
             </label>
 
             <div class="form-row-2" style="margin-top: 8px;">
               <label class="form-field">
-                <span>Shop Address (for Invoices, optional)</span>
+                <span>Shop Address</span>
                 <input
                   type="text"
                   id="identity-business-address"
                   data-testid="input-business-address"
                   value="${escapeAttr(profile.businessAddress || '')}"
-                  placeholder="e.g. 42 Chalk Farm Road, London NW1 8AJ"
+                  placeholder="e.g. 44 Emerald Street, WC1N 3QH"
                 />
               </label>
               <label class="form-field">
-                <span>VAT Registration Number (optional)</span>
+                <span>VAT Number</span>
                 <input
                   type="text"
                   id="identity-vat-number"
@@ -268,18 +267,18 @@ export function renderLoginView(container, app) {
             </div>
 
             <label class="form-field" style="margin-top: 8px;">
-              <span>Invoice Payment Terms &amp; Bank Details (optional)</span>
+              <span>Payment Terms &amp; Bank Details</span>
               <input
                 type="text"
                 id="identity-payment-terms"
                 data-testid="input-payment-terms"
                 value="${escapeAttr(profile.paymentTerms || '')}"
-                placeholder="e.g. Payment due on collection. BACS: 00-00-00 / 12345678"
+                placeholder="e.g. Payment due on collection"
               />
             </label>
 
             <label class="form-field" style="margin-top: 8px;">
-              <span>Shop Location (Postcode or Area)</span>
+              <span>Shop Location</span>
               <div class="input-with-icon" style="display: flex; gap: 6px; align-items: center; flex-wrap: wrap;">
                 <input
                   type="text"
@@ -317,7 +316,7 @@ export function renderLoginView(container, app) {
                           ? `Area: <strong>${escapeAttr(hint)}</strong> (<code>${escapeAttr(profile.geohash)}</code>)`
                           : `Location code: <code>${escapeAttr(profile.geohash)}</code>`
                       })()
-                    : 'Enter a UK postcode (e.g. NW1 8AF), area name, or click the map button.'
+                    : 'Enter a postcode or click the map button.'
                 }
               </div>
             </label>
@@ -327,7 +326,7 @@ export function renderLoginView(container, app) {
                 ? `
               <div class="bike-history-drawer" data-testid="geohash-map-modal" style="margin: 10px 0;">
                 <div class="job-card-header" style="margin-bottom: 8px;">
-                  <strong>Click Map to Set Shop Location</strong>
+                  <strong>Set Shop Location</strong>
                   <div class="role-toggle-row">
                     <button type="button" id="btn-geohash-gps" class="btn btn-secondary btn-sm">Use GPS</button>
                     <button type="button" id="btn-close-geohash-map" class="btn btn-text btn-sm">Close</button>
@@ -339,7 +338,7 @@ export function renderLoginView(container, app) {
                   style="width: 100%; height: 320px; border: 1px solid rgba(255,255,255,0.15); border-radius: 8px; overflow: hidden;"
                 ></div>
                 <div id="geohash-map-readout" class="panel-hint" style="margin-top: 6px;">
-                  ${profile.geohash ? `Selected geohash: <code>${escapeAttr(profile.geohash)}</code>` : 'Click anywhere on the map to generate an 8-character geohash.'}
+                  ${profile.geohash ? `Selected geohash: <code>${escapeAttr(profile.geohash)}</code>` : 'Click the map to set your location.'}
                 </div>
               </div>
             `
@@ -605,7 +604,7 @@ export function renderLoginView(container, app) {
           },
           () => {
             setFeedback(
-              'Could not read GPS location — check browser location permissions or enter a postcode/area instead.',
+              'Could not read location. Check browser permissions or enter a postcode.',
               'error'
             )
             render()

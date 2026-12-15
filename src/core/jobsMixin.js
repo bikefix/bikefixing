@@ -176,8 +176,17 @@ export class JobsMethods {
       !habit.sharing.readOnly &&
       !this.isSharedJobUploadBlockedForCurrentRole(habit, options)
     ) {
+      const useImmediateUpload = Boolean(
+        options.allowWalkInCustomerContactUpdate || options.immediateSharedUpload
+      )
+      if (
+        useImmediateUpload &&
+        typeof this.SyncTargets.Firestore._clearPerHabitDebounce === 'function'
+      ) {
+        this.SyncTargets.Firestore._clearPerHabitDebounce(habit.id)
+      }
       const uploadCall =
-        options.allowWalkInCustomerContactUpdate &&
+        useImmediateUpload &&
         typeof this.SyncTargets.Firestore.uploadPerHabitBackup === 'function'
           ? this.SyncTargets.Firestore.uploadPerHabitBackup(habit, true, options)
           : this.SyncTargets.Firestore.uploadPerHabitBackupDebounced(habit, 600, options)
@@ -366,7 +375,7 @@ export class JobsMethods {
       ).catch(() => {})
     }
 
-    return this.saveJob(job)
+    return this.saveJob(job, { immediateSharedUpload: true })
   }
 
   getInstantBookingPolicy() {
@@ -501,7 +510,7 @@ export class JobsMethods {
       note: existingLog.note ? `${existingLog.note} • ${msg}` : msg,
       status: job.status
     }
-    return this.saveJob(job)
+    return this.saveJob(job, { immediateSharedUpload: true })
   }
 
   cancelJobBooking(jobId, { reason = '' } = {}) {
@@ -557,7 +566,7 @@ export class JobsMethods {
       ).catch(() => {})
     }
 
-    return this.saveJob(job)
+    return this.saveJob(job, { immediateSharedUpload: true })
   }
 
   rejectJobBooking(jobId, { rejectionReason = '' } = {}) {
@@ -613,7 +622,7 @@ export class JobsMethods {
       ).catch(() => {})
     }
 
-    return this.saveJob(job)
+    return this.saveJob(job, { immediateSharedUpload: true })
   }
 
   deleteJob(jobId) {

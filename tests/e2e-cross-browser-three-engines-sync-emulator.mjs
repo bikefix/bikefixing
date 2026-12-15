@@ -246,6 +246,7 @@ async function run() {
     // ------------------------------------------------------------------
     // 3. FIREFOX (Mechanic): Receives ToDo -> Adds Cable (£62 total) -> Ready & ECDSA Sign-Off
     // ------------------------------------------------------------------
+    await clickStatusNav(mechPage, 'ToDo')
     await mechPage.waitForFunction(
       () =>
         (document.querySelector('[data-testid="jobs-list"]')?.textContent || '').includes(

@@ -527,13 +527,13 @@ function checkSignOffImmutability() {
     jobs: [
       {
         id: 'signed_job',
-        status: 'Booked',
-        Booked: 'a',
+        status: 'Ready',
+        Ready: 'b',
         updatedAt: signedAt,
         services: [],
         logs: {},
         chat: {},
-        signOff: { signedAt, signature: `sig_${signedAt}`, signedByName: 'Rider' }
+        signOff: { signedAt, signature: `sig_${signedAt}`, signedByName: 'Workshop', services: [] }
       }
     ]
   })
@@ -543,7 +543,25 @@ function checkSignOffImmutability() {
   for (const order of permutations([early, late])) {
     const merged = order.reduce((acc, payload) => mergeStatePayloads(acc, payload, 2026, options))
     const job = merged.jobs.find((j) => j.id === 'signed_job')
-    assert.equal(job.signOff.signedAt, 1000, 'earliest sign-off must be preserved against later edits')
+    assert.equal(
+      job.signOff.signedAt,
+      2000,
+      'latest re-signed sign-off must win deterministically across merge orders'
+    )
+  }
+
+  // Adding a new service to a Ready job before Collection clears a stale preliminary sign-off
+  const extraPartEdit = jobWithSignOff(1500)
+  delete extraPartEdit.jobs[0].signOff
+  extraPartEdit.jobs[0].services = [{ id: 'svc_lock', title: 'D-Lock', type: 'part', num: 1, price: 35 }]
+  for (const order of permutations([early, extraPartEdit])) {
+    const merged = order.reduce((acc, payload) => mergeStatePayloads(acc, payload, 2026, options))
+    const job = merged.jobs.find((j) => j.id === 'signed_job')
+    assert.equal(
+      job.signOff,
+      undefined,
+      'pre-collection service additions must clear stale preliminary sign-off'
+    )
   }
 }
 

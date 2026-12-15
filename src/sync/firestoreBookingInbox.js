@@ -1075,6 +1075,29 @@ export function createFirestoreBookingInboxMethods(core) {
           }
         }
 
+        const existingAfterAwait = (core.state?.jobs || []).find(
+          (j) =>
+            j &&
+            (j.id === decryptedJob.id ||
+              (j.sharing && (j.sharing.docId === docId || j.sharing.collection === docId)) ||
+              (j.booking && j.booking.bookingRequestId === requestId) ||
+              (envelopeDeskToken && j.booking?.deskToken === envelopeDeskToken))
+        )
+        if (existingAfterAwait) {
+          if (editorSecret && existingAfterAwait.sharing && !existingAfterAwait.sharing.editorSecret) {
+            existingAfterAwait.sharing.editorSecret = editorSecret
+            core.saveState(true)
+          }
+          if (
+            !importedViaLanSnapshot &&
+            existingAfterAwait.sharing?.enabled &&
+            !existingAfterAwait._shareQueuedOffline
+          ) {
+            this.startPerHabitLiveSync(existingAfterAwait)
+          }
+          return { alreadyImported: true, jobId: existingAfterAwait.id }
+        }
+
         await core.saveJob(decryptedJob, { deterministicCustomerId: true })
         if (!importedViaLanSnapshot) {
           this.startPerHabitLiveSync(decryptedJob)

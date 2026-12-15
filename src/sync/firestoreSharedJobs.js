@@ -232,7 +232,7 @@ export function createFirestoreSharedJobMethods(core) {
                 : []
 
           const needsEditorRegistration =
-            allowed.length > 0 &&
+            Boolean(existingData) &&
             !allowed.includes(userKey.publicKeyBase64) &&
             ownerKey !== userKey.publicKeyBase64
 
@@ -874,11 +874,23 @@ export function createFirestoreSharedJobMethods(core) {
                       if (!lLog) {
                         currentTargetJob.logs[dateKey] = { ...rLog }
                       } else {
+                        const rNote = String(rLog.note || '').trim()
+                        const lNote = String(lLog.note || '').trim()
+                        const mergedNote =
+                          lNote && rNote
+                            ? lNote.includes(rNote)
+                              ? lNote
+                              : rNote.includes(lNote)
+                                ? rNote
+                                : (lLog.count || 0) > (rLog.count || 0)
+                                  ? lNote
+                                  : rNote
+                            : rNote || lNote
                         currentTargetJob.logs[dateKey] = {
                           count: Math.max(lLog.count || 0, rLog.count || 0),
-                          note: rLog.note && rLog.note.trim() ? rLog.note : lLog.note || '',
+                          note: mergedNote,
                           ...(rLog.status || lLog.status
-                            ? { status: rLog.status || lLog.status }
+                            ? { status: (lLog.count || 0) > (rLog.count || 0) ? lLog.status || rLog.status : rLog.status || lLog.status }
                             : {})
                         }
                       }

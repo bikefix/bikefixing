@@ -1364,10 +1364,10 @@ exports.onShopBookingRequestCreate = functions.region("europe-west2").
             instantBookingSince: verifiedShop.instantBookingSince || "",
           });
         } else {
-          // If shop document not found or instantBooking not enabled, still confirm
-          // with a timestamp so the request is properly processed even without policy stamp.
+          // If shop document not found or instantBooking not enabled, record
+          // instantBookingConfirmed: false with a timestamp so listeners resolve cleanly.
           await snap.ref.update({
-            instantBookingConfirmed: true,
+            instantBookingConfirmed: false,
             instantBookingCheckedAt: FieldValue.serverTimestamp(),
           });
         }
@@ -1376,10 +1376,11 @@ exports.onShopBookingRequestCreate = functions.region("europe-west2").
           `[InstantBooking] Could not verify public policy for shop ${shopId}:`,
           err
         );
-        // Even if policy verification fails, still mark as checked at to allow processing
+        // Even if policy verification fails, fail closed (instantBookingConfirmed: false)
+        // with checkedAt so client watchers finish cleanly without false auto-acceptance.
         try {
           await snap.ref.update({
-            instantBookingConfirmed: true,
+            instantBookingConfirmed: false,
             instantBookingCheckedAt: FieldValue.serverTimestamp(),
           });
         } catch {

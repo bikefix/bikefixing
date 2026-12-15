@@ -368,7 +368,7 @@ export function bindNewJobFormEvents(wrapper, ctx) {
                     <td>
                       <div>${escapeHtml(item.title)}</div>
                       ${
-                        isStaff && descMd
+                        !isStaff && descMd
                           ? `<div class="panel-hint" data-testid="staged-part-desc-${escapeAttr(item.partId)}" style="margin: 3px 0 0; font-size: 0.82rem;">${renderSafeMarkdown(descMd)}</div>`
                           : ''
                       }

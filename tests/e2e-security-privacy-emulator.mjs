@@ -135,14 +135,10 @@ async function run() {
     assert.ok(savedBikeId, 'Expected saved Brompton T Line Urban bike ID')
     await page.selectOption('#new-job-bike-select', savedBikeId)
     await page.fill('#new-job-notes', 'Super Secret Repair')
-    await page.click('[data-testid="btn-save-new-job"]')
+    await page.click('[data-testid="btn-save-to-booked-job"]')
 
-    await page.waitForFunction(() =>
-      document.querySelector('[data-testid="jobs-list"]')?.textContent.includes('Super Secret Repair')
-    )
-
-    // Click anywhere on the job card to open JobView, then edit notes & mark Ready
-    await page.click('.job-card .job-card-body')
+    // Save to Booked opens the job page directly — edit notes & mark Ready there
+    await page.waitForSelector('.job-detail-view')
     await clickContextMenuItem(page, 'edit-details')
     await page.fill('#detail-edit-notes', 'Updated job notes for reception')
     await page.click('#btn-save-detail-job-fields')
@@ -157,8 +153,8 @@ async function run() {
       )
     })
 
-    // Share job from JobView to trigger outbound Firestore Emulator request
-    await page.click('#btn-enable-job-share')
+    // Save to Booked already enabled sharing (Tracking QR on the job page) — the outbound
+    // Firestore Emulator request carrying the encrypted job has fired by now
     await page.waitForSelector('[data-testid="job-detail-tracking-qr"]')
     await new Promise((r) => setTimeout(r, 600))
 

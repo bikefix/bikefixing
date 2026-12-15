@@ -1,4 +1,4 @@
-import localFirst, { STATUSES } from '../../localFirst.js'
+import localFirst from '../../localFirst.js'
 import { escapeAttr, escapeHtml } from '../viewUtils.js'
 import { formatBikeShortLabel } from './CustomersPanel.js'
 import { BOOKING_TRIAGE_ITEMS } from './RoleExtrasPanel.js'
@@ -8,7 +8,7 @@ export function renderCreateJobFormHtml({
   isCustomer, isShop, newJobCustomerSearchQuery, newJobPartSearchQuery,
   otherWorkshopBikes, prefillBikeColor, prefillCustomerEmail, prefillCustomerName,
   prefillCustomerPhone, prefillDropOff, prefillDue, prefillMake,
-  prefillModel, prefillNotes, prefillStatus, prefillTriage,
+  prefillModel, prefillNotes, prefillTriage,
   preselectedBikeId, selectedBikeForCreate, selectedCustomerBikes, selectedCustomerForCreate,
   statusBannerMsg, statusBannerType
 }) {
@@ -281,7 +281,7 @@ export function renderCreateJobFormHtml({
                 : ''
             }
 
-            <div class="${isCustomer ? 'form-row-2' : 'form-row-3'}">
+            <div class="form-row-2">
               <label class="form-field">
                 <span>Bike Colour</span>
                 <input type="color" id="new-bike-color" value="${escapeAttr(
@@ -294,21 +294,6 @@ export function renderCreateJobFormHtml({
                   prefillDue || localFirst.getTodayKey()
                 )}" />
               </label>
-              ${
-                !isCustomer
-                  ? `
-              <label class="form-field">
-                <span>Initial Status</span>
-                <select id="new-job-status" class="form-select">
-                  ${STATUSES.map(
-                    (st) =>
-                      `<option value="${st}" ${(prefillStatus || 'Booked') === st ? 'selected' : ''}>${st}</option>`
-                  ).join('')}
-                </select>
-              </label>
-              `
-                  : ''
-              }
             </div>
 
             <label class="form-field" style="margin-bottom: 10px;">
@@ -367,8 +352,8 @@ export function renderCreateJobFormHtml({
             ${
               isShop
                 ? `
-              <button type="button" id="btn-save-job" class="btn btn-secondary" data-testid="btn-save-new-job">Save Job</button>
-              <button type="button" id="btn-book-in-qr" class="btn btn-primary" data-testid="btn-book-in-qr">Book In &amp; Show Tracking QR</button>
+              <button type="button" id="btn-save-to-todo-job" class="btn btn-secondary" data-testid="btn-save-to-todo-job">Save to To Do</button>
+              <button type="button" id="btn-save-to-booked-job" class="btn btn-primary" data-testid="btn-save-to-booked-job">Save to Booked</button>
             `
                 : `
               <button type="button" id="btn-save-job" class="btn btn-primary" data-testid="btn-save-new-job">${

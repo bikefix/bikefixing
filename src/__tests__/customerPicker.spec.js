@@ -575,7 +575,7 @@ describe('Customer 6-Set Prefix Drill-Down Picker', () => {
       directEl.querySelector(`[data-testid="pick-customer-bike-${bMulti1.id}"]`).click()
       expect(directEl.querySelector('#new-bike-make').value).toBe('Trek')
       expect(directEl.querySelector('#new-bike-model').value).toBe('Domane SL')
-      directEl.querySelector('#btn-save-job').click()
+      directEl.querySelector('[data-testid="btn-save-to-todo-job"]').click()
       const savedJob = localFirst.state.jobs.find((j) => j.bike === bMulti1.id)
       expect(savedJob).toBeDefined()
       expect(savedJob.customerId).toBe(cMulti.id)

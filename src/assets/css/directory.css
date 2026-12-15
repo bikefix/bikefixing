@@ -75,27 +75,31 @@
   border-top: 1px dashed rgba(15, 23, 42, 0.15);
 }
 
-.staged-part-row {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 5px 8px;
-  background: rgba(51, 182, 121, 0.08);
-  border: 1px solid rgba(51, 182, 121, 0.25);
-  border-radius: 6px;
+.staged-parts-table {
+  width: 100%;
+  border-collapse: collapse;
   font-size: 0.86rem;
 }
 
-.staged-part-title {
-  flex: 1;
-  font-weight: 600;
+.staged-parts-table th,
+.staged-parts-table td {
+  padding: 5px 6px;
+  text-align: left;
+  vertical-align: top;
 }
 
-.staged-part-qty-wrap {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  font-size: 0.78rem;
+.staged-parts-table th {
+  font-size: 0.75rem;
+  color: var(--text-secondary);
+  border-bottom: 1px solid rgba(15, 23, 42, 0.15);
+}
+
+.staged-parts-table tbody tr {
+  border-bottom: 1px solid rgba(15, 23, 42, 0.08);
+}
+
+.staged-part-title {
+  font-weight: 600;
 }
 
 .staged-part-qty {

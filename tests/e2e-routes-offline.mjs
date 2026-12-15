@@ -172,7 +172,6 @@ async function run() {
     await page.fill('#new-customer-name', 'Clara Offline')
     await page.fill('#new-customer-phone', '07700 900555')
     await page.fill('#new-customer-email', 'clara@offline.example')
-    await page.selectOption('#new-job-status', 'ToDo')
     await page.click('[data-action="stage-new-job-part"]')
 
     // Verify all in-progress form values live strictly behind the URL #draft fragment
@@ -200,7 +199,11 @@ async function run() {
     assert.equal(await page.inputValue('#new-customer-email'), 'clara@offline.example')
     assert.equal(await page.inputValue('#new-bike-make'), 'Brompton')
     assert.equal(await page.inputValue('#new-bike-model'), 'C Line')
-    assert.equal(await page.inputValue('#new-job-status'), 'ToDo')
+    assert.equal(
+      await page.$('#new-job-status'),
+      null,
+      'Initial Status dropdown must not render — the queue is chosen by the save button'
+    )
     assert.equal(await page.inputValue('#new-job-dropoff-time'), 'Tomorrow 10am')
     assert.equal(await page.inputValue('#new-job-notes'), 'Offline brake tune')
     assert.ok(
@@ -210,8 +213,9 @@ async function run() {
       'Staged part must restore automatically after offline page reload'
     )
 
-    await page.click('[data-testid="btn-save-new-job"]')
-    await page.waitForFunction(() => window.location.pathname === '/jobs')
+    await page.click('[data-testid="btn-save-to-todo-job"]')
+    // Saving opens the new job page
+    await page.waitForFunction(() => /^\/jobs\/[^/]+$/.test(window.location.pathname))
     assert.equal(
       new URL(page.url()).hash,
       '',

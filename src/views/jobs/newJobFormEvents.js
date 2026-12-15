@@ -23,10 +23,18 @@ import {
   renderPartPickerRowHtml,
   renderOtherPartPickerOptionHtml,
   renderOtherPartFormHtml,
-  writeNewJobDraftToUrlHash
+  writeNewJobDraftToUrlHash,
+  navigateApp
 } from '../viewUtils.js'
 import { filterCustomersList, formatBikeShortLabel } from './CustomersPanel.js'
 import { logger } from '../../core/logger.js'
+import {
+  AWAITING_PART_STATUSES,
+  AWAITING_PART_STATUS_LABELS,
+  normalizeAwaitingPartStatus
+} from '../../core/awaitingParts.js'
+
+const validAwaitingStatus = (value) => (AWAITING_PART_STATUSES.includes(value) ? value : '')
 
 export function bindNewJobFormEvents(wrapper, ctx) {
     const readCreateFormFieldsIntoDraft = () => {
@@ -44,7 +52,6 @@ export function bindNewJobFormEvents(wrapper, ctx) {
       const custEmailVal = wrapper.querySelector('#new-customer-email')?.value ?? ''
       const colorVal = wrapper.querySelector('#new-bike-color')?.value ?? ''
       const dueVal = wrapper.querySelector('#new-job-due')?.value ?? ''
-      const statusVal = wrapper.querySelector('#new-job-status')?.value ?? ''
       const dropoffVal = wrapper.querySelector('#new-job-dropoff-time')?.value ?? ''
       const notesVal = wrapper.querySelector('#new-job-notes')?.value ?? ''
       const checkedTriageIds = Array.from(
@@ -63,7 +70,6 @@ export function bindNewJobFormEvents(wrapper, ctx) {
       ctx.prefillCustomerEmail = custEmailVal
       ctx.prefillBikeColor = colorVal && colorVal.toLowerCase() !== '#33b679' ? colorVal : ''
       ctx.prefillDue = dueVal && dueVal !== localFirst.getTodayKey() ? dueVal : ''
-      ctx.prefillStatus = statusVal && statusVal !== 'Booked' ? statusVal : ''
       ctx.prefillDropOff = dropoffVal
       ctx.prefillNotes = notesVal
       ctx.prefillTriage = checkedTriageIds
@@ -77,13 +83,18 @@ export function bindNewJobFormEvents(wrapper, ctx) {
             title: p.title,
             itemPrice: p.itemPrice,
             labourPrice: p.labourPrice,
-            num: Math.max(1, parseInt(p.num || 1, 10) || 1)
+            num: Math.max(1, parseInt(p.num || 1, 10) || 1),
+            awaitingStatus: validAwaitingStatus(p.awaitingStatus)
           })
           return
         }
         if (p && p.partId && !seenPartIds.has(p.partId)) {
           seenPartIds.add(p.partId)
-          combinedParts.push({ partId: p.partId, num: Math.max(1, parseInt(p.num || 1, 10) || 1) })
+          combinedParts.push({
+            partId: p.partId,
+            num: Math.max(1, parseInt(p.num || 1, 10) || 1),
+            awaitingStatus: validAwaitingStatus(p.awaitingStatus)
+          })
         }
       })
       ctx.pendingDeepLinkParts.forEach((p) => {
@@ -93,14 +104,19 @@ export function bindNewJobFormEvents(wrapper, ctx) {
             title: p.title,
             itemPrice: p.itemPrice,
             labourPrice: p.labourPrice,
-            num: Math.max(1, parseInt(p.num || 1, 10) || 1)
+            num: Math.max(1, parseInt(p.num || 1, 10) || 1),
+            awaitingStatus: validAwaitingStatus(p.awaitingStatus)
           })
           return
         }
         const pid = typeof p === 'string' ? p : p?.partId
         if (pid && !seenPartIds.has(pid)) {
           seenPartIds.add(pid)
-          combinedParts.push({ partId: pid, num: Math.max(1, parseInt(p?.num || 1, 10) || 1) })
+          combinedParts.push({
+            partId: pid,
+            num: Math.max(1, parseInt(p?.num || 1, 10) || 1),
+            awaitingStatus: validAwaitingStatus(p?.awaitingStatus)
+          })
         }
       })
 
@@ -114,7 +130,6 @@ export function bindNewJobFormEvents(wrapper, ctx) {
         email: custEmailVal,
         color: ctx.prefillBikeColor,
         due: ctx.prefillDue,
-        status: ctx.prefillStatus,
         dropoff: dropoffVal,
         notes: notesVal,
         parts: combinedParts,
@@ -333,33 +348,71 @@ export function bindNewJobFormEvents(wrapper, ctx) {
         (acc, item) => acc + ((+item.itemPrice || 0) + (+item.labourPrice || 0)) * (+item.num || 1),
         0
       )
+      const isStaff = localFirst.isWorkshopStaffRole()
       stagedEl.innerHTML = `
         <div class="staged-parts-header">
           <strong>Selected Parts (${ctx.pendingNewJobParts.reduce((a, b) => a + (+b.num || 1), 0)})</strong>
           <span>Total: ${formatMoney(total, ctx.app)}</span>
         </div>
-        ${ctx.pendingNewJobParts
-          .map((item, idx) => {
-            const lineTotal = ((+item.itemPrice || 0) + (+item.labourPrice || 0)) * (+item.num || 1)
-            const descMd = item.jobDescription || ''
-            return `
-              <div class="staged-part-row" data-staged-part-id="${escapeAttr(item.partId)}" style="flex-wrap: wrap;">
-                <span class="staged-part-title">${escapeAttr(item.title)}</span>
-                <label class="staged-part-qty-wrap">
-                  <span>Qty</span>
-                  <input type="number" min="1" step="1" class="staged-part-qty" data-stage-qty-idx="${idx}" value="${item.num}" />
-                </label>
-                <span class="staged-part-price">${formatMoney(lineTotal, ctx.app)}</span>
-                <button type="button" class="btn btn-text btn-sm" data-remove-staged-part="${idx}" title="Remove part">&times;</button>
-                ${
-                  descMd
-                    ? `<div class="panel-hint" data-testid="staged-part-desc-${escapeAttr(item.partId)}" style="width:100%; margin: 4px 0 0; font-size:0.84rem;">${renderSafeMarkdown(descMd)}</div>`
-                    : ''
-                }
-              </div>
-            `
-          })
-          .join('')}
+        <table class="services-table" data-testid="new-job-staged-parts-table">
+          <tbody>
+            ${ctx.pendingNewJobParts
+              .map((item, idx) => {
+                const qty = Math.max(1, parseInt(item.num || 1, 10) || 1)
+                const unitPrice = (+item.itemPrice || 0) + (+item.labourPrice || 0)
+                const lineTotal = unitPrice * qty
+                const descMd = item.jobDescription || ''
+                const awaitingStatus = validAwaitingStatus(item.awaitingStatus)
+                return `
+                  <tr data-service-index="${idx}" data-staged-part-id="${escapeAttr(item.partId)}">
+                    <td>
+                      <div>${escapeHtml(item.title)}</div>
+                      ${
+                        descMd
+                          ? `<div class="panel-hint" data-testid="staged-part-desc-${escapeAttr(item.partId)}" style="margin: 3px 0 0; font-size: 0.82rem;">${renderSafeMarkdown(descMd)}</div>`
+                          : ''
+                      }
+                      ${
+                        isStaff && awaitingStatus
+                          ? `<div style="margin-top: 4px;">
+                               <span class="awaiting-part-chip" data-testid="staged-awaiting-chip">
+                                 <select
+                                   class="awaiting-part-state awaiting-part-state-${awaitingStatus}"
+                                   data-stage-awaiting-status="${idx}"
+                                   data-testid="staged-awaiting-part-status"
+                                   aria-label="Status for ${escapeAttr(item.title)}"
+                                   title="Update this waiting part"
+                                 >
+                                   ${AWAITING_PART_STATUSES.map(
+                                     (status) =>
+                                       `<option value="${status}" ${status === awaitingStatus ? 'selected' : ''}>${escapeHtml(AWAITING_PART_STATUS_LABELS[status])}</option>`
+                                   ).join('')}
+                                 </select>
+                                 <button
+                                   type="button"
+                                   class="awaiting-part-remove"
+                                   data-stage-awaiting-remove="${idx}"
+                                   data-testid="btn-remove-staged-awaiting-part"
+                                   aria-label="Remove ${escapeAttr(item.title)} from waiting parts"
+                                   title="Remove from waiting parts"
+                                 >&times;</button>
+                               </span>
+                             </div>`
+                          : isStaff
+                            ? `<div style="margin-top: 4px;"><button type="button" class="btn btn-text btn-sm" data-stage-awaiting-idx="${idx}" data-testid="btn-stage-awaiting-part" title="Mark this part as waiting">&#9203; Waiting</button></div>`
+                            : ''
+                      }
+                    </td>
+                    <td><input type="number" min="1" step="1" class="staged-part-qty" data-stage-qty-idx="${idx}" value="${qty}" aria-label="Qty for ${escapeAttr(item.title)}" /></td>
+                    <td>${formatMoney(unitPrice, ctx.app)}</td>
+                    <td class="staged-part-price">${formatMoney(lineTotal, ctx.app)}</td>
+                    <td><button type="button" class="btn btn-text btn-sm" data-remove-staged-part="${idx}" title="Remove part">&times;</button></td>
+                  </tr>
+                `
+              })
+              .join('')}
+          </tbody>
+        </table>
       `
       stagedEl.querySelectorAll('[data-stage-qty-idx]').forEach((qtyInp) => {
         qtyInp.addEventListener('change', (e) => {
@@ -378,6 +431,36 @@ export function bindNewJobFormEvents(wrapper, ctx) {
           ctx.pendingNewJobParts.splice(idx, 1)
           renderNewJobStagedParts()
           persistNewJobDraftToUrlHash()
+        })
+      })
+      stagedEl.querySelectorAll('[data-stage-awaiting-idx]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const idx = parseInt(btn.getAttribute('data-stage-awaiting-idx'), 10)
+          if (ctx.pendingNewJobParts[idx]) {
+            ctx.pendingNewJobParts[idx].awaitingStatus = 'needs_order'
+            renderNewJobStagedParts()
+            persistNewJobDraftToUrlHash()
+          }
+        })
+      })
+      stagedEl.querySelectorAll('[data-stage-awaiting-status]').forEach((sel) => {
+        sel.addEventListener('change', () => {
+          const idx = parseInt(sel.getAttribute('data-stage-awaiting-status'), 10)
+          if (ctx.pendingNewJobParts[idx]) {
+            ctx.pendingNewJobParts[idx].awaitingStatus = normalizeAwaitingPartStatus(sel.value)
+            renderNewJobStagedParts()
+            persistNewJobDraftToUrlHash()
+          }
+        })
+      })
+      stagedEl.querySelectorAll('[data-stage-awaiting-remove]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const idx = parseInt(btn.getAttribute('data-stage-awaiting-remove'), 10)
+          if (ctx.pendingNewJobParts[idx]) {
+            ctx.pendingNewJobParts[idx].awaitingStatus = ''
+            renderNewJobStagedParts()
+            persistNewJobDraftToUrlHash()
+          }
         })
       })
     }
@@ -402,15 +485,11 @@ export function bindNewJobFormEvents(wrapper, ctx) {
           form.reportValidity()
           return
         }
-        const { part, awaitParts } = await resolveOtherPartDraft(ctx.newJobOtherDraft, {
+        const { part } = await resolveOtherPartDraft(ctx.newJobOtherDraft, {
           customId: ctx.createCustomPartId()
         })
         ctx.pendingNewJobParts.push(part)
-        if (awaitParts) {
-          ctx.prefillStatus = 'AwaitingParts'
-          const statusSel = wrapper.querySelector('#new-job-status')
-          if (statusSel) statusSel.value = 'AwaitingParts'
-        }
+        // The initial queue is chosen by the Save to To Do / Save to Booked button.
         renderNewJobStagedParts()
         ctx.newJobOtherFormOpen = false
         ctx.newJobOtherDraft = emptyOtherDraft()
@@ -495,7 +574,8 @@ export function bindNewJobFormEvents(wrapper, ctx) {
               jobDescription: catPart.jobDescription || catPart.content || '',
               itemPrice: +catPart.itemPrice || 0,
               labourPrice: +catPart.labourPrice || 0,
-              num: 1
+              num: 1,
+              awaitingStatus: ''
             })
           }
           renderNewJobStagedParts()
@@ -514,7 +594,6 @@ export function bindNewJobFormEvents(wrapper, ctx) {
         '#new-bike-model',
         '#new-bike-color',
         '#new-job-due',
-        '#new-job-status',
         '#new-job-dropoff-time',
         '#new-job-notes'
       ]
@@ -676,7 +755,7 @@ export function bindNewJobFormEvents(wrapper, ctx) {
       })
     }
 
-    const submitNewJob = ({ openTrackingQr = false } = {}) => {
+    const submitNewJob = ({ targetStatus = '', openJobDetail = false, enableSharing = false } = {}) => {
       const chosenBikeId =
         wrapper.querySelector('#new-job-bike-select')?.value || ctx.preselectedBikeId || ''
       const make = wrapper.querySelector('#new-bike-make')?.value.trim() || ''
@@ -686,7 +765,7 @@ export function bindNewJobFormEvents(wrapper, ctx) {
       const custEmail = wrapper.querySelector('#new-customer-email')?.value.trim() || ''
       const color = wrapper.querySelector('#new-bike-color')?.value || '#33B679'
       const due = wrapper.querySelector('#new-job-due')?.value || localFirst.getTodayKey()
-      const initialStatus = wrapper.querySelector('#new-job-status')?.value || 'Booked'
+      const initialStatus = targetStatus || 'Booked'
       const maxPrice = parseFloat(ctx.newJobMaxPriceValue)
       const rawNotes = wrapper.querySelector('#new-job-notes')?.value.trim() || ''
       const checkedTriage = Array.from(
@@ -883,7 +962,8 @@ export function bindNewJobFormEvents(wrapper, ctx) {
         }
       }
 
-      if (openTrackingQr) {
+      if (enableSharing) {
+        // Booked-in jobs are shared so the Tracking QR is ready on the job page.
         const shareDocId = localFirst.generateShareDocId()
         newJob.sharing = {
           enabled: true,
@@ -902,16 +982,16 @@ export function bindNewJobFormEvents(wrapper, ctx) {
 
       const isCustomerRole = localFirst.state.role === 'customer'
       const notifPerm =
-        isCustomerRole && !openTrackingQr
+        isCustomerRole && !openJobDetail
           ? localFirst.getBrowserNotificationPermission()
           : 'unsupported'
       const shouldRedirectToNotifications = Boolean(
-        isCustomerRole && !openTrackingQr && notifPerm === 'granted'
+        isCustomerRole && !openJobDetail && notifPerm === 'granted'
       )
 
-      if (!shouldRedirectToNotifications) {
+      if (!shouldRedirectToNotifications && !openJobDetail) {
         ctx.syncRouteUrl('/jobs')
-        if (isCustomerRole && !openTrackingQr && (notifPerm === 'default' || notifPerm === 'denied')) {
+        if (isCustomerRole && !openJobDetail && (notifPerm === 'default' || notifPerm === 'denied')) {
           ctx.pendingNotificationPromptJob = {
             id: newJob.id,
             name: jobName,
@@ -920,20 +1000,21 @@ export function bindNewJobFormEvents(wrapper, ctx) {
         }
       }
 
-      if (openTrackingQr) {
-        ctx.activeShareModalJobId = newJob.id
-        ctx.shareModalPrintMode = null
-        localFirst
-          .enableJobSharing(newJob.id, { allowOfflineFallback: true })
-          .catch((err) => {
-            logger.warn('Offline or Firestore share upload warning:', err)
-          })
-          .finally(() => {
-            if (ctx.activeShareModalJobId === newJob.id) {
-              ctx.render()
-            }
-          })
-        ctx.setBanner(`Booked in "${jobName}" — Customer Tracking QR ready!`, 'success')
+      if (openJobDetail) {
+        if (enableSharing) {
+          localFirst
+            .enableJobSharing(newJob.id, { allowOfflineFallback: true })
+            .catch((err) => {
+              logger.warn('Offline or Firestore share upload warning:', err)
+            })
+        }
+        const jobPath = `/jobs/${encodeURIComponent(newJob.id)}`
+        const usedRouter = navigateApp(ctx.app, jobPath, { allowLocationFallback: false })
+        if (!usedRouter) {
+          ctx.syncRouteUrl(jobPath)
+          ctx.render()
+        }
+        return
       } else if (
         isCustomerRole &&
         !isBookingIntoOwnShop &&
@@ -988,14 +1069,25 @@ export function bindNewJobFormEvents(wrapper, ctx) {
       }
     }
 
-    const saveJobBtn = wrapper.querySelector('#btn-save-job')
-    if (saveJobBtn) {
-      saveJobBtn.addEventListener('click', () => submitNewJob({ openTrackingQr: false }))
+    const saveToTodoBtn = wrapper.querySelector('#btn-save-to-todo-job')
+    if (saveToTodoBtn) {
+      saveToTodoBtn.addEventListener(
+        'click',
+        () => submitNewJob({ targetStatus: 'ToDo', openJobDetail: true })
+      )
     }
 
-    const bookInQrBtn = wrapper.querySelector('#btn-book-in-qr')
-    if (bookInQrBtn) {
-      bookInQrBtn.addEventListener('click', () => submitNewJob({ openTrackingQr: true }))
+    const saveToBookedBtn = wrapper.querySelector('#btn-save-to-booked-job')
+    if (saveToBookedBtn) {
+      saveToBookedBtn.addEventListener(
+        'click',
+        () => submitNewJob({ targetStatus: 'Booked', openJobDetail: true, enableSharing: true })
+      )
+    }
+
+    const saveJobBtn = wrapper.querySelector('#btn-save-job')
+    if (saveJobBtn) {
+      saveJobBtn.addEventListener('click', () => submitNewJob())
     }
 
 }

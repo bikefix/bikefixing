@@ -163,7 +163,7 @@ describe('Jobs, Bikes, Roles & Routing — customers, booking, invoice & CSV', (
       el.querySelector('#new-bike-model').value = 'Sirrus X'
       el.querySelector('#new-job-notes').value = 'Rear derailleur skipping in 5th'
 
-      el.querySelector('[data-testid="btn-book-in-qr"]').click()
+      el.querySelector('[data-testid="btn-save-to-booked-job"]').click()
       await new Promise((r) => setTimeout(r, 40))
 
       // Customer added inline & linked to bike and job
@@ -172,18 +172,24 @@ describe('Jobs, Bikes, Roles & Routing — customers, booking, invoice & CSV', (
       const savedJob = localFirst.state.jobs.find((j) => j.name === 'Specialized Sirrus X')
       expect(savedJob).toBeTruthy()
       expect(savedJob.customerId).toBe(savedCustomer.id)
+      expect(savedJob.status).toBe('Booked')
       expect(savedJob.sharing?.enabled).toBe(true)
       expect(localFirst.isSharedJobQueued(savedJob.id)).toBe(true)
 
-      // ShareModal opens immediately with scannable SVG QR + offline queued notice
-      expect(el.querySelector('[data-testid="share-job-modal"]')).not.toBeNull()
-      expect(el.querySelector('[data-testid="share-qr-offline-hint"]')).not.toBeNull()
-      const modalSvg = el.querySelector('[data-testid="customer-tracking-qr-svg"] svg')
-      expect(modalSvg).not.toBeNull()
-      const expectedCustomerUrl = el.querySelector('#share-customer-url').value
+      // No share modal on the create page — Save to Booked opens the job page instead
+      // (no router in this harness, so JobsView re-renders the list as a fallback)
+      expect(el.querySelector('[data-testid="share-job-modal"]')).toBeNull()
+
+      // The job page carries the scannable Tracking QR for the customer
+      const detailEl = document.createElement('div')
+      const cleanupDetail = renderJobView(detailEl, {}, { id: savedJob.id })
+      const detailSvg = detailEl.querySelector('[data-testid="job-detail-tracking-qr"] svg')
+      expect(detailSvg).not.toBeNull()
+      const expectedCustomerUrl = localFirst.getShareLinks(savedJob).customerUrl
       expect(expectedCustomerUrl).toContain('#share?col=')
       expect(expectedCustomerUrl).toContain('&ro=1&chat=1')
-      expect(decodeSvgQr(modalSvg)).toBe(expectedCustomerUrl)
+      expect(decodeSvgQr(detailSvg)).toBe(expectedCustomerUrl)
+      cleanupDetail()
 
       // Printable Customer Receipt also embeds the exact same scannable QR SVG
       const receiptHtml = buildPrintableTicketHtml(savedJob, 'receipt', {})
@@ -439,11 +445,12 @@ describe('Jobs, Bikes, Roles & Routing — customers, booking, invoice & CSV', (
     shopEl.querySelector('#new-bike-make').value = 'Brompton'
     shopEl.querySelector('#new-bike-model').value = 'T Line'
     shopEl.querySelector('#new-job-dropoff-time').value = 'Tomorrow 09:30'
-    shopEl.querySelector('#btn-save-job').click()
+    shopEl.querySelector('[data-testid="btn-save-to-booked-job"]').click()
     cleanupShop()
 
     const ownShopJob = localFirst.state.jobs.find((j) => j.name === 'Brompton T Line')
     expect(ownShopJob).toBeTruthy()
+    expect(ownShopJob.status).toBe('Booked')
     expect(ownShopJob.booking?.status).toBe('accepted')
     expect(ownShopJob.booking?.selfBooked).toBe(true)
 

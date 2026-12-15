@@ -221,7 +221,8 @@ export function createJobsViewHelpers(wrapper, ctx) {
           title: String(entry.title).trim(),
           itemPrice: Math.max(0, Number(entry.itemPrice) || 0),
           labourPrice: Math.max(0, Number(entry.labourPrice) || 0),
-          num: Math.max(1, parseInt(entry.num || 1, 10) || 1)
+          num: Math.max(1, parseInt(entry.num || 1, 10) || 1),
+          awaitingStatus: entry.awaitingStatus || ''
         })
         return
       }
@@ -238,6 +239,7 @@ export function createJobsViewHelpers(wrapper, ctx) {
       const existing = ctx.pendingNewJobParts.find((item) => item.partId === catPart.id)
       if (existing) {
         existing.num = qty
+        if (entry?.awaitingStatus) existing.awaitingStatus = entry.awaitingStatus
       } else {
         ctx.pendingNewJobParts.push({
           partId: catPart.id,
@@ -246,7 +248,8 @@ export function createJobsViewHelpers(wrapper, ctx) {
           jobDescription: catPart.jobDescription || catPart.content || '',
           itemPrice: +catPart.itemPrice || 0,
           labourPrice: +catPart.labourPrice || 0,
-          num: qty
+          num: qty,
+          awaitingStatus: entry?.awaitingStatus || ''
         })
       }
     })

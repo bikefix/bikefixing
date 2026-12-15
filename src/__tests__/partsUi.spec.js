@@ -568,7 +568,6 @@ describe('Parts Catalogue, Pictures & Storefront Pages — parts UI, pricing & j
       setInput(el1, '#new-bike-model', 'C Line Explore')
       setInput(el1, '#new-bike-color', '#1e40af', 'change')
       setInput(el1, '#new-job-due', '2026-12-22', 'change')
-      setInput(el1, '#new-job-status', 'ToDo', 'change')
       setInput(el1, '#new-job-dropoff-time', 'Friday 09:30')
       setInput(el1, '#new-job-notes', 'Rear gear cable frayed; code=99')
 
@@ -606,7 +605,7 @@ describe('Parts Catalogue, Pictures & Storefront Pages — parts UI, pricing & j
       expect(el2.querySelector('#new-bike-model').value).toBe('C Line Explore')
       expect(el2.querySelector('#new-bike-color').value).toBe('#1e40af')
       expect(el2.querySelector('#new-job-due').value).toBe('2026-12-22')
-      expect(el2.querySelector('#new-job-status').value).toBe('ToDo')
+      expect(el2.querySelector('#new-job-status')).toBeNull()
       expect(el2.querySelector('#new-job-dropoff-time').value).toBe('Friday 09:30')
       expect(el2.querySelector('#new-job-notes').value).toBe('Rear gear cable frayed; code=99')
       expect(el2.querySelector('[data-testid="chk-triage-ebike_key"]').checked).toBe(true)
@@ -617,7 +616,7 @@ describe('Parts Catalogue, Pictures & Storefront Pages — parts UI, pricing & j
       expect(stagedText).toContain('Selected Parts (3)')
 
       // 4. Saving clears the #draft fragment and persists the restored job
-      el2.querySelector('[data-testid="btn-save-new-job"]').click()
+      el2.querySelector('[data-testid="btn-save-to-todo-job"]').click()
       expect(window.location.hash).toBe('')
       const savedJob = localFirst.state.jobs.find((j) => j.name === 'Brompton C Line Explore')
       expect(savedJob).toBeTruthy()

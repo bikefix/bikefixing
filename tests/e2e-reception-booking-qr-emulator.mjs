@@ -3,8 +3,8 @@
  * against the real Firebase Firestore + Cloud Functions Emulators:
  *
  * 1. Bike Shop Owner books in a brand-new walk-in customer + bike at reception via
- *    "Book In & Show Tracking QR".
- * 2. Captures the rendered SVG QR code from the Tracking QR modal AND from the printable
+ *    "Save to Booked" on the new-job page, which opens the job page.
+ * 2. Captures the rendered SVG QR code from the job page AND from the printable
  *    Customer Receipt, decodes BOTH byte-for-byte via jsQR, and verifies ciphertext privacy.
  * 3. Brand-new Customer browser context (no role, empty storage) navigates directly to the
  *    jsQR-decoded URL -> skips role onboarding, auto-enters Customer mode as Maya Patel,
@@ -84,20 +84,26 @@ async function run() {
     await shopPage.fill('#new-bike-make', 'Brompton')
     await shopPage.fill('#new-bike-model', 'P Line')
     await shopPage.fill('#new-job-notes', 'Rear gear cable frayed')
-    await shopPage.click('[data-testid="btn-book-in-qr"]')
+    await shopPage.click('[data-testid="btn-save-to-booked-job"]')
 
-    // 2. ShareModal opens immediately with scannable SVG QR + receipt print with QR
-    await shopPage.waitForSelector('[data-testid="share-job-modal"]')
-    await shopPage.waitForSelector('[data-testid="customer-tracking-qr-svg"] svg')
-    const modalQrSvg = await shopPage.innerHTML('[data-testid="customer-tracking-qr-svg"]')
-    const expectedUrl = await shopPage.inputValue('#share-customer-url')
-    const decodedQrUrl = decodeSvgQr(modalQrSvg)
-    assert.equal(decodedQrUrl, expectedUrl, 'Modal QR SVG must decode to exact customerUrl')
+    // 2. Save to Booked opens the job page, which carries the scannable Tracking QR + receipt print with QR
+    await shopPage.waitForFunction(() => /^\/jobs\/[^/]+$/.test(window.location.pathname))
+    await shopPage.waitForSelector('[data-testid="job-detail-tracking-qr"] svg')
+    const jobPageQrSvg = await shopPage.innerHTML('[data-testid="job-detail-tracking-qr"]')
+    const expectedUrl = await shopPage.evaluate(
+      () =>
+        Array.from(document.querySelectorAll('[data-testid="shared-job-sync-card"] input')).find(
+          (i) => i.value.includes('#share?col=')
+        )?.value || ''
+    )
+    assert.ok(expectedUrl, 'Expected a Customer Tracking & Chat Link input on the job page')
+    const decodedQrUrl = decodeSvgQr(jobPageQrSvg)
+    assert.equal(decodedQrUrl, expectedUrl, 'Job page QR SVG must decode to exact customerUrl')
     assert.ok(decodedQrUrl.includes('#share?col='), 'Decoded QR URL must contain #share?col=')
     assert.ok(decodedQrUrl.includes('ro=1&chat=1'), 'Decoded QR URL must include ro=1&chat=1')
 
-    // Click Print Receipt (with QR) and verify the printed receipt also carries the scannable QR
-    await shopPage.click('[data-testid="btn-share-print-receipt"]')
+    // Click Receipt (context menu) and verify the printed receipt also carries the scannable QR
+    await clickContextMenuItem(shopPage, 'print-receipt')
     await shopPage.waitForSelector('[data-testid="receipt-tracking-qr"] svg')
     const receiptQrSvg = await shopPage.innerHTML('[data-testid="receipt-tracking-qr"]')
     assert.equal(decodeSvgQr(receiptQrSvg), expectedUrl, 'Receipt QR SVG must decode to exact customerUrl')
@@ -117,7 +123,6 @@ async function run() {
     assert.ok(!cipher.includes('Brompton'), 'Ciphertext must not leak bike make')
 
     // Verify customer was automatically saved to the Customers directory
-    await shopPage.click('#btn-close-share-modal')
     await shopPage.waitForFunction(() =>
       window.BikefixCore?.state?.customers?.some((customer) => customer.name === 'Maya Patel')
     )
@@ -148,8 +153,8 @@ async function run() {
       )
     )
 
-    // Shop Owner opens the job and receives the encrypted customer chat message live
-    await shopPage.click('.job-card a[href^="/job/"]')
+    // Shop Owner is already on the job page (Save to Booked lands there) and receives
+    // the encrypted customer chat message live
     await shopPage.waitForFunction(() =>
       (document.querySelector('#job-chat-messages')?.textContent || '').includes(
         'Thanks! Picking up around 5pm'
@@ -266,9 +271,10 @@ async function run() {
     assert.equal(await recPage.inputValue('#new-bike-make'), 'Brompton')
     assert.equal(await recPage.inputValue('#new-bike-model'), 'P Line')
 
-    await recPage.click('[data-testid="btn-book-in-qr"]')
-    await recPage.waitForSelector('[data-testid="customer-tracking-qr-svg"] svg')
-    const secondQrSvg = await recPage.innerHTML('[data-testid="customer-tracking-qr-svg"]')
+    await recPage.click('[data-testid="btn-save-to-booked-job"]')
+    await recPage.waitForFunction(() => /^\/jobs\/[^/]+$/.test(window.location.pathname))
+    await recPage.waitForSelector('[data-testid="job-detail-tracking-qr"] svg')
+    const secondQrSvg = await recPage.innerHTML('[data-testid="job-detail-tracking-qr"]')
     const secondDecoded = decodeSvgQr(secondQrSvg)
     assert.ok(secondDecoded.includes('#share?col='), 'Second booking QR must decode cleanly')
     assert.notEqual(secondDecoded, decodedQrUrl, 'Second booking must get its own unique tracking QR')

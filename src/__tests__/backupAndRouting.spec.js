@@ -657,7 +657,8 @@ describe('Parts Catalogue, Pictures & Storefront Pages — backup, routes & draf
     expect(jobDetailEl.querySelectorAll('[data-status-step]').length).toBe(7)
     cleanupJobDetail()
 
-    // 4. Customer on /jobs/new -> Initial Status dropdown is hidden and saved job defaults to Booked
+    // 4. Customer on /jobs/new -> there is no Initial Status dropdown (shop staff pick the
+    //    queue with Save to To Do / Save to Booked) and the saved job defaults to Booked
     localFirst.setRole('customer', { displayName: 'Clara' })
     const custNewEl = document.createElement('div')
     const cleanupCustNew = renderJobsView(custNewEl, {}, {}, { section: 'new-job' })

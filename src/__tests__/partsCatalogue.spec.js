@@ -691,7 +691,7 @@ describe('Parts Catalogue, Pictures & Storefront Pages — parts catalogue', () 
     expect(stagedText).toContain('Selected Parts (4)')
 
     // Save job and verify both staged parts and quantities are saved
-    jobsContainer.querySelector('#btn-save-job').click()
+    jobsContainer.querySelector('[data-testid="btn-save-to-booked-job"]').click()
     const createdJob = localFirst.state.habits.find((j) => j.name === 'Surly Long Haul Trucker')
     expect(createdJob).toBeDefined()
     const createdCardSummary = jobsContainer.querySelector(

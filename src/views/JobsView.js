@@ -142,11 +142,13 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
                 title: p.title || '',
                 itemPrice: Number(p.itemPrice) || 0,
                 labourPrice: Number(p.labourPrice) || 0,
-                num: Math.max(1, parseInt(p.num || 1, 10) || 1)
+                num: Math.max(1, parseInt(p.num || 1, 10) || 1),
+                awaitingStatus: p.awaitingStatus || ''
               }
             : {
                 partId: p.partId,
-                num: Math.max(1, parseInt(p.num || 1, 10) || 1)
+                num: Math.max(1, parseInt(p.num || 1, 10) || 1),
+                awaitingStatus: p.awaitingStatus || ''
               }
         )
       : initialRouteSection === 'new-job' && initialQuery.parts

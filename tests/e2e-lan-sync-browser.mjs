@@ -94,9 +94,11 @@ async function run() {
     assert.ok(savedBikeId, 'Expected saved Kona Sutra LTD bike ID')
     await pageA.selectOption('#new-job-bike-select', savedBikeId)
     await pageA.fill('#new-job-notes', 'Bottom Bracket Overhaul')
-    await pageA.selectOption('#new-job-status', 'ToDo')
-    await pageA.click('[data-testid="btn-save-new-job"]')
+    await pageA.click('[data-testid="btn-save-to-todo-job"]')
 
+    // Saving opens the new job page — go back to the jobs list for the parts catalogue
+    await pageA.waitForFunction(() => /^\/jobs\/[^/]+$/.test(window.location.pathname))
+    await pageA.goto(`${preview.baseUrl}/jobs`, { waitUntil: 'domcontentloaded' })
     await clickContextMenuItem(pageA, 'parts')
     await pageA.fill('#cat-part-title', 'Chris King T47 BB')
     await pageA.fill('#cat-part-make', 'Chris King')

@@ -90,7 +90,7 @@ describe('Jobs, Bikes, Roles & Routing — roles, jobs & bikes', () => {
     container.querySelector('#new-customer-name').value = 'Sarah'
     container.querySelector('#new-job-notes').value = 'Replace rear brake cable'
 
-    container.querySelector('[data-testid="btn-save-new-job"]').click()
+    container.querySelector('[data-testid="btn-save-to-booked-job"]').click()
 
     expect(localFirst.state.habits.length).toBe(1)
     const job = localFirst.state.habits[0]
@@ -111,6 +111,94 @@ describe('Jobs, Bikes, Roles & Routing — roles, jobs & bikes', () => {
       detailContainer.querySelector('[data-testid="job-current-status"]').textContent
     ).toBe('Ready')
     expect(detailContainer.textContent).toContain('Brompton C Line')
+  })
+
+  it('shop new-job form offers Save to To Do / Save to Booked (both open the job page; Booked also enables its Tracking QR)', async () => {
+    localFirst.setRole('shop', { displayName: 'Bikefix Workshop' })
+    await localFirst.savePart({
+      id: 'p_todo_table',
+      title: 'Inner Tube',
+      itemPrice: 10,
+      labourPrice: 5
+    })
+
+    // 1. Buttons replace the old "Save Job" / "Book In & Show Tracking QR" + Initial Status dropdown
+    const routes = []
+    const app = { router: { push: (url) => routes.push(url) } }
+    const el = document.createElement('div')
+    document.body.appendChild(el)
+    const cleanup = renderJobsView(el, app, {}, { section: 'new-job' })
+    try {
+      expect(el.querySelector('#new-job-status')).toBeNull()
+      expect(el.querySelector('[data-testid="btn-save-to-todo-job"]')?.textContent.trim()).toBe(
+        'Save to To Do'
+      )
+      expect(el.querySelector('[data-testid="btn-save-to-booked-job"]')?.textContent.trim()).toBe(
+        'Save to Booked'
+      )
+      const btnTexts = Array.from(el.querySelectorAll('button')).map((b) => b.textContent.trim())
+      expect(btnTexts).not.toContain('Save Job')
+      expect(btnTexts).not.toContain('Book In & Show Tracking QR')
+
+      // 2. Staging a part shows the minimal items table (Item / Qty / Price)
+      expect(el.querySelector('[data-testid="new-job-staged-parts-table"]')).toBeNull()
+      el.querySelector('[data-action="stage-new-job-part"][data-part-id="p_todo_table"]').click()
+      const itemsTable = el.querySelector('[data-testid="new-job-staged-parts-table"]')
+      expect(itemsTable).not.toBeNull()
+      expect(itemsTable.textContent).toContain('Inner Tube')
+      expect(itemsTable.querySelectorAll('tbody tr').length).toBe(1)
+      expect(itemsTable.querySelector('[data-stage-qty-idx="0"]')?.value).toBe('1')
+      expect(itemsTable.querySelector('.staged-part-price')?.textContent).toContain('15')
+      expect(el.querySelector('[data-testid="new-job-staged-parts"]').textContent).toContain(
+        'Selected Parts (1)'
+      )
+
+      // 3. Save to To Do -> saves into the ToDo queue (no sharing) and opens the job page
+      el.querySelector('#new-bike-make').value = 'Trek'
+      el.querySelector('#new-bike-model').value = 'Domane'
+      el.querySelector('#new-job-notes').value = 'Gear index'
+      el.querySelector('[data-testid="btn-save-to-todo-job"]').click()
+      const todoJob = localFirst.state.jobs.find((j) => j.name === 'Trek Domane')
+      expect(todoJob).toBeTruthy()
+      expect(getStatus(todoJob)).toBe('ToDo')
+      expect(todoJob.services?.[0]?.title).toBe('Inner Tube')
+      expect(todoJob.sharing?.enabled).toBeFalsy()
+      expect(routes).toEqual([`/jobs/${todoJob.id}`])
+      routes.length = 0
+    } finally {
+      cleanup()
+      el.remove()
+    }
+
+    // 3. Save to Booked -> shared Booked job, opens its job page (where the Tracking QR lives)
+    const el2 = document.createElement('div')
+    document.body.appendChild(el2)
+    const cleanup2 = renderJobsView(el2, app, {}, { section: 'new-job' })
+    let bookedJob
+    try {
+      el2.querySelector('#new-bike-make').value = 'Brompton'
+      el2.querySelector('#new-bike-model').value = 'C Line'
+      el2.querySelector('#new-job-notes').value = 'Brake cable'
+      el2.querySelector('[data-testid="btn-save-to-booked-job"]').click()
+      await new Promise((r) => setTimeout(r, 20))
+      bookedJob = localFirst.state.jobs.find((j) => j.name === 'Brompton C Line')
+      expect(bookedJob).toBeTruthy()
+      expect(getStatus(bookedJob)).toBe('Booked')
+      expect(bookedJob.sharing?.enabled).toBe(true)
+      expect(routes).toEqual([`/jobs/${bookedJob.id}`])
+      expect(el2.querySelector('[data-testid="share-job-modal"]')).toBeNull()
+    } finally {
+      cleanup2()
+      el2.remove()
+    }
+
+    const detailEl = document.createElement('div')
+    const cleanupDetail = renderJobView(detailEl, {}, { id: bookedJob.id })
+    try {
+      expect(detailEl.querySelector('[data-testid="job-detail-tracking-qr"] svg')).not.toBeNull()
+    } finally {
+      cleanupDetail()
+    }
   })
 
   it('separates reusable bikes from jobs and tracks both past jobs and customer bike history', async () => {
@@ -528,7 +616,7 @@ describe('Jobs, Bikes, Roles & Routing — roles, jobs & bikes', () => {
     // Saving the job persists maxPrice through serialization & displays it on JobView
     container.querySelector('#new-bike-make').value = 'Brompton'
     container.querySelector('#new-bike-model').value = 'C Line'
-    container.querySelector('#btn-save-job').click()
+    container.querySelector('[data-testid="btn-save-to-todo-job"]').click()
     cleanup()
 
     const savedJob = localFirst.state.jobs.find((j) => j.name === 'Brompton C Line')

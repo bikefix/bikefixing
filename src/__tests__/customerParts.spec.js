@@ -685,7 +685,7 @@ describe('Parts Catalogue, Pictures & Storefront Pages — customer parts, image
     // Save job -> description is persisted on the service, hidden in the table for workshop staff (non-cyclists), and omitted from the parts picker
     container.querySelector('#new-bike-make').value = 'Brompton'
     container.querySelector('#new-bike-model').value = 'C Line'
-    container.querySelector('#btn-save-job').click()
+    container.querySelector('[data-testid="btn-save-to-todo-job"]').click()
     cleanupJobs()
 
     const savedJob = localFirst.state.jobs.find((j) => j.name === 'Brompton C Line')

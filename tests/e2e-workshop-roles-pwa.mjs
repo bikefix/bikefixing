@@ -73,14 +73,14 @@ async function run() {
     await page.click('#btn-toggle-create')
     await page.fill('#new-bike-make', 'Giant')
     await page.fill('#new-bike-model', 'Defy')
-    await page.selectOption('#new-job-status', 'Booked')
-    await page.click('[data-testid="btn-save-new-job"]')
+    await page.click('[data-testid="btn-save-to-booked-job"]')
 
+    // Save to Booked opens the job page — go back to the list to create the next job
+    await page.goto(`${server.baseUrl}/jobs`, { waitUntil: 'domcontentloaded' })
     await page.click('#btn-toggle-create')
     await page.fill('#new-bike-make', 'Canyon')
     await page.fill('#new-bike-model', 'Grail')
-    await page.selectOption('#new-job-status', 'ToDo')
-    await page.click('[data-testid="btn-save-new-job"]')
+    await page.click('[data-testid="btn-save-to-todo-job"]')
 
     // Select ToDo status tab in top bar and set per-device Workshop name on /login
     await page.goto(`${server.baseUrl}/login`, { waitUntil: 'domcontentloaded' })

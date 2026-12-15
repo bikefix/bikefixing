@@ -135,7 +135,7 @@ async function run() {
       return txt.includes('Jo Reed') && txt.includes('Mia Bell')
     })
 
-    // Save a ToDo job with another customer (verifying _ensureCustomerForEntity customer_upsert sync)
+    // Save a Booked job with another customer (verifying _ensureCustomerForEntity customer_upsert sync)
     await ownerPage.goto(`${server.baseUrl}/jobs?emulator=1`, { waitUntil: 'domcontentloaded' })
     await ownerPage.waitForSelector('#btn-toggle-create')
     await ownerPage.click('#btn-toggle-create')
@@ -144,12 +144,9 @@ async function run() {
     await ownerPage.fill('#new-customer-name', 'Ben Rider')
     await ownerPage.fill('#new-customer-phone', '07700 900444')
     await ownerPage.fill('#new-customer-email', 'ben.rider@example.com')
-    await ownerPage.click('#btn-save-job')
-    await ownerPage.waitForFunction(() =>
-      (document.querySelector('[data-testid="jobs-list"]')?.textContent || '').includes(
-        'Brompton C Line'
-      )
-    )
+    await ownerPage.click('[data-testid="btn-save-to-booked-job"]')
+    // Save to Booked opens the job page (with its Tracking QR)
+    await ownerPage.waitForSelector('[data-testid="job-detail-tracking-qr"]')
     const jobId = await ownerPage.evaluate(
       () =>
         (window.HabitualCore?.state?.jobs || []).find((j) => j.name === 'Brompton C Line')?.id || ''

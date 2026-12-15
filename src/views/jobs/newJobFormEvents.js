@@ -368,10 +368,17 @@ export function bindNewJobFormEvents(wrapper, ctx) {
                     <td>
                       <div>${escapeHtml(item.title)}</div>
                       ${
-                        descMd
+                        isStaff && descMd
                           ? `<div class="panel-hint" data-testid="staged-part-desc-${escapeAttr(item.partId)}" style="margin: 3px 0 0; font-size: 0.82rem;">${renderSafeMarkdown(descMd)}</div>`
                           : ''
                       }
+                      
+                    </td>
+                    <td><input type="number" min="1" step="1" class="staged-part-qty" data-stage-qty-idx="${idx}" value="${qty}" aria-label="Qty for ${escapeAttr(item.title)}" /></td>
+                    <td>${formatMoney(unitPrice, ctx.app)}</td>
+                    <td class="staged-part-price">${formatMoney(lineTotal, ctx.app)}</td>
+                    <td><button type="button" class="btn btn-text btn-sm" data-remove-staged-part="${idx}" title="Remove part">&times;</button></td>
+                    <td>
                       ${
                         isStaff && awaitingStatus
                           ? `<div style="margin-top: 4px;">
@@ -399,14 +406,10 @@ export function bindNewJobFormEvents(wrapper, ctx) {
                                </span>
                              </div>`
                           : isStaff
-                            ? `<div style="margin-top: 4px;"><button type="button" class="btn btn-text btn-sm" data-stage-awaiting-idx="${idx}" data-testid="btn-stage-awaiting-part" title="Mark this part as waiting">&#9203; Waiting</button></div>`
+                            ? `<div style="margin-top: 4px;"><button type="button" class="btn btn-text btn-sm" data-stage-awaiting-idx="${idx}" data-testid="btn-stage-awaiting-part" title="Mark this part as waiting">&#9203;</button></div>`
                             : ''
                       }
                     </td>
-                    <td><input type="number" min="1" step="1" class="staged-part-qty" data-stage-qty-idx="${idx}" value="${qty}" aria-label="Qty for ${escapeAttr(item.title)}" /></td>
-                    <td>${formatMoney(unitPrice, ctx.app)}</td>
-                    <td class="staged-part-price">${formatMoney(lineTotal, ctx.app)}</td>
-                    <td><button type="button" class="btn btn-text btn-sm" data-remove-staged-part="${idx}" title="Remove part">&times;</button></td>
                   </tr>
                 `
               })

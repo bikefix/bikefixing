@@ -220,6 +220,22 @@ export function renderJobView(container, app, params = {}) {
       return
     }
 
+    // Merge shop's private part metadata into the job's services for display
+    const jobToMerge = findJob()
+    if (jobToMerge && localFirst.isWorkshopStaffRole() && Array.isArray(jobToMerge.services)) {
+      jobToMerge.services.forEach((srv) => {
+        if (srv && srv.type !== 'labour' && srv.partId) {
+          const priv = localFirst.getPrivatePart(srv.partId)
+          if (priv) {
+            if (priv.cost !== undefined && priv.cost !== null) srv.cost = priv.cost
+            if (priv.lastOrder) srv.lastOrder = priv.lastOrder
+            if (priv.orderedBy) srv.orderedBy = priv.orderedBy
+            if (priv.internalNotes) srv.internalNotes = priv.internalNotes
+          }
+        }
+      })
+    }
+
     // Preserve active draft inputs across background sync re-renders
     const draftState = captureInputDrafts(wrapper, [
       'detail-part-search',
@@ -476,6 +492,10 @@ export function renderJobView(container, app, params = {}) {
   }
   render()
 
+  // Trigger re-render after async IndexedDB load completes
+  const onIdbHydrated = () => bgRenderGuard.schedule()
+  localFirst.addEventListener('idb_hydrated', onIdbHydrated)
+
   const unsubState = localFirst.subscribe((detail) => {
     if (detail && detail.type === 'job_message_notification' && detail.notification) {
       const n = detail.notification
@@ -550,6 +570,7 @@ export function renderJobView(container, app, params = {}) {
     if (typeof window !== 'undefined') {
       window.removeEventListener('pagehide', onPageHide)
     }
+    localFirst.removeEventListener('idb_hydrated', onIdbHydrated)
     syncJobContextMenu(null)
   }
 }

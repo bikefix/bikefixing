@@ -1098,6 +1098,20 @@ export function createFirestoreBookingInboxMethods(core) {
           return { alreadyImported: true, jobId: existingAfterAwait.id }
         }
 
+        // Merge shop's private part metadata into job services
+        if (Array.isArray(decryptedJob.services)) {
+          decryptedJob.services.forEach((srv) => {
+            if (srv && srv.type !== 'labour' && srv.partId) {
+              const priv = core.getPrivatePart(srv.partId)
+              if (priv) {
+                if (priv.cost !== undefined && priv.cost !== null) srv.cost = priv.cost
+                if (priv.lastOrder) srv.lastOrder = priv.lastOrder
+                if (priv.orderedBy) srv.orderedBy = priv.orderedBy
+                if (priv.internalNotes) srv.internalNotes = priv.internalNotes
+              }
+            }
+          })
+        }
         await core.saveJob(decryptedJob, { deterministicCustomerId: true })
         if (!importedViaLanSnapshot) {
           this.startPerHabitLiveSync(decryptedJob)

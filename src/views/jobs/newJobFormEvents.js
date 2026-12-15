@@ -578,7 +578,11 @@ export function bindNewJobFormEvents(wrapper, ctx) {
               itemPrice: +catPart.itemPrice || 0,
               labourPrice: +catPart.labourPrice || 0,
               num: 1,
-              awaitingStatus: ''
+              awaitingStatus: '',
+              cost: catPart.cost,
+              lastOrder: catPart.lastOrder,
+              orderedBy: catPart.orderedBy,
+              internalNotes: catPart.internalNotes
             })
           }
           renderNewJobStagedParts()
@@ -847,9 +851,10 @@ export function bindNewJobFormEvents(wrapper, ctx) {
             type: 'part',
             partId: item.partId,
             title: item.title,
-            ...(item.custom && localFirst.isWorkshopStaffRole()
-              ? { cost: Math.max(0, Number(item.cost) || 0) }
-              : {}),
+            ...(item.cost !== undefined ? { cost: Math.max(0, Number(item.cost) || 0) } : {}),
+            ...(item.lastOrder ? { lastOrder: item.lastOrder } : {}),
+            ...(item.orderedBy ? { orderedBy: item.orderedBy } : {}),
+            ...(item.internalNotes ? { internalNotes: item.internalNotes } : {}),
             ...(item.jobDescription ? { description: item.jobDescription } : {}),
             itemPrice,
             labourPrice: labourPriceVal,

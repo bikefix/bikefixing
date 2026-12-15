@@ -85,6 +85,7 @@ export class JobPartsMethods {
 
     const resolvedDescription =
       (cataloguePart && (cataloguePart.jobDescription || cataloguePart.content)) || ''
+    const isWorkshopStaff = this.isWorkshopStaffRole()
     const partEntry = {
       id: 'prt_' + Date.now().toString(36) + '_' + Math.random().toString(36).substring(2, 6),
       type: 'part',
@@ -94,6 +95,9 @@ export class JobPartsMethods {
       itemPrice: resolvedItemPrice,
       labourPrice: resolvedLabourPrice,
       ...(hasPrivateCost ? { cost: privateCost } : {}),
+      ...(cataloguePart?.lastOrder ? { lastOrder: cataloguePart.lastOrder } : {}),
+      ...(cataloguePart?.orderedBy ? { orderedBy: cataloguePart.orderedBy } : {}),
+      ...(cataloguePart?.internalNotes ? { internalNotes: cataloguePart.internalNotes } : {}),
       price: resolvedItemPrice + resolvedLabourPrice,
       num: qty
     }

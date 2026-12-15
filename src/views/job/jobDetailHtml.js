@@ -449,18 +449,32 @@ export function renderJobDetailHtml({
                             ? srv.description ||
                               (srv.partId ? localFirst.getPart(srv.partId)?.jobDescription || '' : '')
                             : ''
+                          // For workshop staff, merge private metadata from shop's catalogue for display
+                          const priv = !isCustomer && !isLab && srv.partId ? localFirst.getPrivatePart(srv.partId) : null
+                          const displaySrv = !isCustomer && !isLab && srv.partId
+                            ? { ...srv, ...priv }
+                            : srv
+                          const privateMeta = !isCustomer && !isLab
+                            ? [
+                                displaySrv.cost !== undefined ? `<div class="panel-hint" style="margin: 3px 0 0; font-size: 0.75rem; color: var(--text-secondary);">Cost: ${formatMoney(displaySrv.cost, app)}</div>` : '',
+                                displaySrv.lastOrder ? `<div class="panel-hint" style="margin: 3px 0 0; font-size: 0.75rem; color: var(--text-secondary);">Last order: ${escapeHtml(displaySrv.lastOrder)}</div>` : '',
+                                displaySrv.orderedBy ? `<div class="panel-hint" style="margin: 3px 0 0; font-size: 0.75rem; color: var(--text-secondary);">Ordered by: ${escapeHtml(displaySrv.orderedBy)}</div>` : '',
+                                displaySrv.internalNotes ? `<div class="panel-hint" style="margin: 3px 0 0; font-size: 0.75rem; color: var(--text-secondary);">Notes: ${escapeHtml(displaySrv.internalNotes)}</div>` : ''
+                              ].filter(Boolean).join('')
+                            : ''
                           return `
                             <tr
                               data-service-index="${idx}"
                               ${canEditPartsLabour ? 'class="service-row-editable" title="Right-click or long-press to delete"' : ''}
                             >
                               <td>
-                                <div>${escapeHtml(srv.title)}</div>
+                                <div>${escapeHtml(displaySrv.title)}</div>
                                 ${
                                   serviceDesc
                                     ? `<div class="panel-hint" data-testid="job-service-desc-${escapeHtml(srv.partId || idx)}" style="margin: 3px 0 0; font-size: 0.82rem;">${renderSafeMarkdown(serviceDesc)}</div>`
                                     : ''
                                 }
+                                ${privateMeta}
                               </td>
                               <td>${qty}</td>
                               <td>${formatMoney(unitPrice, app)}</td>

@@ -1241,6 +1241,7 @@ class LocalFirstCore extends EventTarget {
       .then((raw) => {
         if (this.activeStorageEngine === 'indexedDB') {
           this._idbHydrated = true
+          this.dispatchEvent(new Event('idb_hydrated'))
         }
         if (raw) {
           if (typeof raw === 'string' && raw === this._lastLoadedRawJson) {

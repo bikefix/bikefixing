@@ -1012,11 +1012,11 @@ describe('Public Shops, Map & Verification — publishing & verification', () =>
     expect(job.booking.customerDropOffTime).toBe('2026-11-28 09:30')
     expect(job.booking.shopConfirmedTime).toBe('2026-11-28 10:15')
 
-    // Private part info is not shown in the JobView services table (either role)
+    // Private part info IS shown in the JobView services table for workshop staff
     const shopJobEl = document.createElement('div')
     const cleanupShopView = renderJobView(shopJobEl, {}, { id: 'job_booking_1' })
-    expect(shopJobEl.querySelector('[data-testid="private-part-info-part_brake_tune"]')).toBeNull()
-    expect(shopJobEl.textContent).not.toContain('Wholesale fluid bin 4')
+    expect(shopJobEl.textContent).toContain('Wholesale fluid bin 4')
+    expect(shopJobEl.textContent).toContain('2026-11-18')
     cleanupShopView()
 
     // Reject with reason

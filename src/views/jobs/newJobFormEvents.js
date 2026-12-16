@@ -1001,6 +1001,17 @@ export function bindNewJobFormEvents(wrapper, ctx) {
       }
 
       localFirst.saveJob(newJob)
+      if (customerDropOffTime) {
+        const senderName = custName || localFirst.state?.profile?.displayName || 'Customer'
+        localFirst.postConversationMessage(
+          newJob,
+          `Arriving for bike drop-off at ${customerDropOffTime}`,
+          {
+            senderPublicKey: localFirst.CLIENT_ID || '',
+            senderName
+          }
+        )
+      }
       ctx.showCreateForm = false
       ctx.resetNewJobFormState({ clearHash: true })
 

@@ -511,7 +511,7 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
       if (bikeFilterId && job.bike !== bikeFilterId && job.theBike?.id !== bikeFilterId) {
         return false
       }
-      if (isShop && searchQuery.trim()) {
+      if (searchQuery.trim()) {
         const q = searchQuery.toLowerCase()
         const haystack = [
           job.name,
@@ -533,6 +533,21 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
       return true
     }
 
+    const matchesCustomerSearch = (cust) => {
+      if (!searchQuery.trim()) return false
+      const q = searchQuery.toLowerCase()
+      const haystack = [
+        cust.name,
+        cust.phone,
+        cust.email,
+        ...((cust.bikes || []).map((b) => `${b.make || ''} ${b.model || ''}`).filter(Boolean))
+      ]
+        .filter(Boolean)
+        .join(' ')
+        .toLowerCase()
+      return haystack.includes(q)
+    }
+
     const allPendingApprovalJobs = isShop
       ? roleVisibleJobs
           .filter(isPendingApprovalJob)
@@ -544,7 +559,7 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
       : []
     const filteredPendingJobs = allPendingApprovalJobs.filter(matchesSearchAndBike)
     const showPendingSection =
-      isShop && filteredPendingJobs.length > 0 && statusFilter === 'PendingApproval'
+      isShop && filteredPendingJobs.length > 0 && statusFilter === 'PendingApproval' && !searchQuery.trim()
 
     const filteredJobs =
       isShop && statusFilter === 'PendingApproval'
@@ -552,11 +567,16 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
         : roleVisibleJobs.filter((job) => {
             if (isShop && isPendingApprovalJob(job)) return false
             const st = getStatus(job)
-            if (isShop && st !== statusFilter) {
+            if (isShop && st !== statusFilter && !searchQuery.trim()) {
               return false
             }
             return matchesSearchAndBike(job)
           })
+
+    const filteredCustomers =
+      isShop && searchQuery.trim()
+        ? (allCustomers || []).filter(matchesCustomerSearch)
+        : []
 
     wrapper.classList.toggle('jobs-view-booking-page', Boolean(showCreateForm))
 
@@ -595,7 +615,7 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
       customerDrillPath, customerIndex, customerSearchQuery, deskCheckInKeyReady,
       deskCheckInPrintPlacard, displayName, editingBikeId, editingCustomerId,
       editingPartId, editingShopPageId, expandedBikeHistoryId, expandedCustomerId,
-      filteredJobs, filteredPendingJobs, historyCountByBikeId, isBikesCollapsed,
+      filteredCustomers, filteredJobs, filteredPendingJobs, historyCountByBikeId, isBikesCollapsed,
       jobsByBikeId, partsCatPath, partsCatalogue, partsSearchQuery,
       shareModalPrintMode, showAddBikeForm, showAddCustomerForm, showCustomersPanel,
       showDeskCheckInModal, showImportForm, showPartsCatalogue, showPendingSection,

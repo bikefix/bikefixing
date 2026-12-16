@@ -107,6 +107,7 @@ export function renderHomeView(container, app, params = {}) {
   let verifiedDefaultBundleKey = ''
   let verifiedDefaultPages = []
   let showShopMap = false
+  let shopMapSearchQuery = ''
   let showLocationPanel = false
   let locationStatusMsg = ''
   let autoDownloadedThisVisit = false
@@ -288,9 +289,9 @@ export function renderHomeView(container, app, params = {}) {
   }
 
   function renderShopMap(shops, allActiveShops = shops) {
-    const mappedShops = shops.filter((s) => localFirst.isShopEligibleForPublicMap(s))
+    const mapEligibleShops = shops.filter((s) => localFirst.isShopEligibleForPublicMap(s))
     const directoryPins = deduplicateDirectoryShops(ukDirectoryShops, allActiveShops)
-    if (!showShopMap || (mappedShops.length === 0 && directoryPins.length === 0)) {
+    if (!showShopMap || (mapEligibleShops.length === 0 && directoryPins.length === 0)) {
       destroyLeafletMap()
       shopMapWrapEl.style.display = 'none'
       shopMapWrapEl.innerHTML = ''
@@ -312,9 +313,57 @@ export function renderHomeView(container, app, params = {}) {
     mapCanvas.className = 'customer-shop-map-canvas'
     shopMapWrapEl.appendChild(mapCanvas)
 
+    // Map search input: filters shops by name or their public parts
+    if (shops.length > 1) {
+      const mapSearchInput = document.createElement('input')
+      mapSearchInput.type = 'search'
+      mapSearchInput.id = 'shop-map-search-input'
+      mapSearchInput.className = 'jobs-search-input'
+      mapSearchInput.placeholder = 'Search bike shops & public parts...'
+      mapSearchInput.value = shopMapSearchQuery
+      shopMapWrapEl.appendChild(mapSearchInput)
+
+      mapSearchInput.addEventListener('input', (e) => {
+        shopMapSearchQuery = e.target.value
+        renderShopMap(shops, allActiveShops)
+      })
+    }
+
     const pinsList = document.createElement('div')
     pinsList.className = 'map-shop-pins-list'
-    mappedShops.forEach((shop) => {
+    const q = shopMapSearchQuery.toLowerCase().trim()
+    const filteredShops = q
+      ? shops.filter((shop) => {
+          const nameMatch = String(shop.shopName || '').toLowerCase().includes(q)
+          const partsMatch = Array.isArray(shop.publicParts)
+            ? shop.publicParts.some(
+                (p) =>
+                  p &&
+                  [p.title, p.make, p.model, p.category, p.supplierPartNo, p.id]
+                    .filter(Boolean)
+                    .some((f) => String(f).toLowerCase().includes(q))
+              )
+            : false
+          return nameMatch || partsMatch
+        })
+      : shops
+
+    const hasCustLoc = Boolean(custLoc.geohash)
+
+    // Sort nearest first when customer location is shared
+    const sortedShops = hasCustLoc
+      ? [...filteredShops].sort((a, b) => {
+          const distA = a.geohash
+            ? getDistanceBetweenGeohashesKm(custLoc.geohash, a.geohash) || Infinity
+            : Infinity
+          const distB = b.geohash
+            ? getDistanceBetweenGeohashesKm(custLoc.geohash, b.geohash) || Infinity
+            : Infinity
+          return distA - distB
+        })
+      : filteredShops
+
+    sortedShops.forEach((shop) => {
       const group = document.createElement('span')
       group.className = 'map-shop-pin-group'
       const btn = document.createElement('button')
@@ -329,11 +378,35 @@ export function renderHomeView(container, app, params = {}) {
       const instantPinText = shop.instantBookingEnabled
         ? ` · ⚡ Instant Booking${shop.instantBookingSince ? ` (since ${shop.instantBookingSince})` : ''}`
         : ''
-      btn.textContent = `📍 ${shop.shopName} (${shop.geohash})${hoursText}${partsText}${verifiedPinText}${instantPinText}`
+      const distText = hasCustLoc && shop.geohash
+        ? ` · ${getDistanceBetweenGeohashesKm(custLoc.geohash, shop.geohash).toFixed(1)} km`
+        : ''
+      btn.textContent = `📍 ${shop.shopName}${distText}${hoursText}${partsText}${verifiedPinText}${instantPinText}`
+      btn.title = shop.geohash
+        ? `${shop.shopName} — ${shop.geohash}${distText.replace(' · ', ' · ')}`
+        : shop.shopName
       btn.addEventListener('click', () => {
         selectShop(shop)
       })
       group.appendChild(btn)
+
+      // Center-on-map link when customer has location
+      if (hasCustLoc && shop.geohash) {
+        const centerBtn = document.createElement('button')
+        centerBtn.type = 'button'
+        centerBtn.className = 'btn btn-text btn-sm map-shop-center-btn'
+        centerBtn.setAttribute('data-testid', `btn-map-center-${shop.shopId}`)
+        centerBtn.title = `Center map on ${shop.shopName}`
+        centerBtn.textContent = '⎋ Center'
+        centerBtn.addEventListener('click', (e) => {
+          e.stopPropagation()
+          const b = decodeGeohashBounds(shop.geohash)
+          if (b && leafletMap && typeof leafletMap.setView === 'function') {
+            leafletMap.setView([b.lat, b.lng], 13)
+          }
+        })
+        group.appendChild(centerBtn)
+      }
 
       const chatBtn = document.createElement('button')
       chatBtn.type = 'button'
@@ -355,7 +428,7 @@ export function renderHomeView(container, app, params = {}) {
       dirNote.className = 'panel-hint'
       dirNote.setAttribute('data-testid', 'map-directory-summary')
       dirNote.style.margin = '6px 0 0'
-      dirNote.textContent = `${mappedShops.length} active Bikefix shop(s) · ${directoryPins.length} UK independent bike shops on map (tap a grey pin for details)`
+      dirNote.textContent = `${filteredShops.length} active Bikefix shop(s) · ${directoryPins.length} UK independent bike shops on map (tap a grey pin for details)`
       shopMapWrapEl.appendChild(dirNote)
     }
 
@@ -368,10 +441,10 @@ export function renderHomeView(container, app, params = {}) {
           const hasCustLoc = Boolean(custLoc.geohash)
           const centerBounds = hasCustLoc
             ? decodeGeohashBounds(custLoc.geohash)
-            : mappedShops.length > 0
-              ? decodeGeohashBounds(mappedShops[0].geohash)
+            : mapEligibleShops.length > 0
+              ? decodeGeohashBounds(mapEligibleShops[0].geohash)
               : { lat: 54.2, lng: -2.5 }
-          const defaultZoom = hasCustLoc ? 12 : mappedShops.length > 0 ? 12 : 6
+          const defaultZoom = hasCustLoc ? 12 : mapEligibleShops.length > 0 ? 12 : 6
           leafletMap = L.map(mapCanvas).setView([centerBounds.lat, centerBounds.lng], defaultZoom)
           L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
             attribution: '&copy; OpenStreetMap contributors'
@@ -431,8 +504,11 @@ export function renderHomeView(container, app, params = {}) {
             })
           }
 
+          const mapEligibleFiltered = filteredShops.filter((s) =>
+            localFirst.isShopEligibleForPublicMap(s)
+          )
           const latLngs = []
-          mappedShops.forEach((shop) => {
+          mapEligibleFiltered.forEach((shop) => {
             const b = decodeGeohashBounds(shop.geohash)
             latLngs.push([b.lat, b.lng])
             const marker = L.circleMarker([b.lat, b.lng], {

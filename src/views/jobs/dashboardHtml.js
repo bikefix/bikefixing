@@ -25,7 +25,7 @@ export function renderJobsDashboardHtml({
   customerDrillPath, customerIndex, customerSearchQuery, deskCheckInKeyReady,
   deskCheckInPrintPlacard, displayName, editingBikeId, editingCustomerId,
   editingPartId, editingShopPageId, expandedBikeHistoryId, expandedCustomerId,
-  filteredJobs, filteredPendingJobs, historyCountByBikeId, isBikesCollapsed,
+  filteredCustomers, filteredJobs, filteredPendingJobs, historyCountByBikeId, isBikesCollapsed,
   jobsByBikeId, partsCatPath, partsCatalogue, partsSearchQuery,
   shareModalPrintMode, showAddBikeForm, showAddCustomerForm, showCustomersPanel,
   showDeskCheckInModal, showImportForm, showPartsCatalogue, showPendingSection,
@@ -366,6 +366,44 @@ export function renderJobsDashboardHtml({
           ? `
       <div class="jobs-list" data-testid="jobs-list">
         ${
+          partsCatPath
+            ? `
+          <div class="card edit-card category-header-card" style="margin-bottom: 12px;">
+            <div class="card-title">
+              <h2>Category: ${escapeHtml(partsCatPath)}</h2>
+            </div>
+          </div>
+        `
+            : ''
+        }
+        ${
+          searchQuery.trim() && filteredCustomers.length > 0
+            ? `
+          <div class="card edit-card customer-search-results-card" style="margin-bottom: 12px;">
+            <div class="card-title">
+              <h2>👥 Customers matching "${escapeHtml(searchQuery)}"</h2>
+            </div>
+            <div class="card-text">
+              <ul class="customer-search-list">
+                ${filteredCustomers
+                  .slice(0, 10)
+                  .map(
+                    (c) => `
+                    <li class="customer-search-item">
+                      <strong>${escapeHtml(c.name || 'Unnamed Customer')}</strong>
+                      ${c.phone ? `<span class="panel-hint">&#128222; ${escapeHtml(c.phone)}</span>` : ''}
+                      ${c.email ? `<span class="panel-hint">&#9993; ${escapeHtml(c.email)}</span>` : ''}
+                    </li>
+                  `
+                  )
+                  .join('')}
+              </ul>
+            </div>
+          </div>
+        `
+            : ''
+        }
+        ${
           showPendingSection
             ? renderPendingBookingsSectionHtml({
                 pendingJobs: filteredPendingJobs,
@@ -375,7 +413,7 @@ export function renderJobsDashboardHtml({
             : ''
         }
         ${
-          filteredJobs.length === 0 && !showPendingSection
+          filteredJobs.length === 0 && !showPendingSection && !(searchQuery.trim() && filteredCustomers.length > 0)
             ? `
           <div class="card edit-card empty-jobs-card">
             <div class="card-text">

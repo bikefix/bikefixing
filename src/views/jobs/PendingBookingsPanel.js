@@ -147,9 +147,6 @@ export function renderPendingBookingsSectionHtml({ pendingJobs = [], bikeById, a
           <h2 style="margin:0; font-size: 1.08rem;">
             &#9203; Pending Approval (${pendingJobs.length})
           </h2>
-          <p class="panel-hint" style="margin: 2px 0 0;">
-            Review customer bookings. Accept to add them to the queue, or reject with a reason.
-          </p>
         </div>
       </div>
       <div class="pending-approval-cards">
@@ -177,10 +174,6 @@ export function bindPendingBookingsEvents(wrapper, { setBanner }) {
       const timeInput = section.querySelector(`#pending-confirm-time-${jobId}`)
       const confirmedTime = timeInput ? timeInput.value.trim() : ''
       localFirst.acceptJobBooking(jobId, { shopConfirmedTime: confirmedTime })
-      setBanner(
-        `Accepted booking for "${job.name}"${confirmedTime ? ` (confirmed drop-off: ${confirmedTime})` : ''} — moved to Booked & customer notified!`,
-        'success'
-      )
       return
     }
 

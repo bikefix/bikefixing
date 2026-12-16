@@ -201,10 +201,7 @@ export function bindJobDetailEvents(wrapper, job, ctx) {
           recommendedCheck = { title: recTitle, intervalDays: parseInt(recDays, 10) || 90 }
         }
         try {
-          const signOff = await localFirst.signOffJob(job.id, { note, recommendedCheck })
-          if (signOff) {
-            ctx.statusBanner = `Signed off by ${signOff.signedByName} (${signOff.shopName}) and saved permanently to this bike's history!`
-          }
+          await localFirst.signOffJob(job.id, { note, recommendedCheck })
         } catch (err) {
           ctx.statusBanner = formatUserError(err, { kind: 'shared_job' })
         }
@@ -217,7 +214,6 @@ export function bindJobDetailEvents(wrapper, job, ctx) {
       const currentJob = ctx.findJob() || job
       currentJob.loanerTag = val
       localFirst.saveJob(currentJob, { allowPostSignOffMetadataUpdate: true }).then(() => {
-        ctx.statusBanner = val ? `Saved courtesy loaner tag: ${val}` : 'Cleared courtesy loaner tag.'
         ctx.render()
       })
     })
@@ -239,7 +235,6 @@ export function bindJobDetailEvents(wrapper, job, ctx) {
           const combined = curr.note ? `${curr.note} | ${bundle.log}` : bundle.log
           await localFirst.saveLog(job.id, today, (curr.count || 0) + 1, combined, false, getStatus(job))
         }
-        ctx.statusBanner = `Added bundle: ${bundle.label}`
         ctx.render()
       })
     })
@@ -430,7 +425,6 @@ export function bindJobDetailEvents(wrapper, job, ctx) {
         const shopConfirmedTime =
           wrapper.querySelector('#shop-confirmed-dropoff-time')?.value.trim() || ''
         localFirst.acceptJobBooking(job.id, { shopConfirmedTime }).then(() => {
-          ctx.statusBanner = `Accepted job! Confirmed drop-off time: ${shopConfirmedTime || 'Confirmed'}.`
           ctx.render()
         })
       })
@@ -442,7 +436,6 @@ export function bindJobDetailEvents(wrapper, job, ctx) {
         const rejectionReason =
           wrapper.querySelector('#shop-rejection-reason')?.value.trim() || ''
         localFirst.rejectJobBooking(job.id, { rejectionReason }).then(() => {
-          ctx.statusBanner = `Rejected job. Reason: ${rejectionReason || 'Unable to accept booking at this time'}`
           ctx.render()
         })
       })
@@ -455,7 +448,6 @@ export function bindJobDetailEvents(wrapper, job, ctx) {
           wrapper.querySelector('#shop-reschedule-dropoff-time')?.value.trim() || ''
         if (!nextTime) return
         localFirst.rescheduleJobBooking(job.id, { shopConfirmedTime: nextTime }).then(() => {
-          ctx.statusBanner = `Rescheduled confirmed drop-off time to ${nextTime}.`
           ctx.render()
         })
       })
@@ -466,7 +458,6 @@ export function bindJobDetailEvents(wrapper, job, ctx) {
       cancelBookingBtn.addEventListener('click', () => {
         const reason = wrapper.querySelector('#shop-cancel-reason')?.value.trim() || ''
         localFirst.cancelJobBooking(job.id, { reason }).then(() => {
-          ctx.statusBanner = `Cancelled booking. Reason: ${reason || 'Booking cancelled by bike shop'}`
           ctx.render()
         })
       })
@@ -532,7 +523,6 @@ export function bindJobDetailEvents(wrapper, job, ctx) {
                           `Waiting for: ${title}`
                         )
                       }
-                      ctx.statusBanner = `Waiting for part: ${title}.`
                       ctx.render()
                     }
                   }

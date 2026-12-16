@@ -182,12 +182,13 @@ async function run() {
     await shopPage.fill('[data-testid="shop-confirmed-dropoff-time"]', '2026-11-28 10:15')
     await shopPage.click('[data-testid="btn-accept-job"]')
 
+    // The shop sees acceptance through the state itself (status label + no decision panel),
+    // not through a success banner.
     await shopPage.waitForFunction(() => {
-      const alertEl = document.querySelector('[data-testid="booking-decision-alert"]')
+      const label = document.querySelector('[data-testid="booking-status-label"]')?.textContent || ''
       return (
-        alertEl &&
-        alertEl.textContent.includes('Accepted') &&
-        alertEl.textContent.includes('2026-11-28 10:15')
+        label.includes('Accepted') &&
+        document.querySelector('[data-testid="shop-booking-decision-panel"]') === null
       )
     })
 

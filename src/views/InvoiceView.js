@@ -385,8 +385,6 @@ export function renderInvoiceView(container, app, params = {}) {
   localFirst.loadState()
 
   let showSettings = false
-  let feedbackMsg = ''
-  let feedbackType = 'success'
 
   function findJob() {
     return (localFirst.state.jobs || []).find(
@@ -462,12 +460,6 @@ export function renderInvoiceView(container, app, params = {}) {
           </button>
         </div>
       </div>
-
-      ${
-        feedbackMsg
-          ? `<div class="status-banner status-banner-${feedbackType} no-print" data-testid="invoice-feedback">${escapeHtml(feedbackMsg)}</div>`
-          : ''
-      }
 
       ${
         canEdit && showSettings
@@ -600,8 +592,6 @@ export function renderInvoiceView(container, app, params = {}) {
         updatedAt: Date.now()
       }
       localFirst.saveJob(job, { allowPostSignOffMetadataUpdate: true })
-      feedbackMsg = nextPaid ? 'Invoice marked as Paid.' : 'Invoice marked as Unpaid.'
-      feedbackType = 'success'
       render()
     })
 
@@ -654,8 +644,6 @@ export function renderInvoiceView(container, app, params = {}) {
         updatedAt: Date.now()
       }
       localFirst.saveJob(job, { allowPostSignOffMetadataUpdate: true })
-      feedbackMsg = `Saved invoice ${invoiceNumber}!`
-      feedbackType = 'success'
       showSettings = false
       render()
     })

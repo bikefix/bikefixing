@@ -219,10 +219,11 @@ async function run() {
     await shopPage.waitForSelector('[data-testid="returning-customer-recall-banner"]')
     await shopPage.fill('[data-testid="job-loaner-tag-input"]', 'Lock #7')
     await shopPage.click('[data-testid="btn-save-loaner-tag"]')
-    await shopPage.waitForFunction(() =>
-      (document.querySelector('[data-testid="job-status-banner"]')?.textContent || '').includes(
-        'Saved courtesy loaner tag: Lock #7'
-      )
+    await shopPage.waitForFunction(
+      () =>
+        (
+          document.querySelector('[data-testid="job-loaner-tag-input"]')?.value || ''
+        ).includes('Lock #7')
     )
 
     // Firefox Mechanic receives synced options + To-Do job -> uses 1-tap Puncture (£20) bundle, Bench Check, Consumables Recall, Quick Chat Template & Next-Check Sign-Off!

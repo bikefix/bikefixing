@@ -64,7 +64,8 @@ export function renderJobDetailHtml({
                 job.booking.status === 'rejected' ||
                 job.booking.status === 'cancelled')
             ? job.booking.status === 'accepted'
-              ? `
+              ? isCustomer
+                ? `
               <div class="status-banner status-banner-success" data-testid="booking-decision-alert" data-booking-status="accepted">
                 <span>
                   &#9989; <strong>${
@@ -79,6 +80,7 @@ export function renderJobDetailHtml({
                 </span>
               </div>
             `
+                : ''
               : job.booking.status === 'cancelled'
                 ? `
               <div class="status-banner status-banner-error" data-testid="booking-decision-alert" data-booking-status="cancelled">

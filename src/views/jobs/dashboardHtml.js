@@ -207,7 +207,7 @@ export function renderJobsDashboardHtml({
               type="search"
               id="jobs-search-input"
               class="jobs-search-input"
-              placeholder="Search bikes, customers, or services..."
+              placeholder="Search workshop jobs..."
               value="${searchQuery.replace(/"/g, '&quot;')}"
             />
           </div>

@@ -18,6 +18,7 @@ export const STORAGE_KEYS = Object.freeze({
   CONFLICT_STRATEGY: 'bikefix_conflict_strategy',
   LAST_SYNCED_AT: 'bikefix_last_synced_at',
   CHAT_SOUND_ENABLED: 'bikefix_chat_sound_enabled',
+  CHAT_READ_AT: 'bikefix_chat_read_at',
   NOTIFICATION_PREFS: 'bikefix_notification_prefs',
   FEATURE_OPTIONS: 'bikefix_feature_options',
   LAN_SYNC_URL: 'bikefix_lan_sync_url',

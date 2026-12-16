@@ -207,6 +207,7 @@ export function renderJobView(container, app, params = {}) {
       displayName: localFirst.state?.profile?.displayName || '',
       localSentMsgIds
     })
+    localFirst.markConversationRead(job)
   }
 
   function render() {
@@ -497,6 +498,7 @@ export function renderJobView(container, app, params = {}) {
   localFirst.addEventListener('idb_hydrated', onIdbHydrated)
 
   const unsubState = localFirst.subscribe((detail) => {
+    if (detail?.type === 'chat_read') return
     if (detail && detail.type === 'job_message_notification' && detail.notification) {
       const n = detail.notification
       const currJob = findJob()

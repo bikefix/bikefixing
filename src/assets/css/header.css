@@ -216,34 +216,35 @@
 @media (max-width: 520px) {
   .app-nav {
     top: 8px;
-    right: var(--app-content-right);
+    left: 8px;
+    right: 8px;
     gap: 2px;
+    justify-content: space-between;
   }
 
+  /* Flatten the staff category group so every top-level icon shares the row evenly. */
   .status-nav-icons {
-    gap: 1px;
+    display: contents;
   }
 
   .status-nav-icon-link,
   .context-nav-toggle,
+  .app-nav .app-nav-back-btn,
   .app-nav > a.btn {
-    width: 32px;
-    height: 32px;
+    width: clamp(28px, 8.5vw, 42px);
+    height: clamp(34px, 10vw, 42px);
+    flex: 0 1 auto;
     padding: 4px !important;
   }
 
-  .status-nav-icon-link,
-  .context-nav-toggle,
-  .app-nav .app-nav-back-btn {
-    width: 50px;
-    height: 42px;
-    flex: 0 1 50px;
+  .context-nav {
+    flex: 0 1 auto;
   }
 
-  .app-nav .app-nav-add-job-btn {
-    width: 42px;
-    height: 42px;
-    flex: 0 0 42px;
+  .app-nav > a.app-nav-add-job-btn {
+    width: clamp(34px, 10vw, 42px);
+    height: clamp(34px, 10vw, 42px);
+    flex: 0 0 auto;
     border-radius: 999px;
     padding: 0 !important;
   }

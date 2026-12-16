@@ -109,6 +109,22 @@ export function mountAppChrome(root, app) {
         const showChat = typeof localFirst.hasUsedChat === 'function' && localFirst.hasUsedChat()
         chatNavEl.style.display = showChat ? '' : 'none'
         setNavCurrent(chatNavEl, isRouteWithin(pathname, '/chat'))
+        const unreadCount =
+          showChat && typeof localFirst.getUnreadChatCount === 'function'
+            ? localFirst.getUnreadChatCount()
+            : 0
+        const unreadLabel =
+          unreadCount === 1 ? '1 unread message' : `${unreadCount} unread messages`
+        chatNavEl.setAttribute(
+          'aria-label',
+          unreadCount > 0 ? `Open Chat (${unreadLabel})` : 'Open Chat'
+        )
+        chatNavEl.title = unreadCount > 0 ? unreadLabel : 'Open Chat'
+        const unreadBadge = chatNavEl.querySelector('.status-nav-badge')
+        if (unreadBadge) {
+          unreadBadge.textContent = String(unreadCount)
+          unreadBadge.hidden = unreadCount === 0
+        }
       }
       const staffNavigation = getStaffStatusNavigationData(localFirst)
       const isStaff = staffNavigation.visible
@@ -276,7 +292,8 @@ export function mountAppChrome(root, app) {
         detail.type === 'reset' ||
         detail.type === 'role' ||
         detail.type === 'shop_pages' ||
-        detail.type === 'selected_shop'
+        detail.type === 'selected_shop' ||
+        detail.type === 'chat_read'
       ) {
         syncChrome()
       }

@@ -42,15 +42,21 @@ export function renderAppShellHtml() {
                 </a>
                 <a
                   href="/chat"
-                  class="btn btn-secondary btn-sm"
+                  class="btn btn-secondary btn-sm status-nav-icon-link"
                   data-testid="nav-chat-icon"
                   aria-label="Open Chat"
                   title="Open Chat"
                   style="display: none;"
                 >
-                  <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="display:block;">
+                  <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="display:block;">
                     <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path>
                   </svg>
+                  <span
+                    class="status-nav-badge"
+                    data-testid="nav-chat-unread-badge"
+                    aria-hidden="true"
+                    hidden
+                  ></span>
                 </a>
                 <a
                   href="/jobs/new"

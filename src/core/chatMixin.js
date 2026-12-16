@@ -1,5 +1,5 @@
 import { normalizeRole, isBlankOrGenericDisplayName } from './geoPricing.js'
-import { normalizeVoiceNote, formatVoiceNoteLabel } from './constants.js'
+import { STORAGE_KEYS, normalizeVoiceNote, formatVoiceNoteLabel } from './constants.js'
 import { createInitialState } from './stateSchema.js'
 import { logger } from './logger.js'
 
@@ -50,6 +50,104 @@ export class ChatMethods {
         (j.conversationEnded ||
           (j.chat && typeof j.chat === 'object' && Object.keys(j.chat).length > 0))
     )
+  }
+
+  _readChatReadAtStore() {
+    if (typeof localStorage === 'undefined') return {}
+    try {
+      const parsed = JSON.parse(localStorage.getItem(STORAGE_KEYS.CHAT_READ_AT) || '{}')
+      return parsed && typeof parsed === 'object' ? parsed : {}
+    } catch {
+      return {}
+    }
+  }
+
+  _writeChatReadAtStore(store) {
+    if (typeof localStorage === 'undefined') return
+    try {
+      localStorage.setItem(STORAGE_KEYS.CHAT_READ_AT, JSON.stringify(store || {}))
+    } catch {
+      // ignore storage errors
+    }
+  }
+
+  getConversationReadAt(threadOrId) {
+    const thread =
+      threadOrId && typeof threadOrId === 'object'
+        ? threadOrId
+        : { id: String(threadOrId || '').trim() }
+    const threadId = String(thread?.id || '').trim()
+    if (!threadId) return 0
+    const store = this._readChatReadAtStore()
+    return Number(store[threadId] || 0) || 0
+  }
+
+  markConversationRead(threadOrId, options = {}) {
+    const thread =
+      threadOrId && typeof threadOrId === 'object'
+        ? threadOrId
+        : [...(this.state?.jobs || []), ...(this.state?.directChats || [])].find((entry) => {
+            const cleanId = String(threadOrId || '').trim()
+            if (!entry) return false
+            return (
+              entry.id === cleanId ||
+              Boolean(
+                entry.sharing &&
+                  (entry.sharing.docId === cleanId || entry.sharing.collection === cleanId)
+              )
+            )
+          })
+    const threadId = String(thread?.id || '').trim()
+    if (!threadId || !thread?.chat || typeof thread.chat !== 'object') return false
+
+    let latestTimestamp = 0
+    Object.values(thread.chat).forEach((entry) => {
+      const timestamp = Number(entry?.timestamp || 0) || 0
+      if (timestamp > latestTimestamp) latestTimestamp = timestamp
+    })
+    if (!latestTimestamp) return false
+
+    const store = this._readChatReadAtStore()
+    const previous = Number(store[threadId] || 0) || 0
+    if (latestTimestamp <= previous) return false
+
+    store[threadId] = latestTimestamp
+    this._writeChatReadAtStore(store)
+    if (options.emit !== false) {
+      this.emitChange('chat_read', { conversationId: threadId, readAt: latestTimestamp })
+    }
+    return true
+  }
+
+  getUnreadChatCount() {
+    if (!this.state) return 0
+    const store = this._readChatReadAtStore()
+    const myKey = String(this.CLIENT_ID || '')
+    let unread = 0
+
+    const countThread = (thread) => {
+      if (!thread || !thread.chat || typeof thread.chat !== 'object') return
+      const readAt = Number(store[String(thread.id || '').trim()] || 0) || 0
+      Object.values(thread.chat).forEach((entry) => {
+        if (!entry || typeof entry !== 'object') return
+        if (!entry.txt && !entry.text && !entry.voiceNote) return
+        if (entry.type === 'conversation_ended') return
+        const timestamp = Number(entry.timestamp || 0) || 0
+        if (!timestamp || timestamp <= readAt) return
+        const writerKey = String(entry.senderPublicKey || entry.writerPublicKey || '').trim()
+        if (!writerKey || (myKey && writerKey === myKey)) return
+        unread += 1
+      })
+    }
+
+    const role = this.state.role || null
+    const jobs =
+      normalizeRole(role) === 'customer'
+        ? this.getVisibleJobsForRole('customer')
+        : this.state.jobs || []
+    jobs.forEach(countThread)
+    ;(this.state.directChats || []).forEach(countThread)
+    return unread
   }
 
   getDirectChatShareUrl(chat) {

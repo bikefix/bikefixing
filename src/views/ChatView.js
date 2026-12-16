@@ -231,6 +231,7 @@ export function renderChatView(container, app, params = {}) {
     }
     const msgs = mergeChatMessages(conv.thread, remoteChatMessages)
     renderChatMessagesToContainer(listEl, msgs, getOwnChatOptions())
+    localFirst.markConversationRead(conv.thread)
   }
 
   async function resolveShareHashIfPresent() {
@@ -544,6 +545,7 @@ export function renderChatView(container, app, params = {}) {
       chatInputEl.value = localFirst.getConversationDraft(activeConv.thread)
     }
     renderedConv = activeConv
+    if (activeConv) localFirst.markConversationRead(activeConv.thread)
 
     restoreInputDrafts(wrapper, drafts)
     bindEvents(convs, activeConv)
@@ -756,7 +758,8 @@ export function renderChatView(container, app, params = {}) {
     })
   }
 
-  const unsubState = localFirst.subscribe(() => {
+  const unsubState = localFirst.subscribe((detail) => {
+    if (detail?.type === 'chat_read') return
     bgRenderGuard.schedule()
   })
 

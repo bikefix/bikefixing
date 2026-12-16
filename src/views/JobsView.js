@@ -480,7 +480,7 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
     }
     const isBikesCollapsed =
       bikesSectionCollapsed !== null ? bikesSectionCollapsed : allBikes.length > 12
-    const allCustomers = showCustomersPanel || showCreateForm ? localFirst.getCustomers() : []
+    const allCustomers = showCustomersPanel || showCreateForm || searchQuery.trim() ? localFirst.getCustomers() : []
     const customerIndex =
       showCustomersPanel || showCreateForm
         ? buildCustomerIndex(allCustomers, allBikes, allJobsAll)
@@ -655,6 +655,10 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
 
   helpers.handleUrlShareImport()
   render()
+
+  // Re-render after async IndexedDB hydration completes so jobs appear in the list
+  const onIdbHydrated = () => { if (wrapper.isConnected) render() }
+  localFirst.addEventListener('idb_hydrated', onIdbHydrated)
 
   return bindJobsViewSubscriptions(wrapper, ctx, helpers)
 }

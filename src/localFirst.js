@@ -1210,6 +1210,7 @@ class LocalFirstCore extends EventTarget {
               const parsed = typeof idbRaw === 'string' ? JSON.parse(idbRaw) : idbRaw
               this.applyPayloadToState(parsed)
             }
+            this.dispatchEvent(new Event('idb_hydrated'))
           })
           .catch(() => {})
       }

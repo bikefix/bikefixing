@@ -427,6 +427,7 @@ export class PartsCatalogueMethods {
         'Cost',
         'Item Price',
         'Labour Price',
+        'Price',
         'Job Description',
         'Weight',
         'Supplier_ID',
@@ -472,6 +473,7 @@ export class PartsCatalogueMethods {
       cost: idxOf('cost'),
       itemPrice: idxOf('itemprice', 'price'),
       labourPrice: idxOf('labourprice', 'laborprice', 'labour'),
+      price: idxOf('price', 'totalprice', 'total'),
       jobDescription: idxOf('jobdescription', 'description', 'content'),
       weight: idxOf('weight'),
       supplierId: idxOf('supplierid', 'supplier'),
@@ -536,6 +538,7 @@ export class PartsCatalogueMethods {
       const cost = safeNum(cell(r, col.cost), { trackNan: true })
       const itemPrice = safeNum(cell(r, col.itemPrice), { trackNan: true })
       const labourPrice = safeNum(cell(r, col.labourPrice), { trackNan: true })
+      const explicitPrice = safeNum(cell(r, col.price), { trackNan: false })
       const jobDescription = cell(r, col.jobDescription)
 
       // Skip empty/metadata placeholder rows (no make/model and no category/price)
@@ -587,7 +590,7 @@ export class PartsCatalogueMethods {
         cost,
         itemPrice,
         labourPrice,
-        price: itemPrice + labourPrice,
+        ...(explicitPrice > 0 ? { price: explicitPrice } : {}),
         jobDescription: markdownDesc,
         customerSelectable: csvCustomerSelectable,
         weight: cell(r, col.weight),

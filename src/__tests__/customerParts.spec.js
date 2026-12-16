@@ -611,14 +611,14 @@ describe('Parts Catalogue, Pictures & Storefront Pages — customer parts, image
     const lines = template.trim().split('\n')
     expect(lines.length).toBe(1)
     expect(lines[0]).toBe(
-      'Id,Category,Make,Model,Cost,Item Price,Labour Price,Job Description,Weight,Supplier_ID,Supplier Part No,Last Order,Ordered by,Barcode,Visible to Customer'
+      'Id,Category,Make,Model,Cost,Item Price,Labour Price,Price,Job Description,Weight,Supplier_ID,Supplier Part No,Last Order,Ordered by,Barcode,Visible to Customer'
     )
 
     const csvWithVisibility = [
       lines[0],
-      'P1,Brakes,Shimano,Brake Pads,4.5,12,8,Replace pads,0,SUP1,BP-1,,,,Yes',
-      'P2,Workshop,Park Tool,Frame Jig,50,0,80,Internal,0,SUP1,FJ-1,,,,No',
-      'P3,Tyres,Schwalbe,Marathon Plus,18,35,10,,0,SUP2,MP-700,,,,true'
+      'P1,Brakes,Shimano,Brake Pads,4.5,12,8,,Replace pads,0,SUP1,BP-1,,,,Yes',
+      'P2,Workshop,Park Tool,Frame Jig,50,0,80,,Internal,0,SUP1,FJ-1,,,,No',
+      'P3,Tyres,Schwalbe,Marathon Plus,18,35,10,,,0,SUP2,MP-700,,,,true'
     ].join('\n')
 
     const res = localFirst.importPartsFromCsv(csvWithVisibility)

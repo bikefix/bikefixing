@@ -11,7 +11,7 @@
  * - Customer books the job from the Bike Shop's verified public Customer Menu (`Booked`).
  * - Bike Shop accepts the booking and advances every status step live via the status pipeline,
  *   with the Customer window receiving each status update + price update in real time.
- * - All 9 back-and-forth chat messages render with own bubbles on the right and the other
+ * - All 10 back-and-forth chat messages render with own bubbles on the right and the other
  *   participant's bubbles on the left, trigger the bicycle freewheel sound for incoming messages,
  *   and are stored 100% AES-256-GCM encrypted + ECDSA signed on Firestore with zero plaintext leakage.
  */
@@ -334,8 +334,8 @@ async function run() {
       )
       assert.equal(
         pipelineState.bubbles.length,
-        9,
-        `${label} must display all 9 lifecycle chat messages`
+        10,
+        `${label} must display all 10 lifecycle chat messages`
       )
       assert.ok(
         pipelineState.freewheelPlays >= 1,
@@ -380,7 +380,7 @@ async function run() {
     }
 
     console.log(
-      'PASS: e2e-job-lifecycle-chat-emulator (Booked -> ToDo -> AwaitingParts -> AwaitingCustomer -> Ready with 9 live E2EE chat messages, left/right bubbles & freewheel sound!)'
+      'PASS: e2e-job-lifecycle-chat-emulator (Booked -> ToDo -> AwaitingParts -> AwaitingCustomer -> Ready with 10 live E2EE chat messages, left/right bubbles & freewheel sound!)'
     )
     await pauseIfWatching()
     await shopCtx.close()

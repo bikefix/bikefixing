@@ -1,7 +1,7 @@
 export const AWAITING_PART_STATUSES = ['needs_order', 'ordered', 'arrived']
 
 export const AWAITING_PART_STATUS_LABELS = {
-  needs_order: 'Needs ordering',
+  needs_order: 'Missing',
   ordered: 'Ordered',
   arrived: 'Arrived'
 }

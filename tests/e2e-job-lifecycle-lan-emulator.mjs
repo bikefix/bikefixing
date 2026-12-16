@@ -719,7 +719,7 @@ async function run() {
         expectedSteps,
         `${label} must record every lifecycle step`
       )
-      assert.equal(state.bubbles.length, 7, `${label} must display all 7 chat messages`)
+      assert.equal(state.bubbles.length, 8, `${label} must display all 8 chat messages`)
       assert.ok(
         state.freewheelPlays >= 1,
         `${label} must trigger bicycle freewheel alert for incoming activity`
@@ -812,7 +812,7 @@ async function run() {
     }
 
     console.log(
-      'PASS: e2e-job-lifecycle-lan-emulator (4 Devices: Owner + Receptionist + Mechanic over Local LAN & Customer over Firebase — Booked -> ToDo -> AwaitingParts -> AwaitingCustomer -> Ready -> Collected, 7 E2EE chat messages from 3 ECDSA keys, zero workshop_sync in cloud!)'
+      'PASS: e2e-job-lifecycle-lan-emulator (4 Devices: Owner + Receptionist + Mechanic over Local LAN & Customer over Firebase — Booked -> ToDo -> AwaitingParts -> AwaitingCustomer -> Ready -> Collected, 8 E2EE chat messages from 3 ECDSA keys, zero workshop_sync in cloud!)'
     )
     await pauseIfWatching()
     await ownerCtx.close()

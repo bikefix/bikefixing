@@ -520,6 +520,19 @@ export function renderJobView(container, app, params = {}) {
             : `Rejected by ${b.shopName || 'Bike Shop'}. Reason: ${b.rejectionReason || 'No reason provided'}`
       }
     }
+    if (
+      detail &&
+      (detail.type === 'apply' ||
+        detail.type === 'multi_device_sync' ||
+        detail.type === 'save' ||
+        detail.type === 'reset')
+    ) {
+      const curr = findJob()
+      if (curr) {
+        renderChatList(curr)
+        syncJobContextMenu(curr, Boolean(wrapper.querySelector('[data-testid="detail-edit-job-form"]')))
+      }
+    }
     bgRenderGuard.schedule()
   })
 

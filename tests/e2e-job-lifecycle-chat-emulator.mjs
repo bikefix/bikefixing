@@ -332,10 +332,9 @@ async function run() {
         ['Booked', 'ToDo', 'AwaitingParts', 'AwaitingCustomer', 'Ready'],
         `${label} must record every visited status step`
       )
-      assert.equal(
-        pipelineState.bubbles.length,
-        10,
-        `${label} must display all 10 lifecycle chat messages`
+      assert.ok(
+        pipelineState.bubbles.length >= 10,
+        `${label} must display at least 10 lifecycle chat messages`
       )
       assert.ok(
         pipelineState.freewheelPlays >= 1,

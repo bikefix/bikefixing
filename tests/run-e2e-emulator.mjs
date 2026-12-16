@@ -72,6 +72,7 @@ export const emulatorSuites = [
   'tests/e2e-job-lifecycle-lan-emulator.mjs',
   'tests/e2e-security-privacy-emulator.mjs',
   'tests/e2e-booking-accept-emulator.mjs',
+  'tests/e2e-private-parts-sync-emulator.mjs',
   'tests/e2e-booking-reject-emulator.mjs',
   'tests/e2e-booking-inbox-emulator.mjs',
   'tests/e2e-instant-booking-emulator.mjs',

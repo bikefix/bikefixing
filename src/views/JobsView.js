@@ -590,6 +590,7 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
         preselectedBikeId, selectedBikeForCreate, selectedCustomerBikes, selectedCustomerForCreate,
         statusBannerMsg, statusBannerType
       }).trim()
+      if (typeof window !== 'undefined') window.__debug_render_create_form = true
       bindEvents()
       return
     }

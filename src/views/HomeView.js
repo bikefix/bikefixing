@@ -325,8 +325,20 @@ export function renderHomeView(container, app, params = {}) {
       shopMapWrapEl.appendChild(mapSearchInput)
 
       mapSearchInput.addEventListener('input', (e) => {
-        shopMapSearchQuery = e.target.value
+        const nextValue = e.target.value
+        const cursor = e.target.selectionStart
+        shopMapSearchQuery = nextValue
         renderShopMap(shops, allActiveShops)
+        const refocused = shopMapWrapEl.querySelector('#shop-map-search-input')
+        if (refocused) {
+          refocused.focus({ preventScroll: true })
+          const pos = typeof cursor === 'number' ? cursor : refocused.value.length
+          try {
+            refocused.setSelectionRange(pos, pos)
+          } catch {
+            // ignore (some input types/browsers)
+          }
+        }
       })
     }
 

@@ -286,6 +286,27 @@ export function createRouter(outlet, app) {
       renderFn = route.render || (await route.load())
     } catch (err) {
       logger.error(`Failed to load route "${cleanPath}":`, err)
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+        // Offline: retry this route automatically once connectivity returns
+        // instead of leaving the user on the unavailable card.
+        const retryOnOnline = () => resolve()
+        window.addEventListener('online', retryOnOnline, { once: true })
+      } else {
+        // Online chunk-load failures are usually a stale deploy (old index
+        // referencing hashed chunks that no longer exist). Reload once to
+        // pick up the current index/service worker, guarded against loops.
+        try {
+          const reloadKey = 'bikefix-chunk-reload-at'
+          const lastReload = Number(window.sessionStorage.getItem(reloadKey) || 0)
+          if (Date.now() - lastReload > 60000) {
+            window.sessionStorage.setItem(reloadKey, String(Date.now()))
+            window.location.reload()
+            return
+          }
+        } catch {
+          // sessionStorage unavailable; fall through to the error card
+        }
+      }
       outlet.innerHTML = `
         <div class="card edit-card" data-testid="route-offline-error">
           <div class="card-title"><h2>Page Unavailable Offline</h2></div>

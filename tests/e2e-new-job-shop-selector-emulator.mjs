@@ -117,17 +117,28 @@ async function run() {
     // Wait for the inline shop selector page (not the old homepage hint)
     await custPage.waitForSelector(
       '[data-testid="new-job-shop-selector"]',
-      { timeout: 15000 }
+      { timeout: 30000 }
     )
 
-    // Public shops load asynchronously via Firestore onSnapshot; wait for them to appear with proper names
-    await custPage.waitForFunction(
-      () => {
-        const cards = document.querySelectorAll('[data-testid^="btn-select-shop-"]')
-        return cards.length >= 6 && Array.from(cards).some((c) => c.textContent.includes('Stratford Gears'))
-      },
-      { timeout: 20000 }
-    )
+    // Poll for shops to appear (Firestore may take time to sync)
+    let shopsFound = false
+    for (let i = 0; i < 30; i++) {
+      const count = await custPage.locator('[data-testid^="btn-select-shop-"]').count()
+      const hasStratford = await custPage.locator('[data-testid="btn-select-shop-shop_stratford_gears"]').count() > 0
+      if (count >= 6 && hasStratford) {
+        shopsFound = true
+        break
+      }
+      await custPage.waitForTimeout(1000)
+    }
+    if (!shopsFound) {
+      const debug = await custPage.evaluate(() => ({
+        count: document.querySelectorAll('[data-testid^="btn-select-shop-"]')?.length || 0,
+        names: Array.from(document.querySelectorAll('[data-testid^="btn-select-shop-"]')).map(c => c.textContent?.trim())
+      }))
+      console.log('DEBUG shops state:', debug)
+      throw new Error(`Expected 6+ shops with Stratford Gears, got ${debug.count}: ${debug.names.join(', ')}`)
+    }
 
     // The old "Choose a shop on the homepage" hint should NOT appear
     const shopContextText = await custPage
@@ -152,7 +163,7 @@ async function run() {
     )
 
     // SCENARIO: Search bar filters shops by name
-    const searchInput = await custPage.waitForSelector(
+    let searchInput = await custPage.waitForSelector(
       '#new-job-shop-selector-search',
       { timeout: 5000 }
     )
@@ -169,10 +180,13 @@ async function run() {
 
     const stratfordName = await custPage
       .locator('[data-testid="btn-select-shop-shop_stratford_gears"]')
+      .locator('..')
+      .locator('..')
       .textContent()
     assert.ok(stratfordName.includes('Stratford Gears'), 'Search result shows Stratford Gears')
 
     // Clear search and select a different shop by name
+    searchInput = await custPage.waitForSelector('#new-job-shop-selector-search', { timeout: 5000 })
     await searchInput.fill('')
     await custPage.waitForTimeout(300)
     const allCardsAfterClear = await custPage
@@ -183,17 +197,20 @@ async function run() {
       `Clearing search shows all 6+ shops again (got ${allCardsAfterClear})`
     )
 
+    // Map toggle button should be available in the selector (while selector page is still visible)
+    const mapBtnVisible = await custPage.isVisible(
+      '[data-testid="btn-new-job-shop-selector-map"]'
+    )
+    assert.ok(mapBtnVisible, 'Shop selector page shows Map toggle button')
+
     // SCENARIO: Select Camden Cycles → returns to new job page with shop context
     await custPage.click('[data-testid="btn-select-shop-shop_camden_cycles"]')
     await custPage.waitForTimeout(2000)
 
     // Should be back on the new job page with shop context populated
-    await custPage.waitForSelector(
-      '[data-testid="new-job-shop-context"]',
-      { timeout: 15000 }
-    )
+    await custPage.waitForSelector('#new-job-shop-context', { timeout: 15000 })
     const contextText = await custPage
-      .locator('[data-testid="new-job-shop-context"]')
+      .locator('#new-job-shop-context')
       .textContent()
     assert.ok(
       contextText.includes('Camden Cycles'),
@@ -207,12 +224,6 @@ async function run() {
       saveBtnText.includes('Send Booking Request'),
       `Save button says "Send Booking Request" (got: ${saveBtnText})`
     )
-
-    // Map toggle button should be available in the selector
-    const mapBtnVisible = await custPage.isVisible(
-      '[data-testid="btn-new-job-shop-selector-map"]'
-    )
-    assert.ok(mapBtnVisible, 'Shop selector page shows Map toggle button')
 
     console.log(
       'PASS: e2e-new-job-shop-selector-emulator (Customer picks from 6 shops in inline shop selector, search filters, returns to new job page with shop context!)'

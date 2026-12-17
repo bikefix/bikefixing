@@ -2,6 +2,7 @@ import localFirst, {
   decodeGeohashBounds,
   getDistanceBetweenGeohashesKm
 } from '../../localFirst.js'
+import { getFirestoreDbAsync } from '../../sync/firebaseClient.js'
 import {
   renderGroupedCustomerResultsHtml,
   bindCustomerPickerNavigation
@@ -750,13 +751,35 @@ export function bindNewJobFormEvents(wrapper, ctx) {
       // Render synchronously with cached public shops (if any) first
       renderNewJobShopSelectorPageWithShops(el, njShopSelectorPublicShopsCache)
 
-      // Fetch public shops asynchronously; re-render when they arrive
+      // Fetch public shops directly from Firestore (more reliable than getPublicShops callback during initial render)
       if (typeof ctx.app?.getPublicShops === 'function') {
         njShopSelectorPublicShopsUnsub = ctx.app.getPublicShops((shops) => {
           njShopSelectorPublicShopsCache = shops
           renderNewJobShopSelectorPageWithShops(el, shops)
         })
       }
+
+      // Also fetch directly via Firestore get() as a fallback for initial load
+      getFirestoreDbAsync()
+        .then((db) => {
+          return db.collection('shop_public').get()
+        })
+        .then((snapshot) => {
+          const shops = []
+          snapshot.forEach((doc) => {
+            const d = doc.data() || {}
+            if (d.shopId || doc.id) {
+              shops.push({ shopId: doc.id, ...d })
+            }
+          })
+          if (shops.length > 0) {
+            njShopSelectorPublicShopsCache = shops
+            renderNewJobShopSelectorPageWithShops(el, shops)
+          }
+        })
+        .catch(() => {
+          // Firestore not available; rely on getPublicShops callback
+        })
     }
 
     function renderNewJobShopSelectorPageWithShops(el, publicShops) {

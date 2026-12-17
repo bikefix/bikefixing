@@ -551,6 +551,15 @@ describe('Jobs, Bikes, Roles & Routing — roles, jobs & bikes', () => {
     const swRaw = fs.readFileSync(path.join(root, 'public', 'sw.js'), 'utf8')
     expect(swRaw).toContain('CACHE_NAME')
     expect(swRaw).toContain('/index.html')
+    // Offline hardening: self-refreshing precache from the build manifest so
+    // deploys without a version bump still cache the new lazy chunks.
+    expect(swRaw).toContain('precache-manifest.json')
+    expect(swRaw).toContain('PRECACHE_ASSETS')
+    expect(swRaw).toContain('refreshPrecache')
+
+    const viteRaw = fs.readFileSync(path.join(root, 'vite.config.js'), 'utf8')
+    expect(viteRaw).toContain("fileName: 'sw.js'")
+    expect(viteRaw).toContain('precache-manifest.json')
 
     const htmlRaw = fs.readFileSync(path.join(root, 'index.html'), 'utf8')
     expect(htmlRaw).toContain('rel="manifest"')

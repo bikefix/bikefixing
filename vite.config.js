@@ -1,4 +1,5 @@
 import { fileURLToPath, URL } from 'node:url'
+import fs from 'node:fs'
 import { defineConfig } from 'vite'
 
 function bikefixPrecacheManifestPlugin() {
@@ -14,6 +15,28 @@ function bikefixPrecacheManifestPlugin() {
         fileName: 'precache-manifest.json',
         source: JSON.stringify({ assets }, null, 2)
       })
+      // Emit the service worker with a cache name derived from the asset list
+      // (asset filenames carry content hashes), so every deploy with changed
+      // assets ships a changed sw.js: the browser installs it and precaches the
+      // new chunks even when the app version was not bumped (--no-bump deploys).
+      try {
+        const templatePath = fileURLToPath(new URL('./public/sw.js', import.meta.url))
+        const template = fs.readFileSync(templatePath, 'utf8')
+        let hash = 0x811c9dc5
+        for (const asset of assets) {
+          for (let i = 0; i < asset.length; i++) {
+            hash ^= asset.charCodeAt(i)
+            hash = Math.imul(hash, 0x01000193)
+          }
+          hash ^= 0x0a
+          hash = Math.imul(hash, 0x01000193)
+        }
+        const cacheName = `bikefix-${(hash >>> 0).toString(16).padStart(8, '0')}`
+        const swSource = template.replace(/'bikefix-v[^']*'/, `'${cacheName}'`)
+        this.emitFile({ type: 'asset', fileName: 'sw.js', source: swSource })
+      } catch {
+        // public/sw.js is copied as-is if the template cannot be read
+      }
     }
   }
 }

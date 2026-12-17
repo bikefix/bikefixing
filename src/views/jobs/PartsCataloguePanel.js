@@ -211,6 +211,11 @@ export function renderPartsCatalogueHtml({
           </button>
           ${
             editingPart
+              ? `<button type="button" id="btn-save-as-new-part" class="btn btn-secondary btn-sm" data-testid="btn-save-as-new-part">Save as New</button>`
+              : ''
+          }
+          ${
+            editingPart
               ? `<button type="button" id="btn-cancel-edit-part" class="btn btn-secondary btn-sm" data-testid="btn-cancel-edit-part">Cancel Edit</button>`
               : ''
           }
@@ -239,11 +244,11 @@ export function renderPartsCatalogueHtml({
           style="display:none; flex-direction:column; align-items:flex-start; gap:8px; margin-bottom:12px;"
         ></div>
 
-        <div style="margin-bottom: 10px;">
+        <div class="parts-filters" data-testid="shop-parts-filter-bar">
           <input
             type="search"
             id="parts-search-input"
-            class="form-input"
+            class="parts-search-input"
             data-testid="parts-search-input"
             placeholder="Search parts by name, make, category, or part no..."
             value="${escapeAttr(partsSearchQuery)}"
@@ -455,6 +460,51 @@ export function bindPartsCatalogueEvents(
           wasEditing ? `Updated part "${title}"!` : `Added "${title}" to Shop Parts!`,
           'success'
         )
+      })
+    })
+  }
+
+  const saveAsNewPartBtn = wrapper.querySelector('#btn-save-as-new-part')
+  if (saveAsNewPartBtn) {
+    saveAsNewPartBtn.addEventListener('click', () => {
+      const title = wrapper.querySelector('#cat-part-title')?.value.trim() || ''
+      const category = wrapper.querySelector('#cat-part-category')?.value.trim() || 'Parts'
+      const make = wrapper.querySelector('#cat-part-make')?.value.trim() || ''
+      const itemPrice = parseFloat(wrapper.querySelector('#cat-part-item-price')?.value || '0')
+      const labourPrice = parseFloat(
+        wrapper.querySelector('#cat-part-labour-price')?.value || '0'
+      )
+      const cost = parseFloat(wrapper.querySelector('#cat-part-cost')?.value || '0') || 0
+      const rawWeight = wrapper.querySelector('#cat-part-weight')?.value?.trim() ?? ''
+      const weightVal =
+        rawWeight !== '' && Number.isFinite(Number(rawWeight)) ? Number(rawWeight) : ''
+      const lastOrder = wrapper.querySelector('#cat-part-last-order')?.value.trim() || ''
+      const orderedBy = wrapper.querySelector('#cat-part-ordered-by')?.value.trim() || ''
+      const internalNotes = wrapper.querySelector('#cat-part-internal-notes')?.value.trim() || ''
+      const customerSelectable = Boolean(
+        wrapper.querySelector('#cat-part-customer-selectable')?.checked
+      )
+      const jobDescription =
+        wrapper.querySelector('#cat-part-job-description')?.value.trim() || ''
+      const image = sanitizePartImageSrc(wrapper.querySelector('#cat-part-image')?.value || '')
+      if (!title) return
+      setEditingPartId(null)
+      localFirst.savePart({
+        title,
+        category,
+        make,
+        itemPrice,
+        labourPrice,
+        cost,
+        weight: weightVal,
+        lastOrder,
+        orderedBy,
+        internalNotes,
+        jobDescription,
+        image,
+        customerSelectable
+      }).then(() => {
+        setBanner(`Added "${title}" as new part!`, 'success')
       })
     })
   }

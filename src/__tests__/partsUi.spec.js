@@ -820,11 +820,14 @@ describe('Parts Catalogue, Pictures & Storefront Pages — parts UI, pricing & j
       })
       await vi.waitFor(() => {
         expect(getStatus(localFirst.state.jobs.find((j) => j.id === 'job_ctx_waiting_part'))).toBe(
-          'AwaitingParts'
+          'ToDo'
         )
       })
+      // On the job detail page the awaiting-parts panel still lists the part (now in ToDo).
       await vi.waitFor(() => {
-        expect(detailContainer.querySelector('[data-testid="job-awaiting-parts"]')).not.toBeNull()
+        expect(detailContainer.querySelector('[data-testid="awaiting-part-status"]')?.value).toBe(
+          'needs_order'
+        )
       })
 
       // The part stays on the parts & labour table; it is only flagged as waited-for.

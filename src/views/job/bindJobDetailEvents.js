@@ -155,6 +155,12 @@ export function bindJobDetailEvents(wrapper, job, ctx) {
       ctx.render()
     })
 
+    // "More" accordion below the parts picker: remember open state across re-renders
+    const moreDetails = wrapper.querySelector('[data-testid="job-more-details"]')
+    moreDetails?.addEventListener('toggle', () => {
+      ctx.jobMoreOpen = moreDetails.open
+    })
+
     wrapper.querySelector('#btn-status-dropdown')?.addEventListener('click', (e) => {
       e.stopPropagation()
       ctx.statusDropdownOpen = !ctx.statusDropdownOpen
@@ -318,7 +324,11 @@ export function bindJobDetailEvents(wrapper, job, ctx) {
         const { part, awaitParts } = await resolveOtherPartDraft(ctx.detailOtherDraft)
         await localFirst.addJobPart(job.id, part)
         if (awaitParts) {
-          await localFirst.updateJobStatus(job.id, 'AwaitingParts', `Ordering: ${part.title}`)
+          const awaited = localFirst.getJobAwaitingParts(job)
+          const allOrdered = awaited.length > 0 && awaited.every((p) => p.status === 'ordered')
+          if (allOrdered) {
+            await localFirst.updateJobStatus(job.id, 'AwaitingParts', `Ordering: ${part.title}`)
+          }
         }
         ctx.detailOtherFormOpen = false
         ctx.detailOtherDraft = emptyOtherDraft()
@@ -516,7 +526,9 @@ export function bindJobDetailEvents(wrapper, job, ctx) {
                         title,
                         num
                       })
-                      if (getStatus(latestJob) !== 'AwaitingParts') {
+                      const awaited = localFirst.getJobAwaitingParts(latestJob)
+                      const allOrdered = awaited.length > 0 && awaited.every((p) => p.status === 'ordered')
+                      if (allOrdered && getStatus(latestJob) !== 'AwaitingParts') {
                         await localFirst.updateJobStatus(
                           latestJob.id,
                           'AwaitingParts',

@@ -108,6 +108,7 @@ export function renderHomeView(container, app, params = {}) {
   let verifiedDefaultPages = []
   let showShopMap = false
   let shopMapSearchQuery = ''
+  let shopSearchQuery = ''
   let showLocationPanel = false
   let locationStatusMsg = ''
   let autoDownloadedThisVisit = false
@@ -324,8 +325,20 @@ export function renderHomeView(container, app, params = {}) {
       shopMapWrapEl.appendChild(mapSearchInput)
 
       mapSearchInput.addEventListener('input', (e) => {
-        shopMapSearchQuery = e.target.value
+        const nextValue = e.target.value
+        const cursor = e.target.selectionStart
+        shopMapSearchQuery = nextValue
         renderShopMap(shops, allActiveShops)
+        const refocused = shopMapWrapEl.querySelector('#shop-map-search-input')
+        if (refocused) {
+          refocused.focus({ preventScroll: true })
+          const pos = typeof cursor === 'number' ? cursor : refocused.value.length
+          try {
+            refocused.setSelectionRange(pos, pos)
+          } catch {
+            // ignore (some input types/browsers)
+          }
+        }
       })
     }
 
@@ -711,11 +724,28 @@ export function renderHomeView(container, app, params = {}) {
     ensureUkDirectoryLoaded()
     const allShops = getMergedAvailableShops()
     // Customers may only select bike shops that have a Customer Menu (and, for public bundles, map eligibility)
-    const shops = allShops.filter(
+    let shops = allShops.filter(
       (s) =>
         localFirst.hasCustomerMenu(s) &&
         (s._bundle ? localFirst.isShopEligibleForPublicMap(s) : true)
     )
+    // Filter by shop search query (name or public parts/services)
+    const q = shopSearchQuery.toLowerCase().trim()
+    if (q) {
+      shops = shops.filter((shop) => {
+        const nameMatch = String(shop.shopName || '').toLowerCase().includes(q)
+        const partsMatch = Array.isArray(shop.publicParts)
+          ? shop.publicParts.some(
+              (p) =>
+                p &&
+                [p.title, p.make, p.model, p.category, p.supplierPartNo, p.id]
+                  .filter(Boolean)
+                  .some((f) => String(f).toLowerCase().includes(q))
+            )
+          : false
+        return nameMatch || partsMatch
+      })
+    }
     const selectedShopId = localFirst.getSelectedShopId()
     const custLoc = localFirst.getCustomerLocation()
 
@@ -738,6 +768,19 @@ export function renderHomeView(container, app, params = {}) {
       renderShopSelectorBar()
     })
     shopBarEl.appendChild(locBtn)
+
+    // Shop search: filter public shops by name or their public parts/services
+    const shopSearchInput = document.createElement('input')
+    shopSearchInput.type = 'search'
+    shopSearchInput.id = 'home-shop-search-input'
+    shopSearchInput.className = 'jobs-search-input'
+    shopSearchInput.placeholder = 'Search bike shops by name, parts or services...'
+    shopSearchInput.value = shopSearchQuery
+    shopSearchInput.addEventListener('input', (e) => {
+      shopSearchQuery = e.target.value
+      renderShopSelectorBar()
+    })
+    shopBarEl.appendChild(shopSearchInput)
 
     // If a bike shop is already selected, hide the "Select Bike Shop" dropdown & map picker
     // (the persistent footer shows the selected shop with an × button to clear/switch it)

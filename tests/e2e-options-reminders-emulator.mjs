@@ -22,7 +22,8 @@ import {
   pairWorkshopDevice,
   waitForVerifiedSignOff,
   selectJobDetailStatus,
-  clickContextMenuItem
+  clickContextMenuItem,
+  openJobMore
 } from './e2e-helpers.mjs'
 
 const { chromium, firefox } = loadPlaywright()
@@ -123,7 +124,7 @@ async function run() {
 
     // ------------------------------------------------------------------
     // 2. WORKSHOP CROSS-BROWSER: Chromium Shop/Receptionist <-> Firefox Mechanic
-    //    All Workshop & Mechanic Options, Margins, Daily Desk Summary, Overdue Pickup, Returning Recall & Sign-Off Check
+    //    All Workshop & Mechanic Options, Daily Desk Summary, Overdue Pickup, Returning Recall & Sign-Off Check
     // ------------------------------------------------------------------
     const { context: shopCtx, page: shopPage } = await createEmulatorPage(chromeBrowser)
     await onboardRole(shopPage, server.baseUrl, 'shop', 'Alex Shop')
@@ -132,12 +133,11 @@ async function run() {
     await shopPage.waitForSelector('[data-testid="options-view"]')
     // By default every option is OFF and set to "Just this device" ('local')
     assert.equal(await shopPage.isChecked('[data-testid="opt-toggle-jobActivityLogs"]'), false)
-    assert.equal(await shopPage.inputValue('[data-testid="opt-sync-shopMargins"]'), 'local')
+    assert.equal(await shopPage.locator('[data-testid="opt-toggle-shopMargins"]').count(), 0)
     assert.equal(await shopPage.inputValue('[data-testid="opt-sync-mechBundles"]'), 'local')
     assert.equal(await shopPage.inputValue('[data-testid="opt-sync-jobActivityLogs"]'), 'local')
 
     // Keep shop & desk tools local to Chromium, while marking mechanic tools as "All devices (Sync)"!
-    await shopPage.check('[data-testid="opt-toggle-shopMargins"]')
     await shopPage.check('[data-testid="opt-toggle-shopQueueLoad"]')
     await shopPage.check('[data-testid="opt-toggle-recDeskSummary"]')
     await shopPage.check('[data-testid="opt-toggle-recCollectionAlerts"]')
@@ -156,7 +156,7 @@ async function run() {
     const passphrase = 'options-cross-browser-pass-2026'
     await setupCloudSyncChannel(shopPage, server.baseUrl, syncCode, passphrase)
 
-    // Seed costed part + prior visit (for consumables & customer recall) + overdue Ready job + ToDo job
+    // Seed part with behind-the-scenes cost + prior visit (for consumables & customer recall) + overdue Ready job + ToDo job
     await shopPage.evaluate(async () => {
       const part = await window.HabitualCore.savePart({
         id: 'part_e2e_margin',
@@ -203,13 +203,11 @@ async function run() {
     await shopPage.waitForSelector('[data-testid="desk-daily-summary"]')
     await shopPage.waitForSelector('[data-testid="collection-followup-banner"]')
 
-    // Shop Margins visible in Parts Catalogue on Chromium
+    // No margin/cost UI in the Parts Catalogue (stored cost stays behind the scenes)
     await clickContextMenuItem(shopPage, 'parts')
-    await shopPage.waitForSelector('[data-testid="shop-margins-summary"]')
-    assert.ok(
-      (await shopPage.textContent('[data-testid="shop-margins-summary"]')).includes('60%'),
-      'Shop Margins must display 60% margin summary'
-    )
+    await shopPage.waitForSelector('#cat-part-title')
+    assert.equal(await shopPage.locator('[data-testid="shop-margins-summary"]').count(), 0)
+    assert.equal(await shopPage.locator('#cat-part-cost').count(), 0)
     await shopPage.click('#btn-close-parts-catalogue')
 
     // Returning Customer Recall & Loaner Tag handover alert on Shop/Receptionist Chromium
@@ -244,7 +242,7 @@ async function run() {
       'sync',
       'Synced jobActivityLogs must keep sync scope in Firefox'
     )
-    assert.equal(ffSyncedOpts.opts.shopMargins, false, 'Device-local shopMargins must NOT sync to Firefox')
+    assert.ok(!('shopMargins' in ffSyncedOpts.opts), 'Removed shopMargins option must NOT sync to Firefox')
     assert.equal(ffSyncedOpts.opts.shopQueueLoad, false, 'Device-local shopQueueLoad must NOT sync to Firefox')
     assert.equal(ffSyncedOpts.opts.recDeskSummary, false, 'Device-local recDeskSummary must NOT sync to Firefox')
 
@@ -261,6 +259,7 @@ async function run() {
       'Consumables recall must surface previously fitted tyre'
     )
     await mechPage.waitForSelector('[data-testid="chat-quick-templates"]')
+    await openJobMore(mechPage)
     await mechPage.waitForSelector('[data-testid="job-activity-logs-card"]')
     await mechPage.waitForSelector('[data-testid="btn-dictate-log"]')
     await mechPage.click('[data-testid="chat-quick-templates"] button:first-child')

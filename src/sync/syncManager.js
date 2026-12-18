@@ -510,7 +510,10 @@ export function createSyncManager(core) {
       if (!passphrase || !existingCode) {
         return Promise.resolve()
       }
-      const currentPayload = core.getPayloadFromState()
+      const currentPayload =
+        typeof core.getScopedSyncPayload === 'function'
+          ? core.getScopedSyncPayload()
+          : core.getPayloadFromState()
       const currentHash = core.computeDataHash(currentPayload)
       const syncCode =
         typeof core.SyncTargets?.Firestore?.getExistingSyncCode === 'function'
@@ -826,7 +829,11 @@ export function createSyncManager(core) {
       const self = this
       const targets = self.settings.enabledTargets || []
       const passphrase = self.settings.passphrase
-      const targetPayload = payload || core.getPayloadFromState()
+      const rawTargetPayload = payload || core.getPayloadFromState()
+      const targetPayload =
+        typeof core.getScopedSyncPayload === 'function'
+          ? core.getScopedSyncPayload(rawTargetPayload)
+          : rawTargetPayload
       const currentHash = core.computeDataHash(targetPayload)
 
       if (

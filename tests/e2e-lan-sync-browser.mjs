@@ -104,12 +104,16 @@ async function run() {
     await pageA.fill('#cat-part-make', 'Chris King')
     await pageA.fill('#cat-part-item-price', '180')
     await pageA.fill('#cat-part-labour-price', '35')
-    await pageA.fill('#cat-part-cost', '112.50')
     await pageA.fill('#cat-part-last-order', '2026-11-15')
     await pageA.click('[data-testid="btn-save-catalogue-part"]')
     await pageA.waitForFunction(() =>
       document.querySelector('[data-testid="parts-catalogue-table"]')?.textContent.includes('Chris King T47 BB')
     )
+    // Cost is not shown in the UI any more; seed it behind the scenes via the core API
+    await pageA.evaluate(() => {
+      const part = window.HabitualCore.getPartsCatalogue().find((p) => p.title === 'Chris King T47 BB')
+      if (part) window.HabitualCore.savePrivatePart(part.id, { cost: 112.5 })
+    })
     await pageA.click('#btn-close-parts-catalogue')
 
     // Configure Master Passphrase, Sync Code, and Local LAN Server on /sync

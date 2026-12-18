@@ -611,14 +611,14 @@ describe('Parts Catalogue, Pictures & Storefront Pages — customer parts, image
     const lines = template.trim().split('\n')
     expect(lines.length).toBe(1)
     expect(lines[0]).toBe(
-      'Id,Category,Make,Model,Cost,Item Price,Labour Price,Price,Job Description,Weight,Supplier_ID,Supplier Part No,Last Order,Ordered by,Barcode,Visible to Customer'
+      'Id,Category,Make,Model,Item Price,Labour Price,Price,Job Description,Weight,Supplier_ID,Supplier Part No,Last Order,Ordered by,Barcode,Visible to Customer'
     )
 
     const csvWithVisibility = [
       lines[0],
-      'P1,Brakes,Shimano,Brake Pads,4.5,12,8,,Replace pads,0,SUP1,BP-1,,,,Yes',
-      'P2,Workshop,Park Tool,Frame Jig,50,0,80,,Internal,0,SUP1,FJ-1,,,,No',
-      'P3,Tyres,Schwalbe,Marathon Plus,18,35,10,,,0,SUP2,MP-700,,,,true'
+      'P1,Brakes,Shimano,Brake Pads,12,8,,Replace pads,0,SUP1,BP-1,,,,Yes',
+      'P2,Workshop,Park Tool,Frame Jig,0,80,,Internal,0,SUP1,FJ-1,,,,No',
+      'P3,Tyres,Schwalbe,Marathon Plus,35,10,,,0,SUP2,MP-700,,,,true'
     ].join('\n')
 
     const res = localFirst.importPartsFromCsv(csvWithVisibility)
@@ -626,10 +626,12 @@ describe('Parts Catalogue, Pictures & Storefront Pages — customer parts, image
     expect(localFirst.getPart('P1').customerSelectable).toBe(true)
     expect(localFirst.getPart('P2').customerSelectable).toBe(false)
     expect(localFirst.getPart('P3').customerSelectable).toBe(true)
+    expect(localFirst.getPart('P1').cost).toBe(0)
 
     const shopContainer = document.createElement('div')
     const cleanup = renderJobsView(shopContainer, {}, {}, { section: 'parts' })
     expect(shopContainer.querySelector('[data-testid="btn-download-parts-csv-template"]')).not.toBeNull()
+    expect(shopContainer.querySelector('#cat-part-cost')).toBeNull()
     // Parts panel uses the same grouped part-picker display as adding parts to a job
     expect(shopContainer.querySelectorAll('[data-testid="parts-catalogue-table"] .part-picker-row').length).toBe(3)
     cleanup()

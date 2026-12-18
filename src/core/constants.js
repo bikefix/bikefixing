@@ -66,7 +66,6 @@ export const DEFAULT_FEATURE_OPTIONS = Object.freeze({
   recCollectionAlerts: false,
   recDeskSummary: false,
   recCustomerRecall: false,
-  shopMargins: false,
   shopQueueLoad: false,
   shopBookingTriage: false,
   shopAutoAcceptBookings: false
@@ -142,13 +141,6 @@ export const FEATURE_OPTION_DEFS = Object.freeze([
     title: 'Returning Customer Visit Recall & Loaner Handover Prompt',
     description:
       'Highlights prior workshop visits on jobs and reminds staff to collect courtesy loaners at handover.'
-  },
-  {
-    key: 'shopMargins',
-    role: 'shop',
-    title: 'Wholesale Margin Insights on Parts Catalogue',
-    description:
-      'Displays gross profit and margin percentage (price minus cost) per catalogue item and across your shop.'
   },
   {
     key: 'shopQueueLoad',

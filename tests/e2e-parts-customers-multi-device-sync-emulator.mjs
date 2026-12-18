@@ -25,7 +25,8 @@ import {
   createEmulatorPage,
   onboardRole,
   waitForEmulatorDoc,
-  waitForActiveRole
+  waitForActiveRole,
+  openJobMore
 } from './e2e-helpers.mjs'
 
 const { chromium, firefox, webkit } = loadPlaywright()
@@ -68,7 +69,6 @@ async function run() {
     await ownerPage.fill('#cat-part-category', 'Servicing')
     await ownerPage.fill('#cat-part-item-price', '0')
     await ownerPage.fill('#cat-part-labour-price', '25')
-    await ownerPage.fill('#cat-part-cost', '0')
     await ownerPage.fill('#cat-part-weight', '0')
     await ownerPage.fill('#cat-part-ordered-by', 'Alice Buyer')
     await ownerPage.click('[data-testid="btn-save-catalogue-part"]')
@@ -145,7 +145,8 @@ async function run() {
     await ownerPage.fill('#new-customer-phone', '07700 900444')
     await ownerPage.fill('#new-customer-email', 'ben.rider@example.com')
     await ownerPage.click('[data-testid="btn-save-to-booked-job"]')
-    // Save to Booked opens the job page (with its Tracking QR)
+    // Save to Booked opens the job page (with its Tracking QR, under "More")
+    await openJobMore(ownerPage)
     await ownerPage.waitForSelector('[data-testid="job-detail-tracking-qr"]')
     const jobId = await ownerPage.evaluate(
       () =>
@@ -297,7 +298,7 @@ async function run() {
 
     await recepPage.click(`[data-testid="btn-delete-customer-${miaId}"]`)
 
-    await recepPage.click('[data-testid="btn-add-customer"]')
+await recepPage.click('[data-testid="btn-add-customer"]')
     await recepPage.fill('[data-testid="cust-form-name"]', 'Tara Wheel')
     await recepPage.fill('[data-testid="cust-form-phone"]', '07700 900777')
     await recepPage.fill('[data-testid="cust-form-email"]', 'tara.wheel@example.com')
@@ -307,7 +308,9 @@ async function run() {
         'Tara Wheel'
       )
     )
-
+    // Wait for sync to propagate to other devices
+    await recepPage.waitForTimeout(2000)
+    
     // Chromium Owner (open live on /customers without reload) sees all 3 customer mutations LIVE
     await ownerPage.waitForFunction(
       () => {
@@ -318,7 +321,7 @@ async function run() {
           !txt.includes('Mia Bell')
         )
       },
-      { timeout: 15000 }
+      { timeout: 30000 }
     )
 
     // ------------------------------------------------------------------

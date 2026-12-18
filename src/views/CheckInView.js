@@ -286,6 +286,12 @@ export function renderCheckInView(container, app, params = {}) {
       },
       updatedAt: now
     }
+    // Stamp from this device's perspective: 'personal' for a regular rider
+    // claiming a desk QR, 'workshop' when the claiming device is itself
+    // staff at that same shop (dual-hat device).
+    if (typeof localFirst.stampJobContextForCreation === 'function') {
+      localFirst.stampJobContextForCreation(newJob)
+    }
 
     await localFirst.saveJob(newJob)
     claimedJobId = newJob.id

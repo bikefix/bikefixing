@@ -23,7 +23,8 @@ import {
   selectJobDetailStatus,
   waitForActiveRole,
   clickContextMenuItem,
-  clickStatusNav
+  clickStatusNav,
+  openJobMore
 } from './e2e-helpers.mjs'
 
 const { chromium } = loadPlaywright()
@@ -189,6 +190,7 @@ async function run() {
 
     // Shop opens JobView, confirms drop-off time & accepts booking
     await shopPage.click('.job-card a[href^="/job/"]')
+    await openJobMore(shopPage)
     await shopPage.waitForSelector('[data-testid="shop-booking-decision-panel"]')
     const shopDetailText = await shopPage.textContent('.job-detail-view')
     assert.ok(shopDetailText.includes('2026-12-10 09:30'), 'Shop should see requested drop-off time')

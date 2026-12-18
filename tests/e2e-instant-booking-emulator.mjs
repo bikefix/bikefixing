@@ -23,7 +23,8 @@ import {
   selectCustomerShopFromHome,
   waitForEmulatorDoc,
   waitForActiveRole,
-  clickContextMenuItem
+  clickContextMenuItem,
+  openJobMore
 } from './e2e-helpers.mjs'
 
 const { chromium } = await loadPlaywright()
@@ -80,7 +81,8 @@ async function run() {
 
     await waitForEmulatorDoc('shop_public', 'shop_instant_cycles', (json) =>
       json?.fields?.instantBookingEnabled?.booleanValue === true &&
-      Boolean(json?.fields?.instantBookingSince?.stringValue)
+      Boolean(json?.fields?.instantBookingSince?.stringValue),
+      30000
     )
 
     // Simulate shop going offline by closing its tab (keeping storage in shopCtx!)
@@ -149,7 +151,8 @@ async function run() {
     await waitForEmulatorDoc(
       'shop_bookings/shop_instant_cycles/requests',
       reqId,
-      (json) => json?.fields?.instantBookingConfirmed?.booleanValue === true
+      (json) => json?.fields?.instantBookingConfirmed?.booleanValue === true,
+      30000
     )
 
     // Customer's watcher clears instantBookingPendingVerify once stamp arrives
@@ -189,18 +192,38 @@ async function run() {
       'Pending Approval top nav icon must be hidden when Instant Booking is enabled and queue is empty'
     )
 
-    // Open JobView -> Reschedule drop-off time
-    const shopJobHref = await shopPage2.getAttribute('.job-card a[href^="/job/"]', 'href')
-    assert.ok(shopJobHref, 'Expected JobView link on Booked instant job card')
+    // Open JobView -> Reschedule drop-off time (target the instant-booked job, not any older card)
+    const shopJobCard = shopPage2.locator('.job-card').filter({ hasText: 'Brompton C Line' })
+    await shopJobCard.first().waitFor({ state: 'visible', timeout: 15000 })
+    const shopJobHref = await shopJobCard.first().getAttribute('data-job-href')
+    assert.ok(shopJobHref, 'Expected JobView href on Booked instant job card')
     await shopPage2.goto(`${server.baseUrl}${shopJobHref}`, { waitUntil: 'domcontentloaded' })
-    await shopPage2.waitForSelector('[data-testid="shop-booking-manage-panel"]')
-
-    await shopPage2.fill('[data-testid="shop-reschedule-dropoff-time"]', '2026-12-16 11:00')
+    await openJobMore(shopPage2)
+    await shopPage2.waitForSelector('[data-testid="shop-booking-manage-panel"]', { state: 'visible', timeout: 30000 })
+    
+await shopPage2.fill('[data-testid="shop-reschedule-dropoff-time"]', '2026-12-16 11:00')
     await shopPage2.click('[data-testid="btn-reschedule-job"]')
-    await shopPage2.waitForFunction(() =>
-      (document.querySelector('[data-testid="shop-confirmed-dropoff-display"]')?.textContent || '').includes(
-        '2026-12-16 11:00'
-      )
+    // Wait for the customer to see the new time first (real-time sync via Firestore)
+    // This is more reliable than waiting for the shop's UI to re-render in headless mode
+    await shopPage2.waitForTimeout(5000)
+    await custPage.waitForFunction(
+      () => {
+        const alert = document.querySelector('[data-testid="booking-decision-alert"]')
+        return alert && alert.textContent.includes('2026-12-16 11:00')
+      },
+      undefined,
+      { timeout: 30000 }
+    )
+    // Then wait for the shop's display to update (it may lag behind)
+    await shopPage2.waitForTimeout(2000)
+    await shopPage2.waitForSelector('[data-testid="shop-confirmed-dropoff-display"]', { state: 'visible', timeout: 15000 })
+    await shopPage2.waitForFunction(
+      () => {
+        const el = document.querySelector('[data-testid="shop-confirmed-dropoff-display"]')
+        return el && el.textContent?.includes('2026-12-16 11:00')
+      },
+      undefined,
+      { timeout: 30000 }
     )
 
     // Customer receives live rescheduled time

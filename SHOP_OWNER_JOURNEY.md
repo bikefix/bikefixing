@@ -155,14 +155,14 @@ Go to **`/sync`** to keep your Owner laptop, Reception PC, and Mechanic tablets 
 
 Each staff member switches their own device to the role that matches their workstation (click the role badge in the header):
 
-| Role | Default View | Primary Focus | `/customers` & CSV | Pending Approval | Parts & Private Costs | `/pages` Editor |
+| Role | Default View | Primary Focus | `/customers` & CSV | Pending Approval | Parts & Private Workshop Data | `/pages` Editor |
 | :--- | :--- | :--- | :---: | :---: | :---: | :---: |
-| **Bike Shop Owner (`shop`)** | `Workshop` | All jobs first (above Bikes), all statuses, bikes, search, parts, storefront publishing; optional `/options` margins, queue load & booking triage | **Yes** | **Yes** | Full access (incl. private costs & CSV) | **Yes** |
+| **Bike Shop Owner (`shop`)** | `Workshop` | All jobs first (above Bikes), all statuses, bikes, search, parts, storefront publishing; optional `/options` queue load & booking triage | **Yes** | **Yes** | Full access (incl. private workshop data & CSV) | **Yes** |
 | **Receptionist (`receptionist`)** | `Reception` | Bikes in shop, `Ready` bikes prioritized at top, walk-in inline booking + **Tracking QR**, one-click `Collected` handover, Invoices, **Print Tag** & **Receipt**; optional `/options` desk summary, recall & loaner tags | **Yes** | **Yes** | Full staff parts access | No |
 | **Mechanic (`mechanic`)** | `To-Do` | Focused queue of jobs currently marked `ToDo`, bike-make prioritized part picker, labour logging, status updates, direct chat; optional `/options` bundles, bench checklist & quick replies | No | No | Full staff parts access | No |
 | **Cyclist (`customer`)** | `My Bikes` | Repair jobs list first, personal bikes & service history, zero-touch booking from Customer Menu, live status/chat, `/notifications` alerts & optional reminders/Passport, read-only Invoices & Receipts | No | No | Customer Menu only (no personal parts, no private costs) | No |
 
-- **Optional Feature Toggles (`/options`):** All 13 workflow enhancements (`shopMargins`, `shopQueueLoad`, `shopBookingTriage`, `recCollectionAlerts`, `recDeskSummary`, `recCustomerRecall`, `mechBundles`, `mechBenchChecklist`, `mechChatTemplates`, `jobActivityLogs`, `custReminders`, `custPassport`, `custSeasonalAlerts`) start **OFF** so staff & cyclists keep an uncluttered interface, and each feature can stay **Just this device (`local`)** or opt in to **All devices (`sync`)**.
+- **Optional Feature Toggles (`/options`):** All 12 workflow enhancements (`shopQueueLoad`, `shopBookingTriage`, `recCollectionAlerts`, `recDeskSummary`, `recCustomerRecall`, `mechBundles`, `mechBenchChecklist`, `mechChatTemplates`, `jobActivityLogs`, `custReminders`, `custPassport`, `custSeasonalAlerts`) start **OFF** so staff & cyclists keep an uncluttered interface, and each feature can stay **Just this device (`local`)** or opt in to **All devices (`sync`)**.
 
 - **Self-Booking into Your Own Shop:** If you book your own bike into your own shop, Bikefix detects it automatically and skips Pending Approval (no need to accept your own job).
 - **Automatic Phone Linking:** Marking a job `Ready` or `Collected` automatically links the bicycle's saved phone number onto the job so reception can contact the customer immediately.

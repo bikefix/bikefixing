@@ -458,6 +458,15 @@ class LocalFirstCore extends EventTarget {
       createdAt: habit.createdAt || this.getTodayKey()
     }
     if (habit.createdByRole) base.createdByRole = habit.createdByRole
+    const normalizedContext =
+      habit.jobContext === 'shop'
+        ? 'workshop'
+        : habit.jobContext === 'customer' || habit.jobContext === 'rider'
+          ? 'personal'
+          : habit.jobContext
+    if (normalizedContext === 'workshop' || normalizedContext === 'personal') {
+      base.jobContext = normalizedContext
+    }
     if (habit.shopId) base.shopId = habit.shopId
     if (habit.shopName) base.shopName = habit.shopName
     if (habit.shopPublicKey) base.shopPublicKey = habit.shopPublicKey
@@ -1021,6 +1030,15 @@ class LocalFirstCore extends EventTarget {
 
       if (h.bikeRecord) {
         habitObj.bikeRecord = h.bikeRecord
+      }
+      const restoredContext =
+        h.jobContext === 'shop'
+          ? 'workshop'
+          : h.jobContext === 'customer' || h.jobContext === 'rider'
+            ? 'personal'
+            : h.jobContext
+      if (restoredContext === 'workshop' || restoredContext === 'personal') {
+        habitObj.jobContext = restoredContext
       }
 
       if (h.InProgress && (!h.ToDo || String(h.InProgress) > String(h.ToDo))) {

@@ -160,6 +160,34 @@ export class JobPartsMethods {
     return job.awaitingParts.map((p) => this._normalizeAwaitingPartEntry(p)).filter(Boolean)
   }
 
+  _syncJobStatusWithAwaitingParts(job) {
+    const parts = Array.isArray(job.awaitingParts) ? job.awaitingParts : []
+    let desired
+    if (parts.length === 0) {
+      desired = getStatus(job) === 'AwaitingParts' ? 'ToDo' : null
+    } else {
+      const allOrdered = parts.every((p) => p.status === 'ordered')
+      desired = allOrdered ? 'AwaitingParts' : 'ToDo'
+    }
+    if (desired && desired !== getStatus(job)) {
+      this._setJobStatusFromAwaitingParts(job, desired)
+    }
+  }
+
+  _setJobStatusFromAwaitingParts(job, status) {
+    const currentMaxHash = STATUSES.reduce((maxH, st) => {
+      if (job[st] && job[st] >= maxH) return job[st]
+      return maxH
+    }, '')
+    let nextHash = hashNow()
+    if (currentMaxHash && nextHash <= currentMaxHash) {
+      nextHash = (parseInt(currentMaxHash, 36) + 1).toString(36)
+    }
+    job[status] = nextHash
+    job.status = status
+    job.updatedAt = Math.max(Date.now(), Number(job.updatedAt || 0) + 1)
+  }
+
   addJobAwaitingPart(jobId, part = {}) {
     const job = (this.state.jobs || []).find((h) => h.id === jobId)
     if (!job || this.isJobWorkLocked(job)) return Promise.resolve(null)
@@ -222,6 +250,7 @@ export class JobPartsMethods {
 
     if (nextStatus !== 'arrived') {
       job.awaitingParts[idx] = { ...entry, status: nextStatus }
+      this._syncJobStatusWithAwaitingParts(job)
       return this.saveJob(job).then(() => this.getJobAwaitingParts(job))
     }
 

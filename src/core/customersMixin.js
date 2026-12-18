@@ -312,8 +312,11 @@ export class CustomersMethods {
   getJobsForCustomer(customerId) {
     const customer = this.getCustomer(customerId)
     if (!customer || !this.state || !Array.isArray(this.state.jobs)) return []
+    const role = normalizeRole(this.state.role)
+    const wantedContext = role === 'shop' ? 'workshop' : role === 'customer' ? 'personal' : ''
     return this.state.jobs
       .filter((j) => this._entityMatchesCustomer(j, customer))
+      .filter((j) => !wantedContext || this.getJobContext(j) === wantedContext)
       .sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0))
   }
 

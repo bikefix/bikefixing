@@ -9,7 +9,6 @@ import { loadImageFromFile, processImageSource } from '../../imageProcessor.js'
 import {
   escapeAttr,
   escapeHtml,
-  formatMoney,
   formatPartPriceHtml,
   sanitizePartImageSrc
 } from '../viewUtils.js'
@@ -28,24 +27,6 @@ export function renderPartsCatalogueHtml({
     : null
   const q = partsSearchQuery.trim()
   const filteredParts = filterPartsList(partsCatalogue, q)
-  const showMargins = localFirst.state?.role === 'shop' && localFirst.isFeatureEnabled('shopMargins')
-  let marginTracked = 0
-  let totalProfitSum = 0
-  let totalRevenueSum = 0
-  if (showMargins) {
-    filteredParts.forEach((p) => {
-      const priv = localFirst.getPrivatePart(p.id)
-      const costNum = Number(priv?.cost || 0)
-      const revNum = (+p.itemPrice || 0) + (+p.labourPrice || 0)
-      if (costNum > 0 && revNum > 0) {
-        marginTracked += 1
-        totalProfitSum += revNum - costNum
-        totalRevenueSum += revNum
-      }
-    })
-  }
-  const avgMarginPct =
-    totalRevenueSum > 0 ? Math.round((totalProfitSum / totalRevenueSum) * 100) : 0
   return `
     <div class="card edit-card jobs-panel" data-testid="parts-catalogue-panel">
       <div class="card-title job-card-header">
@@ -79,10 +60,6 @@ export function renderPartsCatalogueHtml({
           <label class="form-field">
             <span>Labour (£)</span>
             <input type="number" id="cat-part-labour-price" value="${editingPart ? editingPart.labourPrice ?? 0 : 15}" min="0" step="0.01" />
-          </label>
-          <label class="form-field">
-            <span>Cost (£, private)</span>
-            <input type="number" id="cat-part-cost" value="${editingPart ? editingPart.cost ?? 0 : 10}" min="0" step="0.01" />
           </label>
         </div>
         <div class="form-row-3" style="margin-top: 6px;">
@@ -125,7 +102,7 @@ export function renderPartsCatalogueHtml({
               type="text"
               id="cat-part-internal-notes"
               data-testid="cat-part-internal-notes"
-              placeholder="Supplier shelf / margin notes"
+              placeholder="Supplier shelf notes"
               value="${escapeAttr(editingPart ? localFirst.getPrivatePart(editingPart.id)?.internalNotes || editingPart.internalNotes || '' : '')}"
             />
           </label>
@@ -211,6 +188,11 @@ export function renderPartsCatalogueHtml({
           </button>
           ${
             editingPart
+              ? `<button type="button" id="btn-save-as-new-part" class="btn btn-secondary btn-sm" data-testid="btn-save-as-new-part">Save as New</button>`
+              : ''
+          }
+          ${
+            editingPart
               ? `<button type="button" id="btn-cancel-edit-part" class="btn btn-secondary btn-sm" data-testid="btn-cancel-edit-part">Cancel Edit</button>`
               : ''
           }
@@ -239,24 +221,16 @@ export function renderPartsCatalogueHtml({
           style="display:none; flex-direction:column; align-items:flex-start; gap:8px; margin-bottom:12px;"
         ></div>
 
-        <div style="margin-bottom: 10px;">
+        <div class="parts-filters" data-testid="shop-parts-filter-bar">
           <input
             type="search"
             id="parts-search-input"
-            class="form-input"
+            class="parts-search-input"
             data-testid="parts-search-input"
             placeholder="Search parts by name, make, category, or part no..."
             value="${escapeAttr(partsSearchQuery)}"
           />
         </div>
-        ${
-          showMargins
-            ? `<div class="status-banner status-banner-info" data-testid="shop-margins-summary" style="margin-bottom: 10px;">
-                <span>&#128200; <strong>Wholesale Margins (${marginTracked} costed items):</strong> Avg Margin ${avgMarginPct}% · Est. Unit Profit Sum ${formatMoney(totalProfitSum, app)}</span>
-              </div>`
-            : ''
-        }
-
         <div class="part-picker-results" data-testid="parts-catalogue-table" style="max-height: 440px;">
           ${
             filteredParts.length === 0
@@ -268,17 +242,9 @@ export function renderPartsCatalogueHtml({
                   (p) => {
                     const weightLabel =
                       p.weight !== undefined && p.weight !== '' ? `Weight ${p.weight}` : ''
-                    const total = (+p.itemPrice || 0) + (+p.labourPrice || 0)
                     const priv = localFirst.getPrivatePart(p.id)
-                    const privCostNum = Number(priv?.cost || 0)
-                    const marginText =
-                      showMargins && privCostNum > 0 && total > 0
-                        ? `Profit ${formatMoney(total - privCostNum, app)} (${Math.round(((total - privCostNum) / total) * 100)}%)`
-                        : ''
                     const privBits = priv
                       ? [
-                          priv.cost ? `Cost ${formatMoney(priv.cost, app)}` : '',
-                          marginText,
                           priv.lastOrder ? `Last ordered: ${priv.lastOrder}` : '',
                           priv.orderedBy ? `By: ${priv.orderedBy}` : '',
                           priv.internalNotes ? priv.internalNotes : ''
@@ -398,7 +364,6 @@ export function bindPartsCatalogueEvents(
       const labourPrice = parseFloat(
         wrapper.querySelector('#cat-part-labour-price')?.value || '0'
       )
-      const cost = parseFloat(wrapper.querySelector('#cat-part-cost')?.value || '0') || 0
       const rawWeight = wrapper.querySelector('#cat-part-weight')?.value?.trim() ?? ''
       const weightVal =
         rawWeight !== '' && Number.isFinite(Number(rawWeight)) ? Number(rawWeight) : ''
@@ -414,6 +379,9 @@ export function bindPartsCatalogueEvents(
       if (!title) return
       const editingPartId = getEditingPartId()
       const existingPart = editingPartId ? localFirst.getPart(editingPartId) : null
+      // Cost is not shown in the UI; keep any stored value (e.g. from CSV import) untouched.
+      const cost =
+        Number(localFirst.getPrivatePart(editingPartId)?.cost ?? existingPart?.cost ?? 0) || 0
       const payload = existingPart
         ? {
             ...existingPart,
@@ -455,6 +423,55 @@ export function bindPartsCatalogueEvents(
           wasEditing ? `Updated part "${title}"!` : `Added "${title}" to Shop Parts!`,
           'success'
         )
+      })
+    })
+  }
+
+  const saveAsNewPartBtn = wrapper.querySelector('#btn-save-as-new-part')
+  if (saveAsNewPartBtn) {
+    saveAsNewPartBtn.addEventListener('click', () => {
+      const title = wrapper.querySelector('#cat-part-title')?.value.trim() || ''
+      const category = wrapper.querySelector('#cat-part-category')?.value.trim() || 'Parts'
+      const make = wrapper.querySelector('#cat-part-make')?.value.trim() || ''
+      const itemPrice = parseFloat(wrapper.querySelector('#cat-part-item-price')?.value || '0')
+      const labourPrice = parseFloat(
+        wrapper.querySelector('#cat-part-labour-price')?.value || '0'
+      )
+      const rawWeight = wrapper.querySelector('#cat-part-weight')?.value?.trim() ?? ''
+      const weightVal =
+        rawWeight !== '' && Number.isFinite(Number(rawWeight)) ? Number(rawWeight) : ''
+      const lastOrder = wrapper.querySelector('#cat-part-last-order')?.value.trim() || ''
+      const orderedBy = wrapper.querySelector('#cat-part-ordered-by')?.value.trim() || ''
+      const internalNotes = wrapper.querySelector('#cat-part-internal-notes')?.value.trim() || ''
+      const customerSelectable = Boolean(
+        wrapper.querySelector('#cat-part-customer-selectable')?.checked
+      )
+      const jobDescription =
+        wrapper.querySelector('#cat-part-job-description')?.value.trim() || ''
+      const image = sanitizePartImageSrc(wrapper.querySelector('#cat-part-image')?.value || '')
+      if (!title) return
+      // Carry the source part's stored cost over silently; it is not shown in the UI.
+      const sourcePartId = getEditingPartId()
+      const sourcePart = sourcePartId ? localFirst.getPart(sourcePartId) : null
+      const cost =
+        Number(localFirst.getPrivatePart(sourcePartId)?.cost ?? sourcePart?.cost ?? 0) || 0
+      setEditingPartId(null)
+      localFirst.savePart({
+        title,
+        category,
+        make,
+        itemPrice,
+        labourPrice,
+        cost,
+        weight: weightVal,
+        lastOrder,
+        orderedBy,
+        internalNotes,
+        jobDescription,
+        image,
+        customerSelectable
+      }).then(() => {
+        setBanner(`Added "${title}" as new part!`, 'success')
       })
     })
   }

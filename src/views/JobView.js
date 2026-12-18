@@ -44,6 +44,7 @@ export function renderJobView(container, app, params = {}) {
   let detailOtherFormOpen = false
   let detailOtherDraft = emptyOtherDraft()
   let statusDropdownOpen = false
+  let jobMoreOpen = false
   let jobDraftSaveTimer = null
   let isDestroyed = false
   const serviceContextMenu = createLongPressContextMenu(wrapper)
@@ -243,9 +244,13 @@ export function renderJobView(container, app, params = {}) {
       'detail-other-name',
       'detail-other-item-price',
       'detail-other-labour-price',
-      'detail-other-cost',
       'new-log-note',
-      'signoff-note-input'
+      'signoff-note-input',
+      'shop-confirmed-dropoff-time',
+      'shop-rejection-reason',
+      'shop-reschedule-dropoff-time',
+      'shop-cancel-reason',
+      'customer-dropoff-time-input'
     ])
 
     const job = findJob()
@@ -292,6 +297,8 @@ export function renderJobView(container, app, params = {}) {
           })
             .then((decryptedJob) => {
               if (!decryptedJob) throw new Error('Shared job not found.')
+              decryptedJob.jobContext =
+                localFirst.state.role === 'customer' ? 'personal' : 'workshop'
               return localFirst.saveJob(decryptedJob).then(() => {
                 localFirst.SyncTargets.Firestore.startSharedJobLiveSync(decryptedJob)
                 render()
@@ -392,7 +399,7 @@ export function renderJobView(container, app, params = {}) {
       walkInNeedsDetails, canAddWorkshopLog, canSignOff, featureOptions,
       bikeConsumablesRecall, customerVisitRecall, isDetailEditOpen, directDropOffTime,
       chatSoundOn, activePrintMode, app, benchChecks,
-      statusBanner, statusDropdownOpen, voiceRecorder
+      statusBanner, statusDropdownOpen, voiceRecorder, jobMoreOpen
     })
 
     // Restore any in-progress draft input values before binding events so filtered lists reflect them
@@ -451,6 +458,7 @@ export function renderJobView(container, app, params = {}) {
     showDetailEditForm: { get: () => showDetailEditForm, set: (value) => { showDetailEditForm = value } },
     statusBanner: { get: () => statusBanner, set: (value) => { statusBanner = value } },
     statusDropdownOpen: { get: () => statusDropdownOpen, set: (value) => { statusDropdownOpen = value } },
+    jobMoreOpen: { get: () => jobMoreOpen, set: (value) => { jobMoreOpen = value } },
     syncJobVoiceControls: { get: () => syncJobVoiceControls, set: (value) => { syncJobVoiceControls = value } },
   })
 
@@ -464,6 +472,8 @@ export function renderJobView(container, app, params = {}) {
       [
         'shop-confirmed-dropoff-time',
         'shop-rejection-reason',
+        'shop-reschedule-dropoff-time',
+        'shop-cancel-reason',
         'customer-dropoff-time-input',
         'detail-edit-bike-make',
         'detail-edit-bike-model',

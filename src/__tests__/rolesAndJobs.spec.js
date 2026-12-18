@@ -191,6 +191,22 @@ describe('Jobs, Bikes, Roles & Routing — roles, jobs & bikes', () => {
           'ordered'
         )
         expect(todoDetailEl.querySelector('.services-table [data-testid^="private-part-info-"]')).toBeNull()
+
+        // Everything after the parts picker sits in the collapsed "More" accordion
+        const moreDetails = todoDetailEl.querySelector('[data-testid="job-more-details"]')
+        expect(moreDetails?.open).toBe(false)
+        expect(
+          todoDetailEl.querySelector('[data-testid="job-more-summary"]')?.textContent.trim()
+        ).toBe('More')
+        expect(moreDetails?.querySelector('[data-testid="shop-signoff-panel"]')).not.toBeNull()
+        expect(moreDetails?.querySelector('[data-testid="job-bike-history-card"]')).not.toBeNull()
+
+        // Once expanded, it stays open across re-renders
+        moreDetails.open = true
+        moreDetails.dispatchEvent(new Event('toggle'))
+        await localFirst.saveJob(todoJob)
+        await new Promise((r) => setTimeout(r, 20))
+        expect(todoDetailEl.querySelector('[data-testid="job-more-details"]')?.open).toBe(true)
       } finally {
         cleanupTodoDetail()
       }
@@ -379,6 +395,109 @@ describe('Jobs, Bikes, Roles & Routing — roles, jobs & bikes', () => {
     expect(custCards[0].textContent).toContain('Alex Brompton')
   })
 
+  it('keeps rider and workshop jobs separate for a dual-hat user', async () => {
+    localFirst.setRole('shop', { displayName: 'Alex', shopName: 'Camden Cycles' })
+    expect(localFirst.state.profile.shopId).toBe('shop_camden_cycles')
+
+    // Workshop job created in Workshop mode (stamped by saveJob)
+    await localFirst.saveJob({
+      id: 'job_ws',
+      name: 'Workshop Job',
+      customer: { name: 'Jamie' },
+      status: 'Booked'
+    })
+    // External customer booking imported into MY shop (customer-originated)
+    await localFirst.saveJob({
+      id: 'job_imported',
+      name: 'Imported Booking',
+      customer: { name: 'Sam' },
+      createdByRole: 'customer',
+      shopId: 'shop_camden_cycles',
+      booking: { status: 'pending', bookingRequestId: 'breq_1' },
+      status: 'Booked'
+    })
+    // My own bike booked into my own shop counts as a workshop job
+    await localFirst.saveJob({
+      id: 'job_self',
+      name: 'Own Bike At Own Shop',
+      customer: { name: 'Alex' },
+      createdByRole: 'customer',
+      shopId: 'shop_camden_cycles',
+      booking: { status: 'accepted', selfBooked: true },
+      status: 'Booked'
+    })
+
+    // Same person/device, now acting as Rider (shop identity is retained)
+    localFirst.setRole('rider', { displayName: 'Alex' })
+    expect(localFirst.state.role).toBe('customer')
+    expect(localFirst.state.profile.shopId).toBe('shop_camden_cycles')
+
+    // Personal booking pending approval at a rival shop
+    await localFirst.saveJob({
+      id: 'job_personal',
+      name: 'My Brompton At Rivals',
+      customer: { name: 'Alex' },
+      booking: { status: 'pending', shopName: 'Rival Cycles' },
+      status: 'Booked'
+    })
+    // Tracked job another shop created for me
+    await localFirst.saveJob({
+      id: 'job_tracked',
+      name: 'Tracked At Rivals',
+      customer: { name: 'Alex' },
+      createdByRole: 'shop',
+      shopId: 'shop_rival_cycles',
+      sharing: { enabled: true, docId: 'doc_tracked', password: 'pw' },
+      booking: { status: 'accepted', shopName: 'Rival Cycles' },
+      status: 'Ready'
+    })
+
+    const byId = (id) => localFirst.state.jobs.find((j) => j.id === id)
+    expect(byId('job_ws').jobContext).toBe('workshop')
+    expect(byId('job_personal').jobContext).toBe('personal')
+
+    // Legacy (unstamped) jobs derive the same contexts from shopId/createdByRole
+    const imported = byId('job_imported')
+    delete imported.jobContext
+    expect(localFirst.getJobContext(imported)).toBe('workshop')
+    const selfBooked = byId('job_self')
+    delete selfBooked.jobContext
+    expect(localFirst.getJobContext(selfBooked)).toBe('workshop')
+    const tracked = byId('job_tracked')
+    delete tracked.jobContext
+    expect(localFirst.getJobContext(tracked)).toBe('personal')
+
+    const shopVisible = localFirst.getVisibleJobsForRole('shop').map((j) => j.id)
+    expect(shopVisible).toEqual(
+      expect.arrayContaining(['job_ws', 'job_imported', 'job_self'])
+    )
+    expect(shopVisible).not.toContain('job_personal')
+    expect(shopVisible).not.toContain('job_tracked')
+
+    const riderVisible = localFirst.getVisibleJobsForRole('customer').map((j) => j.id)
+    expect(riderVisible).toEqual(expect.arrayContaining(['job_personal', 'job_tracked']))
+    expect(riderVisible).not.toContain('job_ws')
+    expect(riderVisible).not.toContain('job_imported')
+    expect(riderVisible).not.toContain('job_self')
+
+    // Pending Approval is a workshop queue: the rival-shop pending booking
+    // must not leak into it, the imported one must.
+    const pendingIds = localFirst.getPendingApprovalBookings().map((j) => j.id)
+    expect(pendingIds).toContain('job_imported')
+    expect(pendingIds).not.toContain('job_personal')
+
+    // Backup-sync payloads are scoped to the current role's context
+    const riderScopedIds = localFirst.getScopedSyncPayload().jobs.map((j) => j.id)
+    expect(riderScopedIds.sort()).toEqual(['job_personal', 'job_tracked'])
+
+    localFirst.setRole('shop', { displayName: 'Alex' })
+    const shopScopedIds = localFirst.getScopedSyncPayload().jobs.map((j) => j.id)
+    expect(shopScopedIds.sort()).toEqual(['job_imported', 'job_self', 'job_ws'])
+
+    // Context is device-relative: it never travels in a shared-job payload
+    expect(localFirst.getPerHabitPayload(byId('job_ws')).jobContext).toBeUndefined()
+  })
+
   it('shows awaiting-part states on the jobs card and moves arrived parts back to Parts & Labour', async () => {
     localFirst.setRole('shop', { displayName: 'Marcus', shopName: 'Camden Cycles' })
     await localFirst.savePart({
@@ -551,6 +670,15 @@ describe('Jobs, Bikes, Roles & Routing — roles, jobs & bikes', () => {
     const swRaw = fs.readFileSync(path.join(root, 'public', 'sw.js'), 'utf8')
     expect(swRaw).toContain('CACHE_NAME')
     expect(swRaw).toContain('/index.html')
+    // Offline hardening: self-refreshing precache from the build manifest so
+    // deploys without a version bump still cache the new lazy chunks.
+    expect(swRaw).toContain('precache-manifest.json')
+    expect(swRaw).toContain('PRECACHE_ASSETS')
+    expect(swRaw).toContain('refreshPrecache')
+
+    const viteRaw = fs.readFileSync(path.join(root, 'vite.config.js'), 'utf8')
+    expect(viteRaw).toContain("fileName: 'sw.js'")
+    expect(viteRaw).toContain('precache-manifest.json')
 
     const htmlRaw = fs.readFileSync(path.join(root, 'index.html'), 'utf8')
     expect(htmlRaw).toContain('rel="manifest"')

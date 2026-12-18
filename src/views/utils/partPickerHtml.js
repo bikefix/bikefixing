@@ -159,7 +159,7 @@ export function renderOtherPartMoreDetailsHtml(prefix, values = {}) {
   `
 }
 
-export function renderOtherPartFormHtml(prefix, includePrivateCost, values = {}) {
+export function renderOtherPartFormHtml(prefix, includePrivateDetails, values = {}) {
   return `
     <form class="part-picker-other-form" data-testid="${prefix}-other-form">
       <div class="form-row-3">
@@ -175,16 +175,8 @@ export function renderOtherPartFormHtml(prefix, includePrivateCost, values = {})
           <span>Labour (£)</span>
           <input type="number" id="${prefix}-other-labour-price" min="0" step="0.01" value="${escapeAttr(values.labourPrice ?? 0)}" />
         </label>
-        ${
-          includePrivateCost
-            ? `<label class="form-field">
-                <span>Cost (£, private)</span>
-              <input type="number" id="${prefix}-other-cost" min="0" step="0.01" value="${escapeAttr(values.cost ?? 0)}" />
-              </label>`
-            : ''
-        }
       </div>
-      ${includePrivateCost ? renderOtherPartMoreDetailsHtml(prefix, values) : ''}
+      ${includePrivateDetails ? renderOtherPartMoreDetailsHtml(prefix, values) : ''}
       <div class="card-actions">
         <button type="submit" class="btn btn-primary btn-sm" data-action="${prefix}-add-other-part">
           Add Other

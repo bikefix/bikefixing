@@ -15,7 +15,8 @@ import {
   waitForEmulatorDoc,
   waitForActiveRole,
   clickContextMenuItem,
-  clickStatusNav
+  clickStatusNav,
+  openJobMore
 } from './e2e-helpers.mjs'
 
 const { chromium } = loadPlaywright()
@@ -47,7 +48,6 @@ async function run() {
     await shopPage.fill('#cat-part-category', 'Wheels')
     await shopPage.fill('#cat-part-item-price', '0')
     await shopPage.fill('#cat-part-labour-price', '65')
-    await shopPage.fill('#cat-part-cost', '0')
     await shopPage.check('[data-testid="cat-part-customer-selectable"]')
     await shopPage.click('[data-testid="btn-save-catalogue-part"]')
 
@@ -118,6 +118,7 @@ async function run() {
 
     const shopJobHref = await shopPage.getAttribute('.job-card a[href^="/job/"]', 'href')
     await shopPage.goto(`${server.baseUrl}${shopJobHref}`, { waitUntil: 'domcontentloaded' })
+    await openJobMore(shopPage)
     await shopPage.waitForSelector('[data-testid="shop-booking-decision-panel"]')
 
     const reasonText = 'Fully booked this weekend — please rebook for Monday morning'

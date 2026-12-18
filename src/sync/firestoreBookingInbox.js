@@ -991,6 +991,9 @@ export function createFirestoreBookingInboxMethods(core) {
           bookingRequestId: requestId,
           receivedAt: Date.now()
         }
+        // Inbox imports land in THIS workshop's queue, whatever context the
+        // originating rider device stamped on its own copy.
+        decryptedJob.jobContext = 'workshop'
         if (!decryptedJob.shopId) {
           decryptedJob.shopId = shopId
         }

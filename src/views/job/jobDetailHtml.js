@@ -32,7 +32,7 @@ export function renderJobDetailHtml({
   walkInNeedsDetails, canAddWorkshopLog, canSignOff, featureOptions,
   bikeConsumablesRecall, customerVisitRecall, isDetailEditOpen, directDropOffTime,
   chatSoundOn, activePrintMode, app, benchChecks,
-  statusBanner, statusDropdownOpen, voiceRecorder
+  statusBanner, statusDropdownOpen, voiceRecorder, jobMoreOpen
 }) {
   return `      ${activePrintMode ? buildPrintableTicketHtml(job, activePrintMode, app) : ''}
 
@@ -458,7 +458,6 @@ export function renderJobDetailHtml({
                             : srv
                           const privateMeta = !isCustomer && !isLab
                             ? [
-                                displaySrv.cost !== undefined ? `<div class="panel-hint" style="margin: 3px 0 0; font-size: 0.75rem; color: var(--text-secondary);">Cost: ${formatMoney(displaySrv.cost, app)}</div>` : '',
                                 displaySrv.lastOrder ? `<div class="panel-hint" style="margin: 3px 0 0; font-size: 0.75rem; color: var(--text-secondary);">Last order: ${escapeHtml(displaySrv.lastOrder)}</div>` : '',
                                 displaySrv.orderedBy ? `<div class="panel-hint" style="margin: 3px 0 0; font-size: 0.75rem; color: var(--text-secondary);">Ordered by: ${escapeHtml(displaySrv.orderedBy)}</div>` : '',
                                 displaySrv.internalNotes ? `<div class="panel-hint" style="margin: 3px 0 0; font-size: 0.75rem; color: var(--text-secondary);">Notes: ${escapeHtml(displaySrv.internalNotes)}</div>` : ''
@@ -565,6 +564,12 @@ export function renderJobDetailHtml({
               : ''
           }
 
+        </div>
+      </div>
+
+      <details class="job-more-details" data-testid="job-more-details" ${jobMoreOpen ? 'open' : ''}>
+        <summary class="card edit-card job-more-summary" data-testid="job-more-summary">More</summary>
+        <div class="job-more-content">
           ${
             canSignOff
               ? `
@@ -610,8 +615,6 @@ export function renderJobDetailHtml({
           `
               : ''
           }
-        </div>
-      </div>
 
       ${
         linkedBike
@@ -627,7 +630,7 @@ export function renderJobDetailHtml({
             <div class="form-row-3 add-bike-history-form">
               <input type="date" id="job-bh-date" value="${localFirst.getTodayKey()}" />
               <input type="text" id="job-bh-title" placeholder="Add past job or maintenance done (e.g. Replaced chain)..." />
-              <input type="text" id="job-bh-notes" placeholder="Notes / Shop / Cost (optional)" />
+              <input type="text" id="job-bh-notes" placeholder="Notes / Shop (optional)" />
             </div>
             <div class="card-actions" style="padding-top: 6px; margin-bottom: 12px;">
               <button type="button" id="btn-job-add-bike-history" class="btn btn-secondary btn-sm" data-testid="btn-job-add-bike-history">
@@ -972,5 +975,7 @@ export function renderJobDetailHtml({
       `
           : ''
       }
+        </div>
+      </details>
     `
 }

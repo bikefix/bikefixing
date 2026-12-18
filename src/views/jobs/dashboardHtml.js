@@ -83,7 +83,7 @@ export function renderJobsDashboardHtml({
         ${
           isCustomer
             ? (() => {
-                const decidedJobs = (localFirst.state.jobs || []).filter(
+                const decidedJobs = localFirst.getVisibleJobsForRole('customer').filter(
                   (j) =>
                     j &&
                     j.booking &&

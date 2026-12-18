@@ -33,7 +33,8 @@ import {
   watchBeat,
   selectJobDetailStatus,
   waitForActiveRole,
-  clickContextMenuItem
+  clickContextMenuItem,
+  openJobMore
 } from './e2e-helpers.mjs'
 
 const { chromium } = loadPlaywright()
@@ -177,6 +178,10 @@ async function run() {
     await mechPage.fill('[data-testid="detail-edit-bike-frame"]', 'TRK-20901')
     await mechPage.fill('[data-testid="detail-edit-notes"]', 'Rear tyre flat — puncture repair')
     await mechPage.click('[data-testid="btn-save-detail-job-fields"]')
+    await mechPage.waitForFunction(
+      () => (document.querySelector('[data-testid="job-status-banner"]')?.textContent || '').includes('Trek FX 2'),
+      { timeout: 15000 }
+    )
 
     await waitForStatus(mechPage, 'ToDo')
     await mechPage.waitForFunction(() =>
@@ -201,6 +206,7 @@ async function run() {
       'Activity & Workshop Logs must be OFF by default on Job page'
     )
     await mechPage.evaluate(() => window.HabitualCore.setFeatureOptions({ jobActivityLogs: true }))
+    await openJobMore(mechPage)
     await mechPage.waitForSelector('#new-log-note')
     await mechPage.fill('#new-log-note', 'Pulled rear wheel, swapped 700c tube & checked tyre')
     await mechPage.click('#btn-add-log')

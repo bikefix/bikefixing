@@ -128,9 +128,19 @@ if (typeof window !== 'undefined') {
   })
 
   if ('serviceWorker' in navigator && !window.location.search.includes('emulator=1')) {
-    window.addEventListener('load', () => {
-      navigator.serviceWorker.register('/sw.js').catch(() => {})
-    })
+    // Register immediately (not on window load) so the offline precache
+    // installs as early as possible on first visit, then prompt the worker
+    // to (re)precache the current build's assets.
+    navigator.serviceWorker
+      .register('/sw.js')
+      .then((reg) => {
+        reg.update().catch(() => {})
+        return navigator.serviceWorker.ready
+      })
+      .then((reg) => {
+        reg.active?.postMessage({ type: 'PRECACHE_ASSETS' })
+      })
+      .catch(() => {})
   }
 }
 }

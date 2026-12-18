@@ -17,7 +17,7 @@ describe('Jobs, Bikes, Roles & Routing — options & LAN front-desk', () => {
     resetTestEnv()
   })
 
-  it('defaults all /options role features to OFF, lets each role toggle tools on/off, syncs options, and runs reminders, passport, bundles, bench checklist & margins', async () => {
+  it('defaults all /options role features to OFF, lets each role toggle tools on/off, syncs options, and runs reminders, passport, bundles & bench checklist', async () => {
     expect(matchRoute('/options')).toMatchObject({ route: { name: 'options' } })
 
     // 0. Choose-role onboarding screen exposes a direct link to /options before picking a role
@@ -127,15 +127,15 @@ describe('Jobs, Bikes, Roles & Routing — options & LAN front-desk', () => {
       services: []
     })
 
-    // Shop Margins option
-    localFirst.setFeatureOptions({ shopMargins: true, shopQueueLoad: true })
+    // Queue-load option (the stored private cost on part_margin_1 stays hidden in the UI)
+    localFirst.setFeatureOptions({ shopQueueLoad: true })
     const shopPartsEl = document.createElement('div')
     const cleanupShopParts = renderJobsView(shopPartsEl, {
       route: { path: '/parts', meta: { section: 'parts' } }
     })
     expect(shopPartsEl.querySelector('[data-testid="workshop-queue-load-badge"]')).not.toBeNull()
-    expect(shopPartsEl.querySelector('[data-testid="shop-margins-summary"]')).not.toBeNull()
-    expect(shopPartsEl.querySelector('[data-testid="shop-margins-summary"]').textContent).toContain('60%')
+    expect(shopPartsEl.querySelector('[data-testid="shop-margins-summary"]')).toBeNull()
+    expect(shopPartsEl.querySelector('#cat-part-cost')).toBeNull()
     cleanupShopParts()
 
     // Receptionist Daily Summary, Returning Customer Recall & Loaner Handover Alert
@@ -213,8 +213,8 @@ describe('Jobs, Bikes, Roles & Routing — options & LAN front-desk', () => {
     expect(resetOptEl.querySelector('[data-testid="opt-toggle-jobActivityLogs"]')).not.toBeNull()
     expect(resetOptEl.querySelector('[data-testid="opt-sync-jobActivityLogs"]').value).toBe('local')
 
-    // Enable shopMargins as 'local' (default) and mechBundles switched to 'sync'
-    resetOptEl.querySelector('[data-testid="opt-toggle-shopMargins"]').click()
+    // Enable jobActivityLogs as 'local' (default) and mechBundles switched to 'sync'
+    localFirst.setFeatureOptions({ jobActivityLogs: true })
     resetOptEl.querySelector('[data-testid="opt-toggle-mechBundles"]').click()
     const mechSyncSel = resetOptEl.querySelector('[data-testid="opt-sync-mechBundles"]')
     mechSyncSel.value = 'sync'
@@ -222,11 +222,11 @@ describe('Jobs, Bikes, Roles & Routing — options & LAN front-desk', () => {
 
     const serializedPayload = localFirst.getPayloadFromState()
     expect(serializedPayload.allPreferences.featureOptions.mechBundles).toBe(true)
-    expect(serializedPayload.allPreferences.featureOptions.shopMargins).toBeUndefined()
+    expect(serializedPayload.allPreferences.featureOptions.jobActivityLogs).toBeUndefined()
 
-    // Receiving an empty remote payload preserves local-only shopMargins on this device
+    // Receiving an empty remote payload preserves local-only jobActivityLogs on this device
     localFirst.applyPayloadToState({ ...serializedPayload, allPreferences: { ...serializedPayload.allPreferences } })
-    expect(localFirst.isFeatureEnabled('shopMargins')).toBe(true)
+    expect(localFirst.isFeatureEnabled('jobActivityLogs')).toBe(true)
 
     // Turn All Off resets UI back to clean minimal state
     resetOptEl.querySelector('[data-testid="btn-options-reset-all"]').click()

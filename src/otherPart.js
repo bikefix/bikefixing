@@ -101,6 +101,7 @@ export async function resolveOtherPartDraft(draft, { customId = '' } = {}) {
     labourPrice: money(draft.labourPrice),
     num: 1
   }
+  // No cost field in the UI: a copied part's stored cost is carried through silently.
   if (staff) part.cost = money(draft.cost)
   if (more && draft.make) part.make = String(draft.make).trim()
 

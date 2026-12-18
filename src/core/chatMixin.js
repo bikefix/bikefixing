@@ -44,7 +44,7 @@ export class ChatMethods {
     if (Array.isArray(this.state.directChats) && this.state.directChats.length > 0) {
       return true
     }
-    return (this.state.jobs || []).some(
+    return this.getVisibleJobsForRole().some(
       (j) =>
         j &&
         (j.conversationEnded ||
@@ -141,10 +141,7 @@ export class ChatMethods {
     }
 
     const role = this.state.role || null
-    const jobs =
-      normalizeRole(role) === 'customer'
-        ? this.getVisibleJobsForRole('customer')
-        : this.state.jobs || []
+    const jobs = normalizeRole(role) ? this.getVisibleJobsForRole(role) : []
     jobs.forEach(countThread)
     ;(this.state.directChats || []).forEach(countThread)
     return unread
@@ -197,10 +194,7 @@ export class ChatMethods {
     const myKey = this.CLIENT_ID || ''
     const ownShopName = String(this.state.profile?.shopName || '').trim()
 
-    const visibleJobs =
-      normalizeRole(role) === 'customer'
-        ? this.getVisibleJobsForRole('customer')
-        : this.state.jobs || []
+    const visibleJobs = normalizeRole(role) ? this.getVisibleJobsForRole(role) : []
 
     const conversations = []
 

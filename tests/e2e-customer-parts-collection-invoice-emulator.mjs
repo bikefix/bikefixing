@@ -83,8 +83,9 @@ async function stageCataloguePart(page, title) {
 }
 
 /**
- * Right-clicks a service row and chooses "Waiting for this part", which moves the
- * job into AwaitingParts with the part defaulting to "Needs order".
+ * Right-clicks a service row and chooses "Waiting for this part". The part is added
+ * awaiting in "Needs order" state, but the job stays in To-Do until every awaited
+ * part is ordered.
  */
 async function markPartWaiting(page, title) {
   const row = page.locator('.services-table tr.service-row-editable', { hasText: title }).first()
@@ -92,7 +93,10 @@ async function markPartWaiting(page, title) {
   await row.click({ button: 'right' })
   await page.waitForSelector('[data-testid="service-context-awaiting"]', { state: 'visible' })
   await page.click('[data-testid="service-context-awaiting"]')
-  await waitForStatus(page, 'AwaitingParts')
+  // Job stays in To-Do while any awaited part still needs ordering.
+  await page.waitForFunction(
+    () => document.querySelector('[data-testid="awaiting-part-status"]')?.value === 'needs_order'
+  )
 }
 
 async function setAwaitingPartStatus(page, expectedValue, nextValue) {

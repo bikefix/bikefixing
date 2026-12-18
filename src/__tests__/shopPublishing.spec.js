@@ -801,12 +801,7 @@ describe('Public Shops, Map & Verification — publishing & verification', () =>
     expect(custContainer.querySelector('#new-job-part-select')).toBeNull()
 
     expect(custContainer.querySelector('[data-testid="new-job-shop-select"]')).toBeNull()
-    expect(custContainer.querySelector('[data-testid="new-job-shop-context"]').textContent).toContain(
-      'Choose a shop on the homepage'
-    )
-    expect(custContainer.querySelector('[data-testid="new-job-part-results"]').textContent).toContain(
-      'Choose a shop on the homepage'
-    )
+    expect(custContainer.querySelector('[data-testid="new-job-shop-selector"]')).not.toBeNull()
 
     // Shops without a Customer Menu cannot be selected by applying their bundle directly.
     const appliedNoMenu = await localFirst.applyPublicShopBundleForCustomer(ineligibleNoMenuBundle)
@@ -837,12 +832,10 @@ describe('Public Shops, Map & Verification — publishing & verification', () =>
     expect(resultsText).toContain('Hydraulic Brake Bleed')
     expect(resultsText).not.toContain('Internal Press Tooling')
 
-    // Clearing the selected shop does not bring back a form selector; it points to homepage selection.
+    // Clearing the selected shop shows the inline shop selector page.
     localFirst.setSelectedShop('')
     expect(custContainer.querySelector('[data-testid="new-job-shop-select"]')).toBeNull()
-    expect(custContainer.querySelector('[data-testid="new-job-shop-context"]').textContent).toContain(
-      'Choose a shop on the homepage'
-    )
+    expect(custContainer.querySelector('[data-testid="new-job-shop-selector"]')).not.toBeNull()
     const reselect = await localFirst.importPublicPartsForShop(publicBundle.shopId, publicBundle)
     expect(reselect.partCount).toBe(1)
 

@@ -335,7 +335,10 @@ export class RolesMethods {
     if (isExternalBooking) return 'personal'
     if (!this.isWorkshopStaffRole() && job.sharing && job.sharing.enabled) return 'personal'
     if (created === 'shop') return 'workshop'
-    return 'personal'
+    // Legacy / anonymous jobs with no origin signals belong to the current
+    // device's context: workshop staff see them as workshop jobs, riders as
+    // personal jobs.
+    return this.isWorkshopStaffRole() ? 'workshop' : 'personal'
   }
 
   stampJobContextForCreation(job) {
@@ -403,7 +406,16 @@ export class RolesMethods {
     const role = normalizeRole(roleOverride || (this.state && this.state.role) || null)
     const allJobs = (this.state && this.state.jobs) || []
     if (role === 'shop') {
-      return allJobs.filter((job) => job && this.getJobContext(job) === 'workshop')
+      const myShopId = this.getMyWorkshopShopId()
+      return allJobs.filter((job) => {
+        if (!job) return false
+        if (this.getJobContext(job) === 'workshop') return true
+        // A job shared into / booked at my workshop is visible to my workshop
+        // even when it was stamped 'personal' on the originating customer
+        // device (device-relative job context).
+        if (myShopId && String(job.shopId || '').trim() === myShopId && job.sharing?.enabled) return true
+        return false
+      })
     }
     if (role === 'customer') {
       return allJobs.filter((job) => job && this.getJobContext(job) === 'personal')

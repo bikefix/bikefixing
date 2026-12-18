@@ -192,12 +192,14 @@ async function run() {
       'Pending Approval top nav icon must be hidden when Instant Booking is enabled and queue is empty'
     )
 
-    // Open JobView -> Reschedule drop-off time
-    const shopJobHref = await shopPage2.getAttribute('.job-card a[href^="/job/"]', 'href')
-    assert.ok(shopJobHref, 'Expected JobView link on Booked instant job card')
+    // Open JobView -> Reschedule drop-off time (target the instant-booked job, not any older card)
+    const shopJobCard = shopPage2.locator('.job-card').filter({ hasText: 'Brompton C Line' })
+    await shopJobCard.first().waitFor({ state: 'visible', timeout: 15000 })
+    const shopJobHref = await shopJobCard.first().getAttribute('data-job-href')
+    assert.ok(shopJobHref, 'Expected JobView href on Booked instant job card')
     await shopPage2.goto(`${server.baseUrl}${shopJobHref}`, { waitUntil: 'domcontentloaded' })
     await openJobMore(shopPage2)
-    await shopPage2.waitForSelector('[data-testid="shop-booking-manage-panel"]')
+    await shopPage2.waitForSelector('[data-testid="shop-booking-manage-panel"]', { state: 'visible', timeout: 30000 })
     
 await shopPage2.fill('[data-testid="shop-reschedule-dropoff-time"]', '2026-12-16 11:00')
     await shopPage2.click('[data-testid="btn-reschedule-job"]')

@@ -438,8 +438,8 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
     // - Workshop ('shop'): full list of jobs with status tabs & search
     // - Rider ('customer'): ONLY their own jobs (no shop filter lists)
     const roleVisibleJobs = localFirst.getVisibleJobsForRole(role)
-    const allBikes = localFirst.state.bikes || []
     const allJobsAll = roleVisibleJobs
+    const allBikes = localFirst.getVisibleBikesForRole(role)
     const bikeById = new Map()
     const jobsByBikeId = new Map()
     for (let i = 0; i < allBikes.length; i++) {

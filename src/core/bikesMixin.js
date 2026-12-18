@@ -329,6 +329,29 @@ export class BikesMethods {
       .sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0))
   }
 
+  // Role-based bike filtering for /jobs:
+  // - 'shop' (Workshop): workshop-context bikes (plus legacy bikes with no context)
+  // - 'customer' (Rider): personal-context bikes (plus legacy bikes with no context)
+  getVisibleBikesForRole(roleOverride) {
+    const role = normalizeRole(roleOverride || (this.state && this.state.role) || null)
+    const allBikes = (this.state && this.state.bikes) || []
+    if (role === 'shop') {
+      return allBikes.filter((b) => {
+        if (!b) return false
+        const ctx = this.normalizeJobContext(b.bikeContext)
+        return ctx === 'workshop' || !ctx
+      })
+    }
+    if (role === 'customer') {
+      return allBikes.filter((b) => {
+        if (!b) return false
+        const ctx = this.normalizeJobContext(b.bikeContext)
+        return ctx === 'personal' || !ctx
+      })
+    }
+    return []
+  }
+
   getBikeFullHistory(bikeId) {
     const bike = this.getBike(bikeId)
     const manualEntries = (bike && Array.isArray(bike.history) ? bike.history : []).map((h) => ({
@@ -382,12 +405,17 @@ export class BikesMethods {
       bikeData.id ||
       'bike_' + Date.now().toString(36) + '_' + Math.random().toString(36).substring(2, 7)
     const existingIdx = this.state.bikes.findIndex((b) => b.id === id)
+    const bikeContextForSave =
+      bikeData?.bikeContext ||
+      (existingIdx >= 0 ? this.state.bikes[existingIdx]?.bikeContext : undefined) ||
+      (this.isWorkshopStaffRole() ? 'workshop' : 'personal')
     const mergedRaw =
       existingIdx >= 0
         ? {
             ...this.state.bikes[existingIdx],
             ...bikeData,
             id,
+            bikeContext: bikeContextForSave,
             history: Array.isArray(bikeData.history)
               ? bikeData.history
               : this.state.bikes[existingIdx].history || [],
@@ -396,6 +424,7 @@ export class BikesMethods {
         : {
             ...bikeData,
             id,
+            bikeContext: bikeContextForSave,
             createdAt: bikeData.createdAt || this.getTodayKey(),
             updatedAt: Date.now()
           }

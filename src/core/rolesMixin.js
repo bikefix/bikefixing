@@ -275,44 +275,145 @@ export class RolesMethods {
     return this.state
   }
 
+  // ---------------------------------------------------------------------------
+  // Job context: a dual-hat user (same person/device used as both Rider and
+  // Workshop) accumulates both kinds of jobs in one local store. Every job is
+  // classified into exactly one context so the two never mix in lists, counts,
+  // chat or backup sync:
+  //   - 'workshop': a job in MY workshop (created in Workshop mode, booked in
+  //     by reception, walk-in desk check-in, or an external booking imported
+  //     into my shop) — including my own bike booked into my own shop.
+  //   - 'personal': a job where I am the customer (my bookings at other shops
+  //     and shop jobs I track via a shared/tracking link).
+  // New jobs are stamped with jobContext at creation/import; legacy jobs are
+  // derived by getJobContext() from shopId/createdByRole/booking signals.
+  // jobContext is device-relative and is stripped from per-job shared payloads
+  // (see getPerHabitPayload) — the sending and receiving devices legitimately
+  // classify the same shared job differently.
+  // ---------------------------------------------------------------------------
+
+  normalizeJobContext(rawContext) {
+    const clean = String(rawContext || '').trim().toLowerCase()
+    if (clean === 'workshop' || clean === 'shop') return 'workshop'
+    if (clean === 'personal' || clean === 'customer' || clean === 'rider') return 'personal'
+    return ''
+  }
+
+  getMyWorkshopShopId() {
+    const profile = this.state?.profile || {}
+    const explicit = String(profile.shopId || '').trim()
+    if (explicit) return explicit
+    if (this.isWorkshopStaffRole()) {
+      return slugifyShopId(String(profile.shopName || '').trim())
+    }
+    return ''
+  }
+
+  getJobContext(job) {
+    if (!job || typeof job !== 'object') return 'personal'
+    const explicit = this.normalizeJobContext(job.jobContext)
+    if (explicit) return explicit
+    const myShopId = this.getMyWorkshopShopId()
+    const jobShopId = String(job.shopId || '').trim()
+    if (myShopId && jobShopId && jobShopId === myShopId) return 'workshop'
+    const created = normalizeRole(job.createdByRole)
+    if (created === 'customer') {
+      // External booking imported into this workshop (inbox imports carry
+      // receivedAt); only reachable when myShopId is unknown on this device.
+      if (this.isWorkshopStaffRole() && job.booking?.receivedAt) return 'workshop'
+      return 'personal'
+    }
+    if (myShopId && jobShopId && jobShopId !== myShopId) return 'personal'
+    const isExternalBooking = Boolean(
+      job.booking &&
+        !job.booking.selfBooked &&
+        (job.booking.bookingRequestId ||
+          job.booking.customerDropOffTime ||
+          job.booking.status ||
+          (job.sharing && job.sharing.enabled))
+    )
+    if (isExternalBooking) return 'personal'
+    if (!this.isWorkshopStaffRole() && job.sharing && job.sharing.enabled) return 'personal'
+    if (created === 'shop') return 'workshop'
+    return 'personal'
+  }
+
+  stampJobContextForCreation(job) {
+    if (!job || typeof job !== 'object') return ''
+    const existing = this.normalizeJobContext(job.jobContext)
+    if (existing) {
+      job.jobContext = existing
+      return existing
+    }
+    // A job arriving with an explicit origin different from this device's
+    // current role is an import from the other perspective (or legacy data):
+    // classify it by derivation (shopId vs my shop, booking signals) instead
+    // of blindly stamping it with the current role's context. Import paths
+    // that know better set jobContext explicitly before saving.
+    const created = normalizeRole(job.createdByRole)
+    const current = normalizeRole(this.state?.role)
+    if (created && current && created !== current) {
+      // Imports may not carry shopId yet at stamp time (saveJob fills it in
+      // afterwards); a staff device importing a job is importing it into its
+      // own workshop, so derive against the effective shop id.
+      const effectiveJob =
+        current === 'shop' && !String(job.shopId || '').trim()
+          ? { ...job, shopId: this.getMyWorkshopShopId() || this.getActiveShopId() }
+          : job
+      job.jobContext = this.getJobContext(effectiveJob)
+      return job.jobContext
+    }
+    const myShopId = this.getMyWorkshopShopId()
+    const targetShopId = String(job.shopId || '').trim()
+    job.jobContext =
+      this.isWorkshopStaffRole() || (myShopId && targetShopId && targetShopId === myShopId)
+        ? 'workshop'
+        : 'personal'
+    return job.jobContext
+  }
+
+  getScopedSyncPayload(payload) {
+    const source = payload || this.getPayloadFromState()
+    if (!source || !Array.isArray(source.jobs)) return source
+    const role = normalizeRole(this.state?.role || source.role || null)
+    if (!role) return source
+    const wanted = role === 'shop' ? 'workshop' : 'personal'
+    const jobs = source.jobs.filter((job) => {
+      if (!job) return false
+      if (this.getJobContext(job) === wanted) return true
+      // Legacy jobs with no origin signals at all (pre-context data) travel
+      // with either sync channel rather than being dropped by scoping.
+      return (
+        !this.normalizeJobContext(job.jobContext) &&
+        !normalizeRole(job.createdByRole) &&
+        !String(job.shopId || '').trim() &&
+        !job.booking &&
+        !(job.sharing && job.sharing.enabled)
+      )
+    })
+    if (jobs.length === source.jobs.length) return source
+    return { ...source, jobs }
+  }
+
   // Role-based job filtering for /jobs:
-  // - 'shop' (Workshop): full list of all workshop jobs (filtered by top-bar status tabs)
-  // - 'customer' (Rider): ONLY their own jobs (no shop queues/lists)
+  // - 'shop' (Workshop): ONLY workshop-context jobs (filtered by status tabs)
+  // - 'customer' (Rider): ONLY personal-context jobs (no shop queues/lists)
 
   getVisibleJobsForRole(roleOverride) {
     const role = normalizeRole(roleOverride || (this.state && this.state.role) || null)
     const allJobs = (this.state && this.state.jobs) || []
     if (role === 'shop') {
-      return [...allJobs]
+      return allJobs.filter((job) => job && this.getJobContext(job) === 'workshop')
     }
     if (role === 'customer') {
-      const custName = (this.state?.profile?.displayName || '').trim().toLowerCase()
-      const myBikeIds = new Set((this.state?.bikes || []).map((b) => b.id))
-      return allJobs.filter((job) => {
-        if (!job) return false
-        if (job.createdByRole === 'customer') return true
-        if (job.sharing && job.sharing.enabled) return true
-        if (job.bike && myBikeIds.has(job.bike)) return true
-        if (
-          custName &&
-          !isBlankOrGenericDisplayName(custName) &&
-          job.customer?.name &&
-          job.customer.name.trim().toLowerCase() === custName
-        ) {
-          return true
-        }
-        // Fallback: if created locally on this rider device without a shop tag
-        if (normalizeRole(job.createdByRole) !== 'shop') {
-          return true
-        }
-        return false
-      })
+      return allJobs.filter((job) => job && this.getJobContext(job) === 'personal')
     }
     return []
   }
 
   getReceptionistInShopSummary() {
     const visibleJobs = (this.state?.jobs || []).filter((job) => {
+      if (!job || this.getJobContext(job) !== 'workshop') return false
       const st = getStatus(job)
       return st !== 'Collected' && st !== 'filed'
     })

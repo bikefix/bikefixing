@@ -69,11 +69,46 @@ export class JobsMethods {
     if (!habit.createdByRole && this.state.role) {
       habit.createdByRole = this.state.role
     }
+    // Job context is stamped once at creation on this device and never changes
+    // afterwards (an existing job keeps its local context even if an incoming
+    // shared payload carries the other device's classification).
+    if (existingJob && habit !== existingJob) {
+      const existingContext =
+        typeof this.normalizeJobContext === 'function'
+          ? this.normalizeJobContext(existingJob.jobContext)
+          : ''
+      if (existingContext) habit.jobContext = existingContext
+    }
+    if (
+      !existingJob &&
+      typeof this.stampJobContextForCreation === 'function' &&
+      !this.normalizeJobContext(habit.jobContext)
+    ) {
+      this.stampJobContextForCreation(habit)
+    } else if (typeof this.normalizeJobContext === 'function') {
+      habit.jobContext = this.normalizeJobContext(habit.jobContext) || habit.jobContext || ''
+      if (!habit.jobContext) delete habit.jobContext
+    }
     if (!habit.shopId) {
       habit.shopId = this.getActiveShopId()
     }
     if (!habit.shopName && this.state.profile?.shopName) {
       habit.shopName = this.state.profile.shopName
+    }
+    // Staff working a job tagged with MY workshop id claims it into the
+    // workshop context — e.g. a desk-QR walk-in claimed as Rider on this
+    // device, then filled out by Receptionist. (Jobs at other shops keep
+    // their personal context even when opened in Workshop mode.)
+    if (
+      existingJob &&
+      typeof this.isWorkshopStaffRole === 'function' &&
+      this.isWorkshopStaffRole() &&
+      typeof this.getMyWorkshopShopId === 'function'
+    ) {
+      const myShopId = this.getMyWorkshopShopId()
+      if (myShopId && String(habit.shopId || existingJob.shopId || '').trim() === myShopId) {
+        habit.jobContext = 'workshop'
+      }
     }
     if (Array.isArray(habit.shopPartsCatalogue)) {
       habit.shopPartsCatalogue.forEach((p) => {
@@ -315,7 +350,14 @@ export class JobsMethods {
   getPendingApprovalBookings() {
     const allJobs = (this.state && Array.isArray(this.state.jobs) && this.state.jobs) || []
     return allJobs
-      .filter((j) => j && j.booking && !j.booking.selfBooked && j.booking.status === 'pending')
+      .filter(
+        (j) =>
+          j &&
+          this.getJobContext(j) === 'workshop' &&
+          j.booking &&
+          !j.booking.selfBooked &&
+          j.booking.status === 'pending'
+      )
       .sort(
         (a, b) =>
           (b.booking?.receivedAt || b.updatedAt || 0) -

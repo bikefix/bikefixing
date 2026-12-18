@@ -284,6 +284,10 @@ export class SyncSharingMethods {
       status: getStatus(habit),
       chat: habit.chat || {}
     }
+    // jobContext is device-relative (the same shared job is 'workshop' for the
+    // shop device and 'personal' for the rider device), so it must never travel
+    // in the shared payload — each device stamps/derives its own on import.
+    delete payload.jobContext
 
     return payload
   }

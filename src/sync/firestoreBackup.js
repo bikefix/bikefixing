@@ -221,12 +221,20 @@ export function createFirestoreBackupMethods(core) {
       )
     }
 
-    const initialPayload = core.getPayloadFromState()
+    const scopedPayload = () =>
+      typeof core.getScopedSyncPayload === 'function'
+        ? core.getScopedSyncPayload()
+        : core.getPayloadFromState()
+    const scopedPayloadFrom = (payload) =>
+      typeof core.getScopedSyncPayload === 'function'
+        ? core.getScopedSyncPayload(payload)
+        : payload
+    const initialPayload = scopedPayload()
     const initialDataHash = core.computeDataHash(initialPayload)
 
     const runUpload = async () => {
       const syncCode = String(self.getSyncCode() || '').trim().toUpperCase()
-      const currentPayload = core.getPayloadFromState()
+      const currentPayload = scopedPayload()
       const currentDataHash = core.computeDataHash(currentPayload)
       const passphrase =
         core.SyncManager && core.SyncManager.settings
@@ -265,7 +273,7 @@ export function createFirestoreBackupMethods(core) {
           let cipherToWrite = overrideCiphertext || outboundCiphertext
           let hashToWrite = overrideDataHash || currentDataHash
           if (!overrideCiphertext && !options.forcePassphraseRotation) {
-            const latestStatePayload = core.getPayloadFromState()
+            const latestStatePayload = scopedPayload()
             const latestStateHash = core.computeDataHash(latestStatePayload)
             if (latestStateHash && latestStateHash !== hashToWrite) {
               const enrichedLatest =
@@ -481,8 +489,9 @@ export function createFirestoreBackupMethods(core) {
                             remoteHash
                           })
                         }
-                        const appliedPayload =
+                        const appliedPayload = scopedPayloadFrom(
                           mergedHash !== latestLocalHash ? core.getPayloadFromState() : latestLocal
+                        )
                         const appliedHash = core.computeDataHash(appliedPayload)
                         const computeShared =
                           typeof core.computeSharedDataHash === 'function'
@@ -572,8 +581,9 @@ export function createFirestoreBackupMethods(core) {
                             remoteHash: freshRemoteHash
                           })
                         }
-                        const appliedPayload =
+                        const appliedPayload = scopedPayloadFrom(
                           mergedHash !== latestLocalHash ? core.getPayloadFromState() : latestLocal
+                        )
                         const appliedHash = core.computeDataHash(appliedPayload)
                         const computeShared =
                           typeof core.computeSharedDataHash === 'function'

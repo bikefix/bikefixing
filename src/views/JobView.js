@@ -297,6 +297,8 @@ export function renderJobView(container, app, params = {}) {
           })
             .then((decryptedJob) => {
               if (!decryptedJob) throw new Error('Shared job not found.')
+              decryptedJob.jobContext =
+                localFirst.state.role === 'customer' ? 'personal' : 'workshop'
               return localFirst.saveJob(decryptedJob).then(() => {
                 localFirst.SyncTargets.Firestore.startSharedJobLiveSync(decryptedJob)
                 render()

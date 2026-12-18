@@ -12,9 +12,7 @@ export function getStaffStatusNavigationData(core) {
   }
 
   const visibleJobs = core.getVisibleJobsForRole(role)
-  const collectedJobs = (core.state.jobs || []).filter(
-    (job) => getStatus(job) === 'Collected'
-  )
+  const collectedJobs = visibleJobs.filter((job) => getStatus(job) === 'Collected')
   const pendingApprovalJobs = visibleJobs.filter(isPendingApprovalJob)
   const jobsByStatus = new Map()
   visibleJobs.forEach((job) => {

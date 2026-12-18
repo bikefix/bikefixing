@@ -411,6 +411,8 @@ export function createJobsViewHelpers(wrapper, ctx) {
               }
             }
           }
+          decryptedJob.jobContext =
+            localFirst.state.role === 'customer' ? 'personal' : 'workshop'
           return localFirst.saveJob(decryptedJob).then(() => {
             localFirst.SyncTargets.Firestore.startPerHabitLiveSync(decryptedJob)
             ctx.isImportingCustomerQr = false
@@ -499,6 +501,8 @@ export function createJobsViewHelpers(wrapper, ctx) {
       )
       .then((decryptedJob) => {
         if (!decryptedJob) throw new Error('Shared job not found')
+        decryptedJob.jobContext =
+          localFirst.state.role === 'customer' ? 'personal' : 'workshop'
         return localFirst.saveJob(decryptedJob).then(() => {
           localFirst.SyncTargets.Firestore.startPerHabitLiveSync(decryptedJob)
           ctx.showImportForm = false

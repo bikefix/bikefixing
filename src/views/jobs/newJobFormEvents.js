@@ -1326,7 +1326,13 @@ export function bindNewJobFormEvents(wrapper, ctx) {
             }))
             .filter((entry) => entry.title)
         : []
-      const effectiveStatus = awaitingParts.length > 0 ? 'AwaitingParts' : initialStatus
+      const hasAwaitingParts = awaitingParts.length > 0
+      const allAwaitingOrdered = hasAwaitingParts && awaitingParts.every((p) => p.status !== 'needs_order')
+      const effectiveStatus = allAwaitingOrdered
+        ? 'AwaitingParts'
+        : hasAwaitingParts
+          ? 'ToDo'
+          : initialStatus
 
       const chosenShopIdForJob =
         localFirst.state.role === 'customer'

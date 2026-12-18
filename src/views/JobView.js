@@ -245,7 +245,12 @@ export function renderJobView(container, app, params = {}) {
       'detail-other-item-price',
       'detail-other-labour-price',
       'new-log-note',
-      'signoff-note-input'
+      'signoff-note-input',
+      'shop-confirmed-dropoff-time',
+      'shop-rejection-reason',
+      'shop-reschedule-dropoff-time',
+      'shop-cancel-reason',
+      'customer-dropoff-time-input'
     ])
 
     const job = findJob()
@@ -465,6 +470,8 @@ export function renderJobView(container, app, params = {}) {
       [
         'shop-confirmed-dropoff-time',
         'shop-rejection-reason',
+        'shop-reschedule-dropoff-time',
+        'shop-cancel-reason',
         'customer-dropoff-time-input',
         'detail-edit-bike-make',
         'detail-edit-bike-model',

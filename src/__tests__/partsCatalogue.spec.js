@@ -305,6 +305,9 @@ describe('Parts Catalogue, Pictures & Storefront Pages — parts catalogue', () 
       .querySelector('[data-testid="parts-catalogue-table"] button.part-picker-cat-btn[data-part-category="Transmission"]')
       ?.click()
     expect(container.querySelector('[data-testid="parts-catalogue-table"]').textContent).toContain('XTR Rear Mech M970SGS')
+    // Imported Cost values are stored behind the scenes but never shown in the panel
+    expect(container.querySelector('#cat-part-cost')).toBeNull()
+    expect(container.querySelector('[data-testid="parts-catalogue-table"]').textContent).not.toContain('15.75')
   })
 
   it('allows editing bikes, parts, and jobs inline from JobsView', async () => {
@@ -366,6 +369,7 @@ describe('Parts Catalogue, Pictures & Storefront Pages — parts catalogue', () 
     const cleanupParts = renderJobsView(partsContainer, {}, {}, { section: 'parts' })
     expect(partsContainer.querySelector('[data-testid="bikes-list-section"]')).toBeNull()
     partsContainer.querySelector(`[data-testid="btn-edit-part-${part.id}"]`).click()
+    expect(partsContainer.querySelector('#cat-part-cost')).toBeNull()
     expect(partsContainer.querySelector('#cat-part-title').value).toBe('Brake Cable')
     partsContainer.querySelector('#cat-part-title').value = 'Stainless Brake Cable'
     partsContainer.querySelector('#cat-part-item-price').value = '8'
@@ -378,6 +382,9 @@ describe('Parts Catalogue, Pictures & Storefront Pages — parts catalogue', () 
     expect(updatedPart.itemPrice).toBe(8)
     expect(updatedPart.labourPrice).toBe(15)
     expect(updatedPart.price).toBe(23)
+    // Cost is hidden in the UI but the stored value survives a UI edit untouched
+    expect(updatedPart.cost).toBe(2)
+    expect(localFirst.getPrivatePart(part.id)?.cost).toBe(2)
     cleanupParts()
 
     // 3. Edit Job in JobView (opened from Jobs list) + delete action in context menu
@@ -668,7 +675,7 @@ describe('Parts Catalogue, Pictures & Storefront Pages — parts catalogue', () 
     jobsContainer.querySelector('[data-action="open-other-part"]').click()
     const otherForm = jobsContainer.querySelector('[data-testid="new-job-other-form"]')
     expect(otherForm).not.toBeNull()
-    expect(otherForm.querySelector('#new-job-other-cost')).not.toBeNull()
+    expect(otherForm.querySelector('#new-job-other-cost')).toBeNull()
     otherForm.querySelector('#new-job-other-name').value = 'Brake cable end'
     otherForm.querySelector('#new-job-other-name').dispatchEvent(new Event('input', { bubbles: true }))
     otherForm.querySelector('#new-job-other-item-price').value = '6'
@@ -679,8 +686,6 @@ describe('Parts Catalogue, Pictures & Storefront Pages — parts catalogue', () 
     otherForm
       .querySelector('#new-job-other-labour-price')
       .dispatchEvent(new Event('input', { bubbles: true }))
-    otherForm.querySelector('#new-job-other-cost').value = '1.25'
-    otherForm.querySelector('#new-job-other-cost').dispatchEvent(new Event('input', { bubbles: true }))
     otherForm.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
     await new Promise((r) => setTimeout(r, 20))
 
@@ -706,7 +711,7 @@ describe('Parts Catalogue, Pictures & Storefront Pages — parts catalogue', () 
     expect(tubeSvc).toBeDefined()
     expect(tubeSvc.num).toBe(1)
     const customSvc = createdJob.services.find((s) => s.title === 'Brake cable end')
-    expect(customSvc).toMatchObject({ itemPrice: 6, labourPrice: 4, cost: 1.25 })
+    expect(customSvc).toMatchObject({ itemPrice: 6, labourPrice: 4, cost: 0 })
     expect(localFirst.getPerHabitPayload(createdJob).services.find((s) => s.title === 'Brake cable end')).not
       .toHaveProperty('cost')
 

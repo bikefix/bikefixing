@@ -191,6 +191,22 @@ describe('Jobs, Bikes, Roles & Routing — roles, jobs & bikes', () => {
           'ordered'
         )
         expect(todoDetailEl.querySelector('.services-table [data-testid^="private-part-info-"]')).toBeNull()
+
+        // Everything after the parts picker sits in the collapsed "More" accordion
+        const moreDetails = todoDetailEl.querySelector('[data-testid="job-more-details"]')
+        expect(moreDetails?.open).toBe(false)
+        expect(
+          todoDetailEl.querySelector('[data-testid="job-more-summary"]')?.textContent.trim()
+        ).toBe('More')
+        expect(moreDetails?.querySelector('[data-testid="shop-signoff-panel"]')).not.toBeNull()
+        expect(moreDetails?.querySelector('[data-testid="job-bike-history-card"]')).not.toBeNull()
+
+        // Once expanded, it stays open across re-renders
+        moreDetails.open = true
+        moreDetails.dispatchEvent(new Event('toggle'))
+        await localFirst.saveJob(todoJob)
+        await new Promise((r) => setTimeout(r, 20))
+        expect(todoDetailEl.querySelector('[data-testid="job-more-details"]')?.open).toBe(true)
       } finally {
         cleanupTodoDetail()
       }

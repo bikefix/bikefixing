@@ -75,7 +75,6 @@ async function run() {
     await chromePage.check('#cat-part-customer-selectable')
     await chromePage.waitForSelector('#cat-part-job-description')
     await chromePage.fill('#cat-part-job-description', 'Full **hydraulic** mineral oil bleed')
-    await chromePage.fill('#cat-part-cost', '7.50')
     await chromePage.fill('#cat-part-ordered-by', 'Alice Buyer')
     await chromePage.fill('#cat-part-internal-notes', 'Madison UK trade account')
     await chromePage.click('[data-testid="btn-save-catalogue-part"]')
@@ -84,6 +83,14 @@ async function run() {
         'Shimano Ultegra Brake Bleed'
       )
     )
+
+    // Cost is not shown in the UI any more; seed it behind the scenes via the core API
+    await chromePage.evaluate(() => {
+      const part = window.HabitualCore.getPartsCatalogue().find(
+        (p) => p.title === 'Shimano Ultegra Brake Bleed'
+      )
+      if (part) window.HabitualCore.savePrivatePart(part.id, { cost: 7.5 })
+    })
 
     await chromePage.fill('#cat-part-title', 'Park Tool Hanger Alignment')
     await chromePage.fill('#cat-part-make', 'Park Tool')

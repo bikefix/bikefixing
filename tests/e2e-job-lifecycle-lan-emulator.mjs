@@ -47,7 +47,8 @@ import {
   selectJobDetailStatus,
   waitForActiveRole,
   clickContextMenuItem,
-  clickStatusNav
+  clickStatusNav,
+  openJobMore
 } from './e2e-helpers.mjs'
 
 setWatchWindowLayout({
@@ -166,7 +167,6 @@ async function run() {
     await ownerPage.fill('#cat-part-make', 'Shimano')
     await ownerPage.fill('#cat-part-item-price', '28')
     await ownerPage.fill('#cat-part-labour-price', '12')
-    await ownerPage.fill('#cat-part-cost', '16.50')
     await ownerPage.click('[data-testid="btn-save-catalogue-part"]')
     await ownerPage.waitForFunction(() =>
       (document.querySelector('[data-testid="parts-catalogue-table"]')?.textContent || '').includes(
@@ -180,7 +180,6 @@ async function run() {
     await ownerPage.fill('#cat-part-make', 'Shimano')
     await ownerPage.fill('#cat-part-item-price', '64')
     await ownerPage.fill('#cat-part-labour-price', '15')
-    await ownerPage.fill('#cat-part-cost', '41.00')
     await ownerPage.click('[data-testid="btn-save-catalogue-part"]')
     await ownerPage.waitForSelector(
       '[data-testid="parts-catalogue-table"] button.part-picker-cat-btn[data-part-category="Drivetrain"]'
@@ -193,6 +192,17 @@ async function run() {
         'Shimano Ultegra 11-34T Cassette'
       )
     )
+
+    // Costs are not shown in the UI any more; seed them behind the scenes via the core API
+    await ownerPage.evaluate(() => {
+      const core = window.HabitualCore
+      const chain = core.getPartsCatalogue().find((p) => p.title === 'Shimano CN-HG701 11-Speed Chain')
+      if (chain) core.savePrivatePart(chain.id, { cost: 16.5 })
+      const cassette = core
+        .getPartsCatalogue()
+        .find((p) => p.title === 'Shimano Ultegra 11-34T Cassette')
+      if (cassette) core.savePrivatePart(cassette.id, { cost: 41 })
+    })
 
     // Publish public storefront (Customer Menu + public ECDH booking key) to Firebase
     await ownerPage.click('[data-testid="btn-banner-publish-public"]')
@@ -423,6 +433,7 @@ async function run() {
 
     // Receptionist opens the job, accepts with confirmed drop-off time, and chats with Customer
     await receptionPage.click('.job-card a[href^="/job/"]')
+    await openJobMore(receptionPage)
     await receptionPage.waitForSelector('[data-testid="btn-accept-job"]')
     await waitForStatus(receptionPage, 'Booked')
     await receptionPage.fill('[data-testid="shop-confirmed-dropoff-time"]', '2026-12-04 09:30')

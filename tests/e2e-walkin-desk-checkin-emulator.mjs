@@ -173,7 +173,6 @@ async function run() {
     await deskPage.fill('#cat-part-make', 'Brompton')
     await deskPage.fill('#cat-part-item-price', '18')
     await deskPage.fill('#cat-part-labour-price', '12')
-    await deskPage.fill('#cat-part-cost', '9.50')
     await deskPage.click('[data-testid="btn-save-catalogue-part"]')
     await deskPage.waitForFunction(() =>
       (document.querySelector('[data-testid="parts-catalogue-table"]')?.textContent || '').includes(

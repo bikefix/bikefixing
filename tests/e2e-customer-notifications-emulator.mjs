@@ -24,7 +24,8 @@ import {
   onboardRole,
   selectCustomerShopFromHome,
   setupAndPublishShop,
-  selectJobDetailStatus
+  selectJobDetailStatus,
+  openJobMore
 } from './e2e-helpers.mjs'
 
 const { chromium } = loadPlaywright()
@@ -192,6 +193,7 @@ async function run() {
     await shopPage.goto(`${server.baseUrl}/jobs/${encodeURIComponent(m6lJobId)}?emulator=1`, {
       waitUntil: 'domcontentloaded'
     })
+    await openJobMore(shopPage)
     await shopPage.waitForSelector('[data-testid="btn-accept-job"]')
     await shopPage.click('[data-testid="btn-accept-job"]')
     await shopPage.waitForFunction(

@@ -28,7 +28,8 @@ import {
   selectJobDetailStatus,
   waitForActiveRole,
   clickContextMenuItem,
-  clickStatusNav
+  clickStatusNav,
+  openJobMore
 } from './e2e-helpers.mjs'
 
 const { chromium } = loadPlaywright()
@@ -182,6 +183,7 @@ async function run() {
     await waitForStatus(shopPage, 'Booked')
 
     // Shop accepts booking with confirmed drop-off time & chats while Booked
+    await openJobMore(shopPage)
     await shopPage.fill('[data-testid="shop-confirmed-dropoff-time"]', '2026-12-04 09:30')
     await shopPage.click('[data-testid="btn-accept-job"]')
     await custPage.waitForFunction(() =>

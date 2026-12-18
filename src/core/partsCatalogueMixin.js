@@ -415,7 +415,9 @@ export class PartsCatalogueMethods {
 
   /**
    * Import parts/services from a CSV string matching columns like:
-   * Id,Category,Make,Model,Cost,Item Price,Labour Price,Job Description,Weight,Supplier_ID,Supplier Part No,Last Order,Ordered by,Barcode
+   * Id,Category,Make,Model,Item Price,Labour Price,Job Description,Weight,Supplier_ID,Supplier Part No,Last Order,Ordered by,Barcode
+   * A `Cost` column is still accepted and stored silently in the private part
+   * record if present (it is not surfaced in the Workshop UI for now).
    */
   getPartsCsvTemplate() {
     return (
@@ -424,7 +426,6 @@ export class PartsCatalogueMethods {
         'Category',
         'Make',
         'Model',
-        'Cost',
         'Item Price',
         'Labour Price',
         'Price',

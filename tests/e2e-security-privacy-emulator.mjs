@@ -17,7 +17,8 @@ import {
   onboardRole,
   selectJobDetailStatus,
   waitForActiveRole,
-  clickContextMenuItem
+  clickContextMenuItem,
+  openJobMore
 } from './e2e-helpers.mjs'
 
 const { chromium } = loadPlaywright()
@@ -42,6 +43,7 @@ async function run() {
 
     // Verify Customer Name & Phone are the top fields in Receptionist Add Job
     await page.click('#btn-toggle-create')
+    await page.waitForSelector('[data-testid="create-job-panel"]', { timeout: 15000 })
     const topOrderOk = await page.evaluate(() => {
       const panel = document.querySelector('[data-testid="create-job-panel"]')
       const inputs = Array.from(panel.querySelectorAll('input, select'))
@@ -155,6 +157,7 @@ async function run() {
 
     // Save to Booked already enabled sharing (Tracking QR on the job page) — the outbound
     // Firestore Emulator request carrying the encrypted job has fired by now
+    await openJobMore(page)
     await page.waitForSelector('[data-testid="job-detail-tracking-qr"]')
     await new Promise((r) => setTimeout(r, 600))
 

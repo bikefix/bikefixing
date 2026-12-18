@@ -264,13 +264,9 @@ async function run() {
       'Booking form must not include a Bike Shop selector'
     )
 
-    // Clearing the footer selection leaves the form without a shop selector; choose a shop from home.
+// Clearing the footer selection leaves the form without a shop; it should show the shop selector.
     await custPage.click('[data-testid="btn-clear-selected-shop"]')
-    await custPage.waitForFunction(() =>
-      (document.querySelector('[data-testid="new-job-shop-context"]')?.textContent || '').includes(
-        'Choose a shop on the homepage'
-      )
-    )
+    await custPage.waitForSelector('[data-testid="new-job-shop-selector"]', { state: 'visible', timeout: 15000 })
     await selectCustomerShopFromHome(custPage, server.baseUrl, 'shop_regents_bikeworks')
     assert.equal(
       await custPage.$('[data-testid="new-job-shop-select"]'),

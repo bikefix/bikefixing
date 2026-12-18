@@ -22,7 +22,8 @@ import {
   onboardRole,
   waitForEmulatorDoc,
   waitForActiveRole,
-  clickContextMenuItem
+  clickContextMenuItem,
+  openJobMore
 } from './e2e-helpers.mjs'
 
 const { chromium } = loadPlaywright()
@@ -88,6 +89,7 @@ async function run() {
 
     // 2. Save to Booked opens the job page, which carries the scannable Tracking QR + receipt print with QR
     await shopPage.waitForFunction(() => /^\/jobs\/[^/]+$/.test(window.location.pathname))
+    await openJobMore(shopPage)
     await shopPage.waitForSelector('[data-testid="job-detail-tracking-qr"] svg')
     const jobPageQrSvg = await shopPage.innerHTML('[data-testid="job-detail-tracking-qr"]')
     const expectedUrl = await shopPage.evaluate(
@@ -273,6 +275,7 @@ async function run() {
 
     await recPage.click('[data-testid="btn-save-to-booked-job"]')
     await recPage.waitForFunction(() => /^\/jobs\/[^/]+$/.test(window.location.pathname))
+    await openJobMore(recPage)
     await recPage.waitForSelector('[data-testid="job-detail-tracking-qr"] svg')
     const secondQrSvg = await recPage.innerHTML('[data-testid="job-detail-tracking-qr"]')
     const secondDecoded = decodeSvgQr(secondQrSvg)

@@ -155,6 +155,12 @@ export function bindJobDetailEvents(wrapper, job, ctx) {
       ctx.render()
     })
 
+    // "More" accordion below the parts picker: remember open state across re-renders
+    const moreDetails = wrapper.querySelector('[data-testid="job-more-details"]')
+    moreDetails?.addEventListener('toggle', () => {
+      ctx.jobMoreOpen = moreDetails.open
+    })
+
     wrapper.querySelector('#btn-status-dropdown')?.addEventListener('click', (e) => {
       e.stopPropagation()
       ctx.statusDropdownOpen = !ctx.statusDropdownOpen

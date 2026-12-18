@@ -16,7 +16,8 @@ import {
   waitForEmulatorDoc,
   waitForActiveRole,
   clickContextMenuItem,
-  clickStatusNav
+  clickStatusNav,
+  openJobMore
 } from './e2e-helpers.mjs'
 
 const { chromium } = loadPlaywright()
@@ -53,7 +54,6 @@ async function run() {
     await shopPage.fill('#cat-part-make', 'Shimano')
     await shopPage.fill('#cat-part-item-price', '15')
     await shopPage.fill('#cat-part-labour-price', '45')
-    await shopPage.fill('#cat-part-cost', '12.50')
     await shopPage.fill('#cat-part-last-order', '2026-11-20')
     await shopPage.fill('#cat-part-ordered-by', 'Alex')
     await shopPage.fill('#cat-part-internal-notes', 'Shelf B3 wholesale')
@@ -67,6 +67,12 @@ async function run() {
         el.textContent.includes('Full Gear & Brake Tune') &&
         el.textContent.includes('Shelf B3 wholesale')
       )
+    })
+
+    // Cost is not shown in the UI any more; seed it behind the scenes via the core API
+    await shopPage.evaluate(() => {
+      const part = window.HabitualCore.getPartsCatalogue().find((p) => p.title === 'Full Gear & Brake Tune')
+      if (part) window.HabitualCore.savePrivatePart(part.id, { cost: 12.5 })
     })
 
     // Publish signed public Customer Menu to Firestore Emulator (`shop_public/shop_camden_cycles`)
@@ -160,6 +166,7 @@ async function run() {
     const shopJobHref = await shopPage.getAttribute('.job-card a[href^="/job/"]', 'href')
     assert.ok(shopJobHref, 'Expected JobView link on shop job card')
     await shopPage.goto(`${server.baseUrl}${shopJobHref}`, { waitUntil: 'domcontentloaded' })
+    await openJobMore(shopPage)
     await shopPage.waitForSelector('[data-testid="shop-booking-decision-panel"]')
 
     // Bike shop sees the customer's requested time, auto-calculated max price (£66 = £60 + 10%), AND its own associated private part details
@@ -212,6 +219,7 @@ async function run() {
     // Customer opens JobView and confirms both times are shown and NO private part data leaked
     const custJobHref = await custPage.getAttribute('.job-card a[href^="/job/"]', 'href')
     await custPage.goto(`${server.baseUrl}${custJobHref}`, { waitUntil: 'domcontentloaded' })
+    await openJobMore(custPage)
     await custPage.waitForSelector('[data-testid="booking-section"]')
     const custDetailText = await custPage.textContent('.job-detail-view')
     assert.ok(custDetailText.includes('2026-11-28 09:30'), 'Customer JobView shows customer time')

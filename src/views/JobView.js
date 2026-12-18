@@ -44,6 +44,7 @@ export function renderJobView(container, app, params = {}) {
   let detailOtherFormOpen = false
   let detailOtherDraft = emptyOtherDraft()
   let statusDropdownOpen = false
+  let jobMoreOpen = false
   let jobDraftSaveTimer = null
   let isDestroyed = false
   const serviceContextMenu = createLongPressContextMenu(wrapper)
@@ -243,7 +244,6 @@ export function renderJobView(container, app, params = {}) {
       'detail-other-name',
       'detail-other-item-price',
       'detail-other-labour-price',
-      'detail-other-cost',
       'new-log-note',
       'signoff-note-input'
     ])
@@ -392,7 +392,7 @@ export function renderJobView(container, app, params = {}) {
       walkInNeedsDetails, canAddWorkshopLog, canSignOff, featureOptions,
       bikeConsumablesRecall, customerVisitRecall, isDetailEditOpen, directDropOffTime,
       chatSoundOn, activePrintMode, app, benchChecks,
-      statusBanner, statusDropdownOpen, voiceRecorder
+      statusBanner, statusDropdownOpen, voiceRecorder, jobMoreOpen
     })
 
     // Restore any in-progress draft input values before binding events so filtered lists reflect them
@@ -451,6 +451,7 @@ export function renderJobView(container, app, params = {}) {
     showDetailEditForm: { get: () => showDetailEditForm, set: (value) => { showDetailEditForm = value } },
     statusBanner: { get: () => statusBanner, set: (value) => { statusBanner = value } },
     statusDropdownOpen: { get: () => statusDropdownOpen, set: (value) => { statusDropdownOpen = value } },
+    jobMoreOpen: { get: () => jobMoreOpen, set: (value) => { jobMoreOpen = value } },
     syncJobVoiceControls: { get: () => syncJobVoiceControls, set: (value) => { syncJobVoiceControls = value } },
   })
 

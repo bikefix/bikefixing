@@ -305,6 +305,19 @@ export async function clickContextMenuItem(page, itemId) {
   await page.click(itemSel)
 }
 
+// Everything after the parts picker on the job page (sign-off, bike history,
+// logs, sharing/QR, booking) lives in the collapsed "More" accordion.
+export async function openJobMore(page) {
+  const detailsSel = '[data-testid="job-more-details"]'
+  const summarySel = '[data-testid="job-more-summary"]'
+  await page.waitForSelector(summarySel, { state: 'visible' })
+  const isOpen = await page.evaluate(
+    (sel) => document.querySelector(sel)?.open === true,
+    detailsSel
+  )
+  if (!isOpen) await page.click(summarySel)
+}
+
 export async function clickStatusNav(page, status) {
   const slug = String(status || '')
     .replace(/([a-z])([A-Z])/g, '$1-$2')

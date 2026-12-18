@@ -102,7 +102,6 @@ Bikefix is **local-first** and **zero-knowledge by default**. All workshop recor
       "recCollectionAlerts": false,
       "recDeskSummary": false,
       "recCustomerRecall": false,
-      "shopMargins": false,
       "shopQueueLoad": false,
       "shopBookingTriage": false
     }
@@ -126,7 +125,7 @@ Bikefix is **local-first** and **zero-knowledge by default**. All workshop recor
    - Synced **strictly inside the encrypted `bikes` bucket** (`workshop_sync` Cloud & LAN) with `deletedCustomerIds` tombstones, and **never** leaked into `shop_public`.
 4. **Parts & Services (`parts`) & Associated Private Parts (`privateParts`)** *(Bike Shop Staff only)*
    - Customers **do not** maintain their own parts list. Instead, when booking a job, a customer selects a bike shop and loads that shop's verified **Customer Menu**.
-   - Every part can have an associated **private part record** stored in `privateParts[partId]` containing workshop-only fields (`cost`, `supplierId`, `supplierPartNo`, `lastOrder`, `orderedBy`, `barcode`, `internalNotes`). These sync **only** inside the encrypted `parts` bucket (`workshop_sync` Cloud & LAN) and are strictly stripped from `shop_public` and customer-shared jobs.
+   - Every part can have an associated **private part record** stored in `privateParts[partId]` containing workshop-only fields (`cost`, `supplierId`, `supplierPartNo`, `lastOrder`, `orderedBy`, `barcode`, `internalNotes`). These sync **only** inside the encrypted `parts` bucket (`workshop_sync` Cloud & LAN) and are strictly stripped from `shop_public` and customer-shared jobs. A `Cost` column in an imported parts CSV is retained in this private record but is **not shown anywhere in the Workshop UI** for now (reserved for possible future accounting use).
    - Public fields: `id`, `shopId`, `title`, `category` (supports hyphen-separated hierarchy like `Transmission - Chains`), `make`, `model`, `itemPrice`, `labourPrice`, `price`, `weight`, `jobDescription`, `image` (compact max `200×200` thumbnail), `customerSelectable` (**Show on Customer Menu**), `ownerPublicKey`, `signature`, `updatedAt`.
 5. **Shop Pages (`shopPages`)** *(Bike Shop Owner only)*
    - Per-shop page content stored in **Markdown** (converted from HTML on import and rendered with an XSS-safe Markdown renderer).

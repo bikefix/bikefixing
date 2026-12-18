@@ -1156,14 +1156,13 @@ export function bindNewJobFormEvents(wrapper, ctx) {
     // Always render the shop context (shows inline shop selector when no shop selected)
     renderNewJobShopContext()
 
-    // Re-render shop selector when public shops load from Firestore
+    // Re-render shop context when public shops load or the selected shop changes
     localFirst.subscribe(() => {
       if (!wrapper.isConnected) return
-      if (localFirst.getSelectedShopId()) return
       const contextWrap = wrapper.querySelector('#new-job-shop-context')
-      if (contextWrap && contextWrap.querySelector('[data-testid="new-job-shop-selector"]')) {
-        renderNewJobShopSelectorPage(contextWrap)
-      }
+      if (!contextWrap) return
+      if (localFirst.getSelectedShopId()) return
+      renderNewJobShopSelectorPage(contextWrap)
     })
 
     const toggleImportBtn = wrapper.querySelector('#btn-toggle-import')

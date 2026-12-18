@@ -24,7 +24,8 @@ import {
   waitForActiveRole,
   clickContextMenuItem,
   clickStatusNav,
-  selectJobDetailStatus
+  selectJobDetailStatus,
+  openJobMore
 } from './e2e-helpers.mjs'
 
 const { chromium } = loadPlaywright()
@@ -132,6 +133,7 @@ async function run() {
     )
     const job1Link = await shopPage.getAttribute('.job-card a[href^="/job/"]', 'href')
     await shopPage.goto(`${server.baseUrl}${job1Link}`, { waitUntil: 'domcontentloaded' })
+    await openJobMore(shopPage)
     await shopPage.waitForSelector('[data-testid="shop-booking-decision-panel"]')
     await shopPage.fill('[data-testid="shop-confirmed-dropoff-time"]', '2026-12-20 11:00')
     await shopPage.click('[data-testid="btn-accept-job"]')
@@ -175,6 +177,7 @@ async function run() {
     )
     const job2Link = await shopPage.getAttribute('.job-card a[href^="/job/"]', 'href')
     await shopPage.goto(`${server.baseUrl}${job2Link}`, { waitUntil: 'domcontentloaded' })
+    await openJobMore(shopPage)
     await shopPage.waitForSelector('[data-testid="shop-booking-decision-panel"]')
     await shopPage.fill('[data-testid="shop-confirmed-dropoff-time"]', '2026-12-21 11:00')
     await shopPage.click('[data-testid="btn-accept-job"]')

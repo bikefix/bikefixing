@@ -54,7 +54,7 @@ export function renderShopPagesPanelHtml({ displayName, editingShopPageId }) {
             </button>
           </span>
           <span class="panel-hint" style="margin:0;">
-            <strong>Private shop data:</strong> Drafts, jobs, bikes, customers, and costs stay in <a href="/sync">Data Sync</a>.
+            <strong>Private shop data:</strong> Drafts, jobs, bikes, and customers stay in <a href="/sync">Data Sync</a>.
           </span>
         </div>
         <div data-testid="shop-pages-list">

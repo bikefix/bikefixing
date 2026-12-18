@@ -31,7 +31,8 @@ import {
   selectJobDetailStatus,
   waitForActiveRole,
   clickContextMenuItem,
-  clickStatusNav
+  clickStatusNav,
+  openJobMore
 } from './e2e-helpers.mjs'
 
 const { chromium, firefox, webkit } = loadPlaywright()
@@ -75,7 +76,6 @@ async function run() {
     await shopPage.fill('#cat-part-category', 'Cables')
     await shopPage.fill('#cat-part-item-price', '7')
     await shopPage.fill('#cat-part-labour-price', '5')
-    await shopPage.fill('#cat-part-cost', '2.50')
     await shopPage.click('[data-testid="btn-save-catalogue-part"]')
     await shopPage.waitForFunction(() =>
       (document.querySelector('[data-testid="parts-catalogue-table"]')?.textContent || '').includes(
@@ -275,6 +275,7 @@ async function run() {
     await mechPage.fill('#chat-msg-input', 'Cable replaced — total £62.00, ready to ride!')
     await mechPage.click('#btn-send-chat')
     await selectJobDetailStatus(mechPage, 'Ready')
+    await openJobMore(mechPage)
     await mechPage.waitForSelector('[data-testid="shop-signoff-panel"]')
 
     // Open WebKit Customer JobView BEFORE sign-off so we deterministically verify the accepted
@@ -321,6 +322,7 @@ async function run() {
     )
 
     // Export signed bike history from WebKit & import into a fresh Chromium buyer!
+    await openJobMore(custPage)
     const [dl] = await Promise.all([
       custPage.waitForEvent('download'),
       custPage.click('[data-testid="btn-job-export-bike-history"]')

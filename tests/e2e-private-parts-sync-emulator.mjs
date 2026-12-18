@@ -18,7 +18,8 @@ import {
   waitForEmulatorDoc,
   waitForActiveRole,
   clickContextMenuItem,
-  clickStatusNav
+  clickStatusNav,
+  openJobMore
 } from './e2e-helpers.mjs'
 
 const { chromium } = loadPlaywright()
@@ -53,7 +54,6 @@ async function run() {
     await shopPage.fill('#cat-part-make', 'Fox')
     await shopPage.fill('#cat-part-item-price', '80')
     await shopPage.fill('#cat-part-labour-price', '120')
-    await shopPage.fill('#cat-part-cost', '65.00')
     await shopPage.fill('#cat-part-last-order', '2026-10-15')
     await shopPage.fill('#cat-part-ordered-by', 'Mechanic Tom')
     await shopPage.fill('#cat-part-internal-notes', 'Requires nitrogen charge tool')
@@ -64,6 +64,13 @@ async function run() {
       const el = document.querySelector('[data-testid="parts-catalogue-table"]')
       return el && el.textContent.includes('Full Suspension Service')
     })
+
+    // Cost is not shown in the UI any more; seed it behind the scenes via the core API
+    const seededCost = await shopPage.evaluate(() => {
+      const part = window.HabitualCore.getPartsCatalogue().find((p) => p.title === 'Full Suspension Service')
+      return part ? window.HabitualCore.savePrivatePart(part.id, { cost: 65 })?.cost : null
+    })
+    assert.equal(seededCost, 65, 'Private cost must be stored behind the scenes')
 
     // Publish to Firestore
     await shopPage.click('[data-testid="btn-banner-publish-public"]')
@@ -142,6 +149,7 @@ async function run() {
 
     // Navigate and wait for initial render + re-render after IndexedDB hydration
     await shopPage.goto(`${server.baseUrl}${shopJobHref}`, { waitUntil: 'domcontentloaded' })
+    await openJobMore(shopPage)
     await shopPage.waitForSelector('[data-testid="shop-booking-decision-panel"]')
 
     // Wait for private metadata to appear (async IndexedDB hydration triggers re-render)
@@ -162,8 +170,8 @@ async function run() {
     assert.ok(shopDetailText.includes('Requires nitrogen charge tool'), 'Shop JobView: internalNotes visible')
     assert.ok(shopDetailText.includes('2026-10-15'), 'Shop JobView: lastOrder visible')
     assert.ok(shopDetailText.includes('Mechanic Tom'), 'Shop JobView: orderedBy visible')
-    // Cost is shown as formatted money, check for "Cost:"
-    assert.ok(shopDetailText.includes('Cost:'), 'Shop JobView: cost visible')
+    // Cost is stored behind the scenes but deliberately never shown, even to the shop
+    assert.ok(!shopDetailText.includes('Cost:'), 'Shop JobView: cost hidden from Workshop UI')
 
     // Verify customer drop-off time is shown
     assert.ok(shopDetailText.includes('2026-12-20 10:00'), 'Shop JobView: customer drop-off time visible')
@@ -202,6 +210,7 @@ async function run() {
 
     const custJobHref = await custPage.getAttribute('.job-card a[href^="/job/"]', 'href')
     await custPage.goto(`${server.baseUrl}${custJobHref}`, { waitUntil: 'domcontentloaded' })
+    await openJobMore(custPage)
     await custPage.waitForSelector('[data-testid="booking-section"]')
 
     const custDetailText = await custPage.textContent('.job-detail-view')

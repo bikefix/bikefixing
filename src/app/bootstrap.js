@@ -22,6 +22,11 @@ if (localFirst.hasRole()) {
 // Mount immediately using local-first state when stored in localStorage,
 // or hydrate IndexedDB first (>4 MB workshops) to avoid flashing the onboarding screen.
 const startAppAndSync = () => {
+  if (!localFirst.isWorkshopStaffRole()) {
+    // Start with no remembered shop; a shop-specific route can select one during mount.
+    localFirst.state.defaultShopDismissed = true
+    localFirst.setSelectedShop('')
+  }
   Promise.resolve(app.mount('#app'))
     .catch(() => {})
     .finally(() => {

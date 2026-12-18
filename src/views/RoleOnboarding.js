@@ -79,7 +79,14 @@ export function renderRoleOnboarding(wrapper, onSelected, options = {}) {
                   </a>`
                 : ''
             }
-            <!-- TODO add a place to paste your link code -->
+            <a
+              href="${escapeAttr(preserveEmulatorQuery('/options'))}"
+              data-testid="onboarding-options-link"
+              class="btn btn-secondary btn-sm"
+              title="Open role options"
+            >
+              Options
+            </a>
           </div>
         </div>
       </div>

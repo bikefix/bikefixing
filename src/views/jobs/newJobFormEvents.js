@@ -1216,9 +1216,19 @@ export function bindNewJobFormEvents(wrapper, ctx) {
         wrapper.querySelector('#new-job-bike-select')?.value || ctx.preselectedBikeId || ''
       const make = wrapper.querySelector('#new-bike-make')?.value.trim() || ''
       const model = wrapper.querySelector('#new-bike-model')?.value.trim() || ''
-      const custName = wrapper.querySelector('#new-customer-name')?.value.trim() || ''
-      const custPhone = wrapper.querySelector('#new-customer-phone')?.value.trim() || ''
-      const custEmail = wrapper.querySelector('#new-customer-email')?.value.trim() || ''
+      const isCustomerRole = localFirst.state.role === 'customer'
+      const custName = (
+        wrapper.querySelector('#new-customer-name')?.value ||
+        (isCustomerRole ? localFirst.state?.profile?.displayName || '' : '')
+      ).trim() || ''
+      const custPhone = (
+        wrapper.querySelector('#new-customer-phone')?.value ||
+        (isCustomerRole ? localFirst.state?.profile?.phone || '' : '')
+      ).trim() || ''
+      const custEmail = (
+        wrapper.querySelector('#new-customer-email')?.value ||
+        (isCustomerRole ? localFirst.state?.profile?.email || '' : '')
+      ).trim() || ''
       const color = wrapper.querySelector('#new-bike-color')?.value || '#33B679'
       const due = wrapper.querySelector('#new-job-due')?.value || localFirst.getTodayKey()
       const initialStatus = targetStatus || 'Booked'
@@ -1471,7 +1481,6 @@ export function bindNewJobFormEvents(wrapper, ctx) {
       ctx.showCreateForm = false
       ctx.resetNewJobFormState({ clearHash: true })
 
-      const isCustomerRole = localFirst.state.role === 'customer'
       const notifPerm =
         isCustomerRole && !openJobDetail
           ? localFirst.getBrowserNotificationPermission()

@@ -4,7 +4,7 @@ import { formatBikeShortLabel } from './CustomersPanel.js'
 import { BOOKING_TRIAGE_ITEMS } from './RoleExtrasPanel.js'
 
 export function renderCreateJobFormHtml({
-  allBikes, allCustomers, displayName, explicitNewBikeForCustomer,
+  allBikes, allCustomers, explicitNewBikeForCustomer,
   isCustomer, isShop, newJobCustomerSearchQuery, newJobPartSearchQuery,
   otherWorkshopBikes, prefillBikeColor, prefillCustomerEmail, prefillCustomerName,
   prefillCustomerPhone, prefillDropOff, prefillDue, prefillMake,
@@ -248,38 +248,6 @@ export function renderCreateJobFormHtml({
                 )}" />
               </label>
             </div>
-
-            ${
-              !isShop
-                ? `
-              <div class="form-row-3">
-                <label class="form-field">
-                  <span>${isCustomer ? 'Your Name' : 'Customer Name'}</span>
-                  <input type="text" id="new-customer-name" placeholder="Name" value="${escapeAttr(
-                    prefillCustomerName ||
-                      selectedBikeForCreate?.customer?.name ||
-                      (isCustomer ? displayName : '')
-                  )}" />
-                </label>
-                <label class="form-field">
-                  <span>Phone</span>
-                  <input type="tel" id="new-customer-phone" placeholder="Phone number" value="${escapeAttr(
-                    prefillCustomerPhone ||
-                      selectedBikeForCreate?.phone ||
-                      selectedBikeForCreate?.customer?.phone ||
-                      ''
-                  )}" />
-                </label>
-                <label class="form-field">
-                  <span>Email (optional)</span>
-                  <input type="email" id="new-customer-email" placeholder="Email (optional)" value="${escapeAttr(
-                    prefillCustomerEmail || selectedBikeForCreate?.customer?.email || ''
-                  )}" />
-                </label>
-              </div>
-            `
-                : ''
-            }
 
             <div class="form-row-2">
               <label class="form-field">

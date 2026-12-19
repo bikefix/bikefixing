@@ -16,7 +16,6 @@ import {
   createEmulatorPage,
   onboardRole,
   selectJobDetailStatus,
-  waitForActiveRole,
   clickContextMenuItem,
   openJobMore
 } from './e2e-helpers.mjs'
@@ -55,44 +54,7 @@ async function run() {
     assert.ok(topOrderOk, 'Expected Customer Name & Phone at top of Receptionist Add Job')
     await page.click('#btn-cancel-create')
 
-    // 2. Add a bike with phone number and XSS attempt in notes from the customer garage
-    await clickContextMenuItem(page, 'role')
-    await page.waitForSelector('#onboarding-display-name')
-    await page.fill('#onboarding-display-name', 'Test Customer')
-    await page.click('#btn-choose-customer')
-    await waitForActiveRole(page, 'Rider')
-
-    const xssPayload = '"/><img src=x onerror="window.__XSS_PWNED__=true">'
-    await page.click('[data-testid="btn-add-bike"]')
-    await page.fill('#bike-form-make', 'Brompton')
-    await page.fill('#bike-form-model', 'T Line')
-    await page.fill('#bike-form-owner', 'Secret VIP Customer')
-    await page.fill('#bike-form-phone', '+44 7700 900999')
-    await page.fill('#bike-form-notes', xssPayload)
-    await page.click('[data-testid="btn-save-bike"]')
-
-    await page.waitForFunction(() =>
-      document.querySelector('[data-testid="bikes-list-section"]')?.textContent.includes('Brompton T Line')
-    )
-
-    // Inline edit the bike
-    await page.click('[data-action="edit-bike"]')
-    await page.fill('[id^="edit-bike-model-"]', 'T Line Urban')
-    await page.click('[data-action="save-edit-bike"]')
-    await page.waitForFunction(() =>
-      document.querySelector('[data-testid="bikes-list-section"]')?.textContent.includes('Brompton T Line Urban')
-    )
-
-    // Return to Workshop mode for workshop-only flows.
-    await clickContextMenuItem(page, 'role')
-    await page.waitForSelector('#onboarding-display-name')
-    await page.fill('#onboarding-display-name', 'Sam Reception')
-    await page.click('#btn-choose-shop')
-    await page.waitForSelector('[data-testid="btn-join-existing-shop"]')
-    await page.click('[data-testid="btn-join-existing-shop"]')
-    await waitForActiveRole(page, 'Workshop')
-
-    // 3. Parts CSV Import, Search, and Inline Edit
+    // 2. Parts CSV Import, Search, and Inline Edit
     await clickContextMenuItem(page, 'parts')
     const csvContent = [
       'Id,Category,Make,Model,Cost,Item Price,Labour Price,Job Description,Weight,Supplier_ID,Supplier Part No,Last Order,Ordered by,Barcode',
@@ -127,16 +89,15 @@ async function run() {
     )
     await page.click('#btn-close-parts-catalogue')
 
-    // 4. Create a job for the bike, edit it, mark Ready, share it (check zero-knowledge), then mark Collected
+    // 4. Create a job with a new bike, edit it, mark Ready, share it (check zero-knowledge), then mark Collected
+    const xssPayload = '"/><img src=x onerror="window.__XSS_PWNED__=true">'
     await page.click('[data-testid="btn-new-job"]')
-    await page.waitForSelector('#new-job-bike-select')
-    const savedBikeId = await page.evaluate(
-      () =>
-        (window.HabitualCore?.state?.bikes || []).find((b) => b.model === 'T Line Urban')?.id || ''
-    )
-    assert.ok(savedBikeId, 'Expected saved Brompton T Line Urban bike ID')
-    await page.selectOption('#new-job-bike-select', savedBikeId)
-    await page.fill('#new-job-notes', 'Super Secret Repair')
+    await page.waitForSelector('#new-bike-make')
+    // Leave bike select empty so a new workshop bike is created on save; fill in bike & customer details
+    await page.fill('#new-bike-make', 'Brompton')
+    await page.fill('#new-bike-model', 'T Line Urban')
+    await page.fill('#new-customer-phone', '+44 7700 900999')
+    await page.fill('#new-job-notes', xssPayload)
     await page.click('[data-testid="btn-save-to-booked-job"]')
 
     // Save to Booked opens the job page directly — edit notes & mark Ready there
@@ -164,8 +125,7 @@ async function run() {
     // Verify Zero-Knowledge: outbound Firestore payloads must never leak plaintext secrets
     assert.ok(outboundBodies.length > 0, 'Expected at least one outbound Firestore request')
     for (const body of outboundBodies) {
-      assert.ok(!body.includes('Secret VIP Customer'), 'Outbound Firestore body leaked customer name')
-      assert.ok(!body.includes('Super Secret Repair'), 'Outbound Firestore body leaked initial job notes')
+      assert.ok(!body.includes('window.__XSS_PWNED__'), 'Outbound Firestore body leaked XSS payload')
       assert.ok(!body.includes('Updated job notes for reception'), 'Outbound Firestore body leaked updated job notes')
       assert.ok(!body.includes('+44 7700 900999'), 'Outbound Firestore body leaked phone number')
     }

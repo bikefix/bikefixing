@@ -182,6 +182,7 @@ export class RolesMethods {
     if (rawRole !== null && !role) {
       throw new Error('Role must be "workshop" ("shop"), "rider" ("customer"), or null')
     }
+    const prevRole = normalizeRole(this.state?.role)
     const prevProfile = { ...(this.state.profile || {}) }
     const prevStaffNames = normalizeStaffNames(prevProfile.staffNames)
     const prevRoleNames = normalizeRoleNames(prevProfile.roleNames)
@@ -244,6 +245,15 @@ export class RolesMethods {
     mergedProfile.staffNames = mergedStaffNames
     mergedProfile.roleNames = mergedRoleNames
     this.state.profile = mergedProfile
+    // Switching from Workshop staff to Rider (or no role) starts the personal
+    // context with no selected shop, so a previously selected/workshop shop is
+    // not inherited. This must happen only on the role switch itself: within
+    // the Rider role the selected shop persists across reloads (see
+    // selectCustomerShopFromHome / booking flows), and an anonymous visitor
+    // who picks a shop before onboarding keeps it (prevRole is null there).
+    if (prevRole === 'shop' && role !== 'shop' && typeof this.setSelectedShop === 'function') {
+      this.setSelectedShop('')
+    }
     this.recordUpdateEvent({
       type: 'role_update',
       role,

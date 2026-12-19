@@ -731,6 +731,24 @@ describe('Jobs, Bikes, Roles & Routing — roles, jobs & bikes', () => {
     cleanupHome()
   })
 
+  it('clears the selected shop only when switching from Workshop staff to Rider', () => {
+    // A Rider's selected shop is preserved when re-setting the same role
+    // (e.g. onboarding / profile edits) ...
+    localFirst.setRole('customer', { displayName: 'Alex Rider' })
+    localFirst.setSelectedShop('shop_regents_bikeworks', 'pk_regents', [], {
+      shopId: 'shop_regents_bikeworks',
+      shopName: 'Regents Bikeworks'
+    })
+    localFirst.setRole('customer', { displayName: 'Alex Rider' })
+    expect(localFirst.getSelectedShopId()).toBe('shop_regents_bikeworks')
+
+    // ... but switching Workshop -> Rider does not inherit the old shop.
+    localFirst.setRole('shop', { displayName: 'Marcus', shopName: 'Camden Bikefix' })
+    localFirst.setRole('customer', { displayName: 'Alex Rider' })
+    expect(localFirst.getSelectedShopId()).toBe('')
+    expect(localFirst.state.selectedShopId).toBe('')
+  })
+
   it('auto-calculates the contact threshold as 10% above selected items', async () => {
     localFirst.setRole('shop', {
       displayName: 'Marcus',

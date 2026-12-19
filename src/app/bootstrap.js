@@ -22,11 +22,11 @@ if (localFirst.hasRole()) {
 // Mount immediately using local-first state when stored in localStorage,
 // or hydrate IndexedDB first (>4 MB workshops) to avoid flashing the onboarding screen.
 const startAppAndSync = () => {
-  if (!localFirst.isWorkshopStaffRole()) {
-    // Start with no remembered shop; a shop-specific route can select one during mount.
-    localFirst.state.defaultShopDismissed = true
-    localFirst.setSelectedShop('')
-  }
+  // NOTE: do not clear the selected shop here. A customer's selected shop
+  // must persist across page loads (booking flows select a shop on Home and
+  // then navigate/reload to /jobs), and a brand-new visitor must not have an
+  // empty state persisted (that also blocks default-shop auto-selection via
+  // defaultShopDismissed). The shop->Rider role switch clears it in setRole.
   Promise.resolve(app.mount('#app'))
     .catch(() => {})
     .finally(() => {

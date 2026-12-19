@@ -1068,7 +1068,7 @@ describe('Jobs, Bikes, Roles & Routing — customers, booking, invoice & CSV', (
       pageEl.remove()
     }
 
-    // 4. /jobs/new returning customer picker finds exact match among 200 customers using cached index
+    // 4. /jobs/new returning customer dropdown finds exact match among 200 customers using cached index
     const newJobEl = document.createElement('div')
     document.body.appendChild(newJobEl)
     const cleanupNewJob = renderJobsView(
@@ -1078,14 +1078,12 @@ describe('Jobs, Bikes, Roles & Routing — customers, booking, invoice & CSV', (
       { section: 'new-job' }
     )
     try {
-      const pickerInput = newJobEl.querySelector('[data-testid="new-job-customer-search"]')
-      expect(pickerInput).not.toBeNull()
-      pickerInput.value = '07700100157'
-      pickerInput.dispatchEvent(new Event('input', { bubbles: true }))
-      const pickBtn = newJobEl.querySelector('[data-testid="pick-customer-cust_scale_157"]')
-      expect(pickBtn).not.toBeNull()
-      expect(pickBtn.textContent).toContain('Zara Patel')
-      expect(pickBtn.textContent).toContain('Brompton P Line')
+      const custSelect = newJobEl.querySelector('#new-job-customer-select')
+      expect(custSelect).not.toBeNull()
+      custSelect.value = 'cust_scale_157'
+      custSelect.dispatchEvent(new Event('change'))
+      expect(newJobEl.querySelector('#new-customer-name').value).toContain('Zara Patel')
+      expect(newJobEl.querySelector('#new-customer-phone').value).toContain('07700 100 157')
     } finally {
       cleanupNewJob()
       newJobEl.remove()

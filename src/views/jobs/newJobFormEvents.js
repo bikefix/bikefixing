@@ -4,10 +4,6 @@ import localFirst, {
 } from '../../localFirst.js'
 import { getFirestoreDbAsync } from '../../sync/firebaseClient.js'
 import {
-  renderGroupedCustomerResultsHtml,
-  bindCustomerPickerNavigation
-} from '../../customerPicker.js'
-import {
   filterPartsList,
   renderGroupedPartResultsHtml,
   bindPartPickerNavigation
@@ -30,7 +26,6 @@ import {
   writeNewJobDraftToUrlHash,
   navigateApp
 } from '../viewUtils.js'
-import { filterCustomersList, formatBikeShortLabel } from './CustomersPanel.js'
 import { logger } from '../../core/logger.js'
 import {
   AWAITING_PART_STATUSES,
@@ -225,80 +220,16 @@ export function bindNewJobFormEvents(wrapper, ctx) {
       })
     })
 
-    const renderNewJobCustomerResults = () => {
-      const resultsEl = wrapper.querySelector('#new-job-customer-results')
-      if (!resultsEl) return
-      const q = (ctx.newJobCustomerSearchQuery || '').trim()
-      if (!q && ctx.preselectedCustomerId && ctx.newJobCustomerPath.length === 0) {
-        resultsEl.innerHTML = ''
-        return
-      }
-      const matches = filterCustomersList(ctx.cachedCustomers, q, ctx.cachedCustomerIndex)
-      if (matches.length === 0) {
-        resultsEl.innerHTML = q
-          ? `<div class="panel-hint" style="margin:4px 0 0;">No match for "${escapeHtml(q)}". Enter their details below to add them.</div>`
-          : ''
-        return
-      }
-      resultsEl.innerHTML = renderGroupedCustomerResultsHtml(
-        matches,
-        (c) => {
-          const bikes =
-            ctx.cachedCustomerIndex?.bikesByCustomerId.get(c.id) || localFirst.getBikesForCustomer(c.id)
-          const bikesHint =
-            bikes.length > 0
-              ? bikes
-                  .slice(0, 2)
-                  .map(formatBikeShortLabel)
-                  .filter(Boolean)
-                  .join(', ')
-              : ''
-          return `
-            <button
-              type="button"
-              class="customer-picker-option ${ctx.preselectedCustomerId === c.id ? 'active' : ''}"
-              data-action="pick-existing-customer"
-              data-customer-id="${escapeAttr(c.id)}"
-              data-testid="pick-customer-${escapeAttr(c.id)}"
-            >
-              <span>
-                <strong>${escapeHtml(c.name || c.phone || c.email || 'Customer')}</strong>
-                ${c.phone ? ` &middot; ${escapeHtml(c.phone)}` : ''}
-                ${c.email ? ` &middot; ${escapeHtml(c.email)}` : ''}
-              </span>
-              <span class="panel-hint" style="margin:0;">
-                ${bikes.length} bike${bikes.length === 1 ? '' : 's'}${bikesHint ? ` (${escapeHtml(bikesHint)})` : ''}
-              </span>
-            </button>
-          `
-        },
-        {
-          drillPath: ctx.newJobCustomerPath,
-          selectedCustomerId: ctx.preselectedCustomerId,
-          itemsWrapperClass: 'customer-picker-item-list',
-          itemsWrapperAttrs: 'data-testid="customer-picker-item-grid"'
-        }
-      )
-
-      bindCustomerPickerNavigation(
-        resultsEl,
-        () => ctx.newJobCustomerPath,
-        (nextPath) => {
-          ctx.newJobCustomerPath = nextPath
-          renderNewJobCustomerResults()
-        }
-      )
-
-      resultsEl.querySelectorAll('[data-action="pick-existing-customer"]').forEach((btn) => {
-        btn.addEventListener('click', () => {
-          const custId = btn.getAttribute('data-customer-id') || ''
-          if (!custId) return
-          readCreateFormFieldsIntoDraft()
-          ctx.preselectedCustomerId = custId
-          ctx.newJobCustomerSearchQuery = ''
-          ctx.newJobCustomerPath = []
-          const custObj =
-            ctx.cachedCustomerIndex?.byId.get(custId) || localFirst.getCustomer(custId) || null
+    const newJobCustomerSelect = wrapper.querySelector('#new-job-customer-select')
+    if (newJobCustomerSelect) {
+      newJobCustomerSelect.addEventListener('change', (e) => {
+        const custId = e.target.value || ''
+        readCreateFormFieldsIntoDraft()
+        ctx.preselectedCustomerId = custId
+        ctx.newJobCustomerSearchQuery = ''
+        ctx.newJobCustomerPath = []
+        if (custId) {
+          const custObj = ctx.cachedCustomerIndex?.byId.get(custId) || localFirst.getCustomer(custId) || null
           const custBikes =
             ctx.cachedCustomerIndex?.bikesByCustomerId.get(custId) ||
             localFirst.getBikesForCustomer(custId)
@@ -315,19 +246,19 @@ export function bindNewJobFormEvents(wrapper, ctx) {
             singleBike?.color && singleBike.color.toLowerCase() !== '#33b679'
               ? singleBike.color
               : ''
-          ctx.render()
-          persistNewJobDraftToUrlHash()
-        })
-      })
-    }
-
-    const newJobCustomerSearchInput = wrapper.querySelector('#new-job-customer-search')
-    if (newJobCustomerSearchInput) {
-      renderNewJobCustomerResults()
-      newJobCustomerSearchInput.addEventListener('input', (e) => {
-        ctx.newJobCustomerSearchQuery = e.target.value
-        ctx.newJobCustomerPath = []
-        renderNewJobCustomerResults()
+        } else {
+          ctx.preselectedBikeId = ''
+          ctx.explicitNewBikeForCustomer = false
+          ctx.prefillCustomerName = ''
+          ctx.prefillCustomerPhone = ''
+          ctx.prefillCustomerEmail = ''
+          ctx.prefillMake = ''
+          ctx.prefillModel = ''
+          ctx.prefillBikeColor = ''
+        }
+        ctx.render()
+        persistNewJobDraftToUrlHash()
+        wrapper.querySelector('#new-customer-name')?.focus()
       })
     }
 

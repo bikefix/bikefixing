@@ -312,7 +312,7 @@ describe('Customer 6-Set Prefix Drill-Down Picker', () => {
       'cust_bike_17'
     ])
 
-    // 1. New Job customer picker (/jobs/new)
+    // 1. New Job customer dropdown (/jobs/new)
     const newJobEl = document.createElement('div')
     document.body.appendChild(newJobEl)
     const cleanupNewJob = renderJobsView(
@@ -322,53 +322,25 @@ describe('Customer 6-Set Prefix Drill-Down Picker', () => {
       { section: 'new-job' }
     )
     try {
-      // Initially shows 6 prefix buttons covering all 24 customers (A..Z)
-      const initialBtns = newJobEl.querySelectorAll(
-        '[data-testid="new-job-customer-results"] [data-testid="customer-picker-group-btn"]'
-      )
-      expect(initialBtns.length).toBe(6)
-      expect(initialBtns[5].textContent).toContain('Z')
+      // Customer dropdown renders with all customers as options
+      const custSelect = newJobEl.querySelector('#new-job-customer-select')
+      expect(custSelect).not.toBeNull()
+      expect(custSelect.querySelectorAll('option').length).toBeGreaterThan(0)
 
-      // Search "Brompton" (18 matches, Aaron..Rowan) -> recalculates 6 prefix buttons on the fly (last ends at R, not Z!)
-      const searchInput = newJobEl.querySelector('[data-testid="new-job-customer-search"]')
-      searchInput.value = 'Brompton'
-      searchInput.dispatchEvent(new Event('input', { bubbles: true }))
-      const bromptonBtns = newJobEl.querySelectorAll(
-        '[data-testid="new-job-customer-results"] [data-testid="customer-picker-group-btn"]'
-      )
-      expect(bromptonBtns.length).toBe(6)
-      expect(bromptonBtns[5].textContent).not.toContain('Z')
-      expect(bromptonBtns[5].textContent).toContain('R')
+      // Select a customer -> populates form fields
+      custSelect.value = 'cust_bike_17'
+      custSelect.dispatchEvent(new Event('change'))
+      expect(newJobEl.querySelector('#new-customer-name').value).toContain('Rowan')
+      expect(newJobEl.querySelector('#new-bike-make').value).toBe('Brompton')
+      expect(newJobEl.querySelector('#new-bike-model').value).toContain('T Line')
+      expect(newJobEl.querySelector('[data-testid="new-job-customer-search"]')).toBeNull()
 
-      // Click the last Brompton prefix button (containing Rowan Rider) -> reveals leaf buttons (<= 6)
-      bromptonBtns[5].click()
-      expect(
-        newJobEl.querySelector('[data-testid="customer-picker-breadcrumbs"]').textContent
-      ).toContain('All')
-      const rowanPickBtn = newJobEl.querySelector('[data-testid="pick-customer-cust_bike_17"]')
-      expect(rowanPickBtn).not.toBeNull()
-      expect(rowanPickBtn.textContent).toContain('Rowan Rider')
-      expect(rowanPickBtn.textContent).toContain('Brompton T Line Titanium')
-
-      // Search "Trek" (6 matches) while previously drilled in -> resets drill path and shows all 6 directly!
-      searchInput.value = 'Trek'
-      searchInput.dispatchEvent(new Event('input', { bubbles: true }))
-      expect(
-        newJobEl.querySelectorAll(
-          '[data-testid="new-job-customer-results"] [data-testid="customer-picker-group-btn"]'
-        ).length
-      ).toBe(0)
-      expect(
-        newJobEl.querySelectorAll('[data-testid="new-job-customer-results"] .customer-picker-option')
-          .length
-      ).toBe(6)
-
-      // Pick Zara Rider (Trek Domane SL) -> populates form fields and hides customer search box
-      newJobEl.querySelector('[data-testid="pick-customer-cust_bike_23"]').click()
-      expect(newJobEl.querySelector('#new-customer-name').value).toBe('Zara Rider')
+      // Select a different customer -> fields update
+      custSelect.value = 'cust_bike_23'
+      custSelect.dispatchEvent(new Event('change'))
+      expect(newJobEl.querySelector('#new-customer-name').value).toContain('Zara')
       expect(newJobEl.querySelector('#new-bike-make').value).toBe('Trek')
       expect(newJobEl.querySelector('#new-bike-model').value).toBe('Domane SL')
-      expect(newJobEl.querySelector('[data-testid="new-job-customer-search"]')).toBeNull()
     } finally {
       cleanupNewJob()
       newJobEl.remove()
@@ -455,7 +427,7 @@ describe('Customer 6-Set Prefix Drill-Down Picker', () => {
       phone: '07700 900333'
     })
 
-    // 1. Selecting from the customer list in Create New Job
+    // 1. Selecting from the customer dropdown in Create New Job
     const newJobEl = document.createElement('div')
     document.body.appendChild(newJobEl)
     const cleanupNewJob = renderJobsView(
@@ -465,8 +437,11 @@ describe('Customer 6-Set Prefix Drill-Down Picker', () => {
       { section: 'new-job' }
     )
     try {
-      // Customer with 1 bike: auto-selected, no multi-bike chooser shown, Find a customer hidden
-      newJobEl.querySelector(`[data-testid="pick-customer-${cSingle.id}"]`).click()
+      // Customer with 1 bike: auto-selected, no multi-bike chooser shown, customer dropdown present
+      const custSelect = newJobEl.querySelector('#new-job-customer-select')
+      expect(custSelect).not.toBeNull()
+      custSelect.value = cSingle.id
+      custSelect.dispatchEvent(new Event('change'))
       expect(newJobEl.querySelector('#new-customer-name').value).toBe('Alice Solo')
       expect(newJobEl.querySelector('#new-job-bike-select').value).toBe(bSingle.id)
       expect(newJobEl.querySelector('#new-bike-make').value).toBe('Brompton')
@@ -474,16 +449,11 @@ describe('Customer 6-Set Prefix Drill-Down Picker', () => {
       expect(newJobEl.querySelector('[data-testid="customer-bike-options"]')).toBeNull()
       expect(newJobEl.querySelector('[data-testid="new-job-customer-search"]')).toBeNull()
 
-      // Clicking "+ New / Different Customer" brings back Find a customer, then switch to customer with 2 bikes
-      newJobEl.querySelector('[data-testid="btn-new-customer-inline"]').click()
-      const searchInput = newJobEl.querySelector('[data-testid="new-job-customer-search"]')
-      expect(searchInput).not.toBeNull()
-      searchInput.value = 'Ben'
-      searchInput.dispatchEvent(new Event('input', { bubbles: true }))
-      newJobEl.querySelector(`[data-testid="pick-customer-${cMulti.id}"]`).click()
+      // Switch to customer with 2 bikes via dropdown
+      custSelect.value = cMulti.id
+      custSelect.dispatchEvent(new Event('change'))
 
       expect(newJobEl.querySelector('#new-customer-name').value).toBe('Ben Fleet')
-      expect(newJobEl.querySelector('[data-testid="new-job-customer-search"]')).toBeNull()
       expect(newJobEl.querySelector('#new-job-bike-select').value).toBe('')
       expect(newJobEl.querySelector('#new-bike-make').value).toBe('')
       expect(newJobEl.querySelector('#new-bike-model').value).toBe('')
@@ -528,12 +498,11 @@ describe('Customer 6-Set Prefix Drill-Down Picker', () => {
         newJobEl.querySelector('[data-testid="pick-customer-bike-new"]').getAttribute('aria-pressed')
       ).toBe('true')
 
-      // Switching to customer with 0 bikes hides multi-bike chooser and Find a customer box
+      // Switching to customer with 0 bikes hides multi-bike chooser
       newJobEl.querySelector('[data-testid="btn-new-customer-inline"]').click()
-      const searchInput2 = newJobEl.querySelector('[data-testid="new-job-customer-search"]')
-      searchInput2.value = 'Cara'
-      searchInput2.dispatchEvent(new Event('input', { bubbles: true }))
-      newJobEl.querySelector(`[data-testid="pick-customer-${cNone.id}"]`).click()
+      const custSelect2 = newJobEl.querySelector('#new-job-customer-select')
+      custSelect2.value = cNone.id
+      custSelect2.dispatchEvent(new Event('change'))
       expect(newJobEl.querySelector('#new-customer-name').value).toBe('Cara Walkin')
       expect(newJobEl.querySelector('[data-testid="customer-bike-options"]')).toBeNull()
       expect(newJobEl.querySelector('[data-testid="new-job-customer-search"]')).toBeNull()

@@ -1,4 +1,54 @@
 /* Reception Customer Directory, Inline Picker & Customer Tracking QR */
+.customer-picker-dropdown {
+  position: relative;
+  border: 1px solid var(--border-dark);
+  border-radius: 6px;
+  background: var(--surface-card, rgba(255, 255, 255, 0.04));
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.customer-picker-dropdown:focus-within {
+  border-color: #33b679;
+  box-shadow: 0 0 0 2px rgba(51, 182, 121, 0.2);
+}
+
+.customer-picker-dropdown .form-field {
+  margin-bottom: 0;
+}
+
+.customer-picker-dropdown input[type="search"] {
+  border: none;
+  border-radius: 6px 6px 0 0;
+  border-bottom: 1px solid var(--border-dark);
+  background: transparent;
+}
+
+.customer-picker-dropdown input[type="search"]:focus {
+  border: none;
+  box-shadow: none;
+}
+
+.customer-picker-results {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 260px;
+  overflow-y: auto;
+  padding: 6px;
+  margin-top: 6px;
+  border-top: 1px solid var(--border-dark);
+}
+
+.customer-picker-results .customer-picker-option {
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+}
+
+.customer-picker-results .customer-picker-option:hover,
+.customer-picker-results .customer-picker-option.active {
+  background: rgba(51, 182, 121, 0.12);
+}
 .customer-card-summary {
   display: flex;
   flex-wrap: wrap;

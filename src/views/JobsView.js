@@ -583,11 +583,11 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
     if (showCreateForm) {
       wrapper.innerHTML = renderCreateJobFormHtml({
         allBikes, allCustomers, explicitNewBikeForCustomer,
-        isCustomer, isShop, newJobPartSearchQuery,
+        isCustomer, isShop, newJobCustomerSearchQuery, newJobPartSearchQuery,
         otherWorkshopBikes, prefillBikeColor, prefillCustomerEmail, prefillCustomerName,
         prefillCustomerPhone, prefillDropOff, prefillDue, prefillMake,
         prefillModel, prefillNotes, prefillStatus, prefillTriage,
-        preselectedBikeId, preselectedCustomerId, selectedBikeForCreate, selectedCustomerBikes, selectedCustomerForCreate,
+        preselectedBikeId, selectedBikeForCreate, selectedCustomerBikes, selectedCustomerForCreate,
         statusBannerMsg, statusBannerType
       }).trim()
       if (typeof window !== 'undefined') window.__debug_render_create_form = true

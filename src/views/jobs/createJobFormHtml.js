@@ -5,11 +5,11 @@ import { BOOKING_TRIAGE_ITEMS } from './RoleExtrasPanel.js'
 
 export function renderCreateJobFormHtml({
   allBikes, allCustomers, explicitNewBikeForCustomer,
-  isCustomer, isShop, newJobPartSearchQuery,
+  isCustomer, isShop, newJobCustomerSearchQuery, newJobPartSearchQuery,
   otherWorkshopBikes, prefillBikeColor, prefillCustomerEmail, prefillCustomerName,
   prefillCustomerPhone, prefillDropOff, prefillDue, prefillMake,
   prefillModel, prefillNotes, prefillTriage,
-  preselectedBikeId, preselectedCustomerId, selectedBikeForCreate, selectedCustomerBikes, selectedCustomerForCreate,
+  preselectedBikeId, selectedBikeForCreate, selectedCustomerBikes, selectedCustomerForCreate,
   statusBannerMsg, statusBannerType
 }) {
   return `        ${
@@ -118,21 +118,19 @@ export function renderCreateJobFormHtml({
                 ${
                   !selectedCustomerForCreate && allCustomers.length > 0
                     ? `
-                  <label class="form-field" style="margin-bottom: 6px;">
-                    <span>Select Customer</span>
-                    <select id="new-job-customer-select" class="form-select" data-testid="new-job-customer-select">
-                      <option value="">Select a customer...</option>
-                      ${allCustomers
-                        .map(
-                          (c) => `
-                          <option value="${escapeAttr(c.id)}" ${preselectedCustomerId === c.id ? 'selected' : ''}>
-                            ${escapeHtml(c.name || c.phone || c.email || 'Customer')} ${c.phone ? `(${escapeHtml(c.phone)})` : ''}
-                          </option>
-                        `
-                        )
-                        .join('')}
-                    </select>
-                  </label>
+                  <div class="customer-picker-dropdown" data-testid="new-job-customer-picker-dropdown">
+                    <label class="form-field" style="margin-bottom: 0;">
+                      <span>Find a customer</span>
+                      <input
+                        type="search"
+                        id="new-job-customer-search"
+                        data-testid="new-job-customer-search"
+                        placeholder="Search name, phone, email, or bike..."
+                        value="${escapeAttr(newJobCustomerSearchQuery)}"
+                      />
+                    </label>
+                    <div id="new-job-customer-results" class="customer-picker-results" data-testid="new-job-customer-results"></div>
+                  </div>
                 `
                     : ''
                 }

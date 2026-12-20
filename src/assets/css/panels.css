@@ -70,3 +70,46 @@
   flex-wrap: wrap;
   gap: 6px;
 }
+
+/* Part picker "More details" section: make checkboxes more prominent */
+.part-picker-other-options {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 8px;
+  border-top: 1px solid rgba(15, 23, 42, 0.16);
+}
+
+.part-picker-other-options .part-picker-other-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.92rem;
+  font-weight: 500;
+  padding: 6px 10px;
+  border: 1px solid rgba(15, 23, 42, 0.16);
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.03);
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.part-picker-other-options .part-picker-other-check:hover {
+  border-color: rgba(51, 182, 121, 0.5);
+  background: rgba(51, 182, 121, 0.08);
+}
+
+.part-picker-other-options .part-picker-other-check input[type="checkbox"] {
+  width: 20px;
+  height: 20px;
+  accent-color: #33b679;
+  cursor: pointer;
+}
+
+.part-picker-other-options .part-picker-other-check.part-picker-other-sub {
+  margin-left: 24px;
+  font-size: 0.88rem;
+  font-weight: 400;
+  background: rgba(255, 255, 255, 0.02);
+  border-color: rgba(15, 23, 42, 0.1);
+}

@@ -133,7 +133,7 @@ export function renderOtherPartMoreDetailsHtml(prefix, values = {}) {
         </div>
         <div class="part-picker-other-options">
           ${renderOtherCheckHtml(prefix, 'addToCatalogue', 'add-catalogue', 'Add part to catalogue', values.addToCatalogue)}
-          ${renderOtherCheckHtml(prefix, 'ordering', 'ordering', 'Ordering part (records order date & who ordered)', values.ordering)}
+          ${renderOtherCheckHtml(prefix, 'ordering', 'ordering', 'needs ordering', values.ordering)}
           ${
             values.ordering
               ? renderOtherCheckHtml(

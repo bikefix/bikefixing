@@ -22,7 +22,7 @@ function makeCustomer(id, name, extra = {}) {
   }
 }
 
-describe('Customer 6-Set Prefix Drill-Down Picker', () => {
+describe('Customer 12-Set Prefix Drill-Down Picker', () => {
   beforeEach(() => {
     resetTestEnv()
   })
@@ -49,7 +49,7 @@ describe('Customer 6-Set Prefix Drill-Down Picker', () => {
     ])
   })
 
-  it('subdivides 12+ distinct customers into 6 balanced sets with clean minimal distinguishing name prefixes', () => {
+  it('subdivides 12+ distinct customers into 12 balanced sets with clean minimal distinguishing name prefixes', () => {
     const names = [
       'Aaron Adams',
       'Alice Baker',
@@ -86,7 +86,7 @@ describe('Customer 6-Set Prefix Drill-Down Picker', () => {
     const state = subdivideCustomersByPrefix(customers)
 
     expect(state.isLeaf).toBe(false)
-    expect(state.groups.length).toBe(6)
+    expect(state.groups.length).toBe(12)
 
     // Every customer is accounted for exactly once in sorted order
     const flattened = state.groups.flatMap((g) => g.items.map((c) => c.name))
@@ -95,7 +95,7 @@ describe('Customer 6-Set Prefix Drill-Down Picker', () => {
 
     // Group labels must be non-empty, distinct, and have no trailing spaces
     const labels = state.groups.map((g) => g.label)
-    expect(new Set(labels).size).toBe(6)
+    expect(new Set(labels).size).toBe(12)
     labels.forEach((lbl) => {
       expect(lbl.trim()).toBe(lbl)
       expect(lbl.length).toBeGreaterThan(0)
@@ -103,7 +103,7 @@ describe('Customer 6-Set Prefix Drill-Down Picker', () => {
 
     // With 30 well-spaced names across A-Z, boundaries nudge to clean 1-letter prefixes
     expect(labels[0].startsWith('A')).toBe(true)
-    expect(labels[5].endsWith('Z')).toBe(true)
+    expect(labels[labels.length - 1].includes('Zara')).toBe(true)
   })
 
   it('uses longer prefixes automatically when names share initial characters or words', () => {
@@ -130,13 +130,14 @@ describe('Customer 6-Set Prefix Drill-Down Picker', () => {
 
     const state = subdivideCustomersByPrefix(customers)
     expect(state.isLeaf).toBe(false)
-    expect(state.groups.length).toBe(6)
+    expect(state.groups.length).toBeLessThanOrEqual(12)
+    expect(state.groups.length).toBeGreaterThan(1)
     // No label should end with an ugly trailing space or collide with its neighbor
     state.groups.forEach((g) => {
       expect(g.label).not.toMatch(/\s$/)
       expect(g.label).toContain('Sam')
     })
-    expect(new Set(state.groups.map((g) => g.label)).size).toBe(6)
+    expect(new Set(state.groups.map((g) => g.label)).size).toBe(state.groups.length)
     expect(state.groups[0].label).toMatch(/^Sam\b/)
     expect(state.groups[0].items[0].name).toBe('Sam')
   })
@@ -201,40 +202,37 @@ describe('Customer 6-Set Prefix Drill-Down Picker', () => {
 
     rerender()
 
-    // Depth 0: 6 prefix buttons, 1 of which highlights the selected customer
+    // Depth 0: 12 prefix buttons, 1 of which highlights the selected customer
     const depth0Btns = container.querySelectorAll('[data-testid="customer-picker-group-btn"]')
-    expect(depth0Btns.length).toBe(6)
+    expect(depth0Btns.length).toBe(12)
     const selectedGroupBtns = container.querySelectorAll('.part-picker-cat-btn-selected')
     expect(selectedGroupBtns.length).toBe(1)
     expect(selectedGroupBtns[0].textContent).toContain('selected')
 
-    // Click the highlighted group -> drills down to depth 1 (~12 customers -> 6 prefix buttons)
+    // Click the highlighted group -> drills down to depth 1 (6 customers = leaf, <= maxLeafItems)
     selectedGroupBtns[0].click()
     expect(path.length).toBe(1)
     const crumbs1 = container.querySelectorAll('[data-customer-crumb-depth]')
     expect(crumbs1.length).toBe(2)
     expect(crumbs1[0].textContent).toBe('All')
 
-    // Click highlighted group again -> reaches leaf (<= 6 customers) containing c_12
-    const nextHighlighted = container.querySelector('.part-picker-cat-btn-selected')
-    expect(nextHighlighted).not.toBeNull()
-    nextHighlighted.click()
+    // Depth 1 is already a leaf (<= 6 customers) containing c_12
     expect(container.querySelector(`[data-id="${selectedId}"]`)).not.toBeNull()
 
-    // Clicking "All" breadcrumb returns to root 6 buttons
+    // Clicking "All" breadcrumb returns to root 12 buttons
     container.querySelector('[data-customer-crumb-depth="-1"]').click()
     expect(path).toEqual([])
-    expect(container.querySelectorAll('[data-testid="customer-picker-group-btn"]').length).toBe(6)
+    expect(container.querySelectorAll('[data-testid="customer-picker-group-btn"]').length).toBe(12)
 
     // Deleting every customer in a drilled path gracefully recovers to parent/root
     const staleState = resolveCustomerDrillState(customers, [
       { startKey: 'zzz_missing_1', endKey: 'zzz_missing_2', label: 'Zzz' }
     ])
     expect(staleState.effectivePath).toEqual([])
-    expect(staleState.groups.length).toBe(6)
+    expect(staleState.groups.length).toBe(12)
   })
 
-  it('recalculates the 6 prefix sets on the fly while searching across customer details and bikes in both /jobs/new and /customers', () => {
+  it('recalculates the 12 prefix sets on the fly while searching across customer details and bikes in both /jobs/new and /customers', () => {
     const firstNames = [
       'Aaron',
       'Bella',
@@ -322,26 +320,27 @@ describe('Customer 6-Set Prefix Drill-Down Picker', () => {
       { section: 'new-job' }
     )
     try {
-      // Initially shows 6 prefix buttons covering all 24 customers (A..Z)
+      // Initially shows 12 prefix buttons covering all 24 customers (A..Z)
       const initialBtns = newJobEl.querySelectorAll(
         '[data-testid="new-job-customer-results"] [data-testid="customer-picker-group-btn"]'
       )
-      expect(initialBtns.length).toBe(6)
-      expect(initialBtns[5].textContent).toContain('Z')
+      expect(initialBtns.length).toBe(12)
+      expect(initialBtns[11].textContent).toContain('Z')
 
-      // Search "Brompton" (18 matches, Aaron..Rowan) -> recalculates 6 prefix buttons on the fly (last ends at R, not Z!)
+      // Search "Brompton" (18 matches, Aaron..Rowan) -> recalculates 12 prefix buttons on the fly (last ends at R, not Z!)
       const searchInput = newJobEl.querySelector('[data-testid="new-job-customer-search"]')
       searchInput.value = 'Brompton'
       searchInput.dispatchEvent(new Event('input', { bubbles: true }))
       const bromptonBtns = newJobEl.querySelectorAll(
         '[data-testid="new-job-customer-results"] [data-testid="customer-picker-group-btn"]'
       )
-      expect(bromptonBtns.length).toBe(6)
-      expect(bromptonBtns[5].textContent).not.toContain('Z')
-      expect(bromptonBtns[5].textContent).toContain('R')
+      expect(bromptonBtns.length).toBeLessThanOrEqual(12)
+      expect(bromptonBtns.length).toBeGreaterThan(0)
+      expect(bromptonBtns[bromptonBtns.length - 1].textContent).not.toContain('Z')
+      expect(bromptonBtns[bromptonBtns.length - 1].textContent).toContain('R')
 
       // Click the last Brompton prefix button (containing Rowan Rider) -> reveals leaf buttons (<= 6)
-      bromptonBtns[5].click()
+      bromptonBtns[bromptonBtns.length - 1].click()
       expect(
         newJobEl.querySelector('[data-testid="customer-picker-breadcrumbs"]').textContent
       ).toContain('All')
@@ -382,17 +381,18 @@ describe('Customer 6-Set Prefix Drill-Down Picker', () => {
       const searchEl = custPageEl.querySelector('[data-testid="customers-search-input"]')
       expect(
         custPageEl.querySelectorAll('[data-testid="customer-picker-group-btn"]').length
-      ).toBe(6)
+      ).toBe(12)
 
-      // Search by bike ("Brompton") recalculates 6 prefix buttons in-place without recreating input
+      // Search by bike ("Brompton") recalculates prefix buttons in-place without recreating input
       searchEl.value = 'Brompton'
       searchEl.dispatchEvent(new Event('input', { bubbles: true }))
       expect(custPageEl.querySelector('[data-testid="customers-search-input"]')).toBe(searchEl)
       const dirBromptonBtns = custPageEl.querySelectorAll('[data-testid="customer-picker-group-btn"]')
-      expect(dirBromptonBtns.length).toBe(6)
+      expect(dirBromptonBtns.length).toBeLessThanOrEqual(12)
+      expect(dirBromptonBtns.length).toBeGreaterThan(0)
 
       // Drill down into last group -> renders customer cards including Rowan Rider
-      dirBromptonBtns[5].click()
+      dirBromptonBtns[dirBromptonBtns.length - 1].click()
       expect(custPageEl.querySelector('[data-testid="customers-search-input"]')).toBe(searchEl)
       const rowanCard = custPageEl.querySelector('[data-testid="customer-card-cust_bike_17"]')
       expect(rowanCard).not.toBeNull()

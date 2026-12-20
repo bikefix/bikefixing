@@ -47,7 +47,9 @@ export function bindOtherPartForm(form, prefix, draft, rerender) {
     chk.addEventListener('change', (event) => {
       const key = chk.getAttribute('data-other-flag')
       draft[key] = Boolean(event.target.checked)
-      if (key === 'ordering' && !draft.ordering) draft.awaitParts = false
+      if (key === 'ordering') {
+        draft.awaitParts = draft.ordering
+      }
       if (key === 'moreDetails' && !draft.moreDetails) {
         draft.addToCatalogue = false
         draft.ordering = false

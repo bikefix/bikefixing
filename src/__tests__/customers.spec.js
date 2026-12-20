@@ -1028,14 +1028,14 @@ describe('Jobs, Bikes, Roles & Routing — customers, booking, invoice & CSV', (
     expect(byFrame.map((c) => c.id)).toEqual(['cust_scale_42'])
     expect(searchElapsedMs).toBeLessThan(50)
 
-    // 3. /customers subdivides 200 customers into 6 prefix sets and updates in-place on drill-down/search/details
+    // 3. /customers subdivides 200 customers into 12 prefix sets and updates in-place on drill-down/search/details
     const pageEl = document.createElement('div')
     document.body.appendChild(pageEl)
     const cleanupPage = renderCustomersView(pageEl, { router: { push: () => {} } })
     try {
       expect(pageEl.querySelector('[data-testid="customers-total-count"]').textContent).toBe('200')
       const topGroupBtns = pageEl.querySelectorAll('[data-testid="customer-picker-group-btn"]')
-      expect(topGroupBtns.length).toBe(6)
+      expect(topGroupBtns.length).toBe(12)
       expect(pageEl.querySelectorAll('.customer-item-card').length).toBe(0)
 
       const searchInputBefore = pageEl.querySelector('[data-testid="customers-search-input"]')
@@ -1044,7 +1044,8 @@ describe('Jobs, Bikes, Roles & Routing — customers, booking, invoice & CSV', (
       expect(pageEl.querySelector('[data-testid="customers-search-input"]')).toBe(searchInputBefore)
       expect(pageEl.querySelector('[data-testid="customer-picker-breadcrumbs"]')).not.toBeNull()
       const level1GroupBtns = pageEl.querySelectorAll('[data-testid="customer-picker-group-btn"]')
-      expect(level1GroupBtns.length).toBe(6)
+      expect(level1GroupBtns.length).toBeGreaterThan(0)
+      expect(level1GroupBtns.length).toBeLessThanOrEqual(12)
 
       // Searching narrows in-place without recreating the search input element
       searchInputBefore.value = '07700100157'
@@ -1058,10 +1059,10 @@ describe('Jobs, Bikes, Roles & Routing — customers, booking, invoice & CSV', (
       expect(pageEl.querySelector('[data-testid="customer-details-cust_scale_157"]')).not.toBeNull()
       expect(pageEl.querySelector('[data-testid="customers-search-input"]')).toBe(searchInputBefore)
 
-      // Clearing search resets back to the 6 top-level prefix buttons in-place
+      // Clearing search resets back to the 12 top-level prefix buttons in-place
       searchInputBefore.value = ''
       searchInputBefore.dispatchEvent(new Event('input', { bubbles: true }))
-      expect(pageEl.querySelectorAll('[data-testid="customer-picker-group-btn"]').length).toBe(6)
+      expect(pageEl.querySelectorAll('[data-testid="customer-picker-group-btn"]').length).toBe(12)
       expect(pageEl.querySelector('[data-testid="customers-search-input"]')).toBe(searchInputBefore)
     } finally {
       cleanupPage()

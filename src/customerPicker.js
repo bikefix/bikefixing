@@ -6,7 +6,7 @@ function escapeHtml(val) {
     .replace(/>/g, '&gt;')
 }
 
-export const CUSTOMER_PICKER_GROUP_COUNT = 6
+export const CUSTOMER_PICKER_GROUP_COUNT = 12
 export const CUSTOMER_PICKER_MAX_LEAF_ITEMS = 6
 
 export function getCustomerDisplayName(customer) {
@@ -66,14 +66,24 @@ function formatGroupLabel(group, prevGroup, nextGroup) {
   const nextKey = nextGroup ? nextGroup.startKey : null
 
   const lcpFL = longestCommonPrefixLen(firstKey, lastKey)
+
+  // Show more of the first and last records so the range is clearer
+  const MIN_DISPLAY_CHARS = 12
+
   let startLen =
     prevKey === null
-      ? 1
-      : skipTrailingSpaceLen(firstKey, distinguishingPrefixLen(prevKey, firstKey))
+      ? Math.min(MIN_DISPLAY_CHARS, firstKey.length)
+      : Math.min(
+          Math.max(skipTrailingSpaceLen(firstKey, distinguishingPrefixLen(prevKey, firstKey)), MIN_DISPLAY_CHARS),
+          firstKey.length
+        )
   let endLen =
     nextKey === null
-      ? 1
-      : skipTrailingSpaceLen(lastKey, distinguishingPrefixLen(lastKey, nextKey))
+      ? Math.min(MIN_DISPLAY_CHARS, lastKey.length)
+      : Math.min(
+          Math.max(skipTrailingSpaceLen(lastKey, distinguishingPrefixLen(lastKey, nextKey)), MIN_DISPLAY_CHARS),
+          lastKey.length
+        )
 
   if (startLen <= lcpFL && endLen <= lcpFL) {
     const sharedLen = skipTrailingSpaceLen(firstKey, Math.max(startLen, endLen))

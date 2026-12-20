@@ -311,11 +311,28 @@ export async function openJobMore(page) {
   const detailsSel = '[data-testid="job-more-details"]'
   const summarySel = '[data-testid="job-more-summary"]'
   await page.waitForSelector(summarySel, { state: 'visible' })
-  const isOpen = await page.evaluate(
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const isOpen = await page.evaluate(
+      (sel) => document.querySelector(sel)?.open === true,
+      detailsSel
+    )
+    if (isOpen) return
+    await page.click(summarySel)
+    const stayedOpen = await page
+      .waitForFunction(
+        (sel) => document.querySelector(sel)?.open === true,
+        detailsSel,
+        { timeout: 1500 }
+      )
+      .then(() => true)
+      .catch(() => false)
+    if (stayedOpen) return
+  }
+  await page.waitForFunction(
     (sel) => document.querySelector(sel)?.open === true,
-    detailsSel
+    detailsSel,
+    { timeout: 5000 }
   )
-  if (!isOpen) await page.click(summarySel)
 }
 
 export async function clickStatusNav(page, status) {

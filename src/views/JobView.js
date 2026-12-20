@@ -215,6 +215,10 @@ export function renderJobView(container, app, params = {}) {
   }
 
   function render() {
+    const existingMoreDetails = wrapper.querySelector('[data-testid="job-more-details"]')
+    if (existingMoreDetails) {
+      jobMoreOpen = Boolean(existingMoreDetails.open)
+    }
     closeServiceContextMenu()
     bgRenderGuard.clearPending()
     if (!localFirst.hasRole()) {

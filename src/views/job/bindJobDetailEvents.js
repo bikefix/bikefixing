@@ -11,6 +11,7 @@ import {
   bindPartPickerNavigation
 } from '../../partPicker.js'
 import { formatUserError } from '../../core/errorMessages.js'
+import { isBlankOrGenericDisplayName } from '../../core/geoPricing.js'
 import {
   escapeHtml,
   preserveEmulatorQuery,
@@ -19,7 +20,7 @@ import {
   renderOtherPartFormHtml,
   triggerFileDownload
 } from '../viewUtils.js'
-import { bindChatMarkdownPreview } from '../chat/chatHelpers.js'
+import { bindChatMarkdownPreview, bindChatNotificationWarning } from '../chat/chatHelpers.js'
 import { bindVoiceRecorderDom } from '../chat/voiceRecorder.js'
 import { MECH_REPAIR_BUNDLES, BENCH_CHECK_ITEMS } from '../jobs/RoleExtrasPanel.js'
 import { bindAwaitingPartsEvents } from '../jobs/AwaitingPartsPanel.js'
@@ -641,10 +642,34 @@ export function bindJobDetailEvents(wrapper, job, ctx) {
       jobChatMessagesEl
     )
 
+    bindChatNotificationWarning(wrapper, {
+      localFirst,
+      onPermissionChanged: () => ctx.render()
+    })
+
     const submitChatMessage = () => {
       const inp = wrapper.querySelector('#chat-msg-input')
       const txt = inp?.value.trim() || ''
       if (!txt) return
+      let savedRiderName = false
+      if (
+        localFirst.state?.role === 'customer' &&
+        isBlankOrGenericDisplayName(localFirst.state?.profile?.displayName)
+      ) {
+        const riderNameInput = wrapper.querySelector('#chat-rider-name-input')
+        const enteredName = riderNameInput?.value.trim() || ''
+        if (!enteredName || isBlankOrGenericDisplayName(enteredName)) {
+          ctx.statusBanner = 'Please enter your name before sending a message.'
+          ctx.render()
+          wrapper.querySelector('#chat-rider-name-input')?.focus()
+          return
+        }
+        localFirst.setRole('customer', { displayName: enteredName })
+        savedRiderName = true
+        if (ctx.statusBanner === 'Please enter your name before sending a message.') {
+          ctx.statusBanner = ''
+        }
+      }
       if (ctx.jobDraftSaveTimer) {
         clearTimeout(ctx.jobDraftSaveTimer)
         ctx.jobDraftSaveTimer = null
@@ -658,6 +683,10 @@ export function bindJobDetailEvents(wrapper, job, ctx) {
       })
       if (posted?.msgId) {
         ctx.localSentMsgIds.add(posted.msgId)
+      }
+      if (savedRiderName) {
+        ctx.render()
+        return
       }
       ctx.renderChatList(currentJob)
       ctx.syncJobContextMenu(

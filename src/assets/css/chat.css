@@ -37,6 +37,10 @@
   align-items: stretch;
 }
 
+.chat-page-layout.is-single-conversation {
+  grid-template-columns: 1fr;
+}
+
 .chat-sidebar {
   padding: 8px;
   display: flex;

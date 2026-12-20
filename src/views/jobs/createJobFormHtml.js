@@ -1,4 +1,5 @@
 import localFirst from '../../localFirst.js'
+import { isBlankOrGenericDisplayName } from '../../core/geoPricing.js'
 import { escapeAttr, escapeHtml } from '../viewUtils.js'
 import { formatBikeShortLabel } from './CustomersPanel.js'
 import { BOOKING_TRIAGE_ITEMS } from './RoleExtrasPanel.js'
@@ -25,6 +26,30 @@ export function renderCreateJobFormHtml({
             ${
               isCustomer
                 ? `<div id="new-job-shop-context" data-testid="new-job-shop-context"></div>`
+                : ''
+            }
+            ${
+              isCustomer && localFirst.getSelectedShopId()
+                ? (() => {
+                    const profileName = String(localFirst.state?.profile?.displayName || '').trim()
+                    const prefilledRiderName =
+                      prefillCustomerName ||
+                      selectedBikeForCreate?.customer?.name ||
+                      (!isBlankOrGenericDisplayName(profileName) ? profileName : '')
+                    return `
+              <label class="form-field" style="margin-bottom: 10px;">
+                <span>Your Name (required)</span>
+                <input
+                  type="text"
+                  id="new-customer-name"
+                  data-testid="new-customer-name"
+                  placeholder="Enter your name"
+                  required
+                  value="${escapeAttr(prefilledRiderName)}"
+                />
+              </label>
+            `
+                  })()
                 : ''
             }
             ${

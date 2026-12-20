@@ -12,7 +12,8 @@ import { buildPrintableTicketHtml } from '../printTicket.js'
 import {
   renderChatMarkdownPreviewHtml,
   renderConversationEndedBannerHtml,
-  renderChatSoundButtonHtml
+  renderChatSoundButtonHtml,
+  renderChatNotificationWarningHtml
 } from '../chat/chatHelpers.js'
 import { renderVoiceRecordControlsHtml } from '../chat/voiceRecorder.js'
 import {
@@ -63,7 +64,8 @@ export function renderJobDetailHtml({
   walkInNeedsDetails, canAddWorkshopLog, canSignOff, featureOptions,
   bikeConsumablesRecall, customerVisitRecall, isDetailEditOpen, directDropOffTime,
   chatSoundOn, activePrintMode, app, benchChecks,
-  statusBanner, statusDropdownOpen, voiceRecorder, jobMoreOpen
+  statusBanner, statusDropdownOpen, voiceRecorder, jobMoreOpen,
+  needsRiderChatName = false, notificationPermission = 'unsupported'
 }) {
   return `      ${activePrintMode ? buildPrintableTicketHtml(job, activePrintMode, app) : ''}
 
@@ -155,6 +157,26 @@ export function renderJobDetailHtml({
               ).join('')}
             </div>
           `
+              : ''
+          }
+          ${
+            isCustomer && !job.conversationEnded
+              ? renderChatNotificationWarningHtml({
+                  permission: notificationPermission,
+                  jobId: job.id
+                })
+              : ''
+          }
+          ${
+            needsRiderChatName && !job.conversationEnded
+              ? `<input
+                  type="text"
+                  id="chat-rider-name-input"
+                  data-testid="chat-rider-name-input"
+                  placeholder="Your name (required to chat)"
+                  class="chat-guest-name-input"
+                  required
+                />`
               : ''
           }
           <div class="chat-input-row" style="align-items: flex-end; margin-top: 8px; margin-bottom: 0;">

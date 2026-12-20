@@ -1,4 +1,4 @@
-import { escapeHtml, escapeAttr, hasActiveAudioPlayback } from '../viewUtils.js'
+import { escapeHtml, escapeAttr, hasActiveAudioPlayback, preserveEmulatorQuery } from '../viewUtils.js'
 import { normalizeVoiceNote, formatVoiceNoteLabel } from '../../core/constants.js'
 import { renderSafeMarkdown, hasMarkdownFormatting } from '../../markdown.js'
 
@@ -617,4 +617,48 @@ export function renderChatSoundButtonHtml(chatSoundOn = true) {
       </svg>
     </button>
   `
+}
+
+export function renderChatNotificationWarningHtml({
+  permission = 'unsupported',
+  jobId = ''
+} = {}) {
+  if (!permission || permission === 'granted' || permission === 'unsupported') {
+    return ''
+  }
+  if (permission === 'denied') {
+    const notifHref = jobId
+      ? `/notifications?job=${encodeURIComponent(jobId)}`
+      : '/notifications'
+    return `
+      <div class="status-banner status-banner-warning" data-testid="chat-notifications-warning" role="alert" style="display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; margin: 8px 0;">
+        <span>
+          <strong>Notifications are blocked.</strong> We won't be able to tell you when your bike is ready or when there are new chat messages.
+        </span>
+        <a href="${escapeAttr(preserveEmulatorQuery(notifHref))}" class="btn btn-secondary btn-sm" data-testid="btn-fix-chat-notifications" style="flex-shrink:0;">Fix Notifications</a>
+      </div>
+    `
+  }
+  return `
+    <div class="status-banner status-banner-warning" data-testid="chat-notifications-warning" role="status" style="display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; margin: 8px 0;">
+      <span>
+        <strong>Notifications are off.</strong> We won't be able to tell you when your bike is ready or when there are new chat messages.
+      </span>
+      <button type="button" id="btn-enable-chat-notifications" data-testid="btn-enable-chat-notifications" class="btn btn-primary btn-sm" style="flex-shrink:0;">&#128276; Turn On Notifications</button>
+    </div>
+  `
+}
+
+export function bindChatNotificationWarning(container, { localFirst, onPermissionChanged } = {}) {
+  const btn = container?.querySelector?.('#btn-enable-chat-notifications')
+  if (!btn || typeof localFirst?.requestBrowserNotificationPermission !== 'function') return
+  btn.addEventListener('click', () => {
+    Promise.resolve(localFirst.requestBrowserNotificationPermission())
+      .then(() => {
+        if (typeof onPermissionChanged === 'function') onPermissionChanged()
+      })
+      .catch(() => {
+        if (typeof onPermissionChanged === 'function') onPermissionChanged()
+      })
+  })
 }

@@ -2,6 +2,7 @@ import { emptyOtherDraft } from '../otherPart.js'
 import localFirst, { normalizeRole, getStatus } from '../localFirst.js'
 import { renderRoleOnboarding } from './RoleOnboarding.js'
 import { formatUserError } from '../core/errorMessages.js'
+import { isBlankOrGenericDisplayName } from '../core/geoPricing.js'
 import {
   escapeHtml,
   verifySignOffBadges,
@@ -57,6 +58,23 @@ export function renderJobView(container, app, params = {}) {
     onRecorded: (voiceNote) => {
       const currentJob = findJob()
       if (!currentJob || currentJob.conversationEnded) return
+      if (
+        localFirst.state?.role === 'customer' &&
+        isBlankOrGenericDisplayName(localFirst.state?.profile?.displayName)
+      ) {
+        const riderNameInput = wrapper.querySelector('#chat-rider-name-input')
+        const enteredName = riderNameInput?.value.trim() || ''
+        if (!enteredName || isBlankOrGenericDisplayName(enteredName)) {
+          statusBanner = 'Please enter your name before sending a message.'
+          render()
+          wrapper.querySelector('#chat-rider-name-input')?.focus()
+          return
+        }
+        localFirst.setRole('customer', { displayName: enteredName })
+        if (statusBanner === 'Please enter your name before sending a message.') {
+          statusBanner = ''
+        }
+      }
       const captionEl = wrapper.querySelector('#chat-msg-input')
       const caption = captionEl?.value.trim() || ''
       if (captionEl) {
@@ -257,7 +275,8 @@ export function renderJobView(container, app, params = {}) {
       'shop-rejection-reason',
       'shop-reschedule-dropoff-time',
       'shop-cancel-reason',
-      'customer-dropoff-time-input'
+      'customer-dropoff-time-input',
+      'chat-rider-name-input'
     ])
 
     const job = findJob()
@@ -394,6 +413,10 @@ export function renderJobView(container, app, params = {}) {
     const directDropOffTime =
       job.booking?.shopConfirmedTime || job.booking?.customerDropOffTime || ''
     const chatSoundOn = localFirst.NotificationService?.isSoundEnabled?.() !== false
+    const needsRiderChatName = Boolean(
+      isCustomer && isBlankOrGenericDisplayName(localFirst.state?.profile?.displayName)
+    )
+    const notificationPermission = localFirst.getBrowserNotificationPermission?.() || 'unsupported'
     syncJobContextMenu(job, isDetailEditOpen)
 
     wrapper.innerHTML = renderJobDetailHtml({
@@ -406,7 +429,8 @@ export function renderJobView(container, app, params = {}) {
       walkInNeedsDetails, canAddWorkshopLog, canSignOff, featureOptions,
       bikeConsumablesRecall, customerVisitRecall, isDetailEditOpen, directDropOffTime,
       chatSoundOn, activePrintMode, app, benchChecks,
-      statusBanner, statusDropdownOpen, voiceRecorder, jobMoreOpen
+      statusBanner, statusDropdownOpen, voiceRecorder, jobMoreOpen,
+      needsRiderChatName, notificationPermission
     })
 
     if (showReadyMessageModal && !isCustomer) {

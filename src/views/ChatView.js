@@ -15,7 +15,9 @@ import {
   renderChatMarkdownPreviewHtml,
   bindChatMarkdownPreview,
   renderConversationEndedBannerHtml,
-  renderChatSoundButtonHtml
+  renderChatSoundButtonHtml,
+  renderChatNotificationWarningHtml,
+  bindChatNotificationWarning
 } from './chat/chatHelpers.js'
 import {
   createVoiceNoteRecorder,
@@ -84,13 +86,33 @@ export function renderChatView(container, app, params = {}) {
     }
   }
 
+  const requireChatNameFromDom = () => {
+    if (!isBlankOrGenericDisplayName(localFirst.state?.profile?.displayName)) {
+      return true
+    }
+    const guestNameInput = wrapper.querySelector('#chat-guest-name-input')
+    const enteredName = guestNameInput?.value.trim() || ''
+    if (!enteredName || isBlankOrGenericDisplayName(enteredName)) {
+      statusBanner = 'Please enter your name before sending a message.'
+      statusBannerType = 'error'
+      render()
+      wrapper.querySelector('#chat-guest-name-input')?.focus()
+      return false
+    }
+    applyGuestNameFromDom()
+    if (statusBanner === 'Please enter your name before sending a message.') {
+      statusBanner = ''
+    }
+    return true
+  }
+
   let syncVoiceControls = null
   const voiceRecorder = createVoiceNoteRecorder({
     onRecorded: (voiceNote) => {
       const convs = getConversations()
       const currentConv = getSelectedConversation(convs)
       if (!currentConv || currentConv.conversationEnded) return
-      applyGuestNameFromDom()
+      if (!requireChatNameFromDom()) return
       const captionEl = wrapper.querySelector('#chat-page-msg-input')
       const caption = captionEl?.value.trim() || ''
       if (captionEl) captionEl.value = ''
@@ -308,11 +330,13 @@ export function renderChatView(container, app, params = {}) {
 
     const chatSoundOn = localFirst.NotificationService?.isSoundEnabled?.() !== false
     const needsGuestName = isBlankOrGenericDisplayName(localFirst.state?.profile?.displayName)
+    const notificationPermission = localFirst.getBrowserNotificationPermission?.() || 'unsupported'
     const activeQrUrl = activeConv && showShareQrPanel ? getConversationQrUrl(activeConv) : ''
     const activeQrSvg = activeQrUrl ? localFirst.generateQRCodeSVG(activeQrUrl, 200) : ''
     const mappableShops = getMappablePublicShops()
     const currentSelectedShopId = localFirst.getSelectedShopId()
 
+    const showSidebar = convs.length !== 1
     wrapper.innerHTML = `
       <div class="chat-page-shell" data-testid="chat-page">
         <div class="chat-page-topbar">
@@ -358,8 +382,10 @@ export function renderChatView(container, app, params = {}) {
             : ''
         }
 
-        <div class="chat-page-layout">
-          <aside class="card chat-sidebar" data-testid="chat-conversations-list" aria-label="Conversations">
+        <div class="chat-page-layout${showSidebar ? '' : ' is-single-conversation'}">
+          ${
+            showSidebar
+              ? `<aside class="card chat-sidebar" data-testid="chat-conversations-list" aria-label="Conversations">
             ${
               convs.length === 0
                 ? `<div class="panel-hint" style="padding: 16px;" data-testid="chat-empty-list">
@@ -406,7 +432,9 @@ export function renderChatView(container, app, params = {}) {
                     })
                     .join('')
             }
-          </aside>
+          </aside>`
+              : ''
+          }
 
           <section class="card chat-main-pane" data-testid="chat-conversation-pane" aria-label="Active Conversation">
             ${
@@ -418,7 +446,14 @@ export function renderChatView(container, app, params = {}) {
                 : `
                 <div class="chat-pane-header">
                   <div class="chat-pane-title-group">
-                    <h3 style="margin: 0;" data-testid="chat-active-title">${escapeHtml(activeConv.jobName)}</h3>
+                    <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+                      <h3 style="margin: 0;" data-testid="chat-active-title">${escapeHtml(activeConv.jobName)}</h3>
+                      ${
+                        !showSidebar && activeConv.conversationEnded
+                          ? `<span class="chat-conv-ended-badge" data-testid="chat-conv-ended-badge">Ended</span>`
+                          : ''
+                      }
+                    </div>
                     <div class="panel-hint" style="margin: 2px 0 0;" data-testid="chat-active-meta">
                       ${escapeHtml(
                         [activeConv.shopName, activeConv.personName]
@@ -490,13 +525,22 @@ export function renderChatView(container, app, params = {}) {
 
                 <div class="chat-page-composer">
                   ${
+                    !activeConv.conversationEnded
+                      ? renderChatNotificationWarningHtml({
+                          permission: notificationPermission,
+                          jobId: activeConv?.kind === 'job' ? activeConv.id : ''
+                        })
+                      : ''
+                  }
+                  ${
                     needsGuestName && !activeConv.conversationEnded
                       ? `<input
                           type="text"
                           id="chat-guest-name-input"
                           data-testid="chat-guest-name-input"
-                          placeholder="Your name (optional)"
+                          placeholder="Your name (required to chat)"
                           class="chat-guest-name-input"
+                          required
                         />`
                       : ''
                   }
@@ -703,12 +747,17 @@ export function renderChatView(container, app, params = {}) {
     const chatMessagesEl = wrapper.querySelector('#chat-page-messages')
     const syncDraftPreview = bindChatMarkdownPreview(chatInputEl, chatPreviewEl, chatMessagesEl)
 
+    bindChatNotificationWarning(wrapper, {
+      localFirst,
+      onPermissionChanged: () => render()
+    })
+
     const submitMessage = () => {
       if (!activeConv) return
       const inp = wrapper.querySelector('#chat-page-msg-input')
       const txt = inp?.value.trim() || ''
       if (!txt) return
-      applyGuestNameFromDom()
+      if (!requireChatNameFromDom()) return
       if (draftSaveTimer) {
         clearTimeout(draftSaveTimer)
         draftSaveTimer = null

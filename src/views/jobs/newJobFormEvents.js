@@ -2,6 +2,7 @@ import localFirst, {
   decodeGeohashBounds,
   getDistanceBetweenGeohashesKm
 } from '../../localFirst.js'
+import { isBlankOrGenericDisplayName } from '../../core/geoPricing.js'
 import { getFirestoreDbAsync } from '../../sync/firebaseClient.js'
 import {
   renderGroupedCustomerResultsHtml,
@@ -1222,6 +1223,29 @@ export function bindNewJobFormEvents(wrapper, ctx) {
         wrapper.querySelector('#new-customer-name')?.value ||
         (isCustomerRole ? localFirst.state?.profile?.displayName || '' : '')
       ).trim() || ''
+      if (isCustomerRole) {
+        const selectedShopId = localFirst.getSelectedShopId() || ''
+        const ownShopId = String(localFirst.state.profile?.shopId || '').trim()
+        const selectedShopPk = localFirst.getSelectedShopPublicKey() || ''
+        const isOwnShop = Boolean(
+          (ownShopId && selectedShopId && selectedShopId === ownShopId) ||
+            (selectedShopPk && localFirst.CLIENT_ID && selectedShopPk === localFirst.CLIENT_ID)
+        )
+        if (selectedShopId && !isOwnShop) {
+          const nameInputEl = wrapper.querySelector('#new-customer-name')
+          const effectiveRiderName = String(
+            nameInputEl ? nameInputEl.value : custName
+          ).trim()
+          if (!effectiveRiderName || isBlankOrGenericDisplayName(effectiveRiderName)) {
+            ctx.setBanner('Please enter your name before sending your booking request.', 'error')
+            nameInputEl?.focus()
+            return
+          }
+          if (isBlankOrGenericDisplayName(localFirst.state?.profile?.displayName)) {
+            localFirst.setRole('customer', { displayName: effectiveRiderName })
+          }
+        }
+      }
       const custPhone = (
         wrapper.querySelector('#new-customer-phone')?.value ||
         (isCustomerRole ? localFirst.state?.profile?.phone || '' : '')
@@ -1358,19 +1382,19 @@ export function bindNewJobFormEvents(wrapper, ctx) {
       const chosenShopMeta = chosenShopIdForJob
         ? ctx.getMergedAvailableShopsForCustomer().find((s) => s.shopId === chosenShopIdForJob)
         : null
-      const customerDropOffTime =
-        wrapper.querySelector('#new-job-dropoff-time')?.value.trim() || ''
+      const isStaffBooking = localFirst.state.role !== 'customer'
+      const ownShopId = String(localFirst.state.profile?.shopId || '').trim()
       const targetShopPk =
         chosenShopMeta?.publicKey ||
         (localFirst.state.role === 'customer' ? localFirst.getSelectedShopPublicKey() : '')
-      const isStaffBooking = localFirst.state.role !== 'customer'
-      const ownShopId = String(localFirst.state.profile?.shopId || '').trim()
       const isBookingIntoOwnShop =
         isStaffBooking ||
         Boolean(
           (ownShopId && chosenShopIdForJob && chosenShopIdForJob === ownShopId) ||
             (targetShopPk && localFirst.CLIENT_ID && targetShopPk === localFirst.CLIENT_ID)
         )
+      const customerDropOffTime =
+        wrapper.querySelector('#new-job-dropoff-time')?.value.trim() || ''
       const resolvedShopName = isStaffBooking
         ? localFirst.state.profile?.shopName || chosenShopMeta?.shopName || ''
         : chosenShopMeta?.shopName ||

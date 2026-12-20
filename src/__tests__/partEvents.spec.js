@@ -2,7 +2,7 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { resetTestEnv } from './testSetup.js'
 import localFirst from '../localFirst.js'
-import { derivePartStates } from '../core/partEvents.js'
+import { derivePartStates, createPartEventsFromAwaiting } from '../core/partEvents.js'
 import { renderAwaitingPartsHtml } from '../views/jobs/AwaitingPartsPanel.js'
 import { renderJobView } from '../views/JobView.js'
 
@@ -307,6 +307,63 @@ describe('part event log', () => {
       cleanup()
       container.remove()
     }
+  })
+
+  it('removes a waiting part with the remove button and records the removal', async () => {
+    localFirst.setRole('shop', { displayName: 'Marcus', shopName: 'Camden Cycles' })
+    await localFirst.saveJob({
+      id: 'job_ui_remove_part',
+      name: 'Remove Job',
+      status: 'ToDo',
+      services: []
+    })
+    await localFirst.addJobAwaitingPart('job_ui_remove_part', {
+      title: 'Inner Tube',
+      num: 1
+    })
+
+    const container = document.createElement('div')
+    document.body.appendChild(container)
+    const cleanup = renderJobView(container, {}, { id: 'job_ui_remove_part' })
+    try {
+      await vi.waitFor(() => {
+        expect(container.querySelector('[data-awaiting-part-remove]')).not.toBeNull()
+      })
+      container.querySelector('[data-awaiting-part-remove]').click()
+      await vi.waitFor(() => {
+        expect(localFirst.getJobAwaitingParts('job_ui_remove_part')).toHaveLength(0)
+      })
+      const job = localFirst.state.jobs.find((j) => j.id === 'job_ui_remove_part')
+      expect(job.partEvents.map((event) => event.type)).toEqual(['request', 'remove'])
+      expect(derivePartStates(job)).toHaveLength(0)
+    } finally {
+      cleanup()
+      container.remove()
+    }
+  })
+
+  it('builds events for a new job from its awaiting parts', () => {
+    const events = createPartEventsFromAwaiting(
+      [
+        { partId: 'part_new_1', title: 'New Tube', num: 1, status: 'ordered' },
+        { title: 'New Pad', num: 2, status: 'needs_order' }
+      ],
+      'Alex'
+    )
+    expect(events).toHaveLength(2)
+    expect(events[0]).toMatchObject({
+      type: 'order',
+      key: 'id:part_new_1',
+      partId: 'part_new_1',
+      qty: 1,
+      by: 'Alex'
+    })
+    expect(events[1]).toMatchObject({
+      type: 'request',
+      key: 'title:new pad',
+      qty: 2,
+      by: 'Alex'
+    })
   })
 
   it('shows ordered-by metadata in the awaiting panel', () => {

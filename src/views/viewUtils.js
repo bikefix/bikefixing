@@ -1,4 +1,5 @@
 export { escapeHtml, escapeAttr, rawHtml, html, formatMoney, calcPrice, roleLabelFor, roleIconFor, syncAppUser } from './utils/textFormat.js'
+export { formatUserError } from '../core/errorMessages.js'
 export { shopIdToSlug, slugToShopId, getShopStorefrontPath, getShopBookingPath, getShopCheckInPath, preserveEmulatorQuery, navigateApp, isBookingRoutePath } from './utils/shopRoutes.js'
 export { renderBikeHistoryEntryHtml, triggerFileDownload, verifySignOffBadges } from './utils/historyBadges.js'
 export { captureInputDrafts, restoreInputDrafts, hasActiveAudioPlayback, createBackgroundRenderGuard } from './utils/inputDrafts.js'

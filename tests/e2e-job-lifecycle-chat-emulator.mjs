@@ -70,6 +70,13 @@ async function sendAndWaitForChat(senderPage, receiverPage, text) {
   )
 }
 
+async function confirmReadyModal(page) {
+  await page.waitForSelector('#ready-message-input', { state: 'visible' })
+  await page.fill('#ready-message-input', 'All fitted, gears indexed and test-ridden smooth — ready for collection.')
+  await page.click('#btn-ready-message-confirm')
+  await page.waitForSelector('#btn-ready-message-confirm', { state: 'hidden' })
+}
+
 async function run() {
   const server = await startPreviewServer()
   let browser
@@ -289,6 +296,7 @@ async function run() {
     // ------------------------------------------------------------------
     await watchBeat('Stage 5 (Ready): Drivetrain fitted & test-ridden — Shop moves status to Ready...')
     await selectJobDetailStatus(shopPage, 'Ready')
+    await confirmReadyModal(shopPage)
     await waitForStatus(shopPage, 'Ready')
     await waitForStatus(custPage, 'Ready')
 

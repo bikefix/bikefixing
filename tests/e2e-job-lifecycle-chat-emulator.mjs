@@ -295,7 +295,7 @@ async function run() {
     // 6. STAGE 5: AwaitingCustomer -> Ready
     // ------------------------------------------------------------------
     await watchBeat('Stage 5 (Ready): Drivetrain fitted & test-ridden — Shop moves status to Ready...')
-    await selectJobDetailStatus(shopPage, 'Ready')
+    await selectJobDetailStatus(shopPage, 'Ready', { confirmReadyModal: false })
     await confirmReadyModal(shopPage)
     await waitForStatus(shopPage, 'Ready')
     await waitForStatus(custPage, 'Ready')

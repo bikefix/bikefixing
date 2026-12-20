@@ -557,8 +557,10 @@ export async function waitForVerifiedSignOff(page, timeout = 15000) {
 
 /**
  * Opens the JobView status dropdown (if closed) and clicks the requested stage button.
+ * When moving to 'Ready' as Workshop staff, confirms the Ready Message modal automatically
+ * unless `options.confirmReadyModal === false`.
  */
-export async function selectJobDetailStatus(page, status) {
+export async function selectJobDetailStatus(page, status, options = {}) {
   await page.waitForSelector('[data-testid="btn-status-dropdown"]')
   const stepSel = `[data-status-step="${status}"]`
   if (!(await page.isVisible(stepSel))) {
@@ -566,4 +568,18 @@ export async function selectJobDetailStatus(page, status) {
     await page.waitForSelector(stepSel, { state: 'visible' })
   }
   await page.click(stepSel)
+  if (status === 'Ready' && options.confirmReadyModal !== false) {
+    const confirmSel = '#btn-ready-message-confirm'
+    const modalVisible = await page
+      .waitForSelector(confirmSel, { state: 'visible', timeout: 3000 })
+      .then(() => true)
+      .catch(() => false)
+    if (modalVisible) {
+      if (typeof options.readyMessage === 'string') {
+        await page.fill('#ready-message-input', options.readyMessage)
+      }
+      await page.click(confirmSel)
+      await page.waitForSelector(confirmSel, { state: 'hidden' })
+    }
+  }
 }

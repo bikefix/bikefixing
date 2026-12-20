@@ -17,6 +17,7 @@
  */
 import { spawn, spawnSync } from 'node:child_process'
 import fs from 'node:fs'
+import net from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -106,6 +107,23 @@ async function clearEmulatorFirestore() {
   } catch {
     // Ignore if emulator DB is already empty or restarting
   }
+}
+
+function isPortListening(port, host = '127.0.0.1', timeoutMs = 400) {
+  return new Promise((resolve) => {
+    const socket = net.createConnection({ port, host })
+    let settled = false
+    const done = (result) => {
+      if (settled) return
+      settled = true
+      socket.destroy()
+      resolve(result)
+    }
+    socket.setTimeout(timeoutMs)
+    socket.once('connect', () => done(true))
+    socket.once('timeout', () => done(false))
+    socket.once('error', () => done(false))
+  })
 }
 
 function runSingleSuiteProcess(suitePath, env, timeoutMs) {
@@ -396,53 +414,84 @@ async function main() {
   let anyFailed = false
 
   if (activeEmulatorSuites.length > 0) {
-    const java21Home = findJava21Home()
-    if (java21Home === null) {
+    const [firestoreRunning, functionsRunning] = await Promise.all([
+      isPortListening(8080),
+      isPortListening(5001)
+    ])
+
+    if (firestoreRunning && functionsRunning) {
+      console.log(
+        `\n[e2e-runner] Reusing running Firestore (8080) + Functions (5001) emulators for ${activeEmulatorSuites.length} suite(s) (clearing Firestore before each)...\n`
+      )
+      const { allPassed } = await runSuitesSequentially(activeEmulatorSuites, {
+        env,
+        timeoutMs: effectiveSuiteTimeoutMs,
+        continueOnError,
+        clearDbBeforeEach: true,
+        label: 'emulator E2E'
+      })
+      if (!allPassed) {
+        anyFailed = true
+        if (!continueOnError) {
+          process.exit(1)
+        }
+      }
+    } else if (firestoreRunning || functionsRunning) {
+      const busy = firestoreRunning ? 'Firestore (8080)' : 'Functions (5001)'
+      const missing = firestoreRunning ? 'Functions (5001)' : 'Firestore (8080)'
       console.error(
-        'ERROR: Firebase Firestore Emulator requires Java 21+, but no Java 21+ JDK was found.'
+        `ERROR: ${busy} is already running, but ${missing} is not. Stop the existing emulator or start both with: firebase emulators:start --only firestore,functions`
       )
       process.exit(1)
-    }
-
-    if (java21Home) {
-      env.JAVA_HOME = java21Home
-      env.PATH = `${path.join(java21Home, 'bin')}${path.delimiter}${env.PATH || ''}`
-      console.log(`[e2e-runner] Using Java 21+ at ${java21Home}`)
-    }
-
-    const functionsBuilt = fs.existsSync(path.resolve('functions/lib/index.js'))
-    if (!skipBuild || !functionsBuilt) {
-      console.log('\n[e2e-runner] Compiling Cloud Functions TypeScript (functions/)...')
-      const fnBuild = spawnSync(npmCmd, ['--prefix', 'functions', 'run', 'build'], {
-        stdio: 'inherit',
-        env,
-        shell: isWin
-      })
-      if (fnBuild.status !== 0) {
-        process.exit(fnBuild.status || 1)
+    } else {
+      const java21Home = findJava21Home()
+      if (java21Home === null) {
+        console.error(
+          'ERROR: Firebase Firestore Emulator requires Java 21+, but no Java 21+ JDK was found.'
+        )
+        process.exit(1)
       }
-    }
 
-    const emulatorCmd = 'node tests/run-e2e-emulator.mjs --exec-emulator-suites'
-    const emuEnv = {
-      ...env,
-      E2E_INTERNAL_SUITES_JSON: JSON.stringify(activeEmulatorSuites),
-      E2E_INTERNAL_SUITE_TIMEOUT_MS: String(effectiveSuiteTimeoutMs),
-      E2E_INTERNAL_CONTINUE_ON_ERROR: continueOnError ? '1' : '0'
-    }
-    console.log(
-      `\n[e2e-runner] Running ${activeEmulatorSuites.length} Firestore + Functions Emulator E2E suite(s)...\n`
-    )
-    const firebaseCmd = isWin ? 'firebase.cmd' : 'firebase'
-    const emuRes = spawnSync(
-      firebaseCmd,
-      ['emulators:exec', '--only', 'firestore,functions', isWin ? `"${emulatorCmd}"` : emulatorCmd],
-      { stdio: 'inherit', env: emuEnv, shell: isWin }
-    )
-    if (emuRes.status !== 0) {
-      anyFailed = true
-      if (!continueOnError) {
-        process.exit(emuRes.status || 1)
+      if (java21Home) {
+        env.JAVA_HOME = java21Home
+        env.PATH = `${path.join(java21Home, 'bin')}${path.delimiter}${env.PATH || ''}`
+        console.log(`[e2e-runner] Using Java 21+ at ${java21Home}`)
+      }
+
+      const functionsBuilt = fs.existsSync(path.resolve('functions/lib/index.js'))
+      if (!skipBuild || !functionsBuilt) {
+        console.log('\n[e2e-runner] Compiling Cloud Functions TypeScript (functions/)...')
+        const fnBuild = spawnSync(npmCmd, ['--prefix', 'functions', 'run', 'build'], {
+          stdio: 'inherit',
+          env,
+          shell: isWin
+        })
+        if (fnBuild.status !== 0) {
+          process.exit(fnBuild.status || 1)
+        }
+      }
+
+      const emulatorCmd = 'node tests/run-e2e-emulator.mjs --exec-emulator-suites'
+      const emuEnv = {
+        ...env,
+        E2E_INTERNAL_SUITES_JSON: JSON.stringify(activeEmulatorSuites),
+        E2E_INTERNAL_SUITE_TIMEOUT_MS: String(effectiveSuiteTimeoutMs),
+        E2E_INTERNAL_CONTINUE_ON_ERROR: continueOnError ? '1' : '0'
+      }
+      console.log(
+        `\n[e2e-runner] Starting Firestore + Functions Emulator once for ${activeEmulatorSuites.length} E2E suite(s)...\n`
+      )
+      const firebaseCmd = isWin ? 'firebase.cmd' : 'firebase'
+      const emuRes = spawnSync(
+        firebaseCmd,
+        ['emulators:exec', '--only', 'firestore,functions', isWin ? `"${emulatorCmd}"` : emulatorCmd],
+        { stdio: 'inherit', env: emuEnv, shell: isWin }
+      )
+      if (emuRes.status !== 0) {
+        anyFailed = true
+        if (!continueOnError) {
+          process.exit(emuRes.status || 1)
+        }
       }
     }
   }

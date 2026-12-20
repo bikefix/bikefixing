@@ -278,6 +278,18 @@ export function renderLoginView(container, app) {
             </label>
 
             <label class="form-field" style="margin-top: 8px;">
+              <span>Default Ready Message</span>
+              <textarea
+                id="identity-default-ready-message"
+                data-testid="input-default-ready-message"
+                rows="2"
+                placeholder="e.g. Your bike is ready for collection!">${escapeAttr(profile.defaultReadyMessage || '')}</textarea>
+              <div class="panel-hint" style="margin: 4px 0 0; font-size: 0.82rem; color: var(--text-secondary);">
+                Shown to the customer when a job is moved to Ready. Pre-fills the ready message screen.
+              </div>
+            </label>
+
+            <label class="form-field" style="margin-top: 8px;">
               <span>Shop Location</span>
               <div class="input-with-icon" style="display: flex; gap: 6px; align-items: center; flex-wrap: wrap;">
                 <input
@@ -428,6 +440,10 @@ export function renderLoginView(container, app) {
         : paymentTermsRaw !== undefined
           ? paymentTermsRaw
           : localFirst.state.profile?.paymentTerms || ''
+    const defaultReadyMessage =
+      targetRole === 'customer'
+        ? localFirst.state.profile?.defaultReadyMessage || ''
+        : wrapper.querySelector('#identity-default-ready-message')?.value.trim() || ''
     const geohashRaw = wrapper.querySelector('#identity-geohash')?.value.trim()
 
     const commitProfile = (resolvedGeohash) => {
@@ -440,6 +456,7 @@ export function renderLoginView(container, app) {
         businessAddress,
         vatNumber,
         paymentTerms,
+        defaultReadyMessage,
         geohash: resolvedGeohash
       })
       updateAppUser()

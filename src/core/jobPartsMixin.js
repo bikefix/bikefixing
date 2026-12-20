@@ -1,5 +1,12 @@
 import { STATUSES, hashNow, getStatus } from './geoPricing.js'
 import { normalizeAwaitingPartStatus } from './awaitingParts.js'
+import {
+  appendPartEvent,
+  derivePartStates,
+  getAwaitingPartEntries,
+  getPartEventKey,
+  syncJobPartStates
+} from './partEvents.js'
 
 export class JobPartsMethods {
   addJobLabour(jobId, { title = 'Workshop Labour', hours = 1, rate = 40, price } = {}) {
@@ -156,22 +163,71 @@ export class JobPartsMethods {
       typeof jobOrId === 'string'
         ? (this.state.jobs || []).find((h) => h.id === jobOrId)
         : jobOrId
-    if (!job || !Array.isArray(job.awaitingParts)) return []
-    return job.awaitingParts.map((p) => this._normalizeAwaitingPartEntry(p)).filter(Boolean)
+    if (!job) return []
+    return getAwaitingPartEntries(derivePartStates(job))
+  }
+
+  _partEventActor() {
+    return String(
+      this.state?.profile?.displayName ||
+        this.state?.profile?.shopName ||
+        this.state?.role ||
+        'Workshop'
+    )
   }
 
   _syncJobStatusWithAwaitingParts(job) {
-    const parts = Array.isArray(job.awaitingParts) ? job.awaitingParts : []
+    const parts = derivePartStates(job).filter((state) => state.status !== 'arrived')
     let desired
     if (parts.length === 0) {
       desired = getStatus(job) === 'AwaitingParts' ? 'ToDo' : null
     } else {
-      const allOrdered = parts.every((p) => p.status === 'ordered')
+      const allOrdered = parts.every((state) => state.status === 'ordered')
       desired = allOrdered ? 'AwaitingParts' : 'ToDo'
     }
     if (desired && desired !== getStatus(job)) {
       this._setJobStatusFromAwaitingParts(job, desired)
     }
+  }
+
+  _returnJobFromAwaitingParts(job) {
+    if (getStatus(job) !== 'AwaitingParts') return
+    const prevStatus = STATUSES.reduce((best, st) => {
+      if (st === 'AwaitingParts') return best
+      const h = job[st]
+      if (h && (!best || String(h) >= String(job[best]))) return st
+      return best
+    }, null)
+    const returnStatus =
+      prevStatus && STATUSES.includes(prevStatus) && prevStatus !== 'AwaitingParts'
+        ? prevStatus
+        : 'Booked'
+    const currentMaxHash = STATUSES.reduce((maxH, st) => {
+      if (job[st] && job[st] >= maxH) return job[st]
+      return maxH
+    }, '')
+    let nextHash = hashNow()
+    if (currentMaxHash && nextHash <= currentMaxHash) {
+      nextHash = (parseInt(currentMaxHash, 36) + 1).toString(36)
+    }
+    job[returnStatus] = nextHash
+    job.status = returnStatus
+    job.updatedAt = Math.max(Date.now(), Number(job.updatedAt || 0) + 1)
+    const statusLabel =
+      {
+        Booked: 'Booked',
+        ToDo: 'To-Do',
+        AwaitingCustomer: 'Awaiting Customer',
+        AwaitingParts: 'Awaiting Parts',
+        Ready: 'Ready',
+        Collected: 'Collected',
+        filed: 'Filed'
+      }[returnStatus] || returnStatus
+    this.postConversationMessage(
+      job,
+      `All awaited parts have arrived. Job moved back to ${statusLabel}.`,
+      { senderName: 'Workshop' }
+    )
   }
 
   _setJobStatusFromAwaitingParts(job, status) {
@@ -193,20 +249,50 @@ export class JobPartsMethods {
     if (!job || this.isJobWorkLocked(job)) return Promise.resolve(null)
     const entry = this._normalizeAwaitingPartEntry(part)
     if (!entry) return Promise.resolve(null)
-    if (!Array.isArray(job.awaitingParts)) job.awaitingParts = []
+    const states = syncJobPartStates(job)
     const normalizedTitle = entry.title.toLowerCase()
-    const existing = job.awaitingParts.find((p) => {
-      if (!p || typeof p !== 'object') return false
-      if (String(p.title || '').trim().toLowerCase() === normalizedTitle) return true
-      return Boolean(entry.partId) && String(p.partId || '') === entry.partId
-    })
+    const existing = states.find(
+      (state) =>
+        (state.partId && entry.partId && state.partId === entry.partId) ||
+        String(state.title || '').trim().toLowerCase() === normalizedTitle
+    )
+    const actor = this._partEventActor()
     if (existing) {
-      const current = Number(existing.num) > 0 ? Number(existing.num) : 1
-      existing.num = Math.min(999, current + entry.num)
-      existing.title = entry.title
-      if (entry.partId) existing.partId = entry.partId
+      const qty = Math.min(999, existing.qty + entry.num)
+      if (existing.status === 'arrived') {
+        appendPartEvent(job, {
+          type: 'request',
+          key: existing.key,
+          partId: existing.partId || entry.partId,
+          title: existing.title || entry.title,
+          qty,
+          by: actor
+        })
+      } else {
+        const type = existing.status === 'ordered' ? 'order' : 'request'
+        const amends =
+          existing.status === 'ordered'
+            ? existing.openOrderId || existing.openRequestId
+            : existing.openRequestId || existing.openOrderId
+        appendPartEvent(job, {
+          type,
+          key: existing.key,
+          partId: existing.partId || entry.partId,
+          title: existing.title || entry.title,
+          qty,
+          by: actor,
+          amends: amends || undefined
+        })
+      }
     } else {
-      job.awaitingParts.push(entry)
+      appendPartEvent(job, {
+        type: entry.status === 'ordered' ? 'order' : 'request',
+        key: getPartEventKey(entry),
+        partId: entry.partId,
+        title: entry.title,
+        qty: entry.num,
+        by: actor
+      })
     }
     return this.saveJob(job).then(() => this.getJobAwaitingParts(job))
   }
@@ -214,127 +300,100 @@ export class JobPartsMethods {
   removeJobAwaitingPart(jobId, partKey) {
     const job = (this.state.jobs || []).find((h) => h.id === jobId)
     if (!job || this.isJobWorkLocked(job)) return Promise.resolve(null)
-    if (!Array.isArray(job.awaitingParts)) return Promise.resolve([])
     const key = String(partKey || '').trim()
     if (!key) return Promise.resolve(this.getJobAwaitingParts(job))
-    const matchesKey = (p) => {
-      if (!p || typeof p !== 'object') return false
-      const entryKey = p.partId
-        ? `id:${String(p.partId)}`
-        : `title:${String(p.title || '').trim().toLowerCase()}`
-      return entryKey === key
-    }
-    const next = job.awaitingParts.filter((p) => !matchesKey(p))
-    if (next.length === job.awaitingParts.length) return Promise.resolve(this.getJobAwaitingParts(job))
-    if (next.length > 0) job.awaitingParts = next
-    else delete job.awaitingParts
+    const states = syncJobPartStates(job)
+    const entry = states.find((state) => state.key === key)
+    if (!entry) return Promise.resolve(this.getJobAwaitingParts(job))
+    appendPartEvent(job, {
+      type: 'remove',
+      key: entry.key,
+      partId: entry.partId,
+      title: entry.title,
+      qty: entry.qty,
+      by: this._partEventActor()
+    })
     return this.saveJob(job).then(() => this.getJobAwaitingParts(job))
   }
 
   setJobAwaitingPartStatus(jobId, partKey, status) {
     const job = (this.state.jobs || []).find((h) => h.id === jobId)
     if (!job || this.isJobWorkLocked(job)) return Promise.resolve(null)
-    if (!Array.isArray(job.awaitingParts)) return Promise.resolve([])
-    const key = String(partKey || '').trim()
     const nextStatus = normalizeAwaitingPartStatus(status)
-    const idx = job.awaitingParts.findIndex((p) => {
-      if (!p || typeof p !== 'object') return false
-      const entryKey = p.partId
-        ? `id:${String(p.partId)}`
-        : `title:${String(p.title || '').trim().toLowerCase()}`
-      return key ? entryKey === key : false
-    })
-    if (idx < 0) return Promise.resolve(this.getJobAwaitingParts(job))
-    const entry = this._normalizeAwaitingPartEntry(job.awaitingParts[idx])
+    const states = syncJobPartStates(job)
+    const entry = states.find((state) => state.key === String(partKey || '').trim())
     if (!entry) return Promise.resolve(this.getJobAwaitingParts(job))
+    if (nextStatus === entry.status) return Promise.resolve(this.getJobAwaitingParts(job))
 
-    if (nextStatus !== 'arrived') {
-      job.awaitingParts[idx] = { ...entry, status: nextStatus }
-      this._syncJobStatusWithAwaitingParts(job)
+    if (nextStatus === 'arrived') {
+      if (!Array.isArray(job.services)) job.services = []
+      const normalizedTitle = entry.title.toLowerCase()
+      const hasService = job.services.some(
+        (s) =>
+          s &&
+          s.type !== 'labour' &&
+          ((entry.partId && s.partId === entry.partId) ||
+            String(s.title || '').trim().toLowerCase() === normalizedTitle)
+      )
+      if (!hasService) {
+        const cataloguePart = entry.partId ? this.getPart(entry.partId) : null
+        const itemPrice = Number(cataloguePart?.itemPrice) || 0
+        const labourPrice = Number(cataloguePart?.labourPrice) || 0
+        const unitPrice =
+          Number(cataloguePart?.price) > 0
+            ? Number(cataloguePart.price)
+            : itemPrice + labourPrice
+        job.services.push({
+          id: 'prt_' + Date.now().toString(36) + '_' + Math.random().toString(36).substring(2, 6),
+          type: 'part',
+          ...(entry.partId ? { partId: entry.partId } : {}),
+          title: entry.title,
+          itemPrice,
+          labourPrice,
+          price: unitPrice,
+          num: entry.qty
+        })
+      }
+
+      appendPartEvent(job, {
+        type: 'arrival',
+        key: entry.key,
+        partId: entry.partId,
+        title: entry.title,
+        qty: entry.qty,
+        by: this._partEventActor()
+      })
+      this.postConversationMessage(
+        job,
+        `Arrived: ${entry.title}${entry.qty > 1 ? ` \u00d7${entry.qty}` : ''}.`,
+        { senderName: 'Workshop' }
+      )
+
+      if (
+        derivePartStates(job).every((state) => state.status === 'arrived') &&
+        getStatus(job) === 'AwaitingParts'
+      ) {
+        this._returnJobFromAwaitingParts(job)
+      }
+
       return this.saveJob(job).then(() => this.getJobAwaitingParts(job))
     }
 
-    // Arrived is transient: note it in the chat, make sure the part is back in
-    // the normal Parts & Labour list, then remove it from the waiting list.
-    if (!Array.isArray(job.services)) job.services = []
-    const normalizedTitle = entry.title.toLowerCase()
-    const hasService = job.services.some(
-      (s) =>
-        s &&
-        s.type !== 'labour' &&
-        ((entry.partId && s.partId === entry.partId) ||
-          String(s.title || '').trim().toLowerCase() === normalizedTitle)
-    )
-    if (!hasService) {
-      const cataloguePart = entry.partId ? this.getPart(entry.partId) : null
-      const itemPrice = Number(cataloguePart?.itemPrice) || 0
-      const labourPrice = Number(cataloguePart?.labourPrice) || 0
-      const unitPrice =
-        Number(cataloguePart?.price) > 0
-          ? Number(cataloguePart.price)
-          : itemPrice + labourPrice
-      job.services.push({
-        id: 'prt_' + Date.now().toString(36) + '_' + Math.random().toString(36).substring(2, 6),
-        type: 'part',
-        ...(entry.partId ? { partId: entry.partId } : {}),
-        title: entry.title,
-        itemPrice,
-        labourPrice,
-        price: unitPrice,
-        num: entry.num
-      })
-    }
-
-    const remaining = job.awaitingParts.filter((_, i) => i !== idx)
-    if (remaining.length > 0) job.awaitingParts = remaining
-    else delete job.awaitingParts
-
-    this.postConversationMessage(
-      job,
-      `Arrived: ${entry.title}${entry.num > 1 ? ` \u00d7${entry.num}` : ''}.`,
-      { senderName: 'Workshop' }
-    )
-
-    // When the last awaited part arrives, move the job back to the status it was in before.
-    if (!job.awaitingParts && getStatus(job) === 'AwaitingParts') {
-      const prevStatus = STATUSES.reduce((best, st) => {
-        if (st === 'AwaitingParts') return best
-        const h = job[st]
-        if (h && (!best || String(h) >= String(job[best]))) return st
-        return best
-      }, null)
-      const returnStatus =
-        prevStatus && STATUSES.includes(prevStatus) && prevStatus !== 'AwaitingParts'
-          ? prevStatus
-          : 'Booked'
-      const currentMaxHash = STATUSES.reduce((maxH, st) => {
-        if (job[st] && job[st] >= maxH) return job[st]
-        return maxH
-      }, '')
-      let nextHash = hashNow()
-      if (currentMaxHash && nextHash <= currentMaxHash) {
-        nextHash = (parseInt(currentMaxHash, 36) + 1).toString(36)
-      }
-      job[returnStatus] = nextHash
-      job.status = returnStatus
-      job.updatedAt = Math.max(Date.now(), Number(job.updatedAt || 0) + 1)
-      const statusLabel =
-        {
-          Booked: 'Booked',
-          ToDo: 'To-Do',
-          AwaitingCustomer: 'Awaiting Customer',
-          AwaitingParts: 'Awaiting Parts',
-          Ready: 'Ready',
-          Collected: 'Collected',
-          filed: 'Filed'
-        }[returnStatus] || returnStatus
-      this.postConversationMessage(
-        job,
-        `All awaited parts have arrived. Job moved back to ${statusLabel}.`,
-        { senderName: 'Workshop' }
-      )
-    }
-
+    const type = nextStatus === 'ordered' ? 'order' : 'request'
+    const amends =
+      nextStatus === 'ordered'
+        ? entry.openOrderId || entry.openRequestId
+        : entry.openRequestId || entry.openOrderId
+    appendPartEvent(job, {
+      type,
+      key: entry.key,
+      partId: entry.partId,
+      title: entry.title,
+      qty: entry.qty,
+      by: this._partEventActor(),
+      amends: amends || undefined
+    })
+    this._syncJobStatusWithAwaitingParts(job)
     return this.saveJob(job).then(() => this.getJobAwaitingParts(job))
   }
 }

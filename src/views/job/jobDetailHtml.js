@@ -22,6 +22,37 @@ import {
 } from '../jobs/RoleExtrasPanel.js'
 import { renderAwaitingPartsHtml } from '../jobs/AwaitingPartsPanel.js'
 
+export function renderReadyMessageModalHtml({ job, defaultMessage, currentMessage }) {
+  const initial = currentMessage || defaultMessage || 'Your bike is ready for collection!'
+  return `
+    <div class="card edit-card ready-message-modal" data-testid="ready-message-modal">
+      <div class="card-title">
+        <h3>&#128690; Set Ready Message for ${escapeHtml(job.name)}</h3>
+      </div>
+      <div class="card-text">
+        <p class="panel-hint" style="margin: 0 0 8px;">
+          Customise the message sent to the customer when this bike is marked Ready.
+        </p>
+        <label class="form-field" style="margin: 0;">
+          <span>Ready Message</span>
+          <textarea
+            id="ready-message-input"
+            data-testid="ready-message-input"
+            rows="3"
+            style="width: 100%;">${escapeHtml(initial)}</textarea>
+        </label>
+        <div class="panel-hint" style="margin: 6px 0 0; font-size: 0.82rem; color: var(--text-secondary);">
+          Leave blank to use the default: <strong>${escapeHtml(defaultMessage || 'Your bike is ready for collection!')}</strong>
+        </div>
+      </div>
+      <div class="card-actions" style="justify-content: flex-end; gap: 8px;">
+        <button type="button" id="btn-ready-message-cancel" data-testid="btn-ready-message-cancel" class="btn btn-secondary btn-sm">Cancel</button>
+        <button type="button" id="btn-ready-message-confirm" data-testid="btn-ready-message-confirm" class="btn btn-primary btn-sm">Set &amp; Move to Ready</button>
+      </div>
+    </div>
+  `
+}
+
 export function renderJobDetailHtml({
   job, role, isCustomer, st,
   isReadOnly, isShared, links, linkedBike,

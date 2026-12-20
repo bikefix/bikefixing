@@ -271,6 +271,7 @@ export class RolesMethods {
       'businessAddress',
       'vatNumber',
       'paymentTerms',
+      'defaultReadyMessage',
       'bookingEncryptionPublicKey',
       'bookingEncryptionPrivateKeyJwk'
     ]

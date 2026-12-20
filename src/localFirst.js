@@ -53,6 +53,7 @@ import { ShopPagesMethods } from './core/shopPagesMixin.js'
 import { ChatMethods } from './core/chatMixin.js'
 import { SyncSharingMethods } from './core/syncSharingMixin.js'
 import { JobsMethods } from './core/jobsMixin.js'
+import { normalizePartEvents, seedPartEventsFromAwaitingParts } from './core/partEvents.js'
 import { SignOffMethods } from './core/signOffMixin.js'
 import { CustomerCsvMethods } from './core/customerCsvMixin.js'
 import { CustomersMethods } from './core/customersMixin.js'
@@ -502,6 +503,9 @@ class LocalFirstCore extends EventTarget {
         .map((p) => this._normalizeAwaitingPartEntry(p))
         .filter(Boolean)
     }
+    if (Array.isArray(habit.partEvents)) {
+      base.partEvents = normalizePartEvents(habit.partEvents)
+    }
     if (habit.InProgress && (!habit.ToDo || String(habit.InProgress) > String(habit.ToDo))) {
       base.ToDo = habit.InProgress
     }
@@ -746,6 +750,7 @@ class LocalFirstCore extends EventTarget {
         businessAddress: parsed.profile.businessAddress || '',
         vatNumber: parsed.profile.vatNumber || '',
         paymentTerms: parsed.profile.paymentTerms || '',
+        defaultReadyMessage: parsed.profile.defaultReadyMessage || '',
         bookingEncryptionPublicKey: parsed.profile.bookingEncryptionPublicKey || '',
         bookingEncryptionPrivateKeyJwk: parsed.profile.bookingEncryptionPrivateKeyJwk || '',
         instantBookingEnabled: Boolean(parsed.profile.instantBookingEnabled),
@@ -1022,6 +1027,19 @@ class LocalFirstCore extends EventTarget {
                 .filter(Boolean)
             }
           : {}),
+        ...(() => {
+          const restoredPartEvents = Array.isArray(h.partEvents)
+            ? normalizePartEvents(h.partEvents)
+            : []
+          const restoredAwaiting = Array.isArray(h.awaitingParts) ? h.awaitingParts : []
+          const partEvents =
+            restoredPartEvents.length > 0
+              ? restoredPartEvents
+              : restoredAwaiting.length > 0
+                ? seedPartEventsFromAwaitingParts(restoredAwaiting, h.updatedAt)
+                : restoredPartEvents
+          return partEvents.length > 0 ? { partEvents } : {}
+        })(),
         ...(typeof h.chatDraft === 'string' && h.chatDraft
           ? { chatDraft: h.chatDraft }
           : {}),

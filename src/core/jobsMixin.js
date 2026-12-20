@@ -1,6 +1,7 @@
 import { STATUSES, hashNow, normalizeJobStatus, getStatus } from './geoPricing.js'
 import { createInitialState } from './stateSchema.js'
 import { logger } from './logger.js'
+import { syncJobPartStates } from './partEvents.js'
 
 export class JobsMethods {
   saveJob(jobData, options = {}) {
@@ -14,6 +15,9 @@ export class JobsMethods {
 
     const existingIdx = habit.id ? this.state.jobs.findIndex((h) => h.id === habit.id) : -1
     const existingJob = existingIdx >= 0 ? this.state.jobs[existingIdx] : null
+    if (existingJob && !Array.isArray(habit.partEvents) && Array.isArray(existingJob.partEvents)) {
+      habit.partEvents = existingJob.partEvents
+    }
     if (existingJob && !options.allowInternalSync) {
       if (this.isJobLockedForCustomer(existingJob)) {
         if (!this._isWalkInCustomerContactPatchAllowed(existingJob, options)) {
@@ -123,6 +127,9 @@ export class JobsMethods {
       })
     }
     if (!habit.logs) habit.logs = {}
+    if (Array.isArray(habit.partEvents) || (Array.isArray(habit.awaitingParts) && habit.awaitingParts.length > 0)) {
+      syncJobPartStates(habit)
+    }
 
     const isPendingExternalBooking = Boolean(
       habit.booking &&
@@ -258,7 +265,7 @@ export class JobsMethods {
     return firestorePromise
   }
 
-  updateJobStatus(jobId, rawNewStatus, note = '') {
+  updateJobStatus(jobId, rawNewStatus, note = '', readyMessage = '') {
     const newStatus = normalizeJobStatus(rawNewStatus)
     if (!newStatus) return Promise.resolve(false)
     const job = (this.state.jobs || []).find((h) => h.id === jobId)
@@ -303,6 +310,10 @@ export class JobsMethods {
           job.theBike.phone = bikePhone
         }
       }
+    }
+
+    if (newStatus === 'Ready' && readyMessage) {
+      job.readyMessage = readyMessage
     }
 
     const todayKey = this.getTodayKey()

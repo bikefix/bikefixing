@@ -4,6 +4,7 @@ import { emptyOtherDraft } from '../otherPart.js'
 import { bindProfileConflictEvents } from '../conflictPrompt.js'
 import {
   escapeHtml,
+  formatUserError,
   roleLabelFor,
   slugToShopId,
   verifySignOffBadges,
@@ -20,6 +21,7 @@ import { createJobsViewHelpers } from './jobs/jobsViewHelpers.js'
 import { bindJobsListEvents } from './jobs/jobsListEvents.js'
 import { bindJobsViewSubscriptions } from './jobs/jobsSubscriptions.js'
 import { buildCustomerIndex } from './jobs/CustomersPanel.js'
+import { renderReadyMessageModalHtml } from './job/jobDetailHtml.js'
 
 export { renderRoleOnboarding }
 
@@ -187,6 +189,8 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
   let activeShareModalJobId = null
   let showDeskCheckInModal = initialRouteSection === 'desk-qr'
   let deskCheckInPrintPlacard = false
+  let showReadyMessageModal = false
+  let pendingReadyJobId = ''
   let deskCheckInKeyReady = false
   let deskCheckInInitInFlight = false
   let activeDeskCheckInToken = ''
@@ -293,6 +297,8 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
     showCreateForm: { get: () => showCreateForm, set: (value) => { showCreateForm = value } },
     showCustomersPanel: { get: () => showCustomersPanel, set: (value) => { showCustomersPanel = value } },
     showDeskCheckInModal: { get: () => showDeskCheckInModal, set: (value) => { showDeskCheckInModal = value } },
+    showReadyMessageModal: { get: () => showReadyMessageModal, set: (value) => { showReadyMessageModal = value } },
+    pendingReadyJobId: { get: () => pendingReadyJobId, set: (value) => { pendingReadyJobId = value } },
     showImportForm: { get: () => showImportForm, set: (value) => { showImportForm = value } },
     showPartsCatalogue: { get: () => showPartsCatalogue, set: (value) => { showPartsCatalogue = value } },
     showRoleSwitcher: { get: () => showRoleSwitcher, set: (value) => { showRoleSwitcher = value } },
@@ -622,6 +628,48 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
       showDeskCheckInModal, showImportForm, showPartsCatalogue, showPendingSection,
       showShopPages, statusFilter, visibleBikesLimit, visibleJobsLimit
     })
+
+    if (showReadyMessageModal && !isCustomer) {
+      const readyJob = (localFirst.state.jobs || []).find((j) => j.id === pendingReadyJobId)
+      const defaultMessage = localFirst.state?.profile?.defaultReadyMessage || ''
+      if (readyJob) {
+        wrapper.insertAdjacentHTML('beforeend', renderReadyMessageModalHtml({
+          job: readyJob,
+          defaultMessage,
+          currentMessage: readyJob.readyMessage || ''
+        }))
+
+        const cancelBtn = wrapper.querySelector('#btn-ready-message-cancel')
+        const confirmBtn = wrapper.querySelector('#btn-ready-message-confirm')
+        const msgInput = wrapper.querySelector('#ready-message-input')
+        if (cancelBtn) {
+          cancelBtn.addEventListener('click', () => {
+            ctx.showReadyMessageModal = false
+            ctx.pendingReadyJobId = ''
+            ctx.render()
+          })
+        }
+        if (confirmBtn && msgInput) {
+          confirmBtn.addEventListener('click', () => {
+            const message = msgInput.value.trim()
+            const targetId = ctx.pendingReadyJobId
+            ctx.showReadyMessageModal = false
+            ctx.pendingReadyJobId = ''
+            localFirst.updateJobStatus(targetId, 'Ready', message, message)
+              .then(() => {
+                ctx.statusBannerMsg = `Moved "${readyJob.name}" to Ready.`
+                ctx.statusBannerType = 'success'
+                ctx.render()
+              })
+              .catch((err) => {
+                ctx.statusBannerMsg = formatUserError(err, { kind: 'shared_job' })
+                ctx.statusBannerType = 'error'
+                ctx.render()
+              })
+          })
+        }
+      }
+    }
 
     const partsAddForm = wrapper.querySelector('[data-testid="parts-add-form"]')
     const partsTable = wrapper.querySelector('[data-testid="parts-catalogue-table"]')

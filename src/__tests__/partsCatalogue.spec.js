@@ -403,6 +403,12 @@ describe('Parts Catalogue, Pictures & Storefront Pages — parts catalogue', () 
     await new Promise((r) => setTimeout(r, 15))
     detailContainer.querySelector('[data-status-step="Ready"]').click()
     await new Promise((r) => setTimeout(r, 15))
+    const confirmReady = detailContainer.querySelector('#btn-ready-message-confirm')
+    if (confirmReady) {
+      confirmReady.click()
+      await new Promise((r) => setTimeout(r, 15))
+    }
+    await new Promise((r) => setTimeout(r, 15))
 
     const updatedJob = localFirst.state.habits.find((h) => h.id === 'job_edit_1')
     expect(updatedJob.customer.name).toBe('Chris Evans')

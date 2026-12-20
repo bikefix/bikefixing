@@ -907,6 +907,11 @@ describe('Parts Catalogue, Pictures & Storefront Pages — parts UI, pricing & j
 
       // Select Ready -> updates status, marks Ready active, keeps Booked & ToDo completed, and closes dropdown
       el.querySelector('[data-status-step="Ready"]').click()
+      const confirmReady = el.querySelector('#btn-ready-message-confirm')
+      if (confirmReady) {
+        confirmReady.click()
+        await new Promise((r) => setTimeout(r, 15))
+      }
       const triggerAfter = el.querySelector('[data-testid="btn-status-dropdown"]')
       const menuAfter = el.querySelector('[data-testid="status-dropdown-menu"]')
       expect(triggerAfter.textContent.trim()).toContain('Ready')

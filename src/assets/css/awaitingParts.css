@@ -52,6 +52,13 @@
   opacity: 0.8;
 }
 
+.awaiting-part-meta {
+  flex-basis: 100%;
+  font-size: 0.72rem;
+  font-weight: 500;
+  opacity: 0.8;
+}
+
 .awaiting-part-state,
 .awaiting-part-state-pill {
   padding: 2px 8px;

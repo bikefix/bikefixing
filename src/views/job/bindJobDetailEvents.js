@@ -23,6 +23,7 @@ import { bindChatMarkdownPreview } from '../chat/chatHelpers.js'
 import { bindVoiceRecorderDom } from '../chat/voiceRecorder.js'
 import { MECH_REPAIR_BUNDLES, BENCH_CHECK_ITEMS } from '../jobs/RoleExtrasPanel.js'
 import { bindAwaitingPartsEvents } from '../jobs/AwaitingPartsPanel.js'
+import { derivePartStates } from '../../core/partEvents.js'
 
 export function bindJobDetailEvents(wrapper, job, ctx) {
     wrapper.querySelector('#btn-cancel-detail-job-fields')?.addEventListener('click', () => {
@@ -188,6 +189,12 @@ export function bindJobDetailEvents(wrapper, job, ctx) {
             localFirst.isFeatureEnabled('recCustomerRecall'))
         ) {
           ctx.statusBanner = `Handover Alert: Remember to collect courtesy loaner item (${currentJob.loanerTag})!`
+        }
+        if (nextSt === 'Ready' && localFirst.state.role !== 'customer') {
+          ctx.pendingReadyJobId = currentJob.id
+          ctx.showReadyMessageModal = true
+          ctx.render()
+          return
         }
         localFirst.updateJobStatus(currentJob.id, nextSt)
         ctx.render()
@@ -488,17 +495,13 @@ export function bindJobDetailEvents(wrapper, job, ctx) {
           const isLabour = srv.type === 'labour'
           const srvTitle = String(srv.title || '').trim()
           const normalizedTitle = srvTitle.toLowerCase()
-          const alreadyAwaiting =
-            !isLabour &&
-            localFirst
-              .getJobAwaitingParts(currentJob)
-              .some(
-                (p) =>
-                  (srv.partId && p.partId === srv.partId) ||
-                  String(p.title || '')
-                    .trim()
-                    .toLowerCase() === normalizedTitle
-              )
+          const partState = derivePartStates(currentJob).find(
+            (state) =>
+              (srv.partId && state.partId === srv.partId) ||
+              String(state.title || '').trim().toLowerCase() === normalizedTitle
+          )
+          const alreadyAwaiting = Boolean(partState) && partState.status !== 'arrived'
+          const alreadyArrived = Boolean(partState) && partState.status === 'arrived'
           const actions = []
           if (!isLabour) {
             actions.push(
@@ -508,7 +511,13 @@ export function bindJobDetailEvents(wrapper, job, ctx) {
                     testId: 'service-context-already-waiting',
                     disabled: true
                   }
-                : {
+                : alreadyArrived
+                  ? {
+                      label: 'Already arrived',
+                      testId: 'service-context-already-arrived',
+                      disabled: true
+                    }
+                  : {
                     label: 'Waiting for this part',
                     testId: 'service-context-awaiting',
                     attrs: { 'data-await-part-index': idx },

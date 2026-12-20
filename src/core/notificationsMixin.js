@@ -409,7 +409,9 @@ export class NotificationsMethods {
           prefKey = 'ready'
           eventKey = `status_${docId || jobId}_Ready_${targetJob?.Ready || timestamp}`
           title = `Bike Ready: ${jobName}`
-          text = `${jobName} is Ready for collection at ${shopName}!`
+          text = targetJob?.readyMessage
+            ? `${jobName} — ${targetJob.readyMessage}`
+            : `${jobName} is Ready for collection at ${shopName}!`
         } else if (nextStatus === 'AwaitingCustomer' && nextStatus !== prevStatus) {
           prefKey = 'awaitingCustomer'
           eventKey = `status_${docId || jobId}_AwaitingCustomer_${targetJob?.AwaitingCustomer || timestamp}`

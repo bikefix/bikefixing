@@ -23,6 +23,7 @@ export { buildPrintableTicketHtml }
 import { buildSharedJobParticipants, renderSharedJobParticipantsHtml } from './job/sharedParticipants.js'
 import { renderJobDetailHtml } from './job/jobDetailHtml.js'
 import { bindJobDetailEvents } from './job/bindJobDetailEvents.js'
+import { renderReadyMessageModalHtml } from './job/jobDetailHtml.js'
 
 export function renderJobView(container, app, params = {}) {
   const jobId = params.id || ''
@@ -45,6 +46,8 @@ export function renderJobView(container, app, params = {}) {
   let detailOtherDraft = emptyOtherDraft()
   let statusDropdownOpen = false
   let jobMoreOpen = false
+  let showReadyMessageModal = false
+  let pendingReadyJobId = ''
   let jobDraftSaveTimer = null
   let isDestroyed = false
   const serviceContextMenu = createLongPressContextMenu(wrapper)
@@ -402,6 +405,44 @@ export function renderJobView(container, app, params = {}) {
       statusBanner, statusDropdownOpen, voiceRecorder, jobMoreOpen
     })
 
+    if (showReadyMessageModal && !isCustomer) {
+      const readyJob = (localFirst.state.jobs || []).find((j) => j.id === pendingReadyJobId) || job
+      const defaultMessage = localFirst.state?.profile?.defaultReadyMessage || ''
+      wrapper.insertAdjacentHTML('beforeend', renderReadyMessageModalHtml({
+        job: readyJob,
+        defaultMessage,
+        currentMessage: readyJob.readyMessage || ''
+      }))
+
+      const cancelBtn = wrapper.querySelector('#btn-ready-message-cancel')
+      const confirmBtn = wrapper.querySelector('#btn-ready-message-confirm')
+      const msgInput = wrapper.querySelector('#ready-message-input')
+      if (cancelBtn) {
+        cancelBtn.addEventListener('click', () => {
+          ctx.showReadyMessageModal = false
+          ctx.pendingReadyJobId = ''
+          ctx.render()
+        })
+      }
+      if (confirmBtn && msgInput) {
+        confirmBtn.addEventListener('click', () => {
+          const message = msgInput.value.trim()
+          const targetId = ctx.pendingReadyJobId
+          ctx.showReadyMessageModal = false
+          ctx.pendingReadyJobId = ''
+          localFirst.updateJobStatus(targetId, 'Ready', message, message)
+            .then(() => {
+              ctx.statusBanner = `Moved "${readyJob.name}" to Ready.`
+              ctx.render()
+            })
+            .catch((err) => {
+              ctx.statusBanner = formatUserError(err, { kind: 'shared_job' })
+              ctx.render()
+            })
+        })
+      }
+    }
+
     // Restore any in-progress draft input values before binding events so filtered lists reflect them
     const restoredChatInput = wrapper.querySelector('#chat-msg-input')
     if (restoredChatInput) {
@@ -459,6 +500,8 @@ export function renderJobView(container, app, params = {}) {
     statusBanner: { get: () => statusBanner, set: (value) => { statusBanner = value } },
     statusDropdownOpen: { get: () => statusDropdownOpen, set: (value) => { statusDropdownOpen = value } },
     jobMoreOpen: { get: () => jobMoreOpen, set: (value) => { jobMoreOpen = value } },
+    showReadyMessageModal: { get: () => showReadyMessageModal, set: (value) => { showReadyMessageModal = value } },
+    pendingReadyJobId: { get: () => pendingReadyJobId, set: (value) => { pendingReadyJobId = value } },
     syncJobVoiceControls: { get: () => syncJobVoiceControls, set: (value) => { syncJobVoiceControls = value } },
   })
 

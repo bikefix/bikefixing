@@ -1,35 +1,31 @@
 import localFirst, { getStatus } from '../../localFirst.js'
 import { escapeAttr, escapeHtml } from '../viewUtils.js'
+import { deriveAwaitingPartsForJob } from '../../core/partEvents.js'
 import {
   AWAITING_PART_STATUSES,
   AWAITING_PART_STATUS_LABELS
 } from '../../core/awaitingParts.js'
 
+function formatPartEventDate(at) {
+  const timestamp = Number(at)
+  if (!Number.isFinite(timestamp) || timestamp <= 0) return ''
+  return new Date(timestamp).toLocaleDateString(undefined, {
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric'
+  })
+}
+
 export function getAwaitingPartKey(entry = {}) {
-  if (!entry || typeof entry !== 'object') return ''
+  if (!entry) return ''
+  if (entry.key) return String(entry.key)
   if (entry.partId) return `id:${String(entry.partId)}`
   return `title:${String(entry.title || '').trim().toLowerCase()}`
 }
 
 export function getAwaitingPartsForJob(job) {
-  if (!job || !Array.isArray(job.awaitingParts)) return []
-  return job.awaitingParts
-    .map((entry) => {
-      if (!entry || typeof entry !== 'object') return null
-      const title = String(entry.title || '').trim()
-      if (!title) return null
-      const num = Number(entry.num) > 0 ? Math.floor(Number(entry.num)) : 1
-      const status = AWAITING_PART_STATUSES.includes(entry.status)
-        ? entry.status
-        : 'needs_order'
-      return {
-        partId: String(entry.partId || '').trim(),
-        title,
-        num,
-        status
-      }
-    })
-    .filter(Boolean)
+  if (!job) return []
+  return deriveAwaitingPartsForJob(job)
 }
 
 function renderStateControl(entry, canEdit) {
@@ -60,10 +56,17 @@ function renderStateControl(entry, canEdit) {
 
 function renderAwaitingPartChip(entry, canEdit) {
   const key = getAwaitingPartKey(entry)
+  const meta =
+    entry.status === 'ordered' && entry.orderedBy
+      ? `Ordered by ${escapeHtml(entry.orderedBy)}${entry.orderedAt ? ` \u00b7 ${escapeHtml(formatPartEventDate(entry.orderedAt))}` : ''}`
+      : entry.status === 'needs_order' && entry.requestedBy
+        ? `Requested by ${escapeHtml(entry.requestedBy)}${entry.requestedAt ? ` \u00b7 ${escapeHtml(formatPartEventDate(entry.requestedAt))}` : ''}`
+        : ''
   return `
     <span class="awaiting-part-chip" data-testid="awaiting-part-chip" data-awaiting-part-key="${escapeAttr(key)}">
       <span class="awaiting-part-name">${escapeHtml(entry.title)}</span>
       ${entry.num > 1 ? `<span class="awaiting-part-qty">&times;${entry.num}</span>` : ''}
+      ${meta ? `<span class="awaiting-part-meta">${meta}</span>` : ''}
       ${renderStateControl(entry, canEdit)}
       ${
         canEdit

@@ -32,6 +32,7 @@ import {
 } from '../viewUtils.js'
 import { filterCustomersList, formatBikeShortLabel } from './CustomersPanel.js'
 import { logger } from '../../core/logger.js'
+import { createPartEventsFromAwaiting } from '../../core/partEvents.js'
 import {
   AWAITING_PART_STATUSES,
   AWAITING_PART_STATUS_LABELS,
@@ -1343,6 +1344,12 @@ export function bindNewJobFormEvents(wrapper, ctx) {
         : hasAwaitingParts
           ? 'ToDo'
           : initialStatus
+      const partEvents = hasAwaitingParts
+        ? createPartEventsFromAwaiting(
+            awaitingParts,
+            localFirst.state?.profile?.displayName || ''
+          )
+        : []
 
       const chosenShopIdForJob =
         localFirst.state.role === 'customer'
@@ -1438,6 +1445,7 @@ export function bindNewJobFormEvents(wrapper, ctx) {
         email: custEmail,
         services,
         ...(awaitingParts.length > 0 ? { awaitingParts } : {}),
+        ...(partEvents.length > 0 ? { partEvents } : {}),
         ...(Number.isFinite(maxPrice) && maxPrice > 0 ? { maxPrice } : {}),
         due,
         status: effectiveStatus,

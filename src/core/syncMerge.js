@@ -8,6 +8,11 @@ import {
   mergeStaffNames,
   normalizeRoleNames
 } from './geoPricing.js'
+import {
+  derivePartStates,
+  getAwaitingPartEntries,
+  mergePartEventLists
+} from './partEvents.js'
 
 export function splitPayloadIntoBuckets(payload, currentYear = CURRENT_YEAR) {
   const src = payload || {}
@@ -75,6 +80,7 @@ export function splitPayloadIntoBuckets(payload, currentYear = CURRENT_YEAR) {
             businessAddress: src.profile.businessAddress || '',
             vatNumber: src.profile.vatNumber || '',
             paymentTerms: src.profile.paymentTerms || '',
+            defaultReadyMessage: src.profile.defaultReadyMessage || '',
             bookingEncryptionPublicKey: src.profile.bookingEncryptionPublicKey || '',
             bookingEncryptionPrivateKeyJwk: src.profile.bookingEncryptionPrivateKeyJwk || '',
             instantBookingEnabled: Boolean(src.profile.instantBookingEnabled),
@@ -303,6 +309,15 @@ function mergeJobRecord(
     services: mergedServices,
     chat: mergedChat,
     logs: mergeJobLogs(pClone.logs, secondary.logs)
+  }
+  const mergedPartEvents = mergePartEventLists(pClone, secondary)
+  const mergedPartStates = derivePartStates({ partEvents: mergedPartEvents })
+  const mergedAwaitingParts = getAwaitingPartEntries(mergedPartStates)
+  if (mergedAwaitingParts.length > 0) merged.awaitingParts = mergedAwaitingParts
+  else delete merged.awaitingParts
+  if (mergedPartEvents.length > 0) merged.partEvents = mergedPartEvents
+  else if (Array.isArray(pClone.partEvents) || Array.isArray(secondary.partEvents)) {
+    merged.partEvents = []
   }
   if (!mergedEnd && merged.conversationEnded) {
     delete merged.conversationEnded

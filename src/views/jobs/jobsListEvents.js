@@ -20,7 +20,14 @@ export function bindJobsListEvents(wrapper, ctx) {
     wrapper.querySelectorAll('[data-action="change-status"]').forEach((sel) => {
       sel.addEventListener('change', () => {
         const jobId = sel.getAttribute('data-job-id')
-        localFirst.updateJobStatus(jobId, sel.value)
+        const nextSt = sel.value
+        if (nextSt === 'Ready' && localFirst.state.role !== 'customer') {
+          ctx.pendingReadyJobId = jobId
+          ctx.showReadyMessageModal = true
+          ctx.render()
+          return
+        }
+        localFirst.updateJobStatus(jobId, nextSt)
       })
     })
 

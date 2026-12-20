@@ -280,6 +280,33 @@ async function main() {
     return
   }
 
+  if (rawArgs.includes('--start-emulators')) {
+    const java21Home = findJava21Home()
+    if (java21Home === null) {
+      console.error(
+        'ERROR: Firebase Firestore Emulator requires Java 21+, but no Java 21+ JDK was found.'
+      )
+      process.exit(1)
+    }
+    const emuEnv = {
+      ...process.env,
+      METADATA_SERVER_DETECTION: process.env.METADATA_SERVER_DETECTION || 'none'
+    }
+    if (java21Home) {
+      emuEnv.JAVA_HOME = java21Home
+      emuEnv.PATH = `${path.join(java21Home, 'bin')}${path.delimiter}${emuEnv.PATH || ''}`
+      console.log(`[e2e-runner] Using Java 21+ at ${java21Home}`)
+    }
+    const isWin = process.platform === 'win32'
+    const firebaseCmd = isWin ? 'firebase.cmd' : 'firebase'
+    const res = spawnSync(firebaseCmd, ['emulators:start', '--only', 'firestore,functions'], {
+      stdio: 'inherit',
+      env: emuEnv,
+      shell: isWin
+    })
+    process.exit(res.status || 0)
+  }
+
   const filters = []
   let functionsOnly = false
   let listOnly = false

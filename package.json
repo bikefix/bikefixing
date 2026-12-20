@@ -1,6 +1,6 @@
 {
   "name": "bikefix",
-  "version": "3.11.8",
+  "version": "3.11.10",
   "private": true,
   "type": "module",
   "scripts": {
@@ -9,7 +9,7 @@
     "preview": "vite preview",
     "lan-sync": "node scripts/lan-sync-server.js",
     "mcp:public": "node scripts/mcp-public-server.mjs",
-    "emulators": "firebase emulators:start --only firestore,functions",
+    "emulators": "node tests/run-e2e-emulator.mjs --start-emulators",
     "test:unit": "vitest",
     "test:e2e:emulator": "node tests/run-e2e-emulator.mjs",
     "test:e2e:watch": "node tests/run-e2e-emulator.mjs --watch",

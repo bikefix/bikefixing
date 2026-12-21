@@ -2,6 +2,7 @@ import localFirst, { generateQRCodeSVG } from '../localFirst.js'
 import { bindProfileConflictEvents } from '../conflictPrompt.js'
 import { formatUserError } from '../core/errorMessages.js'
 import { STORAGE_KEYS, LEGACY_STORAGE_KEYS } from '../core/constants.js'
+import { normalizeLanSyncDiscovery } from '../core/lanDiscovery.js'
 import {
   syncAppUser,
   checkURLHashForDeviceSync,
@@ -22,6 +23,9 @@ export function renderSyncView(container, app) {
   container.appendChild(wrapper)
 
   localFirst.loadState()
+  let lanDiscoverySignature = JSON.stringify(
+    normalizeLanSyncDiscovery(localFirst.state?.lanSyncDiscovery)
+  )
 
   let publicKeyStr = localFirst.CLIENT_ID || ''
   let feedbackMsg = ''
@@ -37,6 +41,7 @@ export function renderSyncView(container, app) {
   let pendingRevokeTarget = null
   let revokeInProgress = false
   let enablingFirestoreInFlight = false
+  let lanDiscoveryStatus = ''
   let destroyed = false
   let feedbackEpoch = 0
 
@@ -54,6 +59,7 @@ export function renderSyncView(container, app) {
     loadIdbCachedShops,
     updateAppUser,
     isFirestoreShareMode,
+    discoverLanServer,
     bgRenderGuard
   }
   Object.defineProperties(ctx, {
@@ -71,6 +77,7 @@ export function renderSyncView(container, app) {
     pendingRevokeTarget: { get: () => pendingRevokeTarget, set: (value) => { pendingRevokeTarget = value } },
     revokeInProgress: { get: () => revokeInProgress, set: (value) => { revokeInProgress = value } },
     enablingFirestoreInFlight: { get: () => enablingFirestoreInFlight, set: (value) => { enablingFirestoreInFlight = value } },
+    lanDiscoveryStatus: { get: () => lanDiscoveryStatus, set: (value) => { lanDiscoveryStatus = value } },
     destroyed: { get: () => destroyed, set: (value) => { destroyed = value } },
     feedbackEpoch: { get: () => feedbackEpoch, set: (value) => { feedbackEpoch = value } },
   })
@@ -205,6 +212,11 @@ export function renderSyncView(container, app) {
             'success'
           )
           render()
+          if (localFirst.SyncManager.isTargetEnabled('localLan')) {
+            discoverLanServer({
+              preferredUrl: localFirst.SyncTargets.LocalLAN.getServerUrl()
+            }).catch(() => {})
+          }
         }
       })
       .catch((err) => {
@@ -254,6 +266,17 @@ export function renderSyncView(container, app) {
       if (detail.type === 'multi_device_sync' || detail.type === 'signing_key_restored') {
         loadDeviceStatus()
       }
+      if (detail.type === 'multi_device_sync' && localFirst.SyncManager.isTargetEnabled('localLan')) {
+        const nextDiscoverySignature = JSON.stringify(
+          normalizeLanSyncDiscovery(localFirst.state?.lanSyncDiscovery)
+        )
+        if (nextDiscoverySignature !== lanDiscoverySignature) {
+          lanDiscoverySignature = nextDiscoverySignature
+          discoverLanServer({
+            preferredUrl: localFirst.SyncTargets.LocalLAN.getServerUrl()
+          }).catch(() => {})
+        }
+      }
       const activeTag = document.activeElement?.tagName?.toUpperCase()
       if (
         activeTag !== 'INPUT' &&
@@ -287,6 +310,59 @@ export function renderSyncView(container, app) {
       localStorage.getItem(STORAGE_KEYS.SYNC_SHARE_MODE) ||
       localStorage.getItem(LEGACY_STORAGE_KEYS.SYNC_SHARE_MODE)
     ) === 'true'
+  }
+
+  function discoverLanServer({ preferredUrl = '', enableAfterDiscovery = false } = {}) {
+    lanDiscoveryStatus = 'Looking for the workshop LAN sync node…'
+    bgRenderGuard.schedule()
+    return localFirst.SyncTargets.LocalLAN.discoverServer(preferredUrl ? [preferredUrl] : [])
+      .then((result) => {
+        if (!result) {
+          throw new Error(
+            'No LAN sync node was found. Check that the node is running on this Wi-Fi, or enter its URL manually.'
+          )
+        }
+        if (destroyed) return result
+
+        const nextDiscovery = normalizeLanSyncDiscovery(result.discovery)
+        const previousDiscovery = normalizeLanSyncDiscovery(localFirst.state?.lanSyncDiscovery)
+        const discoveryChanged =
+          nextDiscovery.port !== previousDiscovery.port ||
+          nextDiscovery.protocol !== previousDiscovery.protocol ||
+          nextDiscovery.serverUrl !== previousDiscovery.serverUrl ||
+          JSON.stringify(nextDiscovery.addresses) !== JSON.stringify(previousDiscovery.addresses)
+        localFirst.state.lanSyncDiscovery = discoveryChanged
+          ? nextDiscovery
+          : previousDiscovery
+        lanDiscoverySignature = JSON.stringify(localFirst.state.lanSyncDiscovery)
+        if (
+          result.serverUrl &&
+          result.serverUrl !== localFirst.SyncTargets.LocalLAN.getServerUrl()
+        ) {
+          localFirst.SyncTargets.LocalLAN.setServerUrl(result.serverUrl)
+        }
+        if (enableAfterDiscovery && !localFirst.SyncManager.isTargetEnabled('localLan')) {
+          localFirst.SyncManager.toggleTarget('localLan', true, { skipAutoSync: true })
+        }
+        if (localFirst.SyncManager.isTargetEnabled('localLan')) {
+          localFirst.SyncTargets.LocalLAN.startLiveSync()
+        }
+        if (discoveryChanged) localFirst.saveState()
+        lanDiscoveryStatus = `LAN node found at ${result.serverUrl}.`
+        bgRenderGuard.schedule()
+        if (enableAfterDiscovery && localFirst.SyncManager.settings.passphrase) {
+          return localFirst.SyncManager.pullAndMergeAll({
+            detectConflicts: true,
+            throwOnTargetError: true
+          }).then(() => result)
+        }
+        return result
+      })
+      .catch((err) => {
+        lanDiscoveryStatus = err.message || 'LAN sync node discovery failed.'
+        bgRenderGuard.schedule()
+        throw err
+      })
   }
 
   function render({ resetSyncCodeInput = false } = {}) {
@@ -329,7 +405,7 @@ export function renderSyncView(container, app) {
     wrapper.innerHTML = renderSyncPageHtml({
       cachedIdbPublicShops, conflictStrategy, deviceStatus, displayedPassphrase,
       displayedSyncCode, feedbackMsg, feedbackType, firestoreEnabled,
-      hasPassphrase, isShareMode, lanEnabled, lanUrl,
+      hasPassphrase, isShareMode, lanDiscoveryStatus, lanEnabled, lanUrl,
       oneTimeRecoveryCode, pairedSummary, pairingInProgress, pairingUrl, pendingImportBackup,
       pendingRevokeTarget, publicKeyStr, qrSvgHtml, revokeInProgress,
       showMasterPassphrase, storageStatus, syncCode
@@ -376,6 +452,10 @@ export function renderSyncView(container, app) {
   }
 
   render()
+  if (localFirst.SyncManager.isTargetEnabled('localLan')) {
+    discoverLanServer({ preferredUrl: localFirst.SyncTargets.LocalLAN.getServerUrl() })
+      .catch(() => {})
+  }
   return () => {
     destroyed = true
     unsubSyncChange()

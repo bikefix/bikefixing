@@ -680,6 +680,13 @@ describe('Public Shops, Map & Verification — shop sync, pictures & import/expo
     localFirst.setCustomerLocation({ geohash: 'gcpvj0du', radiusKm: 20 })
     localFirst.SyncTargets.Firestore.setSyncCode('SHOP-CAMDEN1')
     localFirst.SyncTargets.LocalLAN.setServerUrl('http://192.168.1.42:8787')
+    localFirst.state.lanSyncDiscovery = {
+      addresses: ['192.168.1.42'],
+      port: 8787,
+      protocol: 'http:',
+      serverUrl: 'http://192.168.1.42:8787',
+      updatedAt: 123
+    }
     localFirst.SyncManager.settings.passphrase = 'super-secret-master-key'
     localFirst.SyncManager.settings.enabledTargets = ['firestore', 'localLan']
     localFirst.SyncManager.saveSyncSettings()
@@ -723,6 +730,13 @@ describe('Public Shops, Map & Verification — shop sync, pictures & import/expo
       syncCode: 'SHOP-CAMDEN1',
       enabledTargets: ['firestore', 'localLan'],
       lanServerUrl: 'http://192.168.1.42:8787',
+      lanSyncDiscovery: {
+        addresses: ['192.168.1.42'],
+        port: 8787,
+        protocol: 'http:',
+        serverUrl: 'http://192.168.1.42:8787',
+        updatedAt: 123
+      },
       shareMode: false
     })
     // Security: plaintext master passphrase must never leak into exported JSON
@@ -821,6 +835,7 @@ describe('Public Shops, Map & Verification — shop sync, pictures & import/expo
     expect(localFirst.state.profile.roleNames.shop).toBe('Marcus')
     expect(localFirst.SyncTargets.Firestore.getExistingSyncCode()).toBe('SHOP-CAMDEN1')
     expect(localFirst.SyncTargets.LocalLAN.getServerUrl()).toBe('http://192.168.1.42:8787')
+    expect(localFirst.state.lanSyncDiscovery.addresses).toEqual(['192.168.1.42'])
     expect(localFirst.SyncManager.settings.enabledTargets).toEqual(['firestore', 'localLan'])
     // Jobs still untouched because jobs was unchecked
     expect((localFirst.state.jobs || []).map((j) => j.id)).toEqual(['job_brighton_1'])

@@ -460,7 +460,7 @@ The server exposes a tiny, zero-knowledge HTTP + Server-Sent Events (SSE) API:
 
 | Method & Path | Description |
 | :--- | :--- |
-| `GET /health` | Health check (`{ ok: true, mode: "zero-knowledge-lan-sync", buckets: ["jobs","bikes","parts","pages"] }`). |
+| `GET /health` | Health check, including the node's non-internal IPv4 addresses and listening port for automatic discovery. |
 | `GET /workshop_sync/:code/buckets` | Fetch all 4 encrypted buckets (`jobs`, `bikes`, `parts`, `pages`) in one request. |
 | `GET /workshop_sync/:code/:bucket` | Fetch a single encrypted bucket (`jobs`, `bikes`, `parts`, or `pages`). |
 | `PUT /workshop_sync/:code/:bucket` | Upload a new `ENC:...` blob for that bucket. Verified with ECDSA P-256 signature + channel `ownerPublicKey` / `allowedPublicKeys` / `pairingProof` (rejects unauthorized or revoked keys with `401`/`403`). |
@@ -490,13 +490,19 @@ The server exposes a tiny, zero-knowledge HTTP + Server-Sent Events (SSE) API:
 ### 5.5 Pairing Workshop Devices to the Pi
 1. Open Bikefix on your primary workshop device and go to **Data Sync** (`/sync`).
 2. Enter and save a strong **Master Encryption Passphrase**.
-3. Under **Local Wi-Fi Sync (No Cloud / No Firebase)**, enter your Pi's URL (e.g. `http://192.168.1.50:8787`) and click **Save & Test LAN**. *(Leave Firestore Cloud Sync disabled if you want 100% LAN-only workshop sync; saving or changing your Sync Channel Code preserves LAN-only mode.)*
+3. Under **Local Wi-Fi Sync (No Cloud / No Firebase)**, enable LAN Sync. Bikefix checks for a sync node on the same computer, then tests the node's advertised IP addresses. Its discovery settings are included in encrypted workshop sync so other authorized workshop devices can try the same addresses. You can still enter the Pi's URL manually and click **Save & Test LAN**. *(Leave Firestore Cloud Sync disabled if you want 100% LAN-only workshop sync; saving or changing your Sync Channel Code preserves LAN-only mode.)*
 4. To add a reception PC or mechanic tablet, toggle **Pair Another Device** and scan the offline **QR code** (`#sync?code=...&pass=...&lan=...&lp=...`). It configures the passphrase, sync code, LAN URL, and owner-signed `pairingProof` in one scan.
 
-### 5.6 HTTPS / Mixed-Content Note
-If you load Bikefix from an `https://` public URL (instead of `http://localhost` or serving the app on your LAN), browsers block `http://192.168.x.x` requests as mixed content. Two easy fixes:
-1. **Tailscale HTTPS** (recommended): Run `tailscale serve https / http://127.0.0.1:8787` on the Raspberry Pi to get a valid `https://<pi-name>.<tailnet>.ts.net` certificate automatically.
-2. **Local Reverse Proxy (Caddy)** or **Serve `dist/` on the same Pi**: Serve the built Bikefix static files (`npm run build` -> `dist/`) directly from the Pi over LAN so both the web app and sync API share the same origin.
+### 5.6 HTTPS Is Essential for Browser-Based LAN Discovery
+
+**Use HTTPS for both the Bikefix app and the LAN sync endpoint whenever possible.** When Bikefix is loaded from an `https://` site, browsers generally block requests from the page to an `http://192.168.x.x` sync node as mixed content. Browser local-network permissions and private-network access rules can also restrict discovery. Automatic discovery cannot bypass those browser protections, and behavior can vary by browser.
+
+Recommended approaches:
+1. **Tailscale HTTPS**: Run `tailscale serve https / http://127.0.0.1:8787` on the Raspberry Pi. Use the resulting `https://<pi-name>.<tailnet>.ts.net` address, whose certificate is trusted by clients on the tailnet.
+2. **HTTPS reverse proxy**: Put Caddy or another TLS reverse proxy in front of the sync server, using a hostname and certificate trusted by every workshop device.
+3. **Same-origin hosting on the Pi**: Serve Bikefix and the sync API through the same origin. This avoids mixed-content requests, but plain HTTP is still not encrypted in transit; prefer HTTPS.
+
+Do not disable browser security warnings or change the public Bikefix site to HTTP as a workaround. Although workshop data is end-to-end encrypted, HTTPS also protects the connection and lets browsers verify the LAN endpoint. On a trusted LAN, plain HTTP may work when both the app and sync server are accessed over HTTP, but it is not the recommended setup.
 
 ### 5.7 Automated Nightly Backups on the Raspberry Pi
 Because `/var/lib/bikefix/workshop-sync.json` is already end-to-end encrypted, you can safely back it up every night to a USB stick or cloud drive via `cron` (`crontab -e`):

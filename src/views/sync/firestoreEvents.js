@@ -292,15 +292,36 @@ export function bindFirestoreEvents(wrapper, ctx) {
     wrapper.querySelector('#toggle-lan-sync')?.addEventListener('change', (e) => {
       const enabled = Boolean(e.target.checked)
       const urlVal = wrapper.querySelector('#input-lan-sync-url')?.value.trim() || ''
-      if (urlVal && localFirst.SyncTargets.LocalLAN) {
-        localFirst.SyncTargets.LocalLAN.setServerUrl(urlVal)
+      if (!enabled) {
+        localFirst.SyncManager.toggleTarget('localLan', false)
+        ctx.setFeedback('Local Wi-Fi LAN Sync disabled.', 'info')
+        ctx.render()
+        return
       }
-      localFirst.SyncManager.toggleTarget('localLan', enabled)
-      ctx.setFeedback(
-        enabled ? 'Local Wi-Fi LAN Sync enabled.' : 'Local Wi-Fi LAN Sync disabled.',
-        enabled ? 'success' : 'info'
-      )
-      ctx.render()
+      const connect = urlVal
+        ? localFirst.SyncTargets.LocalLAN.testConnection(urlVal).then(() =>
+            ctx.discoverLanServer({ preferredUrl: urlVal, enableAfterDiscovery: true })
+          )
+        : ctx.discoverLanServer({ enableAfterDiscovery: true })
+      connect
+        .then(() => {
+          if (ctx.destroyed) return
+          ctx.setFeedback('Local Wi-Fi LAN Sync enabled and connected.', 'success')
+          ctx.render()
+        })
+        .catch((err) => {
+          if (ctx.destroyed) return
+          e.target.checked = false
+          ctx.setFeedback(
+            formatUserError(err, {
+              kind: 'lan',
+              syncCode: localFirst.SyncTargets.Firestore.getExistingSyncCode(),
+              lanUrl: urlVal
+            }),
+            'error'
+          )
+          ctx.render()
+        })
     })
 
     wrapper.querySelector('#btn-save-lan-sync')?.addEventListener('click', () => {
@@ -314,21 +335,13 @@ export function bindFirestoreEvents(wrapper, ctx) {
         return
       }
       const lanActionEpoch = ++ctx.feedbackEpoch
-      localFirst.SyncTargets.LocalLAN.setServerUrl(urlVal)
       localFirst.SyncTargets.LocalLAN.testConnection(urlVal)
-        .then(() => {
-          if (!localFirst.SyncManager.isTargetEnabled('localLan')) {
-            localFirst.SyncManager.toggleTarget('localLan', true, { skipAutoSync: true })
-          }
-          localFirst.SyncTargets.LocalLAN.startLiveSync()
-          if (!localFirst.SyncManager.settings.passphrase) {
-            return Promise.resolve()
-          }
-          return localFirst.SyncManager.pullAndMergeAll({
-            detectConflicts: true,
-            throwOnTargetError: true
+        .then(() =>
+          ctx.discoverLanServer({
+            preferredUrl: urlVal,
+            enableAfterDiscovery: true
           })
-        })
+        )
         .then(() => {
           ctx.setFeedback(
             `Connected to Local LAN Sync Server (${urlVal})!`,
@@ -346,6 +359,24 @@ export function bindFirestoreEvents(wrapper, ctx) {
             }),
             'error',
             lanActionEpoch
+          )
+          ctx.render()
+        })
+    })
+
+    wrapper.querySelector('#btn-discover-lan-sync')?.addEventListener('click', () => {
+      ctx.discoverLanServer()
+        .then((result) => {
+          ctx.setFeedback(`Found Local LAN Sync Server (${result.serverUrl}).`, 'success')
+          ctx.render()
+        })
+        .catch((err) => {
+          ctx.setFeedback(
+            formatUserError(err, {
+              kind: 'lan',
+              syncCode: localFirst.SyncTargets.Firestore.getExistingSyncCode()
+            }),
+            'error'
           )
           ctx.render()
         })

@@ -54,6 +54,131 @@ describe('Sync, Encryption, LAN & Conflict Resolution — QR, LAN & device setti
     }
   })
 
+  it('auto-discovers a LAN node, enables LAN sync, and persists advertised addresses in shared state', async () => {
+    localFirst.setRole('shop', { displayName: 'Workshop Owner', shopName: 'Camden Bikefix' })
+    const target = localFirst.SyncTargets.LocalLAN
+    const reachableUrl = 'http://127.0.0.1:8787'
+    const testConnectionSpy = vi.spyOn(target, 'testConnection').mockImplementation((url) =>
+      url === reachableUrl
+        ? Promise.resolve({
+            ok: true,
+            service: 'bikefix-lan-sync',
+            addresses: ['192.168.1.52', '192.168.1.53'],
+            port: 8787
+          })
+        : Promise.reject(new Error('unreachable'))
+    )
+    const startLiveSpy = vi.spyOn(target, 'startLiveSync').mockImplementation(() => {})
+    const syncEl = document.createElement('div')
+    document.body.appendChild(syncEl)
+    const cleanup = renderSyncView(syncEl, {})
+
+    try {
+      const toggle = syncEl.querySelector('#toggle-lan-sync')
+      toggle.checked = true
+      toggle.dispatchEvent(new Event('change'))
+
+      await vi.waitFor(() => {
+        expect(localFirst.SyncManager.isTargetEnabled('localLan')).toBe(true)
+        expect(localFirst.state.lanSyncDiscovery.addresses).toEqual([
+          '192.168.1.52',
+          '192.168.1.53'
+        ])
+      })
+      expect(target.getServerUrl()).toBe('http://192.168.1.52:8787')
+      expect(JSON.parse(localStorage.getItem(STORAGE_KEYS.STATE)).lanSyncDiscovery.addresses).toEqual([
+        '192.168.1.52',
+        '192.168.1.53'
+      ])
+      expect(startLiveSpy).toHaveBeenCalled()
+    } finally {
+      cleanup()
+      syncEl.remove()
+      testConnectionSpy.mockRestore()
+      startLiveSpy.mockRestore()
+    }
+  })
+
+  it('connects to a shared LAN address automatically when an enabled device opens Data Sync', async () => {
+    localFirst.state.lanSyncDiscovery = {
+      addresses: ['192.168.1.61', '192.168.1.62'],
+      port: 8787,
+      protocol: 'http:',
+      serverUrl: '',
+      updatedAt: 123
+    }
+    localFirst.SyncManager.settings.enabledTargets = ['localLan']
+    localFirst.SyncManager.saveSyncSettings()
+    const target = localFirst.SyncTargets.LocalLAN
+    const testConnectionSpy = vi.spyOn(target, 'testConnection').mockImplementation((url) =>
+      url === 'http://192.168.1.61:8787'
+        ? Promise.resolve({
+            ok: true,
+            service: 'bikefix-lan-sync',
+            addresses: ['192.168.1.61', '192.168.1.62'],
+            port: 8787
+          })
+        : Promise.reject(new Error('unreachable'))
+    )
+    const startLiveSpy = vi.spyOn(target, 'startLiveSync').mockImplementation(() => {})
+    const syncEl = document.createElement('div')
+    document.body.appendChild(syncEl)
+    const cleanup = renderSyncView(syncEl, {})
+
+    try {
+      await vi.waitFor(() => {
+        expect(target.getServerUrl()).toBe('http://192.168.1.61:8787')
+      })
+      expect(startLiveSpy).toHaveBeenCalled()
+    } finally {
+      cleanup()
+      syncEl.remove()
+      testConnectionSpy.mockRestore()
+      startLiveSpy.mockRestore()
+    }
+  })
+
+  it('tries newly synchronized LAN addresses on devices that already have LAN Sync enabled', async () => {
+    localFirst.SyncManager.settings.enabledTargets = ['localLan']
+    localFirst.SyncManager.saveSyncSettings()
+    const target = localFirst.SyncTargets.LocalLAN
+    const testConnectionSpy = vi.spyOn(target, 'testConnection').mockImplementation((url) =>
+      url === 'http://192.168.1.71:8787'
+        ? Promise.resolve({
+            ok: true,
+            service: 'bikefix-lan-sync',
+            addresses: ['192.168.1.71'],
+            port: 8787
+          })
+        : Promise.reject(new Error('unreachable'))
+    )
+    const startLiveSpy = vi.spyOn(target, 'startLiveSync').mockImplementation(() => {})
+    const syncEl = document.createElement('div')
+    document.body.appendChild(syncEl)
+    const cleanup = renderSyncView(syncEl, {})
+
+    try {
+      localFirst.state.lanSyncDiscovery = {
+        addresses: ['192.168.1.71'],
+        port: 8787,
+        protocol: 'http:',
+        serverUrl: '',
+        updatedAt: Date.now()
+      }
+      localFirst.emitChange('multi_device_sync', { hasChanges: true })
+
+      await vi.waitFor(() => {
+        expect(target.getServerUrl()).toBe('http://192.168.1.71:8787')
+      })
+      expect(startLiveSpy).toHaveBeenCalled()
+    } finally {
+      cleanup()
+      syncEl.remove()
+      testConnectionSpy.mockRestore()
+      startLiveSpy.mockRestore()
+    }
+  })
+
   it('shows a Data Safety warning until sync or backup export, and renders printable Frame Tags & Customer Receipts', () => {
     localFirst.setRole('shop', { displayName: 'Camden Bikefix', geohash: 'gcpvj0du' })
     localFirst.saveHabit({
@@ -368,6 +493,13 @@ describe('Sync, Encryption, LAN & Conflict Resolution — QR, LAN & device setti
       showQuickLogOnStartup: true,
       backgroundSync: true,
       dayBoundaryMode: '4am',
+      lanSyncDiscovery: {
+        addresses: ['192.168.1.42', '192.168.1.43'],
+        port: 8787,
+        protocol: 'http:',
+        serverUrl: 'http://192.168.1.42:8787',
+        updatedAt: 4700
+      },
       allPreferences: {
         sortOrder: 'alphabetical',
         sortReverse: true,
@@ -419,6 +551,7 @@ describe('Sync, Encryption, LAN & Conflict Resolution — QR, LAN & device setti
     expect(restoredB.showQuickLogOnStartup).toBe(true)
     expect(restoredB.backgroundSync).toBe(true)
     expect(restoredB.dayBoundaryMode).toBe('4am')
+    expect(restoredB.lanSyncDiscovery).toEqual(deviceAPayload.lanSyncDiscovery)
     expect(restoredB.allPreferences).toEqual({
       sortOrder: 'alphabetical',
       sortReverse: true,
@@ -443,6 +576,7 @@ describe('Sync, Encryption, LAN & Conflict Resolution — QR, LAN & device setti
     expect(mergedViaLan.showQuickLogOnStartup).toBe(true)
     expect(mergedViaLan.backgroundSync).toBe(true)
     expect(mergedViaLan.dayBoundaryMode).toBe('4am')
+    expect(mergedViaLan.lanSyncDiscovery).toEqual(deviceAPayload.lanSyncDiscovery)
     expect(mergedViaLan.allPreferences.sortOrder).toBe('alphabetical')
     expect(mergedViaLan.selectedJobId).toBe('job_focus_42')
     expect(mergedViaLan.selectedYear).toBe(2026)

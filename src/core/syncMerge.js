@@ -13,6 +13,7 @@ import {
   getAwaitingPartEntries,
   mergePartEventLists
 } from './partEvents.js'
+import { normalizeLanSyncDiscovery } from './lanDiscovery.js'
 
 export function splitPayloadIntoBuckets(payload, currentYear = CURRENT_YEAR) {
   const src = payload || {}
@@ -52,6 +53,9 @@ export function splitPayloadIntoBuckets(payload, currentYear = CURRENT_YEAR) {
       showQuickLogOnStartup: Boolean(src.showQuickLogOnStartup),
       backgroundSync: Boolean(src.backgroundSync),
       dayBoundaryMode: src.dayBoundaryMode || 'midnight',
+      ...(src.lanSyncDiscovery !== undefined
+        ? { lanSyncDiscovery: normalizeLanSyncDiscovery(src.lanSyncDiscovery) }
+        : {}),
       allPreferences: src.allPreferences ? { ...src.allPreferences } : undefined
     },
     bikes: {
@@ -183,6 +187,9 @@ export function assembleBucketsIntoPayload(bucketMap = {}, currentYear = CURRENT
     deletedJobIds,
     ...(Array.isArray(jobsB.directChats) && jobsB.directChats.length > 0
       ? { directChats: jobsB.directChats }
+      : {}),
+    ...(jobsB.lanSyncDiscovery !== undefined
+      ? { lanSyncDiscovery: normalizeLanSyncDiscovery(jobsB.lanSyncDiscovery) }
       : {}),
     ...(Array.isArray(jobsB.deletedDirectChatIds) && jobsB.deletedDirectChatIds.length > 0
       ? { deletedDirectChatIds: jobsB.deletedDirectChatIds }
@@ -653,6 +660,20 @@ export function mergeStatePayloads(
     if (secondary[key] !== undefined) return secondary[key]
     return defaultVal
   }
+  const localLanSyncDiscovery = localPayload.lanSyncDiscovery
+  const remoteLanSyncDiscovery = remotePayload.lanSyncDiscovery
+  let lanSyncDiscovery
+  if (localLanSyncDiscovery !== undefined && remoteLanSyncDiscovery !== undefined) {
+    const localDiscoveryTs = Number(localLanSyncDiscovery?.updatedAt || 0) || 0
+    const remoteDiscoveryTs = Number(remoteLanSyncDiscovery?.updatedAt || 0) || 0
+    lanSyncDiscovery =
+      remoteDiscoveryTs > localDiscoveryTs ||
+      (remoteDiscoveryTs === localDiscoveryTs && remoteIsNewer)
+        ? remoteLanSyncDiscovery
+        : localLanSyncDiscovery
+  } else {
+    lanSyncDiscovery = localLanSyncDiscovery ?? remoteLanSyncDiscovery
+  }
 
   const primaryPrefs = remoteIsNewer
     ? remotePayload.allPreferences || {}
@@ -747,6 +768,9 @@ export function mergeStatePayloads(
     showQuickLogOnStartup: Boolean(pickSetting('showQuickLogOnStartup', false)),
     backgroundSync: Boolean(pickSetting('backgroundSync', false)),
     dayBoundaryMode: String(pickSetting('dayBoundaryMode', 'midnight') || 'midnight'),
+    ...(lanSyncDiscovery !== undefined
+      ? { lanSyncDiscovery: normalizeLanSyncDiscovery(lanSyncDiscovery) }
+      : {}),
     ...(mergedAllPreferences ? { allPreferences: mergedAllPreferences } : {}),
     ...(mergedCustomerLocation ? { customerLocation: mergedCustomerLocation } : {}),
     deletedBikeIds: mergedDeletedBikeIds,

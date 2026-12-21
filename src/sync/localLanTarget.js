@@ -289,7 +289,7 @@ export function createLocalLanSyncTarget(core) {
         serverUrl,
         updatedAt: Date.now()
       })
-      const discoveredServerUrl = serverUrl || candidateUrls[0] || ''
+      const discoveredServerUrl = serverUrl || candidateUrls[0] || reachable.candidate
       if (!discoveredServerUrl) return null
       return {
         serverUrl: discoveredServerUrl,

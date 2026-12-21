@@ -60,6 +60,18 @@ function getLocalLanAddresses() {
   return addrs
 }
 
+function getServerLanAddresses(server) {
+  const address = server.address()
+  if (!address || typeof address !== 'object') return []
+  if (address.address === '0.0.0.0' || address.address === '::') {
+    return getLocalLanAddresses()
+  }
+  if (address.family === 'IPv4' && !address.address.startsWith('127.')) {
+    return [address.address]
+  }
+  return []
+}
+
 function setCorsHeaders(res) {
   res.setHeader('Access-Control-Allow-Origin', '*')
   res.setHeader('Access-Control-Allow-Methods', 'GET, PUT, POST, OPTIONS')
@@ -443,7 +455,7 @@ export function createLanSyncServer(options = {}) {
       sendJson(res, 200, {
         ok: true,
         service: 'bikefix-lan-sync',
-        addresses: getLocalLanAddresses(),
+        addresses: getServerLanAddresses(server),
         port: typeof address === 'object' && address ? address.port : 8787,
         ecdsaVerified: true,
         shardedBuckets: VALID_SYNC_BUCKETS,

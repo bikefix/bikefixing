@@ -99,6 +99,21 @@ describe('Sync, Encryption, LAN & Conflict Resolution — QR, LAN & device setti
     }
   })
 
+  it('keeps a loopback-only LAN node URL instead of selecting unbound interface addresses', async () => {
+    const server = createLanSyncServer()
+    await new Promise((resolve) => server.server.listen(0, '127.0.0.1', resolve))
+    const url = `http://127.0.0.1:${server.server.address().port}`
+
+    try {
+      const discovery = await localFirst.SyncTargets.LocalLAN.discoverServer([url])
+      expect(discovery.serverUrl).toBe(url)
+      expect(discovery.discovery.addresses).toEqual([])
+      expect(discovery.discovery.serverUrl).toBe('')
+    } finally {
+      await server.close()
+    }
+  })
+
   it('connects to a shared LAN address automatically when an enabled device opens Data Sync', async () => {
     localFirst.state.lanSyncDiscovery = {
       addresses: ['192.168.1.61', '192.168.1.62'],

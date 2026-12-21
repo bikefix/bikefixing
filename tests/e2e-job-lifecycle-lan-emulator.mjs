@@ -233,10 +233,19 @@ async function run() {
     if (await chkFs.isChecked()) await chkFs.uncheck()
     await ownerPage.fill('[data-testid="input-lan-sync-url"]', lanUrl)
     await ownerPage.click('[data-testid="btn-save-lan-sync"]')
-    await ownerPage.waitForFunction(() =>
-      (document.querySelector('[data-testid="sync-feedback-banner"]')?.textContent || '').includes(
-        'Connected to Local LAN Sync Server'
+    await ownerPage.waitForFunction(() => {
+      const feedback = document.querySelector('[data-testid="sync-feedback-banner"]')
+      return (
+        feedback?.textContent?.includes('Connected to Local LAN Sync Server') ||
+        feedback?.getAttribute('data-feedback-type') === 'error'
       )
+    })
+    const lanConnectFeedback = await ownerPage
+      .locator('[data-testid="sync-feedback-banner"]')
+      .textContent()
+    assert.ok(
+      lanConnectFeedback?.includes('Connected to Local LAN Sync Server'),
+      `LAN connection failed: ${lanConnectFeedback}`
     )
 
     const chkShare = ownerPage.locator('[data-testid="chk-firestore-share-mode"]')

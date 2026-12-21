@@ -33,6 +33,7 @@ import {
   splitPayloadIntoBuckets as splitPayloadIntoBucketsCore,
   assembleBucketsIntoPayload as assembleBucketsIntoPayloadCore
 } from './core/syncMerge.js'
+import { normalizeLanSyncDiscovery } from './core/lanDiscovery.js'
 import { createFirestoreSyncTarget } from './sync/firestoreTarget.js'
 import { createLocalLanSyncTarget } from './sync/localLanTarget.js'
 import { createSyncManager } from './sync/syncManager.js'
@@ -671,6 +672,7 @@ class LocalFirstCore extends EventTarget {
         this.state && this.state.remoteHashHistory
           ? this.state.remoteHashHistory.slice(0, 30)
           : [],
+      lanSyncDiscovery: normalizeLanSyncDiscovery(this.state?.lanSyncDiscovery),
       selectedJobId:
         this.state && (this.state.selectedJobId || this.state.selectedHabitId)
           ? this.state.selectedJobId || this.state.selectedHabitId
@@ -1116,6 +1118,9 @@ class LocalFirstCore extends EventTarget {
 
     if (Array.isArray(parsed.updateLog)) {
       this.state.updateLog = parsed.updateLog
+    }
+    if (parsed.lanSyncDiscovery !== undefined) {
+      this.state.lanSyncDiscovery = normalizeLanSyncDiscovery(parsed.lanSyncDiscovery)
     }
     const resolvedSelectedJobId = parsed.selectedJobId || parsed.selectedHabitId || 'all'
     this.state.selectedJobId = resolvedSelectedJobId

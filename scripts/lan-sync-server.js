@@ -439,9 +439,12 @@ export function createLanSyncServer(options = {}) {
     const pathname = urlObj.pathname
 
     if (req.method === 'GET' && pathname === '/health') {
+      const address = server.address()
       sendJson(res, 200, {
         ok: true,
         service: 'bikefix-lan-sync',
+        addresses: getLocalLanAddresses(),
+        port: typeof address === 'object' && address ? address.port : 8787,
         ecdsaVerified: true,
         shardedBuckets: VALID_SYNC_BUCKETS,
         bookingInbox: true,

@@ -19,7 +19,7 @@ function formatApproxSize(bytes) {
 export function renderSyncPageHtml({
   cachedIdbPublicShops, conflictStrategy, deviceStatus, displayedPassphrase,
   displayedSyncCode, feedbackMsg, feedbackType, firestoreEnabled,
-  hasPassphrase, isShareMode, lanEnabled, lanUrl,
+  hasPassphrase, isShareMode, lanDiscoveryStatus, lanEnabled, lanUrl,
   oneTimeRecoveryCode, pairedSummary, pairingInProgress, pairingUrl, pendingImportBackup,
   pendingRevokeTarget, publicKeyStr, qrSvgHtml, revokeInProgress,
   showMasterPassphrase, storageStatus, syncCode
@@ -395,8 +395,13 @@ export function renderSyncPageHtml({
                 </label>
               </div>
               <p class="panel-hint" style="margin-top: 0;">
-                Sync workshop devices over local Wi-Fi using a relay on the reception PC or a Raspberry Pi.
+                Sync workshop devices over local Wi-Fi using a relay on the reception PC or a Raspberry Pi. When enabled, Bikefix looks for the node on this device and checks shared workshop addresses.
               </p>
+              ${
+                lanDiscoveryStatus
+                  ? `<p class="panel-hint" data-testid="lan-discovery-status">${escapeHtml(lanDiscoveryStatus)}</p>`
+                  : ''
+              }
               <div class="role-toggle-row">
                 <input
                   type="url"
@@ -405,6 +410,9 @@ export function renderSyncPageHtml({
                   placeholder="http://192.168.1.50:8787"
                   value="${lanUrl.replace(/"/g, '&quot;')}"
                 />
+                <button type="button" id="btn-discover-lan-sync" data-testid="btn-discover-lan-sync" class="btn btn-secondary btn-sm">
+                  Find LAN Node
+                </button>
                 <button type="button" id="btn-save-lan-sync" data-testid="btn-save-lan-sync" class="btn btn-secondary btn-sm">
                   Save &amp; Test LAN
                 </button>

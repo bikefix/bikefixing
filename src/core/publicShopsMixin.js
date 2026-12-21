@@ -7,6 +7,7 @@ import {
 import { COLLECTIONS, SIGNING_CONTRACTS, STORAGE_KEYS } from './constants.js'
 import { createInitialState } from './stateSchema.js'
 import { formatUserError } from './errorMessages.js'
+import { normalizeLanSyncDiscovery } from './lanDiscovery.js'
 
 const PUBLIC_SHOP_INLINE_MAX_CHARS = 680000
 const PUBLIC_SHOP_CHUNK_SIZE_CHARS = 620000
@@ -1238,6 +1239,9 @@ export class PublicShopsMethods {
       ss &&
         (String(ss.syncCode || '').trim() ||
           String(ss.lanServerUrl || '').trim() ||
+          Boolean(ss.lanSyncDiscovery?.serverUrl) ||
+          (Array.isArray(ss.lanSyncDiscovery?.addresses) &&
+            ss.lanSyncDiscovery.addresses.length > 0) ||
           (Array.isArray(ss.enabledTargets) && ss.enabledTargets.length > 0))
     )
     const kp =
@@ -1536,6 +1540,11 @@ export class PublicShopsMethods {
       }
       if (ss.lanServerUrl !== undefined && this.SyncTargets?.LocalLAN?.setServerUrl) {
         this.SyncTargets.LocalLAN.setServerUrl(ss.lanServerUrl)
+        syncSettingsApplied = true
+      }
+      if (ss.lanSyncDiscovery !== undefined) {
+        this.state.lanSyncDiscovery = normalizeLanSyncDiscovery(ss.lanSyncDiscovery)
+        this.saveState(true)
         syncSettingsApplied = true
       }
       if (typeof ss.shareMode === 'boolean' && typeof localStorage !== 'undefined') {

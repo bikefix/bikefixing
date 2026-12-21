@@ -1,6 +1,34 @@
 import { SYNC_BUCKETS } from '../core/geoPricing.js'
 import { STORAGE_KEYS, SIGNING_CONTRACTS } from '../core/constants.js'
 import { formatUserError, isWrongPassphraseError } from '../core/errorMessages.js'
+import { normalizeLanSyncDiscovery } from '../core/lanDiscovery.js'
+
+function isIPv4Address(value) {
+  const parts = String(value || '').split('.')
+  return (
+    parts.length === 4 &&
+    parts.every((part) => /^\d{1,3}$/.test(part) && Number(part) >= 0 && Number(part) <= 255) &&
+    !String(value).startsWith('127.')
+  )
+}
+
+function isLoopbackHost(hostname) {
+  const host = String(hostname || '').toLowerCase()
+  return host === 'localhost' || host === '::1' || host.startsWith('127.')
+}
+
+function createFetchAbortController() {
+  if (typeof AbortController === 'undefined') return null
+  const controller = new AbortController()
+  try {
+    if (typeof Request === 'function') {
+      new Request('http://localhost/', { signal: controller.signal })
+    }
+    return controller
+  } catch {
+    return null
+  }
+}
 
 export function createLocalLanSyncTarget(core) {
   return {
@@ -169,7 +197,7 @@ export function createLocalLanSyncTarget(core) {
     })
   },
 
-  testConnection(urlOverride = '') {
+  testConnection(urlOverride = '', { timeoutMs = 5000 } = {}) {
     const base = String(urlOverride || this.getServerUrl() || '')
       .trim()
       .replace(/\/+$/, '')
@@ -179,7 +207,9 @@ export function createLocalLanSyncTarget(core) {
         new Error('Invalid LAN server URL — it should start with http:// or https:// (e.g. http://192.168.1.50:8787).')
       )
     }
-    return fetch(`${base}/health`)
+    const controller = createFetchAbortController()
+    const timeout = controller ? setTimeout(() => controller.abort(), timeoutMs) : null
+    return fetch(`${base}/health`, controller ? { signal: controller.signal } : undefined)
       .catch((fetchErr) => {
         const err = new Error(
           `Could not reach LAN sync server at ${base} (${fetchErr?.message || 'network error'}).`
@@ -195,6 +225,77 @@ export function createLocalLanSyncTarget(core) {
         }
         return res.json()
       })
+      .finally(() => {
+        if (timeout) clearTimeout(timeout)
+      })
+  },
+
+  discoverServer(seedUrls = []) {
+    const savedDiscovery = normalizeLanSyncDiscovery(core.state?.lanSyncDiscovery)
+    const candidates = [
+      ...seedUrls,
+      savedDiscovery.serverUrl,
+      ...savedDiscovery.addresses.map(
+        (address) => `${savedDiscovery.protocol}//${address}:${savedDiscovery.port}`
+      ),
+      this.getServerUrl(),
+      'http://127.0.0.1:8787',
+      'http://localhost:8787'
+    ]
+    const uniqueCandidates = Array.from(
+      new Set(
+        candidates
+          .map((candidate) => String(candidate || '').trim().replace(/\/+$/, ''))
+          .filter(Boolean)
+      )
+    ).slice(0, 20)
+
+    return Promise.all(
+      uniqueCandidates.map((candidate) =>
+        this.testConnection(candidate, { timeoutMs: 1500 })
+          .then((health) => ({ candidate, health }))
+          .catch(() => null)
+      )
+    ).then((results) => {
+      const reachable = results.find(
+        (result) =>
+          result?.health?.ok === true &&
+          result.health.service === 'bikefix-lan-sync'
+      )
+      if (!reachable) return null
+
+      const sourceUrl = new URL(reachable.candidate)
+      const addresses = Array.isArray(reachable.health.addresses)
+        ? reachable.health.addresses.filter(isIPv4Address)
+        : []
+      if (isIPv4Address(sourceUrl.hostname)) addresses.push(sourceUrl.hostname)
+      const port =
+        Number(sourceUrl.port) ||
+        (isLoopbackHost(sourceUrl.hostname)
+          ? Number(reachable.health.port) || 8787
+          : sourceUrl.protocol === 'https:'
+            ? 443
+            : 80)
+      const uniqueAddresses = Array.from(new Set(addresses)).slice(0, 16)
+      const protocol = sourceUrl.protocol
+      const serverUrl = isLoopbackHost(sourceUrl.hostname) ? '' : sourceUrl.origin
+      const candidateUrls = uniqueAddresses.map(
+        (address) => `${protocol}//${address}:${port}`
+      )
+      const discovery = normalizeLanSyncDiscovery({
+        addresses: uniqueAddresses,
+        port,
+        protocol,
+        serverUrl,
+        updatedAt: Date.now()
+      })
+      const discoveredServerUrl = serverUrl || candidateUrls[0] || ''
+      if (!discoveredServerUrl) return null
+      return {
+        serverUrl: discoveredServerUrl,
+        discovery
+      }
+    })
   },
 
   uploadBackup(encryptedData, bucket = '') {

@@ -54,6 +54,13 @@ export function createInitialState() {
     deletedDirectChatIds: [],
     remoteHashHistory: [],
     updateLog: [],
+    lanSyncDiscovery: {
+      addresses: [],
+      port: 8787,
+      protocol: 'http:',
+      serverUrl: '',
+      updatedAt: 0
+    },
     selectedJobId: 'all',
     selectedYear: CURRENT_YEAR,
     showQuickLogOnStartup: false,

@@ -736,6 +736,12 @@ describe('Sync, Encryption, LAN & Conflict Resolution — encrypted backup, chun
       const port = lanSrv.server.address().port
       const healthRes = await fetch(`http://127.0.0.1:${port}/health`).then((r) => r.json())
       expect(healthRes.maxBodyBytes).toBe(2048)
+      expect(healthRes.service).toBe('bikefix-lan-sync')
+      expect(healthRes.port).toBe(port)
+      expect(Array.isArray(healthRes.addresses)).toBe(true)
+      expect(
+        healthRes.addresses.every((address) => /^\d{1,3}(\.\d{1,3}){3}$/.test(address))
+      ).toBe(true)
       const tooBigRes = await fetch(`http://127.0.0.1:${port}/workshop_sync/TEST-CAP/jobs`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },

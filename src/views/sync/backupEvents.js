@@ -254,14 +254,16 @@ export function bindBackupEvents(wrapper, ctx) {
 
     wrapper.querySelector('#btn-export-backup')?.addEventListener('click', () => {
       const pwd = wrapper.querySelector('#backup-passphrase')?.value.trim() || ''
+      const { lanSyncDiscovery, ...statePayload } = localFirst.getPayloadFromState()
       const basePayload = {
-        ...localFirst.getPayloadFromState(),
+        ...statePayload,
         syncSettings: {
           syncCode: localFirst.SyncTargets.Firestore.getExistingSyncCode() || '',
           enabledTargets: Array.isArray(localFirst.SyncManager.settings.enabledTargets)
             ? [...localFirst.SyncManager.settings.enabledTargets]
             : [],
           lanServerUrl: localFirst.SyncTargets.LocalLAN?.getServerUrl() || '',
+          lanSyncDiscovery,
           shareMode: ctx.isFirestoreShareMode()
         }
       }

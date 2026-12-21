@@ -31,9 +31,6 @@ All lazy route chunks are precached by `public/sw.js` via the build-time `precac
 - `/notifications` — browser notification preferences + freewheel sound
 - `/sync` — encrypted Cloud/LAN sync, QR pairing, Connected Devices + Recovery Code revocation, selective backups
 
-### Roles
-Each device keeps its own role and display name across sync: **Bike Shop Owner** (everything, incl. private workshop data & publishing), **Receptionist** (Ready-first desk view, Pending Approval, customers/CSV, walk-in QR, handover), **Mechanic** (To-Do queue, parts/labour logging, chat), **Cyclist** (own bikes, discovery/booking, live tracking & chat, invoices).
-
 ### Booking, sign-off & invoices
 Customer bookings into published shops are sealed to the shop's ECDH P-256 booking key and land in **Pending Approval** (or auto-accept with **Instant Booking**); walk-ins claim a rotating Desk QR ticket. Accepted jobs lock for customers (chat stays open). Shops **sign off** completed jobs with ECDSA P-256 — preliminary sign-off at `Ready` can be re-signed at `Collected` after collection-time extras — stamping a permanent verified record into the bike's history (exportable/importable without seller PII). Invoices become prominent at `Ready`/`Collected`/`filed`.
 

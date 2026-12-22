@@ -10,7 +10,7 @@
   "background_color": "#181818",
   "icons": [
     {
-      "src": "/icon.svg",
+      "src": "/bikefix.svg",
       "sizes": "any",
       "type": "image/svg+xml",
       "purpose": "any maskable"

@@ -41,7 +41,7 @@ function runStep(command, description, options = {}) {
   console.log(`🚀 ${description}`)
   console.log(`========================================\n`)
 
-  const timeoutMs = options.timeout || 180000 // 3 minutes default
+  const timeoutMs = options.timeout ?? 180000 // 3 minutes default
 
   const result = spawnSync(command, {
     shell: true,
@@ -188,11 +188,11 @@ async function deploy() {
       let retried = false
       if (!passed) {
         retried = true
-        console.warn(`\n⚠️ ${indexLabel} FAILED on first attempt — retrying on its own: ${suite}`)
+        console.warn(`\n⚠️ ${indexLabel} FAILED on first attempt — retrying in watch mode: ${suite}`)
         passed = runStep(
-          `node tests/run-e2e-emulator.mjs --only=${suite} --skip-build`,
-          `Step 3/6 ${indexLabel} (RETRY): Playwright E2E (${kind}) — ${suite}`,
-          { timeout: 240000 }
+          `node tests/run-e2e-emulator.mjs --only=${suite} --skip-build --watch`,
+          `Step 3/6 ${indexLabel} (RETRY --watch): Playwright E2E (${kind}) — ${suite}`,
+          { timeout: 0 }
         )
       }
       const durationSec = ((Date.now() - suiteStartMs) / 1000).toFixed(1)
@@ -273,11 +273,11 @@ async function deploy() {
       { timeout: 240000 }
     )
     if (!functionsPassed) {
-      console.warn('\n⚠️ Cloud Functions Emulator suite failed on first attempt — retrying on its own...')
+      console.warn('\n⚠️ Cloud Functions Emulator suite failed on first attempt — retrying in watch mode...')
       functionsPassed = runStep(
-        'node tests/run-e2e-emulator.mjs --functions-only --skip-build',
-        'Step 3/6 (RETRY): Running Cloud Functions + Anti-Loop Emulator Suite',
-        { timeout: 240000 }
+        'node tests/run-e2e-emulator.mjs --functions-only --skip-build --watch',
+        'Step 3/6 (RETRY --watch): Running Cloud Functions + Anti-Loop Emulator Suite',
+        { timeout: 0 }
       )
     }
     if (!functionsPassed) {

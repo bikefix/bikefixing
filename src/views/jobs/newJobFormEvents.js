@@ -1503,7 +1503,7 @@ export function bindNewJobFormEvents(wrapper, ctx) {
         const senderName = custName || localFirst.state?.profile?.displayName || 'Customer'
         localFirst.postConversationMessage(
           newJob,
-          `Arriving for bike drop-off at ${customerDropOffTime}`,
+          `Arrival time: ${customerDropOffTime}`,
           {
             senderPublicKey: localFirst.CLIENT_ID || '',
             senderName

@@ -453,6 +453,9 @@ describe('Jobs, Bikes, Roles & Routing — customers, booking, invoice & CSV', (
     expect(ownShopJob.status).toBe('Booked')
     expect(ownShopJob.booking?.status).toBe('accepted')
     expect(ownShopJob.booking?.selfBooked).toBe(true)
+    expect(Object.values(ownShopJob.chat || {}).map((m) => m.txt)).toContain(
+      'Arrival time: Tomorrow 09:30'
+    )
 
     const ownDetailEl = document.createElement('div')
     const cleanupOwnDetail = renderJobView(ownDetailEl, {}, { id: ownShopJob.id })

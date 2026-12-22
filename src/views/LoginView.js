@@ -32,6 +32,7 @@ export function renderLoginView(container, app) {
   let showGeohashMap = false
   let mapController = null
   let directoryAssist = null
+  let lastRenderedHtml = null
 
   function setFeedback(msg, type = 'info') {
     feedbackMsg = msg
@@ -104,7 +105,7 @@ export function renderLoginView(container, app) {
       deferredBackgroundRender = true
       return
     }
-    render()
+    render({ onlyIfChanged: true })
   }
 
   const unsubSyncChange = localFirst.subscribe((detail) => {
@@ -144,11 +145,12 @@ export function renderLoginView(container, app) {
     })
     .catch(() => {})
 
-  function render() {
+  function render(options = {}) {
+    const onlyIfChanged = Boolean(options?.onlyIfChanged)
     const role = localFirst.state.role
     const profile = localFirst.state.profile || {}
 
-    wrapper.innerHTML = `
+    const nextHtml = `
       <div class="card edit-card local-identity-card" data-testid="local-identity-view">
         <div class="card-title">
           <h2>Profile</h2>
@@ -385,8 +387,12 @@ export function renderLoginView(container, app) {
         </div>
       </div>
     `
+    if (onlyIfChanged && nextHtml === lastRenderedHtml) return false
+    lastRenderedHtml = nextHtml
+    wrapper.innerHTML = nextHtml
 
     bindEvents()
+    return true
   }
 
   function saveProfileWithRole(targetRole, options = {}) {

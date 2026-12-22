@@ -13,6 +13,8 @@ export function renderSelectedShopFooter(footerEl, core = localFirst, options = 
       ? core.getSelectedShopInfo()
       : null
   if (!info || !info.shopId) {
+    if (footerEl.dataset?.renderSig === '__empty__') return false
+    if (footerEl.dataset) footerEl.dataset.renderSig = '__empty__'
     footerEl.style.display = 'none'
     footerEl.innerHTML = ''
     if (typeof document !== 'undefined' && document.body) {
@@ -53,7 +55,7 @@ export function renderSelectedShopFooter(footerEl, core = localFirst, options = 
   if (typeof document !== 'undefined' && document.body) {
     document.body.classList.toggle('has-selected-shop-footer', !onBookingPage)
   }
-  footerEl.innerHTML = `
+  const nextFooterHtml = `
     <div class="selected-shop-footer-inner">
       <div class="selected-shop-footer-info">
         <span class="selected-shop-footer-label">&#128690; Selected Bike Shop:</span>
@@ -89,6 +91,9 @@ export function renderSelectedShopFooter(footerEl, core = localFirst, options = 
       </div>
     </div>
   `
+  if (footerEl.dataset?.renderSig === nextFooterHtml) return true
+  if (footerEl.dataset) footerEl.dataset.renderSig = nextFooterHtml
+  footerEl.innerHTML = nextFooterHtml
 
   footerEl.querySelector('#btn-footer-chat-shop')?.addEventListener('click', async () => {
     const btn = footerEl.querySelector('#btn-footer-chat-shop')

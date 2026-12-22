@@ -47,6 +47,7 @@ export function renderJobView(container, app, params = {}) {
   let detailOtherDraft = emptyOtherDraft()
   let statusDropdownOpen = false
   let jobMoreOpen = false
+  let lastRenderedHtml = null
   let showReadyMessageModal = false
   let pendingReadyJobId = ''
   let jobDraftSaveTimer = null
@@ -232,19 +233,21 @@ export function renderJobView(container, app, params = {}) {
     localFirst.markConversationRead(job)
   }
 
-  function render() {
+  function render(options = {}) {
+    const onlyIfChanged = Boolean(options?.onlyIfChanged)
     const existingMoreDetails = wrapper.querySelector('[data-testid="job-more-details"]')
     if (existingMoreDetails) {
       jobMoreOpen = Boolean(existingMoreDetails.open)
     }
-    closeServiceContextMenu()
     bgRenderGuard.clearPending()
     if (!localFirst.hasRole()) {
+      lastRenderedHtml = null
+      closeServiceContextMenu()
       syncJobContextMenu(null)
       renderRoleOnboarding(wrapper, () => {
         render()
       })
-      return
+      return true
     }
 
     // Merge shop's private part metadata into the job's services for display
@@ -288,7 +291,7 @@ export function renderJobView(container, app, params = {}) {
     }
     if (!job) {
       syncJobContextMenu(null)
-      wrapper.innerHTML = `
+      const notFoundHtml = `
         <div class="card edit-card">
           <div class="card-title">
             <h2>Job Not Found Locally (${jobId})</h2>
@@ -309,6 +312,10 @@ export function renderJobView(container, app, params = {}) {
           </div>
         </div>
       `
+      if (onlyIfChanged && notFoundHtml === lastRenderedHtml) return false
+      closeServiceContextMenu()
+      lastRenderedHtml = notFoundHtml
+      wrapper.innerHTML = notFoundHtml
       const dlBtn = wrapper.querySelector('#btn-download-job')
       if (dlBtn) {
         dlBtn.addEventListener('click', () => {
@@ -419,7 +426,7 @@ export function renderJobView(container, app, params = {}) {
     const notificationPermission = localFirst.getBrowserNotificationPermission?.() || 'unsupported'
     syncJobContextMenu(job, isDetailEditOpen)
 
-    wrapper.innerHTML = renderJobDetailHtml({
+    let nextHtml = renderJobDetailHtml({
       job, role, isCustomer, st,
       isReadOnly, isShared, links, linkedBike,
       sharedParticipantsHtml, bikeColor, bikeFullHistory, logDates,
@@ -433,15 +440,25 @@ export function renderJobView(container, app, params = {}) {
       needsRiderChatName, notificationPermission
     })
 
-    if (showReadyMessageModal && !isCustomer) {
-      const readyJob = (localFirst.state.jobs || []).find((j) => j.id === pendingReadyJobId) || job
+    const readyJob =
+      showReadyMessageModal && !isCustomer
+        ? (localFirst.state.jobs || []).find((j) => j.id === pendingReadyJobId) || job
+        : null
+    if (readyJob) {
       const defaultMessage = localFirst.state?.profile?.defaultReadyMessage || ''
-      wrapper.insertAdjacentHTML('beforeend', renderReadyMessageModalHtml({
+      nextHtml += renderReadyMessageModalHtml({
         job: readyJob,
         defaultMessage,
         currentMessage: readyJob.readyMessage || ''
-      }))
+      })
+    }
 
+    if (onlyIfChanged && nextHtml === lastRenderedHtml) return false
+    closeServiceContextMenu()
+    lastRenderedHtml = nextHtml
+    wrapper.innerHTML = nextHtml
+
+    if (readyJob) {
       const cancelBtn = wrapper.querySelector('#btn-ready-message-cancel')
       const confirmBtn = wrapper.querySelector('#btn-ready-message-confirm')
       const msgInput = wrapper.querySelector('#ready-message-input')
@@ -501,6 +518,7 @@ export function renderJobView(container, app, params = {}) {
     verifySignOffBadges(wrapper, badgeVerifyTasks)
 
     restoreInputDrafts(wrapper, { drafts: {}, activeElId: draftState.activeElId })
+    return true
   }
 
   const ctx = {
@@ -562,7 +580,8 @@ export function renderJobView(container, app, params = {}) {
       ],
       { onlyDirty: true }
     )
-    render()
+    const repainted = render({ onlyIfChanged: true })
+    if (repainted === false) return
     restoreInputDrafts(wrapper, draftState, { onlyIfChanged: true })
   }
 

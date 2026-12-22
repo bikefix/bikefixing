@@ -115,6 +115,8 @@ export function renderHomeView(container, app, params = {}) {
   let leafletMap = null
   let ukDirectoryShops = Array.isArray(app?.ukDirectoryShops) ? app.ukDirectoryShops : []
   let directoryLoaded = Array.isArray(app?.ukDirectoryShops)
+  let lastShopBarSignature = ''
+  let lastPagesSignature = ''
 
   function ensureUkDirectoryLoaded() {
     if (directoryLoaded || localFirst.isWorkshopStaffRole()) return
@@ -710,6 +712,8 @@ export function renderHomeView(container, app, params = {}) {
   function renderShopSelectorBar() {
     // Bike shop selection only applies to cyclists/visitors, not shop owners, receptionists, or mechanics
     if (localFirst.isWorkshopStaffRole()) {
+      if (lastShopBarSignature === 'staff') return
+      lastShopBarSignature = 'staff'
       showShopMap = false
       showLocationPanel = false
       destroyLeafletMap()
@@ -748,6 +752,53 @@ export function renderHomeView(container, app, params = {}) {
     }
     const selectedShopId = localFirst.getSelectedShopId()
     const custLoc = localFirst.getCustomerLocation()
+    const hasMappedShops = shops.some((s) => localFirst.isShopEligibleForPublicMap(s))
+    const directoryPinsForBar = deduplicateDirectoryShops(ukDirectoryShops, allShops)
+    const activeShopForSig = selectedShopId
+      ? shops.find((s) => s.shopId === selectedShopId) ||
+        allShops.find((s) => s.shopId === selectedShopId)
+      : null
+    const shopBarSignature = JSON.stringify({
+      showLocationPanel,
+      showShopMap,
+      shopSearchQuery,
+      shopMapSearchQuery,
+      selectedShopId,
+      selectedShopPk: Boolean(localFirst.getSelectedShopPublicKey()),
+      loc: [
+        custLoc.geohash || '',
+        custLoc.radiusKm || 0,
+        Boolean(custLoc.autoUpdateOnVisit),
+        Boolean(custLoc.autoDownloadNearby)
+      ],
+      locationStatusMsg,
+      hasMappedShops,
+      dirCount: directoryPinsForBar.length,
+      shops: shops.slice(0, 10).map((s) => [
+        s.shopId,
+        s.shopName,
+        s.distanceKm,
+        Boolean(s.verifiedShop),
+        Number(s.verifiedCustomerCount || 0),
+        Boolean(s.instantBookingEnabled),
+        s.instantBookingSince || '',
+        s.openingHours || ''
+      ]),
+      activeShop: activeShopForSig
+        ? [
+            activeShopForSig.shopId,
+            activeShopForSig.shopName,
+            activeShopForSig.openingHours || '',
+            Boolean(activeShopForSig.verifiedShop),
+            Number(activeShopForSig.verifiedCustomerCount || 0),
+            Boolean(activeShopForSig.instantBookingEnabled),
+            activeShopForSig.instantBookingSince || '',
+            Boolean(activeShopForSig.bookingEncryptionPublicKey || activeShopForSig._bundle?.bookingEncryptionPublicKey)
+          ]
+        : null
+    })
+    if (shopBarSignature === lastShopBarSignature) return
+    lastShopBarSignature = shopBarSignature
 
     shopBarEl.style.display = ''
     shopBarEl.innerHTML = ''
@@ -819,8 +870,6 @@ export function renderHomeView(container, app, params = {}) {
       shopBarEl.appendChild(label)
     }
 
-    const hasMappedShops = shops.some((s) => localFirst.isShopEligibleForPublicMap(s))
-    const directoryPinsForBar = deduplicateDirectoryShops(ukDirectoryShops, allShops)
     if (!selectedShopId && (hasMappedShops || directoryPinsForBar.length > 0)) {
       const mapBtn = document.createElement('button')
       mapBtn.type = 'button'
@@ -957,8 +1006,6 @@ export function renderHomeView(container, app, params = {}) {
         html: renderSafeMarkdown(p.content || '')
       }))
 
-    gridEl.innerHTML = ''
-
     const isBikeShopOwner = localFirst.state?.role === 'shop'
     const activeShopId = isBikeShopOwner ? String(localFirst.getActiveShopId() || '').trim() : ''
     const ownPublicKey = isBikeShopOwner ? String(localFirst.CLIENT_ID || '').trim() : ''
@@ -970,6 +1017,45 @@ export function renderHomeView(container, app, params = {}) {
         .filter((lp) => lp && lp.id && activeShopId && lp.shopId === activeShopId)
         .map((lp) => [lp.id, lp])
     )
+
+    const pagesSignature = JSON.stringify({
+      path,
+      isBikeShopOwner,
+      activeShopId,
+      ownPublicKey,
+      pages: matchedPages.map((page) => {
+        const localOwnPage = activeShopId ? localOwnPagesById.get(page.id) : null
+        const pageOwnerPk = String(page.ownerPublicKey || '').trim()
+        const localOwnerPk = String(localOwnPage?.ownerPublicKey || '').trim()
+        const matchesOwnAuthorKey =
+          !pageOwnerPk ||
+          (localOwnerPk ? pageOwnerPk === localOwnerPk : !ownPublicKey || pageOwnerPk === ownPublicKey)
+        const canEdit = Boolean(
+          isBikeShopOwner &&
+            activeShopId &&
+            page.shopId === activeShopId &&
+            localOwnPage &&
+            matchesOwnAuthorKey
+        )
+        return [
+          page.id || '',
+          page.title || '',
+          page.html || '',
+          page.image || '',
+          page.image512 || '',
+          page.imageThumb || '',
+          page.shopId || '',
+          page.shopName || '',
+          page.published !== false,
+          pageOwnerPk,
+          canEdit
+        ]
+      })
+    })
+    if (pagesSignature === lastPagesSignature) return
+    lastPagesSignature = pagesSignature
+
+    gridEl.innerHTML = ''
 
     matchedPages.forEach((page) => {
       const col = document.createElement('div')

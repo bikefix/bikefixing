@@ -43,10 +43,11 @@ export function renderSyncView(container, app) {
   let enablingFirestoreInFlight = false
   let lanDiscoveryStatus = ''
   let destroyed = false
+  let lastRenderedHtml = null
   let feedbackEpoch = 0
 
   const bgRenderGuard = createBackgroundRenderGuard(wrapper, () => {
-    if (!destroyed) render()
+    if (!destroyed) render({ onlyIfChanged: true })
   })
 
   const ctx = {
@@ -365,7 +366,7 @@ export function renderSyncView(container, app) {
       })
   }
 
-  function render({ resetSyncCodeInput = false } = {}) {
+  function render({ resetSyncCodeInput = false, onlyIfChanged = false } = {}) {
     bgRenderGuard.clearPending()
     const existingBackupPass = wrapper.querySelector('#backup-passphrase')?.value || ''
     const existingRevokeCode = wrapper.querySelector('#input-revoke-recovery-code')?.value || ''
@@ -402,7 +403,7 @@ export function renderSyncView(container, app) {
         ? generateQRCodeSVG(pairingUrl, 260, { fgColor: '#000000', bgColor: '#ffffff' })
         : ''
 
-    wrapper.innerHTML = renderSyncPageHtml({
+    const nextHtml = renderSyncPageHtml({
       cachedIdbPublicShops, conflictStrategy, deviceStatus, displayedPassphrase,
       displayedSyncCode, feedbackMsg, feedbackType, firestoreEnabled,
       hasPassphrase, isShareMode, lanDiscoveryStatus, lanEnabled, lanUrl,
@@ -410,6 +411,9 @@ export function renderSyncView(container, app) {
       pendingRevokeTarget, publicKeyStr, qrSvgHtml, revokeInProgress,
       showMasterPassphrase, storageStatus, syncCode
     })
+    if (onlyIfChanged && nextHtml === lastRenderedHtml) return false
+    lastRenderedHtml = nextHtml
+    wrapper.innerHTML = nextHtml
 
     bindEvents()
     if (existingBackupPass) {

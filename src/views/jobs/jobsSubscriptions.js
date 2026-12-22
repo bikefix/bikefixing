@@ -26,7 +26,8 @@ export function bindJobsViewSubscriptions(wrapper, ctx, helpers) {
           draftValues.set(el.id, el.value)
         }
       })
-    ctx.render()
+    const repainted = ctx.render({ onlyIfChanged: true })
+    if (repainted === false) return
     draftValues.forEach((val, id) => {
       const nextEl = wrapper.querySelector(`#${CSS.escape ? CSS.escape(id) : id}`)
       if (nextEl && 'value' in nextEl && nextEl.value !== val) {

@@ -33,6 +33,8 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
 
   localFirst.loadState()
 
+  let lastRenderedHtml = null
+
   const initialRouteSection = routeMeta?.section || app?.route?.meta?.section || 'jobs'
   const initialQuery =
     app?.route?.query ||
@@ -325,9 +327,10 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
     importSharedLinkOrCode: helpers.importSharedLinkOrCode
   })
 
-  function render() {
+  function render(options = {}) {
+    const onlyIfChanged = Boolean(options?.onlyIfChanged)
     if (isImportingCustomerQr) {
-      wrapper.innerHTML = `
+      const nextHtml = `
         <div class="card edit-card" data-testid="customer-qr-loading" style="max-width:520px;margin:32px auto;text-align:center;">
           <div class="card-title">
             <h2>Opening Your Bike Repair Ticket&hellip;</h2>
@@ -339,11 +342,14 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
           </div>
         </div>
       `
-      return
+      if (onlyIfChanged && nextHtml === lastRenderedHtml) return false
+      lastRenderedHtml = nextHtml
+      wrapper.innerHTML = nextHtml
+      return true
     }
 
     if (!localFirst.hasRole() && customerQrImportError) {
-      wrapper.innerHTML = `
+      const nextHtml = `
         <div class="card edit-card" data-testid="customer-qr-error" style="max-width:520px;margin:32px auto;">
           <div class="card-title">
             <h2>Could Not Open Repair Tracking Link</h2>
@@ -363,15 +369,19 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
           </div>
         </div>
       `
+      if (onlyIfChanged && nextHtml === lastRenderedHtml) return false
+      lastRenderedHtml = nextHtml
+      wrapper.innerHTML = nextHtml
       wrapper.querySelector('#btn-dismiss-qr-error')?.addEventListener('click', () => {
         customerQrImportError = ''
         render()
       })
-      return
+      return true
     }
 
     // 1. First-time role check or explicit role switch: Ask if Bike Shop Owner, Mechanic, Receptionist, or Customer
     if (!localFirst.hasRole() || showRoleSwitcher) {
+      lastRenderedHtml = null
       renderRoleOnboarding(
         wrapper,
         () => {
@@ -587,7 +597,7 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
     wrapper.classList.toggle('jobs-view-booking-page', Boolean(showCreateForm))
 
     if (showCreateForm) {
-      wrapper.innerHTML = renderCreateJobFormHtml({
+      const nextHtml = renderCreateJobFormHtml({
         allBikes, allCustomers, explicitNewBikeForCustomer,
         isCustomer, isShop, newJobCustomerSearchQuery, newJobPartSearchQuery,
         otherWorkshopBikes, prefillBikeColor, prefillCustomerEmail, prefillCustomerName,
@@ -596,9 +606,12 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
         preselectedBikeId, selectedBikeForCreate, selectedCustomerBikes, selectedCustomerForCreate,
         statusBannerMsg, statusBannerType
       }).trim()
+      if (onlyIfChanged && nextHtml === lastRenderedHtml) return false
+      lastRenderedHtml = nextHtml
+      wrapper.innerHTML = nextHtml
       if (typeof window !== 'undefined') window.__debug_render_create_form = true
       bindEvents()
-      return
+      return true
     }
 
     if (showDeskCheckInModal && isShop) {
@@ -614,7 +627,7 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
       !showCustomersPanel &&
       !showImportForm
 
-    wrapper.innerHTML = renderJobsDashboardHtml({
+    let nextHtml = renderJobsDashboardHtml({
       backupBannerDismissed, isCustomer, isShop, isShowingJobsList,
       pendingNotificationPromptJob, role, searchQuery, statusBannerMsg,
       statusBannerType, activeDeskCheckInToken, activeShareModalJobId, allBikes,
@@ -629,45 +642,52 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
       showShopPages, statusFilter, visibleBikesLimit, visibleJobsLimit
     })
 
-    if (showReadyMessageModal && !isCustomer) {
-      const readyJob = (localFirst.state.jobs || []).find((j) => j.id === pendingReadyJobId)
+    const readyJob =
+      showReadyMessageModal && !isCustomer
+        ? (localFirst.state.jobs || []).find((j) => j.id === pendingReadyJobId)
+        : null
+    if (readyJob) {
       const defaultMessage = localFirst.state?.profile?.defaultReadyMessage || ''
-      if (readyJob) {
-        wrapper.insertAdjacentHTML('beforeend', renderReadyMessageModalHtml({
-          job: readyJob,
-          defaultMessage,
-          currentMessage: readyJob.readyMessage || ''
-        }))
+      nextHtml += renderReadyMessageModalHtml({
+        job: readyJob,
+        defaultMessage,
+        currentMessage: readyJob.readyMessage || ''
+      })
+    }
 
-        const cancelBtn = wrapper.querySelector('#btn-ready-message-cancel')
-        const confirmBtn = wrapper.querySelector('#btn-ready-message-confirm')
-        const msgInput = wrapper.querySelector('#ready-message-input')
-        if (cancelBtn) {
-          cancelBtn.addEventListener('click', () => {
-            ctx.showReadyMessageModal = false
-            ctx.pendingReadyJobId = ''
-            ctx.render()
-          })
-        }
-        if (confirmBtn && msgInput) {
-          confirmBtn.addEventListener('click', () => {
-            const message = msgInput.value.trim()
-            const targetId = ctx.pendingReadyJobId
-            ctx.showReadyMessageModal = false
-            ctx.pendingReadyJobId = ''
-            localFirst.updateJobStatus(targetId, 'Ready', message, message)
-              .then(() => {
-                ctx.statusBannerMsg = `Moved "${readyJob.name}" to Ready.`
-                ctx.statusBannerType = 'success'
-                ctx.render()
-              })
-              .catch((err) => {
-                ctx.statusBannerMsg = formatUserError(err, { kind: 'shared_job' })
-                ctx.statusBannerType = 'error'
-                ctx.render()
-              })
-          })
-        }
+    if (onlyIfChanged && nextHtml === lastRenderedHtml) return false
+    lastRenderedHtml = nextHtml
+    wrapper.innerHTML = nextHtml
+
+    if (readyJob) {
+      const cancelBtn = wrapper.querySelector('#btn-ready-message-cancel')
+      const confirmBtn = wrapper.querySelector('#btn-ready-message-confirm')
+      const msgInput = wrapper.querySelector('#ready-message-input')
+      if (cancelBtn) {
+        cancelBtn.addEventListener('click', () => {
+          ctx.showReadyMessageModal = false
+          ctx.pendingReadyJobId = ''
+          ctx.render()
+        })
+      }
+      if (confirmBtn && msgInput) {
+        confirmBtn.addEventListener('click', () => {
+          const message = msgInput.value.trim()
+          const targetId = ctx.pendingReadyJobId
+          ctx.showReadyMessageModal = false
+          ctx.pendingReadyJobId = ''
+          localFirst.updateJobStatus(targetId, 'Ready', message, message)
+            .then(() => {
+              ctx.statusBannerMsg = `Moved "${readyJob.name}" to Ready.`
+              ctx.statusBannerType = 'success'
+              ctx.render()
+            })
+            .catch((err) => {
+              ctx.statusBannerMsg = formatUserError(err, { kind: 'shared_job' })
+              ctx.statusBannerType = 'error'
+              ctx.render()
+            })
+        })
       }
     }
 
@@ -684,6 +704,7 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
         .map((entry) => ({ badgeKey: entry.id, signOff: entry.signOff }))
       verifySignOffBadges(wrapper, badgeVerifyTasks)
     }
+    return true
   }
 
   function bindEvents() {

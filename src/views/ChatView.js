@@ -44,6 +44,7 @@ export function renderChatView(container, app, params = {}) {
   let unsubPublicShops = null
   const localSentMsgIds = new Set()
   let renderedConv = null
+  let lastRenderedShellHtml = null
   let draftSaveTimer = null
   const chatContextMenu = createLongPressContextMenu(wrapper)
   const getMappablePublicShops = () => {
@@ -301,10 +302,14 @@ export function renderChatView(container, app, params = {}) {
       renderMessagesOnly()
       return
     }
-    render()
+    const repainted = render({ onlyIfChanged: true })
+    if (repainted === false) {
+      renderMessagesOnly()
+    }
   })
 
-  function render() {
+  function render(options = {}) {
+    const onlyIfChanged = Boolean(options?.onlyIfChanged)
     chatContextMenu.close()
     bgRenderGuard.clearPending()
     const sidebarEl = wrapper.querySelector('[data-testid="chat-conversations-list"]')
@@ -337,7 +342,7 @@ export function renderChatView(container, app, params = {}) {
     const currentSelectedShopId = localFirst.getSelectedShopId()
 
     const showSidebar = convs.length !== 1
-    wrapper.innerHTML = `
+    const nextShellHtml = `
       <div class="chat-page-shell" data-testid="chat-page">
         <div class="chat-page-topbar">
           <div class="chat-page-topbar-left">
@@ -575,6 +580,13 @@ export function renderChatView(container, app, params = {}) {
       </div>
     `
 
+    if (onlyIfChanged && nextShellHtml === lastRenderedShellHtml) {
+      renderedConv = activeConv
+      return false
+    }
+    lastRenderedShellHtml = nextShellHtml
+    wrapper.innerHTML = nextShellHtml
+
     const msgListEl = wrapper.querySelector('#chat-page-messages')
     if (msgListEl && activeConv) {
       renderChatMessagesToContainer(
@@ -597,6 +609,7 @@ export function renderChatView(container, app, params = {}) {
     if (nextSidebarEl && sidebarScrollTop > 0) {
       nextSidebarEl.scrollTop = sidebarScrollTop
     }
+    return true
   }
 
   function bindEvents(convs, activeConv) {

@@ -385,6 +385,7 @@ export function renderInvoiceView(container, app, params = {}) {
   localFirst.loadState()
 
   let showSettings = false
+  let lastRenderedHtml = null
 
   function findJob() {
     return (localFirst.state.jobs || []).find(
@@ -402,10 +403,11 @@ export function renderInvoiceView(container, app, params = {}) {
     }
   }
 
-  function render() {
+  function render(options = {}) {
+    const onlyIfChanged = Boolean(options?.onlyIfChanged)
     const job = findJob()
     if (!job) {
-      wrapper.innerHTML = `
+      const notFoundHtml = `
         <div class="card edit-card no-print" data-testid="invoice-not-found">
           <div class="card-title"><h2>Invoice Not Found</h2></div>
           <div class="card-text">
@@ -416,7 +418,10 @@ export function renderInvoiceView(container, app, params = {}) {
           </div>
         </div>
       `
-      return
+      if (onlyIfChanged && notFoundHtml === lastRenderedHtml) return false
+      lastRenderedHtml = notFoundHtml
+      wrapper.innerHTML = notFoundHtml
+      return true
     }
 
     const role = localFirst.state.role
@@ -425,7 +430,7 @@ export function renderInvoiceView(container, app, params = {}) {
     const meta = getResolvedInvoiceMeta(job)
     const profile = localFirst.state.profile || {}
 
-    wrapper.innerHTML = `
+    const nextHtml = `
       <div class="invoice-toolbar no-print" data-testid="invoice-toolbar">
         <div class="role-toggle-row">
           ${
@@ -563,8 +568,12 @@ export function renderInvoiceView(container, app, params = {}) {
 
       ${buildInvoiceSheetHtml(job, app)}
     `
+    if (onlyIfChanged && nextHtml === lastRenderedHtml) return false
+    lastRenderedHtml = nextHtml
+    wrapper.innerHTML = nextHtml
 
     bindEvents(job)
+    return true
   }
 
   function bindEvents(job) {
@@ -657,7 +666,7 @@ export function renderInvoiceView(container, app, params = {}) {
       return
     }
     if (!showSettings) {
-      render()
+      render({ onlyIfChanged: true })
     }
   })
 

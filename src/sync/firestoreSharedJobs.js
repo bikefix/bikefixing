@@ -830,14 +830,33 @@ export function createFirestoreSharedJobMethods(core) {
                       booking: { ...nextBooking }
                     })
                   }
-                  currentTargetJob.chat = {
+                  const mergedChatClearedAt = Math.max(
+                    Number(currentTargetJob.chatClearedAt || 0) || 0,
+                    Number(remoteJob.chatClearedAt || 0) || 0
+                  )
+                  if (mergedChatClearedAt > 0) {
+                    currentTargetJob.chatClearedAt = mergedChatClearedAt
+                  }
+                  const rawMergedChat = {
                     ...(currentTargetJob.chat || {}),
                     ...(remoteJob.chat || {})
                   }
+                  const filteredMergedChat = {}
+                  Object.keys(rawMergedChat).forEach((chatKey) => {
+                    const entry = rawMergedChat[chatKey]
+                    if (!entry) return
+                    const ts =
+                      Number(entry.timestamp || 0) ||
+                      parseInt(String(chatKey).split('-')[0], 10) ||
+                      0
+                    if (mergedChatClearedAt > 0 && ts <= mergedChatClearedAt) return
+                    filteredMergedChat[chatKey] = entry
+                  })
+                  currentTargetJob.chat = filteredMergedChat
 
                   if (remoteJob.chat && typeof remoteJob.chat === 'object') {
                     Object.keys(remoteJob.chat).forEach((chatKey) => {
-                      if (!previousChatKeys.has(chatKey)) {
+                      if (!previousChatKeys.has(chatKey) && filteredMergedChat[chatKey]) {
                         const chatEntry = remoteJob.chat[chatKey] || {}
                         const msgWriterKey =
                           chatEntry.senderPublicKey ||

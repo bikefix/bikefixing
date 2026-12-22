@@ -414,7 +414,14 @@ export function createFirestoreChatMethods(core) {
                   .filter(Boolean)
                   .sort((a, b) => (a.timestamp || 0) - (b.timestamp || 0))
 
+                const deletedDirectIds = Array.isArray(core.state?.deletedDirectChatIds)
+                  ? core.state.deletedDirectChatIds
+                  : []
                 const targetJob = findChatThreadByDocId(core, docId)
+                if (!targetJob && deletedDirectIds.includes(docId)) {
+                  if (onMessagesUpdatedCallback) onMessagesUpdatedCallback([])
+                  return
+                }
                 const chatClearedAt = Number(targetJob?.chatClearedAt || 0) || 0
                 const afterClearMsgs =
                   chatClearedAt > 0

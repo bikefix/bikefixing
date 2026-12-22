@@ -746,6 +746,18 @@ export function createFirestoreBookingInboxMethods(core) {
       if (!core.state) core.state = { directChats: [] }
       if (!Array.isArray(core.state.directChats)) core.state.directChats = []
 
+      const deletedDirectIds = Array.isArray(core.state.deletedDirectChatIds)
+        ? core.state.deletedDirectChatIds
+        : []
+      if (deletedDirectIds.includes(docId)) {
+        this._processedBookingReqIds.add(requestId)
+        persistProcessedBookingRequestId(requestId)
+        this.acknowledgeShopBookingRequest(shopId, requestId, 'imported', { viaLan }).catch(
+          () => {}
+        )
+        return { skipped: true, reason: 'DIRECT_CHAT_DELETED', directChatId: docId }
+      }
+
       const existing = core.state.directChats.find(
         (dc) =>
           dc &&

@@ -1200,7 +1200,14 @@ export function mergeStatePayloads(
     if (!Array.isArray(list)) return
     list.forEach((dc) => {
       if (!dc || !dc.id) return
-      if (deletedDirectChatSet && deletedDirectChatSet.has(dc.id)) return
+      if (
+        deletedDirectChatSet &&
+        (deletedDirectChatSet.has(dc.id) ||
+          (dc.sharing?.docId && deletedDirectChatSet.has(dc.sharing.docId)) ||
+          (dc.sharing?.collection && deletedDirectChatSet.has(dc.sharing.collection)))
+      ) {
+        return
+      }
       const existing = directChatMap.get(dc.id)
       if (!existing) {
         directChatMap.set(dc.id, JSON.parse(JSON.stringify(dc)))

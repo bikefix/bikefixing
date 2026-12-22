@@ -779,13 +779,16 @@ export class ChatMethods {
       const removed = this.state.directChats[directIdx]
       this._requestServerConversationCleanup(removed, { deleteShareDoc: true })
       const removedId = removed.id || cleanId
+      const removedDocId = removed.sharing?.docId || removed.sharing?.collection || ''
       this.state.directChats.splice(directIdx, 1)
       if (!Array.isArray(this.state.deletedDirectChatIds)) {
         this.state.deletedDirectChatIds = []
       }
-      if (!this.state.deletedDirectChatIds.includes(removedId)) {
-        this.state.deletedDirectChatIds.push(removedId)
-      }
+      ;[removedId, removedDocId, cleanId].forEach((id) => {
+        if (id && !this.state.deletedDirectChatIds.includes(id)) {
+          this.state.deletedDirectChatIds.push(id)
+        }
+      })
       if (this.SyncTargets?.Firestore?.stopPerHabitLiveSync) {
         this.SyncTargets.Firestore.stopPerHabitLiveSync(removedId)
       }

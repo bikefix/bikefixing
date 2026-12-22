@@ -1110,7 +1110,14 @@ class LocalFirstCore extends EventTarget {
         : null
     let rawDirectChats = Array.isArray(parsed.directChats) ? parsed.directChats : []
     if (deletedDirectSet) {
-      rawDirectChats = rawDirectChats.filter((dc) => dc && dc.id && !deletedDirectSet.has(dc.id))
+      rawDirectChats = rawDirectChats.filter(
+        (dc) =>
+          dc &&
+          dc.id &&
+          !deletedDirectSet.has(dc.id) &&
+          !(dc.sharing?.docId && deletedDirectSet.has(dc.sharing.docId)) &&
+          !(dc.sharing?.collection && deletedDirectSet.has(dc.sharing.collection))
+      )
     }
     this.state.directChats = rawDirectChats
       .map((dc) => this._serializeDirectChat(dc))

@@ -1291,4 +1291,51 @@ describe('Jobs, Bikes, Roles & Routing — chat & voice notes', () => {
       localFirst.SyncTargets.Firestore.sendSharedJobMessage = origSend
     }
   })
+
+  it('prevents deleted direct chats from coming back via inbox replay or sharing docId', async () => {
+    localFirst.setRole('shop', { displayName: 'Alex', shopName: 'Delete Test Cycles' })
+    const docId = 'chat_deleted_inbox_doc'
+    localFirst.state.directChats = [
+      localFirst._serializeDirectChat({
+        id: 'local_dc_alias',
+        title: 'Deleted Enquiry',
+        shopId: 'shop_del_1',
+        shopName: 'Delete Test Cycles',
+        sharing: {
+          enabled: true,
+          docId,
+          collection: docId,
+          password: 'pw_del_test',
+          enableChat: true
+        },
+        chat: {}
+      })
+    ]
+
+    expect(localFirst.deleteConversation('local_dc_alias')).toBe(true)
+    expect(localFirst.state.directChats).toHaveLength(0)
+    expect(localFirst.state.deletedDirectChatIds).toContain('local_dc_alias')
+    expect(localFirst.state.deletedDirectChatIds).toContain(docId)
+
+    const origAck = localFirst.SyncTargets.Firestore.acknowledgeShopBookingRequest
+    localFirst.SyncTargets.Firestore.acknowledgeShopBookingRequest = async () => ({ ok: true })
+    try {
+      const res = await localFirst.SyncTargets.Firestore._processIncomingDirectChatRequest(
+        'shop_del_1',
+        'req_del_1',
+        'writer_pk_1',
+        {
+          docId,
+          password: 'pw_del_test',
+          creatorName: 'Rider',
+          shopName: 'Delete Test Cycles'
+        }
+      )
+      expect(res.skipped).toBe(true)
+      expect(res.reason).toBe('DIRECT_CHAT_DELETED')
+      expect(localFirst.state.directChats).toHaveLength(0)
+    } finally {
+      localFirst.SyncTargets.Firestore.acknowledgeShopBookingRequest = origAck
+    }
+  })
 })

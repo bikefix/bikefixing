@@ -244,19 +244,25 @@ async function run() {
       )
     )
 
-    // Clicking "Book Job" in the footer opens /shop/regents-bikeworks/book with footer still visible
-    // and the "Book Job" button hidden while on the booking page!
+    // The selected-shop footer is hidden on the booking page to give the form more room.
     await custPage.click('[data-testid="footer-book-job"]')
     await custPage.waitForFunction(() => window.location.pathname === '/shop/regents-bikeworks/book')
     assert.equal(
       await custPage.isVisible('[data-testid="selected-shop-footer"]'),
-      true,
-      'Selected shop footer must stay visible on /shop/regents-bikeworks/book'
+      false,
+      'Selected shop footer must be hidden on /shop/regents-bikeworks/book'
+    )
+    assert.equal(
+      await custPage.evaluate(() =>
+        document.body.classList.contains('has-selected-shop-footer')
+      ),
+      false,
+      'Booking page must not reserve space for the hidden footer'
     )
     assert.equal(
       await custPage.$('[data-testid="footer-book-job"]'),
       null,
-      'Footer "Book Job" button must be hidden when already on the booking page'
+      'Footer actions must not be rendered when the footer is hidden'
     )
     assert.equal(
       await custPage.$('[data-testid="new-job-shop-select"]'),
@@ -264,27 +270,45 @@ async function run() {
       'Booking form must not include a Bike Shop selector'
     )
 
-// Clearing the footer selection leaves the form without a shop; it should show the shop selector.
+    // Leaving the booking page restores the footer. Clear the selected shop from Home,
+    // then verify an unselected booking form offers the shop selector.
+    await custPage.goto(`${server.baseUrl}/?emulator=1`, { waitUntil: 'domcontentloaded' })
+    await custPage.waitForSelector('[data-testid="selected-shop-footer"]', { state: 'visible' })
     await custPage.click('[data-testid="btn-clear-selected-shop"]')
-    await custPage.waitForSelector('[data-testid="new-job-shop-selector"]', { state: 'visible', timeout: 15000 })
+    await custPage.waitForSelector('[data-testid="customer-shop-select"]', { state: 'visible' })
+    await custPage.goto(`${server.baseUrl}/jobs/new?emulator=1`, {
+      waitUntil: 'domcontentloaded'
+    })
+    await custPage.waitForSelector('[data-testid="new-job-shop-selector"]', {
+      state: 'visible',
+      timeout: 15000
+    })
     await selectCustomerShopFromHome(custPage, server.baseUrl, 'shop_regents_bikeworks')
     assert.equal(
       await custPage.$('[data-testid="new-job-shop-select"]'),
       null,
       'Selecting a shop from home must not restore a booking-form selector'
     )
-    await custPage.waitForSelector('[data-testid="selected-shop-footer"]', { state: 'visible' })
+    assert.equal(
+      await custPage.isVisible('[data-testid="selected-shop-footer"]'),
+      false,
+      'Selected shop footer must remain hidden while booking'
+    )
     await custPage.fill('#new-bike-make', 'Brompton')
 
-    // Clicking the Footer Home icon navigates straight to /shop/regents-bikeworks & restores "Book Job"
-    await custPage.click('[data-testid="footer-view-shop"]')
+    // Visiting the shop storefront after booking restores the footer and its "Book Job" action.
+    await custPage.goto(`${server.baseUrl}/shop/regents-bikeworks?emulator=1`, {
+      waitUntil: 'domcontentloaded'
+    })
     await custPage.waitForFunction(
       () =>
         window.location.pathname === '/shop/regents-bikeworks' &&
         (document.body.textContent || '').includes('Regents Canal Workshop')
     )
-    assert.ok(
-      await custPage.$('[data-testid="footer-book-job"]'),
+    await custPage.waitForSelector('[data-testid="selected-shop-footer"]', { state: 'visible' })
+    assert.equal(
+      await custPage.isVisible('[data-testid="footer-book-job"]'),
+      true,
       'Footer "Book Job" button should reappear when leaving the booking page'
     )
     assert.equal(

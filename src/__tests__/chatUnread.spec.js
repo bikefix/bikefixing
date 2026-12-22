@@ -108,6 +108,61 @@ describe('Chat unread badge', () => {
     }
   })
 
+  it('highlights conversations with unread messages in the ChatView list', async () => {
+    const now = Date.now()
+    await localFirst.saveJob({
+      id: 'job_hi_unread',
+      name: 'Brompton M6L',
+      status: 'ToDo',
+      customer: { name: 'Clara Bell' },
+      chat: {
+        msg_peer: incomingMessage('Your hinge clamp is ready', now - 1000)
+      }
+    })
+    await localFirst.saveJob({
+      id: 'job_hi_read',
+      name: 'Canyon Roadlite',
+      status: 'Booked',
+      customer: { name: 'Sam Hill' },
+      chat: {
+        msg_own: {
+          txt: 'Thanks!',
+          senderName: 'Alice Owner',
+          senderRole: 'shop',
+          senderPublicKey: localFirst.CLIENT_ID,
+          writerPublicKey: localFirst.CLIENT_ID,
+          timestamp: now - 500
+        }
+      }
+    })
+
+    const wrap = document.createElement('div')
+    document.body.appendChild(wrap)
+    const cleanup = renderChatView(wrap, {}, { id: 'job_hi_read' })
+    try {
+      const unreadItem = wrap.querySelector('[data-conv-id="job_hi_unread"]')
+      expect(unreadItem).not.toBeNull()
+      expect(unreadItem.classList.contains('is-unread')).toBe(true)
+      const badge = unreadItem.querySelector('[data-testid="chat-conv-unread-badge"]')
+      expect(badge).not.toBeNull()
+      expect(badge.textContent).toBe('1')
+      expect(unreadItem.getAttribute('aria-label')).toContain('1 unread messages')
+
+      const readItem = wrap.querySelector('[data-conv-id="job_hi_read"]')
+      expect(readItem.classList.contains('is-unread')).toBe(false)
+
+      // Opening the unread thread marks it read and clears the highlight.
+      unreadItem.click()
+      const unreadItemAgain = wrap.querySelector('[data-conv-id="job_hi_unread"]')
+      expect(unreadItemAgain.classList.contains('is-unread')).toBe(false)
+      expect(unreadItemAgain.querySelector('[data-testid="chat-conv-unread-badge"]')).toBeNull()
+      expect(localFirst.getConversationReadAt(localFirst.state.jobs.find((j) => j.id === 'job_hi_unread'))).toBeGreaterThan(0)
+    } finally {
+      cleanup()
+      wrap.remove()
+    }
+  })
+
   it('marks the conversation currently open in ChatView as read', async () => {
     const now = Date.now()
     await localFirst.saveJob({

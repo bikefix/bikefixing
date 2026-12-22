@@ -82,6 +82,29 @@ export class ChatMethods {
     return Number(store[threadId] || 0) || 0
   }
 
+  getConversationUnreadCount(threadOrId) {
+    const thread =
+      threadOrId && typeof threadOrId === 'object'
+        ? threadOrId
+        : [...(this.state?.jobs || []), ...(this.state?.directChats || [])].find((entry) => entry.id === String(threadOrId || '').trim())
+    if (!thread || !thread.chat || typeof thread.chat !== 'object') return 0
+    const store = this._readChatReadAtStore()
+    const myKey = String(this.CLIENT_ID || '')
+    const readAt = Number(store[String(thread.id || '').trim()] || 0) || 0
+    let unread = 0
+    Object.values(thread.chat).forEach((entry) => {
+      if (!entry || typeof entry !== 'object') return
+      if (!entry.txt && !entry.text && !entry.voiceNote) return
+      if (entry.type === 'conversation_ended') return
+      const timestamp = Number(entry.timestamp || 0) || 0
+      if (!timestamp || timestamp <= readAt) return
+      const writerKey = String(entry.senderPublicKey || entry.writerPublicKey || '').trim()
+      if (!writerKey || (myKey && writerKey === myKey)) return
+      unread += 1
+    })
+    return unread
+  }
+
   markConversationRead(threadOrId, options = {}) {
     const thread =
       threadOrId && typeof threadOrId === 'object'

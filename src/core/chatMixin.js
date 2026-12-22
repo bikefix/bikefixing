@@ -672,9 +672,15 @@ export class ChatMethods {
             thread.chat[msgId].writerPublicKey = sentPayload.senderPublicKey
             this.saveState(true)
           }
+          if (typeof options.onCloudSendSettled === 'function') {
+            options.onCloudSendSettled({ msgId, ok: true, payload: sentPayload })
+          }
         })
         .catch((err) => {
           logger.warn('Encrypted chat cloud send fallback (saved locally):', err)
+          if (typeof options.onCloudSendSettled === 'function') {
+            options.onCloudSendSettled({ msgId, ok: false, error: err })
+          }
         })
     } else if (isJobThread) {
       this.saveJob(thread, { allowPostSignOffMetadataUpdate: true })

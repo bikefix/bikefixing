@@ -17,7 +17,8 @@ import {
   renderConversationEndedBannerHtml,
   renderChatSoundButtonHtml,
   renderChatNotificationWarningHtml,
-  bindChatNotificationWarning
+  bindChatNotificationWarning,
+  appendPendingChatMessageBubble
 } from './chat/chatHelpers.js'
 import {
   createVoiceNoteRecorder,
@@ -44,6 +45,7 @@ export function renderChatView(container, app, params = {}) {
   let remotePublicShops = []
   let unsubPublicShops = null
   const localSentMsgIds = new Set()
+  const pendingMsgIds = new Set()
   let renderedConv = null
   let lastRenderedShellHtml = null
   let draftSaveTimer = null
@@ -173,6 +175,9 @@ export function renderChatView(container, app, params = {}) {
         conv.password,
         (msgs) => {
           remoteChatMessages = msgs || []
+          remoteChatMessages.forEach((m) => {
+            if (m?.msgId) pendingMsgIds.delete(m.msgId)
+          })
           renderMessagesOnly()
         }
       )
@@ -239,7 +244,8 @@ export function renderChatView(container, app, params = {}) {
       clientId: localFirst.CLIENT_ID || '',
       role: localFirst.state?.role || '',
       displayName: localFirst.state?.profile?.displayName || '',
-      localSentMsgIds
+      localSentMsgIds,
+      pendingMsgIds
     }
   }
 
@@ -808,8 +814,23 @@ export function renderChatView(container, app, params = {}) {
       }
       inp.value = ''
       syncDraftPreview()
+      const msgId = `msg_${Date.now()}_${Math.random().toString(36).substring(2, 8)}`
+      const hasSharedChannel = Boolean(
+        activeConv.thread?.sharing?.enabled &&
+          (activeConv.thread.sharing.docId || activeConv.thread.sharing.collection) &&
+          typeof localFirst.SyncTargets?.Firestore?.sendSharedJobMessage === 'function'
+      )
+      const senderName = localFirst.state?.profile?.displayName || 'You'
+      appendPendingChatMessageBubble(chatMessagesEl, txt, { senderName, msgId })
+      localSentMsgIds.add(msgId)
+      if (hasSharedChannel) pendingMsgIds.add(msgId)
       const posted = localFirst.postConversationMessage(activeConv.thread, txt, {
-        senderPublicKey: myPublicKey || localFirst.CLIENT_ID || ''
+        msgId,
+        senderPublicKey: myPublicKey || localFirst.CLIENT_ID || '',
+        onCloudSendSettled: () => {
+          if (!pendingMsgIds.delete(msgId)) return
+          renderMessagesOnly()
+        }
       })
       if (posted?.msgId) {
         localSentMsgIds.add(posted.msgId)

@@ -20,7 +20,11 @@ import {
   renderOtherPartFormHtml,
   triggerFileDownload
 } from '../viewUtils.js'
-import { bindChatMarkdownPreview, bindChatNotificationWarning } from '../chat/chatHelpers.js'
+import {
+  bindChatMarkdownPreview,
+  bindChatNotificationWarning,
+  appendPendingChatMessageBubble
+} from '../chat/chatHelpers.js'
 import { bindVoiceRecorderDom } from '../chat/voiceRecorder.js'
 import { MECH_REPAIR_BUNDLES, BENCH_CHECK_ITEMS } from '../jobs/RoleExtrasPanel.js'
 import { bindAwaitingPartsEvents } from '../jobs/AwaitingPartsPanel.js'
@@ -678,8 +682,23 @@ export function bindJobDetailEvents(wrapper, job, ctx) {
       syncJobDraftPreview()
 
       const currentJob = ctx.findJob() || job
+      const msgId = `msg_${Date.now()}_${Math.random().toString(36).substring(2, 8)}`
+      const hasSharedChannel = Boolean(
+        currentJob?.sharing?.enabled &&
+          (currentJob.sharing.docId || currentJob.sharing.collection) &&
+          typeof localFirst.SyncTargets?.Firestore?.sendSharedJobMessage === 'function'
+      )
+      const senderName = localFirst.state?.profile?.displayName || 'You'
+      appendPendingChatMessageBubble(jobChatMessagesEl, txt, { senderName, msgId })
+      ctx.localSentMsgIds.add(msgId)
+      if (hasSharedChannel && ctx.pendingMsgIds) ctx.pendingMsgIds.add(msgId)
       const posted = localFirst.postConversationMessage(currentJob, txt, {
-        senderPublicKey: ctx.myPublicKey || localFirst.CLIENT_ID || ''
+        msgId,
+        senderPublicKey: ctx.myPublicKey || localFirst.CLIENT_ID || '',
+        onCloudSendSettled: () => {
+          if (!ctx.pendingMsgIds?.delete(msgId)) return
+          ctx.renderChatList(ctx.findJob() || currentJob)
+        }
       })
       if (posted?.msgId) {
         ctx.localSentMsgIds.add(posted.msgId)

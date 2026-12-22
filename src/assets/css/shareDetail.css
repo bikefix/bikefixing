@@ -213,6 +213,16 @@
   border-bottom-right-radius: 4px;
 }
 
+.chat-msg-pending {
+  background: rgba(51, 182, 121, 0.14);
+  border-color: #33b679;
+  box-shadow: 0 0 0 1px rgba(51, 182, 121, 0.28);
+}
+
+.chat-msg-pending .chat-msg-meta span {
+  color: #6ee7b7;
+}
+
 .chat-input-row textarea {
   resize: none;
   min-height: 40px;

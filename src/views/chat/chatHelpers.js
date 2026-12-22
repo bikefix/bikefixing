@@ -173,6 +173,11 @@ export function renderChatMessageBubblesHtml(messages = [], ownOpts = {}) {
       const sideLabel = own ? 'self' : 'other'
       const voiceNote = normalizeVoiceNote(m.voiceNote)
       const msgKey = String(m.msgId || `${m.timestamp || 0}_${m.text || ''}`)
+      const isPending = Boolean(
+        m.pending || (ownOpts?.pendingMsgIds && m.msgId && ownOpts.pendingMsgIds.has(m.msgId))
+      )
+      const pendingClass = isPending ? ' chat-msg-pending' : ''
+      const pendingAttr = isPending ? ' data-pending="1"' : ''
       const durationSec = voiceNote ? Number(voiceNote.durationSec || 0) : 0
       const voiceHtml = voiceNote
         ? `
@@ -213,10 +218,10 @@ export function renderChatMessageBubblesHtml(messages = [], ownOpts = {}) {
           : `<div class="chat-msg-text">${escapeHtml(m.text || '')}</div>`
         : ''
       return `
-        <div class="chat-msg-item ${roleClass} ${sideClass}" data-chat-side="${sideLabel}" data-msg-id="${escapeAttr(msgKey)}">
+        <div class="chat-msg-item ${roleClass} ${sideClass}${pendingClass}" data-chat-side="${sideLabel}" data-msg-id="${escapeAttr(msgKey)}"${pendingAttr}>
           <div class="chat-msg-meta">
             <strong>${escapeHtml(m.senderName || 'User')}${own ? ' (You)' : ''}</strong>
-            <span>${m.timestamp ? new Date(m.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : ''}</span>
+            <span>${isPending ? 'Sending&hellip;' : m.timestamp ? new Date(m.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : ''}</span>
           </div>
           ${voiceHtml}
           ${msgTextHtml}
@@ -464,13 +469,52 @@ export function hydrateVoiceAudioPlayers(container) {
   })
 }
 
+/**
+ * Immediately inserts a green pending copy of an outgoing message into the chat list
+ * so the user sees instant feedback before persistence/cloud sync completes.
+ */
+export function appendPendingChatMessageBubble(listEl, text, { senderName = 'You', msgId = '' } = {}) {
+  if (!listEl || typeof document === 'undefined') return null
+  const cleanText = String(text || '').trim()
+  if (!cleanText) return null
+  const bubble = document.createElement('div')
+  bubble.className = 'chat-msg-item chat-msg-self chat-msg-pending'
+  bubble.setAttribute('data-chat-side', 'self')
+  bubble.setAttribute('data-pending', '1')
+  bubble.setAttribute('data-chat-pending-bubble', '1')
+  bubble.setAttribute('data-testid', 'chat-pending-bubble')
+  if (msgId) bubble.setAttribute('data-msg-id', msgId)
+  const msgTextHtml = hasMarkdownFormatting(cleanText)
+    ? `<div class="chat-msg-text chat-msg-markdown">${renderSafeMarkdown(cleanText)}</div>`
+    : `<div class="chat-msg-text">${escapeHtml(cleanText)}</div>`
+  bubble.innerHTML = `
+    <div class="chat-msg-meta">
+      <strong>${escapeHtml(senderName)} (You)</strong>
+      <span>Sending&hellip;</span>
+    </div>
+    ${msgTextHtml}
+  `
+  const previewEl = listEl.querySelector?.('[data-chat-preview-bubble="1"]') || null
+  if (previewEl) {
+    listEl.insertBefore(bubble, previewEl)
+  } else {
+    listEl.appendChild(bubble)
+  }
+  listEl.scrollTop = listEl.scrollHeight
+  return bubble
+}
+
 function buildMessagesRenderSignature(messages = [], ownOpts = {}) {
   return (messages || [])
     .map((m) => {
       const own = isOwnChatMessage(m, ownOpts) ? '1' : '0'
+      const pending =
+        m.pending || (ownOpts?.pendingMsgIds && m.msgId && ownOpts.pendingMsgIds.has(m.msgId))
+          ? '1'
+          : '0'
       const key = String(m.msgId || `${m.timestamp || 0}_${m.text || ''}`)
       const voiceSig = m.voiceNote ? `${m.voiceNote.durationSec || 0}:${String(m.voiceNote.dataUrl || '').length}` : ''
-      return `${key}|${own}|${m.senderName || ''}|${m.timestamp || 0}|${m.text || ''}|${m.verified ? '1' : '0'}|${voiceSig}`
+      return `${key}|${own}|${pending}|${m.senderName || ''}|${m.timestamp || 0}|${m.text || ''}|${m.verified ? '1' : '0'}|${voiceSig}`
     })
     .join('\n')
 }

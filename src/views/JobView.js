@@ -41,6 +41,7 @@ export function renderJobView(container, app, params = {}) {
   let showDetailEditForm = null
   let myPublicKey = localFirst.CLIENT_ID || ''
   const localSentMsgIds = new Set()
+  const pendingMsgIds = new Set()
   const benchChecks = {}
   let detailPartCatPath = ''
   let detailOtherFormOpen = false
@@ -213,6 +214,9 @@ export function renderJobView(container, app, params = {}) {
         job.sharing.password,
         (msgs) => {
           remoteChatMessages = msgs || []
+          remoteChatMessages.forEach((m) => {
+            if (m?.msgId) pendingMsgIds.delete(m.msgId)
+          })
           renderChatList(job)
         }
       )
@@ -228,7 +232,8 @@ export function renderJobView(container, app, params = {}) {
       clientId: localFirst.CLIENT_ID || '',
       role: localFirst.state?.role || '',
       displayName: localFirst.state?.profile?.displayName || '',
-      localSentMsgIds
+      localSentMsgIds,
+      pendingMsgIds
     })
     localFirst.markConversationRead(job)
   }
@@ -525,6 +530,7 @@ export function renderJobView(container, app, params = {}) {
     app,
     benchChecks,
     localSentMsgIds,
+    pendingMsgIds,
     serviceContextMenu,
     voiceRecorder,
     findJob,

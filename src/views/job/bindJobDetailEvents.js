@@ -695,10 +695,10 @@ export function bindJobDetailEvents(wrapper, job, ctx) {
       const posted = localFirst.postConversationMessage(currentJob, txt, {
         msgId,
         senderPublicKey: ctx.myPublicKey || localFirst.CLIENT_ID || '',
-        onCloudSendSettled: () => {
-          if (!ctx.pendingMsgIds?.delete(msgId)) return
-          ctx.renderChatList(ctx.findJob() || currentJob)
-        }
+          onCloudSendSettled: () => {
+            ctx.pendingMsgIds?.delete(msgId)
+            ctx.renderChatList(ctx.findJob() || currentJob)
+          }
       })
       if (posted?.msgId) {
         ctx.localSentMsgIds.add(posted.msgId)

@@ -828,7 +828,7 @@ export function renderChatView(container, app, params = {}) {
         msgId,
         senderPublicKey: myPublicKey || localFirst.CLIENT_ID || '',
         onCloudSendSettled: () => {
-          if (!pendingMsgIds.delete(msgId)) return
+          pendingMsgIds.delete(msgId)
           renderMessagesOnly()
         }
       })

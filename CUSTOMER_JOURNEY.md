@@ -201,4 +201,6 @@ Because Bikefix stores your data on your device by default, clearing your browse
 
 ---
 
-**Next:** Running a bike shop? Read the [**Bike Shop Owner Journey & Data Guide**](./SHOP_OWNER_JOURNEY.md). Want exact Firestore schemas, security rules, and Raspberry Pi instructions? Read [**DATA.md**](./DATA.md).
+**Next:** 
+Running a bike shop? Read the [**Bike Shop Owner Journey & Data Guide**](./SHOP_OWNER_JOURNEY.md)
+Want exact Firestore schemas, security rules, and Raspberry Pi instructions? Read [**DATA.md**](./DATA.md).

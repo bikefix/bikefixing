@@ -332,6 +332,7 @@ export function renderChatView(container, app, params = {}) {
 
     const activeConv = getSelectedConversation(convs)
     ensureChatSubscription(activeConv)
+    if (activeConv) localFirst.markConversationRead(activeConv.thread)
 
     const chatSoundOn = localFirst.NotificationService?.isSoundEnabled?.() !== false
     const needsGuestName = isBlankOrGenericDisplayName(localFirst.state?.profile?.displayName)
@@ -408,12 +409,14 @@ export function renderChatView(container, app, params = {}) {
                             minute: '2-digit'
                           })
                         : ''
+                      const unreadCount = localFirst.getConversationUnreadCount(c.thread)
                       return `
                       <button
                         type="button"
-                        class="chat-conv-item ${isActive ? 'is-active' : ''} ${c.conversationEnded ? 'is-ended' : ''}"
+                        class="chat-conv-item ${isActive ? 'is-active' : ''} ${c.conversationEnded ? 'is-ended' : ''} ${unreadCount > 0 ? 'is-unread' : ''}"
                         data-testid="chat-conv-item"
                         data-conv-id="${escapeAttr(c.id)}"
+                        aria-label="${escapeHtml(c.jobName)}${unreadCount > 0 ? ', ' + String(unreadCount) + ' unread messages' : ''}"
                       >
                         <div class="chat-conv-top">
                           <strong class="chat-conv-job">${escapeHtml(c.jobName)}</strong>
@@ -423,6 +426,7 @@ export function renderChatView(container, app, params = {}) {
                                 ? `<span class="chat-conv-ended-badge" data-testid="chat-conv-ended-badge">Ended</span>`
                                 : ''
                             }
+                            ${unreadCount > 0 ? `<span class="chat-conv-unread-badge" data-testid="chat-conv-unread-badge" aria-hidden="true">${unreadCount > 9 ? '9+' : unreadCount}</span>` : ''}
                             ${timeStr ? `<span class="chat-conv-time">${escapeHtml(timeStr)}</span>` : ''}
                           </span>
                         </div>
@@ -601,7 +605,6 @@ export function renderChatView(container, app, params = {}) {
       chatInputEl.value = localFirst.getConversationDraft(activeConv.thread)
     }
     renderedConv = activeConv
-    if (activeConv) localFirst.markConversationRead(activeConv.thread)
 
     restoreInputDrafts(wrapper, drafts)
     bindEvents(convs, activeConv)

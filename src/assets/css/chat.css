@@ -83,6 +83,36 @@
   border-color: var(--accent-color);
 }
 
+.chat-conv-item.is-unread {
+  background: rgba(237, 104, 3, 0.08);
+  border-color: rgba(237, 104, 3, 0.35);
+}
+
+.chat-conv-item.is-unread.is-active {
+  background: rgba(237, 104, 3, 0.16);
+  border-color: var(--accent-color);
+}
+
+.chat-conv-item.is-unread .chat-conv-job {
+  font-weight: 700;
+}
+
+.chat-conv-unread-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--accent-color);
+  color: #ffffff;
+  font-size: 0.68rem;
+  font-weight: 800;
+  line-height: 1;
+  flex-shrink: 0;
+}
+
 .chat-conv-top {
   display: flex;
   justify-content: space-between;

@@ -1,10 +1,6 @@
 {
   "name": "bikefix",
-<<<<<<< HEAD
-  "version": "3.11.16",
-=======
   "version": "3.11.20",
->>>>>>> 0ffb5786e162d2dde9a8ff71e0cdae7dac553721
   "private": true,
   "type": "module",
   "scripts": {

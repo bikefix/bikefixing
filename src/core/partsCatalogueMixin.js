@@ -419,26 +419,58 @@ export class PartsCatalogueMethods {
    * A `Cost` column is still accepted and stored silently in the private part
    * record if present (it is not surfaced in the Workshop UI for now).
    */
+  _getPartsCsvHeaders() {
+    return [
+      'Id',
+      'Category',
+      'Make',
+      'Model',
+      'Item Price',
+      'Labour Price',
+      'Price',
+      'Job Description',
+      'Weight',
+      'Supplier_ID',
+      'Supplier Part No',
+      'Last Order',
+      'Ordered by',
+      'Barcode',
+      'Visible to Customer'
+    ]
+  }
+
   getPartsCsvTemplate() {
-    return (
-      [
-        'Id',
-        'Category',
-        'Make',
-        'Model',
-        'Item Price',
-        'Labour Price',
-        'Price',
-        'Job Description',
-        'Weight',
-        'Supplier_ID',
-        'Supplier Part No',
-        'Last Order',
-        'Ordered by',
-        'Barcode',
-        'Visible to Customer'
-      ].join(',') + '\n'
-    )
+    return this._getPartsCsvHeaders().join(',') + '\n'
+  }
+
+  exportPartsToCsv(shopIdOverride) {
+    const parts = this.getPartsCatalogue(shopIdOverride)
+    const headers = this._getPartsCsvHeaders()
+    const lines = [headers.join(',')]
+
+    for (const part of parts) {
+      const priv = this.getPrivatePart(part.id)
+      const row = [
+        part.id || '',
+        part.category || '',
+        part.make || '',
+        part.model || part.title || part.displayName || '',
+        part.itemPrice ?? '',
+        part.labourPrice ?? '',
+        part.price ?? '',
+        part.jobDescription || part.content || '',
+        part.weight !== undefined && part.weight !== '' ? part.weight : '',
+        priv?.supplierId || part.supplierId || '',
+        priv?.supplierPartNo || part.supplierPartNo || '',
+        priv?.lastOrder || part.lastOrder || '',
+        priv?.orderedBy || part.orderedBy || '',
+        priv?.barcode || part.barcode || '',
+        part.customerSelectable ? 'Yes' : 'No'
+      ]
+      lines.push(row.map((v) => this._escapeCsvCell(v)).join(','))
+    }
+
+    return lines.join('\n') + '\n'
   }
 
   _parsePartsCsvRecords(csvText, shopIdOverride) {

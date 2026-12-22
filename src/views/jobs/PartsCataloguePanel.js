@@ -203,8 +203,8 @@ export function renderPartsCatalogueHtml({
           <button type="button" id="btn-import-parts-csv" class="btn btn-secondary btn-sm" data-testid="btn-import-parts-csv">
             Import CSV
           </button>
-          <button type="button" id="btn-download-parts-csv-template" class="btn btn-secondary btn-sm" data-testid="btn-download-parts-csv-template">
-            CSV Template
+          <button type="button" id="btn-export-parts-csv" class="btn btn-secondary btn-sm" data-testid="btn-export-parts-csv">
+            Export CSV
           </button>
           ${
             partsCatalogue.length === 0
@@ -612,15 +612,17 @@ export function bindPartsCatalogueEvents(
     })
   }
 
-  const downloadCsvTemplateBtn = wrapper.querySelector('#btn-download-parts-csv-template')
-  if (downloadCsvTemplateBtn) {
-    downloadCsvTemplateBtn.addEventListener('click', () => {
-      const csv = localFirst.getPartsCsvTemplate()
+  const exportCsvBtn = wrapper.querySelector('#btn-export-parts-csv')
+  if (exportCsvBtn) {
+    exportCsvBtn.addEventListener('click', () => {
+      const hasParts = localFirst.getPartsCatalogue().length > 0
+      const csv = hasParts ? localFirst.exportPartsToCsv() : localFirst.getPartsCsvTemplate()
+      const filename = hasParts ? 'parts-export.csv' : 'parts-template.csv'
       const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' })
       const url = URL.createObjectURL(blob)
       const a = document.createElement('a')
       a.href = url
-      a.download = 'parts-template.csv'
+      a.download = filename
       document.body.appendChild(a)
       a.click()
       a.remove()

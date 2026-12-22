@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { describe, it, expect, beforeEach } from 'vitest'
+import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { resetTestEnv } from './testSetup.js'
 import localFirst from '../localFirst.js'
 import { renderJobsView } from '../views/JobsView.js'
@@ -630,11 +630,65 @@ describe('Parts Catalogue, Pictures & Storefront Pages — customer parts, image
 
     const shopContainer = document.createElement('div')
     const cleanup = renderJobsView(shopContainer, {}, {}, { section: 'parts' })
-    expect(shopContainer.querySelector('[data-testid="btn-download-parts-csv-template"]')).not.toBeNull()
+    expect(shopContainer.querySelector('[data-testid="btn-download-parts-csv-template"]')).toBeNull()
+    expect(shopContainer.querySelector('[data-testid="btn-export-parts-csv"]')).not.toBeNull()
     expect(shopContainer.querySelector('#cat-part-cost')).toBeNull()
     // Parts panel uses the same grouped part-picker display as adding parts to a job
     expect(shopContainer.querySelectorAll('[data-testid="parts-catalogue-table"] .part-picker-row').length).toBe(3)
     cleanup()
+  })
+
+  it('exports parts to CSV when data exists and downloads the parts template when empty', () => {
+    localFirst.setRole('shop', {
+      displayName: 'Alex',
+      shopName: 'Camden Bikefix'
+    })
+
+    const origCreateObjectURL = URL.createObjectURL
+    const origRevokeObjectURL = URL.revokeObjectURL
+    const origClick = HTMLAnchorElement.prototype.click
+    const downloads = []
+    URL.createObjectURL = () => 'blob:mock-parts-csv'
+    URL.revokeObjectURL = () => {}
+    HTMLAnchorElement.prototype.click = function () {
+      downloads.push(this.download)
+    }
+
+    vi.useFakeTimers()
+    try {
+      // Empty catalogue: Export CSV downloads the parts template
+      const emptyContainer = document.createElement('div')
+      const cleanupEmpty = renderJobsView(emptyContainer, {}, {}, { section: 'parts' })
+      expect(emptyContainer.querySelector('[data-testid="btn-download-parts-csv-template"]')).toBeNull()
+      emptyContainer.querySelector('[data-testid="btn-export-parts-csv"]').click()
+      expect(downloads).toEqual(['parts-template.csv'])
+      cleanupEmpty()
+
+      // With parts: Export CSV exports parts data and includes private fields & visibility
+      localFirst.importPartsFromCsv(
+        [
+          localFirst.getPartsCsvTemplate().trim(),
+          'P1,Brakes,Shimano,"Pads, Disc",12,8,20,"Replace ""worn"" pads",5,SUP1,BP-1,2026-11-01,Alex,12345,Yes'
+        ].join('\n')
+      )
+
+      const exported = localFirst.exportPartsToCsv()
+      const exportedLines = exported.trim().split('\n')
+      expect(exportedLines[0]).toBe(localFirst.getPartsCsvTemplate().trim())
+      expect(exportedLines[1]).toContain('P1,Brakes,Shimano,"Pads, Disc",12,8,20,"Replace ""worn"" pads",5,SUP1,BP-1,2026-11-01,Alex,12345,Yes')
+
+      const filledContainer = document.createElement('div')
+      const cleanupFilled = renderJobsView(filledContainer, {}, {}, { section: 'parts' })
+      filledContainer.querySelector('[data-testid="btn-export-parts-csv"]').click()
+      expect(downloads).toEqual(['parts-template.csv', 'parts-export.csv'])
+      cleanupFilled()
+      vi.runAllTimers()
+    } finally {
+      vi.useRealTimers()
+      URL.createObjectURL = origCreateObjectURL
+      URL.revokeObjectURL = origRevokeObjectURL
+      HTMLAnchorElement.prototype.click = origClick
+    }
   })
 
   it('converts HTML part descriptions to Markdown, auto-marks them on the Customer Menu, and shows the description while adding a job', async () => {

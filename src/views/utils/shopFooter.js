@@ -49,9 +49,9 @@ export function renderSelectedShopFooter(footerEl, core = localFirst, options = 
         (core.isShopEligibleForPublicMap && core.isShopEligibleForPublicMap(info))
     )
 
-  footerEl.style.display = ''
+  footerEl.style.display = onBookingPage ? 'none' : ''
   if (typeof document !== 'undefined' && document.body) {
-    document.body.classList.add('has-selected-shop-footer')
+    document.body.classList.toggle('has-selected-shop-footer', !onBookingPage)
   }
   footerEl.innerHTML = `
     <div class="selected-shop-footer-inner">

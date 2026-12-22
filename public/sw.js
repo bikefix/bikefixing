@@ -1,4 +1,8 @@
+<<<<<<< HEAD
 const CACHE_NAME = 'bikefix-v3.11.16'
+=======
+const CACHE_NAME = 'bikefix-v3.11.20'
+>>>>>>> 0ffb5786e162d2dde9a8ff71e0cdae7dac553721
 const PRECACHE_URLS = [
   '/',
   '/index.html',

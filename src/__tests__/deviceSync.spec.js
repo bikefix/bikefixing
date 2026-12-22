@@ -157,20 +157,24 @@ describe('Sync, Encryption, LAN & Conflict Resolution — device sync, roles & c
     expect(footerEl.querySelector('a[href="/shop/regents-bikeworks/book"]')).not.toBeNull()
     expect(footerEl.querySelector('a[href="/shop/regents-bikeworks"]')).not.toBeNull()
 
-    // On a booking page (/shop/:slug/book or /jobs/new), keep showing the selected shop
-    // in the footer but HIDE the "Book Job" button
+    // Hide the footer on a booking page (/shop/:slug/book or /jobs/new) to give
+    // the booking form more room.
     renderSelectedShopFooter(footerEl, localFirst, { pathname: '/shop/regents-bikeworks/book' })
-    expect(footerEl.style.display).toBe('')
+    expect(footerEl.style.display).toBe('none')
+    expect(document.body.classList.contains('has-selected-shop-footer')).toBe(false)
     expect(footerEl.querySelector('[data-testid="selected-shop-footer-name"]').textContent).toBe(
       'Regents Bikeworks'
     )
     expect(footerEl.querySelector('[data-testid="footer-book-job"]')).toBeNull()
 
     renderSelectedShopFooter(footerEl, localFirst, { pathname: '/jobs/new' })
+    expect(footerEl.style.display).toBe('none')
     expect(footerEl.querySelector('[data-testid="footer-book-job"]')).toBeNull()
 
     // Reappears when navigating away from the booking page
     renderSelectedShopFooter(footerEl, localFirst, { pathname: '/jobs' })
+    expect(footerEl.style.display).toBe('')
+    expect(document.body.classList.contains('has-selected-shop-footer')).toBe(true)
     expect(footerEl.querySelector('[data-testid="footer-book-job"]')).not.toBeNull()
 
     // Persists through payload serialization & restore (reload / multi-device sync)

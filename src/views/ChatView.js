@@ -827,7 +827,8 @@ export function renderChatView(container, app, params = {}) {
       const posted = localFirst.postConversationMessage(activeConv.thread, txt, {
         msgId,
         senderPublicKey: myPublicKey || localFirst.CLIENT_ID || '',
-        onCloudSendSettled: () => {
+        onCloudSendSettled: ({ synced } = {}) => {
+          if (!synced) return
           if (!pendingMsgIds.delete(msgId)) return
           renderMessagesOnly()
         }

@@ -238,7 +238,9 @@ export class ChatMethods {
             senderRole: entry.senderRole || '',
             senderPublicKey: entry.senderPublicKey || entry.writerPublicKey || '',
             timestamp: Number(entry.timestamp || 0) || 0,
-            verified: Boolean(entry.verified)
+            verified: Boolean(entry.verified),
+            synced: Boolean(entry.synced || entry.verified),
+            pending: Boolean(entry.pending && !entry.synced && !entry.verified)
           }
         })
         .sort((a, b) => a.timestamp - b.timestamp)
@@ -639,6 +641,13 @@ export class ChatMethods {
     if (thread.conversationEnded) {
       delete thread.conversationEnded
     }
+    const isJobThread = Boolean((this.state?.jobs || []).some((j) => j && j.id === thread.id))
+    const hasSharedChannel = Boolean(
+      thread.sharing && thread.sharing.enabled && (thread.sharing.docId || thread.sharing.collection)
+    )
+    const willSendToCloud = Boolean(
+      hasSharedChannel && this.SyncTargets?.Firestore?.sendSharedJobMessage
+    )
     thread.chat[msgId] = {
       txt: cleanText,
       ...(voiceNote ? { voiceNote } : {}),
@@ -646,16 +655,13 @@ export class ChatMethods {
       senderRole: this.state?.role || 'customer',
       senderPublicKey: activeKey,
       writerPublicKey: activeKey,
-      timestamp: now
+      timestamp: now,
+      ...(willSendToCloud ? { pending: true } : {})
     }
     delete thread.chatDraft
     thread.updatedAt = Math.max(now, (Number(thread.updatedAt || 0) || 0) + 1)
 
-    const isJobThread = Boolean((this.state?.jobs || []).some((j) => j && j.id === thread.id))
-    const hasSharedChannel = Boolean(
-      thread.sharing && thread.sharing.enabled && (thread.sharing.docId || thread.sharing.collection)
-    )
-    if (hasSharedChannel && this.SyncTargets?.Firestore?.sendSharedJobMessage) {
+    if (willSendToCloud) {
       const shareDocId = thread.sharing.docId || thread.sharing.collection
       this.saveState()
       this.SyncTargets.Firestore.sendSharedJobMessage(
@@ -667,19 +673,33 @@ export class ChatMethods {
         voiceNote ? { voiceNote } : {}
       )
         .then((sentPayload) => {
-          if (sentPayload?.senderPublicKey && thread.chat?.[msgId]) {
-            thread.chat[msgId].senderPublicKey = sentPayload.senderPublicKey
-            thread.chat[msgId].writerPublicKey = sentPayload.senderPublicKey
-            this.saveState(true)
+          const synced = Boolean(!sentPayload?.queuedOffline)
+          if (thread.chat?.[msgId]) {
+            let changed = false
+            if (sentPayload?.senderPublicKey) {
+              thread.chat[msgId].senderPublicKey = sentPayload.senderPublicKey
+              thread.chat[msgId].writerPublicKey = sentPayload.senderPublicKey
+              changed = true
+            }
+            if (synced) {
+              if (thread.chat[msgId].pending || !thread.chat[msgId].synced) {
+                delete thread.chat[msgId].pending
+                thread.chat[msgId].synced = true
+                changed = true
+              }
+            }
+            if (changed) {
+              this.saveState(true)
+            }
           }
           if (typeof options.onCloudSendSettled === 'function') {
-            options.onCloudSendSettled({ msgId, ok: true, payload: sentPayload })
+            options.onCloudSendSettled({ msgId, ok: true, synced, payload: sentPayload })
           }
         })
         .catch((err) => {
           logger.warn('Encrypted chat cloud send fallback (saved locally):', err)
           if (typeof options.onCloudSendSettled === 'function') {
-            options.onCloudSendSettled({ msgId, ok: false, error: err })
+            options.onCloudSendSettled({ msgId, ok: false, synced: false, error: err })
           }
         })
     } else if (isJobThread) {

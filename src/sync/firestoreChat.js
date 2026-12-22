@@ -219,6 +219,7 @@ export function createFirestoreChatMethods(core) {
       .then(async () => {
         const remaining = []
         let flushed = 0
+        let localChatModified = false
         for (const item of queued) {
           try {
             const revoked = await self.isChatParticipantRevoked(item.docId)
@@ -236,6 +237,12 @@ export function createFirestoreChatMethods(core) {
                 signature: item.signature,
                 timestamp: item.timestamp || Date.now()
               })
+            const targetThread = findChatThreadByDocId(core, item.docId)
+            if (targetThread?.chat?.[item.msgId]?.pending) {
+              delete targetThread.chat[item.msgId].pending
+              targetThread.chat[item.msgId].synced = true
+              localChatModified = true
+            }
             flushed += 1
           } catch (err) {
             if (isTransientNetworkError(err)) {
@@ -244,6 +251,9 @@ export function createFirestoreChatMethods(core) {
           }
         }
         writeOfflineChatOutbox(remaining)
+        if (localChatModified && typeof core.saveState === 'function') {
+          core.saveState(true)
+        }
         return { attempted: queued.length, flushed, remaining: remaining.length }
       })
       .catch(() => ({ attempted: queued.length, flushed: 0, remaining: queued.length }))
@@ -430,10 +440,11 @@ export function createFirestoreChatMethods(core) {
                     const existingEntry = targetJob.chat[m.msgId]
                     if (
                       !existingEntry ||
+                      existingEntry.pending ||
                       (!existingEntry.verified && m.verified) ||
                       (!existingEntry.voiceNote && voiceNote)
                     ) {
-                      targetJob.chat[m.msgId] = {
+                      const updatedEntry = {
                         ...(existingEntry || {}),
                         txt: msgText,
                         ...(voiceNote ? { voiceNote } : {}),
@@ -442,8 +453,13 @@ export function createFirestoreChatMethods(core) {
                         senderPublicKey: msgWriterKey || existingEntry?.senderPublicKey || '',
                         writerPublicKey: msgWriterKey || existingEntry?.writerPublicKey || '',
                         timestamp: m.timestamp || existingEntry?.timestamp || Date.now(),
-                        verified: Boolean(m.verified)
+                        verified: Boolean(m.verified),
+                        ...(m.verified ? { synced: true } : {})
                       }
+                      if (m.verified) {
+                        delete updatedEntry.pending
+                      }
+                      targetJob.chat[m.msgId] = updatedEntry
                       localChatModified = true
                     }
                   }

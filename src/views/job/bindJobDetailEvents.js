@@ -695,7 +695,8 @@ export function bindJobDetailEvents(wrapper, job, ctx) {
       const posted = localFirst.postConversationMessage(currentJob, txt, {
         msgId,
         senderPublicKey: ctx.myPublicKey || localFirst.CLIENT_ID || '',
-        onCloudSendSettled: () => {
+        onCloudSendSettled: ({ synced } = {}) => {
+          if (!synced) return
           if (!ctx.pendingMsgIds?.delete(msgId)) return
           ctx.renderChatList(ctx.findJob() || currentJob)
         }

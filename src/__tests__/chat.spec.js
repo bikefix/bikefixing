@@ -9,7 +9,12 @@ import { renderJobView } from '../views/JobView.js'
 import { renderHomeView } from '../views/HomeView.js'
 import { matchRoute } from '../router/index.js'
 import { renderChatView } from '../views/ChatView.js'
-import { parseChatShareHashOrQuery, renderChatMessagesToContainer } from '../views/chat/chatHelpers.js'
+import {
+  parseChatShareHashOrQuery,
+  renderChatMessagesToContainer,
+  mergeChatMessages,
+  renderChatMessageBubblesHtml
+} from '../views/chat/chatHelpers.js'
 import { hasMarkdownFormatting } from '../markdown.js'
 import { createBackgroundRenderGuard, renderSelectedShopFooter } from '../views/viewUtils.js'
 
@@ -1181,6 +1186,109 @@ describe('Jobs, Bikes, Roles & Routing — chat & voice notes', () => {
     } finally {
       cleanupReopened()
       reopenedWrap.remove()
+    }
+  })
+
+  it('keeps chat bubbles green until cloud synchronization completes and clears pending once synced', async () => {
+    const origSend = localFirst.SyncTargets.Firestore.sendSharedJobMessage
+    localFirst.setRole('shop', { displayName: 'Alex', shopName: 'Sync Test Bikes' })
+    localFirst.saveJob({
+      id: 'job_sync_bubble',
+      name: 'Chain Replacement',
+      status: 'ToDo',
+      sharing: {
+        enabled: true,
+        docId: 'shared_sync_bubble',
+        collection: 'shared_sync_bubble',
+        password: 'pw_sync_bubble',
+        enableChat: true
+      }
+    })
+    const job = localFirst.state.jobs.find((j) => j.id === 'job_sync_bubble')
+
+    try {
+      // 1. Offline / queuedOffline keeps the bubble pending (green).
+      let offlineSettled = null
+      localFirst.SyncTargets.Firestore.sendSharedJobMessage = async () => ({
+        queuedOffline: true,
+        senderPublicKey: localFirst.CLIENT_ID
+      })
+      const offlinePost = localFirst.postConversationMessage(job, 'Offline message', {
+        msgId: 'msg_offline_1',
+        onCloudSendSettled: (res) => {
+          offlineSettled = res
+        }
+      })
+      expect(job.chat[offlinePost.msgId].pending).toBe(true)
+      await new Promise((r) => setTimeout(r, 10))
+      expect(offlineSettled).toMatchObject({ msgId: 'msg_offline_1', ok: true, synced: false })
+      expect(job.chat.msg_offline_1.pending).toBe(true)
+      expect(job.chat.msg_offline_1.synced).toBeUndefined()
+
+      let merged = mergeChatMessages(job, [])
+      let offlineBubbleHtml = renderChatMessageBubblesHtml(merged, {
+        clientId: localFirst.CLIENT_ID
+      })
+      expect(offlineBubbleHtml).toContain('chat-msg-pending')
+      expect(offlineBubbleHtml).toContain('data-pending="1"')
+
+      // 2. When a verified remote snapshot arrives for that message, it turns orange (not pending).
+      merged = mergeChatMessages(job, [
+        {
+          msgId: 'msg_offline_1',
+          text: 'Offline message',
+          senderName: 'Alex',
+          senderPublicKey: localFirst.CLIENT_ID,
+          timestamp: job.chat.msg_offline_1.timestamp,
+          verified: true
+        }
+      ])
+      expect(merged[0].pending).toBe(false)
+      expect(merged[0].verified).toBe(true)
+      offlineBubbleHtml = renderChatMessageBubblesHtml(merged, {
+        clientId: localFirst.CLIENT_ID
+      })
+      expect(offlineBubbleHtml).not.toContain('chat-msg-pending')
+
+      // 3. Direct failure keeps the bubble pending (green).
+      let failSettled = null
+      localFirst.SyncTargets.Firestore.sendSharedJobMessage = async () => {
+        throw new Error('temporary failure')
+      }
+      localFirst.postConversationMessage(job, 'Failed message', {
+        msgId: 'msg_fail_1',
+        onCloudSendSettled: (res) => {
+          failSettled = res
+        }
+      })
+      await new Promise((r) => setTimeout(r, 10))
+      expect(failSettled).toMatchObject({ msgId: 'msg_fail_1', ok: false, synced: false })
+      expect(job.chat.msg_fail_1.pending).toBe(true)
+
+      // 4. Successful cloud sync clears pending and marks synced (orange).
+      let okSettled = null
+      localFirst.SyncTargets.Firestore.sendSharedJobMessage = async () => ({
+        senderPublicKey: localFirst.CLIENT_ID
+      })
+      localFirst.postConversationMessage(job, 'Synced message', {
+        msgId: 'msg_ok_1',
+        onCloudSendSettled: (res) => {
+          okSettled = res
+        }
+      })
+      expect(job.chat.msg_ok_1.pending).toBe(true)
+      await new Promise((r) => setTimeout(r, 10))
+      expect(okSettled).toMatchObject({ msgId: 'msg_ok_1', ok: true, synced: true })
+      expect(job.chat.msg_ok_1.pending).toBeUndefined()
+      expect(job.chat.msg_ok_1.synced).toBe(true)
+
+      // 5. Local-only (non-shared) job messages are never stuck pending.
+      localFirst.saveJob({ id: 'job_local_only', name: 'Local Check', status: 'ToDo' })
+      const localJob = localFirst.state.jobs.find((j) => j.id === 'job_local_only')
+      localFirst.postConversationMessage(localJob, 'Local note', { msgId: 'msg_local_1' })
+      expect(localJob.chat.msg_local_1.pending).toBeUndefined()
+    } finally {
+      localFirst.SyncTargets.Firestore.sendSharedJobMessage = origSend
     }
   })
 })

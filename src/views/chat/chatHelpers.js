@@ -121,7 +121,9 @@ export function mergeChatMessages(thread, remoteChatMessages = []) {
       senderPublicKey: item.senderPublicKey || item.writerPublicKey || '',
       writerPublicKey: item.writerPublicKey || item.senderPublicKey || '',
       timestamp: ts,
-      verified: Boolean(item.verified)
+      verified: Boolean(item.verified),
+      synced: Boolean(item.synced || item.verified),
+      pending: Boolean(item.pending && !item.synced && !item.verified)
     }
   })
   const map = new Map()
@@ -135,17 +137,21 @@ export function mergeChatMessages(thread, remoteChatMessages = []) {
       }
       const key = normalized.msgId || `${normalized.timestamp}_${normalized.text}`
       const prev = map.get(key)
-      map.set(
-        key,
-        prev
-          ? {
-              ...prev,
-              ...normalized,
-              voiceNote: normalized.voiceNote || prev.voiceNote,
-              verified: Boolean(prev.verified || normalized.verified)
-            }
-          : normalized
-      )
+      if (prev) {
+        const nextVerified = Boolean(prev.verified || normalized.verified)
+        const nextSynced = Boolean(prev.synced || normalized.synced || nextVerified)
+        const nextPending = nextSynced ? false : Boolean(prev.pending || normalized.pending)
+        map.set(key, {
+          ...prev,
+          ...normalized,
+          voiceNote: normalized.voiceNote || prev.voiceNote,
+          verified: nextVerified,
+          synced: nextSynced,
+          pending: nextPending
+        })
+      } else {
+        map.set(key, normalized)
+      }
     }
   })
   return Array.from(map.values()).sort((a, b) => (a.timestamp || 0) - (b.timestamp || 0))

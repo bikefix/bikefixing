@@ -21,6 +21,20 @@
   flex-wrap: wrap;
 }
 
+.chat-more-summary {
+  cursor: pointer;
+  font-weight: 600;
+  font-size: 1.05rem;
+  list-style-position: inside;
+}
+
+.chat-more-content {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-top: 12px;
+}
+
 .chat-qr-topic-input {
   max-width: 210px;
   padding: 6px 10px;

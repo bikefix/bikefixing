@@ -34,6 +34,7 @@ export function renderChatView(container, app, params = {}) {
 
   let selectedId = params?.id ? decodeURIComponent(String(params.id)) : ''
   let showShareQrPanel = false
+  let chatMoreOpen = false
   let remoteChatMessages = []
   let activeChatSub = null
   let activeSubKey = ''
@@ -310,6 +311,10 @@ export function renderChatView(container, app, params = {}) {
 
   function render(options = {}) {
     const onlyIfChanged = Boolean(options?.onlyIfChanged)
+    const existingMoreDetails = wrapper.querySelector('[data-testid="chat-more-details"]')
+    if (existingMoreDetails) {
+      chatMoreOpen = Boolean(existingMoreDetails.open)
+    }
     chatContextMenu.close()
     bgRenderGuard.clearPending()
     const sidebarEl = wrapper.querySelector('[data-testid="chat-conversations-list"]')
@@ -365,17 +370,6 @@ export function renderChatView(container, app, params = {}) {
                   </div>`
                 : ''
             }
-            <input
-              type="text"
-              id="chat-qr-topic-input"
-              data-testid="chat-qr-topic-input"
-              class="chat-qr-topic-input"
-              placeholder="Topic or name (optional)"
-              aria-label="Chat QR topic or name"
-            />
-            <button type="button" id="btn-new-chat-qr" class="btn btn-primary btn-sm" data-testid="btn-new-chat-qr">
-              + Share Chat QR
-            </button>
           </div>
         </div>
 
@@ -581,6 +575,35 @@ export function renderChatView(container, app, params = {}) {
             }
           </section>
         </div>
+
+        <details class="chat-more-details" data-testid="chat-more-details" ${chatMoreOpen ? 'open' : ''}>
+          <summary class="card edit-card chat-more-summary" data-testid="chat-more-summary">More</summary>
+          <div class="chat-more-content">
+            <div class="card edit-card" data-testid="chat-qr-generator-card">
+              <div class="card-title">
+                <h3>New Conversation QR &amp; Link</h3>
+              </div>
+              <div class="card-text">
+                <p class="panel-hint" style="margin-top: 0;">
+                  Generate a shareable QR code and link someone can scan or open to start a new chat with you.
+                </p>
+                <div class="chat-page-topbar-actions">
+                  <input
+                    type="text"
+                    id="chat-qr-topic-input"
+                    data-testid="chat-qr-topic-input"
+                    class="chat-qr-topic-input"
+                    placeholder="Topic or name (optional)"
+                    aria-label="Chat QR topic or name"
+                  />
+                  <button type="button" id="btn-new-chat-qr" class="btn btn-primary btn-sm" data-testid="btn-new-chat-qr">
+                    + Share Chat QR
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </details>
       </div>
     `
 
@@ -616,6 +639,11 @@ export function renderChatView(container, app, params = {}) {
   }
 
   function bindEvents(convs, activeConv) {
+    const moreDetails = wrapper.querySelector('[data-testid="chat-more-details"]')
+    moreDetails?.addEventListener('toggle', () => {
+      chatMoreOpen = moreDetails.open
+    })
+
     wrapper.querySelector('#btn-dismiss-chat-banner')?.addEventListener('click', () => {
       statusBanner = ''
       render()

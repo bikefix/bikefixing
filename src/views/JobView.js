@@ -173,28 +173,33 @@ export function renderJobView(container, app, params = {}) {
     )
   }
 
-  function persistJobChatDraft({ save = false } = {}) {
+  function persistJobChatDraft({ save = false, silent = false } = {}) {
     const job = findJob()
     const inputEl = wrapper.querySelector('#chat-msg-input')
-    if (!job || !inputEl) return
-    localFirst.setConversationDraft(job, inputEl.value)
-    if (save) localFirst.saveState(true)
+    if (!job || !inputEl) return false
+    const changed = localFirst.setConversationDraft(job, inputEl.value)
+    if (save && changed) localFirst.saveState(true, { silent })
+    return changed
   }
 
   function scheduleJobDraftSave() {
     if (jobDraftSaveTimer) clearTimeout(jobDraftSaveTimer)
     jobDraftSaveTimer = setTimeout(() => {
       jobDraftSaveTimer = null
-      localFirst.saveState(true)
-    }, 300)
+      localFirst.saveState(true, { silent: true })
+    }, 1500)
   }
 
   function flushJobDraftSave() {
+    const hadPending = Boolean(jobDraftSaveTimer)
     if (jobDraftSaveTimer) {
       clearTimeout(jobDraftSaveTimer)
       jobDraftSaveTimer = null
     }
-    persistJobChatDraft({ save: true })
+    const changed = persistJobChatDraft({ save: false })
+    if (changed || hadPending) {
+      localFirst.saveState(true, { silent: true })
+    }
   }
 
   function setupChatSubscription(job) {

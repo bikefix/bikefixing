@@ -679,9 +679,11 @@ export function bindJobDetailEvents(wrapper, job, ctx) {
         ctx.jobDraftSaveTimer = null
       }
       inp.value = ''
-      syncJobDraftPreview()
 
       const currentJob = ctx.findJob() || job
+      localFirst.setConversationDraft(currentJob, '')
+      if (job && job !== currentJob) localFirst.setConversationDraft(job, '')
+      syncJobDraftPreview()
       const msgId = `msg_${Date.now()}_${Math.random().toString(36).substring(2, 8)}`
       const hasSharedChannel = Boolean(
         currentJob?.sharing?.enabled &&
@@ -724,11 +726,19 @@ export function bindJobDetailEvents(wrapper, job, ctx) {
       chatInputEl.addEventListener('input', () => {
         const currentJob = ctx.findJob()
         if (!currentJob) return
-        localFirst.setConversationDraft(currentJob, chatInputEl.value)
-        ctx.scheduleJobDraftSave()
+        if (localFirst.setConversationDraft(currentJob, chatInputEl.value)) {
+          ctx.scheduleJobDraftSave()
+        }
       })
-      chatInputEl.addEventListener('blur', () => {
-        ctx.persistJobChatDraft({ save: true })
+      chatInputEl.addEventListener('blur', (e) => {
+        if (e?.relatedTarget?.id === 'btn-send-chat') return
+        const hadPending = Boolean(ctx.jobDraftSaveTimer)
+        if (ctx.jobDraftSaveTimer) {
+          clearTimeout(ctx.jobDraftSaveTimer)
+          ctx.jobDraftSaveTimer = null
+        }
+        const changed = ctx.persistJobChatDraft({ save: false })
+        if (changed || hadPending) localFirst.saveState(true, { silent: true })
       })
       chatInputEl.addEventListener('keydown', (e) => {
         if (e.key === 'Enter' && !e.shiftKey) {

@@ -377,10 +377,12 @@ export function createFirestoreChatMethods(core) {
                 if (onMessagesUpdatedCallback) onMessagesUpdatedCallback([])
                 return
               }
-              const rawDocs = snapshot.docs.map((d) => ({
-                ...(d.data() || {}),
-                msgId: d.id
-              }))
+              const rawDocs = snapshot.docs
+                .filter((d) => !(d.metadata && d.metadata.hasPendingWrites))
+                .map((d) => ({
+                  ...(d.data() || {}),
+                  msgId: d.id
+                }))
               Promise.all(
                 rawDocs.map((msg) => {
                   if (!msg.ciphertext || !msg.writerPublicKey || !msg.signature) {
@@ -557,7 +559,8 @@ export function createFirestoreChatMethods(core) {
             },
             () => {
               if (onMessagesUpdatedCallback) onMessagesUpdatedCallback([])
-            }
+            },
+            { includeMetadataChanges: true }
           )
         })
       })

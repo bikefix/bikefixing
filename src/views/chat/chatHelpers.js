@@ -263,27 +263,57 @@ export function renderChatMarkdownPreviewHtml({
  * The preview bubble stays hidden for plain text and reveals with a green outline
  * whenever Markdown syntax is detected in the unsent draft.
  */
+const QUICK_MARKDOWN_HINT_RE = /[#*`[\]>-]|\d\./
+const MARKDOWN_TAG_RE = /<(?:strong|em|code|a|img|h[1-6]|ul|ol|li|blockquote|hr)\b/i
+
 export function bindChatMarkdownPreview(inputEl, previewEl, listEl = null) {
-  const update = () => {
-    if (!inputEl) return
-    const val = String(inputEl.value || '')
-    if (inputEl.tagName === 'TEXTAREA') {
+  let resizeRafId = null
+  const scheduleResize = (val) => {
+    if (!inputEl || inputEl.tagName !== 'TEXTAREA') return
+    if (!val) {
+      if (resizeRafId && typeof cancelAnimationFrame === 'function') {
+        cancelAnimationFrame(resizeRafId)
+        resizeRafId = null
+      }
       inputEl.style.height = 'auto'
-      if (val && inputEl.scrollHeight > 0) {
+      return
+    }
+    const applyHeight = () => {
+      resizeRafId = null
+      if (!inputEl.isConnected) return
+      inputEl.style.height = 'auto'
+      if (inputEl.scrollHeight > 0) {
         inputEl.style.height = `${Math.min(120, Math.max(40, inputEl.scrollHeight))}px`
       }
     }
+    if (typeof requestAnimationFrame === 'function') {
+      if (resizeRafId) cancelAnimationFrame(resizeRafId)
+      resizeRafId = requestAnimationFrame(applyHeight)
+    } else {
+      applyHeight()
+    }
+  }
+
+  const update = () => {
+    if (!inputEl) return
+    const val = String(inputEl.value || '')
+    scheduleResize(val)
     if (!previewEl) return
     const bodyEl =
       previewEl.querySelector('.chat-msg-text') || previewEl.lastElementChild || previewEl
-    if (hasMarkdownFormatting(val)) {
-      bodyEl.innerHTML = renderSafeMarkdown(val)
-      previewEl.hidden = false
-      const scrollHost = listEl || previewEl.parentElement
-      if (scrollHost) {
-        scrollHost.scrollTop = scrollHost.scrollHeight
+    if (val.trim() && QUICK_MARKDOWN_HINT_RE.test(val)) {
+      const rendered = renderSafeMarkdown(val)
+      if (MARKDOWN_TAG_RE.test(rendered)) {
+        bodyEl.innerHTML = rendered
+        previewEl.hidden = false
+        const scrollHost = listEl || previewEl.parentElement
+        if (scrollHost) {
+          scrollHost.scrollTop = scrollHost.scrollHeight
+        }
+        return
       }
-    } else {
+    }
+    if (!previewEl.hidden || bodyEl.innerHTML) {
       bodyEl.innerHTML = ''
       previewEl.hidden = true
     }

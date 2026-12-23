@@ -203,30 +203,45 @@ export function renderChatView(container, app, params = {}) {
     return conversations.find((c) => c.id === convId || c.docId === convId) || null
   }
 
-  function persistRenderedDraft({ save = false } = {}) {
+  function persistRenderedDraft({ save = false, silent = false } = {}) {
     if (!renderedConv) return
     const inputEl = wrapper.querySelector('#chat-page-msg-input')
     if (!inputEl) return
     const currentConv = findConversationById(renderedConv.id)
     const thread = currentConv?.thread || renderedConv.thread
-    localFirst.setConversationDraft(thread, inputEl.value)
-    if (save) localFirst.saveState(true)
+    const changed = localFirst.setConversationDraft(thread, inputEl.value)
+    if (save && changed) localFirst.saveState(true, { silent })
   }
 
   function scheduleDraftSave() {
     if (draftSaveTimer) clearTimeout(draftSaveTimer)
     draftSaveTimer = setTimeout(() => {
       draftSaveTimer = null
-      localFirst.saveState(true)
-    }, 300)
+      localFirst.saveState(true, { silent: true })
+    }, 1500)
   }
 
   function flushDraftSave() {
+    const hadPendingSave = Boolean(draftSaveTimer)
     if (draftSaveTimer) {
       clearTimeout(draftSaveTimer)
       draftSaveTimer = null
     }
-    persistRenderedDraft({ save: true })
+    if (!renderedConv) {
+      if (hadPendingSave) localFirst.saveState(true, { silent: true })
+      return
+    }
+    const inputEl = wrapper.querySelector('#chat-page-msg-input')
+    if (!inputEl) {
+      if (hadPendingSave) localFirst.saveState(true, { silent: true })
+      return
+    }
+    const currentConv = findConversationById(renderedConv.id)
+    const thread = currentConv?.thread || renderedConv.thread
+    const changed = localFirst.setConversationDraft(thread, inputEl.value)
+    if (changed || hadPendingSave) {
+      localFirst.saveState(true, { silent: true })
+    }
   }
 
   function getConversationQrUrl(conv) {
@@ -804,6 +819,8 @@ export function renderChatView(container, app, params = {}) {
 
     const submitMessage = () => {
       if (!activeConv) return
+      const liveConv = findConversationById(activeConv.id) || activeConv
+      const liveThread = liveConv.thread
       const inp = wrapper.querySelector('#chat-page-msg-input')
       const txt = inp?.value.trim() || ''
       if (!txt) return
@@ -813,18 +830,22 @@ export function renderChatView(container, app, params = {}) {
         draftSaveTimer = null
       }
       inp.value = ''
+      localFirst.setConversationDraft(liveThread, '')
+      if (activeConv.thread && activeConv.thread !== liveThread) {
+        localFirst.setConversationDraft(activeConv.thread, '')
+      }
       syncDraftPreview()
       const msgId = `msg_${Date.now()}_${Math.random().toString(36).substring(2, 8)}`
       const hasSharedChannel = Boolean(
-        activeConv.thread?.sharing?.enabled &&
-          (activeConv.thread.sharing.docId || activeConv.thread.sharing.collection) &&
+        liveThread?.sharing?.enabled &&
+          (liveThread.sharing.docId || liveThread.sharing.collection) &&
           typeof localFirst.SyncTargets?.Firestore?.sendSharedJobMessage === 'function'
       )
       const senderName = localFirst.state?.profile?.displayName || 'You'
       appendPendingChatMessageBubble(chatMessagesEl, txt, { senderName, msgId })
       localSentMsgIds.add(msgId)
       if (hasSharedChannel) pendingMsgIds.add(msgId)
-      const posted = localFirst.postConversationMessage(activeConv.thread, txt, {
+      const posted = localFirst.postConversationMessage(liveThread, txt, {
         msgId,
         senderPublicKey: myPublicKey || localFirst.CLIENT_ID || '',
         onCloudSendSettled: ({ synced } = {}) => {
@@ -836,7 +857,11 @@ export function renderChatView(container, app, params = {}) {
       if (posted?.msgId) {
         localSentMsgIds.add(posted.msgId)
       }
+      const hadFocus = typeof document !== 'undefined' && document.activeElement === inp
       render()
+      if (hadFocus) {
+        wrapper.querySelector('#chat-page-msg-input')?.focus()
+      }
     }
 
     wrapper.querySelector('#btn-send-chat-page')?.addEventListener('click', submitMessage)
@@ -845,11 +870,22 @@ export function renderChatView(container, app, params = {}) {
     })
     chatInputEl?.addEventListener('input', () => {
       if (!activeConv) return
-      localFirst.setConversationDraft(activeConv.thread, chatInputEl.value)
-      scheduleDraftSave()
+      const liveThread = findConversationById(activeConv.id)?.thread || activeConv.thread
+      if (localFirst.setConversationDraft(liveThread, chatInputEl.value)) {
+        scheduleDraftSave()
+      }
     })
-    chatInputEl?.addEventListener('blur', () => {
-      persistRenderedDraft({ save: true })
+    chatInputEl?.addEventListener('blur', (e) => {
+      if (e?.relatedTarget?.id === 'btn-send-chat-page') return
+      const hadPending = Boolean(draftSaveTimer)
+      if (draftSaveTimer) {
+        clearTimeout(draftSaveTimer)
+        draftSaveTimer = null
+      }
+      const currentConv = renderedConv ? findConversationById(renderedConv.id) : null
+      const thread = currentConv?.thread || renderedConv?.thread
+      const changed = thread ? localFirst.setConversationDraft(thread, chatInputEl.value) : false
+      if (changed || hadPending) localFirst.saveState(true, { silent: true })
     })
     chatInputEl?.addEventListener('keydown', (e) => {
       if (e.key === 'Enter' && !e.shiftKey) {

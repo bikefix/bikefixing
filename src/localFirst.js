@@ -1309,8 +1309,9 @@ class LocalFirstCore extends EventTarget {
       .catch(() => this.loadState())
   }
 
-  saveState(skipRemoteSync = false) {
+  saveState(skipRemoteSync = false, options = {}) {
     if (!this.state) return
+    const silent = Boolean(options?.silent)
     if (!skipRemoteSync) {
       const now = Date.now()
       const prevTs = Number(this.state.updatedAt || 0) || 0
@@ -1341,7 +1342,7 @@ class LocalFirstCore extends EventTarget {
           this.SyncTargets.Firestore.syncAllSharedHabits()
         }
       }
-      this.emitChange('save')
+      if (!silent) this.emitChange('save')
       return
     }
 
@@ -1399,7 +1400,7 @@ class LocalFirstCore extends EventTarget {
         }
       })
     }
-    this.emitChange('save')
+    if (!silent) this.emitChange('save')
   }
 
   _setupSyncTargets() {

@@ -26,7 +26,7 @@ function wrapDocSnapshot(snap) {
     id: snap.id,
     exists: snap.exists(),
     data: () => snap.data(),
-    metadata: snap.metadata || { hasPendingWrites: false }
+    metadata: snap.metadata || { hasPendingWrites: false, fromCache: false }
   }
 }
 
@@ -36,7 +36,7 @@ function wrapQuerySnapshot(snap) {
     docs: wrappedDocs,
     empty: snap.empty,
     size: snap.size,
-    metadata: snap.metadata || { hasPendingWrites: false },
+    metadata: snap.metadata || { hasPendingWrites: false, fromCache: false },
     forEach: (cb) => wrappedDocs.forEach(cb)
   }
 }
@@ -73,8 +73,10 @@ function buildFirestoreAdapter(rawDb, fsMod) {
       delete() {
         return deleteDoc(docRef)
       },
-      onSnapshot(onNext, onError) {
-        return onSnapshot(docRef, (snap) => onNext(wrapDocSnapshot(snap)), onError)
+      onSnapshot(onNext, onError, options) {
+        return options
+          ? onSnapshot(docRef, options, (snap) => onNext(wrapDocSnapshot(snap)), onError)
+          : onSnapshot(docRef, (snap) => onNext(wrapDocSnapshot(snap)), onError)
       }
     }
   }
@@ -87,8 +89,10 @@ function buildFirestoreAdapter(rawDb, fsMod) {
       get() {
         return getDocs(qRef).then(wrapQuerySnapshot)
       },
-      onSnapshot(onNext, onError) {
-        return onSnapshot(qRef, (snap) => onNext(wrapQuerySnapshot(snap)), onError)
+      onSnapshot(onNext, onError, options) {
+        return options
+          ? onSnapshot(qRef, options, (snap) => onNext(wrapQuerySnapshot(snap)), onError)
+          : onSnapshot(qRef, (snap) => onNext(wrapQuerySnapshot(snap)), onError)
       }
     }
   }
@@ -104,8 +108,10 @@ function buildFirestoreAdapter(rawDb, fsMod) {
       get() {
         return getDocs(colRef).then(wrapQuerySnapshot)
       },
-      onSnapshot(onNext, onError) {
-        return onSnapshot(colRef, (snap) => onNext(wrapQuerySnapshot(snap)), onError)
+      onSnapshot(onNext, onError, options) {
+        return options
+          ? onSnapshot(colRef, options, (snap) => onNext(wrapQuerySnapshot(snap)), onError)
+          : onSnapshot(colRef, (snap) => onNext(wrapQuerySnapshot(snap)), onError)
       }
     }
   }

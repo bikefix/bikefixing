@@ -1338,4 +1338,173 @@ describe('Jobs, Bikes, Roles & Routing — chat & voice notes', () => {
       localFirst.SyncTargets.Firestore.acknowledgeShopBookingRequest = origAck
     }
   })
+
+  it('ignores local hasPendingWrites chat snapshots until cloud confirms write', async () => {
+    const fs = localFirst.SyncTargets.Firestore
+    const origInit = fs.init
+    const origDb = fs.db
+    const origRevoked = fs.isChatParticipantRevoked
+    localFirst.setRole('shop', { displayName: 'Alex', shopName: 'Cloud Ack Bikes' })
+    const docId = 'shared_cloud_ack_1'
+    const password = 'pw_cloud_ack_1'
+    const msgId = 'msg_cloud_ack_1'
+    localFirst.saveJob({
+      id: 'job_cloud_ack_1',
+      name: 'Brake Bleed',
+      status: 'ToDo',
+      sharing: {
+        enabled: true,
+        docId,
+        collection: docId,
+        password,
+        enableChat: true
+      }
+    })
+    const job = localFirst.state.jobs.find((j) => j.id === 'job_cloud_ack_1')
+    const kp = await localFirst.CryptoKeys.getOrCreateUserKeyPair()
+    const payloadObj = {
+      text: 'Still sending',
+      senderName: 'Alex',
+      senderRole: 'shop',
+      senderPublicKey: kp.publicKeyBase64,
+      timestamp: Date.now()
+    }
+    const ciphertext = await localFirst.CryptoKeys.encryptChatMessage(payloadObj, password)
+    const signature = await localFirst.CryptoKeys.signPayload(kp.privateKey, `${docId}:${msgId}:${ciphertext}`)
+    job.chat = {
+      [msgId]: {
+        txt: payloadObj.text,
+        senderName: 'Alex',
+        senderRole: 'shop',
+        senderPublicKey: kp.publicKeyBase64,
+        writerPublicKey: kp.publicKeyBase64,
+        timestamp: payloadObj.timestamp,
+        pending: true
+      }
+    }
+
+    let snapshotCb = null
+    let listenOptions = null
+    const mockDb = {
+      collection: () => ({
+        doc: () => ({
+          onSnapshot: () => () => {},
+          collection: () => ({
+            onSnapshot: (cb, _err, opts) => {
+              snapshotCb = cb
+              listenOptions = opts
+              return () => {}
+            }
+          })
+        })
+      })
+    }
+
+    fs.init = async () => mockDb
+    fs.db = mockDb
+    fs.isChatParticipantRevoked = async () => false
+
+    let lastMsgs = null
+    const unsub = fs.subscribeToSharedHabitMessages(docId, password, (msgs) => {
+      lastMsgs = msgs
+    })
+    try {
+      await new Promise((r) => setTimeout(r, 20))
+      expect(typeof snapshotCb).toBe('function')
+      expect(listenOptions).toEqual({ includeMetadataChanges: true })
+
+      // Local latency-compensated write (not yet on cloud server)
+      snapshotCb({
+        metadata: { hasPendingWrites: true, fromCache: true },
+        docs: [
+          {
+            id: msgId,
+            metadata: { hasPendingWrites: true, fromCache: true },
+            data: () => ({
+              docId,
+              msgId,
+              ciphertext,
+              writerPublicKey: kp.publicKeyBase64,
+              signature,
+              timestamp: payloadObj.timestamp
+            })
+          }
+        ]
+      })
+      await new Promise((r) => setTimeout(r, 25))
+      expect(lastMsgs).toEqual([])
+      expect(job.chat[msgId].pending).toBe(true)
+      expect(job.chat[msgId].synced).toBeUndefined()
+
+      // Cloud server ACK arrives (hasPendingWrites becomes false)
+      snapshotCb({
+        metadata: { hasPendingWrites: false, fromCache: false },
+        docs: [
+          {
+            id: msgId,
+            metadata: { hasPendingWrites: false, fromCache: false },
+            data: () => ({
+              docId,
+              msgId,
+              ciphertext,
+              writerPublicKey: kp.publicKeyBase64,
+              signature,
+              timestamp: payloadObj.timestamp
+            })
+          }
+        ]
+      })
+      await new Promise((r) => setTimeout(r, 25))
+      expect(lastMsgs).toHaveLength(1)
+      expect(lastMsgs[0].msgId).toBe(msgId)
+      expect(job.chat[msgId].pending).toBeUndefined()
+      expect(job.chat[msgId].synced).toBe(true)
+      expect(job.chat[msgId].verified).toBe(true)
+    } finally {
+      unsub()
+      fs.init = origInit
+      fs.db = origDb
+      fs.isChatParticipantRevoked = origRevoked
+    }
+  })
+
+  it('clears the ChatView composer and live draft on send even after state replacement', async () => {
+    localFirst.setRole('shop', { displayName: 'Alice Owner', shopName: 'Hackney Cycles' })
+    await localFirst.saveJob({
+      id: 'job_clear_after_replace',
+      name: 'Wheel True',
+      status: 'ToDo',
+      customer: { name: 'Sam Rider' },
+      chat: {
+        msg_init_replace: {
+          txt: 'Initial message',
+          senderName: 'Sam Rider',
+          senderRole: 'customer',
+          timestamp: 1000
+        }
+      }
+    })
+
+    const chatWrap = document.createElement('div')
+    document.body.appendChild(chatWrap)
+    const cleanupChat = renderChatView(chatWrap, {})
+    try {
+      const inp = chatWrap.querySelector('[data-testid="chat-page-msg-input"]')
+      inp.value = 'Ready now'
+      inp.dispatchEvent(new Event('input'))
+
+      // Replace the in-memory job object (simulating a background sync payload apply)
+      const cloned = JSON.parse(JSON.stringify(localFirst.getPayloadFromState()))
+      localFirst.applyPayloadToState(cloned)
+
+      // Send must clear both the input box and the live thread's draft
+      chatWrap.querySelector('[data-testid="btn-send-chat-page"]').click()
+      expect(chatWrap.querySelector('[data-testid="chat-page-msg-input"]').value).toBe('')
+      const liveJob = localFirst.state.jobs.find((j) => j.id === 'job_clear_after_replace')
+      expect(localFirst.getConversationDraft(liveJob)).toBe('')
+    } finally {
+      cleanupChat()
+      chatWrap.remove()
+    }
+  })
 })

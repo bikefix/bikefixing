@@ -17,7 +17,7 @@
   align-items: center;
   gap: 4px;
   padding: 3px 10px;
-  border-radius: 999px;
+  border-radius: 1em;
   font-size: 0.78rem;
   font-weight: 700;
   background: rgba(237, 104, 3, 0.2);
@@ -30,7 +30,7 @@
   align-items: center;
   gap: 4px;
   padding: 3px 10px;
-  border-radius: 999px;
+  border-radius: 1em;
   font-size: 0.78rem;
   font-weight: 700;
   background: rgba(51, 182, 121, 0.18);

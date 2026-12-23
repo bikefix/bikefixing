@@ -48,7 +48,7 @@ body.has-selected-shop-footer {
   color: #33b679;
   background: rgba(51, 182, 121, 0.14);
   border: 1px solid rgba(51, 182, 121, 0.35);
-  border-radius: 999px;
+  border-radius: 1em;
   padding: 2px 8px;
 }
 

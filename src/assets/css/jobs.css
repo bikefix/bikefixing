@@ -48,7 +48,7 @@
   border: 1px solid var(--accent-color);
   color: #fff;
   padding: 4px 10px;
-  border-radius: 999px;
+  border-radius: 1em;
   font-size: 0.8rem;
   font-weight: 600;
   cursor: pointer;
@@ -58,7 +58,7 @@
 .local-badge {
   background: rgba(255, 255, 255, 0.08);
   padding: 4px 10px;
-  border-radius: 999px;
+  border-radius: 1em;
   font-size: 0.75rem;
   color: var(--text-secondary);
   text-decoration: none;
@@ -131,7 +131,7 @@
   border: 1px solid #33b679;
   color: #7ef0b8;
   padding: 3px 10px;
-  border-radius: 999px;
+  border-radius: 1em;
   font-size: 0.75rem;
 }
 

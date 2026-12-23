@@ -24,6 +24,47 @@ describe('Jobs, Bikes, Roles & Routing — chat & voice notes', () => {
     resetTestEnv()
   })
 
+  it('lets the only open conversation close and reopen from its header', async () => {
+    localFirst.setRole('shop', { displayName: 'Sam Mechanic', shopName: 'Bike Shop' })
+    await localFirst.saveJob({
+      id: 'job_concertina_toggle',
+      name: 'Canyon Endurace',
+      status: 'ToDo',
+      customer: { name: 'Sam Hill' }
+    })
+    localFirst.postConversationMessage(
+      localFirst.state.jobs.find((job) => job.id === 'job_concertina_toggle'),
+      'Ready for collection',
+      { msgId: 'msg_concertina_toggle' }
+    )
+
+    const wrap = document.createElement('div')
+    document.body.appendChild(wrap)
+    const cleanup = renderChatView(wrap, {}, { id: 'job_concertina_toggle' })
+    try {
+      let conversation = wrap.querySelector('[data-testid="chat-conv-item"]')
+      expect(conversation.open).toBe(true)
+
+      conversation.querySelector('[data-testid="chat-conv-menu-btn"]').click()
+      const contextMenu = wrap.querySelector('[data-testid="chat-context-menu"]')
+      expect(contextMenu).not.toBeNull()
+      expect(contextMenu.querySelectorAll('[data-testid="chat-context-share-qr"]')).toHaveLength(1)
+      expect(contextMenu.querySelectorAll('[data-testid="chat-context-delete"]')).toHaveLength(1)
+      expect(wrap.querySelector('[data-testid="chat-conv-item"]').open).toBe(true)
+
+      conversation.querySelector('.chat-conv-head').click()
+      conversation = wrap.querySelector('[data-testid="chat-conv-item"]')
+      expect(conversation.open).toBe(false)
+
+      conversation.querySelector('.chat-conv-head').click()
+      conversation = wrap.querySelector('[data-testid="chat-conv-item"]')
+      expect(conversation.open).toBe(true)
+    } finally {
+      cleanup()
+      wrap.remove()
+    }
+  })
+
   it('defers JobView background sync re-renders while a pointer click is active so buttons are never dropped mid-click', async () => {
     localFirst.setRole('mechanic', { displayName: 'Sam Gecko', shopName: 'Three Engine Cycles' })
     await localFirst.saveJob({
@@ -141,7 +182,7 @@ describe('Jobs, Bikes, Roles & Routing — chat & voice notes', () => {
       // Click Brompton M6L on left -> right pane switches to that thread
       const bromptonBtn = items.find((el) => el.getAttribute('data-conv-id') === 'job_chat_1')
       bromptonBtn.click()
-      expect(chatWrap.querySelector('[data-testid="chat-active-title"]').textContent).toBe('Brompton M6L')
+      expect(bromptonBtn.querySelector('.chat-conv-title').textContent).toBe('Brompton M6L')
       expect(chatWrap.querySelector('[data-testid="chat-conversation-pane"]').textContent).toContain(
         'Your hinge clamp is ready to fit'
       )
@@ -182,15 +223,15 @@ describe('Jobs, Bikes, Roles & Routing — chat & voice notes', () => {
       const assembled = localFirst.assembleBucketsIntoPayload(buckets)
       expect(assembled.directChats?.some((dc) => dc.title === 'Wheel Build Enquiry')).toBe(true)
 
-      // 5. Right-click or long-press on a conversation deletes it cleanly
-      // Right-click (contextmenu) deletes a job conversation (clears chat + preserves job)
+      // 5. Context menu button on a conversation deletes it cleanly
+      // Clicking the menu button opens the context menu; deleting clears chat + preserves job
       const bromptonConvBtn = Array.from(
         chatWrap.querySelectorAll('[data-testid="chat-conv-item"]')
       ).find((el) => el.getAttribute('data-conv-id') === 'job_chat_1')
       expect(bromptonConvBtn).toBeDefined()
-      bromptonConvBtn.dispatchEvent(
-        new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 60, clientY: 80 })
-      )
+      const menuBtn = bromptonConvBtn.querySelector('[data-testid="chat-conv-menu-btn"]')
+      expect(menuBtn).not.toBeNull()
+      menuBtn.click()
       const ctxMenu = chatWrap.querySelector('[data-testid="chat-context-menu"]')
       expect(ctxMenu).not.toBeNull()
       chatWrap.querySelector('[data-testid="chat-context-delete"]').click()
@@ -212,13 +253,9 @@ describe('Jobs, Bikes, Roles & Routing — chat & voice notes', () => {
         chatWrap.querySelectorAll('[data-testid="chat-conv-item"]')
       ).find((el) => el.getAttribute('data-conv-id') === directChatId)
       expect(directBtn).toBeDefined()
-      directBtn.dispatchEvent(
-        new MouseEvent('mousedown', { bubbles: true, button: 0, clientX: 50, clientY: 90 })
-      )
-      await new Promise((r) => setTimeout(r, 560))
-      directBtn.dispatchEvent(
-        new MouseEvent('mouseup', { bubbles: true, button: 0, clientX: 50, clientY: 90 })
-      )
+      const directMenuBtn = directBtn.querySelector('[data-testid="chat-conv-menu-btn"]')
+      expect(directMenuBtn).not.toBeNull()
+      directMenuBtn.click()
       expect(chatWrap.querySelector('[data-testid="chat-context-menu"]')).not.toBeNull()
       chatWrap.querySelector('[data-testid="chat-context-delete"]').click()
       expect(localFirst.state.directChats.some((dc) => dc.id === directChatId)).toBe(false)
@@ -232,10 +269,10 @@ describe('Jobs, Bikes, Roles & Routing — chat & voice notes', () => {
       const cleanupGuest = renderChatView(guestWrap, {})
       try {
         await new Promise((r) => setTimeout(r, 30))
-        expect(guestWrap.querySelector('[data-testid="chat-active-title"]').textContent).toBe(
+        expect(guestWrap.querySelector('.chat-conv-title').textContent).toBe(
           'Wheel Build Enquiry'
         )
-        expect(guestWrap.querySelector('[data-testid="chat-active-meta"]').textContent).toContain(
+        expect(guestWrap.querySelector('.chat-conv-sub').textContent).toContain(
           'Hackney Cycles'
         )
         const guestNameEl = guestWrap.querySelector('[data-testid="chat-guest-name-input"]')

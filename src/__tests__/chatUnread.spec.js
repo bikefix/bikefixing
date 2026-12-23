@@ -180,7 +180,7 @@ describe('Chat unread badge', () => {
     document.body.appendChild(wrap)
     const cleanup = renderChatView(wrap, {})
     try {
-      expect(wrap.querySelector('[data-testid="chat-active-title"]').textContent).toBe(
+      expect(wrap.querySelector('.chat-conv-title').textContent).toBe(
         'Surly Disc Trucker'
       )
       expect(wrap.textContent).toContain('Can you check the brakes?')

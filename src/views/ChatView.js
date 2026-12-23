@@ -15,7 +15,6 @@ import {
   renderChatMarkdownPreviewHtml,
   bindChatMarkdownPreview,
   renderConversationEndedBannerHtml,
-  renderChatSoundButtonHtml,
   renderChatNotificationWarningHtml,
   bindChatNotificationWarning,
   appendPendingChatMessageBubble
@@ -34,6 +33,7 @@ export function renderChatView(container, app, params = {}) {
   container.appendChild(wrapper)
 
   let selectedId = params?.id ? decodeURIComponent(String(params.id)) : ''
+  let isConversationOpen = true
   let showShareQrPanel = false
   let chatMoreOpen = false
   let remoteChatMessages = []
@@ -368,7 +368,56 @@ export function renderChatView(container, app, params = {}) {
     const mappableShops = getMappablePublicShops()
     const currentSelectedShopId = localFirst.getSelectedShopId()
 
-    const showSidebar = convs.length !== 1
+    function renderConversationBody(conv) {
+      return `
+        <section class="card chat-conv-body" data-testid="chat-conversation-pane" aria-label="Active Conversation">
+          ${showShareQrPanel
+            ? `<div class="chat-share-qr-panel" data-testid="chat-share-qr-panel">
+                ${activeQrSvg
+                  ? `<div class="tracking-qr-svg" data-testid="chat-share-qr-svg">${activeQrSvg}</div>
+                    <div class="chat-share-qr-info">
+                      <p class="panel-hint" style="margin: 0 0 8px;">
+                        Scan this QR code or open the link below to start chatting.
+                      </p>
+                      <div class="input-with-icon">
+                        <input type="text" id="chat-share-url-input" data-testid="chat-share-url-input" readonly value="${escapeAttr(activeQrUrl)}" />
+                        <button type="button" id="btn-copy-chat-share-url" data-testid="btn-copy-chat-share-url" class="btn btn-secondary btn-sm">Copy</button>
+                      </div>
+                    </div>`
+                  : `<div class="chat-share-qr-info">
+                      <p class="panel-hint" style="margin: 0 0 8px;">
+                        Enable sharing on this job to create a private chat QR code &amp; link.
+                      </p>
+                      <button type="button" id="btn-enable-job-chat-qr" class="btn btn-primary btn-sm" data-testid="btn-enable-job-chat-qr">
+                        Enable Share QR
+                      </button>
+                    </div>`
+                }
+              </div>`
+            : ''
+          }
+          <div id="chat-page-messages" class="job-chat-messages chat-page-messages">
+            ${!conv.conversationEnded ? renderChatMarkdownPreviewHtml({ id: 'chat-page-markdown-preview', testId: 'chat-markdown-preview' }) : ''}
+          </div>
+          ${renderConversationEndedBannerHtml(conv.conversationEnded, { includeRemoveBtn: true })}
+          <div class="chat-page-composer">
+            ${!conv.conversationEnded ? renderChatNotificationWarningHtml({ permission: notificationPermission, jobId: conv.kind === 'job' ? conv.id : '' }) : ''}
+            ${needsGuestName && !conv.conversationEnded
+              ? `<input type="text" id="chat-guest-name-input" data-testid="chat-guest-name-input" placeholder="Your name (required to chat)" class="chat-guest-name-input" required />`
+              : ''
+            }
+            <div class="chat-input-row" style="margin: 0; align-items: flex-end;">
+              <textarea rows="1" id="chat-page-msg-input" data-testid="chat-page-msg-input" placeholder="${conv.conversationEnded ? 'Conversation ended' : 'Write a message...'}" ${conv.conversationEnded ? 'disabled' : ''}></textarea>
+              ${renderVoiceRecordControlsHtml({ ...voiceRecorder.getState(), disabled: Boolean(conv.conversationEnded) })}
+              <button type="button" id="btn-send-chat-page" data-testid="btn-send-chat-page" class="btn btn-primary btn-sm" style="flex-shrink: 0;" ${conv.conversationEnded ? 'disabled' : ''}>
+                Send
+              </button>
+            </div>
+          </div>
+        </section>
+      `
+    }
+
     const nextShellHtml = `
       <div class="chat-page-shell" data-testid="chat-page">
         <div class="chat-page-topbar">
@@ -403,203 +452,75 @@ export function renderChatView(container, app, params = {}) {
             : ''
         }
 
-        <div class="chat-page-layout${showSidebar ? '' : ' is-single-conversation'}">
-          ${
-            showSidebar
-              ? `<aside class="card chat-sidebar" data-testid="chat-conversations-list" aria-label="Conversations">
-            ${
-              convs.length === 0
-                ? `<div class="panel-hint" style="padding: 16px;" data-testid="chat-empty-list">
-                    No conversations yet. Message on a job or click <strong>+ Share Chat QR</strong> to start a chat via QR code or link.
-                  </div>`
-                : convs
-                    .map((c) => {
-                      const isActive = activeConv && c.id === activeConv.id
-                      const subMeta = [c.shopName, c.personName]
-                        .filter((s, idx, arr) => s && arr.indexOf(s) === idx && s !== c.jobName)
-                        .join(' · ')
-                      const timeStr = c.lastTimestamp
-                        ? new Date(c.lastTimestamp).toLocaleTimeString([], {
-                            hour: '2-digit',
-                            minute: '2-digit'
-                          })
-                        : ''
-                      const unreadCount = localFirst.getConversationUnreadCount(c.thread)
-                      return `
-                      <button
-                        type="button"
-                        class="chat-conv-item ${isActive ? 'is-active' : ''} ${c.conversationEnded ? 'is-ended' : ''} ${unreadCount > 0 ? 'is-unread' : ''}"
+        <div class="chat-page-layout">
+          <div class="chat-concertina" data-testid="chat-conversations-list" aria-label="Conversations">
+            ${convs.length === 0
+              ? `<div class="panel-hint" style="padding: 16px;" data-testid="chat-empty-list">
+                  No conversations yet. Message on a job or click <strong>+ Share Chat QR</strong> to start a chat via QR code or link.
+                </div>`
+                  : convs
+                      .map((c) => {
+                        const isActive = activeConv && c.id === activeConv.id
+                        const subMeta = [c.shopName, c.personName]
+                          .filter((s, idx, arr) => s && arr.indexOf(s) === idx && s !== c.jobName)
+                          .join(' · ')
+                        const timeStr = c.lastTimestamp
+                          ? new Date(c.lastTimestamp).toLocaleTimeString([], {
+                              hour: '2-digit',
+                              minute: '2-digit'
+                            })
+                          : ''
+                        const unreadCount = localFirst.getConversationUnreadCount(c.thread)
+                        const lastMsg = c.messages?.[c.messages.length - 1] || null
+                        const lastSender = lastMsg ? lastMsg.senderName : ''
+                        return `
+                      <details class="chat-conv-item ${isActive ? 'is-active' : ''} ${c.conversationEnded ? 'is-ended' : ''} ${unreadCount > 0 ? 'is-unread' : ''}"
                         data-testid="chat-conv-item"
                         data-conv-id="${escapeAttr(c.id)}"
+                        ${isActive && isConversationOpen ? 'open' : ''}
                         aria-label="${escapeHtml(c.jobName)}${unreadCount > 0 ? ', ' + String(unreadCount) + ' unread messages' : ''}"
                       >
-                        <div class="chat-conv-top">
-                          <strong class="chat-conv-job">${escapeHtml(c.jobName)}</strong>
-                          <span class="chat-conv-top-right">
-                            ${
-                              c.conversationEnded
-                                ? `<span class="chat-conv-ended-badge" data-testid="chat-conv-ended-badge">Ended</span>`
-                                : ''
-                            }
-                            ${unreadCount > 0 ? `<span class="chat-conv-unread-badge" data-testid="chat-conv-unread-badge" aria-hidden="true">${unreadCount > 9 ? '9+' : unreadCount}</span>` : ''}
-                            ${timeStr ? `<span class="chat-conv-time">${escapeHtml(timeStr)}</span>` : ''}
-                          </span>
-                        </div>
-                        ${
-                          subMeta
-                            ? `<div class="chat-conv-sub">${escapeHtml(subMeta)}</div>`
-                            : ''
-                        }
-                        <div class="chat-conv-preview">${escapeHtml(c.lastMessage || 'No messages yet')}</div>
-                      </button>
-                    `
-                    })
-                    .join('')
-            }
-          </aside>`
-              : ''
-          }
-
-          <section class="card chat-main-pane" data-testid="chat-conversation-pane" aria-label="Active Conversation">
-            ${
-              !activeConv
-                ? `<div class="chat-empty-pane">
-                    <h3>Start a conversation</h3>
-                    <p class="panel-hint">Select a conversation on the left, or click <strong>+ Share Chat QR</strong> to generate a QR code and link someone can scan or open to chat with you.</p>
-                  </div>`
-                : `
-                <div class="chat-pane-header">
-                  <div class="chat-pane-title-group">
-                    <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
-                      <h3 style="margin: 0;" data-testid="chat-active-title">${escapeHtml(activeConv.jobName)}</h3>
-                      ${
-                        !showSidebar && activeConv.conversationEnded
-                          ? `<span class="chat-conv-ended-badge" data-testid="chat-conv-ended-badge">Ended</span>`
-                          : ''
-                      }
-                    </div>
-                    <div class="panel-hint" style="margin: 2px 0 0;" data-testid="chat-active-meta">
-                      ${escapeHtml(
-                        [activeConv.shopName, activeConv.personName]
-                          .filter((s, idx, arr) => s && arr.indexOf(s) === idx)
-                          .join(' · ') || 'Direct Chat'
-                      )}
-                    </div>
-                  </div>
-                  <div class="chat-pane-header-actions">
-                    ${
-                      activeConv.kind === 'job' && activeConv.jobId
-                        ? `<a href="${escapeAttr(preserveEmulatorQuery(`/jobs/${encodeURIComponent(activeConv.jobId)}`))}" class="btn btn-secondary btn-sm" data-testid="chat-open-job-link">Open Job</a>`
-                        : ''
-                    }
-                    <button
-                      type="button"
-                      id="btn-share-current-chat-qr"
-                      data-testid="btn-share-chat-qr"
-                      class="btn ${showShareQrPanel ? 'btn-primary' : 'btn-secondary'} btn-sm"
-                    >
-                      ${showShareQrPanel ? 'Hide QR' : 'Share QR'}
-                    </button>
-                    ${renderChatSoundButtonHtml(chatSoundOn)}
-                  </div>
-                </div>
-
-                ${
-                  showShareQrPanel
-                    ? `<div class="chat-share-qr-panel" data-testid="chat-share-qr-panel">
-                        ${
-                          activeQrSvg
-                            ? `
-                          <div class="tracking-qr-svg" data-testid="chat-share-qr-svg">${activeQrSvg}</div>
-                          <div class="chat-share-qr-info">
-                            <p class="panel-hint" style="margin: 0 0 8px;">
-                              Scan this QR code or open the link below to start chatting.
-                            </p>
-                            <div class="input-with-icon">
-                              <input type="text" id="chat-share-url-input" data-testid="chat-share-url-input" readonly value="${escapeAttr(activeQrUrl)}" />
-                              <button type="button" id="btn-copy-chat-share-url" data-testid="btn-copy-chat-share-url" class="btn btn-secondary btn-sm">Copy</button>
+                        <summary>
+                          <div class="chat-conv-head">
+                            <div class="chat-conv-title-row">
+                              <strong class="chat-conv-title">${escapeHtml(c.jobName)}</strong>
+                              ${c.conversationEnded ? `<span class="chat-conv-ended-badge" data-testid="chat-conv-ended-badge">Ended</span>` : ''}
+                              ${unreadCount > 0 ? `<span class="chat-conv-unread-badge" data-testid="chat-conv-unread-badge" aria-hidden="true">${unreadCount > 9 ? '9+' : unreadCount}</span>` : ''}
+                              ${
+                                c.kind === 'job' && c.jobId
+                                  ? `<a href="${escapeAttr(preserveEmulatorQuery(`/jobs/${encodeURIComponent(c.jobId)}`))}" class="btn btn-secondary btn-sm chat-conv-open-job" data-testid="chat-conv-open-job" aria-label="Open Job">Open Job</a>`
+                                  : ''
+                              }
+                            </div>
+                            <button type="button" class="chat-conv-menu-btn" data-testid="chat-conv-menu-btn" data-conv-id="${escapeAttr(c.id)}" aria-label="Options">&#8942;</button>
+                            <div class="panel-hint chat-conv-sub">${escapeHtml(subMeta) || 'Direct Chat'}</div>
+                            <div class="chat-conv-preview">
+                              <span class="chat-conv-preview-text">${escapeHtml(c.lastMessage || 'No messages yet')}</span>
+                              ${
+                                lastSender || timeStr
+                                  ? `<span class="chat-conv-preview-meta">${escapeHtml(lastSender)}${lastSender && timeStr ? ' · ' : ''}${escapeHtml(timeStr)}</span>`
+                                  : ''
+                              }
                             </div>
                           </div>
-                        `
-                            : `<div class="chat-share-qr-info">
-                            <p class="panel-hint" style="margin: 0 0 8px;">
-                              Enable sharing on this job to create a private chat QR code &amp; link.
-                            </p>
-                            <button type="button" id="btn-enable-job-chat-qr" class="btn btn-primary btn-sm" data-testid="btn-enable-job-chat-qr">
-                              Enable Share QR
-                            </button>
-                          </div>`
-                        }
-                      </div>`
-                    : ''
-                }
-
-                <div id="chat-page-messages" class="job-chat-messages chat-page-messages">
-                  ${
-                    !activeConv.conversationEnded
-                      ? renderChatMarkdownPreviewHtml({
-                          id: 'chat-page-markdown-preview',
-                          testId: 'chat-markdown-preview'
-                        })
-                      : ''
-                  }
-                </div>
-
-                ${renderConversationEndedBannerHtml(activeConv.conversationEnded, { includeRemoveBtn: true })}
-
-                <div class="chat-page-composer">
-                  ${
-                    !activeConv.conversationEnded
-                      ? renderChatNotificationWarningHtml({
-                          permission: notificationPermission,
-                          jobId: activeConv?.kind === 'job' ? activeConv.id : ''
-                        })
-                      : ''
-                  }
-                  ${
-                    needsGuestName && !activeConv.conversationEnded
-                      ? `<input
-                          type="text"
-                          id="chat-guest-name-input"
-                          data-testid="chat-guest-name-input"
-                          placeholder="Your name (required to chat)"
-                          class="chat-guest-name-input"
-                          required
-                        />`
-                      : ''
-                  }
-                  <div class="chat-input-row" style="margin: 0; align-items: flex-end;">
-                    <textarea
-                      rows="1"
-                      id="chat-page-msg-input"
-                      data-testid="chat-page-msg-input"
-                      placeholder="${activeConv.conversationEnded ? 'Conversation ended' : 'Write a message...'}"
-                      ${activeConv.conversationEnded ? 'disabled' : ''}
-                    ></textarea>
-                    ${renderVoiceRecordControlsHtml({
-                      ...voiceRecorder.getState(),
-                      disabled: Boolean(activeConv.conversationEnded)
-                    })}
-                    <button
-                      type="button"
-                      id="btn-send-chat-page"
-                      data-testid="btn-send-chat-page"
-                      class="btn btn-primary btn-sm"
-                      style="flex-shrink: 0;"
-                      ${activeConv.conversationEnded ? 'disabled' : ''}
-                    >
-                      Send
-                    </button>
-                  </div>
-                </div>
-              `
+                        </summary>
+                        ${isActive ? renderConversationBody(c) : ''}
+                      </details>
+                      `
+                      })
+                  .join('')
             }
-          </section>
+          </div>
         </div>
 
         <details class="chat-more-details" data-testid="chat-more-details" ${chatMoreOpen ? 'open' : ''}>
           <summary class="card edit-card chat-more-summary" data-testid="chat-more-summary">More</summary>
           <div class="chat-more-content">
+            <div class="card edit-card" data-testid="chat-sound-card">
+              <button type="button" id="btn-toggle-chat-sound" data-testid="btn-toggle-chat-sound" class="btn btn-secondary btn-sm" style="width:100%; text-align:left;">
+                ${chatSoundOn ? 'Mute chat sounds' : 'Unmute chat sounds'}
+              </button>
+            </div>
             <div class="card edit-card" data-testid="chat-qr-generator-card">
               <div class="card-title">
                 <h3>New Conversation QR &amp; Link</h3>
@@ -689,30 +610,63 @@ export function renderChatView(container, app, params = {}) {
       render()
     }
 
-    wrapper.querySelectorAll('[data-testid="chat-conv-item"]').forEach((btn) => {
-      const convId = btn.getAttribute('data-conv-id') || ''
+    function toggleCurrentChatQr() {
+      if (!activeConv) return
+      if (activeConv.kind === 'job' && !activeConv.docId && !showShareQrPanel) {
+        localFirst.enableJobSharing(activeConv.jobId, { allowOfflineFallback: true }).catch(() => {})
+      }
+      showShareQrPanel = !showShareQrPanel
+      render()
+    }
+
+    function getConvMenuConfig(conv) {
+      const actions = []
+      actions.push({ label: showShareQrPanel ? 'Hide QR' : 'Share QR', testId: 'chat-context-share-qr', onClick: toggleCurrentChatQr })
+      return {
+        title: conv.jobName || 'Conversation',
+        menuTestId: 'chat-context-menu',
+        deleteTestId: 'chat-context-delete',
+        deleteLabel: 'Delete conversation',
+        menuAttrs: { 'data-conv-id': conv.id },
+        deleteAttrs: { 'data-delete-conv': conv.id },
+        actions,
+        onDelete: () => removeConversationFromView(conv.id)
+      }
+    }
+
+    wrapper.querySelectorAll('[data-testid="chat-conv-item"]').forEach((row) => {
+      const convId = row.getAttribute('data-conv-id') || ''
       const conv = convs.find((c) => c.id === convId)
-      btn.addEventListener('click', () => {
+      row.addEventListener('click', (e) => {
         if (chatContextMenu.shouldSuppressClick()) return
         if (!convId) return
+        if (e.target.closest('.chat-conv-body') || e.target.closest('.chat-conv-menu-btn')) return
         persistRenderedDraft({ save: true })
-        selectedId = convId
+        if (activeConv?.id === convId && isConversationOpen) {
+          isConversationOpen = false
+        } else {
+          selectedId = convId
+          isConversationOpen = true
+        }
         showShareQrPanel = false
         render()
       })
       if (conv) {
-        chatContextMenu.bindRow(btn, {
-          key: conv.id,
-          getMenuConfig: () => ({
-            title: conv.jobName || 'Conversation',
-            menuTestId: 'chat-context-menu',
-            deleteTestId: 'chat-context-delete',
-            deleteLabel: 'Delete conversation',
-            menuAttrs: { 'data-conv-id': conv.id },
-            deleteAttrs: { 'data-delete-conv': conv.id },
-            onDelete: () => removeConversationFromView(conv.id)
+        const menuBtn = row.querySelector('[data-testid="chat-conv-menu-btn"]')
+        if (menuBtn) {
+          menuBtn.addEventListener('click', (e) => {
+            e.preventDefault()
+            e.stopPropagation()
+            const buttonRect = menuBtn.getBoundingClientRect()
+            chatContextMenu.open({
+              rowEl: row,
+              key: conv.id,
+              clientX: buttonRect.right,
+              clientY: buttonRect.bottom,
+              ...getConvMenuConfig(conv)
+            })
           })
-        })
+        }
       }
     })
 
@@ -765,15 +719,6 @@ export function renderChatView(container, app, params = {}) {
           window.dispatchEvent(new CustomEvent('bikefix-route-change', { detail: app.route || {} }))
         }
       }
-    })
-
-    wrapper.querySelector('#btn-share-current-chat-qr')?.addEventListener('click', async () => {
-      if (!activeConv) return
-      if (activeConv.kind === 'job' && !activeConv.docId && !showShareQrPanel) {
-        await localFirst.enableJobSharing(activeConv.jobId, { allowOfflineFallback: true })
-      }
-      showShareQrPanel = !showShareQrPanel
-      render()
     })
 
     wrapper.querySelector('#btn-enable-job-chat-qr')?.addEventListener('click', async () => {

@@ -1019,7 +1019,12 @@ class LocalFirstCore extends EventTarget {
         due: h.due || '',
         dueAtShop: h.dueAtShop || '',
         ...(Number(h.chatClearedAt) > 0 ? { chatClearedAt: Number(h.chatClearedAt) } : {}),
-        ...(h.conversationEnded && typeof h.conversationEnded === 'object'
+        ...(h.conversationEnded &&
+        typeof h.conversationEnded === 'object' &&
+        !(
+          Number(h.chatClearedAt) > 0 &&
+          (Number(h.conversationEnded.endedAt || 0) || 0) <= Number(h.chatClearedAt)
+        )
           ? { conversationEnded: { ...h.conversationEnded } }
           : {}),
         ...(Array.isArray(h.awaitingParts) && h.awaitingParts.length > 0

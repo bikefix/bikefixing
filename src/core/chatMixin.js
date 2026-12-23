@@ -799,7 +799,11 @@ export class ChatMethods {
     const job = (this.state.jobs || []).find((j) => j && j.id === cleanId)
     if (job) {
       this._requestServerConversationCleanup(job, { deleteShareDoc: false })
-      const clearedAt = Math.max(Date.now(), (Number(job.chatClearedAt || 0) || 0) + 1)
+      const clearedAt = Math.max(
+        Date.now(),
+        (Number(job.chatClearedAt || 0) || 0) + 1,
+        (Number(job.conversationEnded?.endedAt || 0) || 0) + 1
+      )
       job.chat = {}
       delete job.chatDraft
       job.chatClearedAt = clearedAt

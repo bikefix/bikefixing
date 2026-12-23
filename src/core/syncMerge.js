@@ -300,6 +300,9 @@ function mergeJobRecord(
     const sEnd = secondary.conversationEnded
     if (!pEnd && !sEnd) return null
     const newest = (pEnd?.endedAt || 0) >= (sEnd?.endedAt || 0) ? pEnd : sEnd
+    if (mergedChatClearedAt > 0 && (Number(newest?.endedAt || 0) || 0) <= mergedChatClearedAt) {
+      return null
+    }
     const hasNewerMessage = Object.values(mergedChat).some(
       (m) => m && (Number(m.timestamp || 0) || 0) > (Number(newest?.endedAt || 0) || 0)
     )
@@ -1217,23 +1220,43 @@ export function mergeStatePayloads(
           : (dc.updatedAt || 0) >= (existing.updatedAt || 0)
         const primary = preferIncoming ? dc : existing
         const secondary = preferIncoming ? existing : dc
-        const mergedDcChat = { ...(secondary.chat || {}), ...(primary.chat || {}) }
+        const mergedDcClearedAt = Math.max(
+          Number(primary.chatClearedAt || 0) || 0,
+          Number(secondary.chatClearedAt || 0) || 0
+        )
+        const rawDcChat = { ...(secondary.chat || {}), ...(primary.chat || {}) }
+        const mergedDcChat = {}
+        Object.keys(rawDcChat).forEach((k) => {
+          const entry = rawDcChat[k]
+          if (!entry) return
+          const ts = Number(entry.timestamp || 0) || parseInt(String(k).split('-')[0], 10) || 0
+          if (mergedDcClearedAt > 0 && ts <= mergedDcClearedAt) return
+          mergedDcChat[k] = entry
+        })
         const pEnd = primary.conversationEnded
         const sEnd = secondary.conversationEnded
-        const newestEnd =
+        const rawNewestEnd =
           pEnd || sEnd
             ? (pEnd?.endedAt || 0) >= (sEnd?.endedAt || 0)
               ? pEnd
               : sEnd
             : null
+        const newestEnd =
+          rawNewestEnd &&
+          !(mergedDcClearedAt > 0 && (Number(rawNewestEnd.endedAt || 0) || 0) <= mergedDcClearedAt)
+            ? rawNewestEnd
+            : null
         const mergedDc = {
           ...secondary,
           ...JSON.parse(JSON.stringify(primary)),
+          ...(mergedDcClearedAt > 0 ? { chatClearedAt: mergedDcClearedAt } : {}),
           chat: mergedDcChat,
           updatedAt: Math.max(Number(existing.updatedAt || 0) || 0, Number(dc.updatedAt || 0) || 0)
         }
         if (newestEnd) {
           mergedDc.conversationEnded = { ...newestEnd }
+        } else if (mergedDc.conversationEnded) {
+          delete mergedDc.conversationEnded
         }
         directChatMap.set(dc.id, mergedDc)
       }

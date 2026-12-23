@@ -521,7 +521,8 @@ export function createFirestoreChatMethods(core) {
                       activeEndFromPeer.writerPublicKey || activeEndFromPeer.senderPublicKey || ''
                   }
                   const prevEndAt = Number(targetJob.conversationEnded?.endedAt || 0) || 0
-                  if (!targetJob.conversationEnded || nextEnd.endedAt > prevEndAt) {
+                  const clearedByTombstone = chatClearedAt > 0 && nextEnd.endedAt <= chatClearedAt
+                  if (!clearedByTombstone && (!targetJob.conversationEnded || nextEnd.endedAt > prevEndAt)) {
                     targetJob.conversationEnded = nextEnd
                     localChatModified = true
                     endedStateChanged = true

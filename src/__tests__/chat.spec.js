@@ -16,6 +16,7 @@ import {
   renderChatMessageBubblesHtml
 } from '../views/chat/chatHelpers.js'
 import { hasMarkdownFormatting } from '../markdown.js'
+import { mergeStatePayloads } from '../core/syncMerge.js'
 import { createBackgroundRenderGuard, renderSelectedShopFooter } from '../views/viewUtils.js'
 
 describe('Jobs, Bikes, Roles & Routing — chat & voice notes', () => {
@@ -1506,5 +1507,47 @@ describe('Jobs, Bikes, Roles & Routing — chat & voice notes', () => {
       cleanupChat()
       chatWrap.remove()
     }
+  })
+
+  it('tombstones ended job conversations on removal so stale conversationEnded never resurrects during sync merge', () => {
+    localFirst.setRole('shop', { displayName: 'Alex', shopName: 'Tombstone Bikes' })
+    const futureEndedAt = Date.now() + 60_000
+    localFirst.saveJob({
+      id: 'job_ended_tombstone',
+      name: 'Rear Wheel True',
+      status: 'ToDo',
+      chat: {
+        [`${futureEndedAt - 5000}-m1`]: {
+          txt: 'Wheel is ready',
+          senderName: 'Alex',
+          senderPublicKey: localFirst.CLIENT_ID,
+          timestamp: futureEndedAt - 5000
+        }
+      },
+      conversationEnded: {
+        endedAt: futureEndedAt,
+        endedByName: 'Casey',
+        endedByRole: 'customer',
+        endedByPublicKey: 'pk_casey'
+      }
+    })
+
+    const remoteSnapshot = JSON.parse(JSON.stringify(localFirst.getPayloadFromState()))
+
+    expect(localFirst.deleteConversation('job_ended_tombstone')).toBe(true)
+    const jobAfter = localFirst.state.jobs.find((j) => j.id === 'job_ended_tombstone')
+    expect(jobAfter.chatClearedAt).toBeGreaterThan(futureEndedAt)
+    expect(jobAfter.conversationEnded).toBeUndefined()
+    expect(localFirst.getChatConversations()).toHaveLength(0)
+
+    const localSnapshot = JSON.parse(JSON.stringify(localFirst.getPayloadFromState()))
+    const merged = mergeStatePayloads(localSnapshot, remoteSnapshot)
+    const mergedJob = merged.jobs.find((j) => j.id === 'job_ended_tombstone')
+    expect(mergedJob.chatClearedAt).toBeGreaterThan(futureEndedAt)
+    expect(mergedJob.conversationEnded).toBeUndefined()
+    expect(Object.keys(mergedJob.chat || {})).toHaveLength(0)
+
+    localFirst.applyPayloadToState(merged)
+    expect(localFirst.getChatConversations()).toHaveLength(0)
   })
 })

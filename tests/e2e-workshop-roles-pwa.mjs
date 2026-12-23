@@ -139,14 +139,24 @@ async function run() {
         document.querySelector('[data-testid="nav-back-btn"]:not([hidden])')
       ),
       hasTopAddJobBtn: Boolean(document.querySelector('[data-testid="btn-new-job"]')),
-      addJobBorderRadius: getComputedStyle(document.querySelector('[data-testid="btn-new-job"]'))
-        .borderRadius,
+      addJob: (() => {
+        const button = document.querySelector('[data-testid="btn-new-job"]')
+        return {
+          borderRadius: getComputedStyle(button).borderRadius,
+          height: button.getBoundingClientRect().height
+        }
+      })(),
       roleItemsInMenu: document.querySelectorAll('[data-testid="nav-menu-role"]').length
     }))
     assert.equal(jobMenuState.hasInlineJobNav, false, 'JobView must not render inline .job-detail-nav')
     assert.equal(jobMenuState.hasTopBackBtn, true, 'Top menu must show left-arrow Back button on JobView')
     assert.equal(jobMenuState.hasTopAddJobBtn, true, 'Top menu must always show + Add Job button')
-    assert.equal(jobMenuState.addJobBorderRadius, '999px', 'Add Job button must be completely rounded')
+    const addJobRadius = Number.parseFloat(jobMenuState.addJob.borderRadius)
+    assert.ok(addJobRadius > 0, 'Add Job button must have rounded corners')
+    assert.ok(
+      addJobRadius < jobMenuState.addJob.height / 2,
+      'Add Job button must not have a pill-shaped radius'
+    )
     assert.equal(jobMenuState.roleItemsInMenu, 1, 'Context menu must keep a single role item')
     await clickContextMenuItem(page, 'print-tag')
     await page.waitForSelector('[data-testid="print-ticket-sheet"]')

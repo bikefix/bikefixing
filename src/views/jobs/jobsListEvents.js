@@ -1,13 +1,74 @@
 import localFirst from '../../localFirst.js'
+import { navigateApp } from '../viewUtils.js'
 import { bindAwaitingPartsEvents } from './AwaitingPartsPanel.js'
 import { bindDeskCheckInModalEvents, rotateActiveDeskToken } from './DeskCheckInModal.js'
 import { bindShareModalEvents } from './ShareModal.js'
+
+export function bindJobsListCardEvents(scopeEl, ctx) {
+    if (!scopeEl) return
+    scopeEl.querySelectorAll('[data-action="change-status"]').forEach((sel) => {
+      sel.addEventListener('change', () => {
+        const jobId = sel.getAttribute('data-job-id')
+        const nextSt = sel.value
+        if (nextSt === 'Ready' && localFirst.state.role !== 'customer') {
+          ctx.pendingReadyJobId = jobId
+          ctx.showReadyMessageModal = true
+          ctx.render()
+          return
+        }
+        localFirst.updateJobStatus(jobId, nextSt)
+      })
+    })
+
+    scopeEl.querySelector('#btn-show-more-jobs')?.addEventListener('click', () => {
+      ctx.visibleJobsLimit += 40
+      if (typeof ctx.updateJobsListInPlace === 'function') {
+        ctx.updateJobsListInPlace()
+      } else {
+        ctx.render()
+      }
+    })
+
+    scopeEl.querySelectorAll('.job-card[data-job-href]').forEach((card) => {
+      const openCardJob = () => {
+        const href = card.getAttribute('data-job-href')
+        if (href) {
+          navigateApp(ctx.app, href)
+        }
+      }
+      card.addEventListener('click', (e) => {
+        if (
+          e.target?.closest?.('a, button, select, option, input, textarea, label, .bike-history-drawer')
+        ) {
+          return
+        }
+        const selectionText =
+          typeof window !== 'undefined' && typeof window.getSelection === 'function'
+            ? String(window.getSelection()?.toString() || '')
+            : ''
+        if (selectionText.trim().length > 0) return
+        openCardJob()
+      })
+      card.addEventListener('keydown', (e) => {
+        if (e.target !== card) return
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault()
+          openCardJob()
+        }
+      })
+    })
+
+    bindAwaitingPartsEvents(scopeEl, { onChanged: () => ctx.render() })
+}
 
 export function bindJobsListEvents(wrapper, ctx) {
     const searchInput = wrapper.querySelector('#jobs-search-input')
     if (searchInput) {
       searchInput.addEventListener('input', (e) => {
         ctx.searchQuery = e.target.value
+        if (typeof ctx.updateJobsListInPlace === 'function' && ctx.updateJobsListInPlace()) {
+          return
+        }
         ctx.render()
         const refocused = wrapper.querySelector('#jobs-search-input')
         if (refocused) {

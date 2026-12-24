@@ -70,6 +70,9 @@ export default defineConfig({
     rollupOptions: {
       output: {
         manualChunks(id) {
+          if (id.includes('/src/sync/')) {
+            return 'sync-core'
+          }
           if (!id.includes('node_modules')) return
           if (id.includes('@firebase/firestore') || id.includes('firebase/firestore')) {
             return 'firebase-firestore'

@@ -96,11 +96,13 @@ export const IndexedDBDriver = {
         db.onversionchange = () => {
           db.close()
           self.dbPromise = null
+          self._storeSnapshots = null
         }
         resolve(db)
       }
       req.onerror = (e) => {
         self.dbPromise = null
+        self._storeSnapshots = null
         reject(e.target.error)
       }
     })
@@ -234,7 +236,11 @@ export const IndexedDBDriver = {
               parts: partsArr
             }
             settingsArr.forEach((s) => {
-              payload[s.key] = s.value
+              if (s.key === '__extraFields' && s.value && typeof s.value === 'object') {
+                Object.assign(payload, s.value)
+              } else {
+                payload[s.key] = s.value
+              }
             })
 
             const habitsMap = new Map()
@@ -319,9 +325,6 @@ export const IndexedDBDriver = {
 
           const tx = db.transaction(storeNames, 'readwrite')
           const kvStore = tx.objectStore(self.storeName)
-          kvStore.put(rawStr, key)
-          kvStore.delete(LEGACY_STORAGE_KEYS.STATE)
-
           const settingsStore = tx.objectStore('settings')
           const settingKeys = [
             'version',
@@ -333,51 +336,115 @@ export const IndexedDBDriver = {
             'showQuickLogOnStartup',
             'allPreferences'
           ]
+          const reservedKeys = new Set([
+            ...settingKeys,
+            'habits',
+            'jobs',
+            'bikes',
+            'customers',
+            'parts',
+            '__extraFields'
+          ])
+          const extraFields = {}
+          Object.keys(payload).forEach((k) => {
+            if (!reservedKeys.has(k) && payload[k] !== undefined) {
+              extraFields[k] = payload[k]
+            }
+          })
+          // Store extra top-level fields in settings and drop the duplicate
+          // full raw JSON blob from kv_store to avoid double-writing/reading.
+          kvStore.delete(key)
+          kvStore.delete(LEGACY_STORAGE_KEYS.STATE)
+
           settingKeys.forEach((k) => {
             if (payload[k] !== undefined) {
               settingsStore.put({ key: k, value: payload[k] })
             }
           })
+          settingsStore.put({ key: '__extraFields', value: extraFields })
 
-          const habitsStore = tx.objectStore('habits')
-          const logsStore = tx.objectStore('logs')
+          const prevSnaps = self._storeSnapshots
+          const nextSnaps = {
+            habits: new Map(),
+            bikes: new Map(),
+            customers: new Map(),
+            parts: new Map(),
+            logs: new Map()
+          }
 
-          habitsStore.clear()
-          logsStore.clear()
+          const syncStore = (store, records, prevMap, nextMap) => {
+            if (!prevMap) {
+              store.clear()
+              for (let i = 0; i < records.length; i++) {
+                const rec = records[i]
+                if (!rec || !rec.id) continue
+                const sig = JSON.stringify(rec)
+                nextMap.set(rec.id, sig)
+                store.put(rec)
+              }
+              return
+            }
+            for (let i = 0; i < records.length; i++) {
+              const rec = records[i]
+              if (!rec || !rec.id) continue
+              const sig = JSON.stringify(rec)
+              nextMap.set(rec.id, sig)
+              if (prevMap.get(rec.id) !== sig) {
+                store.put(rec)
+              }
+            }
+            for (const prevId of prevMap.keys()) {
+              if (!nextMap.has(prevId)) {
+                store.delete(prevId)
+              }
+            }
+          }
 
           if (hasBikesStore) {
-            const bikesStore = tx.objectStore('bikes')
-            bikesStore.clear()
-            ;(payload.bikes || []).forEach((bike) => {
-              if (bike && bike.id) bikesStore.put({ ...bike })
-            })
+            const bikeRecs = (payload.bikes || []).filter((b) => b && b.id)
+            syncStore(
+              tx.objectStore('bikes'),
+              bikeRecs,
+              prevSnaps?.bikes || null,
+              nextSnaps.bikes
+            )
           }
 
           if (hasCustomersStore) {
-            const customersStore = tx.objectStore('customers')
-            customersStore.clear()
-            ;(payload.customers || []).forEach((customer) => {
-              if (customer && customer.id) customersStore.put({ ...customer })
-            })
+            const custRecs = (payload.customers || []).filter((c) => c && c.id)
+            syncStore(
+              tx.objectStore('customers'),
+              custRecs,
+              prevSnaps?.customers || null,
+              nextSnaps.customers
+            )
           }
 
           if (hasPartsStore) {
-            const partsStore = tx.objectStore('parts')
-            partsStore.clear()
-            ;(payload.parts || []).forEach((part) => {
-              if (part && part.id) partsStore.put({ ...part })
-            })
+            const partRecs = (payload.parts || []).filter((p) => p && p.id)
+            syncStore(
+              tx.objectStore('parts'),
+              partRecs,
+              prevSnaps?.parts || null,
+              nextSnaps.parts
+            )
           }
 
           const items = payload.habits || payload.jobs || []
-          items.forEach((habit) => {
+          const habitRecs = []
+          const logRecs = []
+          for (let i = 0; i < items.length; i++) {
+            const habit = items[i]
+            if (!habit || !habit.id) continue
             const habitCopy = { ...habit }
             const logs = habitCopy.logs
             delete habitCopy.logs
-            habitsStore.put(habitCopy)
+            habitRecs.push(habitCopy)
 
             if (logs) {
-              Object.keys(logs).forEach((date) => {
+              const logDates = Object.keys(logs)
+              for (let j = 0; j < logDates.length; j++) {
+                const date = logDates[j]
                 const logData = logs[date]
                 const logRec = {
                   id: `${habit.id}_${date}`,
@@ -392,12 +459,28 @@ export const IndexedDBDriver = {
                 if (logData && typeof logData === 'object' && logData.unverified) {
                   logRec.unverified = true
                 }
-                logsStore.put(logRec)
-              })
+                logRecs.push(logRec)
+              }
             }
-          })
+          }
 
-          tx.oncomplete = () => resolve()
+          syncStore(
+            tx.objectStore('habits'),
+            habitRecs,
+            prevSnaps?.habits || null,
+            nextSnaps.habits
+          )
+          syncStore(
+            tx.objectStore('logs'),
+            logRecs,
+            prevSnaps?.logs || null,
+            nextSnaps.logs
+          )
+
+          tx.oncomplete = () => {
+            self._storeSnapshots = nextSnaps
+            resolve()
+          }
           tx.onerror = (e) => reject(e.target.error)
         })
     )
@@ -405,6 +488,9 @@ export const IndexedDBDriver = {
 
   removeItem(key) {
     const self = this
+    if (key === STORAGE_KEY) {
+      self._storeSnapshots = null
+    }
     return this.getDB().then(
       (db) =>
         new Promise((resolve, reject) => {

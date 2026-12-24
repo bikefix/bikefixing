@@ -17,354 +17,24 @@ import { renderPendingBookingsSectionHtml } from './PendingBookingsPanel.js'
 import { renderShareModalHtml } from './ShareModal.js'
 import { renderShopPagesPanelHtml } from './PagesManagerPanel.js'
 
-export function renderJobsDashboardHtml({
-  backupBannerDismissed, isCustomer, isShop, isShowingJobsList,
-  pendingNotificationPromptJob, role, searchQuery, statusBannerMsg,
-  statusBannerType, activeDeskCheckInToken, activeShareModalJobId, allBikes,
-  allCustomers, allJobsAll, app, bikeById,
-  customerDrillPath, customerIndex, customerSearchQuery, deskCheckInKeyReady,
-  deskCheckInPrintPlacard, displayName, editingBikeId, editingCustomerId,
-  editingPartId, editingShopPageId, expandedBikeHistoryId, expandedCustomerId,
-  filteredChatMatches = [], filteredCustomers, filteredJobs, filteredParts = [], filteredPendingJobs, historyCountByBikeId, isBikesCollapsed,
-  jobsByBikeId, partsCatPath, partsCatalogue, partsSearchQuery,
-  shareModalPrintMode, showAddBikeForm, showAddCustomerForm, showCustomersPanel,
-  showDeskCheckInModal, showImportForm, showPartsCatalogue, showPendingSection,
-  showShopPages, statusFilter, visibleBikesLimit, visibleJobsLimit
+export function renderJobsListInnerHtml({
+  app,
+  bikeById,
+  filteredChatMatches = [],
+  filteredCustomers = [],
+  filteredJobs = [],
+  filteredParts = [],
+  filteredPendingJobs = [],
+  isCustomer,
+  isShop,
+  partsCatPath,
+  role,
+  searchQuery,
+  showPendingSection,
+  statusFilter,
+  visibleJobsLimit
 }) {
-  const jobsHeaderContent = `
-        ${
-          isCustomer
-            ? `
-        <div class="jobs-header-top">
-          <div class="jobs-header-actions">
-            <a href="/notifications" class="btn btn-secondary btn-sm" data-testid="nav-notifications-link">&#128276; Notifications</a>
-          </div>
-        </div>
-        `
-            : ''
-        }
-
-        ${
-          statusBannerMsg
-            ? `<div class="status-banner status-banner-${statusBannerType}" data-testid="status-banner">
-                <span>${escapeHtml(statusBannerMsg)}</span>
-                <button type="button" id="btn-dismiss-banner" class="btn btn-text btn-sm">&times;</button>
-              </div>`
-            : ''
-        }
-        ${
-          isCustomer && pendingNotificationPromptJob
-            ? `<div class="card edit-card notification-optin-card" data-testid="notification-optin-prompt" role="region" aria-label="Bike Ready Notifications">
-                <div class="notification-optin-card-row">
-                  <div>
-                    <strong>&#128276; Would you like to be alerted when your bike is ready?</strong>
-                    <div class="panel-hint" style="margin: 4px 0 0;">
-                      ${
-                        pendingNotificationPromptJob.denied
-                          ? 'Browser notifications are currently blocked in site settings. Allow them in your browser settings to get alerts when your bike is ready, awaiting your reply, or has new messages.'
-                          : `Turn on browser notifications so we can alert you when <strong>${escapeAttr(pendingNotificationPromptJob.name)}</strong> is ready, awaiting your reply, or has new messages.`
-                      }
-                    </div>
-                  </div>
-                  <div class="role-toggle-row">
-                    ${
-                      pendingNotificationPromptJob.denied
-                        ? `<a href="/notifications${pendingNotificationPromptJob.id ? `?job=${encodeURIComponent(pendingNotificationPromptJob.id)}` : ''}" class="btn btn-secondary btn-sm" id="btn-open-notification-settings" data-testid="btn-open-notification-settings">Notification Settings</a>`
-                        : `<button type="button" id="btn-enable-ready-notifications" data-testid="btn-enable-ready-notifications" class="btn btn-primary btn-sm">&#128276; Yes, Alert Me</button>`
-                    }
-                    <button type="button" id="btn-dismiss-notif-prompt" data-testid="btn-dismiss-notif-prompt" class="btn btn-text btn-sm">No thanks</button>
-                  </div>
-                </div>
-              </div>`
-            : ''
-        }
-        ${renderProfileConflictCardHtml(localFirst.pendingProfileConflicts)}
-
-        ${
-          isCustomer
-            ? (() => {
-                const decidedJobs = localFirst.getVisibleJobsForRole('customer').filter(
-                  (j) =>
-                    j &&
-                    j.booking &&
-                    !j.booking.selfBooked &&
-                    (j.booking.status === 'accepted' ||
-                      j.booking.status === 'rejected' ||
-                      j.booking.status === 'cancelled')
-                )
-                if (decidedJobs.length === 0) return ''
-                return decidedJobs
-                  .map((j) => {
-                    const b = j.booking
-                    const shopLbl = escapeAttr(b.shopName || j.shopName || 'Bike Shop')
-                    if (b.status === 'accepted') {
-                      const confirmed = b.shopConfirmedTime
-                        ? ` Confirmed drop-off time: <strong>${escapeAttr(b.shopConfirmedTime)}</strong>.`
-                        : ''
-                      const requested = b.customerDropOffTime
-                        ? ` (Requested: ${escapeAttr(b.customerDropOffTime)})`
-                        : ''
-                      const heading = b.rescheduledAt
-                        ? 'Rescheduled'
-                        : b.instantBooked
-                          ? 'Confirmed (Instant Booking)'
-                          : 'Accepted'
-                      return `
-                        <div class="status-banner status-banner-success" data-testid="booking-decision-alert" data-booking-status="accepted" data-job-id="${escapeAttr(j.id)}">
-                          <span>&#9989; <strong>${heading}</strong> by ${shopLbl} for <strong>${escapeAttr(j.name)}</strong>!${confirmed}${requested}</span>
-                          <a href="/job/${escapeAttr(j.id)}" class="btn btn-secondary btn-sm">View Job</a>
-                        </div>
-                      `
-                    }
-                    if (b.status === 'cancelled') {
-                      return `
-                        <div class="status-banner status-banner-error" data-testid="booking-decision-alert" data-booking-status="cancelled" data-job-id="${escapeAttr(j.id)}">
-                          <span>&#10060; <strong>Cancelled</strong> by ${shopLbl} for <strong>${escapeAttr(j.name)}</strong>. Reason: ${escapeAttr(b.cancellationReason || b.rejectionReason || 'No reason provided')}</span>
-                          <a href="/job/${escapeAttr(j.id)}" class="btn btn-secondary btn-sm">View Job</a>
-                        </div>
-                      `
-                    }
-                    return `
-                      <div class="status-banner status-banner-error" data-testid="booking-decision-alert" data-booking-status="rejected" data-job-id="${escapeAttr(j.id)}">
-                        <span>&#10060; <strong>Rejected</strong> by ${shopLbl} for <strong>${escapeAttr(j.name)}</strong>. Reason: ${escapeAttr(b.rejectionReason || 'No reason provided')}</span>
-                        <a href="/job/${escapeAttr(j.id)}" class="btn btn-secondary btn-sm">View Job</a>
-                      </div>
-                    `
-                  })
-                  .join('')
-              })()
-            : ''
-        }
-
-        ${
-          isShop
-            ? (() => {
-                const readiness = localFirst.getMapListingReadiness()
-                if (readiness.listedOnMap) return ''
-                return `
-                  <div class="status-banner status-banner-info" data-testid="map-listing-notice" style="flex-direction: column; align-items: flex-start; gap: 6px;">
-                    <div>
-                      <strong>Not on the public map:</strong> Add opening hours and a Customer Menu item, then sync it to the cloud.
-                    </div>
-                    <div class="role-toggle-row" style="flex-wrap: wrap; gap: 6px; font-size: 0.85rem;">
-                      <span>${readiness.hasLocation ? '✓' : '○'} Location ${readiness.hasLocation ? `(${escapeAttr(readiness.geohash)})` : '(<a href="/profile">set</a>)'}</span>
-                      <span>${readiness.hasOpeningHours ? '✓' : '○'} Opening Hours ${readiness.hasOpeningHours ? '' : '(<a href="/profile">set</a>)'}</span>
-                      <span>${readiness.hasPublicParts ? '✓' : '○'} Customer Menu (${readiness.publicPartsCount})</span>
-                      <span>${readiness.publishedToCloud ? '✓' : '○'} Synced to Cloud</span>
-                      <button
-                        type="button"
-                        id="btn-banner-publish-public"
-                        data-testid="btn-banner-publish-public"
-                        class="btn btn-secondary btn-sm"
-                      >
-                        Sync Customer Menu to Cloud
-                      </button>
-                    </div>
-                  </div>
-                `
-              })()
-            : ''
-        }
-
-        ${
-          (() => {
-            const hasLocalData =
-              (localFirst.state.jobs?.length || 0) + (localFirst.state.bikes?.length || 0) > 0
-            const hasCloudSync = Boolean(
-              localFirst.SyncManager?.isTargetEnabled?.('firestore') &&
-                localFirst.SyncManager?.settings?.passphrase
-            )
-            const hasRecentBackup =
-              typeof localStorage !== 'undefined' &&
-              Boolean(localStorage.getItem('bikefix_last_backup_at'))
-            if (!isCustomer && hasLocalData && !hasCloudSync && !hasRecentBackup && !backupBannerDismissed) {
-              return `
-                <div class="status-banner status-banner-info" data-testid="data-safety-banner">
-                  <span>&#9888;&#65039; Data stays on this browser. Enable Sync or export a backup to protect workshop records.</span>
-                  <div class="role-toggle-row">
-                    <a href="/sync" class="btn btn-secondary btn-sm">Enable Sync</a>
-                    <button type="button" id="btn-quick-export-backup" data-testid="btn-quick-export-backup" class="btn btn-secondary btn-sm">Export Backup</button>
-                    <button type="button" id="btn-dismiss-safety-banner" class="btn btn-text btn-sm">&times;</button>
-                  </div>
-                </div>
-              `
-            }
-            return ''
-          })()
-        }
-
-        ${renderOptionalDashboardBannersHtml({
-          isCustomer,
-          featureOptions: localFirst.getFeatureOptions(),
-          preserveUrl: preserveEmulatorQuery
-        })}
-
-        ${
-          isShowingJobsList && isShop
-            ? `
-          <div class="jobs-filters" data-testid="shop-jobs-filter-bar">
-            <input
-              type="search"
-              id="jobs-search-input"
-              class="jobs-search-input"
-              placeholder="Search workshop jobs..."
-              value="${searchQuery.replace(/"/g, '&quot;')}"
-            />
-          </div>
-        `
-            : ''
-        }
-    `.trim()
-
   return `
-      ${
-        jobsHeaderContent
-          ? `<div class="jobs-header card${showDeskCheckInModal ? ' no-print' : ''}">${jobsHeaderContent}</div>`
-          : ''
-      }
-
-      ${
-        showDeskCheckInModal && !isShop
-          ? `
-        <div class="card edit-card jobs-panel" data-testid="route-role-notice">
-          <div class="card-title">
-            <h2>Desk QR</h2>
-          </div>
-          <div class="card-text">
-            <p class="panel-hint" style="margin-top: 0;">
-              Front-desk walk-in check-in QR codes at <code>/desk-qr</code> are managed in <strong>Workshop</strong> mode.
-            </p>
-            <div class="role-toggle-row">
-              <button type="button" class="btn btn-primary btn-sm" data-action="open-role-switcher">Switch Role</button>
-              <a href="/jobs" class="btn btn-secondary btn-sm" data-history-back>Back to Jobs</a>
-            </div>
-          </div>
-        </div>
-      `
-          : ''
-      }
-
-      ${
-        showDeskCheckInModal && isShop
-          ? renderDeskCheckInModalHtml({
-              open: true,
-              printPlacard: deskCheckInPrintPlacard,
-              ready: deskCheckInKeyReady,
-              deskToken: activeDeskCheckInToken
-            })
-          : ''
-      }
-
-      ${
-        showShopPages && !isShop
-          ? `
-        <div class="card edit-card jobs-panel" data-testid="route-role-notice">
-          <div class="card-title">
-            <h2>Shop Pages</h2>
-          </div>
-          <div class="card-text">
-            <p class="panel-hint" style="margin-top: 0;">
-              Storefront pages at <code>/pages</code> are managed in <strong>Workshop</strong> mode.
-            </p>
-            <div class="role-toggle-row">
-              <button type="button" class="btn btn-primary btn-sm" data-action="open-role-switcher">Switch Role</button>
-              <a href="/jobs" class="btn btn-secondary btn-sm" data-history-back>Back to Jobs</a>
-            </div>
-          </div>
-        </div>
-      `
-          : ''
-      }
-
-      ${
-        showPartsCatalogue && isCustomer
-          ? `
-        <div class="card edit-card jobs-panel" data-testid="route-role-notice">
-          <div class="card-title">
-            <h2>Parts Catalogue</h2>
-          </div>
-          <div class="card-text">
-            <p class="panel-hint" style="margin-top: 0;">
-              Riders don&rsquo;t need a personal parts list &mdash; choose a bike shop when booking a job to browse their verified Customer Menu.
-            </p>
-            <div class="role-toggle-row">
-              <a href="/jobs/new" class="btn btn-primary btn-sm">Book a Repair Job</a>
-              <a href="/jobs" class="btn btn-secondary btn-sm" data-history-back>Back to Jobs</a>
-            </div>
-          </div>
-        </div>
-      `
-          : ''
-      }
-
-      ${
-        showShopPages && isShop
-          ? renderShopPagesPanelHtml({ displayName, editingShopPageId })
-          : ''
-      }
-
-      ${
-        showPartsCatalogue && !isCustomer
-          ? renderPartsCatalogueHtml({
-              partsCatalogue,
-              shopOwnerName: displayName,
-              app,
-              editingPartId,
-              partsSearchQuery,
-              partsCatPath
-            })
-          : ''
-      }
-
-      ${
-        showCustomersPanel && isShop
-          ? renderCustomersPanelHtml({
-              customers: allCustomers,
-              customerSearchQuery,
-              showAddCustomerForm,
-              editingCustomerId,
-              expandedCustomerId,
-              customerDrillPath,
-              customerIndex,
-              totalLinkedBikes: allBikes.length,
-              totalJobs: allJobsAll.length
-            })
-          : ''
-      }
-
-      ${
-        showImportForm
-          ? `
-        <div class="card edit-card jobs-panel" data-testid="import-shared-job-panel">
-          <div class="card-title">
-            <h2>${isCustomer ? 'Track a Shared Job from Your Bike Shop' : 'Import Shared Job'}</h2>
-          </div>
-          <div class="card-text">
-            <p class="panel-hint">
-              Paste the link or enter the Share ID and key from your bike shop.
-            </p>
-            <label class="form-field">
-              <span>Share Link or Share ID (<code>docId</code> or <code>docId:key</code>)</span>
-              <input type="text" id="import-share-link" placeholder="Paste #share?col=... link or Share ID" />
-            </label>
-            <label class="form-field">
-              <span>Encryption Key (if not included in link)</span>
-              <input type="text" id="import-share-pwd" placeholder="16-character key" />
-            </label>
-          </div>
-          <div class="card-actions">
-            <button type="button" id="btn-cancel-import" class="btn btn-secondary">Cancel</button>
-            <button type="button" id="btn-confirm-import" class="btn btn-primary">Verify &amp; Import</button>
-          </div>
-        </div>
-      `
-          : ''
-      }
-
-      ${
-        isShowingJobsList
-          ? `
-      <div class="jobs-list" data-testid="jobs-list">
         ${
           partsCatPath
             ? `
@@ -748,6 +418,374 @@ export function renderJobsDashboardHtml({
               </div>`
             : ''
         }
+  `
+}
+
+export function renderJobsDashboardHtml({
+  backupBannerDismissed, isCustomer, isShop, isShowingJobsList,
+  pendingNotificationPromptJob, role, searchQuery, statusBannerMsg,
+  statusBannerType, activeDeskCheckInToken, activeShareModalJobId, allBikes,
+  allCustomers, allJobsAll, app, bikeById,
+  customerDrillPath, customerIndex, customerSearchQuery, deskCheckInKeyReady,
+  deskCheckInPrintPlacard, displayName, editingBikeId, editingCustomerId,
+  editingPartId, editingShopPageId, expandedBikeHistoryId, expandedCustomerId,
+  filteredChatMatches = [], filteredCustomers, filteredJobs, filteredParts = [], filteredPendingJobs, historyCountByBikeId, isBikesCollapsed,
+  jobsByBikeId, partsCatPath, partsCatalogue, partsSearchQuery,
+  shareModalPrintMode, showAddBikeForm, showAddCustomerForm, showCustomersPanel,
+  showDeskCheckInModal, showImportForm, showPartsCatalogue, showPendingSection,
+  showShopPages, statusFilter, visibleBikesLimit, visibleJobsLimit
+}) {
+  const jobsHeaderContent = `
+        ${
+          isCustomer
+            ? `
+        <div class="jobs-header-top">
+          <div class="jobs-header-actions">
+            <a href="/notifications" class="btn btn-secondary btn-sm" data-testid="nav-notifications-link">&#128276; Notifications</a>
+          </div>
+        </div>
+        `
+            : ''
+        }
+
+        ${
+          statusBannerMsg
+            ? `<div class="status-banner status-banner-${statusBannerType}" data-testid="status-banner">
+                <span>${escapeHtml(statusBannerMsg)}</span>
+                <button type="button" id="btn-dismiss-banner" class="btn btn-text btn-sm">&times;</button>
+              </div>`
+            : ''
+        }
+        ${
+          isCustomer && pendingNotificationPromptJob
+            ? `<div class="card edit-card notification-optin-card" data-testid="notification-optin-prompt" role="region" aria-label="Bike Ready Notifications">
+                <div class="notification-optin-card-row">
+                  <div>
+                    <strong>&#128276; Would you like to be alerted when your bike is ready?</strong>
+                    <div class="panel-hint" style="margin: 4px 0 0;">
+                      ${
+                        pendingNotificationPromptJob.denied
+                          ? 'Browser notifications are currently blocked in site settings. Allow them in your browser settings to get alerts when your bike is ready, awaiting your reply, or has new messages.'
+                          : `Turn on browser notifications so we can alert you when <strong>${escapeAttr(pendingNotificationPromptJob.name)}</strong> is ready, awaiting your reply, or has new messages.`
+                      }
+                    </div>
+                  </div>
+                  <div class="role-toggle-row">
+                    ${
+                      pendingNotificationPromptJob.denied
+                        ? `<a href="/notifications${pendingNotificationPromptJob.id ? `?job=${encodeURIComponent(pendingNotificationPromptJob.id)}` : ''}" class="btn btn-secondary btn-sm" id="btn-open-notification-settings" data-testid="btn-open-notification-settings">Notification Settings</a>`
+                        : `<button type="button" id="btn-enable-ready-notifications" data-testid="btn-enable-ready-notifications" class="btn btn-primary btn-sm">&#128276; Yes, Alert Me</button>`
+                    }
+                    <button type="button" id="btn-dismiss-notif-prompt" data-testid="btn-dismiss-notif-prompt" class="btn btn-text btn-sm">No thanks</button>
+                  </div>
+                </div>
+              </div>`
+            : ''
+        }
+        ${renderProfileConflictCardHtml(localFirst.pendingProfileConflicts)}
+
+        ${
+          isCustomer
+            ? (() => {
+                const decidedJobs = localFirst.getVisibleJobsForRole('customer').filter(
+                  (j) =>
+                    j &&
+                    j.booking &&
+                    !j.booking.selfBooked &&
+                    (j.booking.status === 'accepted' ||
+                      j.booking.status === 'rejected' ||
+                      j.booking.status === 'cancelled')
+                )
+                if (decidedJobs.length === 0) return ''
+                return decidedJobs
+                  .map((j) => {
+                    const b = j.booking
+                    const shopLbl = escapeAttr(b.shopName || j.shopName || 'Bike Shop')
+                    if (b.status === 'accepted') {
+                      const confirmed = b.shopConfirmedTime
+                        ? ` Confirmed drop-off time: <strong>${escapeAttr(b.shopConfirmedTime)}</strong>.`
+                        : ''
+                      const requested = b.customerDropOffTime
+                        ? ` (Requested: ${escapeAttr(b.customerDropOffTime)})`
+                        : ''
+                      const heading = b.rescheduledAt
+                        ? 'Rescheduled'
+                        : b.instantBooked
+                          ? 'Confirmed (Instant Booking)'
+                          : 'Accepted'
+                      return `
+                        <div class="status-banner status-banner-success" data-testid="booking-decision-alert" data-booking-status="accepted" data-job-id="${escapeAttr(j.id)}">
+                          <span>&#9989; <strong>${heading}</strong> by ${shopLbl} for <strong>${escapeAttr(j.name)}</strong>!${confirmed}${requested}</span>
+                          <a href="/job/${escapeAttr(j.id)}" class="btn btn-secondary btn-sm">View Job</a>
+                        </div>
+                      `
+                    }
+                    if (b.status === 'cancelled') {
+                      return `
+                        <div class="status-banner status-banner-error" data-testid="booking-decision-alert" data-booking-status="cancelled" data-job-id="${escapeAttr(j.id)}">
+                          <span>&#10060; <strong>Cancelled</strong> by ${shopLbl} for <strong>${escapeAttr(j.name)}</strong>. Reason: ${escapeAttr(b.cancellationReason || b.rejectionReason || 'No reason provided')}</span>
+                          <a href="/job/${escapeAttr(j.id)}" class="btn btn-secondary btn-sm">View Job</a>
+                        </div>
+                      `
+                    }
+                    return `
+                      <div class="status-banner status-banner-error" data-testid="booking-decision-alert" data-booking-status="rejected" data-job-id="${escapeAttr(j.id)}">
+                        <span>&#10060; <strong>Rejected</strong> by ${shopLbl} for <strong>${escapeAttr(j.name)}</strong>. Reason: ${escapeAttr(b.rejectionReason || 'No reason provided')}</span>
+                        <a href="/job/${escapeAttr(j.id)}" class="btn btn-secondary btn-sm">View Job</a>
+                      </div>
+                    `
+                  })
+                  .join('')
+              })()
+            : ''
+        }
+
+        ${
+          isShop
+            ? (() => {
+                const readiness = localFirst.getMapListingReadiness()
+                if (readiness.listedOnMap) return ''
+                return `
+                  <div class="status-banner status-banner-info" data-testid="map-listing-notice" style="flex-direction: column; align-items: flex-start; gap: 6px;">
+                    <div>
+                      <strong>Not on the public map:</strong> Add opening hours and a Customer Menu item, then sync it to the cloud.
+                    </div>
+                    <div class="role-toggle-row" style="flex-wrap: wrap; gap: 6px; font-size: 0.85rem;">
+                      <span>${readiness.hasLocation ? '✓' : '○'} Location ${readiness.hasLocation ? `(${escapeAttr(readiness.geohash)})` : '(<a href="/profile">set</a>)'}</span>
+                      <span>${readiness.hasOpeningHours ? '✓' : '○'} Opening Hours ${readiness.hasOpeningHours ? '' : '(<a href="/profile">set</a>)'}</span>
+                      <span>${readiness.hasPublicParts ? '✓' : '○'} Customer Menu (${readiness.publicPartsCount})</span>
+                      <span>${readiness.publishedToCloud ? '✓' : '○'} Synced to Cloud</span>
+                      <button
+                        type="button"
+                        id="btn-banner-publish-public"
+                        data-testid="btn-banner-publish-public"
+                        class="btn btn-secondary btn-sm"
+                      >
+                        Sync Customer Menu to Cloud
+                      </button>
+                    </div>
+                  </div>
+                `
+              })()
+            : ''
+        }
+
+        ${
+          (() => {
+            const hasLocalData =
+              (localFirst.state.jobs?.length || 0) + (localFirst.state.bikes?.length || 0) > 0
+            const hasCloudSync = Boolean(
+              localFirst.SyncManager?.isTargetEnabled?.('firestore') &&
+                localFirst.SyncManager?.settings?.passphrase
+            )
+            const hasRecentBackup =
+              typeof localStorage !== 'undefined' &&
+              Boolean(localStorage.getItem('bikefix_last_backup_at'))
+            if (!isCustomer && hasLocalData && !hasCloudSync && !hasRecentBackup && !backupBannerDismissed) {
+              return `
+                <div class="status-banner status-banner-info" data-testid="data-safety-banner">
+                  <span>&#9888;&#65039; Data stays on this browser. Enable Sync or export a backup to protect workshop records.</span>
+                  <div class="role-toggle-row">
+                    <a href="/sync" class="btn btn-secondary btn-sm">Enable Sync</a>
+                    <button type="button" id="btn-quick-export-backup" data-testid="btn-quick-export-backup" class="btn btn-secondary btn-sm">Export Backup</button>
+                    <button type="button" id="btn-dismiss-safety-banner" class="btn btn-text btn-sm">&times;</button>
+                  </div>
+                </div>
+              `
+            }
+            return ''
+          })()
+        }
+
+        ${renderOptionalDashboardBannersHtml({
+          isCustomer,
+          featureOptions: localFirst.getFeatureOptions(),
+          preserveUrl: preserveEmulatorQuery
+        })}
+
+        ${
+          isShowingJobsList && isShop
+            ? `
+          <div class="jobs-filters" data-testid="shop-jobs-filter-bar">
+            <input
+              type="search"
+              id="jobs-search-input"
+              class="jobs-search-input"
+              placeholder="Search workshop jobs..."
+              value="${searchQuery.replace(/"/g, '&quot;')}"
+            />
+          </div>
+        `
+            : ''
+        }
+    `.trim()
+
+  return `
+      ${
+        jobsHeaderContent
+          ? `<div class="jobs-header card${showDeskCheckInModal ? ' no-print' : ''}">${jobsHeaderContent}</div>`
+          : ''
+      }
+
+      ${
+        showDeskCheckInModal && !isShop
+          ? `
+        <div class="card edit-card jobs-panel" data-testid="route-role-notice">
+          <div class="card-title">
+            <h2>Desk QR</h2>
+          </div>
+          <div class="card-text">
+            <p class="panel-hint" style="margin-top: 0;">
+              Front-desk walk-in check-in QR codes at <code>/desk-qr</code> are managed in <strong>Workshop</strong> mode.
+            </p>
+            <div class="role-toggle-row">
+              <button type="button" class="btn btn-primary btn-sm" data-action="open-role-switcher">Switch Role</button>
+              <a href="/jobs" class="btn btn-secondary btn-sm" data-history-back>Back to Jobs</a>
+            </div>
+          </div>
+        </div>
+      `
+          : ''
+      }
+
+      ${
+        showDeskCheckInModal && isShop
+          ? renderDeskCheckInModalHtml({
+              open: true,
+              printPlacard: deskCheckInPrintPlacard,
+              ready: deskCheckInKeyReady,
+              deskToken: activeDeskCheckInToken
+            })
+          : ''
+      }
+
+      ${
+        showShopPages && !isShop
+          ? `
+        <div class="card edit-card jobs-panel" data-testid="route-role-notice">
+          <div class="card-title">
+            <h2>Shop Pages</h2>
+          </div>
+          <div class="card-text">
+            <p class="panel-hint" style="margin-top: 0;">
+              Storefront pages at <code>/pages</code> are managed in <strong>Workshop</strong> mode.
+            </p>
+            <div class="role-toggle-row">
+              <button type="button" class="btn btn-primary btn-sm" data-action="open-role-switcher">Switch Role</button>
+              <a href="/jobs" class="btn btn-secondary btn-sm" data-history-back>Back to Jobs</a>
+            </div>
+          </div>
+        </div>
+      `
+          : ''
+      }
+
+      ${
+        showPartsCatalogue && isCustomer
+          ? `
+        <div class="card edit-card jobs-panel" data-testid="route-role-notice">
+          <div class="card-title">
+            <h2>Parts Catalogue</h2>
+          </div>
+          <div class="card-text">
+            <p class="panel-hint" style="margin-top: 0;">
+              Riders don&rsquo;t need a personal parts list &mdash; choose a bike shop when booking a job to browse their verified Customer Menu.
+            </p>
+            <div class="role-toggle-row">
+              <a href="/jobs/new" class="btn btn-primary btn-sm">Book a Repair Job</a>
+              <a href="/jobs" class="btn btn-secondary btn-sm" data-history-back>Back to Jobs</a>
+            </div>
+          </div>
+        </div>
+      `
+          : ''
+      }
+
+      ${
+        showShopPages && isShop
+          ? renderShopPagesPanelHtml({ displayName, editingShopPageId })
+          : ''
+      }
+
+      ${
+        showPartsCatalogue && !isCustomer
+          ? renderPartsCatalogueHtml({
+              partsCatalogue,
+              shopOwnerName: displayName,
+              app,
+              editingPartId,
+              partsSearchQuery,
+              partsCatPath
+            })
+          : ''
+      }
+
+      ${
+        showCustomersPanel && isShop
+          ? renderCustomersPanelHtml({
+              customers: allCustomers,
+              customerSearchQuery,
+              showAddCustomerForm,
+              editingCustomerId,
+              expandedCustomerId,
+              customerDrillPath,
+              customerIndex,
+              totalLinkedBikes: allBikes.length,
+              totalJobs: allJobsAll.length
+            })
+          : ''
+      }
+
+      ${
+        showImportForm
+          ? `
+        <div class="card edit-card jobs-panel" data-testid="import-shared-job-panel">
+          <div class="card-title">
+            <h2>${isCustomer ? 'Track a Shared Job from Your Bike Shop' : 'Import Shared Job'}</h2>
+          </div>
+          <div class="card-text">
+            <p class="panel-hint">
+              Paste the link or enter the Share ID and key from your bike shop.
+            </p>
+            <label class="form-field">
+              <span>Share Link or Share ID (<code>docId</code> or <code>docId:key</code>)</span>
+              <input type="text" id="import-share-link" placeholder="Paste #share?col=... link or Share ID" />
+            </label>
+            <label class="form-field">
+              <span>Encryption Key (if not included in link)</span>
+              <input type="text" id="import-share-pwd" placeholder="16-character key" />
+            </label>
+          </div>
+          <div class="card-actions">
+            <button type="button" id="btn-cancel-import" class="btn btn-secondary">Cancel</button>
+            <button type="button" id="btn-confirm-import" class="btn btn-primary">Verify &amp; Import</button>
+          </div>
+        </div>
+      `
+          : ''
+      }
+
+      ${
+        isShowingJobsList
+          ? `
+      <div class="jobs-list" data-testid="jobs-list">
+        ${renderJobsListInnerHtml({
+          app,
+          bikeById,
+          filteredChatMatches,
+          filteredCustomers,
+          filteredJobs,
+          filteredParts,
+          filteredPendingJobs,
+          isCustomer,
+          isShop,
+          partsCatPath,
+          role,
+          searchQuery,
+          showPendingSection,
+          statusFilter,
+          visibleJobsLimit
+        })}
       </div>
       `
           : ''

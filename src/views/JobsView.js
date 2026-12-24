@@ -12,14 +12,14 @@ import {
   parseNewJobDraftFromHash
 } from './viewUtils.js'
 import { renderCreateJobFormHtml } from './jobs/createJobFormHtml.js'
-import { renderJobsDashboardHtml } from './jobs/dashboardHtml.js'
+import { renderJobsDashboardHtml, renderJobsListInnerHtml } from './jobs/dashboardHtml.js'
 import {
   isDeskTokenClaimed
 } from './jobs/DeskCheckInModal.js'
 import { bindJobsDashboardEvents } from './jobs/dashboardEvents.js'
 import { bindNewJobFormEvents } from './jobs/newJobFormEvents.js'
 import { createJobsViewHelpers } from './jobs/jobsViewHelpers.js'
-import { bindJobsListEvents } from './jobs/jobsListEvents.js'
+import { bindJobsListEvents, bindJobsListCardEvents } from './jobs/jobsListEvents.js'
 import { bindJobsViewSubscriptions } from './jobs/jobsSubscriptions.js'
 import { buildCustomerIndex } from './jobs/CustomersPanel.js'
 import { renderReadyMessageModalHtml } from './job/jobDetailHtml.js'
@@ -212,6 +212,235 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
   let isPointerActiveInWrapper = false
   let pendingBackgroundRender = false
   let pointerResetTimer = null
+  let cachedJobBikeMaps = null
+
+  function getOrBuildJobBikeMaps(role, allBikes, allJobsAll) {
+    const rev = localFirst._stateRev || 0
+    if (
+      cachedJobBikeMaps &&
+      cachedJobBikeMaps.rev === rev &&
+      cachedJobBikeMaps.role === role &&
+      cachedJobBikeMaps.bikesLen === allBikes.length &&
+      cachedJobBikeMaps.jobsLen === allJobsAll.length
+    ) {
+      return cachedJobBikeMaps
+    }
+    const bikeById = new Map()
+    const jobsByBikeId = new Map()
+    for (let i = 0; i < allBikes.length; i++) {
+      const b = allBikes[i]
+      if (b && b.id) bikeById.set(b.id, b)
+    }
+    for (let i = 0; i < allJobsAll.length; i++) {
+      const j = allJobsAll[i]
+      if (!j) continue
+      const bId = j.bike || j.theBike?.id || ''
+      if (!bId) continue
+      let list = jobsByBikeId.get(bId)
+      if (!list) {
+        list = []
+        jobsByBikeId.set(bId, list)
+      }
+      list.push(j)
+    }
+    const historyCountByBikeId = new Map()
+    for (let i = 0; i < allBikes.length; i++) {
+      const b = allBikes[i]
+      if (!b || !b.id) continue
+      const manual = Array.isArray(b.history) ? b.history : []
+      const linked = jobsByBikeId.get(b.id) || []
+      if (manual.length === 0) {
+        historyCountByBikeId.set(b.id, linked.length)
+      } else {
+        const seenJobIds = new Set()
+        for (let m = 0; m < manual.length; m++) {
+          if (manual[m]?.jobId) seenJobIds.add(manual[m].jobId)
+        }
+        let extra = 0
+        for (let k = 0; k < linked.length; k++) {
+          if (!seenJobIds.has(linked[k].id)) extra++
+        }
+        historyCountByBikeId.set(b.id, manual.length + extra)
+      }
+    }
+    cachedJobBikeMaps = {
+      rev,
+      role,
+      bikesLen: allBikes.length,
+      jobsLen: allJobsAll.length,
+      bikeById,
+      jobsByBikeId,
+      historyCountByBikeId
+    }
+    return cachedJobBikeMaps
+  }
+
+  function computeDashboardSearchData(role, isShop, roleVisibleJobs, allCustomers, partsCatalogue) {
+    const getMatchingChatEntries = (job, q) => {
+      if (!q || !job || !job.chat || typeof job.chat !== 'object') return []
+      return Object.values(job.chat)
+        .filter((entry) => {
+          if (!entry || typeof entry !== 'object') return false
+          if (entry.type === 'conversation_ended') return false
+          const msgText = String(entry.txt || entry.text || '').trim()
+          const sender = String(entry.senderName || '').trim()
+          if (!msgText && !sender) return false
+          return msgText.toLowerCase().includes(q) || sender.toLowerCase().includes(q)
+        })
+        .sort((a, b) => (Number(b.timestamp || 0) || 0) - (Number(a.timestamp || 0) || 0))
+    }
+
+    const isPendingApprovalJob = (job) =>
+      Boolean(job && job.booking && !job.booking.selfBooked && job.booking.status === 'pending')
+    const trimmed = searchQuery.trim()
+    const qLower = trimmed ? trimmed.toLowerCase() : ''
+
+    const matchesSearchAndBike = (job) => {
+      if (bikeFilterId && job.bike !== bikeFilterId && job.theBike?.id !== bikeFilterId) {
+        return false
+      }
+      if (qLower) {
+        const haystack = [
+          job.name,
+          job.description,
+          job.theBike?.make,
+          job.theBike?.model,
+          job.customer?.name,
+          job.customer?.phone,
+          job.customer?.email,
+          job.phone,
+          job.email,
+          ...(job.services || []).map((s) => s.title)
+        ]
+          .filter(Boolean)
+          .join(' ')
+          .toLowerCase()
+        if (!haystack.includes(qLower) && getMatchingChatEntries(job, qLower).length === 0) {
+          return false
+        }
+      }
+      return true
+    }
+
+    const matchesCustomerSearch = (cust) => {
+      if (!qLower) return false
+      const haystack = [
+        cust.name,
+        cust.phone,
+        cust.email,
+        ...((cust.bikes || []).map((b) => `${b.make || ''} ${b.model || ''}`).filter(Boolean))
+      ]
+        .filter(Boolean)
+        .join(' ')
+        .toLowerCase()
+      return haystack.includes(qLower)
+    }
+
+    const allPendingApprovalJobs = isShop
+      ? roleVisibleJobs
+          .filter(isPendingApprovalJob)
+          .sort(
+            (a, b) =>
+              (b.booking?.receivedAt || b.updatedAt || 0) -
+              (a.booking?.receivedAt || a.updatedAt || 0)
+          )
+      : []
+    const filteredPendingJobs = allPendingApprovalJobs.filter(matchesSearchAndBike)
+    const showPendingSection =
+      isShop && filteredPendingJobs.length > 0 && statusFilter === 'PendingApproval' && !trimmed
+
+    const filteredJobs =
+      isShop && statusFilter === 'PendingApproval'
+        ? []
+        : roleVisibleJobs.filter((job) => {
+            if (isShop && isPendingApprovalJob(job)) return false
+            const st = getStatus(job)
+            if (isShop && st !== statusFilter && !trimmed) {
+              return false
+            }
+            return matchesSearchAndBike(job)
+          })
+
+    const filteredCustomers =
+      isShop && trimmed ? (allCustomers || []).filter(matchesCustomerSearch) : []
+
+    const filteredParts =
+      isShop && trimmed ? filterPartsList(partsCatalogue, searchQuery) : []
+
+    const filteredChatMatches =
+      isShop && trimmed
+        ? (() => {
+            const matches = []
+            for (const job of roleVisibleJobs) {
+              if (!job || (isShop && isPendingApprovalJob(job))) continue
+              if (bikeFilterId && job.bike !== bikeFilterId && job.theBike?.id !== bikeFilterId) {
+                continue
+              }
+              const entries = getMatchingChatEntries(job, qLower)
+              if (entries.length > 0) {
+                const latest = entries[0]
+                matches.push({
+                  job,
+                  senderName: String(latest.senderName || '').trim(),
+                  text: String(latest.txt || latest.text || '').trim(),
+                  matchCount: entries.length,
+                  timestamp: Number(latest.timestamp || 0) || 0
+                })
+              }
+            }
+            return matches.sort((a, b) => b.timestamp - a.timestamp)
+          })()
+        : []
+
+    return {
+      filteredPendingJobs,
+      showPendingSection,
+      filteredJobs,
+      filteredCustomers,
+      filteredParts,
+      filteredChatMatches
+    }
+  }
+
+  function updateJobsListInPlace() {
+    const listEl = wrapper.querySelector('[data-testid="jobs-list"]')
+    if (!listEl) return false
+    const role = localFirst.state.role
+    const isShop = localFirst.isWorkshopStaffRole(role)
+    const isCustomer = !isShop
+    const roleVisibleJobs = localFirst.getVisibleJobsForRole(role)
+    const allBikes = localFirst.getVisibleBikesForRole(role)
+    const { bikeById } = getOrBuildJobBikeMaps(role, allBikes, roleVisibleJobs)
+    const allCustomers = searchQuery.trim() ? localFirst.getCustomers() : []
+    const partsCatalogue = localFirst.getPartsCatalogue()
+    const {
+      filteredPendingJobs,
+      showPendingSection,
+      filteredJobs,
+      filteredCustomers,
+      filteredParts,
+      filteredChatMatches
+    } = computeDashboardSearchData(role, isShop, roleVisibleJobs, allCustomers, partsCatalogue)
+    listEl.innerHTML = renderJobsListInnerHtml({
+      app,
+      bikeById,
+      filteredChatMatches,
+      filteredCustomers,
+      filteredJobs,
+      filteredParts,
+      filteredPendingJobs,
+      isCustomer,
+      isShop,
+      partsCatPath,
+      role,
+      searchQuery,
+      showPendingSection,
+      statusFilter,
+      visibleJobsLimit
+    })
+    bindJobsListCardEvents(listEl, ctx)
+    return true
+  }
 
   const onPointerDownInWrapper = () => {
     isPointerActiveInWrapper = true
@@ -240,7 +469,15 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
     window.addEventListener('pointercancel', onPointerRelease, true)
   }
 
-  const ctx = { app, wrapper, render, createCustomPartId, onPointerDownInWrapper, onPointerRelease }
+  const ctx = {
+    app,
+    wrapper,
+    render,
+    updateJobsListInPlace,
+    createCustomPartId,
+    onPointerDownInWrapper,
+    onPointerRelease
+  }
   Object.defineProperties(ctx, {
     activeDeskCheckInToken: { get: () => activeDeskCheckInToken, set: (value) => { activeDeskCheckInToken = value } },
     activeShareModalJobId: { get: () => activeShareModalJobId, set: (value) => { activeShareModalJobId = value } },
@@ -458,44 +695,11 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
     const roleVisibleJobs = localFirst.getVisibleJobsForRole(role)
     const allJobsAll = roleVisibleJobs
     const allBikes = localFirst.getVisibleBikesForRole(role)
-    const bikeById = new Map()
-    const jobsByBikeId = new Map()
-    for (let i = 0; i < allBikes.length; i++) {
-      const b = allBikes[i]
-      if (b && b.id) bikeById.set(b.id, b)
-    }
-    for (let i = 0; i < allJobsAll.length; i++) {
-      const j = allJobsAll[i]
-      if (!j) continue
-      const bId = j.bike || j.theBike?.id || ''
-      if (!bId) continue
-      let list = jobsByBikeId.get(bId)
-      if (!list) {
-        list = []
-        jobsByBikeId.set(bId, list)
-      }
-      list.push(j)
-    }
-    const historyCountByBikeId = new Map()
-    for (let i = 0; i < allBikes.length; i++) {
-      const b = allBikes[i]
-      if (!b || !b.id) continue
-      const manual = Array.isArray(b.history) ? b.history : []
-      const linked = jobsByBikeId.get(b.id) || []
-      if (manual.length === 0) {
-        historyCountByBikeId.set(b.id, linked.length)
-      } else {
-        const seenJobIds = new Set()
-        for (let m = 0; m < manual.length; m++) {
-          if (manual[m]?.jobId) seenJobIds.add(manual[m].jobId)
-        }
-        let extra = 0
-        for (let k = 0; k < linked.length; k++) {
-          if (!seenJobIds.has(linked[k].id)) extra++
-        }
-        historyCountByBikeId.set(b.id, manual.length + extra)
-      }
-    }
+    const { bikeById, jobsByBikeId, historyCountByBikeId } = getOrBuildJobBikeMaps(
+      role,
+      allBikes,
+      allJobsAll
+    )
     const isBikesCollapsed =
       bikesSectionCollapsed !== null ? bikesSectionCollapsed : allBikes.length > 12
     const allCustomers = showCustomersPanel || showCreateForm || searchQuery.trim() ? localFirst.getCustomers() : []
@@ -523,123 +727,14 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
       ? allBikes.filter((b) => !selectedCustomerBikeIds.has(b.id))
       : allBikes
 
-    const getMatchingChatEntries = (job, q) => {
-      if (!q || !job || !job.chat || typeof job.chat !== 'object') return []
-      return Object.values(job.chat)
-        .filter((entry) => {
-          if (!entry || typeof entry !== 'object') return false
-          if (entry.type === 'conversation_ended') return false
-          const msgText = String(entry.txt || entry.text || '').trim()
-          const sender = String(entry.senderName || '').trim()
-          if (!msgText && !sender) return false
-          return msgText.toLowerCase().includes(q) || sender.toLowerCase().includes(q)
-        })
-        .sort((a, b) => (Number(b.timestamp || 0) || 0) - (Number(a.timestamp || 0) || 0))
-    }
-
-    const isPendingApprovalJob = (job) =>
-      Boolean(job && job.booking && !job.booking.selfBooked && job.booking.status === 'pending')
-    const matchesSearchAndBike = (job) => {
-      if (bikeFilterId && job.bike !== bikeFilterId && job.theBike?.id !== bikeFilterId) {
-        return false
-      }
-      if (searchQuery.trim()) {
-        const q = searchQuery.toLowerCase()
-        const haystack = [
-          job.name,
-          job.description,
-          job.theBike?.make,
-          job.theBike?.model,
-          job.customer?.name,
-          job.customer?.phone,
-          job.customer?.email,
-          job.phone,
-          job.email,
-          ...(job.services || []).map((s) => s.title)
-        ]
-          .filter(Boolean)
-          .join(' ')
-          .toLowerCase()
-        if (!haystack.includes(q) && getMatchingChatEntries(job, q).length === 0) return false
-      }
-      return true
-    }
-
-    const matchesCustomerSearch = (cust) => {
-      if (!searchQuery.trim()) return false
-      const q = searchQuery.toLowerCase()
-      const haystack = [
-        cust.name,
-        cust.phone,
-        cust.email,
-        ...((cust.bikes || []).map((b) => `${b.make || ''} ${b.model || ''}`).filter(Boolean))
-      ]
-        .filter(Boolean)
-        .join(' ')
-        .toLowerCase()
-      return haystack.includes(q)
-    }
-
-    const allPendingApprovalJobs = isShop
-      ? roleVisibleJobs
-          .filter(isPendingApprovalJob)
-          .sort(
-            (a, b) =>
-              (b.booking?.receivedAt || b.updatedAt || 0) -
-              (a.booking?.receivedAt || a.updatedAt || 0)
-          )
-      : []
-    const filteredPendingJobs = allPendingApprovalJobs.filter(matchesSearchAndBike)
-    const showPendingSection =
-      isShop && filteredPendingJobs.length > 0 && statusFilter === 'PendingApproval' && !searchQuery.trim()
-
-    const filteredJobs =
-      isShop && statusFilter === 'PendingApproval'
-        ? []
-        : roleVisibleJobs.filter((job) => {
-            if (isShop && isPendingApprovalJob(job)) return false
-            const st = getStatus(job)
-            if (isShop && st !== statusFilter && !searchQuery.trim()) {
-              return false
-            }
-            return matchesSearchAndBike(job)
-          })
-
-    const filteredCustomers =
-      isShop && searchQuery.trim()
-        ? (allCustomers || []).filter(matchesCustomerSearch)
-        : []
-
-    const filteredParts =
-      isShop && searchQuery.trim()
-        ? filterPartsList(partsCatalogue, searchQuery)
-        : []
-
-    const filteredChatMatches =
-      isShop && searchQuery.trim()
-        ? (() => {
-            const q = searchQuery.trim().toLowerCase()
-            const matches = []
-            for (const job of roleVisibleJobs) {
-              if (!job || (isShop && isPendingApprovalJob(job))) continue
-              if (bikeFilterId && job.bike !== bikeFilterId && job.theBike?.id !== bikeFilterId) {
-                continue
-              }
-              const entries = getMatchingChatEntries(job, q)
-              if (entries.length > 0) {
-                const latest = entries[0]
-                matches.push({
-                  job,
-                  senderName: String(latest.senderName || '').trim(),
-                  text: String(latest.txt || latest.text || '').trim(),
-                  matchCount: entries.length,
-                  timestamp: Number(latest.timestamp || 0) || 0
-                })
-              }
-            }
-            return matches.sort((a, b) => b.timestamp - a.timestamp)
-          })()
-        : []
+    const {
+      filteredPendingJobs,
+      showPendingSection,
+      filteredJobs,
+      filteredCustomers,
+      filteredParts,
+      filteredChatMatches
+    } = computeDashboardSearchData(role, isShop, roleVisibleJobs, allCustomers, partsCatalogue)
 
     wrapper.classList.toggle('jobs-view-booking-page', Boolean(showCreateForm))
 

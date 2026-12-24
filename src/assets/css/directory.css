@@ -52,13 +52,6 @@
   align-items: center;
 }
 
-.part-picker-more {
-  font-size: 0.78rem;
-  color: var(--text-secondary);
-  text-align: center;
-  padding: 4px 0 2px;
-}
-
 .staged-parts-list {
   margin-top: 8px;
   display: flex;

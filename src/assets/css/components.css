@@ -166,41 +166,6 @@
   gap: 8px;
 }
 
-.icon-btn {
-  background: rgba(255, 255, 255, 0.1);
-  border: 1px solid var(--border-dark);
-  color: var(--text-primary);
-  border-radius: 4px;
-  padding: 8px 12px;
-  cursor: pointer;
-  font-size: 1.1rem;
-}
-
-/* Native <dialog> */
-.upload-dialog {
-  border: 1px solid var(--border-dark);
-  border-radius: 6px;
-  background-color: var(--surface-dark);
-  color: var(--text-primary);
-  max-width: 320px;
-  width: 100%;
-  padding: 0;
-}
-
-.upload-dialog::backdrop {
-  background: rgba(0, 0, 0, 0.6);
-}
-
-.dialog-actions {
-  justify-content: flex-end;
-}
-
-.file-size-info {
-  margin-top: 8px;
-  font-size: 0.8rem;
-  color: var(--text-secondary);
-}
-
 .about {
   display: flex;
   flex-direction: column;

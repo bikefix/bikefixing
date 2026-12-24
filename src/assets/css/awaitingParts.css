@@ -177,10 +177,6 @@
   transition: opacity 0.5s linear;
 }
 
-.status-banner-fading {
-  opacity: 0;
-}
-
 .status-banner-error {
   background: rgba(213, 0, 0, 0.2);
   border-color: #ef5350;

@@ -299,8 +299,7 @@
 .reception-customer-picker input[type='search'],
 .add-log-row input,
 .chat-input-row input,
-.chat-input-row textarea,
-.add-service-row input {
+.chat-input-row textarea {
   width: 100%;
   padding: 10px 12px;
   background-color: rgba(255, 255, 255, 0.06);

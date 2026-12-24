@@ -34,7 +34,6 @@
   font-size: 1.5rem;
 }
 
-.role-badge-row,
 .role-toggle-row,
 .jobs-header-actions {
   display: flex;
@@ -54,7 +53,6 @@
   cursor: pointer;
 }
 
-.local-first-pill,
 .local-badge {
   background: rgba(255, 255, 255, 0.08);
   padding: 4px 10px;

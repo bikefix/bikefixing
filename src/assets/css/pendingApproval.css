@@ -105,7 +105,3 @@
 .completed-invoice-callout-btn:hover {
   filter: brightness(1.08);
 }
-
-.job-invoice-prominent-btn {
-  font-weight: 700;
-}

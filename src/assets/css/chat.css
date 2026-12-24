@@ -77,10 +77,6 @@
   border-color: var(--accent-color);
 }
 
-.chat-conv-item.is-unread .chat-conv-job {
-  font-weight: 700;
-}
-
 summary {
   display: block;
   cursor: pointer;
@@ -167,13 +163,6 @@ summary::-webkit-details-marker {
   overflow-y: auto;
 }
 
-.chat-empty-pane {
-  margin: auto;
-  text-align: center;
-  max-width: 420px;
-  padding: 24px 12px;
-  color: var(--text-secondary);
-}
 .chat-conv-unread-badge {
   display: inline-flex;
   align-items: center;
@@ -187,20 +176,6 @@ summary::-webkit-details-marker {
   font-size: 0.68rem;
   font-weight: 800;
   line-height: 1;
-  flex-shrink: 0;
-}
-
-.chat-conv-top {
-  display: flex;
-  justify-content: space-between;
-  align-items: baseline;
-  gap: 8px;
-}
-
-.chat-conv-top-right {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
   flex-shrink: 0;
 }
 
@@ -345,19 +320,6 @@ summary::-webkit-details-marker {
   margin-top: 2px;
 }
 
-.chat-conv-job {
-  font-size: 0.95rem;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.chat-conv-time {
-  font-size: 0.72rem;
-  color: var(--text-secondary);
-  flex-shrink: 0;
-}
-
 .chat-conv-sub {
   font-size: 0.78rem;
   color: var(--text-secondary);
@@ -407,13 +369,6 @@ summary::-webkit-details-marker {
 
 .chat-guest-name-input {
   max-width: 240px;
-}
-
-.chat-empty-pane {
-  margin: auto;
-  text-align: center;
-  max-width: 420px;
-  padding: 24px 12px;
 }
 
 @media (max-width: 760px) {

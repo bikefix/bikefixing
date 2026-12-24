@@ -488,7 +488,7 @@ export function renderChatView(container, app, params = {}) {
                               ${unreadCount > 0 ? `<span class="chat-conv-unread-badge" data-testid="chat-conv-unread-badge" aria-hidden="true">${unreadCount > 9 ? '9+' : unreadCount}</span>` : ''}
                               ${
                                 c.kind === 'job' && c.jobId
-                                  ? `<a href="${escapeAttr(preserveEmulatorQuery(`/jobs/${encodeURIComponent(c.jobId)}`))}" class="btn btn-secondary btn-sm chat-conv-open-job" data-testid="chat-conv-open-job" aria-label="Open Job">Open Job</a>`
+                                  ? `<a href="${escapeAttr(preserveEmulatorQuery(`/jobs/${encodeURIComponent(c.jobId)}`))}" class="btn btn-secondary btn-sm chat-conv-open-job" data-testid="chat-conv-open-job" aria-label="Opens Job">Job</a>`
                                   : ''
                               }
                             </div>

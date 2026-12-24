@@ -523,6 +523,20 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
       ? allBikes.filter((b) => !selectedCustomerBikeIds.has(b.id))
       : allBikes
 
+    const getMatchingChatEntries = (job, q) => {
+      if (!q || !job || !job.chat || typeof job.chat !== 'object') return []
+      return Object.values(job.chat)
+        .filter((entry) => {
+          if (!entry || typeof entry !== 'object') return false
+          if (entry.type === 'conversation_ended') return false
+          const msgText = String(entry.txt || entry.text || '').trim()
+          const sender = String(entry.senderName || '').trim()
+          if (!msgText && !sender) return false
+          return msgText.toLowerCase().includes(q) || sender.toLowerCase().includes(q)
+        })
+        .sort((a, b) => (Number(b.timestamp || 0) || 0) - (Number(a.timestamp || 0) || 0))
+    }
+
     const isPendingApprovalJob = (job) =>
       Boolean(job && job.booking && !job.booking.selfBooked && job.booking.status === 'pending')
     const matchesSearchAndBike = (job) => {
@@ -546,7 +560,7 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
           .filter(Boolean)
           .join(' ')
           .toLowerCase()
-        if (!haystack.includes(q)) return false
+        if (!haystack.includes(q) && getMatchingChatEntries(job, q).length === 0) return false
       }
       return true
     }
@@ -601,6 +615,32 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
         ? filterPartsList(partsCatalogue, searchQuery)
         : []
 
+    const filteredChatMatches =
+      isShop && searchQuery.trim()
+        ? (() => {
+            const q = searchQuery.trim().toLowerCase()
+            const matches = []
+            for (const job of roleVisibleJobs) {
+              if (!job || (isShop && isPendingApprovalJob(job))) continue
+              if (bikeFilterId && job.bike !== bikeFilterId && job.theBike?.id !== bikeFilterId) {
+                continue
+              }
+              const entries = getMatchingChatEntries(job, q)
+              if (entries.length > 0) {
+                const latest = entries[0]
+                matches.push({
+                  job,
+                  senderName: String(latest.senderName || '').trim(),
+                  text: String(latest.txt || latest.text || '').trim(),
+                  matchCount: entries.length,
+                  timestamp: Number(latest.timestamp || 0) || 0
+                })
+              }
+            }
+            return matches.sort((a, b) => b.timestamp - a.timestamp)
+          })()
+        : []
+
     wrapper.classList.toggle('jobs-view-booking-page', Boolean(showCreateForm))
 
     if (showCreateForm) {
@@ -642,7 +682,7 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
       customerDrillPath, customerIndex, customerSearchQuery, deskCheckInKeyReady,
       deskCheckInPrintPlacard, displayName, editingBikeId, editingCustomerId,
       editingPartId, editingShopPageId, expandedBikeHistoryId, expandedCustomerId,
-      filteredCustomers, filteredJobs, filteredParts, filteredPendingJobs, historyCountByBikeId, isBikesCollapsed,
+      filteredChatMatches, filteredCustomers, filteredJobs, filteredParts, filteredPendingJobs, historyCountByBikeId, isBikesCollapsed,
       jobsByBikeId, partsCatPath, partsCatalogue, partsSearchQuery,
       shareModalPrintMode, showAddBikeForm, showAddCustomerForm, showCustomersPanel,
       showDeskCheckInModal, showImportForm, showPartsCatalogue, showPendingSection,

@@ -261,7 +261,8 @@
 }
 
 .customer-search-results-card,
-.parts-search-results-card {
+.parts-search-results-card,
+.chat-search-results-card {
   margin-bottom: 12px;
 }
 
@@ -272,4 +273,16 @@
   gap: 8px;
   flex-wrap: wrap;
   max-width: 500px;
+}
+
+.chat-search-summary {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.chat-search-snippet {
+  color: var(--color-text-muted, inherit);
 }

@@ -25,7 +25,7 @@ export function renderJobsDashboardHtml({
   customerDrillPath, customerIndex, customerSearchQuery, deskCheckInKeyReady,
   deskCheckInPrintPlacard, displayName, editingBikeId, editingCustomerId,
   editingPartId, editingShopPageId, expandedBikeHistoryId, expandedCustomerId,
-  filteredCustomers, filteredJobs, filteredParts = [], filteredPendingJobs, historyCountByBikeId, isBikesCollapsed,
+  filteredChatMatches = [], filteredCustomers, filteredJobs, filteredParts = [], filteredPendingJobs, historyCountByBikeId, isBikesCollapsed,
   jobsByBikeId, partsCatPath, partsCatalogue, partsSearchQuery,
   shareModalPrintMode, showAddBikeForm, showAddCustomerForm, showCustomersPanel,
   showDeskCheckInModal, showImportForm, showPartsCatalogue, showPendingSection,
@@ -437,6 +437,40 @@ export function renderJobsDashboardHtml({
             : ''
         }
         ${
+          searchQuery.trim() && filteredChatMatches.length > 0
+            ? `
+          <div class="card edit-card chat-search-results-card" data-testid="chat-search-results">
+            <div class="card-title">
+              <h2>💬 Chat matching "${escapeHtml(searchQuery)}"</h2>
+            </div>
+            <div class="card-text">
+              <ul class="customer-search-list">
+                ${filteredChatMatches
+                  .slice(0, 10)
+                  .map((m) => {
+                    const snippet =
+                      m.text.length > 140 ? `${m.text.slice(0, 140)}…` : m.text
+                    const jobLabel = m.job.name || m.job.customer?.name || 'Job'
+                    return `
+                    <li class="customer-search-item">
+                      <span class="chat-search-summary">
+                        <strong>${escapeHtml(jobLabel)}</strong>
+                        ${m.senderName ? `<span class="panel-hint">${escapeHtml(m.senderName)}:</span>` : ''}
+                        ${snippet ? `<span class="chat-search-snippet">${escapeHtml(snippet)}</span>` : ''}
+                        ${m.matchCount > 1 ? `<span class="panel-hint">(${m.matchCount} messages)</span>` : ''}
+                      </span>
+                      <a href="${escapeAttr(preserveEmulatorQuery(`/job/${m.job.id}`))}" class="btn btn-secondary btn-sm" data-testid="search-open-chat-job-${escapeAttr(m.job.id)}">Open Job</a>
+                    </li>
+                  `
+                  })
+                  .join('')}
+              </ul>
+            </div>
+          </div>
+        `
+            : ''
+        }
+        ${
           showPendingSection
             ? renderPendingBookingsSectionHtml({
                 pendingJobs: filteredPendingJobs,
@@ -449,7 +483,8 @@ export function renderJobsDashboardHtml({
           filteredJobs.length === 0 &&
           !showPendingSection &&
           !(searchQuery.trim() && filteredCustomers.length > 0) &&
-          !(searchQuery.trim() && filteredParts.length > 0)
+          !(searchQuery.trim() && filteredParts.length > 0) &&
+          !(searchQuery.trim() && filteredChatMatches.length > 0)
             ? `
           <div class="card edit-card empty-jobs-card">
             <div class="card-text">

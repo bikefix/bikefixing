@@ -378,8 +378,7 @@ export const IndexedDBDriver = {
               for (let i = 0; i < records.length; i++) {
                 const rec = records[i]
                 if (!rec || !rec.id) continue
-                const sig = JSON.stringify(rec)
-                nextMap.set(rec.id, sig)
+                nextMap.set(rec.id, { ref: rec, sig: null })
                 store.put(rec)
               }
               return
@@ -387,9 +386,16 @@ export const IndexedDBDriver = {
             for (let i = 0; i < records.length; i++) {
               const rec = records[i]
               if (!rec || !rec.id) continue
+              const prev = prevMap.get(rec.id)
+              if (prev && prev.ref === rec) {
+                // Exact same object reference — skip both JSON.stringify and IDB put
+                nextMap.set(rec.id, prev)
+                continue
+              }
               const sig = JSON.stringify(rec)
-              nextMap.set(rec.id, sig)
-              if (prevMap.get(rec.id) !== sig) {
+              const prevSig = prev ? (prev.sig !== null ? prev.sig : JSON.stringify(prev.ref)) : null
+              nextMap.set(rec.id, { ref: rec, sig })
+              if (prevSig !== sig) {
                 store.put(rec)
               }
             }

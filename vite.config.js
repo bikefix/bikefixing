@@ -7,7 +7,13 @@ function bikefixPrecacheManifestPlugin() {
     name: 'bikefix-precache-manifest',
     generateBundle(_options, bundle) {
       const assets = Object.keys(bundle)
-        .filter((fileName) => /\.(js|css|svg|png|ico|webmanifest)$/.test(fileName))
+        .filter((fileName) => {
+          if (!/\.(js|css|svg|png|ico|webmanifest)$/.test(fileName)) return false
+          // Exclude heavy optional map assets from eager first-visit precache;
+          // the service worker caches them on demand when a map is opened.
+          if (/leaflet-/i.test(fileName)) return false
+          return true
+        })
         .map((fileName) => `/${fileName.replace(/^\/+/, '')}`)
         .sort()
       this.emitFile({

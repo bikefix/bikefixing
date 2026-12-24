@@ -335,21 +335,38 @@ export class BikesMethods {
   getVisibleBikesForRole(roleOverride) {
     const role = normalizeRole(roleOverride || (this.state && this.state.role) || null)
     const allBikes = (this.state && this.state.bikes) || []
+    const rev = this._stateRev || 0
+    let cache = this._visibleBikesCache
+    if (
+      !cache ||
+      cache.rev !== rev ||
+      cache.sourceRef !== allBikes ||
+      cache.sourceLen !== allBikes.length
+    ) {
+      cache = { rev, sourceRef: allBikes, sourceLen: allBikes.length, byRole: new Map() }
+      this._visibleBikesCache = cache
+    }
+    const cacheKey = role || '__none__'
+    const hit = cache.byRole.get(cacheKey)
+    if (hit) return hit
+    let result
     if (role === 'shop') {
-      return allBikes.filter((b) => {
+      result = allBikes.filter((b) => {
         if (!b) return false
         const ctx = this.normalizeJobContext(b.bikeContext)
         return ctx === 'workshop' || !ctx
       })
-    }
-    if (role === 'customer') {
-      return allBikes.filter((b) => {
+    } else if (role === 'customer') {
+      result = allBikes.filter((b) => {
         if (!b) return false
         const ctx = this.normalizeJobContext(b.bikeContext)
         return ctx === 'personal' || !ctx
       })
+    } else {
+      result = []
     }
-    return []
+    cache.byRole.set(cacheKey, result)
+    return result
   }
 
   getBikeFullHistory(bikeId) {

@@ -416,9 +416,25 @@ export class RolesMethods {
   getVisibleJobsForRole(roleOverride) {
     const role = normalizeRole(roleOverride || (this.state && this.state.role) || null)
     const allJobs = (this.state && this.state.jobs) || []
+    const rev = this._stateRev || 0
+    const myShopId = role === 'shop' ? this.getMyWorkshopShopId() : ''
+    let cache = this._visibleJobsCache
+    if (
+      !cache ||
+      cache.rev !== rev ||
+      cache.sourceRef !== allJobs ||
+      cache.sourceLen !== allJobs.length ||
+      cache.myShopId !== myShopId
+    ) {
+      cache = { rev, sourceRef: allJobs, sourceLen: allJobs.length, myShopId, byRole: new Map() }
+      this._visibleJobsCache = cache
+    }
+    const cacheKey = role || '__none__'
+    const hit = cache.byRole.get(cacheKey)
+    if (hit) return hit
+    let result
     if (role === 'shop') {
-      const myShopId = this.getMyWorkshopShopId()
-      return allJobs.filter((job) => {
+      result = allJobs.filter((job) => {
         if (!job) return false
         if (this.getJobContext(job) === 'workshop') return true
         // A job shared into / booked at my workshop is visible to my workshop
@@ -427,11 +443,13 @@ export class RolesMethods {
         if (myShopId && String(job.shopId || '').trim() === myShopId && job.sharing?.enabled) return true
         return false
       })
+    } else if (role === 'customer') {
+      result = allJobs.filter((job) => job && this.getJobContext(job) === 'personal')
+    } else {
+      result = []
     }
-    if (role === 'customer') {
-      return allJobs.filter((job) => job && this.getJobContext(job) === 'personal')
-    }
-    return []
+    cache.byRole.set(cacheKey, result)
+    return result
   }
 
   getReceptionistInShopSummary() {

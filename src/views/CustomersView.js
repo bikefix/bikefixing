@@ -19,10 +19,23 @@ export function renderCustomersView(container, app) {
 
   localFirst.loadState()
 
-  let customerSearchQuery = ''
+  const initialQuery =
+    app?.route?.query ||
+    (typeof window !== 'undefined' && window.location
+      ? Object.fromEntries(new URLSearchParams(window.location.search))
+      : {})
+  const initialEditCustomerId = (initialQuery.edit || '').trim()
+  const initialEditCustomer = initialEditCustomerId
+    ? localFirst.getCustomer?.(initialEditCustomerId) ||
+      localFirst.getCustomers().find((c) => c && c.id === initialEditCustomerId) ||
+      null
+    : null
+  let customerSearchQuery = initialEditCustomer
+    ? initialEditCustomer.name || initialEditCustomer.phone || initialEditCustomer.email || ''
+    : ''
   let customerDrillPath = []
   let showAddCustomerForm = false
-  let editingCustomerId = null
+  let editingCustomerId = initialEditCustomer ? initialEditCustomer.id : null
   let expandedCustomerId = null
   let showRoleSwitcher = false
   let statusBannerMsg = ''

@@ -259,3 +259,17 @@
 .job-card-title-link {
   text-decoration: none;
 }
+
+.customer-search-results-card,
+.parts-search-results-card {
+  margin-bottom: 12px;
+}
+
+.customer-search-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  max-width: 500px;
+}

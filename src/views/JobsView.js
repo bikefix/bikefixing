@@ -1,6 +1,7 @@
 import localFirst, { STATUSES, getStatus } from '../localFirst.js'
 import { renderRoleOnboarding } from './RoleOnboarding.js'
 import { emptyOtherDraft } from '../otherPart.js'
+import { filterPartsList } from '../partPicker.js'
 import { bindProfileConflictEvents } from '../conflictPrompt.js'
 import {
   escapeHtml,
@@ -183,7 +184,8 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
   let partsSearchQuery = ''
   let partsCatPath = ''
   let editingBikeId = null
-  let editingPartId = null
+  let editingPartId =
+    initialRouteSection === 'parts' ? (initialQuery.edit || '').trim() || null : null
   let expandedBikeHistoryId = null
   let showImportForm = false
   let showRoleSwitcher = initialQuery.switchRole === '1'
@@ -594,6 +596,11 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
         ? (allCustomers || []).filter(matchesCustomerSearch)
         : []
 
+    const filteredParts =
+      isShop && searchQuery.trim()
+        ? filterPartsList(partsCatalogue, searchQuery)
+        : []
+
     wrapper.classList.toggle('jobs-view-booking-page', Boolean(showCreateForm))
 
     if (showCreateForm) {
@@ -635,7 +642,7 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
       customerDrillPath, customerIndex, customerSearchQuery, deskCheckInKeyReady,
       deskCheckInPrintPlacard, displayName, editingBikeId, editingCustomerId,
       editingPartId, editingShopPageId, expandedBikeHistoryId, expandedCustomerId,
-      filteredCustomers, filteredJobs, filteredPendingJobs, historyCountByBikeId, isBikesCollapsed,
+      filteredCustomers, filteredJobs, filteredParts, filteredPendingJobs, historyCountByBikeId, isBikesCollapsed,
       jobsByBikeId, partsCatPath, partsCatalogue, partsSearchQuery,
       shareModalPrintMode, showAddBikeForm, showAddCustomerForm, showCustomersPanel,
       showDeskCheckInModal, showImportForm, showPartsCatalogue, showPendingSection,

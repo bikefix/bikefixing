@@ -25,7 +25,7 @@ export function renderJobsDashboardHtml({
   customerDrillPath, customerIndex, customerSearchQuery, deskCheckInKeyReady,
   deskCheckInPrintPlacard, displayName, editingBikeId, editingCustomerId,
   editingPartId, editingShopPageId, expandedBikeHistoryId, expandedCustomerId,
-  filteredCustomers, filteredJobs, filteredPendingJobs, historyCountByBikeId, isBikesCollapsed,
+  filteredCustomers, filteredJobs, filteredParts = [], filteredPendingJobs, historyCountByBikeId, isBikesCollapsed,
   jobsByBikeId, partsCatPath, partsCatalogue, partsSearchQuery,
   shareModalPrintMode, showAddBikeForm, showAddCustomerForm, showCustomersPanel,
   showDeskCheckInModal, showImportForm, showPartsCatalogue, showPendingSection,
@@ -379,7 +379,7 @@ export function renderJobsDashboardHtml({
         ${
           searchQuery.trim() && filteredCustomers.length > 0
             ? `
-          <div class="card edit-card customer-search-results-card" style="margin-bottom: 12px;">
+          <div class="card edit-card customer-search-results-card" data-testid="customer-search-results">
             <div class="card-title">
               <h2>👥 Customers matching "${escapeHtml(searchQuery)}"</h2>
             </div>
@@ -390,9 +390,42 @@ export function renderJobsDashboardHtml({
                   .map(
                     (c) => `
                     <li class="customer-search-item">
-                      <strong>${escapeHtml(c.name || 'Unnamed Customer')}</strong>
-                      ${c.phone ? `<span class="panel-hint">&#128222; ${escapeHtml(c.phone)}</span>` : ''}
-                      ${c.email ? `<span class="panel-hint">&#9993; ${escapeHtml(c.email)}</span>` : ''}
+                      <span>
+                        <strong>${escapeHtml(c.name || 'Unnamed Customer')}</strong>
+                        ${c.phone ? `<span class="panel-hint">&#128222; ${escapeHtml(c.phone)}</span>` : ''}
+                        ${c.email ? `<span class="panel-hint">&#9993; ${escapeHtml(c.email)}</span>` : ''}
+                      </span>
+                      <a href="/customers?edit=${encodeURIComponent(c.id)}" class="btn btn-secondary btn-sm" data-testid="search-edit-customer-${escapeAttr(c.id)}">Edit</a>
+                    </li>
+                  `
+                  )
+                  .join('')}
+              </ul>
+            </div>
+          </div>
+        `
+            : ''
+        }
+        ${
+          searchQuery.trim() && filteredParts.length > 0
+            ? `
+          <div class="card edit-card parts-search-results-card" data-testid="parts-search-results">
+            <div class="card-title">
+              <h2>🔧 Parts matching "${escapeHtml(searchQuery)}"</h2>
+            </div>
+            <div class="card-text">
+              <ul class="customer-search-list">
+                ${filteredParts
+                  .slice(0, 10)
+                  .map(
+                    (p) => `
+                    <li class="customer-search-item">
+                      <span>
+                        <strong>${escapeHtml(p.title || p.displayName || 'Unnamed Part')}</strong>
+                        ${p.category ? `<span class="panel-hint">${escapeHtml(p.category)}</span>` : ''}
+                        ${p.make ? `<span class="panel-hint">${escapeHtml(p.make)}</span>` : ''}
+                      </span>
+                      <a href="/parts?edit=${encodeURIComponent(p.id)}" class="btn btn-secondary btn-sm" data-testid="search-edit-part-${escapeAttr(p.id)}">Edit</a>
                     </li>
                   `
                   )
@@ -413,7 +446,10 @@ export function renderJobsDashboardHtml({
             : ''
         }
         ${
-          filteredJobs.length === 0 && !showPendingSection && !(searchQuery.trim() && filteredCustomers.length > 0)
+          filteredJobs.length === 0 &&
+          !showPendingSection &&
+          !(searchQuery.trim() && filteredCustomers.length > 0) &&
+          !(searchQuery.trim() && filteredParts.length > 0)
             ? `
           <div class="card edit-card empty-jobs-card">
             <div class="card-text">

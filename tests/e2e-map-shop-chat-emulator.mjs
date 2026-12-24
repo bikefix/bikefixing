@@ -27,6 +27,18 @@ async function fetchSubcollection(path) {
   return Array.isArray(json.documents) ? json.documents : []
 }
 
+async function openActiveConversation(page) {
+  const activeConversation = page.locator('[data-testid="chat-conv-item"].is-active')
+  await activeConversation.waitFor({ state: 'visible', timeout: 10000 })
+  assert.equal(
+    await page.locator('[data-testid="chat-conv-item"][open]').count(),
+    0,
+    'Chat conversations should start closed'
+  )
+  await activeConversation.locator('.chat-conv-head').click()
+  await page.waitForSelector('#chat-page-msg-input', { state: 'visible', timeout: 10000 })
+}
+
 async function run() {
   const server = await startPreviewServer()
   let browser
@@ -82,7 +94,7 @@ async function run() {
 
     await custPage.click('[data-testid="btn-map-chat-shop_islington_spokes"]')
     await custPage.waitForSelector('[data-testid="chat-page"]', { timeout: 15000 })
-    await custPage.waitForSelector('#chat-page-msg-input', { timeout: 10000 })
+    await openActiveConversation(custPage)
 
     // Customer sends encrypted question to the bike shop
     const custMsg = 'Hi! Do you have 700x28c tyres in stock today?'
@@ -104,6 +116,7 @@ async function run() {
 
     await shopPage.click('[data-testid="nav-chat-icon"]')
     await shopPage.waitForSelector('[data-testid="chat-page"]', { timeout: 10000 })
+    await openActiveConversation(shopPage)
     await shopPage.waitForFunction(
       (txt) => (document.querySelector('#chat-page-messages')?.textContent || '').includes(txt),
       custMsg,

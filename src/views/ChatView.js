@@ -33,7 +33,7 @@ export function renderChatView(container, app, params = {}) {
   container.appendChild(wrapper)
 
   let selectedId = params?.id ? decodeURIComponent(String(params.id)) : ''
-  let isConversationOpen = true
+  let isConversationOpen = false
   let showShareQrPanel = false
   let chatMoreOpen = false
   let remoteChatMessages = []

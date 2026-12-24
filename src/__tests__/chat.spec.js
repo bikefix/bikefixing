@@ -24,7 +24,7 @@ describe('Jobs, Bikes, Roles & Routing — chat & voice notes', () => {
     resetTestEnv()
   })
 
-  it('lets the only open conversation close and reopen from its header', async () => {
+  it('starts all conversations closed and toggles the selected one from its header', async () => {
     localFirst.setRole('shop', { displayName: 'Sam Mechanic', shopName: 'Bike Shop' })
     await localFirst.saveJob({
       id: 'job_concertina_toggle',
@@ -37,12 +37,28 @@ describe('Jobs, Bikes, Roles & Routing — chat & voice notes', () => {
       'Ready for collection',
       { msgId: 'msg_concertina_toggle' }
     )
+    await localFirst.saveJob({
+      id: 'job_concertina_toggle_2',
+      name: 'Brompton C Line',
+      status: 'Booked',
+      customer: { name: 'Alex Rider' }
+    })
+    localFirst.postConversationMessage(
+      localFirst.state.jobs.find((job) => job.id === 'job_concertina_toggle_2'),
+      'Checking the hinge clamp',
+      { msgId: 'msg_concertina_toggle_2' }
+    )
 
     const wrap = document.createElement('div')
     document.body.appendChild(wrap)
     const cleanup = renderChatView(wrap, {}, { id: 'job_concertina_toggle' })
     try {
-      let conversation = wrap.querySelector('[data-testid="chat-conv-item"]')
+      const items = [...wrap.querySelectorAll('[data-testid="chat-conv-item"]')]
+      expect(items).toHaveLength(2)
+      expect(items.every((item) => !item.open)).toBe(true)
+      let conversation = items.find((item) => item.dataset.convId === 'job_concertina_toggle')
+      conversation.querySelector('.chat-conv-head').click()
+      conversation = wrap.querySelector('[data-conv-id="job_concertina_toggle"]')
       expect(conversation.open).toBe(true)
 
       conversation.querySelector('[data-testid="chat-conv-menu-btn"]').click()
@@ -50,7 +66,7 @@ describe('Jobs, Bikes, Roles & Routing — chat & voice notes', () => {
       expect(contextMenu).not.toBeNull()
       expect(contextMenu.querySelectorAll('[data-testid="chat-context-share-qr"]')).toHaveLength(1)
       expect(contextMenu.querySelectorAll('[data-testid="chat-context-delete"]')).toHaveLength(1)
-      expect(wrap.querySelector('[data-testid="chat-conv-item"]').open).toBe(true)
+      expect(wrap.querySelector('[data-conv-id="job_concertina_toggle"]').open).toBe(true)
 
       conversation.querySelector('.chat-conv-head').click()
       conversation = wrap.querySelector('[data-testid="chat-conv-item"]')

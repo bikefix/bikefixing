@@ -136,7 +136,24 @@ export class PartsCatalogueMethods {
     if (!this.state || !Array.isArray(this.state.parts)) {
       return []
     }
-    return this.state.parts.filter((p) => p && p.shopId === targetShopId)
+    const list = this.state.parts
+    const rev = this._stateRev || 0
+    let cache = this._partsCatalogueCache
+    if (
+      !cache ||
+      cache.rev !== rev ||
+      cache.sourceRef !== list ||
+      cache.sourceLen !== list.length
+    ) {
+      cache = { rev, sourceRef: list, sourceLen: list.length, byShopId: new Map() }
+      this._partsCatalogueCache = cache
+    }
+    let filtered = cache.byShopId.get(targetShopId)
+    if (!filtered) {
+      filtered = list.filter((p) => p && p.shopId === targetShopId)
+      cache.byShopId.set(targetShopId, filtered)
+    }
+    return filtered
   }
 
 

@@ -264,7 +264,7 @@ export const IndexedDBDriver = {
     )
   },
 
-  setItem(key, value) {
+  setItem(key, value, parsedPayload = null) {
     const self = this
     if (key !== STORAGE_KEY) {
       return this.getDB().then(
@@ -284,11 +284,15 @@ export const IndexedDBDriver = {
       (db) =>
         new Promise((resolve, reject) => {
           let payload
-          try {
-            payload = typeof value === 'string' ? JSON.parse(value) : value
-          } catch {
-            reject(new Error('Failed to parse state for granular save.'))
-            return
+          if (parsedPayload && typeof parsedPayload === 'object') {
+            payload = parsedPayload
+          } else {
+            try {
+              payload = typeof value === 'string' ? JSON.parse(value) : value
+            } catch {
+              reject(new Error('Failed to parse state for granular save.'))
+              return
+            }
           }
 
           const rawStr = typeof value === 'string' ? value : JSON.stringify(value)

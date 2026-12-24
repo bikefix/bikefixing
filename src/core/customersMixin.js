@@ -81,11 +81,28 @@ export class CustomersMethods {
 
   getCustomers() {
     const list = this.state && Array.isArray(this.state.customers) ? this.state.customers : []
-    return [...list].sort((a, b) => {
+    const rev = this._stateRev || 0
+    const cache = this._customersSortedCache
+    if (
+      cache &&
+      cache.rev === rev &&
+      cache.sourceRef === list &&
+      cache.sourceLen === list.length
+    ) {
+      return cache.sorted
+    }
+    const sorted = [...list].sort((a, b) => {
       const aLabel = String(a?.name || a?.phone || a?.email || '').toLowerCase()
       const bLabel = String(b?.name || b?.phone || b?.email || '').toLowerCase()
       return aLabel.localeCompare(bLabel)
     })
+    this._customersSortedCache = {
+      rev,
+      sourceRef: list,
+      sourceLen: list.length,
+      sorted
+    }
+    return sorted
   }
 
   getCustomer(customerId) {

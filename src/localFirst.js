@@ -118,6 +118,7 @@ class LocalFirstCore extends EventTarget {
     this.localStorageQuotaThresholdBytes = 4 * 1024 * 1024
     this._idbHydrated = false
     this._lastLoadedRawJson = null
+    this._stateRev = 0
     this.activeStorageEngine =
       (typeof localStorage !== 'undefined' &&
         (localStorage.getItem(STORAGE_KEYS.ACTIVE_STORAGE_ENGINE) ||
@@ -152,6 +153,7 @@ class LocalFirstCore extends EventTarget {
   }
 
   emitChange(type = 'state', detail = {}) {
+    this._stateRev = (this._stateRev || 0) + 1
     this.dispatchEvent(new CustomEvent('change', { detail: { type, state: this.state, ...detail } }))
   }
 
@@ -1325,7 +1327,11 @@ class LocalFirstCore extends EventTarget {
     const payload = this.getPayloadFromState()
     const payloadStr = JSON.stringify(payload)
 
-    const estimatedBytes = this.getLocalStorageUsageBytes(payloadStr)
+    const estimatedBytes =
+      this.activeStorageEngine === 'indexedDB' &&
+      payloadStr.length * 2 >= this.localStorageQuotaThresholdBytes
+        ? payloadStr.length * 2
+        : this.getLocalStorageUsageBytes(payloadStr)
     const isRunningOutOfSpace = estimatedBytes >= this.localStorageQuotaThresholdBytes
 
     if (this.activeStorageEngine === 'localStorage' && isRunningOutOfSpace) {
@@ -1397,7 +1403,7 @@ class LocalFirstCore extends EventTarget {
 
     if (!quotaTriggeredMigration) {
       const driver = this.getDriver()
-      driver.setItem(this.STORAGE_KEY, payloadStr).catch((err) => {
+      driver.setItem(this.STORAGE_KEY, payloadStr, payload).catch((err) => {
         if (this.activeStorageEngine === 'localStorage' && this.isQuotaExceededError(err)) {
           this.autoMigrateToIndexedDB(payloadStr, 'quota_exceeded')
         } else {

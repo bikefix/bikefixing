@@ -1,5 +1,6 @@
 import localFirst from '../localFirst.js'
 import { logger } from '../core/logger.js'
+import { renderAppShellHtml } from './appShellHtml.js'
 
 export function initApp(app, asyncUser) {
 if (typeof window !== 'undefined') {
@@ -111,7 +112,9 @@ if (typeof window !== 'undefined') {
 if (typeof localFirst.needsAsyncHydration === 'function' && localFirst.needsAsyncHydration()) {
   const rootEl = document.querySelector('#app')
   if (rootEl) {
-    rootEl.innerHTML =
+    rootEl.innerHTML = renderAppShellHtml()
+    const outletEl = rootEl.querySelector('#router-outlet') || rootEl
+    outletEl.innerHTML =
       '<div class="card edit-card" data-testid="idb-hydrating-banner" style="max-width:480px;margin:48px auto;text-align:center;"><p class="panel-hint" style="margin:0;">Loading your local workshop data&hellip;</p></div>'
   }
   localFirst

@@ -45,26 +45,62 @@ export function renderCustomersView(container, app) {
   let lastRenderSignature = ''
 
   function buildRenderSignature() {
+    let h = 2166136261
+    const mix = (val) => {
+      const s = val == null ? '' : String(val)
+      for (let i = 0; i < s.length; i++) {
+        h ^= s.charCodeAt(i)
+        h = Math.imul(h, 16777619)
+      }
+      h ^= 124
+      h = Math.imul(h, 16777619)
+    }
     const role = localFirst.state?.role || ''
     const displayName = localFirst.state?.profile?.displayName || ''
-    const customers = localFirst.getCustomers()
+    const customers = localFirst.state?.customers || []
     const bikes = localFirst.state?.bikes || []
     const jobs = localFirst.state?.jobs || []
-    return JSON.stringify({
-      role,
-      displayName,
-      customers,
-      bikes: bikes.map((b) => [
-        b.id,
-        b.customerId,
-        b.make,
-        b.model,
-        b.color,
-        b.frameNumber,
-        b.updatedAt
-      ]),
-      jobs: jobs.map((j) => [j.id, j.customerId, j.bike, j.name, j.status, j.updatedAt])
-    })
+    mix(role)
+    mix(displayName)
+    mix(customers.length)
+    for (let i = 0; i < customers.length; i++) {
+      const c = customers[i]
+      if (!c) continue
+      mix(c.id)
+      mix(c.name)
+      mix(c.phone)
+      mix(c.landline)
+      mix(c.email)
+      mix(c.addressLine1)
+      mix(c.town)
+      mix(c.postcode)
+      mix(c.notes)
+      mix(c.updatedAt)
+    }
+    mix(bikes.length)
+    for (let i = 0; i < bikes.length; i++) {
+      const b = bikes[i]
+      if (!b) continue
+      mix(b.id)
+      mix(b.customerId)
+      mix(b.make)
+      mix(b.model)
+      mix(b.color)
+      mix(b.frameNumber)
+      mix(b.updatedAt)
+    }
+    mix(jobs.length)
+    for (let i = 0; i < jobs.length; i++) {
+      const j = jobs[i]
+      if (!j) continue
+      mix(j.id)
+      mix(j.customerId)
+      mix(j.bike)
+      mix(j.name)
+      mix(j.status)
+      mix(j.updatedAt)
+    }
+    return `${role}|${displayName}|${customers.length}|${bikes.length}|${jobs.length}|${(h >>> 0).toString(36)}`
   }
 
   function setBanner(msg, type = 'info') {

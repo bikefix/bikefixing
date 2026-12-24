@@ -55,8 +55,15 @@ export class ChatMethods {
   _readChatReadAtStore() {
     if (typeof localStorage === 'undefined') return {}
     try {
-      const parsed = JSON.parse(localStorage.getItem(STORAGE_KEYS.CHAT_READ_AT) || '{}')
-      return parsed && typeof parsed === 'object' ? parsed : {}
+      const raw = localStorage.getItem(STORAGE_KEYS.CHAT_READ_AT) || '{}'
+      if (this._chatReadAtRawCache === raw && this._chatReadAtParsedCache) {
+        return this._chatReadAtParsedCache
+      }
+      const parsed = JSON.parse(raw)
+      const safe = parsed && typeof parsed === 'object' ? parsed : {}
+      this._chatReadAtRawCache = raw
+      this._chatReadAtParsedCache = safe
+      return safe
     } catch {
       return {}
     }
@@ -65,7 +72,10 @@ export class ChatMethods {
   _writeChatReadAtStore(store) {
     if (typeof localStorage === 'undefined') return
     try {
-      localStorage.setItem(STORAGE_KEYS.CHAT_READ_AT, JSON.stringify(store || {}))
+      const raw = JSON.stringify(store || {})
+      localStorage.setItem(STORAGE_KEYS.CHAT_READ_AT, raw)
+      this._chatReadAtRawCache = raw
+      this._chatReadAtParsedCache = store && typeof store === 'object' ? store : {}
     } catch {
       // ignore storage errors
     }

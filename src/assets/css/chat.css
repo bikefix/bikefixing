@@ -231,6 +231,9 @@ summary::-webkit-details-marker {
 .chat-conv-open-job {
   font-size: 0.82rem;
   white-space: nowrap;
+  left: 50%;
+  display: inline-block;
+  position: sticky;
 }
 
 .chat-conv-ended-badge {

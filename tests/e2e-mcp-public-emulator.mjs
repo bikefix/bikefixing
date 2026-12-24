@@ -203,6 +203,10 @@ async function run() {
     await waitForEmulatorDoc('shop_public', 'shop_islington_spokes', (json) =>
       Boolean(json?.fields?.signature?.stringValue)
     )
+    await shopPage.waitForFunction(
+      () => Number(window.HabitualCore?.state?.profile?.lastPublicPublishAt || 0) > 0,
+      { timeout: 10000 }
+    )
 
     // Enable Instant Booking on /options -> auto-republishes signed public bundle with policy + date
     await shopPage.goto(`${server.baseUrl}/options?emulator=1`, { waitUntil: 'domcontentloaded' })

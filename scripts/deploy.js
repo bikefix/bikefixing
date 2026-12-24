@@ -12,6 +12,7 @@
  * Usage:
  *  node scripts/deploy.js [bumpType] [--no-bump] [--no-push] [--no-deploy] [--no-playwright] [--hosting-only] [--keep-going] [--e2e-only=<filter>]
  *  npm run deploy [-- [bumpType] [flags...]]
+ *  Reads FIREBASE_TOKEN from .env for local deploys or the environment in CI.
  *
  * Examples:
  *  node scripts/deploy.js                         -> Interactive version prompt + full test/e2e/git/firebase pipeline
@@ -25,11 +26,18 @@ import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import dotenv from 'dotenv'
 import { emulatorSuites, standaloneSuites } from '../tests/run-e2e-emulator.mjs'
 
 const __filename = fileURLToPath(import.meta.url)
 const rootDir = path.dirname(path.dirname(__filename))
 const packageJsonPath = path.join(rootDir, 'package.json')
+const envFilePath = path.join(rootDir, '.env')
+
+if (fs.existsSync(envFilePath)) {
+  const { error } = dotenv.config({ path: envFilePath })
+  if (error) throw error
+}
 
 function getVersion() {
   const pkg = JSON.parse(fs.readFileSync(packageJsonPath, 'utf8'))
@@ -320,7 +328,13 @@ async function deploy() {
     const hasGlobalFirebase =
       spawnSync('command -v firebase', { shell: true, stdio: 'ignore' }).status === 0
     const fbBin = hasGlobalFirebase ? 'firebase' : 'npx firebase'
-    const firebaseCmd = hostingOnly ? `${fbBin} deploy --only hosting` : `${fbBin} deploy`
+    const firebaseCmd = [
+      fbBin,
+      hostingOnly ? 'deploy --only hosting' : 'deploy',
+      process.env.FIREBASE_TOKEN ? '--token "$FIREBASE_TOKEN"' : ''
+    ]
+      .filter(Boolean)
+      .join(' ')
     if (
       !runStep(
         firebaseCmd,

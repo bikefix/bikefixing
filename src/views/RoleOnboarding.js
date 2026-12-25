@@ -54,6 +54,14 @@ export function renderRoleOnboarding(wrapper, onSelected, options = {}) {
               Manage workshop jobs, customers, parts catalogue, and public shop pages.
             </span>
           </button>
+
+          <button type="button" id="btn-choose-join-workshop" data-testid="btn-choose-join-workshop" class="role-choice-btn" data-role="join-workshop">
+            <span class="role-icon">&#128241;</span>
+            <span class="role-title">Join Existing Workshop</span>
+            <span class="role-desc">
+              Connect this device to a workshop that is already set up using a QR code or pairing link.
+            </span>
+          </button>
         </div>
         <div style="margin-top: 12px; display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px;">
           <button
@@ -140,6 +148,10 @@ export function renderRoleOnboarding(wrapper, onSelected, options = {}) {
     if (onSelected) onSelected('customer')
   })
 
+  wrapper.querySelector('#btn-choose-join-workshop').addEventListener('click', () => {
+    renderJoinWorkshopInstructions(wrapper, onSelected, options)
+  })
+
   const onboardingInstallBtn = wrapper.querySelector('#btn-pwa-install-onboarding')
   if (onboardingInstallBtn) {
     onboardingInstallBtn.addEventListener('click', async () => {
@@ -155,6 +167,51 @@ export function renderRoleOnboarding(wrapper, onSelected, options = {}) {
       onboardingInstallBtn.style.display = 'none'
     })
   }
+}
+
+function renderJoinWorkshopInstructions(wrapper, onSelected, options = {}) {
+  const { onShopSetupChange = null } = options
+  if (typeof onShopSetupChange === 'function') onShopSetupChange(true)
+
+  wrapper.innerHTML = `
+    <div class="card edit-card role-onboarding-card" data-testid="join-workshop-instructions">
+      <div class="card-title" style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
+        <h2>Join an Existing Workshop</h2>
+        <button type="button" id="btn-join-workshop-back" data-testid="btn-join-workshop-back" class="btn btn-text btn-sm">Back</button>
+      </div>
+      <div class="card-text">
+        <p class="onboarding-subtitle">
+          To link this device to your workshop, open the <strong>Sync</strong> page on an existing workshop device and follow either option below:
+        </p>
+
+        <ol class="join-workshop-steps">
+          <li>
+            <strong>On the existing workshop device:</strong> open the menu and go to <strong>Sync</strong>, then open the pairing / add device option to show its <strong>QR code</strong> and <strong>pairing link</strong>.
+          </li>
+          <li>
+            <strong>Option A &mdash; Scan the QR code:</strong> open this device&rsquo;s camera app, point it at the QR code on the existing device, and tap the link that appears.
+          </li>
+          <li>
+            <strong>Option B &mdash; Copy the link:</strong> tap <strong>Copy Link</strong> on the existing device, send it to this device (for example via email or messaging), and open it in this browser.
+          </li>
+        </ol>
+
+        <p class="panel-hint" style="margin-top: 12px;">
+          Once you open the pairing link, this device will connect and sync your workshop jobs, customers, and parts automatically.
+        </p>
+
+        <div class="role-toggle-row" style="margin-top: 16px;">
+          <button type="button" id="btn-join-workshop-back-footer" class="btn btn-secondary btn-sm">Back to Role Choice</button>
+        </div>
+      </div>
+    </div>
+  `
+
+  const goBack = () => {
+    renderRoleOnboarding(wrapper, onSelected, options)
+  }
+  wrapper.querySelector('#btn-join-workshop-back')?.addEventListener('click', goBack)
+  wrapper.querySelector('#btn-join-workshop-back-footer')?.addEventListener('click', goBack)
 }
 
 function renderShopOwnerSetup(wrapper, initialName, onSelected, options = {}) {

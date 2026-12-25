@@ -151,39 +151,37 @@ export function renderRichChatSearchResultsHtml({
                   })
                 : ''
               const unreadCount = localFirst.getConversationUnreadCount?.(job) || 0
-              const jobHref = preserveEmulatorQuery(`/jobs/${encodeURIComponent(job.id)}`)
               const chatHref = preserveEmulatorQuery(`/chat/${encodeURIComponent(job.id)}?open=1`)
               return `
-                <div class="chat-conv-item ${job.conversationEnded ? 'is-ended' : ''} ${unreadCount > 0 ? 'is-unread' : ''}">
+                <a
+                  href="${escapeAttr(chatHref)}"
+                  class="chat-conv-item chat-conv-item-link ${job.conversationEnded ? 'is-ended' : ''} ${unreadCount > 0 ? 'is-unread' : ''}"
+                  data-testid="search-open-chat-${escapeAttr(job.id)}"
+                >
                   <div class="chat-conv-head">
                     <div class="chat-conv-title-row">
-                      <a href="${escapeAttr(chatHref)}" class="chat-conv-title-link" data-testid="search-open-chat-${escapeAttr(job.id)}">
-                        <strong class="chat-conv-title">${escapeHtml(jobLabel)}</strong>
-                      </a>
+                      <strong class="chat-conv-title">${escapeHtml(jobLabel)}</strong>
                       ${job.conversationEnded ? `<span class="chat-conv-ended-badge">Ended</span>` : ''}
                       ${unreadCount > 0 ? `<span class="chat-conv-unread-badge" aria-hidden="true">${unreadCount > 9 ? '9+' : unreadCount}</span>` : ''}
-                      <a href="${escapeAttr(jobHref)}" class="btn btn-secondary btn-sm chat-conv-open-job" data-testid="search-open-chat-job-${escapeAttr(job.id)}" aria-label="Opens Job">Job</a>
                     </div>
-                    <a href="${escapeAttr(chatHref)}" class="chat-conv-preview-link">
-                      <div class="panel-hint chat-conv-sub">${escapeHtml(subMeta) || 'Job Chat'}</div>
-                      <div class="chat-conv-preview">
-                        <span class="chat-conv-preview-text">${escapeHtml(snippet || 'No messages yet')}</span>
-                        ${
-                          m.senderName || timeStr || m.matchCount > 1
-                            ? `<span class="chat-conv-preview-meta">${[
-                                m.senderName,
-                                timeStr,
-                                m.matchCount > 1 ? `${m.matchCount} matches` : ''
-                              ]
-                                .filter(Boolean)
-                                .map(escapeHtml)
-                                .join(' · ')}</span>`
-                            : ''
-                        }
-                      </div>
-                    </a>
+                    <div class="panel-hint chat-conv-sub">${escapeHtml(subMeta) || 'Job Chat'}</div>
+                    <div class="chat-conv-preview">
+                      <span class="chat-conv-preview-text">${escapeHtml(snippet || 'No messages yet')}</span>
+                      ${
+                        m.senderName || timeStr || m.matchCount > 1
+                          ? `<span class="chat-conv-preview-meta">${[
+                              m.senderName,
+                              timeStr,
+                              m.matchCount > 1 ? `${m.matchCount} matches` : ''
+                            ]
+                              .filter(Boolean)
+                              .map(escapeHtml)
+                              .join(' · ')}</span>`
+                          : ''
+                      }
+                    </div>
                   </div>
-                </div>
+                </a>
               `
             })
             .join('')}

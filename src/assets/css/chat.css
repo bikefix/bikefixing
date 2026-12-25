@@ -377,18 +377,9 @@ summary::-webkit-details-marker {
   }
 }
 
-.chat-conv-title-link,
-.chat-conv-preview-link {
+.chat-conv-item-link {
+  display: block;
   color: inherit;
   text-decoration: none;
-}
-
-.chat-conv-title-link {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.chat-conv-preview-link {
-  display: block;
+  cursor: pointer;
 }

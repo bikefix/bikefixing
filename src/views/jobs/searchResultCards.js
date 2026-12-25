@@ -74,9 +74,8 @@ export function renderRichPartsSearchResultsHtml({
 }) {
   if (!searchQuery.trim() || filteredParts.length === 0) return ''
 
-  const list = filteredParts.slice(0, 24)
   const pickerHtml = renderGroupedPartResultsHtml(
-    list,
+    filteredParts,
     (p) => {
       const safePartImg = sanitizePartImageSrc(p.image)
       const priceHtml = formatPartPriceHtml(p, app, { includeTotal: true })

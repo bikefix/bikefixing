@@ -80,6 +80,7 @@ export function bindJobsListEvents(wrapper, ctx) {
       })
       searchInput.addEventListener('input', (e) => {
         ctx.searchQuery = e.target.value
+        ctx.partsCatPath = ''
         if (typeof ctx.updateJobsListInPlace === 'function' && ctx.updateJobsListInPlace()) {
           return
         }
@@ -88,6 +89,18 @@ export function bindJobsListEvents(wrapper, ctx) {
         if (refocused) {
           refocused.focus()
           refocused.setSelectionRange(ctx.searchQuery.length, ctx.searchQuery.length)
+        }
+      })
+    }
+
+    const listEl = wrapper.querySelector('[data-testid="jobs-list"]')
+    if (listEl) {
+      bindPartPickerNavigation(listEl, (nextCatPath) => {
+        ctx.partsCatPath = nextCatPath || ''
+        if (typeof ctx.updateJobsListInPlace === 'function') {
+          ctx.updateJobsListInPlace()
+        } else {
+          ctx.render()
         }
       })
     }

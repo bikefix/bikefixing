@@ -28,6 +28,7 @@ export function renderJobsListInnerHtml({
   isCustomer,
   isShop,
   partsCatPath,
+  richSearchCards = null,
   role,
   searchQuery,
   showPendingSection,
@@ -48,7 +49,12 @@ export function renderJobsListInnerHtml({
         }
         ${
           searchQuery.trim() && filteredCustomers.length > 0
-            ? `
+            ? richSearchCards
+              ? richSearchCards.renderRichCustomerSearchResultsHtml({
+                  filteredCustomers,
+                  searchQuery
+                })
+              : `
           <div class="card edit-card customer-search-results-card" data-testid="customer-search-results">
             <div class="card-title">
               <h2>👥 Customers matching "${escapeHtml(searchQuery)}"</h2>
@@ -78,7 +84,13 @@ export function renderJobsListInnerHtml({
         }
         ${
           searchQuery.trim() && filteredParts.length > 0
-            ? `
+            ? richSearchCards
+              ? richSearchCards.renderRichPartsSearchResultsHtml({
+                  filteredParts,
+                  searchQuery,
+                  app
+                })
+              : `
           <div class="card edit-card parts-search-results-card" data-testid="parts-search-results">
             <div class="card-title">
               <h2>🔧 Parts matching "${escapeHtml(searchQuery)}"</h2>
@@ -108,7 +120,12 @@ export function renderJobsListInnerHtml({
         }
         ${
           searchQuery.trim() && filteredChatMatches.length > 0
-            ? `
+            ? richSearchCards
+              ? richSearchCards.renderRichChatSearchResultsHtml({
+                  filteredChatMatches,
+                  searchQuery
+                })
+              : `
           <div class="card edit-card chat-search-results-card" data-testid="chat-search-results">
             <div class="card-title">
               <h2>💬 Chat matching "${escapeHtml(searchQuery)}"</h2>
@@ -430,7 +447,7 @@ export function renderJobsDashboardHtml({
   deskCheckInPrintPlacard, displayName, editingBikeId, editingCustomerId,
   editingPartId, editingShopPageId, expandedBikeHistoryId, expandedCustomerId,
   filteredChatMatches = [], filteredCustomers, filteredJobs, filteredParts = [], filteredPendingJobs, historyCountByBikeId, isBikesCollapsed,
-  jobsByBikeId, partsCatPath, partsCatalogue, partsSearchQuery,
+  jobsByBikeId, partsCatPath, partsCatalogue, partsSearchQuery, richSearchCards = null,
   shareModalPrintMode, showAddBikeForm, showAddCustomerForm, showCustomersPanel,
   showDeskCheckInModal, showImportForm, showPartsCatalogue, showPendingSection,
   showShopPages, statusFilter, visibleBikesLimit, visibleJobsLimit
@@ -780,6 +797,7 @@ export function renderJobsDashboardHtml({
           isCustomer,
           isShop,
           partsCatPath,
+          richSearchCards,
           role,
           searchQuery,
           showPendingSection,

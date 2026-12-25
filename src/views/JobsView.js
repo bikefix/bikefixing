@@ -26,6 +26,24 @@ import { renderReadyMessageModalHtml } from './job/jobDetailHtml.js'
 
 export { renderRoleOnboarding }
 
+let cachedRichSearchCards = null
+let richSearchCardsPromise = null
+function ensureRichSearchCards(onLoaded) {
+  if (cachedRichSearchCards) return cachedRichSearchCards
+  if (!richSearchCardsPromise) {
+    richSearchCardsPromise = import('./jobs/searchResultCards.js')
+      .then((mod) => {
+        cachedRichSearchCards = mod
+        return mod
+      })
+      .catch(() => null)
+  }
+  richSearchCardsPromise.then((mod) => {
+    if (mod && typeof onLoaded === 'function') onLoaded(mod)
+  })
+  return null
+}
+
 
 export function renderJobsView(container, app, params = {}, routeMeta = {}) {
   const wrapper = document.createElement('div')
@@ -421,6 +439,11 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
       filteredParts,
       filteredChatMatches
     } = computeDashboardSearchData(role, isShop, roleVisibleJobs, allCustomers, partsCatalogue)
+    const richSearchCards = searchQuery.trim()
+      ? ensureRichSearchCards(() => {
+          if (!destroyed && wrapper.isConnected) updateJobsListInPlace()
+        })
+      : cachedRichSearchCards
     listEl.innerHTML = renderJobsListInnerHtml({
       app,
       bikeById,
@@ -432,6 +455,7 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
       isCustomer,
       isShop,
       partsCatPath,
+      richSearchCards,
       role,
       searchQuery,
       showPendingSection,
@@ -779,6 +803,7 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
       editingPartId, editingShopPageId, expandedBikeHistoryId, expandedCustomerId,
       filteredChatMatches, filteredCustomers, filteredJobs, filteredParts, filteredPendingJobs, historyCountByBikeId, isBikesCollapsed,
       jobsByBikeId, partsCatPath, partsCatalogue, partsSearchQuery,
+      richSearchCards: cachedRichSearchCards,
       shareModalPrintMode, showAddBikeForm, showAddCustomerForm, showCustomersPanel,
       showDeskCheckInModal, showImportForm, showPartsCatalogue, showPendingSection,
       showShopPages, statusFilter, visibleBikesLimit, visibleJobsLimit

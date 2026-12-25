@@ -1,7 +1,54 @@
 /* Front-Desk Walk-In Check-In Page & Counter Placard */
+body:has(.app-shell.is-checkin-page) {
+  padding-bottom: 0;
+}
+
+#app:has(.app-shell.is-checkin-page) {
+  max-width: none;
+  margin: 0;
+  padding: 0;
+  min-height: 100vh;
+  min-height: 100dvh;
+}
+
+.app-shell.is-checkin-page .app-header,
+.app-shell.is-checkin-page .selected-shop-footer {
+  display: none !important;
+}
+
+.app-shell.is-checkin-page .app-main,
+.app-shell.is-checkin-page .app-container,
+.app-shell.is-checkin-page #router-outlet,
+.app-shell.is-checkin-page .checkin-view {
+  min-height: 100vh;
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+}
+
 .walkin-checkin-card {
   max-width: 640px;
   margin: 0 auto;
+}
+
+.app-shell.is-checkin-page .walkin-checkin-card {
+  max-width: none;
+  width: 100%;
+  min-height: 100vh;
+  min-height: 100dvh;
+  margin: 0;
+  border-radius: 0;
+  padding: clamp(20px, 4vw, 40px);
+  flex: 1;
+  justify-content: center;
+}
+
+.app-shell.is-checkin-page .walkin-checkin-card > .card-title,
+.app-shell.is-checkin-page .walkin-checkin-card > .card-text {
+  width: 100%;
+  max-width: 640px;
+  margin-left: auto;
+  margin-right: auto;
 }
 
 .walkin-checkin-badge-row {

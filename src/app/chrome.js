@@ -13,6 +13,10 @@ export function mountAppChrome(root, app) {
     const shellEl = root.querySelector('.app-shell')
     const headerEl = root.querySelector('.app-header')
     const footerEl = root.querySelector('#selected-shop-footer')
+    const isCheckInRoute = (pathname = '') => {
+      const clean = String(pathname || '/').replace(/\/+$/, '') || '/'
+      return clean === '/checkin' || /^\/shop\/[^/]+\/checkin$/.test(clean)
+    }
     const isBookingRoute = (pathname = '') => {
       const clean = String(pathname || '/').replace(/\/+$/, '') || '/'
       return clean === '/jobs/new' || /^\/shop\/[^/]+\/(book|jobs\/new)$/.test(clean)
@@ -80,10 +84,12 @@ export function mountAppChrome(root, app) {
       const pathname = typeof window !== 'undefined' ? window.location.pathname : '/'
       const search = typeof window !== 'undefined' ? window.location.search : ''
       const onBookingPage = typeof window !== 'undefined' && isBookingRoute(pathname)
+      const onCheckInPage = typeof window !== 'undefined' && isCheckInRoute(pathname)
       const hideLogo = typeof window !== 'undefined' && isJobLogoHiddenRoute(pathname)
-      if (headerEl) headerEl.style.display = ''
+      if (headerEl) headerEl.style.display = onCheckInPage ? 'none' : ''
       if (shellEl) {
         shellEl.classList.toggle('is-booking-page', onBookingPage)
+        shellEl.classList.toggle('is-checkin-page', onCheckInPage)
         shellEl.classList.toggle('hide-app-logo', hideLogo)
       }
       if (backNavEl) {

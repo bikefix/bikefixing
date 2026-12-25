@@ -20,6 +20,7 @@ export const STORAGE_KEYS = Object.freeze({
   CHAT_SOUND_ENABLED: 'bikefix_chat_sound_enabled',
   CHAT_READ_AT: 'bikefix_chat_read_at',
   NOTIFICATION_PREFS: 'bikefix_notification_prefs',
+  DISMISSED_NOTIFICATIONS: 'bikefix_dismissed_notifications',
   FEATURE_OPTIONS: 'bikefix_feature_options',
   LAN_SYNC_URL: 'bikefix_lan_sync_url',
   LAN_PAIR_PROOF_PREFIX: 'bikefix_lan_pair_proof_',

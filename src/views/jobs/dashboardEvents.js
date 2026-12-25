@@ -35,6 +35,7 @@ export function bindJobsDashboardEvents(wrapper, ctx) {
       })
 
     wrapper.querySelector('#btn-dismiss-notif-prompt')?.addEventListener('click', () => {
+      localFirst.dismissNotification('browser_notif_optin')
       ctx.pendingNotificationPromptJob = null
       ctx.render()
     })
@@ -43,9 +44,25 @@ export function bindJobsDashboardEvents(wrapper, ctx) {
     if (dismissSafetyBtn) {
       dismissSafetyBtn.addEventListener('click', () => {
         ctx.backupBannerDismissed = true
+        localFirst.dismissNotification('data_safety_banner')
         ctx.render()
       })
     }
+
+    wrapper.querySelector('#btn-dismiss-map-notice')?.addEventListener('click', () => {
+      localFirst.dismissNotification('map_listing_notice')
+      ctx.render()
+    })
+
+    wrapper.querySelectorAll('[data-action="dismiss-notification"]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const notifId = btn.getAttribute('data-notification-id')
+        if (notifId) {
+          localFirst.dismissNotification(notifId)
+          ctx.render()
+        }
+      })
+    })
 
     const quickExportBtn = wrapper.querySelector('#btn-quick-export-backup')
     if (quickExportBtn) {

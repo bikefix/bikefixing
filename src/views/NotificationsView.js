@@ -1,5 +1,5 @@
 import localFirst from '../localFirst.js'
-import { escapeHtml, navigateApp, preserveEmulatorQuery } from './viewUtils.js'
+import { escapeAttr, escapeHtml, navigateApp, preserveEmulatorQuery } from './viewUtils.js'
 
 const NOTIFICATION_PREF_ROWS = [
   {
@@ -69,6 +69,7 @@ export function renderNotificationsView(container, app) {
       ...localFirst.getNotificationPreferences(),
       sound: localFirst.NotificationService?.isSoundEnabled?.() !== false
     }
+    const relevantNotifications = localFirst.getRelevantNotifications?.() || []
     const backHref = preserveEmulatorQuery(
       focusJob ? `/jobs/${encodeURIComponent(focusJob.id)}` : '/jobs'
     )
@@ -163,6 +164,71 @@ export function renderNotificationsView(container, app) {
             </div>
           </div>
 
+          ${
+            relevantNotifications.length > 0
+              ? `<section class="notifications-inbox" data-testid="notifications-inbox" aria-label="Current Notifications">
+                  <div class="notifications-inbox-header">
+                    <h3>Current Alerts</h3>
+                    <span class="panel-hint" style="margin: 0;">Dismissed alerts stay hidden from your dashboard until they are no longer relevant.</span>
+                  </div>
+                  <div class="notifications-inbox-list">
+                    ${relevantNotifications
+                      .map((item) => {
+                        const toneClass = `status-banner-${escapeAttr(item.tone || 'info')}`
+                        const href = item.href ? preserveEmulatorQuery(item.href) : ''
+                        return `
+                          <div
+                            class="status-banner ${toneClass} notifications-inbox-item${item.dismissed ? ' is-dismissed' : ''}"
+                            data-testid="notification-inbox-item"
+                            data-notification-id="${escapeAttr(item.id)}"
+                            data-notification-type="${escapeAttr(item.type)}"
+                            data-dismissed="${item.dismissed ? 'true' : 'false'}"
+                          >
+                            <div class="notifications-inbox-body">
+                              <div class="notifications-inbox-title">
+                                <strong>${escapeHtml(item.title)}</strong>
+                                ${
+                                  item.dismissed
+                                    ? '<span class="notifications-dismissed-badge" data-testid="notification-dismissed-badge">Dismissed</span>'
+                                    : ''
+                                }
+                              </div>
+                              <div class="notifications-inbox-message">${escapeHtml(item.message)}</div>
+                            </div>
+                            <div class="role-toggle-row">
+                              ${
+                                href
+                                  ? `<a href="${escapeAttr(href)}" class="btn btn-secondary btn-sm">${escapeHtml(item.linkLabel || 'View')}</a>`
+                                  : ''
+                              }
+                              ${
+                                item.dismissed
+                                  ? `<button
+                                      type="button"
+                                      class="btn btn-secondary btn-sm"
+                                      data-action="restore-notification"
+                                      data-notification-id="${escapeAttr(item.id)}"
+                                      data-testid="btn-restore-notification"
+                                    >Show Again</button>`
+                                  : `<button
+                                      type="button"
+                                      class="btn btn-text btn-sm"
+                                      data-action="dismiss-notification"
+                                      data-notification-id="${escapeAttr(item.id)}"
+                                      data-testid="btn-dismiss-inbox-notification"
+                                      aria-label="Dismiss notification"
+                                    >Dismiss</button>`
+                              }
+                            </div>
+                          </div>
+                        `
+                      })
+                      .join('')}
+                  </div>
+                </section>`
+              : ''
+          }
+
           <form id="notification-preferences-form" class="notification-prefs-list" data-testid="notification-preferences-form">
             ${NOTIFICATION_PREF_ROWS.map(
               (row) => `
@@ -256,6 +322,30 @@ export function renderNotificationsView(container, app) {
           render()
         }
       }
+    })
+
+    wrapper.querySelectorAll('[data-action="dismiss-notification"]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const notifId = btn.getAttribute('data-notification-id')
+        if (notifId) {
+          localFirst.dismissNotification(notifId)
+          feedbackMsg = 'Notification hidden from your dashboard. You can still see it here while it is relevant.'
+          feedbackType = 'info'
+          render()
+        }
+      })
+    })
+
+    wrapper.querySelectorAll('[data-action="restore-notification"]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const notifId = btn.getAttribute('data-notification-id')
+        if (notifId) {
+          localFirst.restoreDismissedNotification(notifId)
+          feedbackMsg = 'Notification restored to your dashboard.'
+          feedbackType = 'success'
+          render()
+        }
+      })
     })
 
     wrapper.querySelectorAll('#notification-preferences-form input[type="checkbox"]').forEach((el) => {

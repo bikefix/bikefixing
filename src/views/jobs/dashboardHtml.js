@@ -364,7 +364,7 @@ export function renderJobsDashboardHtml({
 }) {
   const jobsHeaderContent = `
         ${
-          isCustomer
+          isCustomer || localFirst.getRelevantNotifications().some((n) => n.dismissed)
             ? `
         <div class="jobs-header-top">
           <div class="jobs-header-actions">
@@ -384,7 +384,9 @@ export function renderJobsDashboardHtml({
             : ''
         }
         ${
-          isCustomer && pendingNotificationPromptJob
+          isCustomer &&
+          pendingNotificationPromptJob &&
+          !localFirst.isNotificationDismissed('browser_notif_optin')
             ? `<div class="card edit-card notification-optin-card" data-testid="notification-optin-prompt" role="region" aria-label="Bike Ready Notifications">
                 <div class="notification-optin-card-row">
                   <div>
@@ -421,12 +423,16 @@ export function renderJobsDashboardHtml({
                     !j.booking.selfBooked &&
                     (j.booking.status === 'accepted' ||
                       j.booking.status === 'rejected' ||
-                      j.booking.status === 'cancelled')
+                      j.booking.status === 'cancelled') &&
+                    !localFirst.isNotificationDismissed(
+                      localFirst.getBookingDecisionNotificationId(j)
+                    )
                 )
                 if (decidedJobs.length === 0) return ''
                 return decidedJobs
                   .map((j) => {
                     const b = j.booking
+                    const notifId = localFirst.getBookingDecisionNotificationId(j)
                     const shopLbl = escapeAttr(b.shopName || j.shopName || 'Bike Shop')
                     if (b.status === 'accepted') {
                       const confirmed = b.shopConfirmedTime
@@ -443,7 +449,10 @@ export function renderJobsDashboardHtml({
                       return `
                         <div class="status-banner status-banner-success" data-testid="booking-decision-alert" data-booking-status="accepted" data-job-id="${escapeAttr(j.id)}">
                           <span>&#9989; <strong>${heading}</strong> by ${shopLbl} for <strong>${escapeAttr(j.name)}</strong>!${confirmed}${requested}</span>
-                          <a href="/job/${escapeAttr(j.id)}" class="btn btn-secondary btn-sm">View Job</a>
+                          <div class="role-toggle-row">
+                            <a href="/job/${escapeAttr(j.id)}" class="btn btn-secondary btn-sm">View Job</a>
+                            <button type="button" class="btn btn-text btn-sm" data-action="dismiss-notification" data-notification-id="${escapeAttr(notifId)}" data-testid="btn-dismiss-booking-alert" aria-label="Dismiss notification">&times;</button>
+                          </div>
                         </div>
                       `
                     }
@@ -451,14 +460,20 @@ export function renderJobsDashboardHtml({
                       return `
                         <div class="status-banner status-banner-error" data-testid="booking-decision-alert" data-booking-status="cancelled" data-job-id="${escapeAttr(j.id)}">
                           <span>&#10060; <strong>Cancelled</strong> by ${shopLbl} for <strong>${escapeAttr(j.name)}</strong>. Reason: ${escapeAttr(b.cancellationReason || b.rejectionReason || 'No reason provided')}</span>
-                          <a href="/job/${escapeAttr(j.id)}" class="btn btn-secondary btn-sm">View Job</a>
+                          <div class="role-toggle-row">
+                            <a href="/job/${escapeAttr(j.id)}" class="btn btn-secondary btn-sm">View Job</a>
+                            <button type="button" class="btn btn-text btn-sm" data-action="dismiss-notification" data-notification-id="${escapeAttr(notifId)}" data-testid="btn-dismiss-booking-alert" aria-label="Dismiss notification">&times;</button>
+                          </div>
                         </div>
                       `
                     }
                     return `
                       <div class="status-banner status-banner-error" data-testid="booking-decision-alert" data-booking-status="rejected" data-job-id="${escapeAttr(j.id)}">
                         <span>&#10060; <strong>Rejected</strong> by ${shopLbl} for <strong>${escapeAttr(j.name)}</strong>. Reason: ${escapeAttr(b.rejectionReason || 'No reason provided')}</span>
-                        <a href="/job/${escapeAttr(j.id)}" class="btn btn-secondary btn-sm">View Job</a>
+                        <div class="role-toggle-row">
+                          <a href="/job/${escapeAttr(j.id)}" class="btn btn-secondary btn-sm">View Job</a>
+                          <button type="button" class="btn btn-text btn-sm" data-action="dismiss-notification" data-notification-id="${escapeAttr(notifId)}" data-testid="btn-dismiss-booking-alert" aria-label="Dismiss notification">&times;</button>
+                        </div>
                       </div>
                     `
                   })
@@ -471,11 +486,16 @@ export function renderJobsDashboardHtml({
           isShop
             ? (() => {
                 const readiness = localFirst.getMapListingReadiness()
-                if (readiness.listedOnMap) return ''
+                if (readiness.listedOnMap || localFirst.isNotificationDismissed('map_listing_notice')) {
+                  return ''
+                }
                 return `
                   <div class="status-banner status-banner-info" data-testid="map-listing-notice" style="flex-direction: column; align-items: flex-start; gap: 6px;">
-                    <div>
-                      <strong>Not on the public map:</strong> Add opening hours and a Customer Menu item, then sync it to the cloud.
+                    <div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; width: 100%;">
+                      <div>
+                        <strong>Not on the public map:</strong> Add opening hours and a Customer Menu item, then sync it to the cloud.
+                      </div>
+                      <button type="button" id="btn-dismiss-map-notice" data-testid="btn-dismiss-map-notice" class="btn btn-text btn-sm" aria-label="Dismiss notification">&times;</button>
                     </div>
                     <div class="role-toggle-row" style="flex-wrap: wrap; gap: 6px; font-size: 0.85rem;">
                       <span>${readiness.hasLocation ? '✓' : '○'} Location ${readiness.hasLocation ? `(${escapeAttr(readiness.geohash)})` : '(<a href="/profile">set</a>)'}</span>
@@ -508,7 +528,14 @@ export function renderJobsDashboardHtml({
             const hasRecentBackup =
               typeof localStorage !== 'undefined' &&
               Boolean(localStorage.getItem('bikefix_last_backup_at'))
-            if (!isCustomer && hasLocalData && !hasCloudSync && !hasRecentBackup && !backupBannerDismissed) {
+            if (
+              !isCustomer &&
+              hasLocalData &&
+              !hasCloudSync &&
+              !hasRecentBackup &&
+              !backupBannerDismissed &&
+              !localFirst.isNotificationDismissed('data_safety_banner')
+            ) {
               return `
                 <div class="status-banner status-banner-info" data-testid="data-safety-banner">
                   <span>&#9888;&#65039; Data stays on this browser. Enable Sync or export a backup to protect workshop records.</span>

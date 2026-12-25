@@ -559,4 +559,189 @@ export class NotificationsMethods {
   unregisterNotificationAdapter(name) {
     return this.NotificationService.unregisterAdapter(name)
   }
+
+  getDismissedNotifications() {
+    if (typeof localStorage === 'undefined') return {}
+    try {
+      const raw = localStorage.getItem(STORAGE_KEYS.DISMISSED_NOTIFICATIONS)
+      if (!raw) return {}
+      const parsed = JSON.parse(raw)
+      return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {}
+    } catch {
+      return {}
+    }
+  }
+
+  _saveDismissedNotifications(map) {
+    if (typeof localStorage === 'undefined') return
+    try {
+      localStorage.setItem(STORAGE_KEYS.DISMISSED_NOTIFICATIONS, JSON.stringify(map || {}))
+    } catch {
+      // ignore storage errors
+    }
+  }
+
+  isNotificationDismissed(notificationId) {
+    if (!notificationId) return false
+    const map = this.getDismissedNotifications()
+    return Boolean(map[notificationId])
+  }
+
+  dismissNotification(notificationId) {
+    if (!notificationId) return false
+    const map = this.getDismissedNotifications()
+    map[notificationId] = Date.now()
+    this._saveDismissedNotifications(map)
+    this.emitChange('notifications_updated', { dismissedId: notificationId })
+    return true
+  }
+
+  restoreDismissedNotification(notificationId) {
+    if (!notificationId) return false
+    const map = this.getDismissedNotifications()
+    if (!map[notificationId]) return false
+    delete map[notificationId]
+    this._saveDismissedNotifications(map)
+    this.emitChange('notifications_updated', { restoredId: notificationId })
+    return true
+  }
+
+  getBookingDecisionNotificationId(job) {
+    if (!job || !job.booking) return ''
+    const b = job.booking
+    return `booking:${job.id}:${b.status}:${b.rescheduledAt || b.decidedAt || ''}`
+  }
+
+  getRelevantNotifications() {
+    const role = this.getRole?.() || this.state?.role || ''
+    const isCustomer = role === 'customer'
+    const isShop = !isCustomer && Boolean(role)
+    const dismissedMap = this.getDismissedNotifications()
+    const items = []
+
+    const pushItem = (item) => {
+      const dismissedAt = dismissedMap[item.id] || null
+      items.push({
+        ...item,
+        dismissed: Boolean(dismissedAt),
+        dismissedAt
+      })
+    }
+
+    if (isCustomer) {
+      const visibleJobs =
+        typeof this.getVisibleJobsForRole === 'function'
+          ? this.getVisibleJobsForRole('customer')
+          : this.state?.jobs || []
+      visibleJobs.forEach((j) => {
+        const b = j?.booking
+        if (
+          !j ||
+          !b ||
+          b.selfBooked ||
+          (b.status !== 'accepted' && b.status !== 'rejected' && b.status !== 'cancelled')
+        ) {
+          return
+        }
+        const id = this.getBookingDecisionNotificationId(j)
+        const shopLbl = b.shopName || j.shopName || 'Bike Shop'
+        if (b.status === 'accepted') {
+          const heading = b.rescheduledAt
+            ? 'Booking Rescheduled'
+            : b.instantBooked
+              ? 'Booking Confirmed (Instant Booking)'
+              : 'Booking Accepted'
+          const confirmed = b.shopConfirmedTime
+            ? ` Confirmed drop-off time: ${b.shopConfirmedTime}.`
+            : ''
+          const requested = b.customerDropOffTime
+            ? ` (Requested: ${b.customerDropOffTime})`
+            : ''
+          pushItem({
+            id,
+            type: 'booking_decision',
+            tone: 'success',
+            jobId: j.id,
+            bookingStatus: 'accepted',
+            title: `${heading}: ${j.name}`,
+            message: `${heading} by ${shopLbl} for ${j.name}!${confirmed}${requested}`,
+            href: `/job/${j.id}`,
+            linkLabel: 'View Job'
+          })
+        } else if (b.status === 'cancelled') {
+          pushItem({
+            id,
+            type: 'booking_decision',
+            tone: 'error',
+            jobId: j.id,
+            bookingStatus: 'cancelled',
+            title: `Booking Cancelled: ${j.name}`,
+            message: `Cancelled by ${shopLbl} for ${j.name}. Reason: ${b.cancellationReason || b.rejectionReason || 'No reason provided'}`,
+            href: `/job/${j.id}`,
+            linkLabel: 'View Job'
+          })
+        } else {
+          pushItem({
+            id,
+            type: 'booking_decision',
+            tone: 'error',
+            jobId: j.id,
+            bookingStatus: 'rejected',
+            title: `Booking Rejected: ${j.name}`,
+            message: `Rejected by ${shopLbl} for ${j.name}. Reason: ${b.rejectionReason || 'No reason provided'}`,
+            href: `/job/${j.id}`,
+            linkLabel: 'View Job'
+          })
+        }
+      })
+    }
+
+    if (isShop && typeof this.getMapListingReadiness === 'function') {
+      const readiness = this.getMapListingReadiness()
+      if (!readiness.listedOnMap) {
+        const missing = []
+        if (!readiness.hasLocation) missing.push('location')
+        if (!readiness.hasOpeningHours) missing.push('opening hours')
+        if (!readiness.hasPublicParts) missing.push('Customer Menu item')
+        if (!readiness.publishedToCloud) missing.push('cloud sync')
+        pushItem({
+          id: 'map_listing_notice',
+          type: 'map_listing',
+          tone: 'info',
+          title: 'Not on the public map',
+          message: missing.length
+            ? `Still needed: ${missing.join(', ')}.`
+            : 'Add opening hours and a Customer Menu item, then sync it to the cloud.',
+          href: '/profile',
+          linkLabel: 'Open Profile'
+        })
+      }
+    }
+
+    if (!isCustomer) {
+      const hasLocalData =
+        (this.state?.jobs?.length || 0) + (this.state?.bikes?.length || 0) > 0
+      const hasCloudSync = Boolean(
+        this.SyncManager?.isTargetEnabled?.('firestore') &&
+          this.SyncManager?.settings?.passphrase
+      )
+      const hasRecentBackup =
+        typeof localStorage !== 'undefined' &&
+        Boolean(localStorage.getItem(STORAGE_KEYS.LAST_BACKUP_AT))
+      if (hasLocalData && !hasCloudSync && !hasRecentBackup) {
+        pushItem({
+          id: 'data_safety_banner',
+          type: 'data_safety',
+          tone: 'info',
+          title: 'Data stays on this browser',
+          message:
+            'Enable Sync or export a backup to protect workshop records.',
+          href: '/sync',
+          linkLabel: 'Enable Sync'
+        })
+      }
+    }
+
+    return items
+  }
 }

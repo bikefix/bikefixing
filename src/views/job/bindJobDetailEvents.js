@@ -31,6 +31,16 @@ import { bindAwaitingPartsEvents } from '../jobs/AwaitingPartsPanel.js'
 import { derivePartStates } from '../../core/partEvents.js'
 
 export function bindJobDetailEvents(wrapper, job, ctx) {
+    wrapper.querySelectorAll('[data-action="dismiss-notification"]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const notifId = btn.getAttribute('data-notification-id')
+        if (notifId) {
+          localFirst.dismissNotification(notifId)
+          ctx.render()
+        }
+      })
+    })
+
     wrapper.querySelector('#btn-cancel-detail-job-fields')?.addEventListener('click', () => {
       ctx.showDetailEditForm = false
       ctx.render()

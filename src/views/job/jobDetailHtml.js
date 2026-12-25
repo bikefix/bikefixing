@@ -95,7 +95,10 @@ export function renderJobDetailHtml({
               !isWalkInCheckIn &&
               (job.booking.status === 'accepted' ||
                 job.booking.status === 'rejected' ||
-                job.booking.status === 'cancelled')
+                job.booking.status === 'cancelled') &&
+              !localFirst.isNotificationDismissed(
+                localFirst.getBookingDecisionNotificationId(job)
+              )
             ? job.booking.status === 'accepted'
               ? isCustomer
                 ? `
@@ -111,6 +114,7 @@ export function renderJobDetailHtml({
                   ${job.booking.shopConfirmedTime ? `Confirmed drop-off time: <strong>${escapeHtml(job.booking.shopConfirmedTime)}</strong>.` : ''}
                   ${job.booking.customerDropOffTime ? ` (${isCustomer ? 'You requested' : 'Customer requested'}: ${escapeHtml(job.booking.customerDropOffTime)})` : ''}
                 </span>
+                <button type="button" class="btn btn-text btn-sm" data-action="dismiss-notification" data-notification-id="${escapeAttr(localFirst.getBookingDecisionNotificationId(job))}" data-testid="btn-dismiss-booking-alert" aria-label="Dismiss notification">&times;</button>
               </div>
             `
                 : ''
@@ -121,6 +125,7 @@ export function renderJobDetailHtml({
                   &#10060; <strong>Cancelled</strong> by ${escapeHtml(job.booking.shopName || job.shopName || 'Bike Shop')}.
                   Reason: <strong>${escapeHtml(job.booking.cancellationReason || job.booking.rejectionReason || 'No reason provided')}</strong>
                 </span>
+                <button type="button" class="btn btn-text btn-sm" data-action="dismiss-notification" data-notification-id="${escapeAttr(localFirst.getBookingDecisionNotificationId(job))}" data-testid="btn-dismiss-booking-alert" aria-label="Dismiss notification">&times;</button>
               </div>
             `
                 : `
@@ -129,6 +134,7 @@ export function renderJobDetailHtml({
                   &#10060; <strong>Rejected</strong> by ${escapeHtml(job.booking.shopName || job.shopName || 'Bike Shop')}.
                   Reason: <strong>${escapeHtml(job.booking.rejectionReason || 'No reason provided')}</strong>
                 </span>
+                <button type="button" class="btn btn-text btn-sm" data-action="dismiss-notification" data-notification-id="${escapeAttr(localFirst.getBookingDecisionNotificationId(job))}" data-testid="btn-dismiss-booking-alert" aria-label="Dismiss notification">&times;</button>
               </div>
             `
             : ''

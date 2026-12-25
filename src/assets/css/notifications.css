@@ -71,6 +71,64 @@
   margin: 0;
 }
 
+.notifications-inbox {
+  margin-bottom: 18px;
+}
+
+.notifications-inbox-header {
+  margin-bottom: 10px;
+}
+
+.notifications-inbox-header h3 {
+  margin: 0 0 2px;
+  font-size: 1rem;
+}
+
+.notifications-inbox-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.notifications-inbox-item {
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.notifications-inbox-item.is-dismissed {
+  opacity: 0.78;
+}
+
+.notifications-inbox-body {
+  flex: 1 1 220px;
+  min-width: 0;
+}
+
+.notifications-inbox-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.notifications-inbox-message {
+  font-size: 0.9rem;
+  margin-top: 2px;
+}
+
+.notifications-dismissed-badge {
+  font-size: 0.72rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  padding: 2px 6px;
+  border-radius: 999px;
+  border: 1px solid currentColor;
+  opacity: 0.85;
+}
+
 @media print {
   .no-print,
   .service-context-menu {

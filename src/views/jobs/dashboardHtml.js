@@ -37,37 +37,6 @@ export function renderJobsListInnerHtml({
 }) {
   return `
         ${
-          searchQuery.trim() &&
-          (filteredCustomers.length > 0 ||
-            filteredParts.length > 0 ||
-            filteredChatMatches.length > 0)
-            ? richSearchCards
-              ? [
-                  richSearchCards.renderRichCustomerSearchResultsHtml({
-                    filteredCustomers,
-                    searchQuery
-                  }),
-                  richSearchCards.renderRichPartsSearchResultsHtml({
-                    filteredParts,
-                    searchQuery,
-                    partsCatPath,
-                    app
-                  }),
-                  richSearchCards.renderRichChatSearchResultsHtml({
-                    filteredChatMatches,
-                    searchQuery
-                  })
-                ].join('')
-              : `
-          <div class="card edit-card" data-testid="search-results-loading">
-            <div class="card-text">
-              <p class="panel-hint" style="margin:0;">Loading matching customers, parts &amp; chats&hellip;</p>
-            </div>
-          </div>
-        `
-            : ''
-        }
-        ${
           showPendingSection
             ? renderPendingBookingsSectionHtml({
                 pendingJobs: filteredPendingJobs,
@@ -343,6 +312,37 @@ export function renderJobsListInnerHtml({
                   Show more jobs (${filteredJobs.length - visibleJobsLimit} remaining)
                 </button>
               </div>`
+            : ''
+        }
+        ${
+          searchQuery.trim() &&
+          (filteredCustomers.length > 0 ||
+            filteredParts.length > 0 ||
+            filteredChatMatches.length > 0)
+            ? richSearchCards
+              ? [
+                  richSearchCards.renderRichCustomerSearchResultsHtml({
+                    filteredCustomers,
+                    searchQuery
+                  }),
+                  richSearchCards.renderRichPartsSearchResultsHtml({
+                    filteredParts,
+                    searchQuery,
+                    partsCatPath,
+                    app
+                  }),
+                  richSearchCards.renderRichChatSearchResultsHtml({
+                    filteredChatMatches,
+                    searchQuery
+                  })
+                ].join('')
+              : `
+          <div class="card edit-card" data-testid="search-results-loading">
+            <div class="card-text">
+              <p class="panel-hint" style="margin:0;">Loading matching customers, parts &amp; chats&hellip;</p>
+            </div>
+          </div>
+        `
             : ''
         }
   `

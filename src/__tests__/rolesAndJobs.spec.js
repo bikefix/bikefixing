@@ -902,4 +902,51 @@ describe('Jobs, Bikes, Roles & Routing — roles, jobs & bikes', () => {
     )
   })
 
+  it('allows importing a workshop backup directly from the join existing workshop instructions screen', async () => {
+    const el = document.createElement('div')
+    let selectedRole = null
+    renderRoleOnboarding(el, (role) => {
+      selectedRole = role
+    })
+
+    el.querySelector('[data-testid="btn-choose-join-workshop"]').click()
+    expect(el.querySelector('[data-testid="join-workshop-instructions"]')).not.toBeNull()
+    expect(el.textContent).toContain('Import a backup')
+    expect(el.querySelector('[data-testid="join-workshop-input-import-backup"]')).not.toBeNull()
+
+    const backupPayload = {
+      version: 3,
+      updatedAt: Date.now(),
+      role: 'shop',
+      profile: {
+        shopId: 'shop_imported_1',
+        shopName: 'Restored Spokes',
+        ownerName: 'Jamie',
+        displayName: 'Jamie'
+      },
+      parts: [],
+      shopPages: [],
+      bikes: [],
+      customers: [],
+      jobs: []
+    }
+
+    const fileInput = el.querySelector('[data-testid="join-workshop-input-import-backup"]')
+    const file = new File([JSON.stringify(backupPayload)], 'workshop-backup.json', {
+      type: 'application/json'
+    })
+    Object.defineProperty(fileInput, 'files', { value: [file], configurable: true })
+    fileInput.dispatchEvent(new Event('change'))
+
+    await new Promise((r) => setTimeout(r, 30))
+
+    expect(el.querySelector('[data-testid="join-import-backup-options"]')).not.toBeNull()
+    expect(el.querySelector('[data-testid="chk-join-import-profile"]').checked).toBe(true)
+
+    el.querySelector('[data-testid="btn-join-confirm-import-backup"]').click()
+    expect(selectedRole).toBe('shop')
+    expect(localFirst.state.role).toBe('shop')
+    expect(localFirst.state.profile.shopName).toBe('Restored Spokes')
+  })
+
 })

@@ -5,7 +5,7 @@ import {
   isRawGeohashInput,
   formatGeohashAreaHint
 } from '../postcodeLookup.js'
-import { escapeAttr, createGeohashMapController, preserveEmulatorQuery } from './viewUtils.js'
+import { escapeAttr, escapeHtml, formatUserError, createGeohashMapController, preserveEmulatorQuery } from './viewUtils.js'
 import { attachShopDirectoryAssist } from '../core/ukDirectoryLookup.js'
 
 export function renderRoleOnboarding(wrapper, onSelected, options = {}) {
@@ -173,45 +173,425 @@ function renderJoinWorkshopInstructions(wrapper, onSelected, options = {}) {
   const { onShopSetupChange = null } = options
   if (typeof onShopSetupChange === 'function') onShopSetupChange(true)
 
-  wrapper.innerHTML = `
-    <div class="card edit-card role-onboarding-card" data-testid="join-workshop-instructions">
-      <div class="card-title" style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
-        <h2>Join an Existing Workshop</h2>
-        <button type="button" id="btn-join-workshop-back" data-testid="btn-join-workshop-back" class="btn btn-text btn-sm">Back</button>
-      </div>
-      <div class="card-text">
-        <p class="onboarding-subtitle">
-          To link this device to your workshop, open the <strong>Sync</strong> page on an existing workshop device and follow either option below:
-        </p>
+  let pendingImportBackup = null
+  let feedbackText = ''
+  let feedbackType = 'info'
+  let passphraseDraft = ''
 
-        <ol class="join-workshop-steps">
-          <li>
-            <strong>On the existing workshop device:</strong> open the menu and go to <strong>Sync</strong>, then open the pairing / add device option to show its <strong>QR code</strong> and <strong>pairing link</strong>.
-          </li>
-          <li>
-            <strong>Option A &mdash; Scan the QR code:</strong> open this device&rsquo;s camera app, point it at the QR code on the existing device, and tap the link that appears.
-          </li>
-          <li>
-            <strong>Option B &mdash; Copy the link:</strong> tap <strong>Copy Link</strong> on the existing device, send it to this device (for example via email or messaging), and open it in this browser.
-          </li>
-        </ol>
+  function renderFeedbackHtml() {
+    if (!feedbackText) return ''
+    const cls =
+      feedbackType === 'error'
+        ? 'sync-feedback sync-feedback-error'
+        : feedbackType === 'success'
+          ? 'sync-feedback sync-feedback-success'
+          : 'sync-feedback sync-feedback-info'
+    return `<div id="join-workshop-import-status" data-testid="join-workshop-import-status" class="${cls}" style="margin-top: 10px;">${escapeHtml(feedbackText)}</div>`
+  }
 
-        <p class="panel-hint" style="margin-top: 12px;">
-          Once you open the pairing link, this device will connect and sync your workshop jobs, customers, and parts automatically.
-        </p>
-
-        <div class="role-toggle-row" style="margin-top: 16px;">
-          <button type="button" id="btn-join-workshop-back-footer" class="btn btn-secondary btn-sm">Back to Role Choice</button>
+  function renderPendingOptionsHtml() {
+    if (!pendingImportBackup) return ''
+    const s = pendingImportBackup.summary
+    const sel = pendingImportBackup.selection
+    const profileBits = [
+      s.shopName,
+      s.ownerName,
+      s.staffCount > 0 ? `${s.staffCount} staff` : ''
+    ]
+      .filter(Boolean)
+      .join(' · ')
+    const items = [
+      {
+        key: 'profile',
+        label: 'Local Profile & Shop Details',
+        available: s.hasProfile,
+        detail: s.hasProfile ? profileBits || 'Saved profile' : 'None in file'
+      },
+      {
+        key: 'parts',
+        label: 'Parts & Pricing Catalogue',
+        available: s.partsCount > 0,
+        detail: `${s.partsCount} item(s)`
+      },
+      {
+        key: 'pages',
+        label: 'Shop Pages',
+        available: s.pagesCount > 0,
+        detail: `${s.pagesCount} page(s)`
+      },
+      {
+        key: 'bikes',
+        label: 'Bikes & Service History',
+        available: s.bikesCount > 0,
+        detail: `${s.bikesCount} bike(s)`
+      },
+      {
+        key: 'customers',
+        label: 'Customers Directory',
+        available: s.customersCount > 0,
+        detail: `${s.customersCount} customer(s)`
+      },
+      {
+        key: 'jobs',
+        label: 'Repair Jobs & Logs',
+        available: s.jobsCount > 0,
+        detail: `${s.jobsCount} job(s)`
+      },
+      {
+        key: 'settings',
+        label: 'App Preferences & Location',
+        available: s.hasSettings,
+        detail: s.hasSettings ? 'Selected shop, location & UI preferences' : 'None in file'
+      },
+      {
+        key: 'syncSettings',
+        label: 'Sync Settings',
+        available: s.hasSyncSettings,
+        detail: s.hasSyncSettings
+          ? s.syncCode
+            ? `Channel ${s.syncCode}, Cloud/LAN targets`
+            : 'Cloud/LAN sync targets & LAN URL'
+          : 'None in file'
+      },
+      ...(s.hasSigningKey
+        ? [
+            {
+              key: 'signingKey',
+              label: 'Shop access key',
+              available: true,
+              detail: 'Restores access to your public listing and shared jobs'
+            }
+          ]
+        : [])
+    ]
+    const selectedCount = items.filter((it) => it.available && sel[it.key]).length
+    return `
+      <div
+        class="import-options-panel"
+        data-testid="join-import-backup-options"
+        style="margin-top: 12px; padding: 12px; border: 1px solid var(--border-dark); border-radius: 8px; background: var(--surface-raised);"
+      >
+        <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 8px;">
+          <div>
+            <strong>Choose what to import</strong>
+            <span class="panel-hint" style="margin-left: 6px;">
+              ${escapeHtml(pendingImportBackup.fileName)}${s.exportedFromCache ? ' · Cached shop backup' : ''}
+            </span>
+          </div>
+          <div class="role-toggle-row" style="gap: 6px;">
+            <button type="button" id="btn-join-import-select-all" data-testid="btn-join-import-select-all" class="btn btn-text btn-sm">
+              Select All
+            </button>
+            <button type="button" id="btn-join-import-select-none" data-testid="btn-join-import-select-none" class="btn btn-text btn-sm">
+              Select None
+            </button>
+          </div>
+        </div>
+        <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 8px; margin: 10px 0;">
+          ${items
+            .map(
+              (it) => `
+            <label
+              style="display: flex; align-items: flex-start; gap: 8px; padding: 8px 10px; border: 1px solid var(--border-dark); border-radius: 6px; cursor: ${it.available ? 'pointer' : 'not-allowed'}; opacity: ${it.available ? '1' : '0.55'};"
+            >
+              <input
+                type="checkbox"
+                data-join-import-section="${escapeAttr(it.key)}"
+                data-testid="chk-join-import-${escapeAttr(it.key)}"
+                ${it.available && sel[it.key] ? 'checked' : ''}
+                ${it.available ? '' : 'disabled'}
+                style="margin-top: 2px;"
+              />
+              <span style="min-width: 0;">
+                <span style="display: block; font-weight: 600; font-size: 0.9rem;">${escapeHtml(it.label)}</span>
+                <span class="panel-hint" style="display: block; margin: 2px 0 0 0;">${escapeHtml(it.detail)}</span>
+              </span>
+            </label>
+          `
+            )
+            .join('')}
+        </div>
+        <div class="role-toggle-row" style="gap: 8px; margin-top: 10px;">
+          <button
+            type="button"
+            id="btn-join-confirm-import-backup"
+            data-testid="btn-join-confirm-import-backup"
+            class="btn btn-primary btn-sm"
+            ${selectedCount === 0 ? 'disabled' : ''}
+          >
+            Import Selected (${selectedCount})
+          </button>
+          <button
+            type="button"
+            id="btn-join-cancel-import-backup"
+            data-testid="btn-join-cancel-import-backup"
+            class="btn btn-secondary btn-sm"
+          >
+            Cancel
+          </button>
         </div>
       </div>
-    </div>
-  `
-
-  const goBack = () => {
-    renderRoleOnboarding(wrapper, onSelected, options)
+    `
   }
-  wrapper.querySelector('#btn-join-workshop-back')?.addEventListener('click', goBack)
-  wrapper.querySelector('#btn-join-workshop-back-footer')?.addEventListener('click', goBack)
+
+  function paint() {
+    wrapper.innerHTML = `
+      <div class="card edit-card role-onboarding-card" data-testid="join-workshop-instructions">
+        <div class="card-title" style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
+          <h2>Join an Existing Workshop</h2>
+          <button type="button" id="btn-join-workshop-back" data-testid="btn-join-workshop-back" class="btn btn-text btn-sm">Back</button>
+        </div>
+        <div class="card-text">
+          <p class="onboarding-subtitle">
+            To link this device to your workshop, open the <strong>Sync</strong> page on an existing workshop device and follow one of the options below:
+          </p>
+
+          <ol class="join-workshop-steps">
+            <li>
+              <strong>On the existing workshop device:</strong> open the menu and go to <strong>Sync</strong>, then open the pairing / add device option to show its <strong>QR code</strong> and <strong>pairing link</strong>.
+            </li>
+            <li>
+              <strong>Option A &mdash; Scan the QR code:</strong> open this device&rsquo;s camera app, point it at the QR code on the existing device, and tap the link that appears.
+            </li>
+            <li>
+              <strong>Option B &mdash; Copy the link:</strong> tap <strong>Copy Link</strong> on the existing device, send it to this device (for example via email or messaging), and open it in this browser.
+            </li>
+            <li>
+              <strong>Option C &mdash; Import a backup:</strong> export a JSON backup from the existing workshop device&rsquo;s <strong>Sync</strong> page and import it below.
+            </li>
+          </ol>
+
+          <p class="panel-hint" style="margin-top: 12px;">
+            Once you open the pairing link or import a backup, this device will load your workshop jobs, customers, and parts automatically.
+          </p>
+
+          <hr class="section-divider" />
+
+          <div class="backup-section" data-testid="join-workshop-backup-section">
+            <h3>Import Backup File</h3>
+            <label class="form-field">
+              <span>Backup passphrase (if your backup is encrypted)</span>
+              <input
+                type="password"
+                id="join-workshop-backup-passphrase"
+                data-testid="join-workshop-backup-passphrase"
+                placeholder="Optional passphrase"
+                value="${escapeAttr(passphraseDraft)}"
+              />
+            </label>
+            <div class="role-toggle-row">
+              <label class="btn btn-secondary btn-sm" style="cursor: pointer;">
+                Import Backup File
+                <input
+                  type="file"
+                  id="join-workshop-input-import-backup"
+                  data-testid="join-workshop-input-import-backup"
+                  accept=".json,.txt"
+                  style="display: none;"
+                />
+              </label>
+            </div>
+            ${renderFeedbackHtml()}
+            ${renderPendingOptionsHtml()}
+          </div>
+
+          <div class="role-toggle-row" style="margin-top: 16px;">
+            <button type="button" id="btn-join-workshop-back-footer" class="btn btn-secondary btn-sm">Back to Role Choice</button>
+          </div>
+        </div>
+      </div>
+    `
+
+    const goBack = () => {
+      renderRoleOnboarding(wrapper, onSelected, options)
+    }
+    wrapper.querySelector('#btn-join-workshop-back')?.addEventListener('click', goBack)
+    wrapper.querySelector('#btn-join-workshop-back-footer')?.addEventListener('click', goBack)
+
+    const pwdInput = wrapper.querySelector('#join-workshop-backup-passphrase')
+    pwdInput?.addEventListener('input', () => {
+      passphraseDraft = pwdInput.value
+    })
+
+    wrapper.querySelector('#join-workshop-input-import-backup')?.addEventListener('change', (e) => {
+      const file = e.target.files?.[0]
+      if (!file) return
+      const fileName = file.name || 'backup.json'
+      const pwd = (pwdInput?.value ?? passphraseDraft).trim()
+      passphraseDraft = pwdInput?.value ?? passphraseDraft
+      const reader = new FileReader()
+      reader.onerror = () => {
+        try {
+          e.target.value = ''
+        } catch {
+          // ignore
+        }
+        pendingImportBackup = null
+        feedbackText = `Could not read "${fileName}". Please try selecting the file again.`
+        feedbackType = 'error'
+        paint()
+      }
+      reader.onload = (ev) => {
+        try {
+          e.target.value = ''
+        } catch {
+          // ignore
+        }
+        const rawText = String(ev.target?.result || '').trim()
+        if (!rawText) {
+          pendingImportBackup = null
+          feedbackText = `"${fileName}" is empty — nothing to import.`
+          feedbackType = 'error'
+          paint()
+          return
+        }
+        const parsePromise = rawText.startsWith('ENC:')
+          ? localFirst.E2EE.decrypt(rawText, pwd)
+          : Promise.resolve().then(() => JSON.parse(rawText))
+
+        parsePromise
+          .then((imported) => {
+            if (!imported || typeof imported !== 'object' || Array.isArray(imported)) {
+              throw new Error(`"${fileName}" does not appear to be a valid Bikefix backup file.`)
+            }
+            const summary = localFirst.summarizeBackupPayload(imported)
+            const hasAnySection = Boolean(
+              summary &&
+                (summary.hasProfile ||
+                  summary.partsCount > 0 ||
+                  summary.pagesCount > 0 ||
+                  summary.bikesCount > 0 ||
+                  summary.customersCount > 0 ||
+                  summary.jobsCount > 0 ||
+                  summary.hasSettings ||
+                  summary.hasSyncSettings ||
+                  summary.hasSigningKey)
+            )
+            if (!hasAnySection) {
+              throw new Error(
+                `"${fileName}" does not contain any recognizable Bikefix backup data (no profile, parts, pages, bikes, jobs, or settings found).`
+              )
+            }
+            pendingImportBackup = {
+              fileName,
+              payload: imported,
+              summary,
+              selection: {
+                profile: summary.hasProfile,
+                parts: summary.partsCount > 0,
+                pages: summary.pagesCount > 0,
+                bikes: summary.bikesCount > 0,
+                customers: summary.customersCount > 0,
+                jobs: summary.jobsCount > 0,
+                settings: summary.hasSettings && !summary.exportedFromCache,
+                syncSettings: summary.hasSyncSettings,
+                signingKey: summary.hasSigningKey
+              }
+            }
+            feedbackText = `Loaded "${pendingImportBackup.fileName}". Select which data to import below.`
+            feedbackType = 'info'
+            paint()
+          })
+          .catch((err) => {
+            pendingImportBackup = null
+            feedbackText = formatUserError(err, { kind: 'backup', fileName })
+            feedbackType = 'error'
+            paint()
+          })
+      }
+      reader.readAsText(file)
+    })
+
+    wrapper.querySelectorAll('[data-join-import-section]').forEach((chk) => {
+      chk.addEventListener('change', (e) => {
+        if (!pendingImportBackup) return
+        const key = chk.getAttribute('data-join-import-section')
+        if (!key) return
+        pendingImportBackup.selection[key] = Boolean(e.target.checked)
+        paint()
+      })
+    })
+
+    wrapper.querySelector('#btn-join-import-select-all')?.addEventListener('click', () => {
+      if (!pendingImportBackup) return
+      const s = pendingImportBackup.summary
+      pendingImportBackup.selection = {
+        profile: s.hasProfile,
+        parts: s.partsCount > 0,
+        pages: s.pagesCount > 0,
+        bikes: s.bikesCount > 0,
+        customers: s.customersCount > 0,
+        jobs: s.jobsCount > 0,
+        settings: s.hasSettings,
+        syncSettings: s.hasSyncSettings,
+        signingKey: s.hasSigningKey
+      }
+      paint()
+    })
+
+    wrapper.querySelector('#btn-join-import-select-none')?.addEventListener('click', () => {
+      if (!pendingImportBackup) return
+      pendingImportBackup.selection = {
+        profile: false,
+        parts: false,
+        pages: false,
+        bikes: false,
+        customers: false,
+        jobs: false,
+        settings: false,
+        syncSettings: false,
+        signingKey: false
+      }
+      paint()
+    })
+
+    wrapper.querySelector('#btn-join-cancel-import-backup')?.addEventListener('click', () => {
+      pendingImportBackup = null
+      feedbackText = 'Import cancelled.'
+      feedbackType = 'info'
+      paint()
+    })
+
+    wrapper.querySelector('#btn-join-confirm-import-backup')?.addEventListener('click', () => {
+      if (!pendingImportBackup) return
+      const sel = pendingImportBackup.selection
+      const anySelected = Object.values(sel).some(Boolean)
+      if (!anySelected) {
+        feedbackText = 'Please select at least one section to import.'
+        feedbackType = 'error'
+        paint()
+        return
+      }
+      try {
+        const res = localFirst.importBackupPayload(pendingImportBackup.payload, sel)
+        pendingImportBackup = null
+        if (!localFirst.hasRole()) {
+          localFirst.setRole('shop', {
+            displayName:
+              localFirst.state.profile?.ownerName ||
+              localFirst.state.profile?.displayName ||
+              localFirst.state.profile?.shopName ||
+              'Workshop'
+          })
+        }
+        const finish = () => {
+          if (typeof onShopSetupChange === 'function') onShopSetupChange(false)
+          if (onSelected) onSelected(localFirst.state.role || 'shop')
+        }
+        if (res.signingKeyQueued && res.signingKeyPromise) {
+          res.signingKeyPromise.then(finish, finish)
+        } else {
+          finish()
+        }
+      } catch (err) {
+        feedbackText = formatUserError(err, { kind: 'backup' })
+        feedbackType = 'error'
+        paint()
+      }
+    })
+  }
+
+  paint()
 }
 
 function renderShopOwnerSetup(wrapper, initialName, onSelected, options = {}) {

@@ -69,11 +69,12 @@ export function renderRichCustomerSearchResultsHtml({
 export function renderRichPartsSearchResultsHtml({
   filteredParts = [],
   searchQuery = '',
+  partsCatPath = '',
   app = null
 }) {
   if (!searchQuery.trim() || filteredParts.length === 0) return ''
 
-  const list = filteredParts.slice(0, 12)
+  const list = filteredParts.slice(0, 24)
   const pickerHtml = renderGroupedPartResultsHtml(
     list,
     (p) => {
@@ -106,7 +107,7 @@ export function renderRichPartsSearchResultsHtml({
         </div>
       `
     },
-    { catPath: '' }
+    { catPath: partsCatPath }
   )
 
   return `

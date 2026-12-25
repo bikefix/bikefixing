@@ -3,6 +3,7 @@ import { renderRoleOnboarding } from './RoleOnboarding.js'
 import { emptyOtherDraft } from '../otherPart.js'
 import { filterPartsList } from '../partPicker.js'
 import { bindProfileConflictEvents } from '../conflictPrompt.js'
+import { logger } from '../core/logger.js'
 import {
   escapeHtml,
   formatUserError,
@@ -36,7 +37,11 @@ function ensureRichSearchCards(onLoaded) {
         cachedRichSearchCards = mod
         return mod
       })
-      .catch(() => null)
+      .catch((err) => {
+        logger.warn('Failed to lazy-load searchResultCards:', err)
+        richSearchCardsPromise = null
+        return null
+      })
   }
   richSearchCardsPromise.then((mod) => {
     if (mod && typeof onLoaded === 'function') onLoaded(mod)
@@ -498,6 +503,13 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
     wrapper,
     render,
     updateJobsListInPlace,
+    preloadRichSearchCards: () => {
+      ensureRichSearchCards(() => {
+        if (!destroyed && wrapper.isConnected && searchQuery.trim()) {
+          updateJobsListInPlace()
+        }
+      })
+    },
     createCustomPartId,
     onPointerDownInWrapper,
     onPointerRelease
@@ -803,7 +815,11 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
       editingPartId, editingShopPageId, expandedBikeHistoryId, expandedCustomerId,
       filteredChatMatches, filteredCustomers, filteredJobs, filteredParts, filteredPendingJobs, historyCountByBikeId, isBikesCollapsed,
       jobsByBikeId, partsCatPath, partsCatalogue, partsSearchQuery,
-      richSearchCards: cachedRichSearchCards,
+      richSearchCards: searchQuery.trim()
+        ? ensureRichSearchCards(() => {
+            if (!destroyed && wrapper.isConnected) updateJobsListInPlace()
+          })
+        : cachedRichSearchCards,
       shareModalPrintMode, showAddBikeForm, showAddCustomerForm, showCustomersPanel,
       showDeskCheckInModal, showImportForm, showPartsCatalogue, showPendingSection,
       showShopPages, statusFilter, visibleBikesLimit, visibleJobsLimit

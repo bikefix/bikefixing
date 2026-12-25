@@ -1,4 +1,5 @@
 import localFirst from '../../localFirst.js'
+import { bindPartPickerNavigation } from '../../partPicker.js'
 import { navigateApp } from '../viewUtils.js'
 import { bindAwaitingPartsEvents } from './AwaitingPartsPanel.js'
 import { bindDeskCheckInModalEvents, rotateActiveDeskToken } from './DeskCheckInModal.js'
@@ -6,6 +7,14 @@ import { bindShareModalEvents } from './ShareModal.js'
 
 export function bindJobsListCardEvents(scopeEl, ctx) {
     if (!scopeEl) return
+    bindPartPickerNavigation(scopeEl, (nextCatPath) => {
+      ctx.partsCatPath = nextCatPath || ''
+      if (typeof ctx.updateJobsListInPlace === 'function') {
+        ctx.updateJobsListInPlace()
+      } else {
+        ctx.render()
+      }
+    })
     scopeEl.querySelectorAll('[data-action="change-status"]').forEach((sel) => {
       sel.addEventListener('change', () => {
         const jobId = sel.getAttribute('data-job-id')
@@ -64,6 +73,11 @@ export function bindJobsListCardEvents(scopeEl, ctx) {
 export function bindJobsListEvents(wrapper, ctx) {
     const searchInput = wrapper.querySelector('#jobs-search-input')
     if (searchInput) {
+      searchInput.addEventListener('focus', () => {
+        if (typeof ctx.preloadRichSearchCards === 'function') {
+          ctx.preloadRichSearchCards()
+        }
+      })
       searchInput.addEventListener('input', (e) => {
         ctx.searchQuery = e.target.value
         if (typeof ctx.updateJobsListInPlace === 'function' && ctx.updateJobsListInPlace()) {

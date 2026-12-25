@@ -48,110 +48,31 @@ export function renderJobsListInnerHtml({
             : ''
         }
         ${
-          searchQuery.trim() && filteredCustomers.length > 0
+          searchQuery.trim() &&
+          (filteredCustomers.length > 0 ||
+            filteredParts.length > 0 ||
+            filteredChatMatches.length > 0)
             ? richSearchCards
-              ? richSearchCards.renderRichCustomerSearchResultsHtml({
-                  filteredCustomers,
-                  searchQuery
-                })
-              : `
-          <div class="card edit-card customer-search-results-card" data-testid="customer-search-results">
-            <div class="card-title">
-              <h2>👥 Customers matching "${escapeHtml(searchQuery)}"</h2>
-            </div>
-            <div class="card-text">
-              <ul class="customer-search-list">
-                ${filteredCustomers
-                  .slice(0, 10)
-                  .map(
-                    (c) => `
-                    <li class="customer-search-item">
-                      <span>
-                        <strong>${escapeHtml(c.name || 'Unnamed Customer')}</strong>
-                        ${c.phone ? `<span class="panel-hint">&#128222; ${escapeHtml(c.phone)}</span>` : ''}
-                        ${c.email ? `<span class="panel-hint">&#9993; ${escapeHtml(c.email)}</span>` : ''}
-                      </span>
-                      <a href="/customers?edit=${encodeURIComponent(c.id)}" class="btn btn-secondary btn-sm" data-testid="search-edit-customer-${escapeAttr(c.id)}">Edit</a>
-                    </li>
-                  `
-                  )
-                  .join('')}
-              </ul>
-            </div>
-          </div>
-        `
-            : ''
-        }
-        ${
-          searchQuery.trim() && filteredParts.length > 0
-            ? richSearchCards
-              ? richSearchCards.renderRichPartsSearchResultsHtml({
-                  filteredParts,
-                  searchQuery,
-                  app
-                })
-              : `
-          <div class="card edit-card parts-search-results-card" data-testid="parts-search-results">
-            <div class="card-title">
-              <h2>🔧 Parts matching "${escapeHtml(searchQuery)}"</h2>
-            </div>
-            <div class="card-text">
-              <ul class="customer-search-list">
-                ${filteredParts
-                  .slice(0, 10)
-                  .map(
-                    (p) => `
-                    <li class="customer-search-item">
-                      <span>
-                        <strong>${escapeHtml(p.title || p.displayName || 'Unnamed Part')}</strong>
-                        ${p.category ? `<span class="panel-hint">${escapeHtml(p.category)}</span>` : ''}
-                        ${p.make ? `<span class="panel-hint">${escapeHtml(p.make)}</span>` : ''}
-                      </span>
-                      <a href="/parts?edit=${encodeURIComponent(p.id)}" class="btn btn-secondary btn-sm" data-testid="search-edit-part-${escapeAttr(p.id)}">Edit</a>
-                    </li>
-                  `
-                  )
-                  .join('')}
-              </ul>
-            </div>
-          </div>
-        `
-            : ''
-        }
-        ${
-          searchQuery.trim() && filteredChatMatches.length > 0
-            ? richSearchCards
-              ? richSearchCards.renderRichChatSearchResultsHtml({
-                  filteredChatMatches,
-                  searchQuery
-                })
-              : `
-          <div class="card edit-card chat-search-results-card" data-testid="chat-search-results">
-            <div class="card-title">
-              <h2>💬 Chat matching "${escapeHtml(searchQuery)}"</h2>
-            </div>
-            <div class="card-text">
-              <ul class="customer-search-list">
-                ${filteredChatMatches
-                  .slice(0, 10)
-                  .map((m) => {
-                    const snippet =
-                      m.text.length > 140 ? `${m.text.slice(0, 140)}…` : m.text
-                    const jobLabel = m.job.name || m.job.customer?.name || 'Job'
-                    return `
-                    <li class="customer-search-item">
-                      <span class="chat-search-summary">
-                        <strong>${escapeHtml(jobLabel)}</strong>
-                        ${m.senderName ? `<span class="panel-hint">${escapeHtml(m.senderName)}:</span>` : ''}
-                        ${snippet ? `<span class="chat-search-snippet">${escapeHtml(snippet)}</span>` : ''}
-                        ${m.matchCount > 1 ? `<span class="panel-hint">(${m.matchCount} messages)</span>` : ''}
-                      </span>
-                      <a href="${escapeAttr(preserveEmulatorQuery(`/job/${m.job.id}`))}" class="btn btn-secondary btn-sm" data-testid="search-open-chat-job-${escapeAttr(m.job.id)}">Open Job</a>
-                    </li>
-                  `
+              ? [
+                  richSearchCards.renderRichCustomerSearchResultsHtml({
+                    filteredCustomers,
+                    searchQuery
+                  }),
+                  richSearchCards.renderRichPartsSearchResultsHtml({
+                    filteredParts,
+                    searchQuery,
+                    partsCatPath,
+                    app
+                  }),
+                  richSearchCards.renderRichChatSearchResultsHtml({
+                    filteredChatMatches,
+                    searchQuery
                   })
-                  .join('')}
-              </ul>
+                ].join('')
+              : `
+          <div class="card edit-card" data-testid="search-results-loading">
+            <div class="card-text">
+              <p class="panel-hint" style="margin:0;">Loading matching customers, parts &amp; chats&hellip;</p>
             </div>
           </div>
         `

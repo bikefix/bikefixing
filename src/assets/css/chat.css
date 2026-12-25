@@ -376,3 +376,19 @@ summary::-webkit-details-marker {
     min-height: 220px;
   }
 }
+
+.chat-conv-title-link,
+.chat-conv-preview-link {
+  color: inherit;
+  text-decoration: none;
+}
+
+.chat-conv-title-link {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.chat-conv-preview-link {
+  display: block;
+}

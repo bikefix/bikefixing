@@ -33,7 +33,13 @@ export function renderChatView(container, app, params = {}) {
   container.appendChild(wrapper)
 
   let selectedId = params?.id ? decodeURIComponent(String(params.id)) : ''
-  let isConversationOpen = false
+  const shouldAutoOpen =
+    Boolean(selectedId) &&
+    (app?.route?.query?.open === '1' ||
+      (typeof window !== 'undefined' &&
+        new URLSearchParams(window.location.search || '').get('open') === '1'))
+  let isConversationOpen = shouldAutoOpen
+  let needsInitialScroll = shouldAutoOpen
   let showShareQrPanel = false
   let chatMoreOpen = false
   let remoteChatMessages = []
@@ -574,7 +580,13 @@ export function renderChatView(container, app, params = {}) {
     restoreInputDrafts(wrapper, drafts)
     bindEvents(convs, activeConv)
     const nextSidebarEl = wrapper.querySelector('[data-testid="chat-conversations-list"]')
-    if (nextSidebarEl && sidebarScrollTop > 0) {
+    if (needsInitialScroll && activeConv && isConversationOpen) {
+      needsInitialScroll = false
+      const activeEl = wrapper.querySelector('.chat-conv-item.is-active')
+      if (activeEl && typeof activeEl.scrollIntoView === 'function') {
+        activeEl.scrollIntoView({ block: 'start' })
+      }
+    } else if (nextSidebarEl && sidebarScrollTop > 0) {
       nextSidebarEl.scrollTop = sidebarScrollTop
     }
     return true

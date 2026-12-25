@@ -223,17 +223,14 @@ export function buildInvoiceSheetHtml(job, app = null) {
             <tr>
               <th style="width: 32px;">#</th>
               <th>Item / Description</th>
-              <th>Type</th>
               <th class="num-col">Qty</th>
-              <th class="num-col">Parts</th>
-              <th class="num-col">Labour</th>
-              <th class="num-col">Total</th>
+              <th class="num-col">Price</th>
             </tr>
           </thead>
           <tbody>
             ${
               lines.length === 0
-                ? `<tr><td colspan="7" style="text-align:center; color:#555; padding:18px;">No parts or labour added yet.</td></tr>`
+                ? `<tr><td colspan="4" style="text-align:center; color:#555; padding:18px;">No parts or labour added yet.</td></tr>`
                 : lines
                     .map(
                       (line) => `
@@ -243,10 +240,7 @@ export function buildInvoiceSheetHtml(job, app = null) {
                       <div class="invoice-item-title">${escapeHtml(line.title)}</div>
                       ${line.description ? `<div class="invoice-item-desc">${escapeHtml(line.description)}</div>` : ''}
                     </td>
-                    <td>${escapeHtml(line.type)}</td>
                     <td class="num-col">${line.qty}</td>
-                    <td class="num-col">${formatMoney(line.partLine, app)}</td>
-                    <td class="num-col">${formatMoney(line.labourLine, app)}</td>
                     <td class="num-col"><strong>${formatMoney(line.lineTotal, app)}</strong></td>
                   </tr>
                 `

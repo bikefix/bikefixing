@@ -37,17 +37,6 @@ export function renderJobsListInnerHtml({
 }) {
   return `
         ${
-          partsCatPath
-            ? `
-          <div class="card edit-card category-header-card" style="margin-bottom: 12px;">
-            <div class="card-title">
-              <h2>Category: ${escapeHtml(partsCatPath)}</h2>
-            </div>
-          </div>
-        `
-            : ''
-        }
-        ${
           searchQuery.trim() &&
           (filteredCustomers.length > 0 ||
             filteredParts.length > 0 ||

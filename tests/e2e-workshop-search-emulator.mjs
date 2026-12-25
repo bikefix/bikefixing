@@ -2,7 +2,7 @@
  * Workshop Search E2E Test (Playwright + Local Firestore Emulator):
  *
  * Covers search features across the workshop:
- *   1. Category header shows at top when browsing parts category
+ *   1. Parts category browsing does not render a separate category header card
  *   2. Map search for bike shops by name
  *   3. Map search for shops by public parts (title/category)
  *   4. Nearest shops sorted first when customer shares location
@@ -261,7 +261,7 @@ async function run() {
     }
 
     // =====================================================================
-    // SCENARIO 6: Category header at top when browsing parts category
+    // SCENARIO 6: Category browsing without a separate header card
     // =====================================================================
     try { await shopPage.click('#btn-close-parts-catalogue') } catch { /* ignore */ }
     await clickContextMenuItem(shopPage, 'parts')
@@ -271,9 +271,15 @@ async function run() {
       if (brakesCrumb) {
         await brakesCrumb.click()
         await shopPage.waitForTimeout(500)
-        const categoryHeader = await shopPage.waitForSelector('.category-header-card', { timeout: 10000 })
-        const headerText = await categoryHeader.textContent()
-        assert.ok(headerText.includes('Category:'), 'Scenario 6: Category header shown at top')
+        assert.equal(
+          await shopPage.locator('.category-header-card').count(),
+          0,
+          'Scenario 6: Separate category header card is not rendered'
+        )
+        const activeCategory = await shopPage.locator(
+          '[data-testid="part-picker-breadcrumbs"] [aria-current="page"]'
+        ).textContent()
+        assert.ok(activeCategory.includes('Brakes'), 'Scenario 6: Category breadcrumb remains visible')
       }
     } catch {
       console.log('NOTE: Category crumb not available - skipping scenario 6')

@@ -395,6 +395,25 @@ export async function selectCustomerShopFromHome(page, baseUrl, shopId) {
   }
 }
 
+export async function waitForBookingDelivery(
+  page,
+  { status = 'sent', shopNameIncludes = '', timeout = 15000 } = {}
+) {
+  await page.waitForFunction(
+    ({ expectedStatus, expectedShop }) => {
+      const jobs = window.HabitualCore?.state?.habits || []
+      return jobs.some((j) => {
+        if (!j?.booking || j.booking.deliveryStatus !== expectedStatus) return false
+        if (!expectedShop) return true
+        const name = j.booking.shopName || j.shopName || ''
+        return name.includes(expectedShop)
+      })
+    },
+    { expectedStatus: status, expectedShop: shopNameIncludes },
+    { timeout }
+  )
+}
+
 export async function waitForEmulatorDoc(collection, docId, predicate, timeoutMs = 10000) {
   const url = `http://127.0.0.1:8080/v1/projects/bikefix-248611/databases/(default)/documents/${collection}/${docId}`
   const start = Date.now()

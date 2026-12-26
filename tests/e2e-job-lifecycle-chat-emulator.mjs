@@ -29,7 +29,8 @@ import {
   waitForActiveRole,
   clickContextMenuItem,
   clickStatusNav,
-  openJobMore
+  openJobMore,
+  waitForBookingDelivery
 } from './e2e-helpers.mjs'
 
 const { chromium } = loadPlaywright()
@@ -158,13 +159,10 @@ async function run() {
     )
 
     // Booking auto-delivers to Hackney Bikefix via encrypted Booking Inbox (zero manual sharing!)
-    await custPage.waitForFunction(
-      () => {
-        const badge = document.querySelector('[data-testid="booking-delivery-badge"]')
-        return badge && badge.textContent.includes('Sent to Hackney Bikefix')
-      },
-      { timeout: 15000 }
-    )
+    await waitForBookingDelivery(custPage, {
+      status: 'sent',
+      shopNameIncludes: 'Hackney Bikefix'
+    })
     assert.equal(
       await custPage.locator('[data-action="share-job"]').count(),
       0,

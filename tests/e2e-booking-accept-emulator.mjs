@@ -17,7 +17,8 @@ import {
   waitForActiveRole,
   clickContextMenuItem,
   clickStatusNav,
-  openJobMore
+  openJobMore,
+  waitForBookingDelivery
 } from './e2e-helpers.mjs'
 
 const { chromium } = loadPlaywright()
@@ -134,13 +135,10 @@ async function run() {
     })
 
     // Auto-sent to Camden Cycles via encrypted Booking Inbox — no redundant Share button on card!
-    await custPage.waitForFunction(
-      () => {
-        const badge = document.querySelector('[data-testid="booking-delivery-badge"]')
-        return badge && badge.textContent.includes('Sent to Camden Cycles')
-      },
-      { timeout: 15000 }
-    )
+    await waitForBookingDelivery(custPage, {
+      status: 'sent',
+      shopNameIncludes: 'Camden Cycles'
+    })
     assert.equal(
       await custPage.locator('[data-action="share-job"]').count(),
       0,

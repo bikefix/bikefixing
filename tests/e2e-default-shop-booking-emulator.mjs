@@ -24,7 +24,8 @@ import {
   waitForActiveRole,
   clickContextMenuItem,
   clickStatusNav,
-  openJobMore
+  openJobMore,
+  waitForBookingDelivery
 } from './e2e-helpers.mjs'
 
 const { chromium } = loadPlaywright()
@@ -158,13 +159,10 @@ async function run() {
         'Brompton C Line'
       )
     )
-    await visPage.waitForFunction(
-      () =>
-        (document.querySelector('[data-testid="booking-delivery-badge"]')?.textContent || '').includes(
-          'Sent to Bikefix'
-        ),
-      { timeout: 15000 }
-    )
+    await waitForBookingDelivery(visPage, {
+      status: 'sent',
+      shopNameIncludes: 'Bikefix'
+    })
     assert.ok(
       (await visPage.textContent('[data-testid="bikes-list-section"]')).includes('Brompton C Line'),
       'Booking inline with bike make/model must create the bike in customer My Bikes'

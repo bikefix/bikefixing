@@ -22,7 +22,8 @@ import {
   waitForEmulatorDoc,
   waitForActiveRole,
   clickContextMenuItem,
-  clickStatusNav
+  clickStatusNav,
+  waitForBookingDelivery
 } from './e2e-helpers.mjs'
 
 const { chromium } = loadPlaywright()
@@ -121,14 +122,11 @@ async function run() {
     await custPage.fill('#new-job-notes', 'Rear gear cable slipping in 3rd gear')
     await custPage.click('[data-testid="btn-save-new-job"]')
 
-    // Customer sees "Sent to Camden Cycles — Pending Approval" without clicking Share!
-    await custPage.waitForFunction(
-      () => {
-        const badge = document.querySelector('[data-testid="booking-delivery-badge"]')
-        return badge && badge.textContent.includes('Sent to Camden Cycles')
-      },
-      { timeout: 15000 }
-    )
+    // Customer sees booking sent to Camden Cycles without clicking Share!
+    await waitForBookingDelivery(custPage, {
+      status: 'sent',
+      shopNameIncludes: 'Camden Cycles'
+    })
 
     // Verify Firestore `shop_bookings/shop_camden_cycles/requests` stores ONLY ENC: ciphertext (zero plaintext PII)
     const inboxRes = await fetch(

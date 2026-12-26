@@ -25,7 +25,8 @@ import {
   clickContextMenuItem,
   clickStatusNav,
   selectJobDetailStatus,
-  openJobMore
+  openJobMore,
+  waitForBookingDelivery
 } from './e2e-helpers.mjs'
 
 const { chromium } = loadPlaywright()
@@ -113,13 +114,10 @@ async function run() {
     await custPage.fill('[data-testid="new-job-dropoff-time"]', '2026-12-20 10:00')
     await custPage.fill('#new-job-notes', 'Brakes squealing')
     await custPage.click('[data-testid="btn-save-new-job"]')
-    await custPage.waitForFunction(
-      () => {
-        const badge = document.querySelector('[data-testid="booking-delivery-badge"]')
-        return badge && badge.textContent.includes('Sent to Search Bike Shop')
-      },
-      { timeout: 15000 }
-    )
+    await waitForBookingDelivery(custPage, {
+      status: 'sent',
+      shopNameIncludes: 'Search Bike Shop'
+    })
 
     // Accept job 1 from shop side
     try { await shopPage.click('#btn-close-parts-catalogue') } catch { /* ignore */ }
@@ -157,13 +155,10 @@ async function run() {
     await custPage.click('[data-action="stage-new-job-part"]')
     await custPage.fill('[data-testid="new-job-dropoff-time"]', '2026-12-21 10:00')
     await custPage.click('[data-testid="btn-save-new-job"]')
-    await custPage.waitForFunction(
-      () => {
-        const badge = document.querySelector('[data-testid="booking-delivery-badge"]')
-        return badge && badge.textContent.includes('Sent to Search Bike Shop')
-      },
-      { timeout: 15000 }
-    )
+    await waitForBookingDelivery(custPage, {
+      status: 'sent',
+      shopNameIncludes: 'Search Bike Shop'
+    })
 
     // Accept job 2 from shop side
     try { await shopPage.click('#btn-close-parts-catalogue') } catch { /* ignore */ }

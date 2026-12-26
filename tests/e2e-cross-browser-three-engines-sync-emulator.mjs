@@ -32,7 +32,8 @@ import {
   waitForActiveRole,
   clickContextMenuItem,
   clickStatusNav,
-  openJobMore
+  openJobMore,
+  waitForBookingDelivery
 } from './e2e-helpers.mjs'
 
 const { chromium, firefox, webkit } = loadPlaywright()
@@ -200,13 +201,7 @@ async function run() {
       window.dispatchEvent(new Event('offline'))
     })
     await custPage.click('[data-testid="btn-save-new-job"]')
-    await custPage.waitForFunction(
-      () =>
-        (document.querySelector('[data-testid="booking-delivery-badge"]')?.textContent || '').includes(
-          'Saved Offline'
-        ),
-      { timeout: 15000 }
-    )
+    await waitForBookingDelivery(custPage, { status: 'queued_offline' })
 
     // Reconnect WebKit ONLINE -> queued encrypted booking request flushes automatically to Chromium!
     await custCtx.setOffline(false)
@@ -214,13 +209,10 @@ async function run() {
       window.__TEST_ONLINE__ = true
       window.dispatchEvent(new Event('online'))
     })
-    await custPage.waitForFunction(
-      () =>
-        (document.querySelector('[data-testid="booking-delivery-badge"]')?.textContent || '').includes(
-          'Sent to Three Engine Cycles'
-        ),
-      { timeout: 15000 }
-    )
+    await waitForBookingDelivery(custPage, {
+      status: 'sent',
+      shopNameIncludes: 'Three Engine Cycles'
+    })
 
     // Chromium Shop Owner receives Canyon Endurace in Pending Approval, Accepts & sends to ToDo
     await clickStatusNav(shopPage, 'PendingApproval')

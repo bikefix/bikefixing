@@ -16,7 +16,8 @@ import {
   waitForActiveRole,
   clickContextMenuItem,
   clickStatusNav,
-  openJobMore
+  openJobMore,
+  waitForBookingDelivery
 } from './e2e-helpers.mjs'
 
 const { chromium } = loadPlaywright()
@@ -92,13 +93,10 @@ async function run() {
     )
 
     // Auto-sent to Soho Bikeworks via encrypted Booking Inbox — no manual Share/Import needed!
-    await custPage.waitForFunction(
-      () => {
-        const badge = document.querySelector('[data-testid="booking-delivery-badge"]')
-        return badge && badge.textContent.includes('Sent to Soho Bikeworks')
-      },
-      { timeout: 15000 }
-    )
+    await waitForBookingDelivery(custPage, {
+      status: 'sent',
+      shopNameIncludes: 'Soho Bikeworks'
+    })
     assert.equal(
       await custPage.locator('[data-action="share-job"]').count(),
       0,

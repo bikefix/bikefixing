@@ -19,7 +19,8 @@ import {
   waitForActiveRole,
   clickContextMenuItem,
   clickStatusNav,
-  openJobMore
+  openJobMore,
+  waitForBookingDelivery
 } from './e2e-helpers.mjs'
 
 const { chromium } = loadPlaywright()
@@ -121,13 +122,10 @@ async function run() {
     })
 
     // Wait for booking to be sent
-    await custPage.waitForFunction(
-      () => {
-        const badge = document.querySelector('[data-testid="booking-delivery-badge"]')
-        return badge && badge.textContent.includes('Sent to Test Bike Shop')
-      },
-      { timeout: 15000 }
-    )
+    await waitForBookingDelivery(custPage, {
+      status: 'sent',
+      shopNameIncludes: 'Test Bike Shop'
+    })
 
     // ------------------------------------------------------------------
     // TEST 2: Shop receives booking, opens JobView - waits for IndexedDB hydration

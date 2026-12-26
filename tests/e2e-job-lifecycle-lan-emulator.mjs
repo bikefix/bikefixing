@@ -48,7 +48,8 @@ import {
   waitForActiveRole,
   clickContextMenuItem,
   clickStatusNav,
-  openJobMore
+  openJobMore,
+  waitForBookingDelivery
 } from './e2e-helpers.mjs'
 
 setWatchWindowLayout({
@@ -395,13 +396,10 @@ async function run() {
     await customerPage.fill('#new-job-notes', 'Rear gears jumping in middle cogs on hills')
     await customerPage.click('[data-testid="btn-save-new-job"]')
 
-    await customerPage.waitForFunction(
-      () => {
-        const badge = document.querySelector('[data-testid="booking-delivery-badge"]')
-        return badge && badge.textContent.includes('Sent to Bristol LAN Cycles')
-      },
-      { timeout: 15000 }
-    )
+    await waitForBookingDelivery(customerPage, {
+      status: 'sent',
+      shopNameIncludes: 'Bristol LAN Cycles'
+    })
     assert.equal(
       await customerPage.locator('[data-action="share-job"]').count(),
       0,

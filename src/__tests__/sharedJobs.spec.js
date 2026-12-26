@@ -56,7 +56,7 @@ describe('Jobs, Bikes, Roles & Routing — shared jobs, sign-off & notifications
     const personalCard = custJobsEl.querySelector('.job-card[data-job-id="job_local_personal"]')
     expect(personalCard.querySelector('.job-card-actions')).toBeNull()
     // Clicking anywhere on the job card opens /job/:id
-    personalCard.querySelector('.job-card-body').click()
+    personalCard.click()
     expect(pushedRoutes).toContain('/job/job_local_personal')
     cleanupCustJobs()
 
@@ -131,7 +131,7 @@ describe('Jobs, Bikes, Roles & Routing — shared jobs, sign-off & notifications
     // Clicking status dropdown on card does NOT navigate, clicking card body DOES navigate
     shopWalkinCard.querySelector('[data-action="change-status"]').click()
     expect(shopRoutes.length).toBe(0)
-    shopWalkinCard.querySelector('.job-card-body').click()
+    shopWalkinCard.click()
     expect(shopRoutes).toContain('/job/job_walkin_shop')
     cleanupShopJobs()
 

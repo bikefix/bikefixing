@@ -131,6 +131,15 @@ export function getJobContextNavigationItems(localFirst, job, options = {}) {
     ...(typeof options.onPrintReceipt === 'function' ? { onClick: options.onPrintReceipt } : {})
   })
 
+  if (!isCustomer && !isReadOnly && st !== 'filed') {
+    items.push({
+      id: 'archive-job',
+      label: 'Archive Job',
+      attrs: { 'data-job-id': job.id },
+      ...(typeof options.onArchive === 'function' ? { onClick: options.onArchive } : {})
+    })
+  }
+
   if (!isReadOnly) {
     items.push({
       id: 'delete-job',

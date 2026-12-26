@@ -538,34 +538,17 @@ describe('Jobs, Bikes, Roles & Routing — roles, jobs & bikes', () => {
     let storedJob = localFirst.state.jobs.find((j) => j.id === 'job_awaiting_parts_1')
     expect(storedJob.services).toHaveLength(1)
 
-    // The /jobs card shows the awaited parts (no picker/search) and hides the usual detail body.
+    // The /jobs card is minimal (no inline awaiting-parts panel, description, or services summary).
     const listEl = document.createElement('div')
     const cleanupList = renderJobsView(listEl, { route: { query: { status: 'AwaitingParts' } } })
     let card = listEl.querySelector('.job-card')
     expect(card).not.toBeNull()
     expect(card.textContent).toContain('Brompton G Line')
-    expect(card.querySelector('[data-testid="job-card-awaiting-parts"]')).not.toBeNull()
-    expect(card.querySelector('[data-testid="awaiting-parts-picker"]')).toBeNull()
-    expect(card.querySelector('[data-testid="awaiting-part-input"]')).toBeNull()
-    expect(card.querySelector('[data-testid="awaiting-part-chip"]').textContent).toContain(
-      'Shimano B01S Brake Pads'
-    )
+    expect(card.querySelector('[data-testid="job-card-awaiting-parts"]')).toBeNull()
     expect(card.querySelector('.job-desc')).toBeNull()
     expect(card.querySelector('.job-services-summary')).toBeNull()
     expect(card.textContent).not.toContain('Customer reports squealing rear brake')
     expect(card.textContent).not.toContain('Total:')
-
-    // Clicking the part's state selector moves it from needs-ordering to ordered.
-    let stateSelect = card.querySelector('[data-testid="awaiting-part-status"]')
-    expect(stateSelect.value).toBe('needs_order')
-    stateSelect.value = 'ordered'
-    stateSelect.dispatchEvent(new Event('change', { bubbles: true }))
-    await vi.waitFor(() => {
-      expect(localFirst.getJobAwaitingParts('job_awaiting_parts_1')[0].status).toBe('ordered')
-    })
-    card = listEl.querySelector('.job-card')
-    expect(card.querySelector('[data-testid="awaiting-part-status"]').value).toBe('ordered')
-    expect(card.textContent).toContain('2 ordered')
     cleanupList()
 
     // The full job page still contains the parts & labour and the awaited parts list.
@@ -574,12 +557,18 @@ describe('Jobs, Bikes, Roles & Routing — roles, jobs & bikes', () => {
     expect(detailEl.textContent).toContain('Shimano B01S Brake Pads')
     expect(detailEl.textContent).toContain('Brake service')
     expect(detailEl.querySelector('[data-testid="job-awaiting-parts"]')).not.toBeNull()
-    stateSelect = detailEl.querySelector('[data-testid="awaiting-part-status"]')
-    expect(stateSelect.value).toBe('ordered')
+    const stateSelect = detailEl.querySelector('[data-testid="awaiting-part-status"]')
+    expect(stateSelect.value).toBe('needs_order')
+    stateSelect.value = 'ordered'
+    stateSelect.dispatchEvent(new Event('change', { bubbles: true }))
+    await vi.waitFor(() => {
+      expect(localFirst.getJobAwaitingParts('job_awaiting_parts_1')[0].status).toBe('ordered')
+    })
 
     // Arrived is transient: note arrival in chat, return the part to Parts & Labour, then remove it.
-    stateSelect.value = 'arrived'
-    stateSelect.dispatchEvent(new Event('change', { bubbles: true }))
+    const orderedSelect = detailEl.querySelector('[data-testid="awaiting-part-status"]')
+    orderedSelect.value = 'arrived'
+    orderedSelect.dispatchEvent(new Event('change', { bubbles: true }))
     await vi.waitFor(() => {
       expect(localFirst.getJobAwaitingParts('job_awaiting_parts_1')).toHaveLength(0)
     })
@@ -947,6 +936,127 @@ describe('Jobs, Bikes, Roles & Routing — roles, jobs & bikes', () => {
     expect(selectedRole).toBe('shop')
     expect(localFirst.state.role).toBe('shop')
     expect(localFirst.state.profile.shopName).toBe('Restored Spokes')
+  })
+
+  it('renders minimal job cards with only the walk-in badge, ToDo date, total price, and silent status ordering', async () => {
+    localFirst.setRole('shop', {
+      displayName: 'Alex',
+      shopName: 'Minimal Cycles',
+      shopId: 'shop_minimal_cycles'
+    })
+    const bucket = 15 * 60 * 1000
+    const hashAt = (ms) => Math.floor(ms / bucket).toString(36)
+    const tDay1 = Date.UTC(2026, 11, 10, 12, 0, 0)
+    const tDay2 = Date.UTC(2026, 11, 20, 12, 0, 0)
+    const tDay3 = Date.UTC(2026, 11, 25, 12, 0, 0)
+
+    await localFirst.saveJob({
+      id: 'todo_new',
+      name: 'Newer Trek',
+      customer: { name: 'Bob Builder', phone: '07700 900111' },
+      description: 'Should not show on card',
+      services: [{ title: 'Chain', price: 30, num: 1 }],
+      ToDo: hashAt(tDay3),
+      status: 'ToDo'
+    })
+    await localFirst.saveJob({
+      id: 'todo_old',
+      name: 'Older Brompton',
+      customer: { name: 'Alice Rider', phone: '07700 900222' },
+      booking: { walkInCheckIn: true, needsShopDetails: true },
+      services: [{ title: 'Service', price: 55, num: 1 }],
+      ToDo: hashAt(tDay1),
+      status: 'ToDo'
+    })
+    await localFirst.saveJob({
+      id: 'cust_wait_old',
+      name: 'Old Chat Bike',
+      chat: { m1: { txt: 'Hi', timestamp: tDay1 } },
+      AwaitingCustomer: hashAt(tDay2),
+      status: 'AwaitingCustomer'
+    })
+    await localFirst.saveJob({
+      id: 'cust_wait_new',
+      name: 'New Chat Bike',
+      chat: { m1: { txt: 'Latest reply', timestamp: tDay3 } },
+      AwaitingCustomer: hashAt(tDay1),
+      status: 'AwaitingCustomer'
+    })
+    await localFirst.saveJob({
+      id: 'parts_new',
+      name: 'Parts Newer',
+      AwaitingParts: hashAt(tDay3),
+      status: 'AwaitingParts'
+    })
+    await localFirst.saveJob({
+      id: 'parts_old',
+      name: 'Parts Older',
+      AwaitingParts: hashAt(tDay1),
+      status: 'AwaitingParts'
+    })
+    await localFirst.saveJob({
+      id: 'ready_new',
+      name: 'Ready Newer',
+      Ready: hashAt(tDay3),
+      status: 'Ready'
+    })
+    await localFirst.saveJob({
+      id: 'ready_old',
+      name: 'Ready Older',
+      Ready: hashAt(tDay1),
+      status: 'Ready'
+    })
+    await localFirst.saveJob({
+      id: 'col_old',
+      name: 'Collected Older',
+      Collected: hashAt(tDay1),
+      status: 'Collected'
+    })
+    await localFirst.saveJob({
+      id: 'col_new',
+      name: 'Collected Newer',
+      Collected: hashAt(tDay3),
+      status: 'Collected'
+    })
+
+    const getOrder = (status) => {
+      const container = document.createElement('div')
+      const cleanup = renderJobsView(container, { route: { query: { status } } })
+      const ids = Array.from(container.querySelectorAll('.job-card')).map((c) =>
+        c.getAttribute('data-job-id')
+      )
+      const html = container.innerHTML
+      cleanup()
+      return { ids, container, html }
+    }
+
+    // ToDo: longest in ToDo first + minimal card content
+    const todo = getOrder('ToDo')
+    expect(todo.ids).toEqual(['todo_old', 'todo_new'])
+    expect(todo.container.querySelector('[data-testid="walkin-needs-details-badge"]')).not.toBeNull()
+    expect(todo.container.querySelector('[data-testid="job-phone-badge"]')).toBeNull()
+    expect(todo.container.querySelector('.job-desc')).toBeNull()
+    expect(todo.container.querySelector('.job-services-summary')).toBeNull()
+    expect(todo.container.querySelector('.local-badge')).toBeNull()
+    expect(todo.container.querySelector('.shared-badge')).toBeNull()
+    expect(todo.container.querySelector('[data-testid="job-card-signoff-badge"]')).toBeNull()
+    const firstCard = todo.container.querySelector('.job-card[data-job-id="todo_old"]')
+    expect(firstCard.textContent).toContain('Older Brompton')
+    expect(firstCard.textContent).toContain('Alice Rider')
+    expect(firstCard.textContent).toContain('10 Dec')
+    expect(firstCard.textContent).toContain('55')
+    expect(firstCard.querySelector('[data-action="change-status"]')).not.toBeNull()
+    expect(todo.html.toLowerCase()).not.toContain('ordered by')
+    expect(todo.html.toLowerCase()).not.toContain('sorted by')
+
+    // AwaitingCustomer: most recent communication first
+    expect(getOrder('AwaitingCustomer').ids).toEqual(['cust_wait_new', 'cust_wait_old'])
+    // AwaitingParts: longest waiting first
+    expect(getOrder('AwaitingParts').ids).toEqual(['parts_old', 'parts_new'])
+    // Ready: longest ready first
+    expect(getOrder('Ready').ids).toEqual(['ready_old', 'ready_new'])
+    // Collected: most recently collected first
+    expect(getOrder('Collected').ids).toEqual(['col_new', 'col_old'])
   })
 
 })

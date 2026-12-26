@@ -342,6 +342,12 @@ export function hashNow(n = 0) {
   return Math.floor(Date.now() / (15 * 60 * 1000) + n).toString(36)
 }
 
+export function statusHashToMs(hash) {
+  if (!hash || typeof hash !== 'string') return 0
+  const n = parseInt(hash, 36)
+  return Number.isFinite(n) && n > 0 ? n * 15 * 60 * 1000 : 0
+}
+
 export function normalizeJobStatus(rawStatus) {
   if (!rawStatus || typeof rawStatus !== 'string') return null
   const trimmed = rawStatus.trim()

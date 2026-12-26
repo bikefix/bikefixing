@@ -705,11 +705,10 @@ describe('Parts Catalogue, Pictures & Storefront Pages — parts catalogue', () 
     jobsContainer.querySelector('[data-testid="btn-save-to-booked-job"]').click()
     const createdJob = localFirst.state.habits.find((j) => j.name === 'Surly Long Haul Trucker')
     expect(createdJob).toBeDefined()
-    const createdCardSummary = jobsContainer.querySelector(
-      `[data-job-id="${createdJob.id}"] .job-services-summary`
-    ).textContent
-    expect(createdCardSummary).toContain('Schwalbe Marathon Plus 700x35')
-    expect(createdCardSummary).not.toContain('[Part]')
+    const createdCard = jobsContainer.querySelector(`[data-job-id="${createdJob.id}"]`)
+    expect(createdCard).not.toBeNull()
+    expect(createdCard.textContent).toContain('Surly Long Haul Trucker')
+    expect(createdCard.querySelector('.job-services-summary')).toBeNull()
     const tyreSvc = createdJob.services.find((s) => s.partId === 'p_tyre_1')
     const tubeSvc = createdJob.services.find((s) => s.partId === 'p_tube_1')
     expect(tyreSvc).toBeDefined()

@@ -207,12 +207,44 @@
   gap: 14px;
 }
 
+.job-card-minimal {
+  padding: 10px 14px;
+}
+
 .job-card-header {
   display: flex;
   justify-content: space-between;
   align-items: center;
   flex-wrap: wrap;
+  gap: 10px 12px;
+}
+
+.job-card-main {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0;
+  flex: 1;
+}
+
+.job-card-right {
+  display: flex;
+  align-items: center;
   gap: 12px;
+  flex-shrink: 0;
+}
+
+.job-todo-date {
+  font-size: 0.8rem;
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+
+.job-card-total {
+  font-weight: 600;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
 }
 
 .job-detail-header {

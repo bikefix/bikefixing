@@ -1,4 +1,4 @@
-import localFirst, { STATUSES, getStatus } from '../localFirst.js'
+import localFirst, { STATUSES, getStatus, statusHashToMs } from '../localFirst.js'
 import { renderRoleOnboarding } from './RoleOnboarding.js'
 import { emptyOtherDraft } from '../otherPart.js'
 import { filterPartsList } from '../partPicker.js'
@@ -56,6 +56,9 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
   container.appendChild(wrapper)
 
   localFirst.loadState()
+  if (localFirst.isWorkshopStaffRole()) {
+    localFirst.autoFileOldCollectedJobs()
+  }
 
   let lastRenderedHtml = null
 
@@ -87,6 +90,7 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
     : localFirst.getLastShopStatusTab?.() || 'Booked'
   let bikeFilterId = ''
   let searchQuery = ''
+  let includeFiledInSearch = false
   let showCreateForm = initialRouteSection === 'new-job' || Boolean(initialUrlDraft)
   let preselectedCustomerId =
     initialUrlDraft?.customerId !== undefined
@@ -372,7 +376,82 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
     const showPendingSection =
       isShop && filteredPendingJobs.length > 0 && statusFilter === 'PendingApproval' && !trimmed
 
-    const filteredJobs =
+    const getLatestChatTimestamp = (job) => {
+      if (!job || !job.chat || typeof job.chat !== 'object') return 0
+      let maxTs = 0
+      for (const entry of Object.values(job.chat)) {
+        if (!entry || typeof entry !== 'object') continue
+        if (entry.type === 'conversation_ended') continue
+        const ts = Number(entry.timestamp || entry.createdAt || 0) || 0
+        if (ts > maxTs) maxTs = ts
+      }
+      return maxTs
+    }
+
+    const getCreatedAtMs = (job) => {
+      if (!job?.createdAt) return 0
+      const parsed = Date.parse(job.createdAt)
+      return Number.isFinite(parsed) ? parsed : 0
+    }
+
+    const sortJobsForStatus = (jobs, status) => {
+      if (!Array.isArray(jobs) || jobs.length <= 1) return jobs
+      if (status === 'ToDo') {
+        return [...jobs].sort((a, b) => {
+          const ta = statusHashToMs(a?.ToDo) || getCreatedAtMs(a) || Number(a?.updatedAt || 0) || 0
+          const tb = statusHashToMs(b?.ToDo) || getCreatedAtMs(b) || Number(b?.updatedAt || 0) || 0
+          return ta - tb
+        })
+      }
+      if (status === 'AwaitingCustomer') {
+        return [...jobs].sort((a, b) => {
+          const ta =
+            getLatestChatTimestamp(a) ||
+            statusHashToMs(a?.AwaitingCustomer) ||
+            Number(a?.updatedAt || 0) ||
+            0
+          const tb =
+            getLatestChatTimestamp(b) ||
+            statusHashToMs(b?.AwaitingCustomer) ||
+            Number(b?.updatedAt || 0) ||
+            0
+          return tb - ta
+        })
+      }
+      if (status === 'AwaitingParts') {
+        return [...jobs].sort((a, b) => {
+          const ta = statusHashToMs(a?.AwaitingParts) || Number(a?.updatedAt || 0) || 0
+          const tb = statusHashToMs(b?.AwaitingParts) || Number(b?.updatedAt || 0) || 0
+          return ta - tb
+        })
+      }
+      if (status === 'Ready') {
+        return [...jobs].sort((a, b) => {
+          const ta = statusHashToMs(a?.Ready) || Number(a?.updatedAt || 0) || 0
+          const tb = statusHashToMs(b?.Ready) || Number(b?.updatedAt || 0) || 0
+          return ta - tb
+        })
+      }
+      if (status === 'Collected') {
+        return [...jobs].sort((a, b) => {
+          const ta =
+            statusHashToMs(a?.Collected) ||
+            Number(a?.signOff?.signedAt || 0) ||
+            Number(a?.updatedAt || 0) ||
+            0
+          const tb =
+            statusHashToMs(b?.Collected) ||
+            Number(b?.signOff?.signedAt || 0) ||
+            Number(b?.updatedAt || 0) ||
+            0
+          return tb - ta
+        })
+      }
+      return jobs
+    }
+
+    let filedSearchMatchesCount = 0
+    const rawFilteredJobs =
       isShop && statusFilter === 'PendingApproval'
         ? []
         : roleVisibleJobs.filter((job) => {
@@ -381,8 +460,15 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
             if (isShop && st !== statusFilter && !trimmed) {
               return false
             }
-            return matchesSearchAndBike(job)
+            if (!matchesSearchAndBike(job)) return false
+            if (isShop && trimmed && st === 'filed') {
+              filedSearchMatchesCount += 1
+              if (!includeFiledInSearch) return false
+            }
+            return true
           })
+
+    const filteredJobs = isShop && !trimmed ? sortJobsForStatus(rawFilteredJobs, statusFilter) : rawFilteredJobs
 
     const filteredCustomers =
       isShop && trimmed ? (allCustomers || []).filter(matchesCustomerSearch) : []
@@ -396,6 +482,7 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
             const matches = []
             for (const job of roleVisibleJobs) {
               if (!job || (isShop && isPendingApprovalJob(job))) continue
+              if (!includeFiledInSearch && getStatus(job) === 'filed') continue
               if (bikeFilterId && job.bike !== bikeFilterId && job.theBike?.id !== bikeFilterId) {
                 continue
               }
@@ -419,6 +506,7 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
       filteredPendingJobs,
       showPendingSection,
       filteredJobs,
+      filedSearchMatchesCount,
       filteredCustomers,
       filteredParts,
       filteredChatMatches
@@ -440,6 +528,7 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
       filteredPendingJobs,
       showPendingSection,
       filteredJobs,
+      filedSearchMatchesCount,
       filteredCustomers,
       filteredParts,
       filteredChatMatches
@@ -452,11 +541,13 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
     listEl.innerHTML = renderJobsListInnerHtml({
       app,
       bikeById,
+      filedSearchMatchesCount,
       filteredChatMatches,
       filteredCustomers,
       filteredJobs,
       filteredParts,
       filteredPendingJobs,
+      includeFiledInSearch,
       isCustomer,
       isShop,
       partsCatPath,
@@ -587,6 +678,7 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
     visibleBikesLimit: { get: () => visibleBikesLimit, set: (value) => { visibleBikesLimit = value } },
     visibleJobsLimit: { get: () => visibleJobsLimit, set: (value) => { visibleJobsLimit = value } },
     searchQuery: { get: () => searchQuery, set: (value) => { searchQuery = value } },
+    includeFiledInSearch: { get: () => includeFiledInSearch, set: (value) => { includeFiledInSearch = Boolean(value) } },
     isPointerActiveInWrapper: { get: () => isPointerActiveInWrapper, set: (value) => { isPointerActiveInWrapper = value } },
     pendingBackgroundRender: { get: () => pendingBackgroundRender, set: (value) => { pendingBackgroundRender = value } },
     pointerResetTimer: { get: () => pointerResetTimer, set: (value) => { pointerResetTimer = value } },
@@ -767,6 +859,7 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
       filteredPendingJobs,
       showPendingSection,
       filteredJobs,
+      filedSearchMatchesCount,
       filteredCustomers,
       filteredParts,
       filteredChatMatches
@@ -813,7 +906,7 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
       customerDrillPath, customerIndex, customerSearchQuery, deskCheckInKeyReady,
       deskCheckInPrintPlacard, displayName, editingBikeId, editingCustomerId,
       editingPartId, editingShopPageId, expandedBikeHistoryId, expandedCustomerId,
-      filteredChatMatches, filteredCustomers, filteredJobs, filteredParts, filteredPendingJobs, historyCountByBikeId, isBikesCollapsed,
+      filteredChatMatches, filteredCustomers, filteredJobs, filteredParts, filteredPendingJobs, filedSearchMatchesCount, historyCountByBikeId, includeFiledInSearch, isBikesCollapsed,
       jobsByBikeId, partsCatPath, partsCatalogue, partsSearchQuery,
       richSearchCards: searchQuery.trim()
         ? ensureRichSearchCards(() => {
@@ -910,7 +1003,12 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
   render()
 
   // Re-render after async IndexedDB hydration completes so jobs appear in the list
-  const onIdbHydrated = () => { if (wrapper.isConnected) render() }
+  const onIdbHydrated = () => {
+    if (localFirst.isWorkshopStaffRole()) {
+      localFirst.autoFileOldCollectedJobs()
+    }
+    if (wrapper.isConnected) render()
+  }
   localFirst.addEventListener('idb_hydrated', onIdbHydrated)
 
   return bindJobsViewSubscriptions(wrapper, ctx, helpers)

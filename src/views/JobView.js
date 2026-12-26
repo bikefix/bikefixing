@@ -164,6 +164,11 @@ export function renderJobView(container, app, params = {}) {
             }
           }
         },
+        onArchive: () => {
+          const currentJob = findJob() || job
+          localFirst.updateJobStatus(currentJob.id, 'filed')
+          navigateApp(app, '/jobs')
+        },
         onDelete: () => {
           const currentJob = findJob() || job
           localFirst.deleteJob(currentJob.id)

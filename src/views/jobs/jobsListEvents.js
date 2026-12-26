@@ -38,6 +38,15 @@ export function bindJobsListCardEvents(scopeEl, ctx) {
       }
     })
 
+    scopeEl.querySelector('#btn-include-filed-search')?.addEventListener('click', () => {
+      ctx.includeFiledInSearch = true
+      if (typeof ctx.updateJobsListInPlace === 'function') {
+        ctx.updateJobsListInPlace()
+      } else {
+        ctx.render()
+      }
+    })
+
     scopeEl.querySelectorAll('.job-card[data-job-href]').forEach((card) => {
       const openCardJob = () => {
         const href = card.getAttribute('data-job-href')
@@ -81,6 +90,7 @@ export function bindJobsListEvents(wrapper, ctx) {
       searchInput.addEventListener('input', (e) => {
         ctx.searchQuery = e.target.value
         ctx.partsCatPath = ''
+        ctx.includeFiledInSearch = false
         if (typeof ctx.updateJobsListInPlace === 'function' && ctx.updateJobsListInPlace()) {
           return
         }

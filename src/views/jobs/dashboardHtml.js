@@ -1,14 +1,12 @@
-import localFirst, { STATUSES, getStatus, getJobPricingBreakdown } from '../../localFirst.js'
+import localFirst, { STATUSES, getStatus, statusHashToMs } from '../../localFirst.js'
 import {
   escapeAttr,
   escapeHtml,
   calcPrice,
-  formatMoney,
   preserveEmulatorQuery
 } from '../viewUtils.js'
 import { renderProfileConflictCardHtml } from '../../conflictPrompt.js'
 import { renderOptionalDashboardBannersHtml } from './RoleExtrasPanel.js'
-import { getAwaitingPartsForJob, renderAwaitingPartsHtml } from './AwaitingPartsPanel.js'
 import { renderAddBikePanelHtml, renderBikesListSectionHtml } from './BikesPanel.js'
 import { renderCustomersPanelHtml } from './CustomersPanel.js'
 import { renderDeskCheckInModalHtml } from './DeskCheckInModal.js'
@@ -17,14 +15,33 @@ import { renderPendingBookingsSectionHtml } from './PendingBookingsPanel.js'
 import { renderShareModalHtml } from './ShareModal.js'
 import { renderShopPagesPanelHtml } from './PagesManagerPanel.js'
 
+const SHORT_MONTHS = [
+  'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
+  'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'
+]
+
+function formatTodoDate(hash) {
+  const ms = statusHashToMs(hash)
+  if (!ms) return ''
+  const d = new Date(ms)
+  if (Number.isNaN(d.getTime())) return ''
+  const day = d.getDate()
+  const month = SHORT_MONTHS[d.getMonth()]
+  const year = d.getFullYear()
+  const currentYear = new Date().getFullYear()
+  return year === currentYear ? `${day} ${month}` : `${day} ${month} ${year}`
+}
+
 export function renderJobsListInnerHtml({
   app,
   bikeById,
+  filedSearchMatchesCount = 0,
   filteredChatMatches = [],
   filteredCustomers = [],
   filteredJobs = [],
   filteredParts = [],
   filteredPendingJobs = [],
+  includeFiledInSearch = false,
   isCustomer,
   isShop,
   partsCatPath,
@@ -93,69 +110,23 @@ export function renderJobsListInnerHtml({
                     !isCustomer && job.booking?.walkInCheckIn && job.booking?.needsShopDetails
                   )
 
-                  const isShared = Boolean(job.sharing && job.sharing.enabled)
                   const isReadOnly = Boolean(job.sharing && job.sharing.readOnly)
-                  const isSignedOff = localFirst.isJobSignedOff(job)
                   const allowedCardStatuses = STATUSES.filter(
                     (s) => s === st || localFirst.canUpdateJobStatusTo(job, s, role)
                   )
-                  const isPreSharedShopBooking = Boolean(
-                    job.booking &&
-                      !job.booking.selfBooked &&
-                      (job.booking.deliveryStatus === 'sent' ||
-                        job.booking.deliveryStatus === 'queued_offline' ||
-                        job.booking.status === 'accepted' ||
-                        job.booking.status === 'rejected' ||
-                        job.booking.status === 'cancelled' ||
-                        Boolean(job.booking.bookingRequestId))
-                  )
-                  const pricing = getJobPricingBreakdown(job.services)
-                  const awaitingParts = getAwaitingPartsForJob(job)
-                  const isStaffCardView = isShop
-                  const canManageAwaitingParts =
-                    isStaffCardView &&
-                    st === 'AwaitingParts' &&
-                    !isReadOnly &&
-                    !localFirst.isJobWorkLocked(job, role)
-                  const hideCardBodyForAwaitingParts =
-                    canManageAwaitingParts && awaitingParts.length > 0
+                  const todoDateLabel = job.ToDo ? formatTodoDate(job.ToDo) : ''
                   const jobHref = preserveEmulatorQuery(`/job/${job.id}`)
-                  const bookingStatusBadge =
-                    job.booking && !job.booking.selfBooked
-                      ? job.booking.status === 'accepted'
-                        ? job.booking.instantBooked
-                          ? `<span class="shared-badge" data-testid="job-card-instant-booking-badge">&#9889; Instant Booking${job.booking.instantBookingSince ? ` (since ${escapeAttr(job.booking.instantBookingSince)})` : ''}</span>`
-                          : ''
-                        : job.booking.status === 'cancelled'
-                          ? `<span class="shared-badge" data-testid="job-card-cancelled-badge" style="background: rgba(220, 38, 38, 0.14); color: #b91c1c;">&#10060; Cancelled</span>`
-                          : job.booking.status === 'rejected'
-                            ? `<span class="shared-badge" style="background: rgba(220, 38, 38, 0.14); color: #b91c1c;">&#10060; Rejected</span>`
-                            : job.booking.deliveryStatus === 'sent'
-                              ? `<span class="shared-badge" data-testid="booking-delivery-badge">&#128232; Sent to ${escapeAttr(job.booking.shopName || job.shopName || 'Bike Shop')} &mdash; Pending Approval</span>`
-                              : job.booking.deliveryStatus === 'queued_offline'
-                                ? `<span class="local-badge" data-testid="booking-delivery-badge">&#128225; Saved Offline &mdash; Will Auto-Send</span>`
-                                : `<span class="local-badge">&#9203; Pending Shop Confirmation</span>`
-                      : ''
-                  const hasBookingMeta = Boolean(
-                    job.booking &&
-                      !job.booking.selfBooked &&
-                      (bookingStatusBadge ||
-                        job.booking.customerDropOffTime ||
-                        job.booking.shopConfirmedTime ||
-                        ((job.booking.status === 'rejected' || job.booking.status === 'cancelled') &&
-                          (job.booking.cancellationReason || job.booking.rejectionReason)))
-                  )
 
                   return `
                     <article
-                      class="card edit-card job-card"
+                      class="card edit-card job-card job-card-minimal"
                       data-job-id="${job.id}"
                       data-job-href="${escapeAttr(jobHref)}"
                       tabindex="0"
                       style="border-left: 5px solid ${escapeAttr(bikeColor)};"
                     >
                       <div class="job-card-header">
-                        <div>
+                        <div class="job-card-main">
                           <a
                             href="/job/${job.id}"
                             class="bike-color-pill job-card-title-link"
@@ -171,134 +142,35 @@ export function renderJobsListInnerHtml({
                               : ''
                           }
                           ${
-                            isSignedOff
-                              ? `<span class="signoff-verified-badge" data-testid="job-card-signoff-badge">&#9989; Signed Off</span>`
-                              : ''
-                          }
-                          ${
                             job.customer?.name
-                              ? `<span class="job-customer-name"> ${escapeAttr(job.customer.name)}</span>`
+                              ? `<span class="job-customer-name">${escapeAttr(job.customer.name)}</span>`
                               : ''
                           }
                           ${
-                            (() => {
-                              const displayPhone =
-                                job.phone ||
-                                job.customer?.phone ||
-                                linkedBike?.phone ||
-                                linkedBike?.customer?.phone ||
-                                ''
-                              return displayPhone
-                                ? `<span class="local-badge" data-testid="job-phone-badge">&#128222; ${escapeAttr(displayPhone)}</span>`
-                                : ''
-                            })()
-                          }
-                          ${
-                            isPreSharedShopBooking
-                              ? ''
-                              : isShared
-                                ? `<span class="shared-badge" title="Shared job">
-                                    &#128274; ${
-                                      isCustomer && isReadOnly
-                                        ? 'Live Shop Tracking'
-                                        : isShop
-                                          ? 'Tracking QR Active'
-                                          : 'Shared'
-                                    }
-                                  </span>`
-                                : !(isCustomer && job.booking && !job.booking.selfBooked)
-                                  ? '<span class="local-badge">Local Only</span>'
-                                  : ''
-                          }
-                        </div>
-                        <div class="job-status-Wrap">
-                          ${
-                            !isReadOnly && isShop && allowedCardStatuses.length > 1
-                              ? `
-                            <select class="form-select status-select" data-action="change-status" data-job-id="${job.id}">
-                              ${allowedCardStatuses
-                                .map(
-                                  (s) =>
-                                    `<option value="${s}" ${s === st ? 'selected' : ''}>${s}</option>`
-                                )
-                                .join('')}
-                            </select>
-                          `
-                              : `<span class="status-pill status-${st}">${st}</span>`
-                          }
-                        </div>
-                      </div>
-
-                      <div class="card-text job-card-body">
-                        ${
-                          canManageAwaitingParts
-                            ? renderAwaitingPartsHtml(job, {
-                                canEdit: true,
-                                variant: 'card'
-                              })
-                            : ''
-                        }
-                        ${
-                          hideCardBodyForAwaitingParts
-                            ? ''
-                            : `
-                        ${job.description ? `<p class="job-desc">${escapeAttr(job.description)}</p>` : ''}
-                        <div class="job-meta-row">
-                          <span><strong>Total:</strong> ${calcPrice(job.services, app)}</span>
-                          <span><strong>Parts:</strong> ${formatMoney(pricing.partsTotal, app)}</span>
-                          <span><strong>Labour:</strong> ${formatMoney(pricing.labourTotal, app)}</span>
-                          ${job.due ? `<span><strong>Due:</strong> ${job.due}</span>` : ''}
-                        </div>
-                        ${
-                          hasBookingMeta
-                            ? `<div class="job-meta-row" data-testid="job-card-booking-${escapeAttr(job.id)}" style="margin-top: 6px; padding: 6px 8px; background: rgba(15,23,42,0.04); border-radius: 6px; flex-wrap: wrap; gap: 8px;">
-                                ${bookingStatusBadge}
-                                ${
-                                  job.booking.customerDropOffTime
-                                    ? `<span><strong>Customer drop-off:</strong> ${escapeAttr(job.booking.customerDropOffTime)}</span>`
-                                    : ''
-                                }
-                                ${
-                                  job.booking.shopConfirmedTime
-                                    ? `<span><strong>Shop confirmed time:</strong> ${escapeAttr(job.booking.shopConfirmedTime)}</span>`
-                                    : ''
-                                }
-                                ${
-                                  (job.booking.status === 'rejected' ||
-                                    job.booking.status === 'cancelled') &&
-                                  (job.booking.cancellationReason || job.booking.rejectionReason)
-                                    ? `<span><strong>Reason:</strong> ${escapeAttr(job.booking.cancellationReason || job.booking.rejectionReason)}</span>`
-                                    : ''
-                                }
-                                ${
-                                  isShop &&
-                                  job.booking.status === 'accepted' &&
-                                  job.booking.instantBooked &&
-                                  !isSignedOff
-                                    ? `<a href="${escapeAttr(jobHref)}" class="btn btn-secondary btn-sm" data-testid="btn-card-manage-instant-${escapeAttr(job.id)}">Reschedule / Cancel</a>`
-                                    : ''
-                                }
-                              </div>`
-                            : job.booking?.shopConfirmedTime || job.booking?.customerDropOffTime
-                              ? `<div class="job-meta-row" style="margin-top: 4px;">
-                                  <span><strong>Drop-off:</strong> ${escapeAttr(job.booking.shopConfirmedTime || job.booking.customerDropOffTime)}</span>
-                                </div>`
+                            todoDateLabel
+                              ? `<span class="job-todo-date" data-testid="job-todo-date">${escapeAttr(todoDateLabel)}</span>`
                               : ''
-                        }
-                        ${
-                          job.services && job.services.length
-                            ? `<div class="job-services-summary">
-                                <strong>Items:</strong> ${job.services
+                          }
+                        </div>
+                        <div class="job-card-right">
+                          <span class="job-card-total">${calcPrice(job.services, app)}</span>
+                          <div class="job-status-Wrap">
+                            ${
+                              !isReadOnly && isShop && allowedCardStatuses.length > 1
+                                ? `
+                              <select class="form-select status-select" data-action="change-status" data-job-id="${job.id}">
+                                ${allowedCardStatuses
                                   .map(
                                     (s) =>
-                                      `${escapeHtml(s.title)}${s.type === 'labour' ? ' [Labour]' : ''} (${formatMoney((s.price || 0) * (s.num || 1), app)})`
+                                      `<option value="${s}" ${s === st ? 'selected' : ''}>${s}</option>`
                                   )
-                                  .join(', ')}
-                              </div>`
-                            : ''
-                        }
-                        `
-                        }
+                                  .join('')}
+                              </select>
+                            `
+                                : `<span class="status-pill status-${st}">${st}</span>`
+                            }
+                          </div>
+                        </div>
                       </div>
                     </article>
                   `
@@ -345,6 +217,20 @@ export function renderJobsListInnerHtml({
         `
             : ''
         }
+        ${
+          isShop && searchQuery.trim() && !includeFiledInSearch && filedSearchMatchesCount > 0
+            ? `<div style="text-align: center; margin-top: 10px;">
+                <button
+                  type="button"
+                  id="btn-include-filed-search"
+                  data-testid="btn-include-filed-search"
+                  class="btn btn-secondary"
+                >
+                  Show more results (${filedSearchMatchesCount} archived)
+                </button>
+              </div>`
+            : ''
+        }
   `
 }
 
@@ -356,7 +242,7 @@ export function renderJobsDashboardHtml({
   customerDrillPath, customerIndex, customerSearchQuery, deskCheckInKeyReady,
   deskCheckInPrintPlacard, displayName, editingBikeId, editingCustomerId,
   editingPartId, editingShopPageId, expandedBikeHistoryId, expandedCustomerId,
-  filteredChatMatches = [], filteredCustomers, filteredJobs, filteredParts = [], filteredPendingJobs, historyCountByBikeId, isBikesCollapsed,
+  filedSearchMatchesCount = 0, filteredChatMatches = [], filteredCustomers, filteredJobs, filteredParts = [], filteredPendingJobs, historyCountByBikeId, includeFiledInSearch = false, isBikesCollapsed,
   jobsByBikeId, partsCatPath, partsCatalogue, partsSearchQuery, richSearchCards = null,
   shareModalPrintMode, showAddBikeForm, showAddCustomerForm, showCustomersPanel,
   showDeskCheckInModal, showImportForm, showPartsCatalogue, showPendingSection,
@@ -726,11 +612,13 @@ export function renderJobsDashboardHtml({
         ${renderJobsListInnerHtml({
           app,
           bikeById,
+          filedSearchMatchesCount,
           filteredChatMatches,
           filteredCustomers,
           filteredJobs,
           filteredParts,
           filteredPendingJobs,
+          includeFiledInSearch,
           isCustomer,
           isShop,
           partsCatPath,

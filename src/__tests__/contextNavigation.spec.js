@@ -9,6 +9,8 @@ import {
   renderContextNavigationMenu
 } from '../views/contextNavigation.js'
 import { renderJobView } from '../views/JobView.js'
+import { renderJobsView } from '../views/JobsView.js'
+import { getStatus } from '../core/geoPricing.js'
 import { createTestContextMenuApp, resetTestEnv } from './testSetup.js'
 
 describe('Context navigation menu', () => {
@@ -103,6 +105,7 @@ describe('Context navigation menu', () => {
       'invoice',
       'print-tag',
       'print-receipt',
+      'archive-job',
       'delete-job'
     ])
 
@@ -114,6 +117,7 @@ describe('Context navigation menu', () => {
       'invoice',
       'print-tag',
       'print-receipt',
+      'archive-job',
       'delete-job'
     ])
 
@@ -129,6 +133,7 @@ describe('Context navigation menu', () => {
       'invoice',
       'print-tag',
       'print-receipt',
+      'archive-job',
       'delete-job'
     ])
 
@@ -146,6 +151,7 @@ describe('Context navigation menu', () => {
       'nav-menu-invoice',
       'nav-menu-print-tag',
       'nav-menu-print-receipt',
+      'nav-menu-archive-job',
       'nav-menu-delete-job'
     ])
     expect(menuEl.querySelectorAll('[data-testid="nav-menu-role"]').length).toBe(1)
@@ -235,5 +241,113 @@ describe('Context navigation menu', () => {
     expect(getBackNavigationTarget('/chat', localFirst)).toBe('/jobs')
     expect(getBackNavigationTarget('/options', localFirst)).toBe('/jobs')
     expect(getBackNavigationTarget('/sync', localFirst)).toBe('/jobs')
+  })
+
+  it('archives a job from the JobView context menu into filed and hides it when already filed', async () => {
+    localFirst.setRole('shop', { displayName: 'Alex Owner', shopName: 'Camden Cycles' })
+    await localFirst.saveJob({
+      id: 'job_archive_1',
+      name: 'Kona Rove',
+      status: 'Collected',
+      services: []
+    })
+
+    const pushed = []
+    const app = createTestContextMenuApp({ router: { push: (url) => pushed.push(url) } })
+    const container = document.createElement('div')
+    const cleanup = renderJobView(container, app, { id: 'job_archive_1' })
+
+    const archiveBtn = app.contextMenuEl.querySelector('[data-testid="nav-menu-archive-job"]')
+    expect(archiveBtn).not.toBeNull()
+    expect(archiveBtn.textContent).toBe('Archive Job')
+
+    archiveBtn.click()
+    await Promise.resolve()
+    await Promise.resolve()
+
+    const updated = localFirst.state.jobs.find((j) => j.id === 'job_archive_1')
+    expect(getStatus(updated)).toBe('filed')
+    expect(pushed).toContain('/jobs')
+    expect(getJobContextNavigationItems(localFirst, updated).some((i) => i.id === 'archive-job')).toBe(
+      false
+    )
+
+    cleanup()
+  })
+
+  it('excludes filed jobs from search results until more results are requested', async () => {
+    localFirst.setRole('shop', { displayName: 'Alex Owner', shopName: 'Camden Cycles' })
+    await localFirst.saveJob({
+      id: 'job_active_trek',
+      name: 'Trek Domane Active',
+      status: 'ToDo',
+      services: []
+    })
+    await localFirst.saveJob({
+      id: 'job_filed_trek',
+      name: 'Trek Domane Archived',
+      status: 'filed',
+      services: []
+    })
+
+    const container = document.createElement('div')
+    document.body.appendChild(container)
+    const cleanup = renderJobsView(container, { route: { query: { status: 'ToDo' } } })
+
+    const searchInput = container.querySelector('#jobs-search-input')
+    searchInput.value = 'Trek Domane'
+    searchInput.dispatchEvent(new Event('input', { bubbles: true }))
+
+    let cards = Array.from(container.querySelectorAll('.job-card'))
+    expect(cards.map((c) => c.getAttribute('data-job-id'))).toEqual(['job_active_trek'])
+
+    const moreBtn = container.querySelector('[data-testid="btn-include-filed-search"]')
+    expect(moreBtn).not.toBeNull()
+    expect(moreBtn.textContent).toContain('1 archived')
+
+    moreBtn.click()
+    cards = Array.from(container.querySelectorAll('.job-card'))
+    expect(cards.map((c) => c.getAttribute('data-job-id'))).toEqual([
+      'job_active_trek',
+      'job_filed_trek'
+    ])
+    expect(container.querySelector('[data-testid="btn-include-filed-search"]')).toBeNull()
+
+    // Changing search resets includeFiledInSearch
+    searchInput.value = 'Trek'
+    searchInput.dispatchEvent(new Event('input', { bubbles: true }))
+    cards = Array.from(container.querySelectorAll('.job-card'))
+    expect(cards.map((c) => c.getAttribute('data-job-id'))).toEqual(['job_active_trek'])
+    expect(container.querySelector('[data-testid="btn-include-filed-search"]')).not.toBeNull()
+
+    cleanup()
+    container.remove()
+  })
+
+  it('automatically moves jobs collected more than 90 days ago to filed', async () => {
+    localFirst.setRole('shop', { displayName: 'Alex Owner', shopName: 'Camden Cycles' })
+    const nowMs = Date.now()
+    const hashForDaysAgo = (days) =>
+      Math.floor((nowMs - days * 24 * 60 * 60 * 1000) / (15 * 60 * 1000)).toString(36)
+
+    await localFirst.saveJob({
+      id: 'job_collected_91d',
+      name: 'Old Collected Bike',
+      Collected: hashForDaysAgo(91),
+      services: []
+    })
+    await localFirst.saveJob({
+      id: 'job_collected_89d',
+      name: 'Recent Collected Bike',
+      Collected: hashForDaysAgo(89),
+      services: []
+    })
+
+    const archivedIds = localFirst.autoFileOldCollectedJobs(nowMs)
+    expect(archivedIds).toEqual(['job_collected_91d'])
+    expect(getStatus(localFirst.state.jobs.find((j) => j.id === 'job_collected_91d'))).toBe('filed')
+    expect(getStatus(localFirst.state.jobs.find((j) => j.id === 'job_collected_89d'))).toBe(
+      'Collected'
+    )
   })
 })

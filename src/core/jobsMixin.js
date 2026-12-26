@@ -1,4 +1,4 @@
-import { STATUSES, hashNow, normalizeJobStatus, getStatus } from './geoPricing.js'
+import { STATUSES, hashNow, normalizeJobStatus, getStatus, statusHashToMs } from './geoPricing.js'
 import { createInitialState } from './stateSchema.js'
 import { logger } from './logger.js'
 import { syncJobPartStates } from './partEvents.js'
@@ -344,6 +344,62 @@ export class JobsMethods {
     return this.saveJob(job, {
       allowPostSignOffMetadataUpdate: this.isJobSignedOff(job)
     })
+  }
+
+  autoFileOldCollectedJobs(nowMs = Date.now()) {
+    if (!this.state || !Array.isArray(this.state.jobs) || !this.isWorkshopStaffRole()) {
+      return []
+    }
+    const HASH_UNIT_MS = 15 * 60 * 1000
+    const NINETY_DAYS_MS = 90 * 24 * 60 * 60 * 1000
+    const archivedIds = []
+    const todayKey = this.getTodayKey()
+
+    for (const job of this.state.jobs) {
+      if (!job || (job.sharing && job.sharing.readOnly)) continue
+      if (getStatus(job) !== 'Collected') continue
+      if (!this.canUpdateJobStatusTo(job, 'filed')) continue
+
+      const collectedAtMs =
+        statusHashToMs(job.Collected) || Number(job.signOff?.signedAt || job.updatedAt || 0)
+
+      if (!collectedAtMs || nowMs - collectedAtMs <= NINETY_DAYS_MS) continue
+
+      const currentMaxHash = STATUSES.reduce((maxH, st) => {
+        if (job[st] && job[st] >= maxH) return job[st]
+        return maxH
+      }, '')
+      let nextHash = Math.floor(nowMs / HASH_UNIT_MS).toString(36)
+      if (currentMaxHash && nextHash <= currentMaxHash) {
+        nextHash = (parseInt(currentMaxHash, 36) + 1).toString(36)
+      }
+
+      job.filed = nextHash
+      job.status = 'filed'
+      const prevJobUpdated = Number(job.updatedAt || 0) || 0
+      job.updatedAt = Math.max(nowMs, prevJobUpdated + 1)
+
+      if (!job.logs) job.logs = {}
+      const existingLog = job.logs[todayKey] || { count: 0, note: '' }
+      const autoNote = '[filed] Automatically archived after 90 days in Collected'
+      job.logs[todayKey] = {
+        count: (existingLog.count || 0) + 1,
+        note: existingLog.note ? `${existingLog.note} • ${autoNote}` : autoNote,
+        status: 'filed'
+      }
+
+      this.recordUpdateEvent({
+        type: 'habit_upsert',
+        habitId: job.id,
+        habitData: this._serializeHabit(job)
+      })
+      archivedIds.push(job.id)
+    }
+
+    if (archivedIds.length > 0) {
+      this.saveState()
+    }
+    return archivedIds
   }
 
   updateJobDropOffTime(jobId, customerDropOffTime) {

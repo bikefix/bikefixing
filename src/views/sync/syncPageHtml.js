@@ -1,4 +1,5 @@
 import localFirst from '../../localFirst.js'
+import { isBlankOrGenericDisplayName } from '../../core/geoPricing.js'
 import { formatGeohashAreaHint } from '../../postcodeLookup.js'
 import { renderProfileConflictCardHtml } from '../../conflictPrompt.js'
 import {
@@ -8,6 +9,103 @@ import {
   roleIconFor,
   getShopStorefrontPath
 } from '../viewUtils.js'
+
+const SPKI_P256_PUBLIC_KEY_PREFIX = 'MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE'
+
+const IGNORED_CHAT_DEVICE_NAMES = new Set([
+  'participant',
+  'other user',
+  'you',
+  'user',
+  'local',
+  'this device'
+])
+
+function longestCommonPrefixLength(a, b) {
+  const limit = Math.min(a.length, b.length)
+  let i = 0
+  while (i < limit && a.charCodeAt(i) === b.charCodeAt(i)) i += 1
+  return i
+}
+
+export function formatUniqueDeviceKey(key, allKeys = [], { headChars = 12, tailChars = 8 } = {}) {
+  const target = String(key || '').trim()
+  if (!target) return ''
+
+  const others = Array.from(
+    new Set(
+      (Array.isArray(allKeys) ? allKeys : [])
+        .map((k) => String(k || '').trim())
+        .filter((k) => k && k !== target)
+    )
+  )
+
+  let start = target.startsWith(SPKI_P256_PUBLIC_KEY_PREFIX)
+    ? SPKI_P256_PUBLIC_KEY_PREFIX.length
+    : 0
+  let maxDiffIndex = start
+
+  if (others.length > 0) {
+    let sharedPrefix = target.length
+    for (const other of others) {
+      const lcp = longestCommonPrefixLength(target, other)
+      if (lcp < sharedPrefix) sharedPrefix = lcp
+      if (lcp > maxDiffIndex) maxDiffIndex = lcp
+    }
+    if (sharedPrefix > start) start = sharedPrefix
+  }
+
+  if (start >= target.length) {
+    start = Math.max(0, target.length - headChars)
+  }
+
+  const effectiveHead = Math.max(headChars, maxDiffIndex - start + 4)
+  const prefixEllipsis = start > 0 ? '...' : ''
+  const remainder = target.slice(start)
+
+  if (remainder.length <= effectiveHead + tailChars + 3) {
+    return `${prefixEllipsis}${remainder}`
+  }
+  return `${prefixEllipsis}${remainder.slice(0, effectiveHead)}...${remainder.slice(-tailChars)}`
+}
+
+export function collectChatDeviceNames(state) {
+  const bestByKey = new Map()
+  const threads = [
+    ...(Array.isArray(state?.jobs) ? state.jobs : []),
+    ...(Array.isArray(state?.directChats) ? state.directChats : [])
+  ]
+  threads.forEach((thread) => {
+    const chat = thread?.chat
+    if (!chat || typeof chat !== 'object') return
+    Object.values(chat).forEach((entry) => {
+      if (!entry || typeof entry !== 'object') return
+      const key = String(entry.senderPublicKey || entry.writerPublicKey || '').trim()
+      if (!key) return
+      const rawName =
+        entry.type === 'conversation_ended'
+          ? entry.endedByName || entry.senderName
+          : entry.senderName || entry.endedByName
+      const name = String(rawName || '').trim()
+      const lower = name.toLowerCase()
+      if (
+        isBlankOrGenericDisplayName(name) ||
+        IGNORED_CHAT_DEVICE_NAMES.has(lower) ||
+        lower.startsWith('participant (')
+      ) {
+        return
+      }
+      const timestamp = Number(entry.timestamp || 0) || 0
+      const prev = bestByKey.get(key)
+      if (!prev || timestamp >= prev.timestamp) {
+        bestByKey.set(key, { name, timestamp })
+      }
+    })
+  })
+  const namesByKey = new Map()
+  bestByKey.forEach((entry, key) => namesByKey.set(key, entry.name))
+  return namesByKey
+}
 
 function formatApproxSize(bytes) {
   const n = Number(bytes) || 0
@@ -584,6 +682,7 @@ export function renderSyncPageHtml({
               ? deviceStatus.revokedPublicKeys
               : []
             const registry = localFirst.SyncManager?.getRegisteredDevices?.() || []
+            const chatNamesByKey = collectChatDeviceNames(localFirst.state)
             const combinedKeys = Array.from(new Set([
               ownerKey,
               ...allowedKeys,
@@ -603,15 +702,21 @@ export function renderSyncPageHtml({
                 !revokedKeys.includes(key) &&
                 (allowedKeys.includes(key) || key === ownerKey || (!ownerKey && key === publicKeyStr))
               const isCurrent = key === publicKeyStr
-              const shortKey = `${key.slice(0, 12)}...${key.slice(-8)}`
-              const displayLabel = meta?.name || (key === ownerKey ? 'Channel Owner' : 'Paired Device')
+              const shortKey = formatUniqueDeviceKey(key, combinedKeys)
+              const registryName = meta?.name && meta.name !== 'This device' ? meta.name : ''
+              const displayLabel =
+                registryName ||
+                chatNamesByKey.get(key) ||
+                meta?.name ||
+                (key === ownerKey ? 'Channel Owner' : 'Paired Device')
+              const roleMeta = key === ownerKey && displayLabel !== 'Channel Owner' ? 'Channel Owner &bull; ' : ''
               return `
                 <div data-testid="sync-device-${escapeAttr(key)}" style="display:flex; justify-content:space-between; align-items:center; gap:10px; padding:8px 0; border-top:1px solid var(--border-dark);">
                   <div style="min-width:0;">
                     <strong>${escapeHtml(displayLabel)}</strong>
                     ${isCurrent ? '<span class="local-badge" style="margin-left:6px;">This device</span>' : ''}
-                    <div class="panel-hint" style="overflow:hidden; text-overflow:ellipsis;">
-                      ${escapeHtml(shortKey)} &bull; ${active ? 'Authorized' : 'Revoked'}
+                    <div class="panel-hint" style="overflow:hidden; text-overflow:ellipsis;" title="${escapeAttr(key)}">
+                      ${escapeHtml(shortKey)} &bull; ${roleMeta}${active ? 'Authorized' : 'Revoked'}
                     </div>
                   </div>
                   ${
@@ -671,7 +776,7 @@ export function renderSyncPageHtml({
                   <div data-testid="inline-revoke-device-form" style="margin:8px 0; padding:10px; border-radius:6px; background: rgba(248, 81, 73, 0.1); border: 1px solid rgba(248, 81, 73, 0.35);">
                     <div style="font-size:0.85rem; margin-bottom:6px;">
                       <strong>Revoke ${escapeHtml(pendingRevokeTarget.label || 'Paired Device')}</strong>
-                      (<code>${escapeHtml(`${pendingRevokeTarget.publicKey.slice(0, 12)}...${pendingRevokeTarget.publicKey.slice(-8)}`)}</code>):
+                      (<code>${escapeHtml(formatUniqueDeviceKey(pendingRevokeTarget.publicKey, combinedKeys))}</code>):
                       Enter your 24-digit recovery code to remove this device and update the sync passphrase.
                     </div>
                     <div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center;">
@@ -746,7 +851,7 @@ export function renderSyncPageHtml({
               </button>
               <label class="btn btn-secondary btn-sm" style="cursor: pointer;">
                 Import Backup File
-                <input type="file" id="input-import-backup" accept=".json,.txt" style="display: none;" />
+                <input type="file" id="input-import-backup" accept=".json,.jsonl,.txt" style="display: none;" />
               </label>
             </div>
             ${

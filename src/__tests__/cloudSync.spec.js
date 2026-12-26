@@ -3,8 +3,14 @@ import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { resetTestEnv } from './testSetup.js'
 import localFirst from '../localFirst.js'
 import { CryptoKeys, E2EE } from '../crypto.js'
+import { parseBackupFile } from '../core/backupCodec.js'
 import { STORAGE_KEYS, SIGNING_CONTRACTS } from '../core/constants.js'
 import { renderSyncView } from '../views/SyncView.js'
+import {
+  renderSyncPageHtml,
+  formatUniqueDeviceKey,
+  collectChatDeviceNames
+} from '../views/sync/syncPageHtml.js'
 import { createLanSyncServer, buildLanSyncSignaturePayload, buildLanRevokePayload } from '../../scripts/lan-sync-server.js'
 
 describe('Sync, Encryption, LAN & Conflict Resolution — encrypted backup, chunking & revocation', () => {
@@ -352,18 +358,30 @@ describe('Sync, Encryption, LAN & Conflict Resolution — encrypted backup, chun
       syncEl.querySelector('#btn-export-backup').click()
       await vi.waitFor(() => expect(lastDownloadedBlob).not.toBeNull())
       const plainJsonText = await readBlobAsText(lastDownloadedBlob)
-      const plainObj = JSON.parse(plainJsonText)
+      const { payload: plainObj, stats: plainStats } = await parseBackupFile(plainJsonText)
+      expect(plainStats.format).toBe('bikefix-jsonl-v1')
+      expect(plainStats.encrypted).toBe(false)
+      expect(plainStats.rsPresent).toBe(true)
       expect(plainObj.shopOwnerKeypair).toBeUndefined()
+      expect(plainJsonText).not.toContain('shopOwnerKeypair')
 
-      // Encrypted backup export MUST include shopOwnerKeypair inside ENC: ciphertext!
+      // Encrypted backup export MUST include shopOwnerKeypair inside ENC: ciphertext lines!
       lastDownloadedBlob = null
       const backupPass = 'OwnerKeyBackupPass2026!'
       syncEl.querySelector('#backup-passphrase').value = backupPass
       syncEl.querySelector('#btn-export-backup').click()
       await vi.waitFor(() => expect(lastDownloadedBlob).not.toBeNull())
       const encBackupText = await readBlobAsText(lastDownloadedBlob)
-      expect(encBackupText.startsWith('ENC:')).toBe(true)
-      const decryptedBackup = await E2EE.decrypt(encBackupText, backupPass)
+      expect(encBackupText).toContain('\nENC:')
+      expect(encBackupText).not.toContain('shopOwnerKeypair')
+      expect(encBackupText).not.toContain('Camden Cycles')
+      const { payload: decryptedBackup, stats: encStats } = await parseBackupFile(
+        encBackupText,
+        backupPass
+      )
+      expect(encStats.format).toBe('bikefix-jsonl-v1')
+      expect(encStats.encrypted).toBe(true)
+      expect(encStats.rsPresent).toBe(true)
       expect(decryptedBackup.shopOwnerKeypair?.publicKeySpki).toBe(ownerKp.publicKeyBase64)
       expect(decryptedBackup.shopOwnerKeypair?.privateKeyJwk).toBeTruthy()
       cleanupSync()
@@ -965,6 +983,108 @@ describe('Sync, Encryption, LAN & Conflict Resolution — encrypted backup, chun
       localFirst.SyncTargets.Firestore.init = origInit
       localFirst.SyncTargets.Firestore.db = origDb
     }
+  })
+
+  it('labels Connected Devices with chat sender names and starts displayed keys at their unique portion', () => {
+    const spkiPrefix = 'MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE'
+    const ownerKey = `${spkiPrefix}AlphaOwnerKey1234567890abcdefghijklmnopABCDEFGHIJKLMNOPQRSTUVWXyz12345678901234567890==`
+    const mechKey = `${spkiPrefix}BetaMechanicKey9876543210zyxwvutsrqponmZYXWVUTSRQPONMLKJIHGFEDcba09876543210987654321==`
+    const silentKey = `${spkiPrefix}GammaSilentKey1111222233334444555566667777888899990000AAAABBBBCCCCDDDDEEEEFFFFGGGGHHHH==`
+
+    // Single P-256 key still strips the shared SPKI DER prefix
+    expect(formatUniqueDeviceKey(ownerKey, [ownerKey])).toBe('...AlphaOwnerKe...567890==')
+    // Multiple keys with identical prefix start right where they diverge
+    expect(formatUniqueDeviceKey(mechKey, [ownerKey, mechKey, silentKey])).toBe('...BetaMechanic...654321==')
+    // Keys with an even longer shared prefix extend past where they diverge
+    const sharedLongA = `${spkiPrefix}SAME1234567890123456AAAAtrailing000011112222333344445555666677778888==`
+    const sharedLongB = `${spkiPrefix}SAME1234567890123456BBBBtrailing000011112222333344445555666677779999==`
+    const sharedLongC = `${spkiPrefix}DIFF9999999999999999CCCCtrailing000011112222333344445555666677770000==`
+    expect(formatUniqueDeviceKey(sharedLongA, [sharedLongA, sharedLongB, sharedLongC])).toContain('AAAA')
+    expect(formatUniqueDeviceKey(sharedLongB, [sharedLongA, sharedLongB, sharedLongC])).toContain('BBBB')
+    expect(formatUniqueDeviceKey(sharedLongC, [sharedLongA, sharedLongB, sharedLongC])).toMatch(/^\.\.\.DIFF/)
+
+    localFirst.resetState()
+    localFirst.state.jobs = [
+      {
+        id: 'job_chat_names',
+        chat: {
+          m1: { senderPublicKey: mechKey, senderName: 'Sam Old', timestamp: 100 },
+          m2: { senderPublicKey: mechKey, senderName: 'Sam Wrench', timestamp: 200 },
+          m3: { senderPublicKey: mechKey, senderName: 'Participant', timestamp: 300 },
+          m4: { senderPublicKey: ownerKey, senderName: 'Alice Owner', timestamp: 250 },
+          m5: { senderPublicKey: silentKey, senderName: 'Workshop', timestamp: 150 }
+        }
+      }
+    ]
+    localFirst.state.directChats = [
+      {
+        id: 'dc_chat_names',
+        chat: {
+          d1: { writerPublicKey: mechKey, senderName: 'Sam Latest', timestamp: 400 }
+        }
+      }
+    ]
+
+    const namesMap = collectChatDeviceNames(localFirst.state)
+    expect(namesMap.get(ownerKey)).toBe('Alice Owner')
+    expect(namesMap.get(mechKey)).toBe('Sam Latest')
+    expect(namesMap.has(silentKey)).toBe(false)
+
+    const html = renderSyncPageHtml({
+      cachedIdbPublicShops: [],
+      conflictStrategy: 'local',
+      deviceStatus: {
+        ownerPublicKey: ownerKey,
+        allowedPublicKeys: [ownerKey, mechKey, silentKey],
+        revokedPublicKeys: [],
+        hasRecoveryCode: false
+      },
+      displayedPassphrase: '',
+      displayedSyncCode: 'TEST-CH',
+      feedbackMsg: '',
+      feedbackType: 'info',
+      firestoreEnabled: true,
+      hasPassphrase: false,
+      isShareMode: false,
+      lanDiscoveryStatus: '',
+      lanEnabled: false,
+      lanUrl: '',
+      oneTimeRecoveryCode: '',
+      pairedSummary: null,
+      pairingInProgress: false,
+      pairingUrl: '',
+      pendingImportBackup: null,
+      pendingRevokeTarget: { publicKey: mechKey, label: 'Sam Latest' },
+      publicKeyStr: ownerKey,
+      qrSvgHtml: '',
+      revokeInProgress: false,
+      showMasterPassphrase: false,
+      storageStatus: null,
+      syncCode: 'TEST-CH'
+    })
+
+    const container = document.createElement('div')
+    container.innerHTML = html
+
+    const ownerRow = container.querySelector(`[data-testid="sync-device-${ownerKey}"]`)
+    const mechRow = container.querySelector(`[data-testid="sync-device-${mechKey}"]`)
+    const silentRow = container.querySelector(`[data-testid="sync-device-${silentKey}"]`)
+
+    expect(ownerRow?.textContent).toContain('Alice Owner')
+    expect(ownerRow?.textContent).toContain('Channel Owner')
+    expect(ownerRow?.textContent).toContain('...AlphaOwnerKe...567890==')
+    expect(ownerRow?.textContent).not.toContain('MFkwEwYHKoZI')
+
+    expect(mechRow?.textContent).toContain('Sam Latest')
+    expect(mechRow?.textContent).toContain('...BetaMechanic...654321==')
+    expect(mechRow?.querySelector('[data-action="revoke-sync-device"]')?.getAttribute('data-device-label')).toBe('Sam Latest')
+
+    expect(silentRow?.textContent).toContain('Paired Device')
+    expect(silentRow?.textContent).toContain('...GammaSilentK...GGHHHH==')
+
+    const revokeForm = container.querySelector('[data-testid="inline-revoke-device-form"]')
+    expect(revokeForm?.textContent).toContain('...BetaMechanic...654321==')
+    expect(revokeForm?.textContent).not.toContain('MFkwEwYHKoZI')
   })
 
 })

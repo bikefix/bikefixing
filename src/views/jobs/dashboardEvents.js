@@ -1,4 +1,5 @@
 import localFirst from '../../localFirst.js'
+import { serializeBackupToJsonl } from '../../core/backupCodec.js'
 import { navigateApp, triggerFileDownload } from '../viewUtils.js'
 import { bindBikesPanelEvents } from './BikesPanel.js'
 import { bindCustomersPanelEvents } from './CustomersPanel.js'
@@ -68,24 +69,29 @@ export function bindJobsDashboardEvents(wrapper, ctx) {
     if (quickExportBtn) {
       quickExportBtn.addEventListener('click', () => {
         const payload = localFirst.getPayloadFromState()
-        const jsonStr = JSON.stringify(payload, null, 2)
-        try {
-          if (
-            typeof Blob !== 'undefined' &&
-            typeof URL !== 'undefined' &&
-            typeof URL.createObjectURL === 'function'
-          ) {
-            triggerFileDownload(jsonStr, `bikefix-backup-${localFirst.getTodayKey()}.json`)
-          }
-        } catch {
-          // ignore in headless/jsdom
-        }
-        try {
-          localStorage.setItem('bikefix_last_backup_at', String(Date.now()))
-        } catch {
-          // ignore
-        }
-        ctx.setBanner('Exported JSON backup!', 'success')
+        serializeBackupToJsonl(payload, { includeRS: true })
+          .then((jsonlStr) => {
+            try {
+              if (
+                typeof Blob !== 'undefined' &&
+                typeof URL !== 'undefined' &&
+                typeof URL.createObjectURL === 'function'
+              ) {
+                triggerFileDownload(jsonlStr, `bikefix-backup-${localFirst.getTodayKey()}.jsonl`)
+              }
+            } catch {
+              // ignore in headless/jsdom
+            }
+            try {
+              localStorage.setItem('bikefix_last_backup_at', String(Date.now()))
+            } catch {
+              // ignore
+            }
+            ctx.setBanner('Exported JSONL backup!', 'success')
+          })
+          .catch(() => {
+            ctx.setBanner('Could not export backup.', 'error')
+          })
       })
     }
 

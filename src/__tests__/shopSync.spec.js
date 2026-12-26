@@ -6,6 +6,7 @@ import { CryptoKeys } from '../crypto.js'
 import { STORAGE_KEYS } from '../core/constants.js'
 import { renderJobsView } from '../views/JobsView.js'
 import { renderSyncView } from '../views/SyncView.js'
+import { parseBackupFile } from '../core/backupCodec.js'
 import { renderHomeView } from '../views/HomeView.js'
 import { computeTargetDimensions } from '../imageProcessor.js'
 
@@ -581,7 +582,7 @@ describe('Public Shops, Map & Verification — shop sync, pictures & import/expo
             r.readAsText(blob)
           })
 
-    const singleShopBackup = JSON.parse(await readBlobText(downloadedFiles[0]))
+    const singleShopBackup = (await parseBackupFile(await readBlobText(downloadedFiles[0]))).payload
     expect(singleShopBackup.version).toBe(3)
     expect(singleShopBackup.exportedFromCache).toBe(true)
     expect(singleShopBackup.profile.shopName).toBe('Camden Bikefix')
@@ -595,7 +596,7 @@ describe('Public Shops, Map & Verification — shop sync, pictures & import/expo
     expect(singleShopBackup.shopPages[0].ownerPublicKey).toBeUndefined()
     expect(singleShopBackup.shopPages[0].signature).toBeUndefined()
 
-    const allCacheBackup = JSON.parse(await readBlobText(downloadedFiles[1]))
+    const allCacheBackup = (await parseBackupFile(await readBlobText(downloadedFiles[1]))).payload
     expect(allCacheBackup.parts.map((p) => p.id).sort()).toEqual([
       'p_camden_brake',
       'p_hackney_wheel'
@@ -725,7 +726,7 @@ describe('Public Shops, Map & Verification — shop sync, pictures & import/expo
       HTMLAnchorElement.prototype.click = origAnchorClick
     }
 
-    const parsedExport = JSON.parse(fullBackupJson)
+    const parsedExport = (await parseBackupFile(fullBackupJson)).payload
     expect(parsedExport.syncSettings).toEqual({
       syncCode: 'SHOP-CAMDEN1',
       enabledTargets: ['firestore', 'localLan'],

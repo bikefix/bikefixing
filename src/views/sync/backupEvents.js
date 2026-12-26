@@ -1,5 +1,6 @@
 import localFirst from '../../localFirst.js'
 import { formatUserError } from '../../core/errorMessages.js'
+import { parseBackupFile, serializeBackupToJsonl } from '../../core/backupCodec.js'
 import { triggerFileDownload } from '../viewUtils.js'
 
 export function bindBackupEvents(wrapper, ctx) {
@@ -55,15 +56,13 @@ export function bindBackupEvents(wrapper, ctx) {
         return
       }
       const pwd = wrapper.querySelector('#backup-passphrase')?.value.trim() || ''
-      const exportPromise = pwd
-        ? localFirst.E2EE.encrypt(payload, pwd)
-        : Promise.resolve(JSON.stringify(payload, null, 2))
+      const exportPromise = serializeBackupToJsonl(payload, { passphrase: pwd, includeRS: true })
       const slug = shopId
         ? String(shopId)
             .replace(/^shop_/, '')
             .replace(/[^a-z0-9_-]+/gi, '_')
         : 'all'
-      const filename = `bikefix_cache_${slug}_${localFirst.getTodayKey()}.json`
+      const filename = `bikefix_cache_${slug}_${localFirst.getTodayKey()}.jsonl`
       exportPromise
         .then((contentStr) => {
           triggerFileDownload(contentStr, filename)
@@ -280,12 +279,12 @@ export function bindBackupEvents(wrapper, ctx) {
                 )
                 .catch(() => basePayload)
             : Promise.resolve(basePayload)
-          ).then((enriched) => localFirst.E2EE.encrypt(enriched, pwd))
-        : Promise.resolve(JSON.stringify(basePayload, null, 2))
+          ).then((enriched) => serializeBackupToJsonl(enriched, { passphrase: pwd, includeRS: true }))
+        : serializeBackupToJsonl(basePayload, { passphrase: '', includeRS: true })
 
       exportPromise
         .then((contentStr) => {
-          triggerFileDownload(contentStr, `bikefix_backup_${localFirst.getTodayKey()}.json`)
+          triggerFileDownload(contentStr, `bikefix_backup_${localFirst.getTodayKey()}.jsonl`)
           ctx.setFeedback(
             pwd
               ? 'Passphrase-protected backup exported.'
@@ -322,19 +321,15 @@ export function bindBackupEvents(wrapper, ctx) {
         } catch {
           // ignore
         }
-        const rawText = String(ev.target?.result || '').trim()
-        if (!rawText) {
+        const rawText = String(ev.target?.result || '')
+        if (!rawText.trim()) {
           ctx.pendingImportBackup = null
           ctx.setFeedback(`"${fileName}" is empty — nothing to import.`, 'error')
           ctx.render()
           return
         }
-        const parsePromise = rawText.startsWith('ENC:')
-          ? localFirst.E2EE.decrypt(rawText, pwd)
-          : Promise.resolve().then(() => JSON.parse(rawText))
-
-        parsePromise
-          .then((imported) => {
+        parseBackupFile(rawText, pwd)
+          .then(({ payload: imported, stats }) => {
             if (!imported || typeof imported !== 'object' || Array.isArray(imported)) {
               throw new Error(
                 `"${fileName}" does not appear to be a valid Bikefix backup file.`
@@ -365,6 +360,7 @@ export function bindBackupEvents(wrapper, ctx) {
               fileName,
               payload: imported,
               summary,
+              stats,
               selection: {
                 profile: summary.hasProfile && !(summary.exportedFromCache && hasOwnShop),
                 parts: summary.partsCount > 0,
@@ -377,8 +373,24 @@ export function bindBackupEvents(wrapper, ctx) {
                 signingKey: summary.hasSigningKey
               }
             }
+            const recoveryNotes = []
+            if (stats?.rsRepairedBytes > 0) {
+              recoveryNotes.push(
+                `repaired ${stats.rsRepairedBytes} corrupted byte(s) via error correction`
+              )
+            }
+            if (stats?.truncated || stats?.skippedLines > 0) {
+              recoveryNotes.push(
+                `recovered ${stats.recoveredCount} record(s)` +
+                  (stats.skippedLines > 0
+                    ? `; skipped ${stats.skippedLines} incomplete/damaged line(s)`
+                    : ' (file ended early)')
+              )
+            }
             ctx.setFeedback(
-              `Loaded "${ctx.pendingImportBackup.fileName}". Select which data to import below.`,
+              recoveryNotes.length > 0
+                ? `Loaded "${ctx.pendingImportBackup.fileName}" (${recoveryNotes.join(' · ')}). Select which data to import below.`
+                : `Loaded "${ctx.pendingImportBackup.fileName}". Select which data to import below.`,
               'info'
             )
             ctx.render()

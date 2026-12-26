@@ -7,6 +7,7 @@ import {
 } from '../postcodeLookup.js'
 import { escapeAttr, escapeHtml, formatUserError, createGeohashMapController, preserveEmulatorQuery } from './viewUtils.js'
 import { attachShopDirectoryAssist } from '../core/ukDirectoryLookup.js'
+import { parseBackupFile } from '../core/backupCodec.js'
 
 export function renderRoleOnboarding(wrapper, onSelected, options = {}) {
   const {
@@ -386,7 +387,7 @@ function renderJoinWorkshopInstructions(wrapper, onSelected, options = {}) {
                   type="file"
                   id="join-workshop-input-import-backup"
                   data-testid="join-workshop-input-import-backup"
-                  accept=".json,.txt"
+                  accept=".json,.jsonl,.txt"
                   style="display: none;"
                 />
               </label>
@@ -437,20 +438,16 @@ function renderJoinWorkshopInstructions(wrapper, onSelected, options = {}) {
         } catch {
           // ignore
         }
-        const rawText = String(ev.target?.result || '').trim()
-        if (!rawText) {
+        const rawText = String(ev.target?.result || '')
+        if (!rawText.trim()) {
           pendingImportBackup = null
           feedbackText = `"${fileName}" is empty — nothing to import.`
           feedbackType = 'error'
           paint()
           return
         }
-        const parsePromise = rawText.startsWith('ENC:')
-          ? localFirst.E2EE.decrypt(rawText, pwd)
-          : Promise.resolve().then(() => JSON.parse(rawText))
-
-        parsePromise
-          .then((imported) => {
+        parseBackupFile(rawText, pwd)
+          .then(({ payload: imported, stats }) => {
             if (!imported || typeof imported !== 'object' || Array.isArray(imported)) {
               throw new Error(`"${fileName}" does not appear to be a valid Bikefix backup file.`)
             }
@@ -476,6 +473,7 @@ function renderJoinWorkshopInstructions(wrapper, onSelected, options = {}) {
               fileName,
               payload: imported,
               summary,
+              stats,
               selection: {
                 profile: summary.hasProfile,
                 parts: summary.partsCount > 0,
@@ -488,7 +486,24 @@ function renderJoinWorkshopInstructions(wrapper, onSelected, options = {}) {
                 signingKey: summary.hasSigningKey
               }
             }
-            feedbackText = `Loaded "${pendingImportBackup.fileName}". Select which data to import below.`
+            const recoveryNotes = []
+            if (stats?.rsRepairedBytes > 0) {
+              recoveryNotes.push(
+                `repaired ${stats.rsRepairedBytes} corrupted byte(s) via error correction`
+              )
+            }
+            if (stats?.truncated || stats?.skippedLines > 0) {
+              recoveryNotes.push(
+                `recovered ${stats.recoveredCount} record(s)` +
+                  (stats.skippedLines > 0
+                    ? `; skipped ${stats.skippedLines} incomplete/damaged line(s)`
+                    : ' (file ended early)')
+              )
+            }
+            feedbackText =
+              recoveryNotes.length > 0
+                ? `Loaded "${pendingImportBackup.fileName}" (${recoveryNotes.join(' · ')}). Select which data to import below.`
+                : `Loaded "${pendingImportBackup.fileName}". Select which data to import below.`
             feedbackType = 'info'
             paint()
           })

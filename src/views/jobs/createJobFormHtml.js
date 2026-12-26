@@ -347,8 +347,8 @@ export function renderCreateJobFormHtml({
             ${
               isShop
                 ? `
-              <button type="button" id="btn-save-to-todo-job" class="btn btn-secondary" data-testid="btn-save-to-todo-job">Save to To Do</button>
-              <button type="button" id="btn-save-to-booked-job" class="btn btn-primary" data-testid="btn-save-to-booked-job">Save to Booked</button>
+              <button type="button" id="btn-save-to-booked-job" class="btn btn-secondary" data-testid="btn-save-to-booked-job">Save to Booked</button>
+              <button type="button" id="btn-save-to-todo-job" class="btn btn-primary" data-testid="btn-save-to-todo-job">Save to To Do</button>
             `
                 : `
               <button type="button" id="btn-save-job" class="btn btn-primary" data-testid="btn-save-new-job">${

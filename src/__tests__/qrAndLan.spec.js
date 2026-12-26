@@ -194,7 +194,7 @@ describe('Sync, Encryption, LAN & Conflict Resolution — QR, LAN & device setti
     }
   })
 
-  it('shows a Data Safety warning until sync or backup export, and renders printable Frame Tags & Customer Receipts', () => {
+  it('shows a Data Safety warning until sync or backup export, and renders printable Frame Tags & Customer Receipts', async () => {
     localFirst.setRole('shop', { displayName: 'Camden Bikefix', geohash: 'gcpvj0du' })
     localFirst.saveHabit({
       id: 'job_print_1',
@@ -218,8 +218,10 @@ describe('Sync, Encryption, LAN & Conflict Resolution — QR, LAN & device setti
 
     // Clicking Export Backup records backup timestamp and clears the warning
     jobsContainer.querySelector('[data-testid="btn-quick-export-backup"]').click()
-    expect(localStorage.getItem('bikefix_last_backup_at')).toBeTruthy()
-    expect(jobsContainer.querySelector('[data-testid="data-safety-banner"]')).toBeNull()
+    await vi.waitFor(() => {
+      expect(localStorage.getItem('bikefix_last_backup_at')).toBeTruthy()
+      expect(jobsContainer.querySelector('[data-testid="data-safety-banner"]')).toBeNull()
+    })
 
     // 2. Printable Frame Tag & Customer Receipt on JobView (from context menu)
     const printSpy = vi.spyOn(window, 'print').mockImplementation(() => {})

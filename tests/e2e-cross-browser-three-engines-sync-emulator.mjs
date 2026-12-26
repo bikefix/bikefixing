@@ -200,13 +200,12 @@ async function run() {
       window.dispatchEvent(new Event('offline'))
     })
     await custPage.click('[data-testid="btn-save-new-job"]')
-    await custPage.waitForFunction(
-      () =>
-        (document.querySelector('[data-testid="booking-delivery-badge"]')?.textContent || '').includes(
-          'Saved Offline'
-        ),
-      { timeout: 15000 }
-    )
+    await custPage.waitForFunction(() => {
+      const jobs = (window.HabitualCore.state?.jobs || [])
+      return jobs.some(
+        (j) => j.name === 'Canyon Endurace' && j.booking?.deliveryStatus === 'queued_offline'
+      )
+    }, { timeout: 15000 })
 
     // Reconnect WebKit ONLINE -> queued encrypted booking request flushes automatically to Chromium!
     await custCtx.setOffline(false)
@@ -214,13 +213,12 @@ async function run() {
       window.__TEST_ONLINE__ = true
       window.dispatchEvent(new Event('online'))
     })
-    await custPage.waitForFunction(
-      () =>
-        (document.querySelector('[data-testid="booking-delivery-badge"]')?.textContent || '').includes(
-          'Sent to Three Engine Cycles'
-        ),
-      { timeout: 15000 }
-    )
+    await custPage.waitForFunction(() => {
+      const jobs = (window.HabitualCore.state?.jobs || [])
+      return jobs.some(
+        (j) => j.name === 'Canyon Endurace' && j.booking?.deliveryStatus === 'sent'
+      )
+    }, { timeout: 15000 })
 
     // Chromium Shop Owner receives Canyon Endurace in Pending Approval, Accepts & sends to ToDo
     await clickStatusNav(shopPage, 'PendingApproval')

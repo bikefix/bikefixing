@@ -401,7 +401,7 @@ export async function waitForBookingDelivery(
 ) {
   await page.waitForFunction(
     ({ expectedStatus, expectedShop }) => {
-      const jobs = window.HabitualCore?.state?.habits || []
+      const jobs = window.HabitualCore?.state?.jobs || []
       return jobs.some((j) => {
         if (!j?.booking || j.booking.deliveryStatus !== expectedStatus) return false
         if (!expectedShop) return true

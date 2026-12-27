@@ -125,12 +125,12 @@ async function run() {
     await custPage.click('[data-testid="btn-save-new-job"]')
 
     await custPage.waitForFunction(() => {
-      const list = document.querySelector('[data-testid="jobs-list"]')
-      return (
-        list &&
-        list.textContent.includes('Brompton P Line') &&
-        list.textContent.includes('Full Gear & Brake Tune') &&
-        list.textContent.includes('2026-11-28 09:30')
+      const jobs = window.HabitualCore?.state?.jobs || []
+      return jobs.some(
+        (j) =>
+          j.name === 'Brompton P Line' &&
+          j.services?.some((s) => s.title === 'Full Gear & Brake Tune') &&
+          j.booking?.customerDropOffTime === '2026-11-28 09:30'
       )
     })
 

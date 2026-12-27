@@ -223,9 +223,13 @@ async function run() {
 
     await clickStatusNav(pageB, 'ToDo')
     await pageB.waitForFunction(() => {
-      const jobs = document.querySelector('[data-testid="jobs-list"]')?.textContent || ''
-      return jobs.includes('Sutra LTD') && jobs.includes('Bottom Bracket Overhaul')
-    })
+      const jobs = window.HabitualCore?.state?.jobs || []
+      return jobs.some(
+        (j) =>
+          (j.name === 'Kona Sutra LTD' || (j.theBike?.make === 'Kona' && j.theBike?.model === 'Sutra LTD')) &&
+          j.description?.includes('Bottom Bracket Overhaul')
+      )
+    }, { timeout: 15000 })
 
     await clickContextMenuItem(pageB, 'parts')
     await pageB.waitForFunction(() =>

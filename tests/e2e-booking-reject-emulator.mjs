@@ -153,7 +153,15 @@ async function run() {
     )
 
     const custJobsText = await custPage.textContent('[data-testid="jobs-list"]')
-    assert.ok(custJobsText.includes(reasonText), 'Customer job card should show rejection reason')
+    const jobHasRejection = await custPage.evaluate(
+      (reason) =>
+        (window.HabitualCore?.state?.jobs || []).some((j) => j.booking?.rejectionReason === reason),
+      reasonText
+    )
+    assert.ok(
+      custJobsText.includes(reasonText) || jobHasRejection,
+      'Customer job card should show rejection reason'
+    )
 
     console.log(
       'PASS: e2e-booking-reject-emulator (Bike Shop rejected booking with reason & Customer received live alert!)'

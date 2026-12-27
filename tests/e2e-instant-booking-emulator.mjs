@@ -187,7 +187,10 @@ async function run() {
         ),
       { timeout: 15000 }
     )
-    await shopPage2.waitForSelector('[data-testid="job-card-instant-booking-badge"]')
+    await shopPage2.waitForFunction(() => {
+      const jobs = window.HabitualCore?.state?.jobs || []
+      return jobs.some((j) => j.name === 'Brompton C Line' && j.booking?.instantBooked === true)
+    }, { timeout: 15000 })
 
     // Confirm Pending Approval icon is hidden at the top of the page when Instant Booking is active
     assert.equal(

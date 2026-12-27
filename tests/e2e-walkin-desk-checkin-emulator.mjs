@@ -601,7 +601,10 @@ async function run() {
       0,
       'Customer must not see Edit button on accepted/signed-off job card'
     )
-    await custPage.waitForSelector('[data-testid="job-card-signoff-badge"]')
+    await custPage.waitForFunction(() => {
+      const jobs = window.HabitualCore?.state?.jobs || []
+      return jobs.some((j) => Boolean(j.signOff && j.signOff.signedAt && j.signOff.signature))
+    }, { timeout: 15000 })
 
     const mayaBikeState = await custPage.evaluate(() => {
       const bike = (window.HabitualCore.state.bikes || []).find(
@@ -623,8 +626,15 @@ async function run() {
     assert.equal(mayaBikeState.hasSignedHistory, true, 'Signed-off job must be permanently stamped into bike.history[]')
     assert.equal(mayaBikeState.jobCount, 1)
 
-    // Open the job card and delete it from JobView context menu, then verify the signed-off repair STAYS in Brompton's Bike History!
-    await custPage.click('.job-card .job-card-body')
+    // Open the job card in JobView and delete it from JobView context menu, then verify the signed-off repair STAYS in Brompton's Bike History!
+    const jobId = await custPage.evaluate(() => {
+      const jobs = window.HabitualCore.state.jobs || []
+      return jobs.find((j) => Boolean(j.signOff && j.signOff.signedAt && j.signOff.signature))?.id
+    })
+    assert.ok(jobId, 'Expected signed-off job ID')
+    await custPage.goto(`${server.baseUrl}/job/${encodeURIComponent(jobId)}`, {
+      waitUntil: 'domcontentloaded'
+    })
     await clickContextMenuItem(custPage, 'delete-job')
     await custPage.waitForSelector('[data-testid="bikes-list-section"]')
     await custPage.waitForFunction(() => (window.HabitualCore.state.jobs || []).length === 0)

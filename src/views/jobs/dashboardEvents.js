@@ -172,7 +172,6 @@ export function bindJobsDashboardEvents(wrapper, ctx) {
             ? resolvedBike.color
             : ''
         ctx.newJobCustomerSearchQuery = ''
-        ctx.newJobCustomerPath = []
         ctx.showCustomersPanel = false
         ctx.showDeskCheckInModal = false
         ctx.deskCheckInPrintPlacard = false

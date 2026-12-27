@@ -320,36 +320,51 @@ describe('Customer 12-Set Prefix Drill-Down Picker', () => {
       { section: 'new-job' }
     )
     try {
-      // Initially shows 12 prefix buttons covering all 24 customers (A..Z)
-      const initialBtns = newJobEl.querySelectorAll(
-        '[data-testid="new-job-customer-results"] [data-testid="customer-picker-group-btn"]'
-      )
-      expect(initialBtns.length).toBe(12)
-      expect(initialBtns[11].textContent).toContain('Z')
+      // New-job picker shows a flat, normally scrolling customer list instead of categories.
+      const resultsEl = newJobEl.querySelector('[data-testid="new-job-customer-results"]')
+      expect(
+        resultsEl.querySelectorAll('[data-testid="customer-picker-group-btn"]').length
+      ).toBe(0)
+      expect(resultsEl.querySelectorAll('[data-action="pick-existing-customer"]').length).toBe(24)
 
-      // Search "Brompton" (18 matches, Aaron..Rowan) -> recalculates 12 prefix buttons on the fly (last ends at R, not Z!)
       const searchInput = newJobEl.querySelector('[data-testid="new-job-customer-search"]')
+      const nameInput = newJobEl.querySelector('#new-customer-name')
+      nameInput.value = 'Rowan Rider'
+      nameInput.dispatchEvent(new Event('input', { bubbles: true }))
+      expect(searchInput.value).toBe('Rowan Rider')
+      expect(
+        resultsEl.querySelector('[data-testid="pick-customer-cust_bike_17"]')
+      ).not.toBeNull()
+      expect(resultsEl.querySelectorAll('[data-action="pick-existing-customer"]').length).toBe(1)
+
+      const phoneInput = newJobEl.querySelector('#new-customer-phone')
+      phoneInput.value = '07700 200017'
+      phoneInput.dispatchEvent(new Event('input', { bubbles: true }))
+      expect(searchInput.value).toBe('07700 200017')
+      expect(resultsEl.querySelectorAll('[data-action="pick-existing-customer"]').length).toBe(1)
+
+      const emailInput = newJobEl.querySelector('#new-customer-email')
+      emailInput.value = 'rowan@example.com'
+      emailInput.dispatchEvent(new Event('input', { bubbles: true }))
+      expect(searchInput.value).toBe('rowan@example.com')
+      expect(resultsEl.querySelectorAll('[data-action="pick-existing-customer"]').length).toBe(1)
+
+      // Search "Brompton" displays all 18 matching customers directly.
       searchInput.value = 'Brompton'
       searchInput.dispatchEvent(new Event('input', { bubbles: true }))
-      const bromptonBtns = newJobEl.querySelectorAll(
-        '[data-testid="new-job-customer-results"] [data-testid="customer-picker-group-btn"]'
+      const bromptonRows = newJobEl.querySelectorAll(
+        '[data-testid="new-job-customer-results"] [data-action="pick-existing-customer"]'
       )
-      expect(bromptonBtns.length).toBeLessThanOrEqual(12)
-      expect(bromptonBtns.length).toBeGreaterThan(0)
-      expect(bromptonBtns[bromptonBtns.length - 1].textContent).not.toContain('Z')
-      expect(bromptonBtns[bromptonBtns.length - 1].textContent).toContain('R')
-
-      // Click the last Brompton prefix button (containing Rowan Rider) -> reveals leaf buttons (<= 6)
-      bromptonBtns[bromptonBtns.length - 1].click()
+      expect(bromptonRows.length).toBe(18)
       expect(
-        newJobEl.querySelector('[data-testid="customer-picker-breadcrumbs"]').textContent
-      ).toContain('All')
+        newJobEl.querySelector('[data-testid="customer-picker-breadcrumbs"]')
+      ).toBeNull()
       const rowanPickBtn = newJobEl.querySelector('[data-testid="pick-customer-cust_bike_17"]')
       expect(rowanPickBtn).not.toBeNull()
       expect(rowanPickBtn.textContent).toContain('Rowan Rider')
       expect(rowanPickBtn.textContent).toContain('Brompton T Line Titanium')
 
-      // Search "Trek" (6 matches) while previously drilled in -> resets drill path and shows all 6 directly!
+      // Search "Trek" (6 matches) -> shows all 6 directly.
       searchInput.value = 'Trek'
       searchInput.dispatchEvent(new Event('input', { bubbles: true }))
       expect(
@@ -358,8 +373,9 @@ describe('Customer 12-Set Prefix Drill-Down Picker', () => {
         ).length
       ).toBe(0)
       expect(
-        newJobEl.querySelectorAll('[data-testid="new-job-customer-results"] .customer-picker-option')
-          .length
+        newJobEl.querySelectorAll(
+          '[data-testid="new-job-customer-results"] .customer-picker-option:not([hidden])'
+        ).length
       ).toBe(6)
 
       // Pick Zara Rider (Trek Domane SL) -> populates form fields and hides customer search box

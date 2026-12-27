@@ -45,10 +45,15 @@
   background: transparent;
 }
 
+.new-job-customer-option:nth-child(even) {
+  background: rgba(0, 0, 0, 0.18);
+}
+
 .customer-picker-results .customer-picker-option:hover,
 .customer-picker-results .customer-picker-option.active {
   background: rgba(51, 182, 121, 0.12);
 }
+
 .customer-card-summary {
   display: flex;
   flex-wrap: wrap;

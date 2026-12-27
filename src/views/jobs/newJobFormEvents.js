@@ -4,10 +4,7 @@ import localFirst, {
 } from '../../localFirst.js'
 import { isBlankOrGenericDisplayName } from '../../core/geoPricing.js'
 import { getFirestoreDbAsync } from '../../sync/firebaseClient.js'
-import {
-  renderGroupedCustomerResultsHtml,
-  bindCustomerPickerNavigation
-} from '../../customerPicker.js'
+import { getCustomerSortKey } from '../../customerPicker.js'
 import {
   filterPartsList,
   renderGroupedPartResultsHtml,
@@ -227,11 +224,38 @@ export function bindNewJobFormEvents(wrapper, ctx) {
       })
     })
 
+    const selectExistingCustomer = (custId) => {
+      if (!custId) return
+      readCreateFormFieldsIntoDraft()
+      ctx.preselectedCustomerId = custId
+      ctx.newJobCustomerSearchQuery = ''
+      const custObj =
+        ctx.cachedCustomerIndex?.byId.get(custId) || localFirst.getCustomer(custId) || null
+      const custBikes =
+        ctx.cachedCustomerIndex?.bikesByCustomerId.get(custId) ||
+        localFirst.getBikesForCustomer(custId)
+      const singleBike = custBikes.length === 1 ? custBikes[0] : null
+      ctx.preselectedBikeId = singleBike ? singleBike.id : ''
+      ctx.explicitNewBikeForCustomer = false
+      ctx.prefillCustomerName = custObj?.name || singleBike?.customer?.name || ''
+      ctx.prefillCustomerPhone =
+        custObj?.phone || singleBike?.phone || singleBike?.customer?.phone || ''
+      ctx.prefillCustomerEmail = custObj?.email || singleBike?.customer?.email || ''
+      ctx.prefillMake = singleBike?.make || ''
+      ctx.prefillModel = singleBike?.model || ''
+      ctx.prefillBikeColor =
+        singleBike?.color && singleBike.color.toLowerCase() !== '#33b679'
+          ? singleBike.color
+          : ''
+      ctx.render()
+      persistNewJobDraftToUrlHash()
+    }
+
     const renderNewJobCustomerResults = () => {
       const resultsEl = wrapper.querySelector('#new-job-customer-results')
       if (!resultsEl) return
       const q = (ctx.newJobCustomerSearchQuery || '').trim()
-      if (!q && ctx.preselectedCustomerId && ctx.newJobCustomerPath.length === 0) {
+      if (!q && ctx.preselectedCustomerId) {
         resultsEl.innerHTML = ''
         return
       }
@@ -242,11 +266,19 @@ export function bindNewJobFormEvents(wrapper, ctx) {
           : ''
         return
       }
-      resultsEl.innerHTML = renderGroupedCustomerResultsHtml(
-        matches,
-        (c) => {
+      const sortedMatches = matches
+        .map((customer) => ({ customer, sortKey: getCustomerSortKey(customer) }))
+        .sort((a, b) => {
+          const nameOrder = a.sortKey.localeCompare(b.sortKey)
+          return nameOrder || String(a.customer.id || '').localeCompare(String(b.customer.id || ''))
+        })
+        .map(({ customer }) => customer)
+
+      resultsEl.innerHTML = sortedMatches
+        .map((customer) => {
           const bikes =
-            ctx.cachedCustomerIndex?.bikesByCustomerId.get(c.id) || localFirst.getBikesForCustomer(c.id)
+            ctx.cachedCustomerIndex?.bikesByCustomerId.get(customer.id) ||
+            localFirst.getBikesForCustomer(customer.id)
           const bikesHint =
             bikes.length > 0
               ? bikes
@@ -258,78 +290,56 @@ export function bindNewJobFormEvents(wrapper, ctx) {
           return `
             <button
               type="button"
-              class="customer-picker-option ${ctx.preselectedCustomerId === c.id ? 'active' : ''}"
+              class="customer-picker-option new-job-customer-option ${ctx.preselectedCustomerId === customer.id ? 'active' : ''}"
               data-action="pick-existing-customer"
-              data-customer-id="${escapeAttr(c.id)}"
-              data-testid="pick-customer-${escapeAttr(c.id)}"
+              data-customer-id="${escapeAttr(customer.id)}"
+              data-testid="pick-customer-${escapeAttr(customer.id)}"
             >
               <span>
-                <strong>${escapeHtml(c.name || c.phone || c.email || 'Customer')}</strong>
-                ${c.phone ? ` &middot; ${escapeHtml(c.phone)}` : ''}
-                ${c.email ? ` &middot; ${escapeHtml(c.email)}` : ''}
+                <strong>${escapeHtml(customer.name || customer.phone || customer.email || 'Customer')}</strong>
+                ${customer.phone ? ` &middot; ${escapeHtml(customer.phone)}` : ''}
+                ${customer.email ? ` &middot; ${escapeHtml(customer.email)}` : ''}
               </span>
               <span class="panel-hint" style="margin:0;">
                 ${bikes.length} bike${bikes.length === 1 ? '' : 's'}${bikesHint ? ` (${escapeHtml(bikesHint)})` : ''}
               </span>
             </button>
           `
-        },
-        {
-          drillPath: ctx.newJobCustomerPath,
-          selectedCustomerId: ctx.preselectedCustomerId,
-          itemsWrapperClass: 'customer-picker-item-list',
-          itemsWrapperAttrs: 'data-testid="customer-picker-item-grid"'
-        }
-      )
-
-      bindCustomerPickerNavigation(
-        resultsEl,
-        () => ctx.newJobCustomerPath,
-        (nextPath) => {
-          ctx.newJobCustomerPath = nextPath
-          renderNewJobCustomerResults()
-        }
-      )
-
-      resultsEl.querySelectorAll('[data-action="pick-existing-customer"]').forEach((btn) => {
-        btn.addEventListener('click', () => {
-          const custId = btn.getAttribute('data-customer-id') || ''
-          if (!custId) return
-          readCreateFormFieldsIntoDraft()
-          ctx.preselectedCustomerId = custId
-          ctx.newJobCustomerSearchQuery = ''
-          ctx.newJobCustomerPath = []
-          const custObj =
-            ctx.cachedCustomerIndex?.byId.get(custId) || localFirst.getCustomer(custId) || null
-          const custBikes =
-            ctx.cachedCustomerIndex?.bikesByCustomerId.get(custId) ||
-            localFirst.getBikesForCustomer(custId)
-          const singleBike = custBikes.length === 1 ? custBikes[0] : null
-          ctx.preselectedBikeId = singleBike ? singleBike.id : ''
-          ctx.explicitNewBikeForCustomer = false
-          ctx.prefillCustomerName = custObj?.name || singleBike?.customer?.name || ''
-          ctx.prefillCustomerPhone =
-            custObj?.phone || singleBike?.phone || singleBike?.customer?.phone || ''
-          ctx.prefillCustomerEmail = custObj?.email || singleBike?.customer?.email || ''
-          ctx.prefillMake = singleBike?.make || ''
-          ctx.prefillModel = singleBike?.model || ''
-          ctx.prefillBikeColor =
-            singleBike?.color && singleBike.color.toLowerCase() !== '#33b679'
-              ? singleBike.color
-              : ''
-          ctx.render()
-          persistNewJobDraftToUrlHash()
         })
-      })
+        .join('')
     }
+
+    const newJobCustomerResults = wrapper.querySelector('#new-job-customer-results')
+    newJobCustomerResults?.addEventListener('click', (e) => {
+      const row = e.target?.closest?.('[data-action="pick-existing-customer"]')
+      if (row && newJobCustomerResults.contains(row)) {
+        selectExistingCustomer(row.dataset.customerId || '')
+      }
+    })
 
     const newJobCustomerSearchInput = wrapper.querySelector('#new-job-customer-search')
     if (newJobCustomerSearchInput) {
       renderNewJobCustomerResults()
       newJobCustomerSearchInput.addEventListener('input', (e) => {
         ctx.newJobCustomerSearchQuery = e.target.value
-        ctx.newJobCustomerPath = []
+        newJobCustomerResults.scrollTop = 0
         renderNewJobCustomerResults()
+      })
+    }
+
+    if (newJobCustomerSearchInput && newJobCustomerResults) {
+      const customerSearchFields = [
+        '#new-customer-name',
+        '#new-customer-phone',
+        '#new-customer-email'
+      ]
+      customerSearchFields.forEach((selector) => {
+        wrapper.querySelector(selector)?.addEventListener('input', (event) => {
+          ctx.newJobCustomerSearchQuery = event.target.value
+          newJobCustomerSearchInput.value = event.target.value
+          newJobCustomerResults.scrollTop = 0
+          renderNewJobCustomerResults()
+        })
       })
     }
 
@@ -341,7 +351,6 @@ export function bindNewJobFormEvents(wrapper, ctx) {
         ctx.preselectedBikeId = ''
         ctx.explicitNewBikeForCustomer = false
         ctx.newJobCustomerSearchQuery = ''
-        ctx.newJobCustomerPath = []
         ctx.prefillCustomerName = ''
         ctx.prefillCustomerPhone = ''
         ctx.prefillCustomerEmail = ''

@@ -184,7 +184,6 @@ export function createJobsViewHelpers(wrapper, ctx) {
     ctx.preselectedCustomerId = ''
     ctx.explicitNewBikeForCustomer = false
     ctx.newJobCustomerSearchQuery = ''
-    ctx.newJobCustomerPath = []
     ctx.prefillMake = ''
     ctx.prefillModel = ''
     ctx.prefillCustomerName = ''

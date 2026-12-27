@@ -106,6 +106,7 @@ async function run() {
     )
 
     const jobDetailUrl = page.url()
+    await page.click('[data-testid="job-more-summary"]')
     await page.click('[data-testid="link-manage-parts"]')
     await page.waitForSelector('#cat-part-title')
     await page.fill('#cat-part-title', 'Hanger Alignment')

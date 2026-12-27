@@ -116,7 +116,6 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
   }
   let explicitNewBikeForCustomer = false
   let newJobCustomerSearchQuery = ''
-  let newJobCustomerPath = []
   let showCustomersPanel = false
   let customerSearchQuery = ''
   let customerDrillPath = []
@@ -630,7 +629,6 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
     isImportingCustomerQr: { get: () => isImportingCustomerQr, set: (value) => { isImportingCustomerQr = value } },
     isInShopOwnerSetup: { get: () => isInShopOwnerSetup, set: (value) => { isInShopOwnerSetup = value } },
     lastObservedSelectedShopId: { get: () => lastObservedSelectedShopId, set: (value) => { lastObservedSelectedShopId = value } },
-    newJobCustomerPath: { get: () => newJobCustomerPath, set: (value) => { newJobCustomerPath = value } },
     newJobCustomerSearchQuery: { get: () => newJobCustomerSearchQuery, set: (value) => { newJobCustomerSearchQuery = value } },
     newJobMaxPriceValue: { get: () => newJobMaxPriceValue, set: (value) => { newJobMaxPriceValue = value } },
     newJobOtherDraft: { get: () => newJobOtherDraft, set: (value) => { newJobOtherDraft = value } },

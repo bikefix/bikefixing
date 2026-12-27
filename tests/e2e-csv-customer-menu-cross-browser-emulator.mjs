@@ -238,11 +238,11 @@ async function run() {
 
     // Save the job and verify JobView also displays the description cleanly
     await custPage.click('[data-testid="btn-save-new-job"]')
-    await custPage.waitForFunction(() =>
-      (document.querySelector('[data-testid="jobs-list"]')?.textContent || '').includes(
-        'Full Drivetrain Service'
-      )
-    )
+await custPage.waitForFunction(() =>
+  (document.querySelector('[data-testid="jobs-list"]')?.textContent || '').includes(
+    'Specialized Allez'
+  )
+)
     await custPage.click('[data-testid="jobs-list"] a[href^="/job/"]')
     await custPage.waitForFunction(() =>
       (document.body.innerHTML || '').includes('<strong>drivetrain clean</strong>')

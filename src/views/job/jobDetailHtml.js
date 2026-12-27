@@ -599,11 +599,6 @@ export function renderJobDetailHtml({
               }
               <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom: 8px;">
                 <h4 style="margin: 0;">Add from Parts List</h4>
-                ${
-                  !isCustomer
-                    ? `<a href="${escapeHtml(preserveEmulatorQuery('/parts'))}" class="btn btn-secondary btn-sm" data-testid="link-manage-parts">+ Add / Manage Parts &rarr;</a>`
-                    : ''
-                }
               </div>
               <div class="part-picker-box" style="margin-bottom: 0;">
                 <div style="margin-bottom: 6px;">
@@ -629,6 +624,13 @@ export function renderJobDetailHtml({
       <details class="job-more-details" data-testid="job-more-details" ${jobMoreOpen ? 'open' : ''}>
         <summary class="card edit-card job-more-summary" data-testid="job-more-summary">More</summary>
         <div class="job-more-content">
+          ${
+            !isCustomer
+              ? `<div style="margin-bottom: 10px;">
+                  <a href="${escapeHtml(preserveEmulatorQuery('/parts'))}" class="btn btn-secondary btn-sm" data-testid="link-manage-parts">+ Add / Manage Parts &rarr;</a>
+                </div>`
+              : ''
+          }
           ${
             canSignOff
               ? `

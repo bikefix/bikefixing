@@ -1,5 +1,6 @@
 import localFirst from '../../localFirst.js'
 import { escapeAttr, escapeHtml, calcPrice, formatMoney } from '../viewUtils.js'
+import { t } from '../../i18n/index.js'
 
 export function renderPendingBookingsSectionHtml({ pendingJobs = [], bikeById, app }) {
   if (!Array.isArray(pendingJobs) || pendingJobs.length === 0) return ''
@@ -12,7 +13,7 @@ export function renderPendingBookingsSectionHtml({ pendingJobs = [], bikeById, a
         ? `${linkedBike.make || ''} ${linkedBike.model || ''}`.trim()
         : job.theBike?.make || job.theBike?.model
           ? `${job.theBike.make || ''} ${job.theBike.model || ''}`.trim()
-          : job.name || 'Bike Repair Request'
+          : job.name || t('pending.repair_request_fallback')
       const displayPhone =
         job.phone ||
         job.customer?.phone ||
@@ -39,11 +40,11 @@ export function renderPendingBookingsSectionHtml({ pendingJobs = [], bikeById, a
                 ${escapeHtml(bikeTitle)}
               </span>
               <span class="pending-approval-badge" data-testid="pending-approval-badge">
-                &#9203; Pending Approval
+                &#9203; ${escapeHtml(t('status.PendingApproval'))}
               </span>
               ${
                 job.customer?.name
-                  ? `<span class="job-customer-name">Customer: ${escapeHtml(job.customer.name)}</span>`
+                  ? `<span class="job-customer-name">${escapeHtml(t('pending.customer_label', { name: job.customer.name }))}</span>`
                   : ''
               }
               ${
@@ -53,13 +54,13 @@ export function renderPendingBookingsSectionHtml({ pendingJobs = [], bikeById, a
               }
               ${
                 maxPriceNum > 0
-                  ? `<span class="local-badge">Max: ${formatMoney(maxPriceNum, app)}</span>`
+                  ? `<span class="local-badge">${escapeHtml(t('pending.max_price', { price: formatMoney(maxPriceNum, app) }))}</span>`
                   : ''
               }
             </div>
             <div class="role-toggle-row">
               <a href="/job/${escapeAttr(job.id)}" class="btn btn-secondary btn-sm">
-                Open / Chat
+                ${escapeHtml(t('pending.open_chat'))}
               </a>
             </div>
           </div>
@@ -67,14 +68,14 @@ export function renderPendingBookingsSectionHtml({ pendingJobs = [], bikeById, a
           <div class="card-text job-card-body">
             ${job.description ? `<p class="job-desc">${escapeHtml(job.description)}</p>` : ''}
             <div class="job-meta-row">
-              <span><strong>Requested Drop-off:</strong> ${escapeHtml(requestedDropOff || 'Not specified')}</span>
-              <span><strong>Est. Total:</strong> ${calcPrice(job.services, app)}</span>
-              ${job.due ? `<span><strong>Due:</strong> ${escapeHtml(job.due)}</span>` : ''}
+              <span><strong>${escapeHtml(t('pending.requested_dropoff'))}</strong> ${escapeHtml(requestedDropOff || t('pending.not_specified'))}</span>
+              <span><strong>${escapeHtml(t('pending.est_total'))}</strong> ${calcPrice(job.services, app)}</span>
+              ${job.due ? `<span><strong>${escapeHtml(t('pending.due_label'))}</strong> ${escapeHtml(job.due)}</span>` : ''}
             </div>
             ${
               job.services && job.services.length > 0
                 ? `<div class="job-services-summary">
-                    <strong>Requested Items:</strong> ${job.services
+                    <strong>${escapeHtml(t('pending.requested_items'))}</strong> ${job.services
                       .map(
                         (s) =>
                           `${escapeHtml(s.title)} (${formatMoney((s.price || 0) * (s.num || 1), app)})`
@@ -90,12 +91,12 @@ export function renderPendingBookingsSectionHtml({ pendingJobs = [], bikeById, a
             >
               <div class="form-row-2" style="align-items: flex-end; gap: 8px; margin-bottom: 8px;">
                 <label class="form-field" style="margin: 0;">
-                  <span>Confirm Drop-off Time</span>
+                  <span>${escapeHtml(t('pending.confirm_dropoff'))}</span>
                   <input
                     type="text"
                     id="pending-confirm-time-${escapeAttr(job.id)}"
                     data-testid="pending-confirm-time-${escapeAttr(job.id)}"
-                    placeholder="e.g. Tomorrow 10:00"
+                    placeholder="${escapeAttr(t('pending.confirm_dropoff_placeholder'))}"
                     value="${escapeAttr(requestedDropOff)}"
                   />
                 </label>
@@ -106,17 +107,17 @@ export function renderPendingBookingsSectionHtml({ pendingJobs = [], bikeById, a
                   data-job-id="${escapeAttr(job.id)}"
                   data-testid="btn-pending-accept-${escapeAttr(job.id)}"
                 >
-                  &#9989; Accept Booking
+                  &#9989; ${escapeHtml(t('pending.accept_booking'))}
                 </button>
               </div>
               <div class="form-row-2" style="align-items: flex-end; gap: 8px;">
                 <label class="form-field" style="margin: 0;">
-                  <span>Rejection Reason (if declining)</span>
+                  <span>${escapeHtml(t('pending.rejection_reason'))}</span>
                   <input
                     type="text"
                     id="pending-reject-reason-${escapeAttr(job.id)}"
                     data-testid="pending-reject-reason-${escapeAttr(job.id)}"
-                    placeholder="e.g. Fully booked until Monday"
+                    placeholder="${escapeAttr(t('pending.rejection_reason_placeholder'))}"
                   />
                 </label>
                 <button
@@ -126,7 +127,7 @@ export function renderPendingBookingsSectionHtml({ pendingJobs = [], bikeById, a
                   data-job-id="${escapeAttr(job.id)}"
                   data-testid="btn-pending-reject-${escapeAttr(job.id)}"
                 >
-                  &#10060; Reject
+                  &#10060; ${escapeHtml(t('pending.reject_btn'))}
                 </button>
               </div>
             </div>
@@ -140,12 +141,12 @@ export function renderPendingBookingsSectionHtml({ pendingJobs = [], bikeById, a
     <section
       class="pending-approval-section"
       data-testid="pending-approval-section"
-      aria-label="Pending booking approvals"
+      aria-label="${escapeAttr(t('pending.section_aria'))}"
     >
       <div class="pending-approval-header">
         <div>
           <h2 style="margin:0; font-size: 1.08rem;">
-            &#9203; Pending Approval (${pendingJobs.length})
+            &#9203; ${escapeHtml(t('pending.section_heading', { count: pendingJobs.length }))}
           </h2>
         </div>
       </div>
@@ -182,7 +183,7 @@ export function bindPendingBookingsEvents(wrapper, { setBanner }) {
       const rejectionReason = reasonInput ? reasonInput.value.trim() : ''
       localFirst.rejectJobBooking(jobId, { rejectionReason })
       setBanner(
-        `Rejected booking for "${job.name}" — customer notified.`,
+        t('pending.rejected_banner', { jobName: job.name }),
         'info'
       )
     }

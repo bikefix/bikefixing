@@ -1,43 +1,42 @@
 import localFirst from '../localFirst.js'
 import { escapeAttr, escapeHtml, navigateApp, preserveEmulatorQuery } from './viewUtils.js'
+import { t } from '../i18n/index.js'
 
 const NOTIFICATION_PREF_ROWS = [
   {
     id: 'pref-notif-ready',
     testId: 'pref-notif-ready',
     key: 'ready',
-    title: 'Bike Ready (<code>Ready</code>)',
-    description: 'Alert me right away when my bike is finished and ready for pickup.'
+    titleKey: 'notifications.pref_ready_title',
+    descKey: 'notifications.pref_ready_desc'
   },
   {
     id: 'pref-notif-awaiting-customer',
     testId: 'pref-notif-awaiting-customer',
     key: 'awaitingCustomer',
-    title: 'Awaiting Cyclist (<code>AwaitingCustomer</code>)',
-    description:
-      'Alert me when the workshop needs my reply or approval on extra parts/quotes.'
+    titleKey: 'notifications.pref_awaiting_title',
+    descKey: 'notifications.pref_awaiting_desc'
   },
   {
     id: 'pref-notif-messages',
     testId: 'pref-notif-messages',
     key: 'messages',
-    title: 'Messages (<code>Job Chat</code>)',
-    description: 'Alert me when reception or the mechanic sends me a new message.'
+    titleKey: 'notifications.pref_messages_title',
+    descKey: 'notifications.pref_messages_desc'
   },
   {
     id: 'pref-notif-booking-updates',
     testId: 'pref-notif-booking-updates',
     key: 'bookingUpdates',
-    title: 'Booking Confirmation &amp; Sign-Off Updates',
-    description:
-      'Alert me when the bike shop accepts my booking, confirms a drop-off time, or signs off the repair.'
+    titleKey: 'notifications.pref_booking_title',
+    descKey: 'notifications.pref_booking_desc'
   },
   {
     id: 'pref-notif-sound',
     testId: 'pref-notif-sound',
     key: 'sound',
-    title: 'Bicycle Freewheel Sound',
-    description: 'Play a subtle bicycle freehub click sound when incoming messages arrive.'
+    titleKey: 'notifications.pref_sound_title',
+    descKey: 'notifications.pref_sound_desc'
   }
 ]
 
@@ -59,7 +58,7 @@ export function renderNotificationsView(container, app) {
     : null
 
   let feedbackMsg = focusJob
-    ? `Saved "${focusJob.name}"! Choose which alerts you would like to receive below.`
+    ? t('notifications.saved_focus_job', { jobName: focusJob.name })
     : ''
   let feedbackType = focusJob ? 'success' : 'info'
 
@@ -76,48 +75,48 @@ export function renderNotificationsView(container, app) {
 
     const statusConfig = {
       granted: {
-        title: 'Browser notifications are ON',
+        title: t('notifications.status_granted_title'),
         tone: 'is-enabled',
         icon: '&#9989;',
-        hint: 'You will receive browser alerts according to your choices below.'
+        hint: t('notifications.status_granted_hint')
       },
       denied: {
-        title: 'Browser notifications are blocked',
+        title: t('notifications.status_denied_title'),
         tone: 'is-blocked',
         icon: '&#9888;&#65039;',
-        hint: 'Notifications are blocked by your browser site settings. Click the lock/site icon next to the address bar to allow notifications.'
+        hint: t('notifications.status_denied_hint')
       },
       unsupported: {
-        title: 'Browser notifications unavailable',
+        title: t('notifications.status_unsupported_title'),
         tone: 'is-default',
         icon: '&#128276;',
-        hint: 'This browser environment does not support desktop/mobile Web Notifications. In-app alerts and freewheel sound remain active.'
+        hint: t('notifications.status_unsupported_hint')
       },
       default: {
-        title: 'Browser notifications are OFF',
+        title: t('notifications.status_default_title'),
         tone: 'is-default',
         icon: '&#128276;',
-        hint: 'Turn on browser notifications to get instant alerts when your bike is ready or the shop messages you.'
+        hint: t('notifications.status_default_hint')
       }
     }[permission] || {
-      title: 'Browser notifications are OFF',
+      title: t('notifications.status_default_title'),
       tone: 'is-default',
       icon: '&#128276;',
-      hint: 'Turn on browser notifications to get instant alerts when your bike is ready or the shop messages you.'
+      hint: t('notifications.status_default_hint')
     }
 
     wrapper.innerHTML = `
       <div class="card edit-card notifications-card" data-testid="notifications-view">
         <div class="card-title job-card-header">
           <div>
-            <h2>&#128276; Notification Preferences</h2>
+            <h2>&#128276; ${escapeHtml(t('notifications.heading'))}</h2>
             <p class="panel-hint" style="margin: 4px 0 0;">
-              Choose when Bikefix alerts you in your browser while your bike is with the shop.
+              ${escapeHtml(t('notifications.subtitle'))}
             </p>
           </div>
           ${
             focusJob
-              ? `<div class="role-toggle-row"><a href="${backHref}" class="btn btn-primary btn-sm" data-testid="btn-notifications-open-job">Open Ticket &rarr;</a></div>`
+              ? `<div class="role-toggle-row"><a href="${backHref}" class="btn btn-primary btn-sm" data-testid="btn-notifications-open-job">${escapeHtml(t('notifications.open_ticket'))}</a></div>`
               : ''
           }
         </div>
@@ -145,7 +144,7 @@ export function renderNotificationsView(container, app) {
                       data-testid="btn-enable-browser-notifications"
                       class="btn btn-primary btn-sm"
                     >
-                      &#128276; Enable Browser Notifications
+                      &#128276; ${escapeHtml(t('notifications.enable_btn'))}
                     </button>`
                   : ''
               }
@@ -157,7 +156,7 @@ export function renderNotificationsView(container, app) {
                       data-testid="btn-send-test-notification"
                       class="btn btn-secondary btn-sm"
                     >
-                      Send Test Alert
+                      ${escapeHtml(t('notifications.send_test_btn'))}
                     </button>`
                   : ''
               }
@@ -166,10 +165,10 @@ export function renderNotificationsView(container, app) {
 
           ${
             relevantNotifications.length > 0
-              ? `<section class="notifications-inbox" data-testid="notifications-inbox" aria-label="Current Notifications">
+              ? `<section class="notifications-inbox" data-testid="notifications-inbox" aria-label="${escapeAttr(t('notifications.inbox_aria'))}">
                   <div class="notifications-inbox-header">
-                    <h3>Current Alerts</h3>
-                    <span class="panel-hint" style="margin: 0;">Dismissed alerts stay hidden from your dashboard until they are no longer relevant.</span>
+                    <h3>${escapeHtml(t('notifications.current_alerts'))}</h3>
+                    <span class="panel-hint" style="margin: 0;">${escapeHtml(t('notifications.dismissed_hint'))}</span>
                   </div>
                   <div class="notifications-inbox-list">
                     ${relevantNotifications
@@ -189,7 +188,7 @@ export function renderNotificationsView(container, app) {
                                 <strong>${escapeHtml(item.title)}</strong>
                                 ${
                                   item.dismissed
-                                    ? '<span class="notifications-dismissed-badge" data-testid="notification-dismissed-badge">Dismissed</span>'
+                                    ? `<span class="notifications-dismissed-badge" data-testid="notification-dismissed-badge">${escapeHtml(t('notifications.dismissed_badge'))}</span>`
                                     : ''
                                 }
                               </div>
@@ -198,7 +197,7 @@ export function renderNotificationsView(container, app) {
                             <div class="role-toggle-row">
                               ${
                                 href
-                                  ? `<a href="${escapeAttr(href)}" class="btn btn-secondary btn-sm">${escapeHtml(item.linkLabel || 'View')}</a>`
+                                  ? `<a href="${escapeAttr(href)}" class="btn btn-secondary btn-sm">${escapeHtml(item.linkLabel || t('notifications.view_link'))}</a>`
                                   : ''
                               }
                               ${
@@ -209,15 +208,15 @@ export function renderNotificationsView(container, app) {
                                       data-action="restore-notification"
                                       data-notification-id="${escapeAttr(item.id)}"
                                       data-testid="btn-restore-notification"
-                                    >Show Again</button>`
+                                    >${escapeHtml(t('notifications.show_again'))}</button>`
                                   : `<button
                                       type="button"
                                       class="btn btn-text btn-sm"
                                       data-action="dismiss-notification"
                                       data-notification-id="${escapeAttr(item.id)}"
                                       data-testid="btn-dismiss-inbox-notification"
-                                      aria-label="Dismiss notification"
-                                    >Dismiss</button>`
+                                      aria-label="${escapeAttr(t('jobs.dismiss_notification'))}"
+                                    >${escapeHtml(t('notifications.dismiss_btn'))}</button>`
                               }
                             </div>
                           </div>
@@ -240,8 +239,8 @@ export function renderNotificationsView(container, app) {
                     ${prefs[row.key] ? 'checked' : ''}
                   />
                   <div>
-                    <strong>${row.title}</strong>
-                    <span class="panel-hint">${row.description}</span>
+                    <strong>${escapeHtml(t(row.titleKey))}</strong>
+                    <span class="panel-hint">${escapeHtml(t(row.descKey))}</span>
                   </div>
                 </label>
               `
@@ -254,7 +253,7 @@ export function renderNotificationsView(container, app) {
                 data-testid="btn-save-notification-prefs"
                 class="btn btn-primary"
               >
-                &#9989; Save Preferences &amp; Done
+                &#9989; ${escapeHtml(t('notifications.save_done'))}
               </button>
               <button
                 type="button"
@@ -262,7 +261,7 @@ export function renderNotificationsView(container, app) {
                 data-testid="btn-reset-notification-defaults"
                 class="btn btn-secondary btn-sm"
               >
-                Turn All On (Default)
+                ${escapeHtml(t('notifications.turn_all_on'))}
               </button>
             </div>
           </form>
@@ -295,11 +294,10 @@ export function renderNotificationsView(container, app) {
     wrapper.querySelector('#btn-enable-browser-notifications')?.addEventListener('click', async () => {
       const nextPerm = await localFirst.requestBrowserNotificationPermission()
       if (nextPerm === 'granted') {
-        feedbackMsg = 'Browser notifications enabled! Choose which alerts you want below.'
+        feedbackMsg = t('notifications.enabled_feedback')
         feedbackType = 'success'
       } else if (nextPerm === 'denied') {
-        feedbackMsg =
-          'Notifications were blocked by the browser. Allow notifications in your browser site settings if you change your mind.'
+        feedbackMsg = t('notifications.blocked_feedback')
         feedbackType = 'info'
       }
       render()
@@ -309,15 +307,15 @@ export function renderNotificationsView(container, app) {
       const NotificationCtor = localFirst._getNotificationConstructor?.()
       if (NotificationCtor && NotificationCtor.permission === 'granted') {
         try {
-          new NotificationCtor('Bikefix Alerts Active', {
-            body: 'We will alert you according to your selected bike repair preferences.',
+          new NotificationCtor(t('notifications.test_title'), {
+            body: t('notifications.test_body'),
             tag: 'bikefix_test_notification'
           })
-          feedbackMsg = 'Test browser alert sent!'
+          feedbackMsg = t('notifications.test_sent')
           feedbackType = 'success'
           render()
         } catch {
-          feedbackMsg = 'Could not trigger test alert in this browser.'
+          feedbackMsg = t('notifications.test_failed')
           feedbackType = 'info'
           render()
         }
@@ -329,7 +327,7 @@ export function renderNotificationsView(container, app) {
         const notifId = btn.getAttribute('data-notification-id')
         if (notifId) {
           localFirst.dismissNotification(notifId)
-          feedbackMsg = 'Notification hidden from your dashboard. You can still see it here while it is relevant.'
+          feedbackMsg = t('notifications.hidden_feedback')
           feedbackType = 'info'
           render()
         }
@@ -341,7 +339,7 @@ export function renderNotificationsView(container, app) {
         const notifId = btn.getAttribute('data-notification-id')
         if (notifId) {
           localFirst.restoreDismissedNotification(notifId)
-          feedbackMsg = 'Notification restored to your dashboard.'
+          feedbackMsg = t('notifications.restored_feedback')
           feedbackType = 'success'
           render()
         }
@@ -350,7 +348,7 @@ export function renderNotificationsView(container, app) {
 
     wrapper.querySelectorAll('#notification-preferences-form input[type="checkbox"]').forEach((el) => {
       el.addEventListener('change', () => {
-        applyPreferences(readFormPreferences(), 'Notification preferences saved!')
+        applyPreferences(readFormPreferences(), t('notifications.saved_feedback'))
         render()
       })
     })
@@ -364,14 +362,14 @@ export function renderNotificationsView(container, app) {
           bookingUpdates: true,
           sound: true
         },
-        'All notification alerts turned on (default).'
+        t('notifications.all_on_feedback')
       )
       render()
     })
 
     wrapper.querySelector('#notification-preferences-form')?.addEventListener('submit', (e) => {
       e.preventDefault()
-      applyPreferences(readFormPreferences(), 'Notification preferences saved!')
+      applyPreferences(readFormPreferences(), t('notifications.saved_feedback'))
       navigateApp(app, focusJob ? `/jobs/${encodeURIComponent(focusJob.id)}` : '/jobs')
     })
   }

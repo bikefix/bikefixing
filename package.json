@@ -1,11 +1,12 @@
 {
   "name": "bikefix",
-  "version": "3.15.1",
+  "version": "3.16.0",
   "private": true,
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "vite build",
+    "build:i18n": "node scripts/build-i18n.js",
+    "build": "npm run build:i18n && vite build",
     "preview": "vite preview",
     "lan-sync": "node scripts/lan-sync-server.js",
     "mcp:public": "node scripts/mcp-public-server.mjs",

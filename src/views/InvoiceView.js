@@ -1,5 +1,19 @@
 import localFirst, { getStatus } from '../localFirst.js'
 import { formatMoney, escapeHtml, escapeAttr } from './viewUtils.js'
+import { t } from '../i18n/index.js'
+
+const PAYMENT_METHOD_KEYS = {
+  Card: 'invoice.method_card',
+  Cash: 'invoice.method_cash',
+  'Bank Transfer': 'invoice.method_bank_transfer',
+  'Cycle to Work': 'invoice.method_cycle_to_work',
+  Other: 'invoice.method_other'
+}
+
+function translatePaymentMethod(method) {
+  const key = PAYMENT_METHOD_KEYS[method]
+  return key ? t(key) : method
+}
 
 export function getDefaultInvoiceNumber(job) {
   if (!job) return 'INV-000001'
@@ -135,7 +149,7 @@ export function buildInvoiceSheetHtml(job, app = null) {
     job.shopName ||
     profile.shopName ||
     profile.displayName ||
-    'Bikefix Workshop'
+    t('invoice.workshop_fallback')
   const shopAddress = (isStaff ? profile.businessAddress : '') || snap.businessAddress || ''
   const shopPhone = (isStaff ? profile.phone : '') || snap.phone || ''
   const shopEmail = (isStaff ? profile.email : '') || snap.email || ''
@@ -158,7 +172,7 @@ export function buildInvoiceSheetHtml(job, app = null) {
   const bikeMakeModel =
     `${linkedBike?.make || job.theBike?.make || ''} ${linkedBike?.model || job.theBike?.model || ''}`.trim() ||
     job.name ||
-    'Bicycle'
+    t('invoice.bicycle_fallback')
   const frameNumber = linkedBike?.frameNumber || ''
   const jobStatus = getStatus(job)
   const shareLinks = job.sharing && job.sharing.enabled ? localFirst.getShareLinks(job) : null
@@ -178,23 +192,23 @@ export function buildInvoiceSheetHtml(job, app = null) {
               ? `<div class="invoice-meta-line">${[shopPhone, shopEmail].filter(Boolean).map(escapeHtml).join(' &bull; ')}</div>`
               : ''
           }
-          ${shopHours ? `<div class="invoice-meta-line">Hours: ${escapeHtml(shopHours)}</div>` : ''}
-          ${vatNumber ? `<div class="invoice-meta-line"><strong>VAT Reg:</strong> ${escapeHtml(vatNumber)}</div>` : ''}
+          ${shopHours ? `<div class="invoice-meta-line">${escapeHtml(t('common.hours'))}: ${escapeHtml(shopHours)}</div>` : ''}
+          ${vatNumber ? `<div class="invoice-meta-line"><strong>${escapeHtml(t('invoice.vat_reg'))}</strong> ${escapeHtml(vatNumber)}</div>` : ''}
         </div>
 
         <div class="invoice-title-block">
-          <div class="invoice-doc-heading">INVOICE</div>
+          <div class="invoice-doc-heading">${escapeHtml(t('invoice.doc_heading'))}</div>
           <div class="invoice-status-stamp ${meta.paid ? 'paid' : 'due'}" data-testid="invoice-status-stamp">
-            ${meta.paid ? 'PAID' : 'BALANCE DUE'}
+            ${escapeHtml(meta.paid ? t('invoice.status_paid') : t('invoice.status_due'))}
           </div>
           <dl class="invoice-ref-grid">
-            <dt>Invoice #</dt>
+            <dt>${escapeHtml(t('invoice.number_label'))}</dt>
             <dd data-testid="invoice-number-display">${escapeHtml(meta.invoiceNumber)}</dd>
-            <dt>Issue Date</dt>
+            <dt>${escapeHtml(t('invoice.issue_date'))}</dt>
             <dd>${escapeHtml(meta.issueDate)}</dd>
-            <dt>Due Date</dt>
+            <dt>${escapeHtml(t('invoice.due_date'))}</dt>
             <dd>${escapeHtml(meta.dueDate)}</dd>
-            <dt>Job Ref</dt>
+            <dt>${escapeHtml(t('invoice.job_ref'))}</dt>
             <dd>${escapeHtml(job.id)}</dd>
           </dl>
         </div>
@@ -202,18 +216,18 @@ export function buildInvoiceSheetHtml(job, app = null) {
 
       <section class="invoice-parties-grid">
         <div class="invoice-party-card">
-          <div class="invoice-section-label">Bill To</div>
-          <div class="invoice-party-primary">${escapeHtml(customerName || 'Walk-in Customer')}</div>
-          ${customerPhone ? `<div class="invoice-meta-line">Phone: ${escapeHtml(customerPhone)}</div>` : ''}
-          ${customerEmail ? `<div class="invoice-meta-line">Email: ${escapeHtml(customerEmail)}</div>` : ''}
+          <div class="invoice-section-label">${escapeHtml(t('invoice.bill_to'))}</div>
+          <div class="invoice-party-primary">${escapeHtml(customerName || t('invoice.walkin_customer'))}</div>
+          ${customerPhone ? `<div class="invoice-meta-line">${escapeHtml(t('common.phone'))}: ${escapeHtml(customerPhone)}</div>` : ''}
+          ${customerEmail ? `<div class="invoice-meta-line">${escapeHtml(t('common.email'))}: ${escapeHtml(customerEmail)}</div>` : ''}
         </div>
 
         <div class="invoice-party-card">
-          <div class="invoice-section-label">Bicycle &amp; Repair</div>
+          <div class="invoice-section-label">${escapeHtml(t('invoice.bicycle_and_repair'))}</div>
           <div class="invoice-party-primary">${escapeHtml(bikeMakeModel)}</div>
-          ${frameNumber ? `<div class="invoice-meta-line">Frame / Serial #: ${escapeHtml(frameNumber)}</div>` : ''}
-          <div class="invoice-meta-line">Status: ${escapeHtml(jobStatus)}</div>
-          ${job.description ? `<div class="invoice-meta-line">Work Notes: ${escapeHtml(job.description)}</div>` : ''}
+          ${frameNumber ? `<div class="invoice-meta-line">${escapeHtml(t('invoice.frame_serial'))} ${escapeHtml(frameNumber)}</div>` : ''}
+          <div class="invoice-meta-line">${escapeHtml(t('job.status_label'))} ${escapeHtml(t(`status.${jobStatus}`, {}, jobStatus))}</div>
+          ${job.description ? `<div class="invoice-meta-line">${escapeHtml(t('invoice.work_notes'))} ${escapeHtml(job.description)}</div>` : ''}
         </div>
       </section>
 
@@ -222,15 +236,15 @@ export function buildInvoiceSheetHtml(job, app = null) {
           <thead>
             <tr>
               <th style="width: 32px;">#</th>
-              <th>Item / Description</th>
-              <th class="num-col">Qty</th>
-              <th class="num-col">Price</th>
+              <th>${escapeHtml(t('invoice.col_item_desc'))}</th>
+              <th class="num-col">${escapeHtml(t('invoice.col_qty'))}</th>
+              <th class="num-col">${escapeHtml(t('invoice.col_price'))}</th>
             </tr>
           </thead>
           <tbody>
             ${
               lines.length === 0
-                ? `<tr><td colspan="4" style="text-align:center; color:#555; padding:18px;">No parts or labour added yet.</td></tr>`
+                ? `<tr><td colspan="4" style="text-align:center; color:#555; padding:18px;">${escapeHtml(t('job.no_parts_labour'))}</td></tr>`
                 : lines
                     .map(
                       (line) => `
@@ -257,9 +271,17 @@ export function buildInvoiceSheetHtml(job, app = null) {
             meta.paid
               ? `
             <div class="invoice-payment-confirmation" data-testid="invoice-payment-confirmation">
-              <strong>Payment Received</strong>
+              <strong>${escapeHtml(t('invoice.payment_received'))}</strong>
               <div>
-                Paid ${formatMoney(totals.amountPaid, app)}${meta.paymentMethod ? ` via ${escapeHtml(meta.paymentMethod)}` : ''}${meta.paidDate ? ` on ${escapeHtml(meta.paidDate)}` : ''}.
+                ${escapeHtml(
+                  t('invoice.paid_summary', {
+                    amount: formatMoney(totals.amountPaid, app),
+                    via: meta.paymentMethod
+                      ? t('invoice.paid_via', { method: translatePaymentMethod(meta.paymentMethod) })
+                      : '',
+                    on: meta.paidDate ? t('invoice.paid_on', { date: meta.paidDate }) : ''
+                  })
+                )}
               </div>
             </div>
           `
@@ -269,7 +291,7 @@ export function buildInvoiceSheetHtml(job, app = null) {
             paymentTerms
               ? `
             <div class="invoice-note-block">
-              <div class="invoice-section-label">Payment Details &amp; Terms</div>
+              <div class="invoice-section-label">${escapeHtml(t('invoice.payment_details_terms'))}</div>
               <div>${escapeHtml(paymentTerms)}</div>
             </div>
           `
@@ -279,7 +301,7 @@ export function buildInvoiceSheetHtml(job, app = null) {
             meta.notes
               ? `
             <div class="invoice-note-block">
-              <div class="invoice-section-label">Notes</div>
+              <div class="invoice-section-label">${escapeHtml(t('invoice.notes_heading'))}</div>
               <div>${escapeHtml(meta.notes)}</div>
             </div>
           `
@@ -289,18 +311,18 @@ export function buildInvoiceSheetHtml(job, app = null) {
 
         <div class="invoice-totals-box" data-testid="invoice-totals-box">
           <div class="invoice-total-line">
-            <span>Parts Subtotal</span>
+            <span>${escapeHtml(t('invoice.parts_subtotal'))}</span>
             <span>${formatMoney(totals.partsTotal, app)}</span>
           </div>
           <div class="invoice-total-line">
-            <span>Labour Subtotal</span>
+            <span>${escapeHtml(t('invoice.labour_subtotal'))}</span>
             <span>${formatMoney(totals.labourTotal, app)}</span>
           </div>
           ${
             totals.discount > 0
               ? `
             <div class="invoice-total-line">
-              <span>Discount</span>
+              <span>${escapeHtml(t('invoice.discount'))}</span>
               <span>&minus;${formatMoney(totals.discount, app)}</span>
             </div>
           `
@@ -310,32 +332,32 @@ export function buildInvoiceSheetHtml(job, app = null) {
             meta.vatRate > 0
               ? `
             <div class="invoice-total-line">
-              <span>Net (ex VAT)</span>
+              <span>${escapeHtml(t('invoice.net_ex_vat'))}</span>
               <span data-testid="invoice-net-total">${formatMoney(totals.netTotal, app)}</span>
             </div>
             <div class="invoice-total-line">
-              <span>${meta.vatMode === 'inclusive' ? `Includes VAT (${meta.vatRate}%)` : `VAT (${meta.vatRate}%)`}</span>
+              <span>${escapeHtml(meta.vatMode === 'inclusive' ? t('invoice.includes_vat', { rate: meta.vatRate }) : t('invoice.vat_rate', { rate: meta.vatRate }))}</span>
               <span data-testid="invoice-vat-amount">${formatMoney(totals.vatAmount, app)}</span>
             </div>
           `
               : ''
           }
           <div class="invoice-total-line invoice-grand-total">
-            <span>Total</span>
+            <span>${escapeHtml(t('invoice.total'))}</span>
             <span data-testid="invoice-grand-total">${formatMoney(totals.grandTotal, app)}</span>
           </div>
           ${
             meta.paid
               ? `
             <div class="invoice-total-line">
-              <span>Amount Paid</span>
+              <span>${escapeHtml(t('invoice.amount_paid'))}</span>
               <span>&minus;${formatMoney(totals.amountPaid, app)}</span>
             </div>
           `
               : ''
           }
           <div class="invoice-total-line invoice-balance-due">
-            <span>Balance Due</span>
+            <span>${escapeHtml(t('invoice.balance_due'))}</span>
             <span data-testid="invoice-balance-due">${formatMoney(totals.balanceDue, app)}</span>
           </div>
         </div>
@@ -343,11 +365,20 @@ export function buildInvoiceSheetHtml(job, app = null) {
 
       <footer class="invoice-footer">
         <div class="invoice-footer-text">
-          Thank you for riding with <strong>${escapeHtml(shopName)}</strong>.
+          ${escapeHtml(t('invoice.thank_you', { shopName }))}
           ${
             job.signOff && job.signOff.signedAt
               ? `<div class="invoice-signoff-line" data-testid="invoice-signoff-stamp">
-                  &#9989; <strong>Signed Off</strong> by ${escapeHtml(job.signOff.signedByName || 'Workshop Staff')} (${escapeHtml(job.signOff.shopName || shopName)})${job.signOff.signedDate ? ` on ${escapeHtml(job.signOff.signedDate)}` : ''}${job.signOff.note ? ` &mdash; ${escapeHtml(job.signOff.note)}` : ''}
+                  &#9989; <strong>${escapeHtml(t('invoice.signed_off_label'))}</strong> ${escapeHtml(
+                    job.signOff.signedDate
+                      ? t('job.signed_by_on', {
+                          name: `${job.signOff.signedByName || t('job.workshop_staff_fallback')} (${job.signOff.shopName || shopName})`,
+                          date: job.signOff.signedDate
+                        })
+                      : t('job.signed_by', {
+                          name: `${job.signOff.signedByName || t('job.workshop_staff_fallback')} (${job.signOff.shopName || shopName})`
+                        })
+                  )}${job.signOff.note ? ` &mdash; ${escapeHtml(job.signOff.note)}` : ''}
                 </div>`
               : ''
           }
@@ -358,8 +389,8 @@ export function buildInvoiceSheetHtml(job, app = null) {
           <div class="invoice-qr-block" data-testid="invoice-tracking-qr">
             <div class="receipt-qr-svg">${qrSvg}</div>
             <div class="invoice-qr-caption">
-              <strong>Track Repair &amp; History</strong>
-              <div>Scan to open your live job &amp; messages</div>
+              <strong>${escapeHtml(t('invoice.track_repair_history'))}</strong>
+              <div>${escapeHtml(t('invoice.scan_open_live'))}</div>
             </div>
           </div>
         `
@@ -403,12 +434,12 @@ export function renderInvoiceView(container, app, params = {}) {
     if (!job) {
       const notFoundHtml = `
         <div class="card edit-card no-print" data-testid="invoice-not-found">
-          <div class="card-title"><h2>Invoice Not Found</h2></div>
+          <div class="card-title"><h2>${escapeHtml(t('invoice.not_found_title'))}</h2></div>
           <div class="card-text">
-            <p>Could not find job <code>${escapeHtml(jobId)}</code> locally on this device.</p>
+            <p>${escapeHtml(t('invoice.not_found_body', { jobId }))}</p>
           </div>
           <div class="card-actions">
-            <a href="/jobs" class="btn btn-primary" data-history-back>Back to Jobs</a>
+            <a href="/jobs" class="btn btn-primary" data-history-back>${escapeHtml(t('jobs.back_to_jobs'))}</a>
           </div>
         </div>
       `
@@ -436,7 +467,7 @@ export function renderInvoiceView(container, app, params = {}) {
               data-testid="btn-quick-toggle-paid"
               class="btn ${meta.paid ? 'btn-secondary' : 'btn-secondary'} btn-sm"
             >
-              ${meta.paid ? '&#9989; Marked Paid' : 'Mark as Paid'}
+              ${meta.paid ? `&#9989; ${escapeHtml(t('invoice.marked_paid'))}` : escapeHtml(t('invoice.mark_as_paid'))}
             </button>
             <button
               type="button"
@@ -444,7 +475,7 @@ export function renderInvoiceView(container, app, params = {}) {
               data-testid="btn-toggle-invoice-settings"
               class="btn ${showSettings ? 'btn-primary' : 'btn-secondary'} btn-sm"
             >
-              ${showSettings ? 'Hide Invoice Settings' : 'Edit Invoice Details'}
+              ${escapeHtml(showSettings ? t('invoice.hide_settings') : t('invoice.edit_details'))}
             </button>
           `
               : ''
@@ -455,7 +486,7 @@ export function renderInvoiceView(container, app, params = {}) {
             data-testid="btn-print-invoice"
             class="btn btn-primary btn-sm"
           >
-            Print / Save PDF
+            ${escapeHtml(t('invoice.print_pdf'))}
           </button>
         </div>
       </div>
@@ -465,95 +496,95 @@ export function renderInvoiceView(container, app, params = {}) {
           ? `
         <div class="card edit-card no-print" data-testid="invoice-settings-panel" style="margin-bottom: 16px;">
           <div class="card-title">
-            <h3>Invoice Settings</h3>
+            <h3>${escapeHtml(t('invoice.settings_heading'))}</h3>
           </div>
           <div class="card-text">
             <div class="form-row-3">
               <label class="form-field">
-                <span>Invoice Number</span>
+                <span>${escapeHtml(t('invoice.invoice_number'))}</span>
                 <input type="text" id="inv-number" data-testid="inv-number" value="${escapeAttr(meta.invoiceNumber)}" />
               </label>
               <label class="form-field">
-                <span>Issue Date</span>
+                <span>${escapeHtml(t('invoice.issue_date'))}</span>
                 <input type="date" id="inv-issue-date" data-testid="inv-issue-date" value="${escapeAttr(meta.issueDate)}" />
               </label>
               <label class="form-field">
-                <span>Due Date</span>
+                <span>${escapeHtml(t('invoice.due_date'))}</span>
                 <input type="date" id="inv-due-date" data-testid="inv-due-date" value="${escapeAttr(meta.dueDate)}" />
               </label>
             </div>
 
             <div class="form-row-3">
               <label class="form-field">
-                <span>Payment Status</span>
+                <span>${escapeHtml(t('invoice.payment_status'))}</span>
                 <label class="inline-check-label" style="margin-top: 8px;">
                   <input type="checkbox" id="inv-paid" data-testid="inv-paid" ${meta.paid ? 'checked' : ''} />
-                  <span>Paid in full</span>
+                  <span>${escapeHtml(t('invoice.paid_in_full'))}</span>
                 </label>
               </label>
               <label class="form-field">
-                <span>Payment Method</span>
+                <span>${escapeHtml(t('invoice.payment_method'))}</span>
                 <select id="inv-payment-method" data-testid="inv-payment-method" class="form-select">
                   ${['', 'Card', 'Cash', 'Bank Transfer', 'Cycle to Work', 'Other']
                     .map(
                       (m) =>
-                        `<option value="${escapeAttr(m)}" ${meta.paymentMethod === m ? 'selected' : ''}>${m || '-- Select method --'}</option>`
+                        `<option value="${escapeAttr(m)}" ${meta.paymentMethod === m ? 'selected' : ''}>${escapeHtml(m ? translatePaymentMethod(m) : t('invoice.select_method'))}</option>`
                     )
                     .join('')}
                 </select>
               </label>
               <label class="form-field">
-                <span>Paid Date</span>
+                <span>${escapeHtml(t('invoice.paid_date'))}</span>
                 <input type="date" id="inv-paid-date" data-testid="inv-paid-date" value="${escapeAttr(meta.paidDate || localFirst.getTodayKey())}" />
               </label>
             </div>
 
             <div class="form-row-3">
               <label class="form-field">
-                <span>Discount (&pound;)</span>
+                <span>${escapeHtml(t('invoice.discount_gbp'))}</span>
                 <input type="number" id="inv-discount" data-testid="inv-discount" value="${escapeAttr(meta.discount)}" min="0" step="0.01" />
               </label>
               <label class="form-field">
-                <span>VAT Rate (%)</span>
+                <span>${escapeHtml(t('invoice.vat_rate_pct'))}</span>
                 <input type="number" id="inv-vat-rate" data-testid="inv-vat-rate" value="${escapeAttr(meta.vatRate)}" min="0" max="100" step="0.5" placeholder="0 or 20" />
               </label>
               <label class="form-field">
-                <span>VAT Calculation</span>
+                <span>${escapeHtml(t('invoice.vat_calculation'))}</span>
                 <select id="inv-vat-mode" data-testid="inv-vat-mode" class="form-select">
-                  <option value="inclusive" ${meta.vatMode === 'inclusive' ? 'selected' : ''}>Prices include VAT (UK retail)</option>
-                  <option value="exclusive" ${meta.vatMode === 'exclusive' ? 'selected' : ''}>Add VAT on top</option>
+                  <option value="inclusive" ${meta.vatMode === 'inclusive' ? 'selected' : ''}>${escapeHtml(t('invoice.vat_inclusive'))}</option>
+                  <option value="exclusive" ${meta.vatMode === 'exclusive' ? 'selected' : ''}>${escapeHtml(t('invoice.vat_exclusive'))}</option>
                 </select>
               </label>
             </div>
 
             <label class="form-field">
-              <span>Invoice Notes / Warranty (optional)</span>
-              <textarea id="inv-notes" data-testid="inv-notes" rows="2" placeholder="e.g. All labour guaranteed for 30 days.">${escapeHtml(meta.notes)}</textarea>
+              <span>${escapeHtml(t('invoice.notes_warranty'))}</span>
+              <textarea id="inv-notes" data-testid="inv-notes" rows="2" placeholder="${escapeAttr(t('invoice.notes_placeholder'))}">${escapeHtml(meta.notes)}</textarea>
             </label>
 
             <details class="staff-share-details" style="margin-top: 10px;">
-              <summary>Shop Billing Header (saved to Shop Profile for all invoices)</summary>
+              <summary>${escapeHtml(t('invoice.shop_billing_summary'))}</summary>
               <div style="margin-top: 10px;">
                 <div class="form-row-2">
                   <label class="form-field">
-                    <span>Shop Business Address</span>
-                    <input type="text" id="inv-shop-address" data-testid="inv-shop-address" value="${escapeAttr(profile.businessAddress || '')}" placeholder="e.g. 42 Chalk Farm Road, London NW1 8AJ" />
+                    <span>${escapeHtml(t('invoice.shop_business_address'))}</span>
+                    <input type="text" id="inv-shop-address" data-testid="inv-shop-address" value="${escapeAttr(profile.businessAddress || '')}" placeholder="${escapeAttr(t('invoice.shop_address_placeholder'))}" />
                   </label>
                   <label class="form-field">
-                    <span>VAT Registration Number</span>
-                    <input type="text" id="inv-shop-vat-number" data-testid="inv-shop-vat-number" value="${escapeAttr(profile.vatNumber || '')}" placeholder="e.g. GB 123 4567 89" />
+                    <span>${escapeHtml(t('invoice.vat_reg_number'))}</span>
+                    <input type="text" id="inv-shop-vat-number" data-testid="inv-shop-vat-number" value="${escapeAttr(profile.vatNumber || '')}" placeholder="${escapeAttr(t('invoice.vat_reg_placeholder'))}" />
                   </label>
                 </div>
                 <label class="form-field">
-                  <span>Payment Terms &amp; Bank Details</span>
-                  <input type="text" id="inv-shop-payment-terms" data-testid="inv-shop-payment-terms" value="${escapeAttr(profile.paymentTerms || '')}" placeholder="e.g. Due on collection; BACS: 00-00-00 / 12345678" />
+                  <span>${escapeHtml(t('invoice.payment_terms_bank'))}</span>
+                  <input type="text" id="inv-shop-payment-terms" data-testid="inv-shop-payment-terms" value="${escapeAttr(profile.paymentTerms || '')}" placeholder="${escapeAttr(t('invoice.payment_terms_placeholder'))}" />
                 </label>
               </div>
             </details>
           </div>
           <div class="card-actions">
-            <button type="button" id="btn-cancel-invoice-settings" class="btn btn-secondary btn-sm">Close</button>
-            <button type="button" id="btn-save-invoice" data-testid="btn-save-invoice" class="btn btn-primary btn-sm">Save Invoice Details</button>
+            <button type="button" id="btn-cancel-invoice-settings" class="btn btn-secondary btn-sm">${escapeHtml(t('common.close'))}</button>
+            <button type="button" id="btn-save-invoice" data-testid="btn-save-invoice" class="btn btn-primary btn-sm">${escapeHtml(t('invoice.save_details'))}</button>
           </div>
         </div>
       `

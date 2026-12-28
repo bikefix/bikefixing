@@ -22,20 +22,22 @@ import {
   CHAT_QUICK_TEMPLATES
 } from '../jobs/RoleExtrasPanel.js'
 import { renderAwaitingPartsHtml } from '../jobs/AwaitingPartsPanel.js'
+import { t, tn } from '../../i18n/index.js'
 
 export function renderReadyMessageModalHtml({ job, defaultMessage, currentMessage }) {
-  const initial = currentMessage || defaultMessage || 'Your bike is ready for collection!'
+  const defaultFallback = defaultMessage || t('job.ready_default_msg')
+  const initial = currentMessage || defaultFallback
   return `
     <div class="card edit-card ready-message-modal" data-testid="ready-message-modal">
       <div class="card-title">
-        <h3>&#128690; Set Ready Message for ${escapeHtml(job.name)}</h3>
+        <h3>&#128690; ${escapeHtml(t('job.ready_modal_title', { jobName: job.name }))}</h3>
       </div>
       <div class="card-text">
         <p class="panel-hint" style="margin: 0 0 8px;">
-          Customise the message sent to the customer when this bike is marked Ready.
+          ${escapeHtml(t('job.ready_modal_hint'))}
         </p>
         <label class="form-field" style="margin: 0;">
-          <span>Ready Message</span>
+          <span>${escapeHtml(t('job.ready_message_label'))}</span>
           <textarea
             id="ready-message-input"
             data-testid="ready-message-input"
@@ -43,12 +45,12 @@ export function renderReadyMessageModalHtml({ job, defaultMessage, currentMessag
             style="width: 100%;">${escapeHtml(initial)}</textarea>
         </label>
         <div class="panel-hint" style="margin: 6px 0 0; font-size: 0.82rem; color: var(--text-secondary);">
-          Leave blank to use the default: <strong>${escapeHtml(defaultMessage || 'Your bike is ready for collection!')}</strong>
+          ${escapeHtml(t('job.ready_leave_blank'))} <strong>${escapeHtml(defaultFallback)}</strong>
         </div>
       </div>
       <div class="card-actions" style="justify-content: flex-end; gap: 8px;">
-        <button type="button" id="btn-ready-message-cancel" data-testid="btn-ready-message-cancel" class="btn btn-secondary btn-sm">Cancel</button>
-        <button type="button" id="btn-ready-message-confirm" data-testid="btn-ready-message-confirm" class="btn btn-primary btn-sm">Set &amp; Move to Ready</button>
+        <button type="button" id="btn-ready-message-cancel" data-testid="btn-ready-message-cancel" class="btn btn-secondary btn-sm">${escapeHtml(t('common.cancel'))}</button>
+        <button type="button" id="btn-ready-message-confirm" data-testid="btn-ready-message-confirm" class="btn btn-primary btn-sm">${escapeHtml(t('job.ready_confirm_btn'))}</button>
       </div>
     </div>
   `
@@ -77,16 +79,25 @@ export function renderJobDetailHtml({
             ? `
               <div class="status-banner status-banner-success" data-testid="walkin-customer-status-banner">
                 <span>
-                  &#9989; <strong>Checked in at ${escapeHtml(job.booking?.shopName || job.shopName || 'Bike Shop')}${job.booking?.deskCode ? ` (Ticket #${escapeHtml(job.booking.deskCode)})` : ''}!</strong>
-                  Ticket claimed. The workshop is adding your bike and repair details.
+                  &#9989; <strong>${escapeHtml(
+                    job.booking?.deskCode
+                      ? t('job.walkin_customer_checked_in_code', {
+                          shopName: job.booking?.shopName || job.shopName || t('common.bike_shop'),
+                          code: job.booking.deskCode
+                        })
+                      : t('job.walkin_customer_checked_in', {
+                          shopName: job.booking?.shopName || job.shopName || t('common.bike_shop')
+                        })
+                  )}</strong>
+                  ${escapeHtml(t('job.walkin_customer_hint'))}
                 </span>
               </div>
             `
             : `
               <div class="status-banner status-banner-info" data-testid="walkin-staff-alert-banner">
                 <span>
-                  &#128690; <strong>Walk-In Customer Check-In${job.booking?.deskCode ? ` <code data-testid="walkin-ticket-code-badge">#${escapeHtml(job.booking.deskCode)}</code>` : ''}:</strong>
-                  ${escapeHtml(job.customer?.name || 'Customer')} claimed this ticket. Add details below to send it to <strong>To-Do</strong>; parts can come later.
+                  &#128690; <strong>${escapeHtml(t('job.walkin_staff_heading'))}${job.booking?.deskCode ? ` <code data-testid="walkin-ticket-code-badge">#${escapeHtml(job.booking.deskCode)}</code>` : ''}:</strong>
+                  ${escapeHtml(t('job.walkin_staff_body', { customerName: job.customer?.name || t('jobs.create.customer_fallback') }))}
                 </span>
               </div>
             `
@@ -104,17 +115,17 @@ export function renderJobDetailHtml({
                 ? `
               <div class="status-banner status-banner-success" data-testid="booking-decision-alert" data-booking-status="accepted">
                 <span>
-                  &#9989; <strong>${
+                  &#9989; <strong>${escapeHtml(
                     job.booking.rescheduledAt
-                      ? 'Rescheduled'
+                      ? t('jobs.booking_rescheduled')
                       : job.booking.instantBooked
-                        ? 'Confirmed (Instant Booking)'
-                        : 'Accepted'
-                  }</strong> by ${escapeHtml(job.booking.shopName || job.shopName || 'Bike Shop')}!
-                  ${job.booking.shopConfirmedTime ? `Confirmed drop-off time: <strong>${escapeHtml(job.booking.shopConfirmedTime)}</strong>.` : ''}
-                  ${job.booking.customerDropOffTime ? ` (${isCustomer ? 'You requested' : 'Customer requested'}: ${escapeHtml(job.booking.customerDropOffTime)})` : ''}
+                        ? t('jobs.booking_confirmed_instant')
+                        : t('jobs.booking_accepted')
+                  )}</strong> ${escapeHtml(t('jobs.booking_by_for', { shop: job.booking.shopName || job.shopName || t('common.bike_shop'), jobName: job.name }))}
+                  ${job.booking.shopConfirmedTime ? escapeHtml(t('jobs.booking_confirmed_time', { time: job.booking.shopConfirmedTime })) : ''}
+                  ${job.booking.customerDropOffTime ? ` (${escapeHtml(isCustomer ? t('job.you_requested') : t('job.customer_requested'))}: ${escapeHtml(job.booking.customerDropOffTime)})` : ''}
                 </span>
-                <button type="button" class="btn btn-text btn-sm" data-action="dismiss-notification" data-notification-id="${escapeAttr(localFirst.getBookingDecisionNotificationId(job))}" data-testid="btn-dismiss-booking-alert" aria-label="Dismiss notification">&times;</button>
+                <button type="button" class="btn btn-text btn-sm" data-action="dismiss-notification" data-notification-id="${escapeAttr(localFirst.getBookingDecisionNotificationId(job))}" data-testid="btn-dismiss-booking-alert" aria-label="${escapeAttr(t('jobs.dismiss_notification'))}">&times;</button>
               </div>
             `
                 : ''
@@ -122,19 +133,32 @@ export function renderJobDetailHtml({
                 ? `
               <div class="status-banner status-banner-error" data-testid="booking-decision-alert" data-booking-status="cancelled">
                 <span>
-                  &#10060; <strong>Cancelled</strong> by ${escapeHtml(job.booking.shopName || job.shopName || 'Bike Shop')}.
-                  Reason: <strong>${escapeHtml(job.booking.cancellationReason || job.booking.rejectionReason || 'No reason provided')}</strong>
+                  &#10060; <strong>${escapeHtml(t('jobs.booking_cancelled'))}</strong> ${escapeHtml(
+                    t('jobs.booking_reason_by_for', {
+                      shop: job.booking.shopName || job.shopName || t('common.bike_shop'),
+                      jobName: job.name,
+                      reason:
+                        job.booking.cancellationReason ||
+                        job.booking.rejectionReason ||
+                        t('jobs.no_reason_provided')
+                    })
+                  )}
                 </span>
-                <button type="button" class="btn btn-text btn-sm" data-action="dismiss-notification" data-notification-id="${escapeAttr(localFirst.getBookingDecisionNotificationId(job))}" data-testid="btn-dismiss-booking-alert" aria-label="Dismiss notification">&times;</button>
+                <button type="button" class="btn btn-text btn-sm" data-action="dismiss-notification" data-notification-id="${escapeAttr(localFirst.getBookingDecisionNotificationId(job))}" data-testid="btn-dismiss-booking-alert" aria-label="${escapeAttr(t('jobs.dismiss_notification'))}">&times;</button>
               </div>
             `
                 : `
               <div class="status-banner status-banner-error" data-testid="booking-decision-alert" data-booking-status="rejected">
                 <span>
-                  &#10060; <strong>Rejected</strong> by ${escapeHtml(job.booking.shopName || job.shopName || 'Bike Shop')}.
-                  Reason: <strong>${escapeHtml(job.booking.rejectionReason || 'No reason provided')}</strong>
+                  &#10060; <strong>${escapeHtml(t('jobs.booking_rejected'))}</strong> ${escapeHtml(
+                    t('jobs.booking_reason_by_for', {
+                      shop: job.booking.shopName || job.shopName || t('common.bike_shop'),
+                      jobName: job.name,
+                      reason: job.booking.rejectionReason || t('jobs.no_reason_provided')
+                    })
+                  )}
                 </span>
-                <button type="button" class="btn btn-text btn-sm" data-action="dismiss-notification" data-notification-id="${escapeAttr(localFirst.getBookingDecisionNotificationId(job))}" data-testid="btn-dismiss-booking-alert" aria-label="Dismiss notification">&times;</button>
+                <button type="button" class="btn btn-text btn-sm" data-action="dismiss-notification" data-notification-id="${escapeAttr(localFirst.getBookingDecisionNotificationId(job))}" data-testid="btn-dismiss-booking-alert" aria-label="${escapeAttr(t('jobs.dismiss_notification'))}">&times;</button>
               </div>
             `
             : ''
@@ -158,8 +182,8 @@ export function renderJobDetailHtml({
               ? `
             <div data-testid="chat-quick-templates" style="display:flex; gap:6px; flex-wrap:wrap; margin: 8px 0;">
               ${CHAT_QUICK_TEMPLATES.map(
-                (t) =>
-                  `<button type="button" class="btn btn-text btn-sm" data-chat-template="${escapeHtml(t.text)}">${escapeHtml(t.label)}</button>`
+                (tpl) =>
+                  `<button type="button" class="btn btn-text btn-sm" data-chat-template="${escapeHtml(tpl.text)}">${escapeHtml(tpl.label)}</button>`
               ).join('')}
             </div>
           `
@@ -179,7 +203,7 @@ export function renderJobDetailHtml({
                   type="text"
                   id="chat-rider-name-input"
                   data-testid="chat-rider-name-input"
-                  placeholder="Your name (required to chat)"
+                  placeholder="${escapeAttr(t('job.chat_name_placeholder'))}"
                   class="chat-guest-name-input"
                   required
                 />`
@@ -189,7 +213,7 @@ export function renderJobDetailHtml({
             <textarea
               rows="1"
               id="chat-msg-input"
-              placeholder="${job.conversationEnded ? 'Conversation ended by other user' : 'Write a message about this bike...'}"
+              placeholder="${escapeAttr(job.conversationEnded ? t('job.chat_ended_placeholder') : t('job.chat_write_placeholder'))}"
               ${job.conversationEnded ? 'disabled' : ''}
             ></textarea>
             ${renderVoiceRecordControlsHtml({
@@ -197,7 +221,7 @@ export function renderJobDetailHtml({
               disabled: Boolean(job.conversationEnded)
             })}
             ${renderChatSoundButtonHtml(chatSoundOn)}
-            <button type="button" id="btn-send-chat" class="btn btn-primary btn-sm" style="flex-shrink: 0;" ${job.conversationEnded ? 'disabled' : ''}>Send</button>
+            <button type="button" id="btn-send-chat" class="btn btn-primary btn-sm" style="flex-shrink: 0;" ${job.conversationEnded ? 'disabled' : ''}>${escapeHtml(t('job.send_btn'))}</button>
           </div>
         </div>
       </div>
@@ -215,14 +239,14 @@ export function renderJobDetailHtml({
                 aria-haspopup="listbox"
                 aria-expanded="${statusDropdownOpen ? 'true' : 'false'}"
               >
-                <span data-testid="job-current-status">${st}</span>
+                <span data-testid="job-current-status">${escapeHtml(t(`status.${st}`, {}, st))}</span>
                 <span class="status-dropdown-caret" aria-hidden="true">${statusDropdownOpen ? '&#9652;' : '&#9662;'}</span>
               </button>
               <div
                 class="status-dropdown-menu ${statusDropdownOpen ? 'open' : ''}"
                 data-testid="status-dropdown-menu"
                 role="listbox"
-                aria-label="Job status stages"
+                aria-label="${escapeAttr(t('job.status_stages_aria'))}"
               >
                 ${STATUSES.map((s) => {
                   const stepAllowed = localFirst.canUpdateJobStatusTo(job, s, role)
@@ -235,7 +259,7 @@ export function renderJobDetailHtml({
                       aria-selected="${s === st ? 'true' : 'false'}"
                       ${stepAllowed ? '' : 'disabled'}
                     >
-                      ${s}
+                      ${escapeHtml(t(`status.${s}`, {}, s))}
                     </button>
                   `
                 }).join('')}
@@ -245,7 +269,7 @@ export function renderJobDetailHtml({
           <div class="job-detail-sub">
             ${job.customer?.name ? `<span> ${escapeHtml(job.customer.name)}</span>` : ''}
             ${job.phone || job.customer?.phone ? `<span>${escapeHtml(job.phone || job.customer.phone)}</span>` : ''}
-            ${!showBookingWorkflow && directDropOffTime ? `<span><strong>Drop-off:</strong> ${escapeHtml(directDropOffTime)}</span>` : ''}
+            ${!showBookingWorkflow && directDropOffTime ? `<span><strong>${escapeHtml(t('job.dropoff_label'))}</strong> ${escapeHtml(directDropOffTime)}</span>` : ''}
           </div>
         </div>
 
@@ -258,16 +282,16 @@ export function renderJobDetailHtml({
               <div class="completed-invoice-callout-title">
                 ${
                   isInvoicePaid
-                    ? '&#9989; Job Completed &mdash; Invoice Paid'
-                    : '&#129534; Job Completed &mdash; Invoice Ready'
+                    ? `&#9989; ${escapeHtml(t('job.completed_invoice_paid'))}`
+                    : `&#129534; ${escapeHtml(t('job.completed_invoice_ready'))}`
                 }
               </div>
               <div class="completed-invoice-callout-meta">
-                <span><strong>Status:</strong> ${escapeHtml(st)}</span>
-                <span><strong>Total:</strong> ${calcPrice(job.services, app)}</span>
+                <span><strong>${escapeHtml(t('job.status_label'))}</strong> ${escapeHtml(t(`status.${st}`, {}, st))}</span>
+                <span><strong>${escapeHtml(t('job.total_label'))}</strong> ${calcPrice(job.services, app)}</span>
                 ${
                   job.invoice?.invoiceNumber
-                    ? `<span><strong>Ref:</strong> ${escapeHtml(job.invoice.invoiceNumber)}</span>`
+                    ? `<span><strong>${escapeHtml(t('job.ref_label'))}</strong> ${escapeHtml(job.invoice.invoiceNumber)}</span>`
                     : ''
                 }
               </div>
@@ -277,7 +301,7 @@ export function renderJobDetailHtml({
               class="btn btn-primary completed-invoice-callout-btn"
               data-testid="btn-prominent-invoice"
             >
-              &#129534; ${isCustomer ? 'View Invoice' : 'Open &amp; Print Invoice'} &rarr;
+              &#129534; ${escapeHtml(isCustomer ? t('nav.view_invoice') : t('job.open_print_invoice'))} &rarr;
             </a>
           </div>
           `
@@ -289,17 +313,26 @@ export function renderJobDetailHtml({
           <div class="job-signoff-banner" data-testid="job-signoff-banner">
             <div class="job-signoff-banner-header">
               <div>
-                <strong>&#9989; Signed Off by ${escapeHtml(job.signOff.shopName || job.shopName || 'Bike Shop')}</strong>
+                <strong>&#9989; ${escapeHtml(t('job.signed_off_by', { shopName: job.signOff.shopName || job.shopName || t('common.bike_shop') }))}</strong>
                 <div class="job-signoff-meta">
-                  <span>Signed by <strong>${escapeHtml(job.signOff.signedByName || 'Workshop Staff')}</strong>${job.signOff.signedDate ? ` on ${escapeHtml(job.signOff.signedDate)}` : ''}</span>
-                  ${job.signOff.invoiceNumber ? `<span>&bull; Ref: ${escapeHtml(job.signOff.invoiceNumber)}</span>` : ''}
+                  <span>${escapeHtml(
+                    job.signOff.signedDate
+                      ? t('job.signed_by_on', {
+                          name: job.signOff.signedByName || t('job.workshop_staff_fallback'),
+                          date: job.signOff.signedDate
+                        })
+                      : t('job.signed_by', {
+                          name: job.signOff.signedByName || t('job.workshop_staff_fallback')
+                        })
+                  )}</span>
+                  ${job.signOff.invoiceNumber ? `<span>&bull; ${escapeHtml(t('job.ref_label'))} ${escapeHtml(job.signOff.invoiceNumber)}</span>` : ''}
                 </div>
               </div>
               <span
                 class="signoff-verify-pill"
                 data-testid="job-signoff-verify-badge"
                 data-signoff-verify-badge="job_main_signoff"
-              >&#128274; Verifying&hellip;</span>
+              >&#128274; ${escapeHtml(t('job.verifying'))}</span>
             </div>
             ${
               job.signOff.note
@@ -307,19 +340,15 @@ export function renderJobDetailHtml({
                 : ''
             }
             <div class="panel-hint" style="margin: 6px 0 0; font-size: 0.82rem;">
-              ${
-                isCollected
-                  ? 'Work details are locked and permanently saved in this bike&rsquo;s service history. You can still message each other in Job Chat above.'
-                  : 'Signed off, but not locked yet &mdash; extras can still be added to the invoice while Ready (e.g. a lock or light when the customer arrives). Adding or removing parts clears this sign-off so it can be re-signed when the bike is Collected. You can still message each other in Job Chat above.'
-              }
+              ${escapeHtml(isCollected ? t('job.signoff_locked_hint') : t('job.signoff_ready_hint'))}
             </div>
           </div>
           `
               : isCustomerLocked
                 ? `
           <div class="customer-locked-notice" data-testid="customer-job-locked-notice">
-            &#128274; <strong>Managed by ${escapeHtml(job.booking?.shopName || job.shopName || 'the bike shop')}:</strong>
-            Only the bike shop can edit this job now that it has been accepted. You can message the workshop in Job Chat above and follow live progress below.
+            &#128274; <strong>${escapeHtml(t('job.managed_by_shop', { shopName: job.booking?.shopName || job.shopName || t('job.the_bike_shop') }))}</strong>
+            ${escapeHtml(t('job.customer_locked_hint'))}
           </div>
           `
                 : ''
@@ -330,8 +359,8 @@ export function renderJobDetailHtml({
               ? `
             <div class="status-banner status-banner-info" data-testid="returning-customer-recall-banner" style="margin-bottom: 10px;">
               <span>
-                &#128257; <strong>Returning Customer (${customerVisitRecall.totalVisits} prior visit${customerVisitRecall.totalVisits === 1 ? '' : 's'}):</strong>
-                Last visit ${escapeHtml(customerVisitRecall.lastVisit?.date || '')} &mdash; ${escapeHtml(customerVisitRecall.lastVisit?.name || '')}${customerVisitRecall.lastVisit?.cost > 0 ? ` (${formatMoney(customerVisitRecall.lastVisit.cost, app)})` : ''}
+                &#128257; <strong>${escapeHtml(tn('job.returning_visits', customerVisitRecall.totalVisits))}</strong>
+                ${escapeHtml(t('job.last_visit', { date: customerVisitRecall.lastVisit?.date || '', name: customerVisitRecall.lastVisit?.name || '' }))}${customerVisitRecall.lastVisit?.cost > 0 ? ` (${formatMoney(customerVisitRecall.lastVisit.cost, app)})` : ''}
               </span>
             </div>
           `
@@ -342,30 +371,30 @@ export function renderJobDetailHtml({
             isDetailEditOpen
               ? `
           <div class="bike-history-drawer detail-edit-job-panel" data-testid="detail-edit-job-form" style="margin-bottom: 14px;">
-            <h4 style="margin-top: 0;">${walkInNeedsDetails ? '&#128221; Fill Out Walk-In Job &amp; Bike Details' : '&#9998;&#65039; Edit Job &amp; Bike Details'}</h4>
+            <h4 style="margin-top: 0;">${walkInNeedsDetails ? `&#128221; ${escapeHtml(t('job.edit_walkin_heading'))}` : `&#9998;&#65039; ${escapeHtml(t('job.edit_details_heading'))}`}</h4>
             <div class="form-row-3">
               <label class="form-field">
-                <span>Bike Make</span>
+                <span>${escapeHtml(t('common.bike_make'))}</span>
                 <input
                   type="text"
                   id="detail-edit-bike-make"
                   data-testid="detail-edit-bike-make"
-                  placeholder="e.g. Brompton, Trek"
+                  placeholder="${escapeAttr(t('jobs.create.make_placeholder'))}"
                   value="${escapeHtml(linkedBike?.make === 'Walk-in' ? '' : linkedBike?.make || (job.theBike?.make === 'Walk-in' ? '' : job.theBike?.make || ''))}"
                 />
               </label>
               <label class="form-field">
-                <span>Bike Model</span>
+                <span>${escapeHtml(t('common.bike_model'))}</span>
                 <input
                   type="text"
                   id="detail-edit-bike-model"
                   data-testid="detail-edit-bike-model"
-                  placeholder="e.g. C Line Explore"
+                  placeholder="${escapeAttr(t('jobs.create.model_placeholder'))}"
                   value="${escapeHtml(linkedBike?.model === 'Bike' && linkedBike?.make === 'Walk-in' ? '' : linkedBike?.model || (job.theBike?.model === 'Bike' && job.theBike?.make === 'Walk-in' ? '' : job.theBike?.model || ''))}"
                 />
               </label>
               <label class="form-field">
-                <span>Bike Colour</span>
+                <span>${escapeHtml(t('jobs.create.bike_colour'))}</span>
                 <input
                   type="color"
                   id="detail-edit-bike-color"
@@ -376,7 +405,7 @@ export function renderJobDetailHtml({
             </div>
             <div class="form-row-3">
               <label class="form-field">
-                <span>Frame Number</span>
+                <span>${escapeHtml(t('job.frame_number'))}</span>
                 <input
                   type="text"
                   id="detail-edit-bike-frame"
@@ -386,7 +415,7 @@ export function renderJobDetailHtml({
                 />
               </label>
               <label class="form-field">
-                <span>Due Date</span>
+                <span>${escapeHtml(t('jobs.create.due_date'))}</span>
                 <input
                   type="date"
                   id="detail-edit-due"
@@ -395,7 +424,7 @@ export function renderJobDetailHtml({
                 />
               </label>
               <label class="form-field">
-                <span>Max Price Before Contacting (&pound;)</span>
+                <span>${escapeHtml(t('job.max_price_label'))}</span>
                 <input
                   type="number"
                   step="0.5"
@@ -409,7 +438,7 @@ export function renderJobDetailHtml({
             </div>
             <div class="form-row-3">
               <label class="form-field">
-                <span>Customer Name</span>
+                <span>${escapeHtml(t('jobs.create.customer_name'))}</span>
                 <input
                   type="text"
                   id="detail-edit-customer-name"
@@ -418,7 +447,7 @@ export function renderJobDetailHtml({
                 />
               </label>
               <label class="form-field">
-                <span>Customer Phone</span>
+                <span>${escapeHtml(t('job.customer_phone'))}</span>
                 <input
                   type="tel"
                   id="detail-edit-customer-phone"
@@ -427,7 +456,7 @@ export function renderJobDetailHtml({
                 />
               </label>
               <label class="form-field">
-                <span>Customer Email</span>
+                <span>${escapeHtml(t('job.customer_email'))}</span>
                 <input
                   type="email"
                   id="detail-edit-customer-email"
@@ -437,12 +466,12 @@ export function renderJobDetailHtml({
               </label>
             </div>
             <label class="form-field">
-              <span>Workshop Notes &amp; Problem Description</span>
+              <span>${escapeHtml(t('job.workshop_notes_label'))}</span>
               <textarea
                 id="detail-edit-notes"
                 data-testid="detail-edit-notes"
                 rows="2"
-                placeholder="Describe what needs fixing..."
+                placeholder="${escapeAttr(t('job.workshop_notes_placeholder'))}"
               >${escapeHtml(job.description || '')}</textarea>
             </label>
             <div class="role-toggle-row" style="align-items: center; flex-wrap: wrap; gap: 10px;">
@@ -452,18 +481,18 @@ export function renderJobDetailHtml({
                 data-testid="btn-save-detail-job-fields"
                 class="btn btn-primary btn-sm"
               >
-                ${walkInNeedsDetails ? '&#9989; Save &amp; Send to To-Do Queue' : 'Save Job Details'}
+                ${walkInNeedsDetails ? `&#9989; ${escapeHtml(t('job.save_send_todo'))}` : escapeHtml(t('job.save_job_details'))}
               </button>
               <button
                 type="button"
                 id="btn-cancel-detail-job-fields"
                 class="btn btn-secondary btn-sm"
               >
-                Cancel
+                ${escapeHtml(t('common.cancel'))}
               </button>
               ${
                 walkInNeedsDetails
-                  ? '<span class="panel-hint" style="margin: 0; font-size: 0.82rem;">Adds this job to Mechanic To-Do, even without parts.</span>'
+                  ? `<span class="panel-hint" style="margin: 0; font-size: 0.82rem;">${escapeHtml(t('job.walkin_todo_hint'))}</span>`
                   : ''
               }
             </div>
@@ -476,9 +505,9 @@ export function renderJobDetailHtml({
             !isCustomer && featureOptions.recCollectionAlerts
               ? `
             <div class="job-meta-row" data-testid="job-loaner-tag-row" style="margin-bottom: 10px; padding: 8px 10px; border: 1px solid var(--border-dark); border-radius: 6px; align-items:center;">
-              <label for="job-loaner-tag-input" style="font-weight:600; font-size:0.85rem;">Courtesy / Loaner Tag:</label>
-              <input type="text" id="job-loaner-tag-input" data-testid="job-loaner-tag-input" value="${escapeHtml(job.loanerTag || '')}" placeholder="e.g. Shop Loaner #2 / Lock" style="max-width: 220px;" />
-              <button type="button" id="btn-save-loaner-tag" data-testid="btn-save-loaner-tag" class="btn btn-secondary btn-sm">Save Loaner Tag</button>
+              <label for="job-loaner-tag-input" style="font-weight:600; font-size:0.85rem;">${escapeHtml(t('job.loaner_tag_label'))}</label>
+              <input type="text" id="job-loaner-tag-input" data-testid="job-loaner-tag-input" value="${escapeHtml(job.loanerTag || '')}" placeholder="${escapeAttr(t('job.loaner_tag_placeholder'))}" style="max-width: 220px;" />
+              <button type="button" id="btn-save-loaner-tag" data-testid="btn-save-loaner-tag" class="btn btn-secondary btn-sm">${escapeHtml(t('job.save_loaner_tag'))}</button>
             </div>
           `
               : ''
@@ -489,7 +518,7 @@ export function renderJobDetailHtml({
           <div class="services-list">
             ${
               (job.services || []).length === 0
-                ? '<p class="panel-hint">No parts or labour added yet.</p>'
+                ? `<p class="panel-hint">${escapeHtml(t('job.no_parts_labour'))}</p>`
                 : `<table class="services-table">
                     <tbody>
                       ${(job.services || [])
@@ -517,15 +546,15 @@ export function renderJobDetailHtml({
                             : srv
                           const privateMeta = !isCustomer && !isLab
                             ? [
-                                displaySrv.lastOrder ? `<div class="panel-hint" style="margin: 3px 0 0; font-size: 0.75rem; color: var(--text-secondary);">Last order: ${escapeHtml(displaySrv.lastOrder)}</div>` : '',
-                                displaySrv.orderedBy ? `<div class="panel-hint" style="margin: 3px 0 0; font-size: 0.75rem; color: var(--text-secondary);">Ordered by: ${escapeHtml(displaySrv.orderedBy)}</div>` : '',
-                                displaySrv.internalNotes ? `<div class="panel-hint" style="margin: 3px 0 0; font-size: 0.75rem; color: var(--text-secondary);">Notes: ${escapeHtml(displaySrv.internalNotes)}</div>` : ''
+                                displaySrv.lastOrder ? `<div class="panel-hint" style="margin: 3px 0 0; font-size: 0.75rem; color: var(--text-secondary);">${escapeHtml(t('job.last_order_label', { value: displaySrv.lastOrder }))}</div>` : '',
+                                displaySrv.orderedBy ? `<div class="panel-hint" style="margin: 3px 0 0; font-size: 0.75rem; color: var(--text-secondary);">${escapeHtml(t('job.ordered_by_label', { value: displaySrv.orderedBy }))}</div>` : '',
+                                displaySrv.internalNotes ? `<div class="panel-hint" style="margin: 3px 0 0; font-size: 0.75rem; color: var(--text-secondary);">${escapeHtml(t('job.notes_label', { value: displaySrv.internalNotes }))}</div>` : ''
                               ].filter(Boolean).join('')
                             : ''
                           return `
                             <tr
                               data-service-index="${idx}"
-                              ${canEditPartsLabour ? 'class="service-row-editable" title="Right-click or long-press to delete"' : ''}
+                              ${canEditPartsLabour ? `class="service-row-editable" title="${escapeAttr(t('job.service_row_delete_title'))}"` : ''}
                             >
                               <td>
                                 <div>${escapeHtml(displaySrv.title)}</div>
@@ -548,7 +577,7 @@ export function renderJobDetailHtml({
             }
           </div>
           <div class="job-meta-row" data-testid="job-total-row" style="margin-top: 8px; margin-bottom: 12px; justify-content: flex-end;">
-            <span><strong>Total:</strong> <span data-testid="job-overall-total">${calcPrice(job.services, app)}</span></span>
+            <span><strong>${escapeHtml(t('job.total_label'))}</strong> <span data-testid="job-overall-total">${calcPrice(job.services, app)}</span></span>
           </div>
 
           ${
@@ -559,7 +588,7 @@ export function renderJobDetailHtml({
                 !isCustomer && featureOptions.mechBundles
                   ? `
                 <div data-testid="mech-repair-bundles" style="margin-bottom: 12px; padding-bottom: 10px; border-bottom: 1px solid var(--border-dark);">
-                  <div style="font-weight:600; font-size:0.88rem; margin-bottom:6px;">&#9889; 1-Tap Repair Bundles</div>
+                  <div style="font-weight:600; font-size:0.88rem; margin-bottom:6px;">&#9889; ${escapeHtml(t('job.repair_bundles_heading'))}</div>
                   <div style="display:flex; gap:6px; flex-wrap:wrap;">
                     ${MECH_REPAIR_BUNDLES.map(
                       (b) =>
@@ -575,9 +604,9 @@ export function renderJobDetailHtml({
                   ? `
                 <div data-testid="mech-bench-checklist" style="margin-bottom: 12px; padding-bottom: 10px; border-bottom: 1px solid var(--border-dark);">
                   <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px; margin-bottom:6px;">
-                    <strong style="font-size:0.88rem;">&#128736; Bench Safety Checklist</strong>
+                    <strong style="font-size:0.88rem;">&#128736; ${escapeHtml(t('job.bench_checklist_heading'))}</strong>
                     <button type="button" id="btn-copy-bench-checks" data-testid="btn-copy-bench-checks" class="btn btn-text btn-sm">
-                      Copy to Sign-Off Note
+                      ${escapeHtml(t('job.copy_to_signoff'))}
                     </button>
                   </div>
                   <div style="display:flex; gap:6px; flex-wrap:wrap;">
@@ -589,7 +618,7 @@ export function renderJobDetailHtml({
                   ${
                     bikeConsumablesRecall.length > 0
                       ? `<div class="panel-hint" data-testid="bike-consumables-recall" style="margin-top:6px; font-size:0.82rem;">
-                          <strong>Previously fitted on this bike:</strong> ${bikeConsumablesRecall.map((c) => escapeHtml(c.title)).join(', ')}
+                          <strong>${escapeHtml(t('job.previously_fitted'))}</strong> ${bikeConsumablesRecall.map((c) => escapeHtml(c.title)).join(', ')}
                         </div>`
                       : ''
                   }
@@ -598,7 +627,7 @@ export function renderJobDetailHtml({
                   : ''
               }
               <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom: 8px;">
-                <h4 style="margin: 0;">Add from Parts List</h4>
+                <h4 style="margin: 0;">${escapeHtml(t('job.add_from_parts_list'))}</h4>
               </div>
               <div class="part-picker-box" style="margin-bottom: 0;">
                 <div style="margin-bottom: 6px;">
@@ -606,7 +635,7 @@ export function renderJobDetailHtml({
                     type="search"
                     id="detail-part-search"
                     data-testid="detail-part-search"
-                    placeholder="Search parts or categories..."
+                    placeholder="${escapeAttr(t('jobs.create.search_parts_placeholder'))}"
                     style="width: 100%;"
                   />
                 </div>
@@ -622,12 +651,12 @@ export function renderJobDetailHtml({
       </div>
 
       <details class="job-more-details" data-testid="job-more-details" ${jobMoreOpen ? 'open' : ''}>
-        <summary class="card edit-card job-more-summary" data-testid="job-more-summary">More</summary>
+        <summary class="card edit-card job-more-summary" data-testid="job-more-summary">${escapeHtml(t('common.more'))}</summary>
         <div class="job-more-content">
           ${
             !isCustomer
               ? `<div style="margin-bottom: 10px;">
-                  <a href="${escapeHtml(preserveEmulatorQuery('/parts'))}" class="btn btn-secondary btn-sm" data-testid="link-manage-parts">+ Add / Manage Parts &rarr;</a>
+                  <a href="${escapeHtml(preserveEmulatorQuery('/parts'))}" class="btn btn-secondary btn-sm" data-testid="link-manage-parts">${escapeHtml(t('job.manage_parts_link'))}</a>
                 </div>`
               : ''
           }
@@ -637,7 +666,7 @@ export function renderJobDetailHtml({
             <div class="shop-signoff-panel ${isJobCompleted ? 'is-ready' : ''}" data-testid="shop-signoff-panel">
               ${
                 isCollected
-                  ? `<p class="panel-hint" style="margin: 0 0 10px;">Sign off to lock the work details and add a verified service record to the bike&rsquo;s history.</p>`
+                  ? `<p class="panel-hint" style="margin: 0 0 10px;">${escapeHtml(t('job.signoff_collected_hint'))}</p>`
                   : ''
               }
               <div class="add-log-row" style="margin-bottom: 8px;">
@@ -645,7 +674,7 @@ export function renderJobDetailHtml({
                   type="text"
                   id="signoff-note-input"
                   data-testid="signoff-note-input"
-                  placeholder="Optional sign-off note (e.g. Test ridden, brakes &amp; gears checked)..."
+                  placeholder="${escapeAttr(t('job.signoff_note_placeholder'))}"
                 />
                 <button
                   type="button"
@@ -653,20 +682,20 @@ export function renderJobDetailHtml({
                   data-testid="btn-signoff-job"
                   class="btn ${isJobCompleted ? 'btn-primary' : 'btn-secondary'} btn-sm"
                 >
-                  &#9997;&#65039; ${isJobCompleted ? 'Sign Off &amp; Save to Bike History' : 'Finish &amp; Sign Off Job'}
+                  &#9997;&#65039; ${escapeHtml(isJobCompleted ? t('job.signoff_save_history') : t('job.finish_signoff'))}
                 </button>
               </div>
               ${
                 featureOptions.mechBenchChecklist
                   ? `
                 <label class="form-field" style="margin: 0; font-size: 0.85rem;">
-                  <span>Optional Recommended Next Cyclist Check (attaches a reminder to cyclist&rsquo;s bike)</span>
+                  <span>${escapeHtml(t('job.recommended_check_label'))}</span>
                   <select id="signoff-recommended-check" data-testid="signoff-recommended-check" class="form-select">
-                    <option value="">None</option>
-                    <option value="Check Chain Wear|90">Check Chain Wear (90 days)</option>
-                    <option value="Oil &amp; Wipe Chain|14">Oil &amp; Wipe Chain (14 days)</option>
-                    <option value="Check Tyre Pressure|30">Check Tyre Pressure (30 days)</option>
-                    <option value="Brake &amp; Safety Check|180">Brake &amp; Safety Check (180 days)</option>
+                    <option value="">${escapeHtml(t('job.recommended_none'))}</option>
+                    <option value="Check Chain Wear|90">${escapeHtml(t('job.recommended_chain_wear'))}</option>
+                    <option value="Oil &amp; Wipe Chain|14">${escapeHtml(t('job.recommended_oil_chain'))}</option>
+                    <option value="Check Tyre Pressure|30">${escapeHtml(t('job.recommended_tyre_pressure'))}</option>
+                    <option value="Brake &amp; Safety Check|180">${escapeHtml(t('job.recommended_brake_safety'))}</option>
                   </select>
                 </label>
               `
@@ -683,22 +712,22 @@ export function renderJobDetailHtml({
         <div class="card edit-card" data-testid="job-bike-history-card">
           <div class="card-title job-card-header">
             <div>
-              <h3>&#128690; Bike History: ${escapeHtml(linkedBike.make || '')} ${escapeHtml(linkedBike.model || '')}</h3>
+              <h3>&#128690; ${escapeHtml(t('job.bike_history_heading', { bike: `${linkedBike.make || ''} ${linkedBike.model || ''}`.trim() }))}</h3>
             </div>
-            <span class="local-badge">${bikeFullHistory.length} History Record${bikeFullHistory.length === 1 ? '' : 's'}</span>
+            <span class="local-badge">${escapeHtml(tn('job.history_records', bikeFullHistory.length))}</span>
           </div>
           <div class="card-text">
             <div class="form-row-3 add-bike-history-form">
               <input type="date" id="job-bh-date" value="${localFirst.getTodayKey()}" />
-              <input type="text" id="job-bh-title" placeholder="Add past job or maintenance done (e.g. Replaced chain)..." />
-              <input type="text" id="job-bh-notes" placeholder="Notes / Shop (optional)" />
+              <input type="text" id="job-bh-title" placeholder="${escapeAttr(t('job.history_title_placeholder'))}" />
+              <input type="text" id="job-bh-notes" placeholder="${escapeAttr(t('job.history_notes_placeholder'))}" />
             </div>
             <div class="card-actions" style="padding-top: 6px; margin-bottom: 12px;">
               <button type="button" id="btn-job-add-bike-history" class="btn btn-secondary btn-sm" data-testid="btn-job-add-bike-history">
-                + Add to Bike History
+                ${escapeHtml(t('job.add_to_bike_history'))}
               </button>
               <button type="button" id="btn-job-export-bike-history" class="btn btn-secondary btn-sm" data-testid="btn-job-export-bike-history">
-                &#128228; Export Bike History
+                &#128228; ${escapeHtml(t('job.export_bike_history'))}
               </button>
               <span id="job-bike-history-export-status" class="panel-hint" style="margin-left:8px;"></span>
             </div>
@@ -706,7 +735,7 @@ export function renderJobDetailHtml({
             <div class="job-logs-list" data-testid="job-bike-history-list">
               ${
                 bikeFullHistory.length === 0
-                  ? '<p class="panel-hint">No bike history entries yet.</p>'
+                  ? `<p class="panel-hint">${escapeHtml(t('job.no_bike_history'))}</p>`
                   : bikeFullHistory
                       .map((h) => renderBikeHistoryEntryHtml(h, { app, jobStillExists: true, currentJobId: job?.id }))
                       .join('')
@@ -723,20 +752,20 @@ export function renderJobDetailHtml({
           ? `
       <div class="card edit-card" data-testid="job-activity-logs-card">
         <div class="card-title">
-          <h3>Activity &amp; Workshop Logs</h3>
+          <h3>${escapeHtml(t('job.activity_logs_heading'))}</h3>
         </div>
         <div class="card-text">
           ${
             canAddWorkshopLog
               ? `
           <div class="add-log-row" data-testid="workshop-log-editor">
-            <input type="text" id="new-log-note" placeholder="Add a progress note..." />
+            <input type="text" id="new-log-note" placeholder="${escapeAttr(t('job.add_progress_note_placeholder'))}" />
             ${
               featureOptions.mechChatTemplates
-                ? `<button type="button" id="btn-dictate-log" data-testid="btn-dictate-log" class="btn btn-secondary btn-sm" title="Dictate log note">&#127908; Dictate</button>`
+                ? `<button type="button" id="btn-dictate-log" data-testid="btn-dictate-log" class="btn btn-secondary btn-sm" title="${escapeAttr(t('job.dictate_title'))}">&#127908; ${escapeHtml(t('job.dictate_btn'))}</button>`
                 : ''
             }
-            <button type="button" id="btn-add-log" class="btn btn-primary btn-sm">Save Log</button>
+            <button type="button" id="btn-add-log" class="btn btn-primary btn-sm">${escapeHtml(t('job.save_log_btn'))}</button>
           </div>
           `
               : ''
@@ -744,14 +773,14 @@ export function renderJobDetailHtml({
           <div class="job-logs-list">
             ${
               logDates.length === 0
-                ? '<p class="panel-hint">No logs recorded yet.</p>'
+                ? `<p class="panel-hint">${escapeHtml(t('job.no_logs_yet'))}</p>`
                 : logDates
                     .map((d) => {
                       const entry = job.logs[d]
                       return `
                         <div class="job-log-item">
                           <strong>${escapeHtml(d)}</strong>
-                          ${entry.status ? `<span class="status-pill">${escapeHtml(entry.status)}</span>` : ''}
+                          ${entry.status ? `<span class="status-pill">${escapeHtml(t(`status.${entry.status}`, {}, entry.status))}</span>` : ''}
                           <span>${escapeHtml(entry.note || `Logged (${entry.count || 1})`)}</span>
                         </div>
                       `
@@ -770,32 +799,39 @@ export function renderJobDetailHtml({
           ? `
         <details class="card edit-card" data-testid="shared-job-sync-details" style="padding: 14px 18px;">
           <summary style="cursor: pointer; font-weight: 600;">
-            &#128274; ${
+            &#128274; ${escapeHtml(
               isCustomer
-                ? `Synced with ${escapeHtml(job.booking?.shopName || job.shopName || 'Bike Shop')} &mdash; Open on another device`
-                : `Live synced with ${escapeHtml(job.customer?.name || linkedBike?.customer?.name || 'customer')} &mdash; Tracking QR &amp; Co-Editor Link`
-            }
+                ? t('job.synced_with_customer_summary', {
+                    shopName: job.booking?.shopName || job.shopName || t('common.bike_shop')
+                  })
+                : t('job.synced_with_staff_summary', {
+                    customerName:
+                      job.customer?.name ||
+                      linkedBike?.customer?.name ||
+                      t('jobs.create.customer_fallback')
+                  })
+            )}
           </summary>
           <div class="card-text" style="padding-top: 12px;">
             <p class="panel-hint" style="margin-top: 0;">
-              &#128274; This job syncs in real time with the people below.
+              &#128274; ${escapeHtml(t('job.syncs_realtime_hint'))}
             </p>
             ${sharedParticipantsHtml}
             <div class="tracking-qr-box" data-testid="job-detail-tracking-qr">
               <div class="tracking-qr-svg">${localFirst.generateQRCodeSVG(links.customerUrl, 192)}</div>
               <p class="tracking-qr-caption">
-                Scan to open this repair and chat on another device
+                ${escapeHtml(t('job.scan_open_another_device'))}
               </p>
             </div>
             <label class="form-field">
-              <span>${isCustomer ? 'Cyclist Tracking &amp; Chat Link' : 'Customer Tracking &amp; Chat Link'}</span>
+              <span>${escapeHtml(isCustomer ? t('job.cyclist_tracking_link') : t('job.customer_tracking_link'))}</span>
               <input type="text" readonly value="${escapeHtml(links.customerUrl)}" />
             </label>
             ${
               !isReadOnly && !isCustomer
                 ? `
               <label class="form-field">
-                <span>Co-Editor Link</span>
+                <span>${escapeHtml(t('job.coeditor_link'))}</span>
                 <input type="text" readonly value="${escapeHtml(links.editorUrl)}" />
               </label>
             `
@@ -809,7 +845,7 @@ export function renderJobDetailHtml({
         <div class="card edit-card" data-testid="shared-job-offline-notice">
           <div class="card-text">
             <p class="panel-hint" style="margin: 0;">
-              &#128225; Saved offline &mdash; this booking will sync with <strong>${escapeHtml(job.booking?.shopName || job.shopName || 'the bike shop')}</strong> when you&rsquo;re back online.
+              &#128225; ${escapeHtml(t('job.saved_offline_notice', { shopName: job.booking?.shopName || job.shopName || t('job.the_bike_shop') }))}
             </p>
           </div>
         </div>
@@ -817,31 +853,31 @@ export function renderJobDetailHtml({
             : `
         <div class="card edit-card" data-testid="shared-job-sync-card">
           <div class="card-title">
-            <h3>Shared Job Sync</h3>
+            <h3>${escapeHtml(t('job.shared_sync_heading'))}</h3>
           </div>
           <div class="card-text">
             ${
               isShared && links
                 ? `
               <p class="panel-hint">
-                &#128274; This job syncs in real time with the people below.
+                &#128274; ${escapeHtml(t('job.syncs_realtime_hint'))}
               </p>
               ${sharedParticipantsHtml}
               <div class="tracking-qr-box" data-testid="job-detail-tracking-qr">
                 <div class="tracking-qr-svg">${localFirst.generateQRCodeSVG(links.customerUrl, 192)}</div>
                 <p class="tracking-qr-caption">
-                  Scan to track this repair &amp; chat with the workshop
+                  ${escapeHtml(t('job.scan_track_and_chat'))}
                 </p>
               </div>
               <label class="form-field">
-                <span>${isCustomer ? 'Cyclist Tracking &amp; Chat Link' : 'Customer Tracking &amp; Chat Link'}</span>
+                <span>${escapeHtml(isCustomer ? t('job.cyclist_tracking_link') : t('job.customer_tracking_link'))}</span>
                 <input type="text" readonly value="${escapeHtml(links.customerUrl)}" />
               </label>
               ${
                 !isReadOnly && !isCustomer
                   ? `
                 <label class="form-field">
-                  <span>Co-Editor Link</span>
+                  <span>${escapeHtml(t('job.coeditor_link'))}</span>
                   <input type="text" readonly value="${escapeHtml(links.editorUrl)}" />
                 </label>
               `
@@ -850,10 +886,10 @@ export function renderJobDetailHtml({
             `
                 : `
               <p class="panel-hint">
-                This job is only on this device. Enable sharing to create a private link for the customer or another mechanic.
+                ${escapeHtml(t('job.local_only_hint'))}
               </p>
               <button type="button" id="btn-enable-job-share" class="btn btn-primary btn-sm">
-                Enable Job Sharing
+                ${escapeHtml(t('job.enable_sharing_btn'))}
               </button>
             `
             }
@@ -867,43 +903,43 @@ export function renderJobDetailHtml({
           ? `
         <div class="card edit-card" data-testid="booking-section">
           <div class="card-title">
-            <h3>Drop-off Times &amp; Booking Status</h3>
+            <h3>${escapeHtml(t('job.booking_section_heading'))}</h3>
           </div>
           <div class="card-text">
             <div class="job-meta-row" style="flex-wrap: wrap; gap: 10px; margin-bottom: 8px;">
               <span>
-                <strong>Booking Status:</strong>
+                <strong>${escapeHtml(t('job.booking_status_label'))}</strong>
                 <span data-testid="booking-status-label">
                   ${
                     job.booking?.status === 'accepted'
                       ? job.booking?.instantBooked
-                        ? '&#9889; Accepted (Instant Booking)'
-                        : '&#9989; Accepted'
+                        ? `&#9889; ${escapeHtml(t('job.booking_status_accepted_instant'))}`
+                        : `&#9989; ${escapeHtml(t('jobs.booking_accepted'))}`
                       : job.booking?.status === 'cancelled'
-                        ? '&#10060; Cancelled'
+                        ? `&#10060; ${escapeHtml(t('jobs.booking_cancelled'))}`
                         : job.booking?.status === 'rejected'
-                          ? '&#10060; Rejected'
-                          : '&#9203; Pending'
+                          ? `&#10060; ${escapeHtml(t('jobs.booking_rejected'))}`
+                          : `&#9203; ${escapeHtml(t('job.booking_status_pending'))}`
                   }
                 </span>
               </span>
               <span>
-                <strong>Customer Drop-off Time:</strong>
-                <span data-testid="customer-dropoff-display">${escapeHtml(job.booking?.customerDropOffTime || 'Not set yet')}</span>
+                <strong>${escapeHtml(t('job.customer_dropoff_label'))}</strong>
+                <span data-testid="customer-dropoff-display">${escapeHtml(job.booking?.customerDropOffTime || t('job.not_set_yet'))}</span>
               </span>
               <span>
-                <strong>Shop Confirmed Time:</strong>
-                <span data-testid="shop-confirmed-dropoff-display">${escapeHtml(job.booking?.shopConfirmedTime || 'Awaiting shop')}</span>
+                <strong>${escapeHtml(t('job.shop_confirmed_time_label'))}</strong>
+                <span data-testid="shop-confirmed-dropoff-display">${escapeHtml(job.booking?.shopConfirmedTime || t('job.awaiting_shop'))}</span>
               </span>
               ${
                 job.booking?.status === 'rejected' && job.booking?.rejectionReason
-                  ? `<span><strong>Rejection Reason:</strong> <span data-testid="booking-rejection-reason-display">${escapeHtml(job.booking.rejectionReason)}</span></span>`
+                  ? `<span><strong>${escapeHtml(t('job.rejection_reason_label'))}</strong> <span data-testid="booking-rejection-reason-display">${escapeHtml(job.booking.rejectionReason)}</span></span>`
                   : ''
               }
               ${
                 job.booking?.status === 'cancelled' &&
                 (job.booking?.cancellationReason || job.booking?.rejectionReason)
-                  ? `<span><strong>Cancellation Reason:</strong> <span data-testid="booking-cancellation-reason-display">${escapeHtml(job.booking.cancellationReason || job.booking.rejectionReason)}</span></span>`
+                  ? `<span><strong>${escapeHtml(t('job.cancellation_reason_label'))}</strong> <span data-testid="booking-cancellation-reason-display">${escapeHtml(job.booking.cancellationReason || job.booking.rejectionReason)}</span></span>`
                   : ''
               }
             </div>
@@ -913,7 +949,7 @@ export function renderJobDetailHtml({
                 ? `
                   <div class="form-row-2" style="align-items: flex-end; gap: 8px;">
                     <label class="form-field" style="margin: 0;">
-                      <span>When can you bring the bike in?</span>
+                      <span>${escapeHtml(t('job.when_bring_bike'))}</span>
                       <input
                         type="text"
                         id="customer-dropoff-time-input"
@@ -928,7 +964,7 @@ export function renderJobDetailHtml({
                       data-testid="btn-save-customer-dropoff-time"
                       class="btn btn-secondary btn-sm"
                     >
-                      Save Drop-off Time
+                      ${escapeHtml(t('job.save_dropoff_time'))}
                     </button>
                   </div>
                 `
@@ -941,7 +977,7 @@ export function renderJobDetailHtml({
                   <div data-testid="shop-booking-decision-panel" style="margin-top: 10px; padding-top: 10px; border-top: 1px solid rgba(15,23,42,0.08);">
                     <div class="form-row-2" style="align-items: flex-end; gap: 8px; margin-bottom: 8px;">
                       <label class="form-field" style="margin: 0;">
-                        <span>Shop confirmed drop-off time</span>
+                        <span>${escapeHtml(t('job.shop_confirmed_dropoff_input'))}</span>
                         <input
                           type="text"
                           id="shop-confirmed-dropoff-time"
@@ -956,17 +992,17 @@ export function renderJobDetailHtml({
                         data-testid="btn-accept-job"
                         class="btn btn-primary btn-sm"
                       >
-                        Accept Job
+                        ${escapeHtml(t('job.accept_job_btn'))}
                       </button>
                     </div>
                     <div class="form-row-2" style="align-items: flex-end; gap: 8px;">
                       <label class="form-field" style="margin: 0;">
-                        <span>Rejection Reason</span>
+                        <span>${escapeHtml(t('job.rejection_reason_input'))}</span>
                         <input
                           type="text"
                           id="shop-rejection-reason"
                           data-testid="shop-rejection-reason"
-                          placeholder="e.g. Fully booked until next week"
+                          placeholder="${escapeAttr(t('job.rejection_reason_placeholder'))}"
                           value="${escapeHtml(job.booking?.rejectionReason || '')}"
                         />
                       </label>
@@ -976,7 +1012,7 @@ export function renderJobDetailHtml({
                         data-testid="btn-reject-job"
                         class="btn btn-secondary btn-sm"
                       >
-                        Reject Job
+                        ${escapeHtml(t('job.reject_job_btn'))}
                       </button>
                     </div>
                   </div>
@@ -989,7 +1025,7 @@ export function renderJobDetailHtml({
                   <div data-testid="shop-booking-manage-panel" style="margin-top: 10px; padding-top: 10px; border-top: 1px solid rgba(15,23,42,0.08);">
                     <div class="form-row-2" style="align-items: flex-end; gap: 8px; margin-bottom: 8px;">
                       <label class="form-field" style="margin: 0;">
-                        <span>Reschedule confirmed drop-off time</span>
+                        <span>${escapeHtml(t('job.reschedule_dropoff_input'))}</span>
                         <input
                           type="text"
                           id="shop-reschedule-dropoff-time"
@@ -1004,17 +1040,17 @@ export function renderJobDetailHtml({
                         data-testid="btn-reschedule-job"
                         class="btn btn-secondary btn-sm"
                       >
-                        Reschedule
+                        ${escapeHtml(t('job.reschedule_btn'))}
                       </button>
                     </div>
                     <div class="form-row-2" style="align-items: flex-end; gap: 8px;">
                       <label class="form-field" style="margin: 0;">
-                        <span>Cancel booking reason</span>
+                        <span>${escapeHtml(t('job.cancel_booking_reason_input'))}</span>
                         <input
                           type="text"
                           id="shop-cancel-reason"
                           data-testid="shop-cancel-reason"
-                          placeholder="e.g. Workshop closed for maintenance"
+                          placeholder="${escapeAttr(t('job.cancel_booking_reason_placeholder'))}"
                           value=""
                         />
                       </label>
@@ -1024,7 +1060,7 @@ export function renderJobDetailHtml({
                         data-testid="btn-cancel-booking"
                         class="btn btn-secondary btn-sm"
                       >
-                        Cancel Booking
+                        ${escapeHtml(t('job.cancel_booking_btn'))}
                       </button>
                     </div>
                   </div>

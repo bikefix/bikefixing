@@ -2,6 +2,7 @@
  * Shared human-friendly error classification & formatting for encryption,
  * multi-device sync, QR pairing, Local LAN sync, backup import, and shared jobs.
  */
+import { t } from '../i18n/index.js'
 
 export function isWrongPassphraseError(err) {
   if (!err) return false
@@ -64,35 +65,38 @@ export function formatUserError(err, context = {}) {
 
   if (isMissingPassphraseError(err)) {
     if (kind === 'backup') {
-      return `This backup${fileName ? ` ("${fileName}")` : ''} needs a passphrase. Enter it above, then select the file again.`
+      return t('error.missing_passphrase_backup', {
+        filePart: fileName ? ` ("${fileName}")` : ''
+      })
     }
     if (kind === 'shared_job') {
-      return 'Enter the share key from your bike shop to open this job.'
+      return t('error.missing_passphrase_shared_job')
     }
-    return 'Enter and save your sync passphrase first.'
+    return t('error.missing_passphrase_generic')
   }
 
   if (isWrongPassphraseError(err)) {
     if (kind === 'backup') {
-      return `Wrong passphrase${fileName ? ` for "${fileName}"` : ''}. Check for typos and try again.`
+      return t('error.wrong_passphrase_backup', {
+        filePart: fileName ? ` for "${fileName}"` : ''
+      })
     }
     if (kind === 'shared_job') {
-      return 'Wrong share key. Check it with your bike shop and try again.'
+      return t('error.wrong_passphrase_shared_job')
     }
     if (kind === 'pairing') {
-      return 'Wrong passphrase in the pairing link. Ask your workshop for a new QR code.'
+      return t('error.wrong_passphrase_pairing')
     }
     if (kind === 'lan') {
-      return 'Wrong passphrase. Check that both devices use the same one.'
+      return t('error.wrong_passphrase_lan')
     }
-    return `Wrong passphrase${syncCode ? ` for sync channel ${syncCode}` : ''}. Check for typos and try again.`
+    return t('error.wrong_passphrase_channel', {
+      channelPart: syncCode ? ` for sync channel ${syncCode}` : ''
+    })
   }
 
   if (err && err.code === 'INCOMPLETE_PAIRING_LINK') {
-    return (
-      rawMsg ||
-      'Incomplete pairing link. Scan the QR code again.'
-    )
+    return rawMsg || t('error.incomplete_pairing_link')
   }
 
   if (
@@ -100,9 +104,11 @@ export function formatUserError(err, context = {}) {
     (err && err.name === 'InvalidCharacterError')
   ) {
     if (kind === 'backup') {
-      return `Could not open${fileName ? ` "${fileName}"` : ' this backup'} — it may be corrupted or incomplete.`
+      return t('error.corrupted_backup', {
+        filePart: fileName ? ` "${fileName}"` : ' this backup'
+      })
     }
-    return 'Sync data may be corrupted or incomplete.'
+    return t('error.corrupted_sync')
   }
 
   if (
@@ -111,28 +117,30 @@ export function formatUserError(err, context = {}) {
     /unexpected token|not valid json|json\.parse/i.test(rawMsg)
   ) {
     if (kind === 'backup') {
-      return `Could not read${fileName ? ` "${fileName}"` : ' this file'} — it is not a valid Bikefix JSON backup file.`
+      return t('error.invalid_json_backup', {
+        filePart: fileName ? ` "${fileName}"` : ' this file'
+      })
     }
-    return 'Data format was invalid or corrupted JSON.'
+    return t('error.invalid_json_generic')
   }
 
   if (isSignatureError(err)) {
-    return 'This data could not be verified and was not loaded.'
+    return t('error.invalid_signature')
   }
 
   if (isAuthOrPermissionError(err)) {
     if (kind === 'lan' || /lan/i.test(rawMsg)) {
-      return 'This device is not paired with the local server. Scan a new QR code from the workshop device.'
+      return t('error.lan_not_paired')
     }
     if (/private key/i.test(rawMsg)) {
-      return 'Only the shop owner can make this change.'
+      return t('error.owner_only')
     }
     if (rawMsg) return rawMsg
-    return 'This device is not allowed to perform that action.'
+    return t('error.not_allowed')
   }
 
   if (err && err.name === 'QuotaExceededError') {
-    return 'Browser storage is full. Clear cached bike shops or free up browser storage and try again.'
+    return t('error.storage_full')
   }
 
   if (/invite.*already used|invite.*expired|invite.*not found|invalid invite/i.test(rawMsg)) {
@@ -141,20 +149,20 @@ export function formatUserError(err, context = {}) {
 
   if (/not found/i.test(rawMsg)) {
     if (kind === 'shared_job') {
-      return 'Shared job not found — double-check the Share ID or ask your bike shop to re-share the link.'
+      return t('error.shared_job_not_found')
     }
     return rawMsg
   }
 
   if (isNetworkOrOfflineError(err)) {
     if (kind === 'lan') {
-      return `Could not reach the Local LAN Sync server${lanUrl ? ` (${lanUrl})` : ''}. Make sure the server is running and this device is on the same Wi-Fi network.`
+      return t('error.lan_unreachable', { urlPart: lanUrl ? ` (${lanUrl})` : '' })
     }
     if (kind === 'shared_job') {
-      return 'Could not reach the cloud to load this shared job — check your internet connection and try again.'
+      return t('error.shared_job_offline')
     }
-    return 'Could not reach the sync server — check your internet or Wi-Fi connection and try again.'
+    return t('error.sync_server_unreachable')
   }
 
-  return rawMsg || 'An unexpected error occurred. Please try again.'
+  return rawMsg || t('error.unexpected')
 }

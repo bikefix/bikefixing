@@ -14,6 +14,7 @@ import { renderPartsCatalogueHtml } from './PartsCataloguePanel.js'
 import { renderPendingBookingsSectionHtml } from './PendingBookingsPanel.js'
 import { renderShareModalHtml } from './ShareModal.js'
 import { renderShopPagesPanelHtml } from './PagesManagerPanel.js'
+import { t } from '../../i18n/index.js'
 
 const SHORT_MONTHS = [
   'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
@@ -71,19 +72,19 @@ export function renderJobsListInnerHtml({
             ? `
           <div class="card edit-card empty-jobs-card">
             <div class="card-text">
-              <p>${
+              <p>${escapeHtml(
                 statusFilter === 'PendingApproval'
-                  ? 'No customer bookings are currently waiting for approval.'
+                  ? t('jobs.empty_pending')
                   : isCustomer
-                    ? 'You have no active repair jobs yet.'
-                    : 'No workshop jobs match the current filter.'
-              }</p>
+                    ? t('jobs.empty_customer')
+                    : t('jobs.empty_shop')
+              )}</p>
               <p class="panel-hint">
-                ${
+                ${escapeHtml(
                   isShop
-                    ? 'Click "+" above to book in a bike locally, or select another status queue from the top bar.'
-                    : 'Scan a Tracking QR link from your bike shop, or click "+" above to book a repair for your bike.'
-                }
+                    ? t('jobs.empty_hint_shop')
+                    : t('jobs.empty_hint_customer')
+                )}
               </p>
             </div>
           </div>
@@ -138,7 +139,7 @@ export function renderJobsListInnerHtml({
                           </a>
                           ${
                             isWalkInNeedsDetails
-                              ? `<span class="walkin-badge" data-testid="walkin-needs-details-badge">&#128690; Walk-In &mdash; Fill Out</span>`
+                              ? `<span class="walkin-badge" data-testid="walkin-needs-details-badge">&#128690; ${escapeHtml(t('jobs.walkin_fill_out'))}</span>`
                               : ''
                           }
                           ${
@@ -162,12 +163,12 @@ export function renderJobsListInnerHtml({
                                 ${allowedCardStatuses
                                   .map(
                                     (s) =>
-                                      `<option value="${s}" ${s === st ? 'selected' : ''}>${s}</option>`
+                                      `<option value="${s}" ${s === st ? 'selected' : ''}>${escapeHtml(t(`status.${s}`, {}, s))}</option>`
                                   )
                                   .join('')}
                               </select>
                             `
-                                : `<span class="status-pill status-${st}">${st}</span>`
+                                : `<span class="status-pill status-${st}">${escapeHtml(t(`status.${st}`, {}, st))}</span>`
                             }
                           </div>
                         </div>
@@ -181,7 +182,7 @@ export function renderJobsListInnerHtml({
           filteredJobs.length > visibleJobsLimit
             ? `<div style="text-align: center; margin-top: 10px;">
                 <button type="button" id="btn-show-more-jobs" data-testid="btn-show-more-jobs" class="btn btn-secondary">
-                  Show more jobs (${filteredJobs.length - visibleJobsLimit} remaining)
+                  ${escapeHtml(t('jobs.show_more_jobs', { remaining: filteredJobs.length - visibleJobsLimit }))}
                 </button>
               </div>`
             : ''
@@ -211,7 +212,7 @@ export function renderJobsListInnerHtml({
               : `
           <div class="card edit-card" data-testid="search-results-loading">
             <div class="card-text">
-              <p class="panel-hint" style="margin:0;">Loading matching customers, parts &amp; chats&hellip;</p>
+              <p class="panel-hint" style="margin:0;">${escapeHtml(t('jobs.loading_search_matches'))}</p>
             </div>
           </div>
         `
@@ -226,7 +227,7 @@ export function renderJobsListInnerHtml({
                   data-testid="btn-include-filed-search"
                   class="btn btn-secondary"
                 >
-                  Show more results (${filedSearchMatchesCount} archived)
+                  ${escapeHtml(t('jobs.show_more_archived', { count: filedSearchMatchesCount }))}
                 </button>
               </div>`
             : ''
@@ -254,7 +255,7 @@ export function renderJobsDashboardHtml({
             ? `
         <div class="jobs-header-top">
           <div class="jobs-header-actions">
-            <a href="/notifications" class="btn btn-secondary btn-sm" data-testid="nav-notifications-link">&#128276; Notifications</a>
+            <a href="/notifications" class="btn btn-secondary btn-sm" data-testid="nav-notifications-link">&#128276; ${escapeHtml(t('jobs.notifications_btn'))}</a>
           </div>
         </div>
         `
@@ -273,25 +274,25 @@ export function renderJobsDashboardHtml({
           isCustomer &&
           pendingNotificationPromptJob &&
           !localFirst.isNotificationDismissed('browser_notif_optin')
-            ? `<div class="card edit-card notification-optin-card" data-testid="notification-optin-prompt" role="region" aria-label="Bike Ready Notifications">
+            ? `<div class="card edit-card notification-optin-card" data-testid="notification-optin-prompt" role="region" aria-label="${escapeAttr(t('jobs.notif_optin_region'))}">
                 <div class="notification-optin-card-row">
                   <div>
-                    <strong>&#128276; Would you like to be alerted when your bike is ready?</strong>
+                    <strong>&#128276; ${escapeHtml(t('jobs.notif_optin_title'))}</strong>
                     <div class="panel-hint" style="margin: 4px 0 0;">
                       ${
                         pendingNotificationPromptJob.denied
-                          ? 'Browser notifications are currently blocked in site settings. Allow them in your browser settings to get alerts when your bike is ready, awaiting your reply, or has new messages.'
-                          : `Turn on browser notifications so we can alert you when <strong>${escapeAttr(pendingNotificationPromptJob.name)}</strong> is ready, awaiting your reply, or has new messages.`
+                          ? escapeHtml(t('jobs.notif_optin_denied'))
+                          : escapeHtml(t('jobs.notif_optin_prompt', { jobName: pendingNotificationPromptJob.name }))
                       }
                     </div>
                   </div>
                   <div class="role-toggle-row">
                     ${
                       pendingNotificationPromptJob.denied
-                        ? `<a href="/notifications${pendingNotificationPromptJob.id ? `?job=${encodeURIComponent(pendingNotificationPromptJob.id)}` : ''}" class="btn btn-secondary btn-sm" id="btn-open-notification-settings" data-testid="btn-open-notification-settings">Notification Settings</a>`
-                        : `<button type="button" id="btn-enable-ready-notifications" data-testid="btn-enable-ready-notifications" class="btn btn-primary btn-sm">&#128276; Yes, Alert Me</button>`
+                        ? `<a href="/notifications${pendingNotificationPromptJob.id ? `?job=${encodeURIComponent(pendingNotificationPromptJob.id)}` : ''}" class="btn btn-secondary btn-sm" id="btn-open-notification-settings" data-testid="btn-open-notification-settings">${escapeHtml(t('jobs.notif_settings_btn'))}</a>`
+                        : `<button type="button" id="btn-enable-ready-notifications" data-testid="btn-enable-ready-notifications" class="btn btn-primary btn-sm">&#128276; ${escapeHtml(t('jobs.notif_yes_alert'))}</button>`
                     }
-                    <button type="button" id="btn-dismiss-notif-prompt" data-testid="btn-dismiss-notif-prompt" class="btn btn-text btn-sm">No thanks</button>
+                    <button type="button" id="btn-dismiss-notif-prompt" data-testid="btn-dismiss-notif-prompt" class="btn btn-text btn-sm">${escapeHtml(t('jobs.notif_no_thanks'))}</button>
                   </div>
                 </div>
               </div>`
@@ -319,25 +320,25 @@ export function renderJobsDashboardHtml({
                   .map((j) => {
                     const b = j.booking
                     const notifId = localFirst.getBookingDecisionNotificationId(j)
-                    const shopLbl = escapeAttr(b.shopName || j.shopName || 'Bike Shop')
+                    const shopLbl = b.shopName || j.shopName || t('common.bike_shop')
                     if (b.status === 'accepted') {
                       const confirmed = b.shopConfirmedTime
-                        ? ` Confirmed drop-off time: <strong>${escapeAttr(b.shopConfirmedTime)}</strong>.`
+                        ? ` ${escapeHtml(t('jobs.booking_confirmed_time', { time: b.shopConfirmedTime }))}`
                         : ''
                       const requested = b.customerDropOffTime
-                        ? ` (Requested: ${escapeAttr(b.customerDropOffTime)})`
+                        ? ` ${escapeHtml(t('jobs.booking_requested_time', { time: b.customerDropOffTime }))}`
                         : ''
                       const heading = b.rescheduledAt
-                        ? 'Rescheduled'
+                        ? t('jobs.booking_rescheduled')
                         : b.instantBooked
-                          ? 'Confirmed (Instant Booking)'
-                          : 'Accepted'
+                          ? t('jobs.booking_confirmed_instant')
+                          : t('jobs.booking_accepted')
                       return `
                         <div class="status-banner status-banner-success" data-testid="booking-decision-alert" data-booking-status="accepted" data-job-id="${escapeAttr(j.id)}">
-                          <span>&#9989; <strong>${heading}</strong> by ${shopLbl} for <strong>${escapeAttr(j.name)}</strong>!${confirmed}${requested}</span>
+                          <span>&#9989; <strong>${escapeHtml(heading)}</strong> ${escapeHtml(t('jobs.booking_by_for', { shop: shopLbl, jobName: j.name }))}${confirmed}${requested}</span>
                           <div class="role-toggle-row">
-                            <a href="/job/${escapeAttr(j.id)}" class="btn btn-secondary btn-sm">View Job</a>
-                            <button type="button" class="btn btn-text btn-sm" data-action="dismiss-notification" data-notification-id="${escapeAttr(notifId)}" data-testid="btn-dismiss-booking-alert" aria-label="Dismiss notification">&times;</button>
+                            <a href="/job/${escapeAttr(j.id)}" class="btn btn-secondary btn-sm">${escapeHtml(t('jobs.view_job'))}</a>
+                            <button type="button" class="btn btn-text btn-sm" data-action="dismiss-notification" data-notification-id="${escapeAttr(notifId)}" data-testid="btn-dismiss-booking-alert" aria-label="${escapeAttr(t('jobs.dismiss_notification'))}">&times;</button>
                           </div>
                         </div>
                       `
@@ -345,20 +346,20 @@ export function renderJobsDashboardHtml({
                     if (b.status === 'cancelled') {
                       return `
                         <div class="status-banner status-banner-error" data-testid="booking-decision-alert" data-booking-status="cancelled" data-job-id="${escapeAttr(j.id)}">
-                          <span>&#10060; <strong>Cancelled</strong> by ${shopLbl} for <strong>${escapeAttr(j.name)}</strong>. Reason: ${escapeAttr(b.cancellationReason || b.rejectionReason || 'No reason provided')}</span>
+                          <span>&#10060; <strong>${escapeHtml(t('jobs.booking_cancelled'))}</strong> ${escapeHtml(t('jobs.booking_reason_by_for', { shop: shopLbl, jobName: j.name, reason: b.cancellationReason || b.rejectionReason || t('jobs.no_reason_provided') }))}</span>
                           <div class="role-toggle-row">
-                            <a href="/job/${escapeAttr(j.id)}" class="btn btn-secondary btn-sm">View Job</a>
-                            <button type="button" class="btn btn-text btn-sm" data-action="dismiss-notification" data-notification-id="${escapeAttr(notifId)}" data-testid="btn-dismiss-booking-alert" aria-label="Dismiss notification">&times;</button>
+                            <a href="/job/${escapeAttr(j.id)}" class="btn btn-secondary btn-sm">${escapeHtml(t('jobs.view_job'))}</a>
+                            <button type="button" class="btn btn-text btn-sm" data-action="dismiss-notification" data-notification-id="${escapeAttr(notifId)}" data-testid="btn-dismiss-booking-alert" aria-label="${escapeAttr(t('jobs.dismiss_notification'))}">&times;</button>
                           </div>
                         </div>
                       `
                     }
                     return `
                       <div class="status-banner status-banner-error" data-testid="booking-decision-alert" data-booking-status="rejected" data-job-id="${escapeAttr(j.id)}">
-                        <span>&#10060; <strong>Rejected</strong> by ${shopLbl} for <strong>${escapeAttr(j.name)}</strong>. Reason: ${escapeAttr(b.rejectionReason || 'No reason provided')}</span>
+                        <span>&#10060; <strong>${escapeHtml(t('jobs.booking_rejected'))}</strong> ${escapeHtml(t('jobs.booking_reason_by_for', { shop: shopLbl, jobName: j.name, reason: b.rejectionReason || t('jobs.no_reason_provided') }))}</span>
                         <div class="role-toggle-row">
-                          <a href="/job/${escapeAttr(j.id)}" class="btn btn-secondary btn-sm">View Job</a>
-                          <button type="button" class="btn btn-text btn-sm" data-action="dismiss-notification" data-notification-id="${escapeAttr(notifId)}" data-testid="btn-dismiss-booking-alert" aria-label="Dismiss notification">&times;</button>
+                          <a href="/job/${escapeAttr(j.id)}" class="btn btn-secondary btn-sm">${escapeHtml(t('jobs.view_job'))}</a>
+                          <button type="button" class="btn btn-text btn-sm" data-action="dismiss-notification" data-notification-id="${escapeAttr(notifId)}" data-testid="btn-dismiss-booking-alert" aria-label="${escapeAttr(t('jobs.dismiss_notification'))}">&times;</button>
                         </div>
                       </div>
                     `
@@ -379,22 +380,22 @@ export function renderJobsDashboardHtml({
                   <div class="status-banner status-banner-info" data-testid="map-listing-notice" style="flex-direction: column; align-items: flex-start; gap: 6px;">
                     <div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; width: 100%;">
                       <div>
-                        <strong>Not on the public map:</strong> Add opening hours and a Customer Menu item, then sync it to the cloud.
+                        <strong>${escapeHtml(t('jobs.map_notice_heading'))}</strong> ${escapeHtml(t('jobs.map_notice_body'))}
                       </div>
-                      <button type="button" id="btn-dismiss-map-notice" data-testid="btn-dismiss-map-notice" class="btn btn-text btn-sm" aria-label="Dismiss notification">&times;</button>
+                      <button type="button" id="btn-dismiss-map-notice" data-testid="btn-dismiss-map-notice" class="btn btn-text btn-sm" aria-label="${escapeAttr(t('jobs.dismiss_notification'))}">&times;</button>
                     </div>
                     <div class="role-toggle-row" style="flex-wrap: wrap; gap: 6px; font-size: 0.85rem;">
-                      <span>${readiness.hasLocation ? '✓' : '○'} Location ${readiness.hasLocation ? `(${escapeAttr(readiness.geohash)})` : '(<a href="/profile">set</a>)'}</span>
-                      <span>${readiness.hasOpeningHours ? '✓' : '○'} Opening Hours ${readiness.hasOpeningHours ? '' : '(<a href="/profile">set</a>)'}</span>
-                      <span>${readiness.hasPublicParts ? '✓' : '○'} Customer Menu (${readiness.publicPartsCount})</span>
-                      <span>${readiness.publishedToCloud ? '✓' : '○'} Synced to Cloud</span>
+                      <span>${readiness.hasLocation ? '✓' : '○'} ${escapeHtml(t('common.location'))} ${readiness.hasLocation ? `(${escapeAttr(readiness.geohash)})` : `(<a href="/profile">${escapeHtml(t('jobs.map_notice_set'))}</a>)`}</span>
+                      <span>${readiness.hasOpeningHours ? '✓' : '○'} ${escapeHtml(t('jobs.map_notice_opening_hours'))} ${readiness.hasOpeningHours ? '' : `(<a href="/profile">${escapeHtml(t('jobs.map_notice_set'))}</a>)`}</span>
+                      <span>${readiness.hasPublicParts ? '✓' : '○'} ${escapeHtml(t('jobs.map_notice_customer_menu', { count: readiness.publicPartsCount }))}</span>
+                      <span>${readiness.publishedToCloud ? '✓' : '○'} ${escapeHtml(t('jobs.map_notice_synced'))}</span>
                       <button
                         type="button"
                         id="btn-banner-publish-public"
                         data-testid="btn-banner-publish-public"
                         class="btn btn-secondary btn-sm"
                       >
-                        Sync Customer Menu to Cloud
+                        ${escapeHtml(t('jobs.map_notice_sync_btn'))}
                       </button>
                     </div>
                   </div>
@@ -424,10 +425,10 @@ export function renderJobsDashboardHtml({
             ) {
               return `
                 <div class="status-banner status-banner-info" data-testid="data-safety-banner">
-                  <span>&#9888;&#65039; Data stays on this browser. Enable Sync or export a backup to protect workshop records.</span>
+                  <span>&#9888;&#65039; ${escapeHtml(t('jobs.data_safety_banner'))}</span>
                   <div class="role-toggle-row">
-                    <a href="/sync" class="btn btn-secondary btn-sm">Enable Sync</a>
-                    <button type="button" id="btn-quick-export-backup" data-testid="btn-quick-export-backup" class="btn btn-secondary btn-sm">Export Backup</button>
+                    <a href="/sync" class="btn btn-secondary btn-sm">${escapeHtml(t('jobs.enable_sync'))}</a>
+                    <button type="button" id="btn-quick-export-backup" data-testid="btn-quick-export-backup" class="btn btn-secondary btn-sm">${escapeHtml(t('jobs.export_backup'))}</button>
                     <button type="button" id="btn-dismiss-safety-banner" class="btn btn-text btn-sm">&times;</button>
                   </div>
                 </div>
@@ -451,7 +452,7 @@ export function renderJobsDashboardHtml({
               type="search"
               id="jobs-search-input"
               class="jobs-search-input"
-              placeholder="Search workshop jobs..."
+              placeholder="${escapeAttr(t('jobs.search_placeholder'))}"
               value="${searchQuery.replace(/"/g, '&quot;')}"
             />
           </div>
@@ -472,15 +473,15 @@ export function renderJobsDashboardHtml({
           ? `
         <div class="card edit-card jobs-panel" data-testid="route-role-notice">
           <div class="card-title">
-            <h2>Desk QR</h2>
+            <h2>${escapeHtml(t('onboarding.desk_qr'))}</h2>
           </div>
           <div class="card-text">
             <p class="panel-hint" style="margin-top: 0;">
-              Front-desk walk-in check-in QR codes at <code>/desk-qr</code> are managed in <strong>Workshop</strong> mode.
+              ${escapeHtml(t('jobs.desk_qr_role_notice'))}
             </p>
             <div class="role-toggle-row">
-              <button type="button" class="btn btn-primary btn-sm" data-action="open-role-switcher">Switch Role</button>
-              <a href="/jobs" class="btn btn-secondary btn-sm" data-history-back>Back to Jobs</a>
+              <button type="button" class="btn btn-primary btn-sm" data-action="open-role-switcher">${escapeHtml(t('onboarding.switch_role'))}</button>
+              <a href="/jobs" class="btn btn-secondary btn-sm" data-history-back>${escapeHtml(t('jobs.back_to_jobs'))}</a>
             </div>
           </div>
         </div>
@@ -504,15 +505,15 @@ export function renderJobsDashboardHtml({
           ? `
         <div class="card edit-card jobs-panel" data-testid="route-role-notice">
           <div class="card-title">
-            <h2>Shop Pages</h2>
+            <h2>${escapeHtml(t('jobs.shop_pages_title'))}</h2>
           </div>
           <div class="card-text">
             <p class="panel-hint" style="margin-top: 0;">
-              Storefront pages at <code>/pages</code> are managed in <strong>Workshop</strong> mode.
+              ${escapeHtml(t('jobs.shop_pages_role_notice'))}
             </p>
             <div class="role-toggle-row">
-              <button type="button" class="btn btn-primary btn-sm" data-action="open-role-switcher">Switch Role</button>
-              <a href="/jobs" class="btn btn-secondary btn-sm" data-history-back>Back to Jobs</a>
+              <button type="button" class="btn btn-primary btn-sm" data-action="open-role-switcher">${escapeHtml(t('onboarding.switch_role'))}</button>
+              <a href="/jobs" class="btn btn-secondary btn-sm" data-history-back>${escapeHtml(t('jobs.back_to_jobs'))}</a>
             </div>
           </div>
         </div>
@@ -525,15 +526,15 @@ export function renderJobsDashboardHtml({
           ? `
         <div class="card edit-card jobs-panel" data-testid="route-role-notice">
           <div class="card-title">
-            <h2>Parts Catalogue</h2>
+            <h2>${escapeHtml(t('jobs.parts_catalogue_title'))}</h2>
           </div>
           <div class="card-text">
             <p class="panel-hint" style="margin-top: 0;">
-              Riders don&rsquo;t need a personal parts list &mdash; choose a bike shop when booking a job to browse their verified Customer Menu.
+              ${escapeHtml(t('jobs.parts_catalogue_rider_notice'))}
             </p>
             <div class="role-toggle-row">
-              <a href="/jobs/new" class="btn btn-primary btn-sm">Book a Repair Job</a>
-              <a href="/jobs" class="btn btn-secondary btn-sm" data-history-back>Back to Jobs</a>
+              <a href="/jobs/new" class="btn btn-primary btn-sm">${escapeHtml(t('jobs.book_repair_job'))}</a>
+              <a href="/jobs" class="btn btn-secondary btn-sm" data-history-back>${escapeHtml(t('jobs.back_to_jobs'))}</a>
             </div>
           </div>
         </div>
@@ -581,24 +582,24 @@ export function renderJobsDashboardHtml({
           ? `
         <div class="card edit-card jobs-panel" data-testid="import-shared-job-panel">
           <div class="card-title">
-            <h2>${isCustomer ? 'Track a Shared Job from Your Bike Shop' : 'Import Shared Job'}</h2>
+            <h2>${escapeHtml(isCustomer ? t('jobs.import_title_customer') : t('jobs.import_title_shop'))}</h2>
           </div>
           <div class="card-text">
             <p class="panel-hint">
-              Paste the link or enter the Share ID and key from your bike shop.
+              ${escapeHtml(t('jobs.import_hint'))}
             </p>
             <label class="form-field">
-              <span>Share Link or Share ID (<code>docId</code> or <code>docId:key</code>)</span>
-              <input type="text" id="import-share-link" placeholder="Paste #share?col=... link or Share ID" />
+              <span>${escapeHtml(t('jobs.import_link_label'))}</span>
+              <input type="text" id="import-share-link" placeholder="${escapeAttr(t('jobs.import_link_placeholder'))}" />
             </label>
             <label class="form-field">
-              <span>Encryption Key (if not included in link)</span>
-              <input type="text" id="import-share-pwd" placeholder="16-character key" />
+              <span>${escapeHtml(t('jobs.import_key_label'))}</span>
+              <input type="text" id="import-share-pwd" placeholder="${escapeAttr(t('jobs.import_key_placeholder'))}" />
             </label>
           </div>
           <div class="card-actions">
-            <button type="button" id="btn-cancel-import" class="btn btn-secondary">Cancel</button>
-            <button type="button" id="btn-confirm-import" class="btn btn-primary">Verify &amp; Import</button>
+            <button type="button" id="btn-cancel-import" class="btn btn-secondary">${escapeHtml(t('common.cancel'))}</button>
+            <button type="button" id="btn-confirm-import" class="btn btn-primary">${escapeHtml(t('jobs.import_confirm'))}</button>
           </div>
         </div>
       `

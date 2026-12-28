@@ -4,7 +4,8 @@ import {
   loadImageFromFile,
   processImageSource
 } from '../../imageProcessor.js'
-import { escapeAttr, getShopStorefrontPath, getShopBookingPath } from '../viewUtils.js'
+import { escapeAttr, escapeHtml, getShopStorefrontPath, getShopBookingPath } from '../viewUtils.js'
+import { t } from '../../i18n/index.js'
 
 export function renderShopPagesPanelHtml({ displayName, editingShopPageId }) {
   const myShopId = localFirst.getActiveShopId()
@@ -29,38 +30,38 @@ export function renderShopPagesPanelHtml({ displayName, editingShopPageId }) {
     <div class="card edit-card jobs-panel" data-testid="shop-pages-panel">
       <div class="card-title job-card-header">
         <div>
-          <h2>Shop Page Content</h2>
+          <h2>${escapeHtml(t('pages.heading'))}</h2>
           <span class="panel-hint">
             Add content to pages shown to customers who select <strong>${escapeAttr(localFirst.state.profile?.shopName || displayName || 'your shop')}</strong>.
-            ${myShopId ? ` <a href="${escapeAttr(getShopStorefrontPath(myShopId))}">Preview Storefront</a> &bull; Booking URL: <a href="${escapeAttr(getShopBookingPath(myShopId))}"><code>${escapeAttr(getShopBookingPath(myShopId))}</code></a>` : ''}
+            ${myShopId ? ` <a href="${escapeAttr(getShopStorefrontPath(myShopId))}">${escapeHtml(t('pages.preview_storefront'))}</a> &bull; ${escapeHtml(t('pages.booking_url_label'))} <a href="${escapeAttr(getShopBookingPath(myShopId))}"><code>${escapeAttr(getShopBookingPath(myShopId))}</code></a>` : ''}
           </span>
         </div>
-        <button type="button" id="btn-close-shop-pages" class="btn btn-text btn-sm">Close</button>
+        <button type="button" id="btn-close-shop-pages" class="btn btn-text btn-sm">${escapeHtml(t('common.close'))}</button>
       </div>
       <div class="card-text">
         <div class="job-meta-row" style="margin-bottom: 12px; padding: 8px 10px; background: rgba(15,23,42,0.03); border-radius: 8px;">
           <span>
-            <strong>Public Share (Signed Only):</strong>
+            <strong>${escapeHtml(t('pages.public_share_heading'))}</strong>
             ${publishedPagesCount} published page(s)${draftPagesCount > 0 ? ` (${draftPagesCount} private draft${draftPagesCount === 1 ? '' : 's'})` : ''},
             ${localFirst.getPartsCatalogue(myShopId).filter((p) => p.customerSelectable).length} Customer Menu item(s)
-            ${localFirst.state.profile?.geohash ? ` &bull; Map Pin: <code>${escapeAttr(localFirst.state.profile.geohash)}</code>` : ' &bull; <a href="/profile">Set Map Pin</a>'}
+            ${localFirst.state.profile?.geohash ? ` &bull; Map Pin: <code>${escapeAttr(localFirst.state.profile.geohash)}</code>` : ` &bull; <a href="/profile">${escapeHtml(t('pages.set_map_pin'))}</a>`}
           </span>
           <span style="display:inline-flex; flex-wrap:wrap; gap:6px;">
             <button type="button" id="btn-publish-public-shop" class="btn btn-secondary btn-sm" data-testid="btn-publish-public-shop">
-              Publish Public Share
+              ${escapeHtml(t('pages.publish_public_btn'))}
             </button>
-            <button type="button" id="btn-remove-public-shop" class="btn btn-text btn-sm" data-testid="btn-remove-public-shop" title="Remove your public shop data from the cloud">
-              Remove Public Data
+            <button type="button" id="btn-remove-public-shop" class="btn btn-text btn-sm" data-testid="btn-remove-public-shop" title="${escapeAttr(t('sync.remove_public_title'))}">
+              ${escapeHtml(t('sync.remove_public_btn'))}
             </button>
           </span>
           <span class="panel-hint" style="margin:0;">
-            <strong>Private shop data:</strong> Drafts, jobs, bikes, and customers stay in <a href="/sync">Data Sync</a>.
+            <strong>${escapeHtml(t('pages.private_data_heading'))}</strong> ${escapeHtml(t('pages.private_data_hint'))} <a href="/sync">${escapeHtml(t('profile.data_sync'))}</a>.
           </span>
         </div>
         <div data-testid="shop-pages-list">
           ${
             myShopPages.length === 0
-              ? '<p class="panel-hint">No shop page content added yet.</p>'
+              ? `<p class="panel-hint">${escapeHtml(t('pages.empty_list'))}</p>`
               : myShopPages
                   .map((sp) => {
                     const rawThumbSrc = sp.image512 || sp.image || sp.imageThumb || ''
@@ -93,18 +94,18 @@ export function renderShopPagesPanelHtml({ displayName, editingShopPageId }) {
                           <span class="local-badge">${escapeAttr(sp.url)}</span>
                           ${
                             sp.published === false
-                              ? '<span class="local-badge draft-badge" data-testid="shop-page-draft-badge">Draft (Private)</span>'
-                              : '<span class="shared-badge" data-testid="shop-page-published-badge">Published</span>'
+                              ? `<span class="local-badge draft-badge" data-testid="shop-page-draft-badge">${escapeHtml(t('home.draft_private'))}</span>`
+                              : `<span class="shared-badge" data-testid="shop-page-published-badge">${escapeHtml(t('pages.published_badge'))}</span>`
                           }
-                          <strong>${escapeAttr(sp.title || 'Untitled')}</strong>
+                          <strong>${escapeAttr(sp.title || t('pages.untitled'))}</strong>
                           <span class="panel-hint">(Weight: ${sp.Weight ?? 10})</span>
                         </div>
                         <div class="panel-hint" style="margin-top:4px;">${escapeAttr((sp.content || '').replace(/<[^>]*>/g, '').slice(0, 140))}</div>
                       </div>
                     </div>
                     <div style="display:flex; gap:6px; flex-shrink:0;">
-                      <button type="button" class="btn btn-secondary btn-sm" data-action="toggle-shop-page-published" data-page-id="${escapeAttr(sp.id)}">${sp.published === false ? 'Publish' : 'Unpublish'}</button>
-                      <button type="button" class="btn btn-secondary btn-sm" data-action="edit-shop-page" data-page-id="${escapeAttr(sp.id)}">Edit</button>
+                      <button type="button" class="btn btn-secondary btn-sm" data-action="toggle-shop-page-published" data-page-id="${escapeAttr(sp.id)}">${escapeHtml(sp.published === false ? t('pages.publish_btn') : t('pages.unpublish_btn'))}</button>
+                      <button type="button" class="btn btn-secondary btn-sm" data-action="edit-shop-page" data-page-id="${escapeAttr(sp.id)}">${escapeHtml(t('bikes.edit_btn'))}</button>
                       <button type="button" class="btn btn-text btn-sm" data-action="delete-shop-page" data-page-id="${escapeAttr(sp.id)}">&times;</button>
                     </div>
                   </div>
@@ -117,7 +118,7 @@ export function renderShopPagesPanelHtml({ displayName, editingShopPageId }) {
         <div data-testid="shop-page-form" style="margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--border-dark);">
         <div class="form-row-3">
           <label class="form-field">
-            <span>Page URL</span>
+            <span>${escapeHtml(t('pages.url_label'))}</span>
             <input
               type="text"
               id="shop-page-url"
@@ -130,16 +131,16 @@ export function renderShopPagesPanelHtml({ displayName, editingShopPageId }) {
             </datalist>
           </label>
           <label class="form-field">
-            <span>Title</span>
+            <span>${escapeHtml(t('pages.title_label'))}</span>
             <input
               type="text"
               id="shop-page-title"
-              placeholder="e.g. Opening Hours, Workshop Specials"
+              placeholder="${escapeAttr(t('pages.title_placeholder'))}"
               value="${escapeAttr(editingPage?.title || '')}"
             />
           </label>
           <label class="form-field">
-            <span>Order / Weight</span>
+            <span>${escapeHtml(t('pages.weight_label'))}</span>
             <input
               type="number"
               id="shop-page-weight"
@@ -148,7 +149,7 @@ export function renderShopPagesPanelHtml({ displayName, editingShopPageId }) {
           </label>
         </div>
         <label class="form-field">
-          <span>Content (Markdown &mdash; safe for customers)</span>
+          <span>${escapeHtml(t('pages.content_label'))}</span>
           <textarea
             id="shop-page-content"
             rows="4"
@@ -156,11 +157,11 @@ export function renderShopPagesPanelHtml({ displayName, editingShopPageId }) {
           >${escapeAttr(editingPage?.content || '')}</textarea>
         </label>
         <label class="form-field">
-          <span>Image URL (optional)</span>
+          <span>${escapeHtml(t('pages.image_url_label'))}</span>
           <input
             type="text"
             id="shop-page-image"
-            placeholder="https://... or upload below"
+            placeholder="${escapeAttr(t('pages.image_url_placeholder'))}"
             value="${escapeAttr(editingPage?.image || '')}"
           />
         </label>
@@ -177,11 +178,11 @@ export function renderShopPagesPanelHtml({ displayName, editingShopPageId }) {
         <div class="part-picker-box" data-testid="shop-page-image-uploader">
           <div class="form-row-3">
             <label class="form-field">
-              <span>Upload Image (Max 1024px)</span>
+              <span>${escapeHtml(t('pages.upload_image_label'))}</span>
               <input type="file" id="shop-page-image-file" accept="image/*" />
             </label>
             <label class="form-field">
-              <span>Aspect Ratio</span>
+              <span>${escapeHtml(t('pages.aspect_ratio_label'))}</span>
               <select id="shop-page-aspect-ratio" class="form-select">
                 ${ASPECT_RATIO_PRESETS.map(
                   (p) => `<option value="${p.id}">${p.label}</option>`
@@ -191,7 +192,7 @@ export function renderShopPagesPanelHtml({ displayName, editingShopPageId }) {
             <label class="form-field" style="justify-content: flex-end;">
               <span style="display:inline-flex; align-items:center; gap:6px; cursor:pointer;">
                 <input type="checkbox" id="shop-page-grayscale" />
-                <span>Black &amp; White</span>
+                <span>${escapeHtml(t('pages.black_and_white'))}</span>
               </span>
             </label>
           </div>
@@ -207,11 +208,11 @@ export function renderShopPagesPanelHtml({ displayName, editingShopPageId }) {
           </div>
           <div class="form-row-2" style="margin-top:4px;">
             <label class="form-field">
-              <span>Crop Horizontal</span>
+              <span>${escapeHtml(t('pages.crop_horizontal'))}</span>
               <input type="range" id="shop-page-focus-x" min="0" max="100" value="50" />
             </label>
             <label class="form-field">
-              <span>Crop Vertical</span>
+              <span>${escapeHtml(t('pages.crop_vertical'))}</span>
               <input type="range" id="shop-page-focus-y" min="0" max="100" value="50" />
             </label>
           </div>
@@ -225,16 +226,16 @@ export function renderShopPagesPanelHtml({ displayName, editingShopPageId }) {
             data-testid="shop-page-published"
             ${editingPage ? (editingPage.published !== false ? 'checked' : '') : 'checked'}
           />
-          <span><strong>Published</strong> (public on storefront; uncheck to keep it private in your backup)</span>
+          <span><strong>${escapeHtml(t('pages.published_badge'))}</strong> ${escapeHtml(t('pages.published_checkbox_hint'))}</span>
         </label>
         <div class="card-actions" style="padding-top: 6px; margin-bottom: 0;">
           ${
             editingPage
-              ? `<button type="button" id="btn-cancel-edit-shop-page" class="btn btn-secondary btn-sm">Cancel Edit</button>`
+              ? `<button type="button" id="btn-cancel-edit-shop-page" class="btn btn-secondary btn-sm">${escapeHtml(t('pages.cancel_edit_btn'))}</button>`
               : ''
           }
           <button type="button" id="btn-save-shop-page" class="btn btn-primary btn-sm" data-testid="btn-save-shop-page">
-            ${editingPage ? 'Update Page Content' : '+ Add Page Content'}
+            ${escapeHtml(editingPage ? t('pages.update_page_btn') : t('pages.add_page_btn'))}
           </button>
         </div>
         </div>

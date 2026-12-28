@@ -16,6 +16,7 @@ import {
   checkURLHashForDeviceSync,
   createGeohashMapController
 } from './viewUtils.js'
+import { t } from '../i18n/index.js'
 
 export { checkURLHashForDeviceSync }
 
@@ -64,7 +65,7 @@ export function renderLoginView(container, app) {
         if (res) {
           updateAppUser()
           setFeedback(
-            `Device connected. Sync is ready (Channel ${res.code}).`,
+            t('profile.device_connected', { code: res.code }),
             'success'
           )
           render()
@@ -153,11 +154,11 @@ export function renderLoginView(container, app) {
     const nextHtml = `
       <div class="card edit-card local-identity-card" data-testid="local-identity-view">
         <div class="card-title">
-          <h2>Profile</h2>
+          <h2>${escapeHtml(t('nav.profile'))}</h2>
         </div>
         <div class="card-text">
           <p class="panel-hint">
-            Workshop role, contact info, and shop location. To sync or back up, open <a href="/sync">Data Sync</a>.
+            ${escapeHtml(t('profile.subtitle'))} (<a href="/sync">${escapeHtml(t('profile.data_sync'))}</a>)
           </p>
 
           ${
@@ -175,7 +176,7 @@ export function renderLoginView(container, app) {
                 class="btn ${role === 'shop' ? 'btn-primary' : 'btn-secondary'}"
                 data-testid="select-role-shop"
               >
-                &#128295; Workshop
+                &#128295; ${escapeHtml(t('common.workshop'))}
               </button>
               <button
                 type="button"
@@ -183,7 +184,7 @@ export function renderLoginView(container, app) {
                 class="btn ${role === 'customer' ? 'btn-primary' : 'btn-secondary'}"
                 data-testid="select-role-customer"
               >
-                &#128690; Rider
+                &#128690; ${escapeHtml(t('common.rider'))}
               </button>
             </div>
           </div>
@@ -192,13 +193,13 @@ export function renderLoginView(container, app) {
             role !== 'customer'
               ? `
             <label class="form-field" style="margin-bottom: 8px;">
-              <span>Bike Shop Name</span>
+              <span>${escapeHtml(t('profile.shop_name'))}</span>
               <input
                 type="text"
                 id="identity-shop-name"
                 data-testid="input-shop-name"
                 value="${escapeAttr(profile.shopName || '')}"
-                placeholder="e.g. Camden Bikefix"
+                placeholder="${escapeAttr(t('profile.shop_name_placeholder'))}"
                 autocomplete="off"
               />
               <div
@@ -213,21 +214,21 @@ export function renderLoginView(container, app) {
 
           <div class="form-row-3">
             <label class="form-field">
-              <span>Your Name</span>
+              <span>${escapeHtml(t('onboarding.your_name'))}</span>
               <input
                 type="text"
                 id="identity-display-name"
                 value="${escapeAttr(profile.displayName || '')}"
-                placeholder="Display Name"
+                placeholder="${escapeAttr(t('profile.display_name_placeholder'))}"
               />
             </label>
             <label class="form-field">
-              <span>Phone (optional)</span>
-              <input type="tel" id="identity-phone" value="${escapeAttr(profile.phone || '')}" placeholder="Phone" />
+              <span>${escapeHtml(t('profile.phone_optional'))}</span>
+              <input type="tel" id="identity-phone" value="${escapeAttr(profile.phone || '')}" placeholder="${escapeAttr(t('common.phone'))}" />
             </label>
             <label class="form-field">
-              <span>Email (optional)</span>
-              <input type="email" id="identity-email" value="${escapeAttr(profile.email || '')}" placeholder="Email" />
+              <span>${escapeHtml(t('jobs.create.email_optional'))}</span>
+              <input type="email" id="identity-email" value="${escapeAttr(profile.email || '')}" placeholder="${escapeAttr(t('common.email'))}" />
             </label>
           </div>
 
@@ -235,71 +236,71 @@ export function renderLoginView(container, app) {
             role !== 'customer'
               ? `
             <label class="form-field" style="margin-top: 8px;">
-              <span>Opening Hours</span>
+              <span>${escapeHtml(t('jobs.map_notice_opening_hours'))}</span>
               <input
                 type="text"
                 id="identity-opening-hours"
                 data-testid="input-opening-hours"
                 value="${escapeAttr(profile.openingHours || '')}"
-                placeholder="Monday to Saturday 10:00 - 5:00"
+                placeholder="${escapeAttr(t('profile.opening_hours_placeholder'))}"
               />
             </label>
 
             <div class="form-row-2" style="margin-top: 8px;">
               <label class="form-field">
-                <span>Shop Address</span>
+                <span>${escapeHtml(t('profile.shop_address'))}</span>
                 <input
                   type="text"
                   id="identity-business-address"
                   data-testid="input-business-address"
                   value="${escapeAttr(profile.businessAddress || '')}"
-                  placeholder="e.g. 44 Emerald Street, WC1N 3QH"
+                  placeholder="${escapeAttr(t('profile.shop_address_placeholder'))}"
                 />
               </label>
               <label class="form-field">
-                <span>VAT Number</span>
+                <span>${escapeHtml(t('profile.vat_number'))}</span>
                 <input
                   type="text"
                   id="identity-vat-number"
                   data-testid="input-vat-number"
                   value="${escapeAttr(profile.vatNumber || '')}"
-                  placeholder="e.g. GB 123 4567 89"
+                  placeholder="${escapeAttr(t('invoice.vat_reg_placeholder'))}"
                 />
               </label>
             </div>
 
             <label class="form-field" style="margin-top: 8px;">
-              <span>Payment Terms &amp; Bank Details</span>
+              <span>${escapeHtml(t('invoice.payment_terms_bank'))}</span>
               <input
                 type="text"
                 id="identity-payment-terms"
                 data-testid="input-payment-terms"
                 value="${escapeAttr(profile.paymentTerms || '')}"
-                placeholder="e.g. Payment due on collection"
+                placeholder="${escapeAttr(t('profile.payment_terms_placeholder'))}"
               />
             </label>
 
             <label class="form-field" style="margin-top: 8px;">
-              <span>Default Ready Message</span>
+              <span>${escapeHtml(t('profile.default_ready_message'))}</span>
               <textarea
                 id="identity-default-ready-message"
                 data-testid="input-default-ready-message"
                 rows="2"
-                placeholder="e.g. Your bike is ready for collection!">${escapeAttr(profile.defaultReadyMessage || '')}</textarea>
+                placeholder="${escapeAttr(t('profile.default_ready_placeholder'))}">${escapeAttr(profile.defaultReadyMessage || '')}</textarea>
               <div class="panel-hint" style="margin: 4px 0 0; font-size: 0.82rem; color: var(--text-secondary);">
-                Shown to the customer when a job is moved to Ready. Pre-fills the ready message screen.
+                ${escapeHtml(t('profile.default_ready_hint'))}
               </div>
             </label>
 
             <label class="form-field" style="margin-top: 8px;">
-              <span>Shop Location</span>
+              <span>${escapeHtml(t('profile.shop_location'))}</span>
               <div class="input-with-icon" style="display: flex; gap: 6px; align-items: center; flex-wrap: wrap;">
                 <input
                   type="text"
                   id="identity-geohash"
                   data-testid="input-shop-geohash"
                   value="${escapeAttr(profile.geohash || '')}"
-                  placeholder="e.g. NW1 8AF or Camden"
+                  placeholder="${escapeAttr(t('home.postcode_placeholder'))}"
                   style="min-width: 180px; max-width: 220px;"
                 />
                 <button
@@ -308,15 +309,15 @@ export function renderLoginView(container, app) {
                   data-testid="btn-lookup-geohash"
                   class="btn btn-secondary btn-sm"
                 >
-                  Find
+                  ${escapeHtml(t('profile.find_btn'))}
                 </button>
                 <button
                   type="button"
                   id="btn-open-geohash-map"
                   data-testid="btn-open-geohash-map"
                   class="btn btn-secondary btn-sm"
-                  title="Pick shop location on map"
-                  aria-label="Open Shop Location Map"
+                  title="${escapeAttr(t('profile.pick_location_map_title'))}"
+                  aria-label="${escapeAttr(t('profile.open_location_map_aria'))}"
                 >
                   &#128506;
                 </button>
@@ -327,10 +328,10 @@ export function renderLoginView(container, app) {
                     ? (() => {
                         const hint = formatGeohashAreaHint(profile.geohash)
                         return hint
-                          ? `Area: <strong>${escapeAttr(hint)}</strong> (<code>${escapeAttr(profile.geohash)}</code>)`
-                          : `Location code: <code>${escapeAttr(profile.geohash)}</code>`
+                          ? `${escapeHtml(t('profile.area_label'))} <strong>${escapeAttr(hint)}</strong> (<code>${escapeAttr(profile.geohash)}</code>)`
+                          : `${escapeHtml(t('profile.location_code_label'))} <code>${escapeAttr(profile.geohash)}</code>`
                       })()
-                    : 'Enter a postcode or click the map button.'
+                    : escapeHtml(t('profile.enter_postcode_or_map'))
                 }
               </div>
             </label>
@@ -340,10 +341,10 @@ export function renderLoginView(container, app) {
                 ? `
               <div class="bike-history-drawer" data-testid="geohash-map-modal" style="margin: 10px 0;">
                 <div class="job-card-header" style="margin-bottom: 8px;">
-                  <strong>Set Shop Location</strong>
+                  <strong>${escapeHtml(t('profile.set_shop_location'))}</strong>
                   <div class="role-toggle-row">
-                    <button type="button" id="btn-geohash-gps" class="btn btn-secondary btn-sm">Use GPS</button>
-                    <button type="button" id="btn-close-geohash-map" class="btn btn-text btn-sm">Close</button>
+                    <button type="button" id="btn-geohash-gps" class="btn btn-secondary btn-sm">${escapeHtml(t('profile.use_gps'))}</button>
+                    <button type="button" id="btn-close-geohash-map" class="btn btn-text btn-sm">${escapeHtml(t('common.close'))}</button>
                   </div>
                 </div>
                 <div
@@ -352,7 +353,7 @@ export function renderLoginView(container, app) {
                   style="width: 100%; height: 320px; border: 1px solid rgba(255,255,255,0.15); border-radius: 8px; overflow: hidden;"
                 ></div>
                 <div id="geohash-map-readout" class="panel-hint" style="margin-top: 6px;">
-                  ${profile.geohash ? `Selected geohash: <code>${escapeAttr(profile.geohash)}</code>` : 'Click the map to set your location.'}
+                  ${profile.geohash ? `${escapeHtml(t('profile.selected_geohash'))} <code>${escapeAttr(profile.geohash)}</code>` : escapeHtml(t('profile.click_map_location'))}
                 </div>
               </div>
             `
@@ -364,7 +365,7 @@ export function renderLoginView(container, app) {
 
           <div class="card-actions" style="justify-content: flex-start; padding-left: 0; flex-wrap: wrap;">
             <button type="button" id="btn-save-profile" class="btn btn-primary btn-sm">
-              Save Local Profile
+              ${escapeHtml(t('profile.save_local_profile'))}
             </button>
             <button
               type="button"
@@ -373,16 +374,16 @@ export function renderLoginView(container, app) {
               class="btn btn-primary btn-sm"
               style="display:${typeof window !== 'undefined' && window.__BIKEFIX_INSTALL_PROMPT__ ? '' : 'none'};"
             >
-              Install App
+              ${escapeHtml(t('onboarding.install_app'))}
             </button>
-            <a href="/sync" class="btn btn-secondary btn-sm">Data Sync</a>
-            <a href="/notifications" class="btn btn-secondary btn-sm" data-testid="nav-notifications-link">&#128276; Notifications</a>
+            <a href="/sync" class="btn btn-secondary btn-sm">${escapeHtml(t('profile.data_sync'))}</a>
+            <a href="/notifications" class="btn btn-secondary btn-sm" data-testid="nav-notifications-link">&#128276; ${escapeHtml(t('jobs.notifications_btn'))}</a>
             ${
               localFirst.canManageCustomers(role)
-                ? `<a href="/customers" class="btn btn-secondary btn-sm" data-testid="nav-customers-link">Customers</a>`
+                ? `<a href="/customers" class="btn btn-secondary btn-sm" data-testid="nav-customers-link">${escapeHtml(t('nav.customers'))}</a>`
                 : ''
             }
-            <a href="/jobs" class="btn btn-secondary btn-sm">Go to Jobs</a>
+            <a href="/jobs" class="btn btn-secondary btn-sm">${escapeHtml(t('profile.go_to_jobs'))}</a>
           </div>
         </div>
       </div>
@@ -466,7 +467,7 @@ export function renderLoginView(container, app) {
         geohash: resolvedGeohash
       })
       updateAppUser()
-      setFeedback(`Saved profile as ${roleLabelFor(targetRole)} (${displayName}).`, 'success')
+      setFeedback(t('profile.saved_as', { role: roleLabelFor(targetRole), name: displayName }), 'success')
       render()
     }
 
@@ -490,10 +491,8 @@ export function renderLoginView(container, app) {
   function bindEvents() {
     bindProfileConflictEvents(wrapper, localFirst, (resolved) => {
       updateAppUser()
-      setFeedback(
-        `Saved chosen shop details (${resolved.shopName || 'Shop'}${resolved.openingHours ? ` • ${resolved.openingHours}` : ''}) and synced across devices.`,
-        'success'
-      )
+      const details = `${resolved.shopName || 'Shop'}${resolved.openingHours ? ` • ${resolved.openingHours}` : ''}`
+      setFeedback(t('profile.conflict_resolved', { details }), 'success')
       render()
     })
 
@@ -532,14 +531,14 @@ export function renderLoginView(container, app) {
       const readout = wrapper.querySelector('#geohash-map-readout')
       if (readout) {
         readout.innerHTML = hint
-          ? `Selected location: <strong>${escapeAttr(hint)}</strong> (<code>${escapeAttr(hash)}</code>)`
-          : `Selected location: <code>${escapeAttr(hash)}</code>`
+          ? `${escapeHtml(t('profile.selected_location'))} <strong>${escapeAttr(hint)}</strong> (<code>${escapeAttr(hash)}</code>)`
+          : `${escapeHtml(t('profile.selected_location'))} <code>${escapeAttr(hash)}</code>`
       }
       const hintEl = wrapper.querySelector('#profile-location-hint')
       if (hintEl) {
         hintEl.innerHTML = hint
-          ? `Area: <strong>${escapeAttr(hint)}</strong> (<code>${escapeAttr(hash)}</code>)`
-          : `Location code: <code>${escapeAttr(hash)}</code>`
+          ? `${escapeHtml(t('profile.area_label'))} <strong>${escapeAttr(hint)}</strong> (<code>${escapeAttr(hash)}</code>)`
+          : `${escapeHtml(t('profile.location_code_label'))} <code>${escapeAttr(hash)}</code>`
       }
       if (localFirst.state.profile) {
         localFirst.state.profile.geohash = hash
@@ -572,12 +571,12 @@ export function renderLoginView(container, app) {
       const hintEl = wrapper.querySelector('#profile-location-hint')
       const raw = input?.value.trim() || ''
       if (!raw) return
-      if (hintEl) hintEl.textContent = `Looking up "${raw}"...`
+      if (hintEl) hintEl.textContent = t('home.location_looking_up', { query: raw })
       const res = await resolveLocationInput(raw)
       if (res && res.geohash) {
         applyGeohashValue(res.geohash, res.label)
       } else if (hintEl) {
-        hintEl.textContent = `Could not find "${raw}". Try a UK postcode (e.g. NW1 8AF) or pick on the map.`
+        hintEl.textContent = t('profile.lookup_not_found', { query: raw })
       }
     }
 
@@ -626,10 +625,7 @@ export function renderLoginView(container, app) {
             if (mapController) mapController.updateOverlay(hash)
           },
           () => {
-            setFeedback(
-              'Could not read location. Check browser permissions or enter a postcode.',
-              'error'
-            )
+            setFeedback(t('profile.gps_error'), 'error')
             render()
           }
         )

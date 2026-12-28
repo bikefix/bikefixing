@@ -2,6 +2,7 @@ import localFirst from '../localFirst.js'
 import { escapeAttr, escapeHtml, slugToShopId, navigateApp } from './viewUtils.js'
 import { extractDeskCodeFromToken } from './jobs/DeskCheckInModal.js'
 import { formatUserError } from '../core/errorMessages.js'
+import { t } from '../i18n/index.js'
 
 function sanitizeLanUrl(rawUrl) {
   const clean = String(rawUrl || '').trim().replace(/\/+$/, '')
@@ -196,7 +197,7 @@ export function renderCheckInView(container, app, params = {}) {
     selectedBikeId = ''
   } = {}) {
     if (!shopId) {
-      throw new Error('Missing bike shop link — please scan the front-desk QR code again.')
+      throw new Error(t('checkin.missing_shop_link'))
     }
     if (deskToken) {
       const alreadyClaimed = (localFirst.state?.jobs || []).find(
@@ -390,13 +391,13 @@ export function renderCheckInView(container, app, params = {}) {
     const notes = draftNotes.trim()
 
     if (!claimedJobId && !customerName) {
-      errorMsg = 'Please enter your name so the workshop team knows whose bike this is.'
+      errorMsg = t('checkin.name_required')
       render()
       wrapper.querySelector('#checkin-customer-name')?.focus()
       return
     }
     if (!shopId) {
-      errorMsg = 'Missing bike shop link — please scan the front-desk QR code again.'
+      errorMsg = t('checkin.missing_shop_link')
       render()
       return
     }
@@ -541,27 +542,35 @@ export function renderCheckInView(container, app, params = {}) {
         <div class="card-title">
           <div class="walkin-checkin-badge-row">
             <span class="walkin-badge" data-testid="walkin-checkin-badge">
-              &#128690; Walk-In Check-In${deskCode ? ` &mdash; #${escapeHtml(deskCode)}` : ''}
+              &#128690; ${escapeHtml(
+                deskCode
+                  ? t('checkin.badge_with_code', { code: deskCode })
+                  : t('checkin.badge')
+              )}
             </span>
             ${
               shopVerified
-                ? '<span class="verified-shop-pill" data-testid="walkin-shop-verified">&#9989; Verified Shop</span>'
+                ? `<span class="verified-shop-pill" data-testid="walkin-shop-verified">&#9989; ${escapeHtml(t('checkin.verified_shop'))}</span>`
                 : ''
             }
           </div>
-          <h1 data-testid="walkin-shop-heading">Check In at ${escapeHtml(shopName)}</h1>
+          <h1 data-testid="walkin-shop-heading">${escapeHtml(t('checkin.heading', { shopName }))}</h1>
           <p class="panel-hint" style="margin: 4px 0 0;">
             ${
               claimedJobId
-                ? `Ticket${deskCode ? ` <strong>#${escapeHtml(deskCode)}</strong>` : ''} is live at the desk. Add your contact details or open it now.`
-                : 'No account needed. The shop will add your bike and quote.'
+                ? escapeHtml(
+                    deskCode
+                      ? t('checkin.subtitle_claimed_code', { code: deskCode })
+                      : t('checkin.subtitle_claimed')
+                  )
+                : escapeHtml(t('checkin.subtitle_unclaimed'))
             }
           </p>
           ${
             shopOpeningHours || shopPhone
               ? `<div class="job-meta-row" style="margin-top: 8px; font-size: 0.85rem;">
-                  ${shopOpeningHours ? `<span><strong>Hours:</strong> ${escapeHtml(shopOpeningHours)}</span>` : ''}
-                  ${shopPhone ? `<span><strong>Phone:</strong> ${escapeHtml(shopPhone)}</span>` : ''}
+                  ${shopOpeningHours ? `<span><strong>${escapeHtml(t('common.hours'))}:</strong> ${escapeHtml(shopOpeningHours)}</span>` : ''}
+                  ${shopPhone ? `<span><strong>${escapeHtml(t('common.phone'))}:</strong> ${escapeHtml(shopPhone)}</span>` : ''}
                 </div>`
               : ''
           }
@@ -578,55 +587,59 @@ export function renderCheckInView(container, app, params = {}) {
           ${
             claimingTicket
               ? `<div class="status-banner status-banner-info" data-testid="walkin-claiming-banner" style="margin-bottom: 12px;">
-                  <span>&#9203; Claiming ticket&hellip;</span>
+                  <span>&#9203; ${escapeHtml(t('checkin.claiming_ticket'))}</span>
                 </div>`
               : claimedJobId
                 ? `<div class="status-banner status-banner-success" data-testid="walkin-ticket-claimed-banner" style="margin-bottom: 12px;">
                     <span>
-                      &#9989; <strong>Ticket ${deskCode ? `#${escapeHtml(deskCode)} ` : ''}Claimed!</strong>
+                      &#9989; <strong>${escapeHtml(
+                        deskCode
+                          ? t('checkin.ticket_claimed_code', { code: deskCode })
+                          : t('checkin.ticket_claimed')
+                      )}</strong>
                     </span>
                   </div>`
                 : loadingShop
                   ? `<div class="status-banner status-banner-info" style="margin-bottom: 12px;">
-                      <span>Connecting to ${escapeHtml(shopName)}&hellip;</span>
+                      <span>${escapeHtml(t('checkin.connecting_shop', { shopName }))}</span>
                     </div>`
                   : ''
           }
 
           <form id="walkin-checkin-form" data-testid="walkin-checkin-form">
             <label class="form-field">
-              <span>Your Name</span>
+              <span>${escapeHtml(t('onboarding.your_name'))}</span>
               <input
                 type="text"
                 id="checkin-customer-name"
                 data-testid="checkin-customer-name"
                 ${claimedJobId ? '' : 'required'}
                 autocomplete="name"
-                placeholder="e.g. Maya Patel"
+                placeholder="${escapeAttr(t('checkin.name_placeholder'))}"
                 value="${escapeAttr(draftName)}"
               />
             </label>
 
             <div class="form-row-2">
               <label class="form-field">
-                <span>Phone</span>
+                <span>${escapeHtml(t('common.phone'))}</span>
                 <input
                   type="tel"
                   id="checkin-customer-phone"
                   data-testid="checkin-customer-phone"
                   autocomplete="tel"
-                  placeholder="e.g. +44 7700 900123"
+                  placeholder="${escapeAttr(t('checkin.phone_placeholder'))}"
                   value="${escapeAttr(draftPhone)}"
                 />
               </label>
               <label class="form-field">
-                <span>Email</span>
+                <span>${escapeHtml(t('common.email'))}</span>
                 <input
                   type="email"
                   id="checkin-customer-email"
                   data-testid="checkin-customer-email"
                   autocomplete="email"
-                  placeholder="e.g. maya@example.com"
+                  placeholder="${escapeAttr(t('checkin.email_placeholder'))}"
                   value="${escapeAttr(draftEmail)}"
                 />
               </label>
@@ -637,12 +650,12 @@ export function renderCheckInView(container, app, params = {}) {
                 ? `
               <label class="form-field">
                 <select id="checkin-saved-bike" data-testid="checkin-saved-bike" class="form-select">
-                  <option value="">-- New bike --</option>
+                  <option value="">${escapeHtml(t('checkin.new_bike_option'))}</option>
                   ${savedBikes
                     .map(
                       (b) => `
                     <option value="${escapeAttr(b.id)}" ${draftSelectedBikeId === b.id ? 'selected' : ''}>
-                      ${escapeHtml(`${b.make || ''} ${b.model || ''}`.trim() || b.name || 'Saved Bike')}
+                      ${escapeHtml(`${b.make || ''} ${b.model || ''}`.trim() || b.name || t('common.saved_bike'))}
                     </option>
                   `
                     )
@@ -654,36 +667,36 @@ export function renderCheckInView(container, app, params = {}) {
             }
 
             <div class="walkin-optional-box">
-              <div class="walkin-optional-title">Optional &mdash; the shop can fill this in</div>
+              <div class="walkin-optional-title">${escapeHtml(t('checkin.optional_title'))}</div>
               <div class="form-row-2">
                 <label class="form-field" style="margin-bottom: 6px;">
-                  <span>Bike Make</span>
+                  <span>${escapeHtml(t('common.bike_make'))}</span>
                   <input
                     type="text"
                     id="checkin-bike-make"
                     data-testid="checkin-bike-make"
-                    placeholder="e.g. Brompton, Trek, Specialized"
+                    placeholder="${escapeAttr(t('checkin.make_placeholder'))}"
                     value="${escapeAttr(draftBikeMake)}"
                   />
                 </label>
                 <label class="form-field" style="margin-bottom: 6px;">
-                  <span>Bike Model</span>
+                  <span>${escapeHtml(t('common.bike_model'))}</span>
                   <input
                     type="text"
                     id="checkin-bike-model"
                     data-testid="checkin-bike-model"
-                    placeholder="e.g. C Line, FX2"
+                    placeholder="${escapeAttr(t('checkin.model_placeholder'))}"
                     value="${escapeAttr(draftBikeModel)}"
                   />
                 </label>
               </div>
               <label class="form-field" style="margin-bottom: 0;">
-                <span>What needs looking at?</span>
+                <span>${escapeHtml(t('checkin.notes_label'))}</span>
                 <textarea
                   id="checkin-notes"
                   data-testid="checkin-notes"
                   rows="2"
-                  placeholder="e.g. Rear puncture, gears skipping, full service..."
+                  placeholder="${escapeAttr(t('checkin.notes_placeholder'))}"
                 >${escapeHtml(draftNotes)}</textarea>
               </label>
             </div>
@@ -698,10 +711,10 @@ export function renderCheckInView(container, app, params = {}) {
               >
                 ${
                   submitting
-                    ? 'Saving&hellip;'
+                    ? escapeHtml(t('common.saving'))
                     : claimedJobId
-                      ? '&#9989; Save My Details &amp; Open Live Ticket'
-                      : '&#9989; Check In &amp; Claim Repair Ticket'
+                      ? `&#9989; ${escapeHtml(t('checkin.submit_save_open'))}`
+                      : `&#9989; ${escapeHtml(t('checkin.submit_claim'))}`
                 }
               </button>
               ${
@@ -713,14 +726,14 @@ export function renderCheckInView(container, app, params = {}) {
                       class="btn btn-secondary walkin-submit-btn"
                       style="margin-top: 8px;"
                     >
-                      Skip &mdash; Open Live Ticket Now &rarr;
+                      ${escapeHtml(t('checkin.skip_open_now'))}
                     </button>`
                   : ''
               }
             </div>
 
             <p class="panel-hint" style="margin-top: 10px; font-size: 0.8rem;">
-              &#128274; Your details are sent securely to <strong>${escapeHtml(shopName)}</strong>.
+              &#128274; ${escapeHtml(t('checkin.secure_notice', { shopName }))}
             </p>
           </form>
         </div>

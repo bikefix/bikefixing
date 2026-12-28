@@ -8,6 +8,7 @@ import {
 import { escapeAttr, escapeHtml, formatUserError, createGeohashMapController, preserveEmulatorQuery } from './viewUtils.js'
 import { attachShopDirectoryAssist } from '../core/ukDirectoryLookup.js'
 import { parseBackupFile } from '../core/backupCodec.js'
+import { getLocale, renderLanguageOptionsHtml, setLocale, t } from '../i18n/index.js'
 
 export function renderRoleOnboarding(wrapper, onSelected, options = {}) {
   const {
@@ -20,21 +21,46 @@ export function renderRoleOnboarding(wrapper, onSelected, options = {}) {
   const savedWorkshopName = localFirst.getNameForRole('shop')
   const savedRiderName = localFirst.getNameForRole('customer')
   const showDeskQrLink = localFirst.canManageCustomers()
-  const initialNameVal = canCancel ? '' : localFirst.state.profile?.displayName || ''
+  const initialNameVal =
+    typeof options._draftName === 'string'
+      ? options._draftName
+      : canCancel
+        ? ''
+        : localFirst.state.profile?.displayName || ''
+  const riderTitle = savedRiderName
+    ? t('onboarding.role_with_name', { role: t('common.rider'), name: savedRiderName })
+    : t('common.rider')
+  const workshopTitle = savedWorkshopName
+    ? t('onboarding.role_with_name', { role: t('common.workshop'), name: savedWorkshopName })
+    : t('common.workshop')
   wrapper.innerHTML = `
     <div class="card edit-card role-onboarding-card" data-testid="role-onboarding">
-      <div class="card-title" style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
-        <h2>${canCancel ? 'Switch Role' : 'Welcome to Bikefix'}</h2>
-        ${
-          canCancel
-            ? `<button type="button" id="btn-cancel-role-switch" data-testid="btn-cancel-role-switch" class="btn btn-text btn-sm">Cancel</button>`
-            : ''
-        }
+      <div class="card-title" style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
+        <h2>${escapeHtml(canCancel ? t('onboarding.switch_role') : t('onboarding.welcome'))}</h2>
+        <div style="display:flex; align-items:center; gap:8px;">
+          <label style="display:inline-flex; align-items:center; gap:6px; font-size:0.85rem; margin:0;">
+            <span class="panel-hint" style="margin:0;">${escapeHtml(t('common.language'))}</span>
+            <select
+              id="onboarding-language-select"
+              data-testid="onboarding-language-select"
+              aria-label="${escapeAttr(t('common.language'))}"
+              class="form-select"
+              style="padding:4px 8px; font-size:0.85rem;"
+            >
+              ${renderLanguageOptionsHtml(getLocale())}
+            </select>
+          </label>
+          ${
+            canCancel
+              ? `<button type="button" id="btn-cancel-role-switch" data-testid="btn-cancel-role-switch" class="btn btn-text btn-sm">${escapeHtml(t('common.cancel'))}</button>`
+              : ''
+          }
+        </div>
       </div>
       <div class="card-text">
         <label class="form-field">
-          <span>Your Name</span>
-          <input type="text" id="onboarding-display-name" placeholder="e.g. Alex or Sam" value="${escapeAttr(
+          <span>${escapeHtml(t('onboarding.your_name'))}</span>
+          <input type="text" id="onboarding-display-name" placeholder="${escapeAttr(t('onboarding.name_placeholder'))}" value="${escapeAttr(
             initialNameVal
           )}" />
         </label>
@@ -42,25 +68,25 @@ export function renderRoleOnboarding(wrapper, onSelected, options = {}) {
         <div class="role-choice-grid">
           <button type="button" id="btn-choose-customer" class="role-choice-btn" data-role="customer">
             <span class="role-icon">&#128690;</span>
-            <span class="role-title">Rider${savedRiderName ? ` (${escapeAttr(savedRiderName)})` : ''}</span>
+            <span class="role-title">${escapeHtml(riderTitle)}</span>
             <span class="role-desc">
-              Manage your bikes, book repairs, and track live updates from your workshop.
+              ${escapeHtml(t('onboarding.rider_desc'))}
             </span>
           </button>
 
           <button type="button" id="btn-choose-shop" class="role-choice-btn" data-role="shop">
             <span class="role-icon">&#128295;</span>
-            <span class="role-title">Workshop${savedWorkshopName ? ` (${escapeAttr(savedWorkshopName)})` : ''}</span>
+            <span class="role-title">${escapeHtml(workshopTitle)}</span>
             <span class="role-desc">
-              Manage workshop jobs, customers, parts catalogue, and public shop pages.
+              ${escapeHtml(t('onboarding.workshop_desc'))}
             </span>
           </button>
 
           <button type="button" id="btn-choose-join-workshop" data-testid="btn-choose-join-workshop" class="role-choice-btn" data-role="join-workshop">
             <span class="role-icon">&#128241;</span>
-            <span class="role-title">Join Existing Workshop</span>
+            <span class="role-title">${escapeHtml(t('onboarding.join_workshop_title'))}</span>
             <span class="role-desc">
-              Connect this device to a workshop that is already set up using a QR code or pairing link.
+              ${escapeHtml(t('onboarding.join_workshop_desc'))}
             </span>
           </button>
         </div>
@@ -72,7 +98,7 @@ export function renderRoleOnboarding(wrapper, onSelected, options = {}) {
             class="btn btn-primary btn-sm"
             style="display:${typeof window !== 'undefined' && window.__BIKEFIX_INSTALL_PROMPT__ ? '' : 'none'};"
           >
-            Install App
+            ${escapeHtml(t('onboarding.install_app'))}
           </button>
           <div style="display:flex; align-items:center; flex-wrap:wrap; gap:8px;">
             ${
@@ -82,9 +108,9 @@ export function renderRoleOnboarding(wrapper, onSelected, options = {}) {
                     id="btn-desk-checkin-qr"
                     data-testid="btn-desk-checkin-qr"
                     class="btn btn-secondary btn-sm"
-                    title="Show or print your front-desk walk-in customer check-in QR code"
+                    title="${escapeAttr(t('onboarding.desk_qr_title'))}"
                   >
-                    Desk QR
+                    ${escapeHtml(t('onboarding.desk_qr'))}
                   </a>`
                 : ''
             }
@@ -92,15 +118,26 @@ export function renderRoleOnboarding(wrapper, onSelected, options = {}) {
               href="${escapeAttr(preserveEmulatorQuery('/options'))}"
               data-testid="onboarding-options-link"
               class="btn btn-secondary btn-sm"
-              title="Open role options"
+              title="${escapeAttr(t('onboarding.options_title'))}"
             >
-              Options
+              ${escapeHtml(t('common.options'))}
             </a>
           </div>
         </div>
       </div>
     </div>
   `
+
+  const langSelect = wrapper.querySelector('#onboarding-language-select')
+  if (langSelect) {
+    langSelect.addEventListener('change', (e) => {
+      const nextLocale = e.currentTarget.value
+      const currentDraft = wrapper.querySelector('#onboarding-display-name')?.value ?? ''
+      setLocale(nextLocale).then(() => {
+        renderRoleOnboarding(wrapper, onSelected, { ...options, _draftName: currentDraft })
+      })
+    })
+  }
 
   const cancelBtn = wrapper.querySelector('#btn-cancel-role-switch')
   if (cancelBtn && typeof onCancel === 'function') {

@@ -1,4 +1,5 @@
 import { getStatus } from '../localFirst.js'
+import { t } from '../i18n/index.js'
 import { preserveEmulatorQuery, roleIconFor, roleLabelFor } from './viewUtils.js'
 
 export function getBackNavigationTarget(pathname = '/', localFirst = null, options = {}) {
@@ -59,16 +60,16 @@ export function getContextNavigationItems(localFirst) {
   if (localFirst.isWorkshopStaffRole?.(role) || role === 'shop') {
     const pageCount = localFirst.getShopPages(null, [], { includeUnpublished: true }).length
     items.push(
-      { id: 'customers', label: 'Customers', href: '/customers' },
-      { id: 'parts', label: 'Parts', href: '/parts' },
-      { id: 'pages', label: `Pages (${pageCount})`, href: '/pages' }
+      { id: 'customers', label: t('nav.customers'), href: '/customers' },
+      { id: 'parts', label: t('nav.parts'), href: '/parts' },
+      { id: 'pages', label: t('nav.pages_count', { count: pageCount }), href: '/pages' }
     )
   }
 
   items.push(
-    { id: 'profile', label: 'Profile', href: '/profile' },
-    { id: 'sync', label: 'Sync', href: '/sync' },
-    { id: 'options', label: 'Options', href: '/options' }
+    { id: 'profile', label: t('nav.profile'), href: '/profile' },
+    { id: 'sync', label: t('nav.sync'), href: '/sync' },
+    { id: 'options', label: t('common.options'), href: '/options' }
   )
 
   return items
@@ -96,7 +97,7 @@ export function getJobContextNavigationItems(localFirst, job, options = {}) {
   if (canEditJobDetails) {
     items.push({
       id: 'edit-details',
-      label: isDetailEditOpen ? 'Close Details' : 'Edit Details',
+      label: isDetailEditOpen ? t('nav.close_details') : t('nav.edit_details'),
       ...(isDetailEditOpen ? { primary: true } : {}),
       ...(typeof options.onToggleEdit === 'function' ? { onClick: options.onToggleEdit } : {})
     })
@@ -105,14 +106,14 @@ export function getJobContextNavigationItems(localFirst, job, options = {}) {
   if (typeof localFirst.hasUsedChat === 'function' && localFirst.hasUsedChat()) {
     items.push({
       id: 'chats',
-      label: 'Chats',
+      label: t('nav.chats'),
       href: `/chat/${encodeURIComponent(job.id)}`
     })
   }
 
   items.push({
     id: 'invoice',
-    label: isJobCompleted ? 'View Invoice' : 'Invoice',
+    label: isJobCompleted ? t('nav.view_invoice') : t('nav.invoice'),
     ...(isJobCompleted ? { icon: '&#129534;', primary: true } : {}),
     href: `/jobs/${encodeURIComponent(job.id)}/invoice`
   })
@@ -120,21 +121,21 @@ export function getJobContextNavigationItems(localFirst, job, options = {}) {
   if (!isCustomer) {
     items.push({
       id: 'print-tag',
-      label: 'Print Tag',
+      label: t('nav.print_tag'),
       ...(typeof options.onPrintTag === 'function' ? { onClick: options.onPrintTag } : {})
     })
   }
 
   items.push({
     id: 'print-receipt',
-    label: 'Receipt',
+    label: t('nav.receipt'),
     ...(typeof options.onPrintReceipt === 'function' ? { onClick: options.onPrintReceipt } : {})
   })
 
   if (!isCustomer && !isReadOnly && st !== 'filed') {
     items.push({
       id: 'archive-job',
-      label: 'Archive Job',
+      label: t('nav.archive_job'),
       attrs: { 'data-job-id': job.id },
       ...(typeof options.onArchive === 'function' ? { onClick: options.onArchive } : {})
     })
@@ -143,7 +144,7 @@ export function getJobContextNavigationItems(localFirst, job, options = {}) {
   if (!isReadOnly) {
     items.push({
       id: 'delete-job',
-      label: 'Delete',
+      label: t('common.delete'),
       danger: true,
       attrs: { 'data-job-id': job.id },
       ...(typeof options.onDelete === 'function' ? { onClick: options.onDelete } : {})

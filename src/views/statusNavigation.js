@@ -1,4 +1,5 @@
 import { getStatus } from '../localFirst.js'
+import { t } from '../i18n/index.js'
 
 const STATUS_ICON_ORDER = ['Booked', 'ToDo', 'AwaitingCustomer', 'AwaitingParts', 'Ready']
 
@@ -24,12 +25,16 @@ export function getStaffStatusNavigationData(core) {
   const items = []
   const instantBookingOn = Boolean(core?.getInstantBookingPolicy?.()?.enabled)
   if (!instantBookingOn || pendingApprovalJobs.length > 0) {
-    items.push({ status: 'PendingApproval', label: 'Pending Approval', count: pendingApprovalJobs.length })
+    items.push({
+      status: 'PendingApproval',
+      label: t('status.PendingApproval'),
+      count: pendingApprovalJobs.length
+    })
   }
   STATUS_ICON_ORDER.forEach((status) => {
-    items.push({ status, label: status, count: jobsByStatus.get(status) || 0 })
+    items.push({ status, label: t(`status.${status}`, {}, status), count: jobsByStatus.get(status) || 0 })
   })
-  items.push({ status: 'Collected', label: 'Collected', count: collectedJobs.length })
+  items.push({ status: 'Collected', label: t('status.Collected'), count: collectedJobs.length })
 
   return {
     visible: true,

@@ -8,6 +8,7 @@ import {
   renderContextNavigationMenu
 } from '../views/contextNavigation.js'
 import { renderStatusIconSvg } from './appHelpers.js'
+import { t, tn } from '../i18n/index.js'
 
 export function mountAppChrome(root, app) {
     const shellEl = root.querySelector('.app-shell')
@@ -93,6 +94,8 @@ export function mountAppChrome(root, app) {
         shellEl.classList.toggle('hide-app-logo', hideLogo)
       }
       if (backNavEl) {
+        backNavEl.setAttribute('aria-label', t('common.back'))
+        backNavEl.title = t('common.back')
         const historyDepth =
           typeof window !== 'undefined' &&
           Number.isFinite(window.history?.state?.__bikefixHistoryDepth)
@@ -108,6 +111,8 @@ export function mountAppChrome(root, app) {
         }
       }
       if (addJobNavEl) {
+        addJobNavEl.setAttribute('aria-label', t('nav.add_job'))
+        addJobNavEl.title = t('nav.add_job')
         addJobNavEl.href = preserveEmulatorQuery('/jobs/new')
         setNavCurrent(addJobNavEl, onBookingPage)
       }
@@ -119,13 +124,12 @@ export function mountAppChrome(root, app) {
           showChat && typeof localFirst.getUnreadChatCount === 'function'
             ? localFirst.getUnreadChatCount()
             : 0
-        const unreadLabel =
-          unreadCount === 1 ? '1 unread message' : `${unreadCount} unread messages`
+        const unreadLabel = tn('nav.unread_messages', unreadCount)
         chatNavEl.setAttribute(
           'aria-label',
-          unreadCount > 0 ? `Open Chat (${unreadLabel})` : 'Open Chat'
+          unreadCount > 0 ? t('nav.open_chat_unread', { unread: unreadLabel }) : t('nav.open_chat')
         )
-        chatNavEl.title = unreadCount > 0 ? unreadLabel : 'Open Chat'
+        chatNavEl.title = unreadCount > 0 ? unreadLabel : t('nav.open_chat')
         const unreadBadge = chatNavEl.querySelector('.status-nav-badge')
         if (unreadBadge) {
           unreadBadge.textContent = String(unreadCount)
@@ -135,6 +139,7 @@ export function mountAppChrome(root, app) {
       const staffNavigation = getStaffStatusNavigationData(localFirst)
       const isStaff = staffNavigation.visible
       if (statusIconsEl) {
+        statusIconsEl.setAttribute('aria-label', t('nav.job_status_categories'))
         statusIconsEl.hidden = !isStaff
         const rawStatusParam = new URLSearchParams(
           typeof window !== 'undefined' ? window.location.search : ''
@@ -164,7 +169,7 @@ export function mountAppChrome(root, app) {
             link.setAttribute('data-testid', `nav-status-${slug}`)
             link.setAttribute(
               'aria-label',
-              `${item.label}: ${item.count} ${item.count === 1 ? 'job' : 'jobs'}`
+              `${item.label}: ${tn('status.jobs_count', item.count)}`
             )
             link.title = `${item.label} (${item.count})`
             if (item.status === activeStatus) link.setAttribute('aria-current', 'page')
@@ -180,7 +185,13 @@ export function mountAppChrome(root, app) {
         )
       }
       if (jobsNavEl) {
+        jobsNavEl.setAttribute('aria-label', t('nav.open_bikefix_jobs'))
+        jobsNavEl.title = t('nav.open_bikefix')
         jobsNavEl.style.display = isStaff ? 'none' : ''
+      }
+      if (contextMenuButtonEl) {
+        contextMenuButtonEl.setAttribute('aria-label', t('nav.more_navigation'))
+        contextMenuButtonEl.title = t('common.more')
       }
       if (contextNavEl) {
         const hasRole = localFirst.hasRole()
@@ -288,6 +299,7 @@ export function mountAppChrome(root, app) {
     })
     if (typeof window !== 'undefined') {
       window.addEventListener('bikefix-route-change', syncLayout)
+      window.addEventListener('bikefix-locale-change', syncLayout)
     }
     localFirst.subscribe((detail) => {
       if (

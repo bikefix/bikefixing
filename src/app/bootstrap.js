@@ -1,5 +1,6 @@
 import localFirst from '../localFirst.js'
 import { logger } from '../core/logger.js'
+import { initLocale, getSavedLocale, DEFAULT_LOCALE, t } from '../i18n/index.js'
 import { renderAppShellHtml } from './appShellHtml.js'
 
 export function initApp(app, asyncUser) {
@@ -109,22 +110,33 @@ if (typeof window !== 'undefined') {
   })
 }
 
+const needsLocalePreload = getSavedLocale() !== DEFAULT_LOCALE
+const runWithLocale = (fn) => {
+  if (!needsLocalePreload) {
+    initLocale()
+    fn()
+    return
+  }
+  initLocale()
+    .catch(() => {})
+    .finally(fn)
+}
+
 if (typeof localFirst.needsAsyncHydration === 'function' && localFirst.needsAsyncHydration()) {
   const rootEl = document.querySelector('#app')
   if (rootEl) {
     rootEl.innerHTML = renderAppShellHtml()
     const outletEl = rootEl.querySelector('#router-outlet') || rootEl
-    outletEl.innerHTML =
-      '<div class="card edit-card" data-testid="idb-hydrating-banner" style="max-width:480px;margin:48px auto;text-align:center;"><p class="panel-hint" style="margin:0;">Loading your local workshop data&hellip;</p></div>'
+    outletEl.innerHTML = `<div class="card edit-card" data-testid="idb-hydrating-banner" style="max-width:480px;margin:48px auto;text-align:center;"><p class="panel-hint" style="margin:0;">${t('options.loading_local_data')}</p></div>`
   }
-  localFirst
-    .loadStateAsync()
-    .catch(() => {})
-    .finally(() => {
-      startAppAndSync()
-    })
+  Promise.all([
+    localFirst.loadStateAsync().catch(() => {}),
+    initLocale().catch(() => {})
+  ]).finally(() => {
+    startAppAndSync()
+  })
 } else {
-  startAppAndSync()
+  runWithLocale(startAppAndSync)
 }
 
 // Register PWA Service Worker & handle install prompt

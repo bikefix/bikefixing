@@ -7,46 +7,47 @@ import {
   triggerFileDownload
 } from '../viewUtils.js'
 import { renderBikeMaintenanceHtml, buildBikePassportPrintHtml } from './RoleExtrasPanel.js'
+import { t, tn } from '../../i18n/index.js'
 
 export function renderAddBikePanelHtml({ isCustomer, displayName }) {
   return `
     <div class="card edit-card jobs-panel" data-testid="add-bike-panel">
       <div class="card-title">
-        <h2>Add a Bike</h2>
+        <h2>${escapeHtml(t('bikes.add_heading'))}</h2>
       </div>
       <div class="card-text">
         <div class="form-row-3">
           <label class="form-field">
-            <span>Bike Make</span>
-            <input type="text" id="bike-form-make" placeholder="e.g. Brompton, Specialized" />
+            <span>${escapeHtml(t('common.bike_make'))}</span>
+            <input type="text" id="bike-form-make" placeholder="${escapeAttr(t('jobs.create.make_placeholder'))}" />
           </label>
           <label class="form-field">
-            <span>Bike Model</span>
-            <input type="text" id="bike-form-model" placeholder="e.g. C Line, Allez" />
+            <span>${escapeHtml(t('common.bike_model'))}</span>
+            <input type="text" id="bike-form-model" placeholder="${escapeAttr(t('jobs.create.model_placeholder'))}" />
           </label>
           <label class="form-field">
-            <span>Colour</span>
+            <span>${escapeHtml(t('bikes.colour_label'))}</span>
             <input type="color" id="bike-form-color" value="#33B679" />
           </label>
         </div>
         <div class="form-row-3">
           <label class="form-field">
-            <span>${isCustomer ? 'Owner / Cyclist Name' : 'Owner / Customer Name'}</span>
-            <input type="text" id="bike-form-owner" value="${isCustomer ? displayName : ''}" placeholder="Owner name" />
+            <span>${escapeHtml(isCustomer ? t('bikes.owner_cyclist') : t('bikes.owner_customer'))}</span>
+            <input type="text" id="bike-form-owner" value="${isCustomer ? escapeAttr(displayName) : ''}" placeholder="${escapeAttr(t('bikes.owner_placeholder'))}" />
           </label>
           <label class="form-field">
-            <span>Phone Number (for reception)</span>
-            <input type="tel" id="bike-form-phone" placeholder="e.g. +44 7700 900123" />
+            <span>${escapeHtml(t('bikes.phone_reception'))}</span>
+            <input type="tel" id="bike-form-phone" placeholder="${escapeAttr(t('checkin.phone_placeholder'))}" />
           </label>
           <label class="form-field">
-            <span>Frame / Serial Number or Notes (optional)</span>
-            <input type="text" id="bike-form-notes" placeholder="e.g. 6-speed, Marathon Plus tyres" />
+            <span>${escapeHtml(t('bikes.frame_or_notes'))}</span>
+            <input type="text" id="bike-form-notes" placeholder="${escapeAttr(t('bikes.notes_placeholder'))}" />
           </label>
         </div>
       </div>
       <div class="card-actions">
-        <button type="button" id="btn-cancel-add-bike" class="btn btn-secondary">Cancel</button>
-        <button type="button" id="btn-save-bike" class="btn btn-primary" data-testid="btn-save-bike">Save Bike</button>
+        <button type="button" id="btn-cancel-add-bike" class="btn btn-secondary">${escapeHtml(t('common.cancel'))}</button>
+        <button type="button" id="btn-save-bike" class="btn btn-primary" data-testid="btn-save-bike">${escapeHtml(t('bikes.save_bike'))}</button>
       </div>
     </div>
   `
@@ -73,7 +74,7 @@ export function renderBikesListSectionHtml({
   return `
     <div class="card edit-card bikes-garage-card" data-testid="bikes-list-section">
       <div class="card-title job-card-header">
-        <h3>Bikes</h3>
+        <h3>${escapeHtml(t('bikes.heading'))}</h3>
         <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
           <button
             type="button"
@@ -81,7 +82,7 @@ export function renderBikesListSectionHtml({
             data-testid="btn-import-bike-history"
             class="btn btn-secondary btn-sm"
           >
-            &#128229; Import Bike History
+            &#128229; ${escapeHtml(t('bikes.import_history_btn'))}
           </button>
           <input
             type="file"
@@ -100,7 +101,7 @@ export function renderBikesListSectionHtml({
           ${
             allBikes.length > 0
               ? `<button type="button" id="btn-toggle-bikes-collapsed" data-testid="btn-toggle-bikes-collapsed" class="btn btn-text btn-sm">
-                  ${bikesCollapsed ? 'Show Bikes &#9660;' : 'Hide &#9650;'}
+                  ${bikesCollapsed ? `${escapeHtml(t('bikes.show_bikes'))} &#9660;` : `${escapeHtml(t('sync.hide_btn'))} &#9650;`}
                 </button>`
               : ''
           }
@@ -112,7 +113,7 @@ export function renderBikesListSectionHtml({
           : `<div class="card-text">
         ${
           allBikes.length === 0
-            ? `<p class="panel-hint">No bikes yet. Add one, or create a job to save it for next time.</p>`
+            ? `<p class="panel-hint">${escapeHtml(t('bikes.empty_list'))}</p>`
             : `<div id="bike-passport-print-container"></div>
               <div class="bikes-grid">
                 ${visibleBikes
@@ -149,7 +150,7 @@ export function renderBikesListSectionHtml({
                               data-bike-id="${bike.id}"
                               data-testid="btn-edit-bike-${bike.id}"
                             >
-                              ${isEditingBike ? 'Close Edit' : 'Edit'}
+                              ${escapeHtml(isEditingBike ? t('bikes.close_edit') : t('bikes.edit_btn'))}
                             </button>
                             <button
                               type="button"
@@ -157,7 +158,7 @@ export function renderBikesListSectionHtml({
                               data-action="new-job-for-bike"
                               data-bike-id="${bike.id}"
                             >
-                              + Job
+                              ${escapeHtml(t('bikes.add_job_btn'))}
                             </button>
                             <button
                               type="button"
@@ -165,12 +166,12 @@ export function renderBikesListSectionHtml({
                               data-action="toggle-bike-history"
                               data-bike-id="${bike.id}"
                             >
-                              History (${historyCount}) ${isExpanded ? '&#9650;' : '&#9660;'}
+                              ${escapeHtml(t('bikes.history_btn', { count: historyCount }))} ${isExpanded ? '&#9650;' : '&#9660;'}
                             </button>
                             ${
                               isShop && bikeJobs.length > 0
                                 ? `<button type="button" class="btn btn-text btn-sm" data-action="filter-by-bike" data-bike-id="${bike.id}">
-                                    ${bikeJobs.length} Job${bikeJobs.length === 1 ? '' : 's'}
+                                    ${escapeHtml(tn('status.jobs_count', bikeJobs.length))}
                                   </button>`
                                 : ''
                             }
@@ -192,38 +193,38 @@ export function renderBikesListSectionHtml({
                           isEditingBike
                             ? `
                           <div class="bike-history-drawer" data-testid="edit-bike-form-${bike.id}">
-                            <h4>Edit Bike</h4>
+                            <h4>${escapeHtml(t('bikes.edit_heading'))}</h4>
                             <div class="form-row-3">
                               <label class="form-field">
-                                <span>Bike Make</span>
+                                <span>${escapeHtml(t('common.bike_make'))}</span>
                                 <input type="text" id="edit-bike-make-${bike.id}" value="${escapeAttr(bike.make)}" />
                               </label>
                               <label class="form-field">
-                                <span>Bike Model</span>
+                                <span>${escapeHtml(t('common.bike_model'))}</span>
                                 <input type="text" id="edit-bike-model-${bike.id}" value="${escapeAttr(bike.model)}" />
                               </label>
                               <label class="form-field">
-                                <span>Colour</span>
+                                <span>${escapeHtml(t('bikes.colour_label'))}</span>
                                 <input type="color" id="edit-bike-color-${bike.id}" value="${escapeAttr(bike.color || '#33B679')}" />
                               </label>
                             </div>
                             <div class="form-row-3">
                               <label class="form-field">
-                                <span>${isCustomer ? 'Owner / Cyclist Name' : 'Owner / Customer Name'}</span>
+                                <span>${escapeHtml(isCustomer ? t('bikes.owner_cyclist') : t('bikes.owner_customer'))}</span>
                                 <input type="text" id="edit-bike-owner-${bike.id}" value="${escapeAttr(bike.customer?.name || '')}" />
                               </label>
                               <label class="form-field">
-                                <span>Phone Number</span>
+                                <span>${escapeHtml(t('jobs.create.phone_number'))}</span>
                                 <input type="tel" id="edit-bike-phone-${bike.id}" value="${escapeAttr(bike.phone || bike.customer?.phone || '')}" />
                               </label>
                               <label class="form-field">
-                                <span>Notes</span>
+                                <span>${escapeHtml(t('invoice.notes_heading'))}</span>
                                 <input type="text" id="edit-bike-notes-${bike.id}" value="${escapeAttr(bike.notes || '')}" />
                               </label>
                             </div>
                             <div class="card-actions" style="padding-top: 4px;">
-                              <button type="button" class="btn btn-secondary btn-sm" data-action="cancel-edit-bike">Cancel</button>
-                              <button type="button" class="btn btn-primary btn-sm" data-action="save-edit-bike" data-bike-id="${bike.id}" data-testid="btn-save-edit-bike-${bike.id}">Save Bike</button>
+                              <button type="button" class="btn btn-secondary btn-sm" data-action="cancel-edit-bike">${escapeHtml(t('common.cancel'))}</button>
+                              <button type="button" class="btn btn-primary btn-sm" data-action="save-edit-bike" data-bike-id="${bike.id}" data-testid="btn-save-edit-bike-${bike.id}">${escapeHtml(t('bikes.save_bike'))}</button>
                             </div>
                           </div>
                         `
@@ -234,11 +235,11 @@ export function renderBikesListSectionHtml({
                           isExpanded
                             ? `
                           <div class="bike-history-drawer" data-testid="bike-history-drawer-${bike.id}">
-                            <h4>Bike History &amp; Past Jobs Done</h4>
+                            <h4>${escapeHtml(t('bikes.history_drawer_heading'))}</h4>
                             <div class="form-row-3 add-bike-history-form">
                               <input type="date" id="bh-date-${bike.id}" value="${localFirst.getTodayKey()}" />
-                              <input type="text" id="bh-title-${bike.id}" placeholder="What was done? (e.g. New chain &amp; tyres)" />
-                              <input type="text" id="bh-notes-${bike.id}" placeholder="Notes / Shop / Mileage (optional)" />
+                              <input type="text" id="bh-title-${bike.id}" placeholder="${escapeAttr(t('bikes.history_what_done'))}" />
+                              <input type="text" id="bh-notes-${bike.id}" placeholder="${escapeAttr(t('bikes.history_notes_placeholder'))}" />
                             </div>
                             <div class="card-actions" style="padding-top: 6px;">
                               <button
@@ -247,7 +248,7 @@ export function renderBikesListSectionHtml({
                                 data-action="add-bike-history"
                                 data-bike-id="${bike.id}"
                               >
-                                + Add to Bike History
+                                ${escapeHtml(t('job.add_to_bike_history'))}
                               </button>
                               <button
                                 type="button"
@@ -256,7 +257,7 @@ export function renderBikesListSectionHtml({
                                 data-testid="btn-export-bike-history-${escapeAttr(bike.id)}"
                                 data-bike-id="${escapeAttr(bike.id)}"
                               >
-                                &#128228; Export Bike History
+                                &#128228; ${escapeHtml(t('job.export_bike_history'))}
                               </button>
                               <button
                                 type="button"
@@ -265,14 +266,14 @@ export function renderBikesListSectionHtml({
                                 data-testid="btn-import-into-bike-history-${escapeAttr(bike.id)}"
                                 data-bike-id="${escapeAttr(bike.id)}"
                               >
-                                &#128229; Import History File
+                                &#128229; ${escapeHtml(t('bikes.import_history_file'))}
                               </button>
                             </div>
 
                             <div class="job-logs-list" style="margin-top: 10px;">
                               ${
                                 fullHistory.length === 0
-                                  ? '<p class="panel-hint">No bike history yet.</p>'
+                                  ? `<p class="panel-hint">${escapeHtml(t('bikes.no_history_yet'))}</p>`
                                   : fullHistory
                                       .map((h) => {
                                         const jobStillExists = Boolean(
@@ -299,7 +300,7 @@ export function renderBikesListSectionHtml({
                 remainingBikes > 0
                   ? `<div style="margin-top: 10px; text-align: center;">
                       <button type="button" id="btn-show-more-bikes" data-testid="btn-show-more-bikes" class="btn btn-secondary btn-sm">
-                        Show more bikes (${remainingBikes} remaining)
+                        ${escapeHtml(t('bikes.show_more_bikes', { remaining: remainingBikes }))}
                       </button>
                     </div>`
                   : ''
@@ -308,13 +309,13 @@ export function renderBikesListSectionHtml({
       </div>`
       }
       <div class="job-meta-row" style="margin-top: 10px;" data-testid="bikes-summary">
-        Total Bikes: ${allBikes.length}
+        ${escapeHtml(t('bikes.total_bikes', { count: allBikes.length }))}
       </div>
       ${
         isCustomer
           ? `<div class="card-actions" style="padding-top: 10px;">
               <button type="button" id="btn-toggle-add-bike" class="btn btn-secondary btn-sm" data-testid="btn-add-bike">
-                ${showAddBikeForm ? 'Close Bike Form' : '+ Add Bike'}
+                ${escapeHtml(showAddBikeForm ? t('bikes.close_bike_form') : t('bikes.add_bike_btn'))}
               </button>
             </div>`
           : ''
@@ -388,7 +389,7 @@ export function bindBikesPanelEvents(
         }
       })
       setEditingBikeId(null)
-      setBanner(`Updated bike "${make} ${model}"!`, 'success')
+      setBanner(t('bikes.updated_banner', { bike: `${make} ${model}` }), 'success')
     })
   })
 
@@ -420,7 +421,7 @@ export function bindBikesPanelEvents(
         customer: { name: owner, phone, email: '' }
       })
       setShowAddBikeForm(false)
-      setBanner(`Saved bike "${make} ${model}" locally!`, 'success')
+      setBanner(t('bikes.saved_banner', { bike: `${make} ${model}` }), 'success')
     })
   }
 
@@ -544,7 +545,7 @@ export function bindBikesPanelEvents(
       const notes = btn.getAttribute('data-care-notes') || ''
       if (!bId || !title) return
       localFirst.addBikeHistoryEntry(bId, { date: localFirst.getTodayKey(), title, notes }).then(() => {
-        setBanner(`Logged "${title}" to bike history!`, 'success')
+        setBanner(t('bikes.logged_care_banner', { title }), 'success')
         render()
       })
     })
@@ -557,7 +558,7 @@ export function bindBikesPanelEvents(
       const intervalDays = parseInt(btn.getAttribute('data-rem-days') || '30', 10)
       if (!bId || !title) return
       localFirst.saveBikeReminder(bId, { title, intervalDays }).then(() => {
-        setBanner(`Added maintenance reminder: "${title}" (every ${intervalDays}d).`, 'success')
+        setBanner(t('bikes.added_reminder_banner', { title, days: intervalDays }), 'success')
         render()
       })
     })
@@ -570,7 +571,7 @@ export function bindBikesPanelEvents(
       const intervalDays = parseInt(wrapper.querySelector(`#rem-days-${bId}`)?.value || '30', 10)
       if (!bId || !title) return
       localFirst.saveBikeReminder(bId, { title, intervalDays }).then(() => {
-        setBanner(`Added maintenance reminder: "${title}" (every ${intervalDays}d).`, 'success')
+        setBanner(t('bikes.added_reminder_banner', { title, days: intervalDays }), 'success')
         render()
       })
     })
@@ -582,7 +583,7 @@ export function bindBikesPanelEvents(
       const rId = btn.getAttribute('data-reminder-id')
       if (!bId || !rId) return
       localFirst.completeBikeReminder(bId, rId).then(() => {
-        setBanner('Completed maintenance reminder & logged to bike history!', 'success')
+        setBanner(t('bikes.completed_reminder_banner'), 'success')
         render()
       })
     })

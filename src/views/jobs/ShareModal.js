@@ -1,6 +1,7 @@
 import localFirst from '../../localFirst.js'
 import { escapeAttr, escapeHtml } from '../viewUtils.js'
 import { buildPrintableTicketHtml } from '../printTicket.js'
+import { t } from '../../i18n/index.js'
 
 export function renderShareModalHtml(activeShareModalJobId, { printMode = null, app = null } = {}) {
   if (!activeShareModalJobId) return ''
@@ -20,7 +21,7 @@ export function renderShareModalHtml(activeShareModalJobId, { printMode = null, 
     <div class="share-modal-backdrop" data-testid="share-job-modal">
       <div class="card edit-card share-modal-card">
         <div class="card-title">
-          <h2>Customer Tracking QR: ${escapeHtml(job.name)}</h2>
+          <h2>${escapeHtml(t('share_modal.heading', { jobName: job.name }))}</h2>
           ${
             customerName || customerPhone
               ? `<div class="panel-hint" style="margin: 4px 0 0;">
@@ -40,7 +41,7 @@ export function renderShareModalHtml(activeShareModalJobId, { printMode = null, 
             ${
               isQueuedOffline
                 ? `<div class="status-banner status-banner-info" data-testid="share-qr-offline-hint" style="margin-bottom: 12px;">
-                    <span>Offline. Scan or print now; the job will sync when you're back online.</span>
+                    <span>${escapeHtml(t('share_modal.offline_hint'))}</span>
                   </div>`
                 : ''
             }
@@ -48,11 +49,11 @@ export function renderShareModalHtml(activeShareModalJobId, { printMode = null, 
             <div class="tracking-qr-box" data-testid="customer-tracking-qr">
               <div class="tracking-qr-svg" data-testid="customer-tracking-qr-svg">${qrSvg}</div>
               <p class="tracking-qr-caption">
-                Scan to track the repair and message the workshop.
+                ${escapeHtml(t('share_modal.scan_caption'))}
               </p>
               <div class="role-toggle-row tracking-qr-actions">
                 <button type="button" id="btn-copy-customer-url" class="btn btn-primary btn-sm">
-                  Copy Tracking Link
+                  ${escapeHtml(t('share_modal.copy_tracking_link'))}
                 </button>
                 <button
                   type="button"
@@ -60,7 +61,7 @@ export function renderShareModalHtml(activeShareModalJobId, { printMode = null, 
                   data-testid="btn-share-print-receipt"
                   class="btn btn-secondary btn-sm"
                 >
-                  Print Receipt (with QR)
+                  ${escapeHtml(t('share_modal.print_receipt_qr'))}
                 </button>
                 <button
                   type="button"
@@ -68,7 +69,7 @@ export function renderShareModalHtml(activeShareModalJobId, { printMode = null, 
                   data-testid="btn-share-print-tag"
                   class="btn btn-secondary btn-sm"
                 >
-                  Print Frame Tag
+                  ${escapeHtml(t('share_modal.print_frame_tag'))}
                 </button>
                 <a
                   href="/jobs/${encodeURIComponent(job.id)}/invoice"
@@ -76,56 +77,56 @@ export function renderShareModalHtml(activeShareModalJobId, { printMode = null, 
                   data-testid="btn-share-open-invoice"
                   class="btn btn-secondary btn-sm"
                 >
-                  Invoice
+                  ${escapeHtml(t('nav.invoice'))}
                 </a>
               </div>
             </div>
 
             <label class="form-field">
-              <span>Customer tracking &amp; chat link</span>
+              <span>${escapeHtml(t('share_modal.customer_link_label'))}</span>
               <input type="text" id="share-customer-url" readonly value="${escapeAttr(links.customerUrl)}" />
             </label>
 
             <details class="staff-share-details">
-              <summary>Staff access details</summary>
+              <summary>${escapeHtml(t('share_modal.staff_details_summary'))}</summary>
               <div style="margin-top: 10px;">
                 <p class="panel-hint" style="margin-top: 0;">
-                  Share this link only with staff who need to edit the job.
+                  ${escapeHtml(t('share_modal.staff_details_hint'))}
                 </p>
 
                 <label class="form-field">
-                  <span>Co-Mechanic / Editor Link</span>
+                  <span>${escapeHtml(t('share_modal.co_mechanic_link'))}</span>
                   <div class="input-with-icon">
                     <input type="text" id="share-editor-url" readonly value="${escapeAttr(links.editorUrl)}" />
-                    <button type="button" id="btn-copy-editor-url" class="btn btn-secondary btn-sm">Copy</button>
+                    <button type="button" id="btn-copy-editor-url" class="btn btn-secondary btn-sm">${escapeHtml(t('chat.copy_btn'))}</button>
                   </div>
                 </label>
 
                 <div class="form-row-2">
                   <label class="form-field">
-                    <span>Share Document ID</span>
+                    <span>${escapeHtml(t('share_modal.doc_id_label'))}</span>
                     <input type="text" readonly value="${escapeAttr(links.docId)}" />
                   </label>
                   <label class="form-field">
-                    <span>Job access key</span>
+                    <span>${escapeHtml(t('share_modal.access_key_label'))}</span>
                     <input type="text" readonly value="${escapeAttr(links.password)}" />
                   </label>
                 </div>
 
                 <div class="invite-token-section">
                   <button type="button" id="btn-generate-single-invite" class="btn btn-secondary btn-sm">
-                    Generate Single-Use Co-Editor Invite Token
+                    ${escapeHtml(t('share_modal.gen_invite_btn'))}
                   </button>
                   <div id="single-invite-output" class="panel-hint"></div>
                 </div>
               </div>
             </details>
           `
-              : '<p>Preparing share link...</p>'
+              : `<p>${escapeHtml(t('share_modal.preparing_link'))}</p>`
           }
         </div>
         <div class="card-actions">
-          <button type="button" id="btn-close-share-modal" class="btn btn-primary">Done</button>
+          <button type="button" id="btn-close-share-modal" class="btn btn-primary">${escapeHtml(t('common.done'))}</button>
         </div>
       </div>
     </div>
@@ -190,7 +191,7 @@ export function bindShareModalEvents(
       if (inp && navigator.clipboard) {
         navigator.clipboard.writeText(inp.value)
       }
-      copyCustomerBtn.textContent = 'Copied!'
+      copyCustomerBtn.textContent = t('common.copied')
     })
   }
 
@@ -201,7 +202,7 @@ export function bindShareModalEvents(
       if (inp && navigator.clipboard) {
         navigator.clipboard.writeText(inp.value)
       }
-      copyEditorBtn.textContent = 'Copied!'
+      copyEditorBtn.textContent = t('common.copied')
     })
   }
 
@@ -212,18 +213,18 @@ export function bindShareModalEvents(
       const job = (localFirst.state.jobs || []).find((h) => h.id === jobId)
       if (!job || !job.sharing) return
       const outEl = wrapper.querySelector('#single-invite-output')
-      if (outEl) outEl.textContent = 'Generating signed single-use invite token...'
+      if (outEl) outEl.textContent = t('share_modal.generating_invite')
       localFirst.SyncTargets.Firestore.createShareInviteToken(
         job.sharing.docId,
         job.sharing.password
       )
         .then(({ url }) => {
           if (outEl) {
-            outEl.innerHTML = `Single-use invite link: <code>${escapeHtml(url)}</code>`
+            outEl.innerHTML = `${escapeHtml(t('share_modal.invite_link_prefix'))} <code>${escapeHtml(url)}</code>`
           }
         })
         .catch((err) => {
-          if (outEl) outEl.textContent = `Could not create cloud token: ${err.message}`
+          if (outEl) outEl.textContent = t('share_modal.invite_error', { message: err.message })
         })
     })
   }

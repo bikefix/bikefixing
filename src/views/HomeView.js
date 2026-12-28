@@ -9,6 +9,7 @@ import { renderSafeMarkdown } from '../markdown.js'
 import { deduplicateDirectoryShops } from '../core/geoPricing.js'
 import { loadUkDirectoryShops } from '../core/ukDirectoryLookup.js'
 import { slugToShopId, getShopBookingPath, escapeHtml, navigateApp } from './viewUtils.js'
+import { t, tn } from '../i18n/index.js'
 import {
   resolveLocationInput,
   resolveLocationSync,
@@ -68,7 +69,7 @@ export function renderHomeView(container, app, params = {}) {
   bookBtn.href = DEFAULT_BIKEBOOK_URL
   bookBtn.className = 'btn btn-primary book-in-btn'
   bookBtn.setAttribute('data-testid', 'home-book-in-btn')
-  bookBtn.textContent = 'book in'
+  bookBtn.textContent = t('home.book_in')
   bookWrap.appendChild(bookBtn)
   viewEl.appendChild(bookWrap)
 
@@ -272,7 +273,7 @@ export function renderHomeView(container, app, params = {}) {
         navigateApp(app, `/chat/${encodeURIComponent(res.conversation.id)}`)
       }
     } catch (err) {
-      locationStatusMsg = err?.message || 'Could not open encrypted chat with this bike shop.'
+      locationStatusMsg = err?.message || t('home.chat_open_error')
       showLocationPanel = true
       renderShopSelectorBar()
     } finally {
@@ -322,7 +323,7 @@ export function renderHomeView(container, app, params = {}) {
       mapSearchInput.type = 'search'
       mapSearchInput.id = 'shop-map-search-input'
       mapSearchInput.className = 'jobs-search-input'
-      mapSearchInput.placeholder = 'Search bike shops & public parts...'
+      mapSearchInput.placeholder = t('home.map_search_placeholder')
       mapSearchInput.value = shopMapSearchQuery
       shopMapWrapEl.appendChild(mapSearchInput)
 
@@ -387,11 +388,16 @@ export function renderHomeView(container, app, params = {}) {
         shop.shopId === selectedShopId ? 'btn btn-primary btn-sm' : 'btn btn-secondary btn-sm'
       btn.setAttribute('data-testid', `map-shop-pin-${shop.shopId}`)
       const hoursText = shop.openingHours ? ` · ${shop.openingHours}` : ''
-      const partsText = shop.publicPartCount > 0 ? ` · ${shop.publicPartCount} menu items` : ''
+      const partsText =
+        shop.publicPartCount > 0 ? ` · ${tn('home.menu_items_count', shop.publicPartCount)}` : ''
       const isShopVerified = Boolean(shop.verifiedShop || Number(shop.verifiedCustomerCount || 0) >= 3)
-      const verifiedPinText = isShopVerified ? ' · ✓ Verified' : ''
+      const verifiedPinText = isShopVerified ? ` · ✓ ${t('home.verified')}` : ''
       const instantPinText = shop.instantBookingEnabled
-        ? ` · ⚡ Instant Booking${shop.instantBookingSince ? ` (since ${shop.instantBookingSince})` : ''}`
+        ? ` · ⚡ ${
+            shop.instantBookingSince
+              ? t('home.instant_booking_since', { since: shop.instantBookingSince })
+              : t('home.instant_booking')
+          }`
         : ''
       const distText = hasCustLoc && shop.geohash
         ? ` · ${getDistanceBetweenGeohashesKm(custLoc.geohash, shop.geohash).toFixed(1)} km`
@@ -411,8 +417,8 @@ export function renderHomeView(container, app, params = {}) {
         centerBtn.type = 'button'
         centerBtn.className = 'btn btn-text btn-sm map-shop-center-btn'
         centerBtn.setAttribute('data-testid', `btn-map-center-${shop.shopId}`)
-        centerBtn.title = `Center map on ${shop.shopName}`
-        centerBtn.textContent = '⎋ Center'
+        centerBtn.title = t('home.map_center_title', { shopName: shop.shopName })
+        centerBtn.textContent = `⎋ ${t('home.map_center')}`
         centerBtn.addEventListener('click', (e) => {
           e.stopPropagation()
           const b = decodeGeohashBounds(shop.geohash)
@@ -427,9 +433,9 @@ export function renderHomeView(container, app, params = {}) {
       chatBtn.type = 'button'
       chatBtn.className = 'btn btn-primary btn-sm map-shop-chat-btn'
       chatBtn.setAttribute('data-testid', `btn-map-chat-${shop.shopId}`)
-      chatBtn.setAttribute('aria-label', `Chat with ${shop.shopName}`)
-      chatBtn.title = `Start encrypted chat with ${shop.shopName}`
-      chatBtn.textContent = '💬 Chat'
+      chatBtn.setAttribute('aria-label', t('home.chat_with_shop', { shopName: shop.shopName }))
+      chatBtn.title = t('home.start_encrypted_chat', { shopName: shop.shopName })
+      chatBtn.textContent = `💬 ${t('common.chat')}`
       chatBtn.addEventListener('click', () => {
         startShopChatFromHome(shop, chatBtn)
       })
@@ -443,7 +449,10 @@ export function renderHomeView(container, app, params = {}) {
       dirNote.className = 'panel-hint'
       dirNote.setAttribute('data-testid', 'map-directory-summary')
       dirNote.style.margin = '6px 0 0'
-      dirNote.textContent = `${filteredShops.length} active Bikefix shop(s) · ${directoryPins.length} UK independent bike shops on map (tap a grey pin for details)`
+      dirNote.textContent = t('home.map_directory_summary', {
+        activeCount: filteredShops.length,
+        dirCount: directoryPins.length
+      })
       shopMapWrapEl.appendChild(dirNote)
     }
 
@@ -512,7 +521,7 @@ export function renderHomeView(container, app, params = {}) {
                 L.popup()
                   .setLatLng([nearest.lat, nearest.lng])
                   .setContent(
-                    `<strong>${escapeHtml(nearest.name)}</strong><br/><span style="font-size:0.85em;">Independent UK bike shop (${escapeHtml(nearest.geohash)}) &middot; Not on Bikefix yet</span>`
+                    `<strong>${escapeHtml(nearest.name)}</strong><br/><span style="font-size:0.85em;">${escapeHtml(t('home.independent_shop_popup', { geohash: nearest.geohash }))}</span>`
                   )
                   .openOn(leafletMap)
               }
@@ -534,10 +543,12 @@ export function renderHomeView(container, app, params = {}) {
             }).addTo(leafletMap)
             const tooltipParts = [shop.shopName]
             if (shop.verifiedShop || Number(shop.verifiedCustomerCount || 0) >= 3) {
-              tooltipParts.push('✓ Verified')
+              tooltipParts.push(`✓ ${t('home.verified')}`)
             }
             if (shop.openingHours) tooltipParts.push(shop.openingHours)
-            if (shop.publicPartCount > 0) tooltipParts.push(`${shop.publicPartCount} menu items`)
+            if (shop.publicPartCount > 0) {
+              tooltipParts.push(tn('home.menu_items_count', shop.publicPartCount))
+            }
             marker.bindTooltip(tooltipParts.join(' · '))
             marker.on('click', () => {
               selectShop(shop)
@@ -564,22 +575,22 @@ export function renderHomeView(container, app, params = {}) {
     locPanelEl.style.display = ''
     locPanelEl.innerHTML = `
       <div class="job-card-header" style="margin-bottom: 8px;">
-        <strong>&#128205; Your Location (Cyclist)</strong>
-        <button type="button" id="btn-close-customer-loc" class="btn btn-text btn-sm">Close</button>
+        <strong>&#128205; ${escapeHtml(t('home.your_location_heading'))}</strong>
+        <button type="button" id="btn-close-customer-loc" class="btn btn-text btn-sm">${escapeHtml(t('common.close'))}</button>
       </div>
       <div class="form-row-3" style="margin-bottom: 8px;">
         <label class="form-field">
-          <span>Your Postcode or Area</span>
+          <span>${escapeHtml(t('home.postcode_or_area'))}</span>
           <input
             type="text"
             id="input-customer-geohash"
             data-testid="input-customer-geohash"
-            placeholder="e.g. NW1 8AF or Camden"
+            placeholder="${escapeHtml(t('home.postcode_placeholder'))}"
             value="${loc.geohash || ''}"
           />
         </label>
         <label class="form-field">
-          <span>Local Radius</span>
+          <span>${escapeHtml(t('home.local_radius'))}</span>
           <select id="select-customer-radius" data-testid="select-customer-radius" class="form-select">
             ${[5, 15, 30, 50]
               .map(
@@ -591,28 +602,28 @@ export function renderHomeView(container, app, params = {}) {
         </label>
         <div class="form-field" style="justify-content: flex-end;">
           <button type="button" id="btn-update-customer-geo" data-testid="btn-update-customer-geo" class="btn btn-secondary btn-sm">
-            Use My GPS
+            ${escapeHtml(t('home.use_my_gps'))}
           </button>
         </div>
       </div>
       <div class="role-toggle-row" style="margin-bottom: 8px; flex-wrap: wrap; gap: 10px;">
         <label style="display:inline-flex; align-items:center; gap:6px; font-size:0.84rem; cursor:pointer;">
           <input type="checkbox" id="toggle-customer-auto-locate" data-testid="toggle-customer-auto-locate" ${loc.autoUpdateOnVisit ? 'checked' : ''} />
-          <span>Update location on each visit</span>
+          <span>${escapeHtml(t('home.auto_locate_label'))}</span>
         </label>
         <label style="display:inline-flex; align-items:center; gap:6px; font-size:0.84rem; cursor:pointer;">
           <input type="checkbox" id="toggle-customer-auto-download" data-testid="toggle-customer-auto-download" ${loc.autoDownloadNearby ? 'checked' : ''} />
-          <span>Download nearby shop info automatically</span>
+          <span>${escapeHtml(t('home.auto_download_label'))}</span>
         </label>
       </div>
       <div class="role-toggle-row" style="gap: 8px; flex-wrap: wrap;">
         <button type="button" id="btn-save-customer-loc" data-testid="btn-save-customer-loc" class="btn btn-secondary btn-sm">
-          Save Location
+          ${escapeHtml(t('home.save_location'))}
         </button>
         <button type="button" id="btn-download-local-shops" data-testid="btn-download-local-shops" class="btn btn-primary btn-sm">
-          Download Local Shops (${nearby.length})
+          ${escapeHtml(t('home.download_local_shops', { count: nearby.length }))}
         </button>
-        ${locationStatusMsg ? `<span class="panel-hint" style="margin:0;">${locationStatusMsg}</span>` : ''}
+        ${locationStatusMsg ? `<span class="panel-hint" style="margin:0;">${escapeHtml(locationStatusMsg)}</span>` : ''}
       </div>
     `
 
@@ -626,48 +637,54 @@ export function renderHomeView(container, app, params = {}) {
       const radiusKm = Number(locPanelEl.querySelector('#select-customer-radius')?.value || 15)
       if (!rawLoc) {
         localFirst.setCustomerLocation({ geohash: '', radiusKm })
-        locationStatusMsg = 'Location cleared.'
+        locationStatusMsg = t('home.location_cleared')
         renderShopSelectorBar()
         return
       }
       if (isRawGeohashInput(rawLoc)) {
         localFirst.setCustomerLocation({ geohash: rawLoc, radiusKm })
         const hint = formatGeohashAreaHint(rawLoc)
-        locationStatusMsg = `Location set to ${hint ? `${hint} (${rawLoc})` : rawLoc} (${radiusKm} km).`
+        locationStatusMsg = t('home.location_set', {
+          label: hint ? `${hint} (${rawLoc})` : rawLoc,
+          radius: radiusKm
+        })
         renderShopSelectorBar()
         return
       }
-      locationStatusMsg = `Looking up "${rawLoc}"...`
+      locationStatusMsg = t('home.location_looking_up', { query: rawLoc })
       renderCustomerLocationPanel()
       resolveLocationInput(rawLoc)
         .then((res) => {
           const hash = res?.geohash || resolveLocationSync(rawLoc)
           if (!hash) {
-            locationStatusMsg = `Could not find "${rawLoc}". Try a UK postcode or Use My GPS.`
+            locationStatusMsg = t('home.location_not_found_hint', { query: rawLoc })
             renderCustomerLocationPanel()
             return
           }
           localFirst.setCustomerLocation({ geohash: hash, radiusKm })
-          locationStatusMsg = `Location set to ${res?.label || hash} (${radiusKm} km).`
+          locationStatusMsg = t('home.location_set', {
+            label: res?.label || hash,
+            radius: radiusKm
+          })
           renderShopSelectorBar()
         })
         .catch(() => {
-          locationStatusMsg = `Could not find "${rawLoc}".`
+          locationStatusMsg = t('home.location_not_found', { query: rawLoc })
           renderCustomerLocationPanel()
         })
     })
 
     locPanelEl.querySelector('#btn-update-customer-geo')?.addEventListener('click', () => {
-      locationStatusMsg = 'Finding your location...'
+      locationStatusMsg = t('home.finding_location')
       renderCustomerLocationPanel()
       localFirst
         .requestBrowserCustomerLocation()
         .then((updated) => {
-          locationStatusMsg = `Updated location to ${updated.geohash}.`
+          locationStatusMsg = t('home.updated_location', { geohash: updated.geohash })
           renderShopSelectorBar()
         })
         .catch((err) => {
-          locationStatusMsg = err.message || 'Location unavailable.'
+          locationStatusMsg = err.message || t('home.location_unavailable')
           renderCustomerLocationPanel()
         })
     })
@@ -681,7 +698,9 @@ export function renderHomeView(container, app, params = {}) {
       localFirst.setCustomerLocation({ autoDownloadNearby: enabled })
       if (enabled && remotePublicShops.length > 0) {
         localFirst.downloadLocalShopsPublicContent(remotePublicShops).then((res) => {
-          locationStatusMsg = `Downloaded ${res.downloadedShops.length} local shop(s).`
+          locationStatusMsg = t('home.downloaded_shops_short', {
+            count: res.downloadedShops.length
+          })
           renderShopSelectorBar()
         })
       }
@@ -695,7 +714,11 @@ export function renderHomeView(container, app, params = {}) {
         localFirst
           .downloadLocalShopsPublicContent(remotePublicShops, { geohash: gh, radiusKm })
           .then((res) => {
-            locationStatusMsg = `Downloaded ${res.downloadedShops.length} shop(s): ${res.pagesCount} page(s), ${res.partsCount} menu item(s).`
+            locationStatusMsg = t('home.downloaded_shops_detail', {
+              shops: res.downloadedShops.length,
+              pages: res.pagesCount,
+              parts: res.partsCount
+            })
             renderShopSelectorBar()
           })
       }
@@ -810,7 +833,7 @@ export function renderHomeView(container, app, params = {}) {
     locBtn.setAttribute('data-testid', 'btn-toggle-customer-location')
     const locAreaHint = custLoc.geohash ? formatGeohashAreaHint(custLoc.geohash) : ''
     const locShortLabel = locAreaHint ? locAreaHint.split(' · ')[0] : custLoc.geohash
-    locBtn.textContent = custLoc.geohash ? `📍 ${locShortLabel}` : '📍 Location'
+    locBtn.textContent = custLoc.geohash ? `📍 ${locShortLabel}` : `📍 ${t('common.location')}`
     if (custLoc.geohash) {
       locBtn.title = locAreaHint ? `${locAreaHint} (${custLoc.geohash})` : custLoc.geohash
     }
@@ -825,7 +848,7 @@ export function renderHomeView(container, app, params = {}) {
     shopSearchInput.type = 'search'
     shopSearchInput.id = 'home-shop-search-input'
     shopSearchInput.className = 'jobs-search-input'
-    shopSearchInput.placeholder = 'Search bike shops by name, parts or services...'
+    shopSearchInput.placeholder = t('home.shop_search_placeholder')
     shopSearchInput.value = shopSearchQuery
     shopSearchInput.addEventListener('input', (e) => {
       shopSearchQuery = e.target.value
@@ -840,7 +863,7 @@ export function renderHomeView(container, app, params = {}) {
       const label = document.createElement('label')
       label.className = 'customer-shop-label'
       const span = document.createElement('span')
-      span.textContent = shops.length > 3 ? 'Nearest 3 Bike Shops' : 'Bike Shop'
+      span.textContent = shops.length > 3 ? t('home.nearest_3_shops') : t('common.bike_shop')
       label.appendChild(span)
 
       const select = document.createElement('select')
@@ -850,7 +873,7 @@ export function renderHomeView(container, app, params = {}) {
 
       const defaultOpt = document.createElement('option')
       defaultOpt.value = ''
-      defaultOpt.textContent = '-- Default Bikefix --'
+      defaultOpt.textContent = t('home.default_bikefix_option')
       select.appendChild(defaultOpt)
 
       dropdownShops.forEach((shop) => {
@@ -876,7 +899,7 @@ export function renderHomeView(container, app, params = {}) {
       mapBtn.id = 'btn-toggle-shop-map'
       mapBtn.className = showShopMap ? 'btn btn-primary btn-sm' : 'btn btn-secondary btn-sm'
       mapBtn.setAttribute('data-testid', 'btn-toggle-shop-map')
-      mapBtn.textContent = showShopMap ? 'Hide Map' : 'Map'
+      mapBtn.textContent = showShopMap ? t('home.hide_map') : t('home.show_map')
       mapBtn.addEventListener('click', () => {
         showShopMap = !showShopMap
         if (showShopMap) {
@@ -900,18 +923,18 @@ export function renderHomeView(container, app, params = {}) {
         const hasPk = Boolean(localFirst.getSelectedShopPublicKey())
         const hoursSuffix = activeShop.openingHours ? ` · ${activeShop.openingHours}` : ''
         badge.textContent = isChatVerified
-          ? `✓ Verified: ${activeShop.shopName}${hoursSuffix}`
+          ? `✓ ${t('home.verified_shop_label', { shopName: activeShop.shopName })}${hoursSuffix}`
           : hasPk
             ? `${activeShop.shopName}${hoursSuffix}`
-            : `Showing ${activeShop.shopName}${hoursSuffix} content`
+            : t('home.showing_shop_content', { shopName: `${activeShop.shopName}${hoursSuffix}` })
         shopBarEl.appendChild(badge)
         if (activeShop.instantBookingEnabled) {
           const instantBadge = document.createElement('span')
           instantBadge.className = 'shared-badge'
           instantBadge.setAttribute('data-testid', 'home-instant-booking-badge')
           instantBadge.textContent = activeShop.instantBookingSince
-            ? `⚡ Instant Booking (since ${activeShop.instantBookingSince})`
-            : '⚡ Instant Booking'
+            ? `⚡ ${t('home.instant_booking_since', { since: activeShop.instantBookingSince })}`
+            : `⚡ ${t('home.instant_booking')}`
           shopBarEl.appendChild(instantBadge)
         }
         if (
@@ -923,8 +946,8 @@ export function renderHomeView(container, app, params = {}) {
           barChatBtn.type = 'button'
           barChatBtn.className = 'btn btn-secondary btn-sm'
           barChatBtn.setAttribute('data-testid', 'btn-bar-chat-shop')
-          barChatBtn.textContent = '💬 Chat'
-          barChatBtn.title = `Start encrypted chat with ${activeShop.shopName}`
+          barChatBtn.textContent = `💬 ${t('common.chat')}`
+          barChatBtn.title = t('home.start_encrypted_chat', { shopName: activeShop.shopName })
           barChatBtn.addEventListener('click', () => {
             startShopChatFromHome(activeShop, barChatBtn)
           })
@@ -1136,7 +1159,7 @@ export function renderHomeView(container, app, params = {}) {
         draftBadge.style.fontSize = '0.75rem'
         draftBadge.style.background = 'rgba(217, 119, 6, 0.14)'
         draftBadge.style.color = '#b45309'
-        draftBadge.textContent = 'Draft (Private)'
+        draftBadge.textContent = t('home.draft_private')
         titleEl.appendChild(draftBadge)
       }
       card.appendChild(titleEl)
@@ -1166,7 +1189,7 @@ export function renderHomeView(container, app, params = {}) {
         editLink.href = `/pages?edit=${encodeURIComponent(page.id)}`
         editLink.className = 'btn btn-primary mx-auto'
         editLink.setAttribute('data-testid', `btn-edit-page-${page.id}`)
-        editLink.textContent = 'edit'
+        editLink.textContent = t('common.edit')
         actionsEl.appendChild(editLink)
         card.appendChild(actionsEl)
       }

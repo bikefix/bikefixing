@@ -4,6 +4,7 @@ import {
   bindCustomerPickerNavigation
 } from '../../customerPicker.js'
 import { escapeAttr, escapeHtml } from '../viewUtils.js'
+import { t } from '../../i18n/index.js'
 
 export const DEFAULT_VISIBLE_CUSTOMERS_LIMIT = 40
 
@@ -322,11 +323,11 @@ export function renderCustomersListHtml({
   const trimmedQuery = String(customerSearchQuery || '').trim()
 
   if (filtered.length === 0) {
-    return `<p class="panel-hint" data-testid="customers-empty-hint">${
+    return `<p class="panel-hint" data-testid="customers-empty-hint">${escapeHtml(
       customers.length === 0
-        ? 'No customers yet. Add one below, or book a job to save them automatically.'
-        : `No customers match "${escapeHtml(customerSearchQuery)}".`
-    }</p>`
+        ? t('customers.empty_list')
+        : t('customers.no_match', { query: customerSearchQuery })
+    )}</p>`
   }
 
   const summaryHint = trimmedQuery
@@ -347,7 +348,7 @@ export function renderCustomersListHtml({
         <div class="bike-item-card customer-item-card" data-customer-id="${escapeAttr(cust.id)}" data-testid="customer-card-${escapeAttr(cust.id)}">
           <div class="job-card-header">
             <div class="customer-card-summary">
-              <strong class="customer-card-name">${escapeHtml(cust.name || cust.phone || cust.email || 'Unnamed Customer')}</strong>
+              <strong class="customer-card-name">${escapeHtml(cust.name || cust.phone || cust.email || t('customers.unnamed'))}</strong>
               ${cust.phone ? `<span class="local-badge">&#128222; ${escapeHtml(cust.phone)}</span>` : ''}
               ${cust.landline && cust.landline !== cust.phone ? `<span class="local-badge">&#9742; ${escapeHtml(cust.landline)}</span>` : ''}
               ${cust.email ? `<span class="local-badge">&#9993; ${escapeHtml(cust.email)}</span>` : ''}
@@ -370,7 +371,7 @@ export function renderCustomersListHtml({
                 data-customer-id="${escapeAttr(cust.id)}"
                 data-testid="btn-book-in-customer-${escapeAttr(cust.id)}"
               >
-                + Book In
+                ${escapeHtml(t('customers.book_in_btn'))}
               </button>
               <button
                 type="button"
@@ -379,7 +380,7 @@ export function renderCustomersListHtml({
                 data-customer-id="${escapeAttr(cust.id)}"
                 data-testid="btn-customer-details-${escapeAttr(cust.id)}"
               >
-                Bikes &amp; Jobs ${isExpanded ? '&#9650;' : '&#9660;'}
+                ${escapeHtml(t('customers.bikes_and_jobs'))} ${isExpanded ? '&#9650;' : '&#9660;'}
               </button>
               <button
                 type="button"
@@ -388,7 +389,7 @@ export function renderCustomersListHtml({
                 data-customer-id="${escapeAttr(cust.id)}"
                 data-testid="btn-edit-customer-${escapeAttr(cust.id)}"
               >
-                ${isEditing ? 'Close' : 'Edit'}
+                ${escapeHtml(isEditing ? t('common.close') : t('bikes.edit_btn'))}
               </button>
               <button
                 type="button"
@@ -397,7 +398,7 @@ export function renderCustomersListHtml({
                 data-customer-id="${escapeAttr(cust.id)}"
                 data-testid="btn-delete-customer-${escapeAttr(cust.id)}"
               >
-                Delete
+                ${escapeHtml(t('common.delete'))}
               </button>
             </div>
           </div>
@@ -406,28 +407,28 @@ export function renderCustomersListHtml({
             isEditing
               ? `
             <div class="bike-history-drawer" data-testid="edit-customer-form-${escapeAttr(cust.id)}">
-              <h4>Edit Customer</h4>
+              <h4>${escapeHtml(t('customers.edit_heading'))}</h4>
               <div class="form-row-3">
                 <label class="form-field">
-                  <span>Customer Name</span>
+                  <span>${escapeHtml(t('jobs.create.customer_name'))}</span>
                   <input type="text" id="edit-cust-name-${escapeAttr(cust.id)}" value="${escapeAttr(cust.name || '')}" />
                 </label>
                 <label class="form-field">
-                  <span>Phone Number</span>
+                  <span>${escapeHtml(t('jobs.create.phone_number'))}</span>
                   <input type="tel" id="edit-cust-phone-${escapeAttr(cust.id)}" value="${escapeAttr(cust.phone || '')}" />
                 </label>
                 <label class="form-field">
-                  <span>Email</span>
+                  <span>${escapeHtml(t('common.email'))}</span>
                   <input type="email" id="edit-cust-email-${escapeAttr(cust.id)}" value="${escapeAttr(cust.email || '')}" />
                 </label>
               </div>
               <label class="form-field">
-                <span>Notes</span>
+                <span>${escapeHtml(t('invoice.notes_heading'))}</span>
                 <input type="text" id="edit-cust-notes-${escapeAttr(cust.id)}" value="${escapeAttr(cust.notes || '')}" />
               </label>
               <div class="card-actions" style="padding-top: 4px;">
-                <button type="button" class="btn btn-secondary btn-sm" data-action="cancel-edit-customer">Cancel</button>
-                <button type="button" class="btn btn-primary btn-sm" data-action="save-edit-customer" data-customer-id="${escapeAttr(cust.id)}" data-testid="btn-save-edit-customer-${escapeAttr(cust.id)}">Save Customer</button>
+                <button type="button" class="btn btn-secondary btn-sm" data-action="cancel-edit-customer">${escapeHtml(t('common.cancel'))}</button>
+                <button type="button" class="btn btn-primary btn-sm" data-action="save-edit-customer" data-customer-id="${escapeAttr(cust.id)}" data-testid="btn-save-edit-customer-${escapeAttr(cust.id)}">${escapeHtml(t('customers.save_customer'))}</button>
               </div>
             </div>
           `
@@ -439,16 +440,16 @@ export function renderCustomersListHtml({
               ? `
             <div class="bike-history-drawer" data-testid="customer-details-${escapeAttr(cust.id)}">
               <div style="margin-bottom: 10px;">
-                <h4 style="margin: 0 0 6px;">Saved Bikes (${custBikes.length})</h4>
+                <h4 style="margin: 0 0 6px;">${escapeHtml(t('customers.saved_bikes_heading', { count: custBikes.length }))}</h4>
                 ${
                   custBikes.length === 0
-                    ? '<p class="panel-hint" style="margin:0;">No bikes recorded for this customer yet.</p>'
+                    ? `<p class="panel-hint" style="margin:0;">${escapeHtml(t('customers.no_bikes_yet'))}</p>`
                     : `<div class="customer-sublist">
                         ${custBikes
                           .map((b) => {
                             const makeModel = `${b.make || ''} ${b.model || ''}`.trim()
                             const primaryLabel =
-                              String(b.displayName || b.name || '').trim() || makeModel || 'Bike'
+                              String(b.displayName || b.name || '').trim() || makeModel || t('jobs.create.bike_fallback')
                             const extraMakeModel =
                               makeModel && makeModel.toLowerCase() !== primaryLabel.toLowerCase()
                                 ? ` (${makeModel})`
@@ -464,7 +465,7 @@ export function renderCustomersListHtml({
                               data-customer-id="${escapeAttr(cust.id)}"
                               data-bike-id="${escapeAttr(b.id)}"
                             >
-                              + Book In This Bike
+                              ${escapeHtml(t('customers.book_in_this_bike'))}
                             </button>
                           </div>
                         `
@@ -475,10 +476,10 @@ export function renderCustomersListHtml({
               </div>
 
               <div>
-                <h4 style="margin: 0 0 6px;">Past &amp; Active Jobs (${custJobs.length})</h4>
+                <h4 style="margin: 0 0 6px;">${escapeHtml(t('customers.past_active_jobs', { count: custJobs.length }))}</h4>
                 ${
                   custJobs.length === 0
-                    ? '<p class="panel-hint" style="margin:0;">No jobs recorded for this customer yet.</p>'
+                    ? `<p class="panel-hint" style="margin:0;">${escapeHtml(t('customers.no_jobs_yet'))}</p>`
                     : `<div class="customer-sublist">
                         ${custJobs
                           .map((j) => {
@@ -486,11 +487,11 @@ export function renderCustomersListHtml({
                             return `
                               <div class="job-log-item customer-subrow">
                                 <span>
-                                  <strong>${escapeHtml(j.name || 'Job')}</strong>
-                                  <span class="local-badge">${escapeHtml(st)}</span>
-                                  ${j.due ? `<span class="panel-hint" style="margin-left:4px;">Due ${escapeHtml(j.due)}</span>` : ''}
+                                  <strong>${escapeHtml(j.name || t('chat.job_btn'))}</strong>
+                                  <span class="local-badge">${escapeHtml(t(`status.${st}`, {}, st))}</span>
+                                  ${j.due ? `<span class="panel-hint" style="margin-left:4px;">${escapeHtml(t('pending.due_label'))} ${escapeHtml(j.due)}</span>` : ''}
                                 </span>
-                                <a href="/job/${escapeAttr(j.id)}" class="btn btn-secondary btn-sm">Open Job</a>
+                                <a href="/job/${escapeAttr(j.id)}" class="btn btn-secondary btn-sm">${escapeHtml(t('customers.open_job'))}</a>
                               </div>
                             `
                           })
@@ -540,7 +541,7 @@ export function renderCustomersPanelHtml({
             id="customers-search-input"
             data-testid="customers-search-input"
             class="jobs-search-input"
-            placeholder="Search name, phone, email, or bike..."
+            placeholder="${escapeAttr(t('jobs.create.find_customer_placeholder'))}"
             value="${escapeAttr(customerSearchQuery)}"
           />
         </div>
@@ -557,12 +558,12 @@ export function renderCustomersPanelHtml({
         </div>
 
         <div class="panel-hint" style="margin: 10px 0 0;">
-          Workshop customers stay private and are never published.
+          ${escapeHtml(t('customers.private_notice'))}
         </div>
         <div class="job-meta-row" style="margin-top: 8px;" data-testid="customers-summary">
-          <span><strong>Total Customers:</strong> <span data-testid="customers-total-count">${customers.length}</span></span>
-          <span><strong>Saved Bikes:</strong> ${totalLinkedBikes}</span>
-          <span><strong>Workshop Jobs:</strong> ${totalJobs}</span>
+          <span><strong>${escapeHtml(t('customers.total_customers'))}</strong> <span data-testid="customers-total-count">${customers.length}</span></span>
+          <span><strong>${escapeHtml(t('customers.saved_bikes_label'))}</strong> ${totalLinkedBikes}</span>
+          <span><strong>${escapeHtml(t('customers.workshop_jobs_label'))}</strong> ${totalJobs}</span>
         </div>
         <div class="role-toggle-row" style="margin-top: 12px; flex-wrap: wrap;">
           <input type="file" id="customers-csv-file" accept=".csv,text/csv" style="display:none" data-testid="customers-csv-file" />
@@ -572,7 +573,7 @@ export function renderCustomersPanelHtml({
             class="btn btn-secondary btn-sm"
             data-testid="btn-import-customers-csv"
           >
-            Import CSV
+            ${escapeHtml(t('customers.import_csv'))}
           </button>
           <button
             type="button"
@@ -580,7 +581,7 @@ export function renderCustomersPanelHtml({
             class="btn btn-secondary btn-sm"
             data-testid="btn-download-customers-csv-template"
           >
-            CSV Template
+            ${escapeHtml(t('customers.csv_template'))}
           </button>
           <button
             type="button"
@@ -588,7 +589,7 @@ export function renderCustomersPanelHtml({
             class="btn btn-secondary btn-sm"
             data-testid="btn-export-customers-csv"
           >
-            Export CSV
+            ${escapeHtml(t('customers.export_csv'))}
           </button>
           <button
             type="button"
@@ -596,35 +597,35 @@ export function renderCustomersPanelHtml({
             class="btn btn-primary btn-sm"
             data-testid="btn-add-customer"
           >
-            ${showAddCustomerForm ? 'Close Form' : '+ Add Customer'}
+            ${escapeHtml(showAddCustomerForm ? t('customers.close_form') : t('customers.add_customer'))}
           </button>
         </div>
         ${
           showAddCustomerForm
             ? `
           <div class="bike-history-drawer" data-testid="add-customer-form" style="margin-top: 14px;">
-            <h4 style="margin-top:0;">Add New Customer</h4>
+            <h4 style="margin-top:0;">${escapeHtml(t('customers.add_new_heading'))}</h4>
             <div class="form-row-3">
               <label class="form-field">
-                <span>Customer Name</span>
-                <input type="text" id="cust-form-name" data-testid="cust-form-name" placeholder="e.g. Sarah Jenkins" />
+                <span>${escapeHtml(t('jobs.create.customer_name'))}</span>
+                <input type="text" id="cust-form-name" data-testid="cust-form-name" placeholder="${escapeAttr(t('checkin.name_placeholder'))}" />
               </label>
               <label class="form-field">
-                <span>Phone Number</span>
-                <input type="tel" id="cust-form-phone" data-testid="cust-form-phone" placeholder="e.g. 07700 900123" />
+                <span>${escapeHtml(t('jobs.create.phone_number'))}</span>
+                <input type="tel" id="cust-form-phone" data-testid="cust-form-phone" placeholder="${escapeAttr(t('checkin.phone_placeholder'))}" />
               </label>
               <label class="form-field">
-                <span>Email (optional)</span>
-                <input type="email" id="cust-form-email" data-testid="cust-form-email" placeholder="sarah@example.com" />
+                <span>${escapeHtml(t('jobs.create.email_optional'))}</span>
+                <input type="email" id="cust-form-email" data-testid="cust-form-email" placeholder="${escapeAttr(t('checkin.email_placeholder'))}" />
               </label>
             </div>
             <label class="form-field">
-              <span>Reception Notes (optional)</span>
-              <input type="text" id="cust-form-notes" data-testid="cust-form-notes" placeholder="e.g. Prefers text when ready, rides to work daily" />
+              <span>${escapeHtml(t('customers.reception_notes_label'))}</span>
+              <input type="text" id="cust-form-notes" data-testid="cust-form-notes" placeholder="${escapeAttr(t('customers.reception_notes_placeholder'))}" />
             </label>
             <div class="card-actions" style="padding-top: 6px;">
-              <button type="button" id="btn-cancel-add-customer" class="btn btn-secondary btn-sm">Cancel</button>
-              <button type="button" id="btn-save-customer" class="btn btn-primary btn-sm" data-testid="btn-save-customer">Save Customer</button>
+              <button type="button" id="btn-cancel-add-customer" class="btn btn-secondary btn-sm">${escapeHtml(t('common.cancel'))}</button>
+              <button type="button" id="btn-save-customer" class="btn btn-primary btn-sm" data-testid="btn-save-customer">${escapeHtml(t('customers.save_customer'))}</button>
             </div>
           </div>
         `

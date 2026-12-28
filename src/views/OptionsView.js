@@ -1,9 +1,16 @@
 import localFirst, { FEATURE_OPTION_DEFS } from '../localFirst.js'
 import { escapeAttr, escapeHtml, navigateApp, preserveEmulatorQuery } from './viewUtils.js'
+import {
+  getLocale,
+  getLocaleLabel,
+  renderLanguageOptionsHtml,
+  setLocale,
+  t
+} from '../i18n/index.js'
 
 const ROLE_SECTIONS = [
-  { role: 'customer', title: '&#128690; Rider Options' },
-  { role: 'shop', title: '&#128295; Workshop Options' }
+  { role: 'customer', icon: '&#128690;', titleKey: 'options.rider_section' },
+  { role: 'shop', icon: '&#128295;', titleKey: 'options.workshop_section' }
 ]
 
 export function renderOptionsView(container, app) {
@@ -56,9 +63,9 @@ export function renderOptionsView(container, app) {
       <div class="card edit-card" data-testid="options-view" style="max-width: 760px; margin: 16px auto;">
         <div class="card-title job-card-header">
           <div>
-            <h2>&#9881;&#65039; Optional Features &amp; Role Tools</h2>
+            <h2>&#9881;&#65039; ${escapeHtml(t('options.title'))}</h2>
             <div class="panel-hint" style="margin: 4px 0 0;">
-              Keep Bikefix simple by default, or turn on extra tools for your workflow. All options start OFF and stay on <strong>Just this device</strong> unless you set a feature to <strong>All devices (Sync)</strong> (${enabledCount}/${FEATURE_OPTION_DEFS.length} active).
+              ${escapeHtml(t('options.subtitle', { enabled: enabledCount, total: FEATURE_OPTION_DEFS.length }))}
             </div>
           </div>
         </div>
@@ -72,19 +79,35 @@ export function renderOptionsView(container, app) {
               : ''
           }
 
+          <div class="sync-card" data-testid="options-language-card" style="margin-bottom: 14px; padding: 12px; border: 1px solid var(--border-dark); border-radius: 8px; display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap;">
+            <div>
+              <strong>&#127760; ${escapeHtml(t('options.language_heading'))}</strong>
+              <div class="panel-hint" style="margin:2px 0 0;">${escapeHtml(t('options.language_hint'))}</div>
+            </div>
+            <select
+              id="options-language-select"
+              data-testid="options-language-select"
+              aria-label="${escapeAttr(t('options.language_heading'))}"
+              class="form-select"
+              style="padding:6px 10px;"
+            >
+              ${renderLanguageOptionsHtml(getLocale())}
+            </select>
+          </div>
+
           <div style="display:flex; flex-wrap:wrap; gap:8px; margin-bottom: 16px;">
             ${
               activeRole
                 ? `<button type="button" id="btn-options-enable-role" class="btn btn-primary btn-sm" data-testid="btn-options-enable-role">
-                    Enable All for My Role
+                    ${escapeHtml(t('options.enable_all_role'))}
                   </button>`
                 : ''
             }
             <button type="button" id="btn-options-reset-all" class="btn btn-secondary btn-sm" data-testid="btn-options-reset-all">
-              Turn All Off (Minimal UI)
+              ${escapeHtml(t('options.reset_all'))}
             </button>
             <a href="${escapeAttr(notifHref)}" class="btn btn-secondary btn-sm" data-testid="btn-options-notifications">
-              &#128276; Alert Settings
+              &#128276; ${escapeHtml(t('options.alert_settings'))}
             </a>
           </div>
 
@@ -94,7 +117,7 @@ export function renderOptionsView(container, app) {
               const isCurrent = section.role === activeRole
               return `
                 <div class="sync-card" data-testid="options-group-${section.role}" style="margin-bottom: 14px; padding: 12px; border: 1px solid var(--border-dark); border-radius: 8px; ${isCurrent ? 'border-left: 4px solid #33B679;' : ''}">
-                  <h3 style="margin: 0 0 8px;">${section.title}${isCurrent ? ' <span class="local-badge">Active Role</span>' : ''}</h3>
+                  <h3 style="margin: 0 0 8px;">${section.icon} ${escapeHtml(t(section.titleKey))}${isCurrent ? ` <span class="local-badge">${escapeHtml(t('common.active_role'))}</span>` : ''}</h3>
                   <div style="display:flex; flex-direction:column; gap:10px;">
                     ${items
                       .map((item) => {
@@ -111,8 +134,8 @@ export function renderOptionsView(container, app) {
                             style="margin-top:3px;"
                           />
                           <div>
-                            <div><strong>${escapeHtml(item.title)}</strong></div>
-                            <div class="panel-hint" style="margin:2px 0 0;">${escapeHtml(item.description)}</div>
+                            <div><strong>${escapeHtml(t(`feature.${item.key}.title`, {}, item.title))}</strong></div>
+                            <div class="panel-hint" style="margin:2px 0 0;">${escapeHtml(t(`feature.${item.key}.desc`, {}, item.description))}</div>
                             ${
                               item.key === 'shopAutoAcceptBookings' &&
                               instantPolicy.enabled &&
@@ -123,7 +146,7 @@ export function renderOptionsView(container, app) {
                           </div>
                         </label>
                         <label style="display:flex; align-items:center; gap:6px; font-size:0.82rem; white-space:nowrap;">
-                          <span class="panel-hint" style="margin:0;">Devices:</span>
+                          <span class="panel-hint" style="margin:0;">${escapeHtml(t('options.devices_label'))}</span>
                           <select
                             id="opt-sync-${escapeAttr(item.key)}"
                             data-testid="opt-sync-${escapeAttr(item.key)}"
@@ -131,8 +154,8 @@ export function renderOptionsView(container, app) {
                             class="form-select"
                             style="padding:4px 8px; font-size:0.82rem;"
                           >
-                            <option value="local" ${scope === 'local' ? 'selected' : ''}>Just this device</option>
-                            <option value="sync" ${scope === 'sync' ? 'selected' : ''}>All devices (Sync)</option>
+                            <option value="local" ${scope === 'local' ? 'selected' : ''}>${escapeHtml(t('options.scope_local'))}</option>
+                            <option value="sync" ${scope === 'sync' ? 'selected' : ''}>${escapeHtml(t('options.scope_sync'))}</option>
                           </select>
                         </label>
                       </div>
@@ -147,12 +170,22 @@ export function renderOptionsView(container, app) {
 
           <div class="card-actions" style="margin-top: 12px;">
             <a href="${escapeAttr(backHref)}" class="btn btn-primary btn-sm" id="btn-options-done" data-testid="btn-options-done">
-              Done &amp; Return
+              ${escapeHtml(t('options.done_return'))}
             </a>
           </div>
         </div>
       </div>
     `
+
+    wrapper.querySelector('#options-language-select')?.addEventListener('change', (e) => {
+      const nextLocale = e.currentTarget.value
+      setLocale(nextLocale).then((applied) => {
+        if (disposed) return
+        feedbackMsg = t('options.language_updated', { language: getLocaleLabel(applied) })
+        feedbackType = 'success'
+        render()
+      })
+    })
 
     wrapper.querySelectorAll('[data-option-key]').forEach((chk) => {
       chk.addEventListener('change', (e) => {

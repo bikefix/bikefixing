@@ -9,6 +9,7 @@ import {
   roleIconFor,
   getShopStorefrontPath
 } from '../viewUtils.js'
+import { t } from '../../i18n/index.js'
 
 const SPKI_P256_PUBLIC_KEY_PREFIX = 'MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE'
 
@@ -124,20 +125,20 @@ export function renderSyncPageHtml({
 }) {
   return `      <div class="card edit-card" data-testid="sync-page">
         <div class="card-title job-card-header">
-          <h2>Data Sync &amp; Backup</h2>
+          <h2>${escapeHtml(t('sync.heading'))}</h2>
           <div class="role-toggle-row">
-            <a href="/profile" class="btn btn-secondary btn-sm">Profile &amp; Role</a>
-            <a href="/jobs" class="btn btn-secondary btn-sm">Jobs</a>
+            <a href="/profile" class="btn btn-secondary btn-sm">${escapeHtml(t('sync.profile_role_btn'))}</a>
+            <a href="/jobs" class="btn btn-secondary btn-sm">${escapeHtml(t('sync.jobs_btn'))}</a>
           </div>
         </div>
         <div class="card-text">
           <p class="panel-hint">
-            Your data stays on this device. Sync it across your devices when you're ready.
+            ${escapeHtml(t('sync.subtitle'))}
           </p>
 
           ${
             pairingInProgress
-              ? `<div class="status-banner status-banner-info" data-testid="sync-pairing-loading">Syncing data from your other device&hellip;</div>`
+              ? `<div class="status-banner status-banner-info" data-testid="sync-pairing-loading">${escapeHtml(t('sync.pairing_loading'))}</div>`
               : ''
           }
           ${
@@ -178,17 +179,17 @@ export function renderSyncPageHtml({
                       style="margin-bottom: 14px; padding: 14px; border: 1px solid rgba(46, 160, 67, 0.45); border-radius: 8px; background: rgba(46, 160, 67, 0.08);"
                     >
                       <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px;">
-                        <h3 style="margin: 0;">&#9989; Device Paired &amp; Ready</h3>
+                        <h3 style="margin: 0;">&#9989; ${escapeHtml(t('sync.paired_ready'))}</h3>
                         <span class="local-badge" data-testid="paired-active-identity">
                           ${roleIconFor(activeRole)} ${escapeHtml(roleLabelFor(activeRole))}${activeName ? ` &middot; ${escapeHtml(activeName)}` : ''}
                         </span>
                       </div>
                       <p class="panel-hint" style="margin: 6px 0 8px 0;">
-                        ${
+                        ${escapeHtml(
                           pairedSummary.hadLocalRole
-                            ? 'Synced with your workshop while keeping this device&rsquo;s existing role and name.'
-                            : 'Set up just like the device you were just using &mdash; no need to retype anything. You can change the role or name for this device anytime.'
-                        }
+                            ? t('sync.paired_kept_local')
+                            : t('sync.paired_cloned')
+                        )}
                       </p>
                       ${
                         summaryBits
@@ -202,7 +203,7 @@ export function renderSyncPageHtml({
                           data-testid="btn-paired-continue-jobs"
                           class="btn btn-primary btn-sm"
                         >
-                          Continue to ${activeRole === 'customer' ? 'My Bikes' : 'Workshop'} &rarr;
+                          ${escapeHtml(activeRole === 'customer' ? t('sync.continue_my_bikes') : t('sync.continue_workshop'))}
                         </a>
                         <button
                           type="button"
@@ -210,7 +211,7 @@ export function renderSyncPageHtml({
                           data-testid="btn-paired-toggle-identity"
                           class="btn btn-secondary btn-sm"
                         >
-                          ${pairedSummary.editingIdentity ? 'Hide Role &amp; Name Options' : 'Change Role or Name for This Device'}
+                          ${escapeHtml(pairedSummary.editingIdentity ? t('sync.hide_identity_opts') : t('sync.change_identity_opts'))}
                         </button>
                       </div>
                       ${
@@ -221,7 +222,7 @@ export function renderSyncPageHtml({
                           style="margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--border-dark);"
                         >
                           <div class="panel-hint" style="margin: 0 0 8px 0;">
-                            Only changes this device &mdash; your shop details and other devices stay untouched.
+                            ${escapeHtml(t('sync.identity_local_only'))}
                           </div>
                           <div class="role-toggle-row" style="flex-wrap: wrap; gap: 6px; margin-bottom: 10px;">
                             ${['shop', 'customer']
@@ -240,13 +241,13 @@ export function renderSyncPageHtml({
                               .join('')}
                           </div>
                           <label class="form-field" style="margin-bottom: 10px;">
-                            <span>Your Name</span>
+                            <span>${escapeHtml(t('onboarding.your_name'))}</span>
                             <input
                               type="text"
                               id="paired-display-name"
                               data-testid="paired-display-name"
                               value="${escapeAttr(pairedSummary.draftName || '')}"
-                              placeholder="Enter your name (this device)"
+                              placeholder="${escapeAttr(t('sync.enter_name_device'))}"
                             />
                           </label>
                           <div class="role-toggle-row" style="gap: 8px;">
@@ -256,14 +257,14 @@ export function renderSyncPageHtml({
                               data-testid="btn-paired-apply-identity"
                               class="btn btn-primary btn-sm"
                             >
-                              Save Role &amp; Name for This Device
+                              ${escapeHtml(t('sync.save_identity_device'))}
                             </button>
                             <button
                               type="button"
                               id="btn-paired-cancel-identity"
                               class="btn btn-secondary btn-sm"
                             >
-                              Cancel
+                              ${escapeHtml(t('common.cancel'))}
                             </button>
                           </div>
                         </div>
@@ -282,15 +283,15 @@ export function renderSyncPageHtml({
                   const readiness = localFirst.getMapListingReadiness()
                   return `
                     <div class="sync-card" data-testid="sync-public-map-section" style="margin-bottom: 14px; padding: 12px; border: 1px solid rgba(255,255,255,0.12); border-radius: 8px;">
-                      <h3 style="margin-top: 0;">Public Map Listing (Cloud)</h3>
+                      <h3 style="margin-top: 0;">${escapeHtml(t('sync.public_map_heading'))}</h3>
                       <p class="panel-hint" style="margin-top: 4px;">
-                        Your bike shop will <strong>not be listed on the public map</strong> until you set your location, add <strong>opening hours</strong>, add at least one item to your <strong>Customer Menu</strong>, and sync it to the cloud.
+                        ${escapeHtml(t('sync.public_map_hint'))}
                       </p>
                       <div class="role-toggle-row" style="flex-wrap: wrap; gap: 10px; margin: 8px 0; font-size: 0.9rem;">
-                        <span>${readiness.hasLocation ? '✓' : '○'} Location ${readiness.hasLocation ? `(${readiness.geohash})` : '(<a href="/profile">Set</a>)'}</span>
-                        <span>${readiness.hasOpeningHours ? '✓' : '○'} Opening Hours ${readiness.hasOpeningHours ? '' : '(<a href="/profile">Set</a>)'}</span>
-                        <span>${readiness.hasPublicParts ? '✓' : '○'} Customer Menu (${readiness.publicPartsCount})</span>
-                        <span>${readiness.publishedToCloud ? '✓' : '○'} Synced to Cloud</span>
+                        <span>${readiness.hasLocation ? '✓' : '○'} ${escapeHtml(t('common.location'))} ${readiness.hasLocation ? `(${readiness.geohash})` : `(<a href="/profile">${escapeHtml(t('jobs.map_notice_set'))}</a>)`}</span>
+                        <span>${readiness.hasOpeningHours ? '✓' : '○'} ${escapeHtml(t('jobs.map_notice_opening_hours'))} ${readiness.hasOpeningHours ? '' : `(<a href="/profile">${escapeHtml(t('jobs.map_notice_set'))}</a>)`}</span>
+                        <span>${readiness.hasPublicParts ? '✓' : '○'} ${escapeHtml(t('jobs.map_notice_customer_menu', { count: readiness.publicPartsCount }))}</span>
+                        <span>${readiness.publishedToCloud ? '✓' : '○'} ${escapeHtml(t('jobs.map_notice_synced'))}</span>
                       </div>
                       <div class="role-toggle-row" style="flex-wrap: wrap; gap: 8px;">
                         <button
@@ -299,16 +300,16 @@ export function renderSyncPageHtml({
                           data-testid="btn-sync-publish-public"
                           class="btn btn-primary btn-sm"
                         >
-                          Sync Customer Menu &amp; Opening Hours to Cloud
+                          ${escapeHtml(t('sync.sync_public_btn'))}
                         </button>
                         <button
                           type="button"
                           id="btn-sync-remove-public"
                           data-testid="btn-sync-remove-public"
                           class="btn btn-secondary btn-sm"
-                          title="Remove your public shop listing from the cloud"
+                          title="${escapeAttr(t('sync.remove_public_title'))}"
                         >
-                          Remove Public Data
+                          ${escapeHtml(t('sync.remove_public_btn'))}
                         </button>
                       </div>
                     </div>
@@ -318,9 +319,9 @@ export function renderSyncPageHtml({
           }
 
           <div class="multi-device-sync-section" data-testid="multi-device-sync-section">
-            <h3>&#128272; Sync Passphrase</h3>
+            <h3>&#128272; ${escapeHtml(t('sync.passphrase_heading'))}</h3>
             <p class="panel-hint">
-              Use the same passphrase on each device to sync your data.
+              ${escapeHtml(t('sync.passphrase_hint'))}
             </p>
             <div class="role-toggle-row" style="align-items: center;">
               <input
@@ -328,11 +329,11 @@ export function renderSyncPageHtml({
                 id="input-sync-passphrase"
                 data-testid="input-sync-passphrase"
                 value="${displayedPassphrase.replace(/"/g, '&quot;')}"
-                placeholder="Enter or create a passphrase..."
+                placeholder="${escapeAttr(t('sync.passphrase_placeholder'))}"
                 style="flex: 1; min-width: 220px;"
               />
               <button type="button" id="btn-toggle-show-passphrase" class="btn btn-secondary btn-sm">
-                ${showMasterPassphrase ? 'Hide' : 'Show'}
+                ${escapeHtml(showMasterPassphrase ? t('sync.hide_btn') : t('sync.show_btn'))}
               </button>
               <button
                 type="button"
@@ -340,7 +341,7 @@ export function renderSyncPageHtml({
                 data-testid="btn-gen-passphrase"
                 class="btn btn-secondary btn-sm"
               >
-                &#127922; Generate Passphrase
+                &#127922; ${escapeHtml(t('sync.generate_passphrase'))}
               </button>
               <button
                 type="button"
@@ -348,7 +349,7 @@ export function renderSyncPageHtml({
                 data-testid="btn-save-passphrase"
                 class="btn btn-primary btn-sm"
               >
-                Save Passphrase
+                ${escapeHtml(t('sync.save_passphrase'))}
               </button>
             </div>
             <div
@@ -356,15 +357,15 @@ export function renderSyncPageHtml({
               data-testid="passphrase-status-badge"
               style="display: ${hasPassphrase ? 'inline-flex' : 'none'}; margin-top: 8px; padding: 4px 10px; border-radius: 6px; background: rgba(46, 160, 67, 0.14); color: #7ee2a8; font-size: 0.85rem; font-weight: 600;"
             >
-              &#9989; Passphrase saved on this device
+              &#9989; ${escapeHtml(t('sync.passphrase_saved'))}
             </div>
 
             <div class="cloud-sync-card" style="margin-top: 16px; padding: 14px; border: 1px solid var(--border-dark); border-radius: 8px;">
               <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px;">
                 <div>
-                  <strong>&#128293; Cloud Sync Across Devices</strong>
+                  <strong>&#128293; ${escapeHtml(t('sync.cloud_heading'))}</strong>
                   <div class="panel-hint" style="margin: 2px 0 0 0;">
-                    Sync updates across your devices in real time.
+                    ${escapeHtml(t('sync.cloud_hint'))}
                   </div>
                 </div>
                 <label style="display: inline-flex; align-items: center; gap: 6px; font-weight: 600; cursor: pointer;">
@@ -374,15 +375,15 @@ export function renderSyncPageHtml({
                     data-testid="chk-sync-firestore"
                     ${firestoreEnabled ? 'checked' : ''}
                   />
-                  <span>Enable Cloud Sync</span>
+                  <span>${escapeHtml(t('sync.enable_cloud'))}</span>
                 </label>
               </div>
 
               <div style="margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--border-dark); display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px;">
                 <div>
-                  <strong style="font-size: 0.9rem;">&#128241; Pair / Add Another Device</strong>
+                  <strong style="font-size: 0.9rem;">&#128241; ${escapeHtml(t('sync.pair_heading'))}</strong>
                   <div class="panel-hint" style="margin: 2px 0 0 0;">
-                    Show the code, link, and QR to connect another device.
+                    ${escapeHtml(t('sync.pair_hint'))}
                   </div>
                 </div>
                 <label style="display: inline-flex; align-items: center; gap: 6px; cursor: pointer;">
@@ -392,7 +393,7 @@ export function renderSyncPageHtml({
                     data-testid="chk-firestore-share-mode"
                     ${isShareMode ? 'checked' : ''}
                   />
-                  <span>Pair Another Device</span>
+                  <span>${escapeHtml(t('sync.pair_toggle'))}</span>
                 </label>
               </div>
 
@@ -400,14 +401,14 @@ export function renderSyncPageHtml({
                 !isShareMode
                   ? `
                 <div id="firestore-backup-status-banner" data-testid="firestore-backup-status-banner" style="margin-top: 10px; padding: 10px; border-radius: 6px; background: rgba(46, 160, 67, 0.08); border: 1px solid rgba(46, 160, 67, 0.25); font-size: 0.85rem;">
-                  <strong>&#9729;&#65039; Cloud Backup Active</strong> &mdash;
-                  <span id="firestore-backup-channel-badge">Channel Identifier: <code>${syncCode}</code> &bull; Toggle <em>"Pair Another Device"</em> above to connect a phone, tablet, or second computer.</span>
+                  <strong>&#9729;&#65039; ${escapeHtml(t('sync.cloud_backup_active'))}</strong> &mdash;
+                  <span id="firestore-backup-channel-badge">${escapeHtml(t('sync.channel_id_hint', { code: syncCode }))}</span>
                 </div>
               `
                   : `
                 <div id="firestore-sharing-panel" data-testid="firestore-sharing-panel" style="margin-top: 12px; padding: 12px; border-radius: 8px; background: var(--surface-raised); border: 1px solid var(--border-dark);">
                   <label class="form-field" style="margin-bottom: 8px;">
-                    <span>Sync code (use on each device)</span>
+                    <span>${escapeHtml(t('sync.code_label'))}</span>
                     <div class="role-toggle-row">
                       <input
                         type="text"
@@ -418,13 +419,13 @@ export function renderSyncPageHtml({
                         style="font-family: monospace; font-weight: 700; text-transform: uppercase;"
                       />
                       <button type="button" id="btn-save-firestore-code" data-testid="btn-save-firestore-code" class="btn btn-primary btn-sm">
-                        Save &amp; Sync Code
+                        ${escapeHtml(t('sync.save_sync_code'))}
                       </button>
                       <button type="button" id="btn-gen-firestore-code" data-testid="btn-gen-firestore-code" class="btn btn-secondary btn-sm">
-                        &#127922; New Code
+                        &#127922; ${escapeHtml(t('sync.new_code'))}
                       </button>
                       <button type="button" id="btn-copy-firestore-code" data-testid="btn-copy-firestore-code" class="btn btn-secondary btn-sm">
-                        &#128203; Copy Code
+                        &#128203; ${escapeHtml(t('sync.copy_code'))}
                       </button>
                     </div>
                   </label>
@@ -434,10 +435,10 @@ export function renderSyncPageHtml({
                       pairingUrl
                         ? `
                       <button type="button" id="btn-copy-sync-link" data-testid="btn-copy-sync-link" class="btn btn-secondary btn-sm">
-                        &#128279; Copy Device Pairing Link
+                        &#128279; ${escapeHtml(t('sync.copy_pairing_link'))}
                       </button>
                     `
-                        : `<span class="panel-hint">Save a passphrase to create a pairing link and QR code.</span>`
+                        : `<span class="panel-hint">${escapeHtml(t('sync.save_passphrase_for_qr'))}</span>`
                     }
                   </div>
 
@@ -446,7 +447,7 @@ export function renderSyncPageHtml({
                       ? `
                     <div id="firestore-sync-qr-wrapper" data-testid="firestore-sync-qr-wrapper" style="margin-top: 12px; text-align: center;">
                       <div style="font-size: 0.85rem; font-weight: 600; margin-bottom: 6px;">
-                        &#128241; Scan to pair a device
+                        &#128241; ${escapeHtml(t('sync.scan_to_pair'))}
                       </div>
                       <div id="firestore-sync-qr-display" data-testid="firestore-sync-qr-display" style="display: inline-block;">
                         ${qrSvgHtml}
@@ -460,8 +461,8 @@ export function renderSyncPageHtml({
                             .filter(Boolean)
                             .join(' · ')
                           return who
-                            ? `Sets up the new device just like this one (${escapeHtml(who)}) with all your synced data ready — no retyping. They can switch role or name anytime.`
-                            : 'Sets up sync automatically on the scanned device.'
+                            ? escapeHtml(t('sync.qr_clone_hint', { who }))
+                            : escapeHtml(t('sync.qr_auto_hint'))
                         })()}
                       </div>
                     </div>
@@ -474,14 +475,14 @@ export function renderSyncPageHtml({
 
               <div class="role-toggle-row" style="margin-top: 12px;">
                 <button type="button" id="btn-trigger-sync" data-testid="btn-trigger-sync" class="btn btn-primary btn-sm">
-                  &#128260; Sync Now (Pull &amp; Merge All Devices)
+                  &#128260; ${escapeHtml(t('sync.sync_now_btn'))}
                 </button>
               </div>
             </div>
 
             <div class="form-field" style="margin-top: 14px; padding: 12px; border-radius: 8px; background: rgba(15, 23, 42, 0.03); border: 1px solid rgba(15, 23, 42, 0.1);" data-testid="lan-sync-section">
               <div class="job-card-header" style="margin-bottom: 6px;">
-                <strong>&#128225; Local Wi-Fi Sync (No Cloud / No Firebase)</strong>
+                <strong>&#128225; ${escapeHtml(t('sync.lan_heading'))}</strong>
                 <label style="display:inline-flex; align-items:center; gap:6px; font-size:0.84rem; cursor:pointer;">
                   <input
                     type="checkbox"
@@ -489,11 +490,11 @@ export function renderSyncPageHtml({
                     data-testid="toggle-lan-sync"
                     ${lanEnabled ? 'checked' : ''}
                   />
-                  <span>Enable LAN Sync</span>
+                  <span>${escapeHtml(t('sync.enable_lan'))}</span>
                 </label>
               </div>
               <p class="panel-hint" style="margin-top: 0;">
-                Sync workshop devices over local Wi-Fi using a relay on the reception PC or a Raspberry Pi. When enabled, Bikefix looks for the node on this device and checks shared workshop addresses.
+                ${escapeHtml(t('sync.lan_hint'))}
               </p>
               ${
                 lanDiscoveryStatus
@@ -509,10 +510,10 @@ export function renderSyncPageHtml({
                   value="${lanUrl.replace(/"/g, '&quot;')}"
                 />
                 <button type="button" id="btn-discover-lan-sync" data-testid="btn-discover-lan-sync" class="btn btn-secondary btn-sm">
-                  Find LAN Node
+                  ${escapeHtml(t('sync.find_lan_node'))}
                 </button>
                 <button type="button" id="btn-save-lan-sync" data-testid="btn-save-lan-sync" class="btn btn-secondary btn-sm">
-                  Save &amp; Test LAN
+                  ${escapeHtml(t('sync.save_test_lan'))}
                 </button>
               </div>
             </div>
@@ -522,26 +523,26 @@ export function renderSyncPageHtml({
               data-testid="conflict-strategy-section"
               style="margin-top: 14px; padding: 12px; border-radius: 8px; border: 1px solid var(--border-dark);"
             >
-              <strong>&#9878;&#65039; Merge Conflict Handling (This Device Only)</strong>
+              <strong>&#9878;&#65039; ${escapeHtml(t('sync.conflict_heading'))}</strong>
               <p class="panel-hint" style="margin: 4px 0 10px 0;">
-                New items added on different devices are always merged together. Choose what happens on <strong>this device</strong> if the same shop detail, part, page, bike, or job was edited on two devices before syncing (saved only on this device):
+                ${escapeHtml(t('sync.conflict_hint'))}
               </p>
               <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 8px;">
                 ${[
                   {
                     value: 'local',
-                    label: 'Prefer Local (Default)',
-                    desc: 'Keep this device’s edits on conflicts. Non-conflicting cloud updates still sync automatically.'
+                    label: t('sync.conflict_local_label'),
+                    desc: t('sync.conflict_local_desc')
                   },
                   {
                     value: 'cloud',
-                    label: 'Prefer Cloud',
-                    desc: 'Let the synced cloud/other device version win when conflicting edits occur.'
+                    label: t('sync.conflict_cloud_label'),
+                    desc: t('sync.conflict_cloud_desc')
                   },
                   {
                     value: 'ask',
-                    label: 'Ask Me',
-                    desc: 'Pause and ask me to pick between this device and the cloud for each conflict.'
+                    label: t('sync.conflict_ask_label'),
+                    desc: t('sync.conflict_ask_desc')
                   }
                 ]
                   .map(
@@ -559,8 +560,8 @@ export function renderSyncPageHtml({
                       style="margin-top: 2px;"
                     />
                     <span>
-                      <span style="display: block; font-weight: 600; font-size: 0.9rem;">${opt.label}</span>
-                      <span class="panel-hint" style="display: block; margin: 2px 0 0 0;">${opt.desc}</span>
+                      <span style="display: block; font-weight: 600; font-size: 0.9rem;">${escapeHtml(opt.label)}</span>
+                      <span class="panel-hint" style="display: block; margin: 2px 0 0 0;">${escapeHtml(opt.desc)}</span>
                     </span>
                   </label>
                 `
@@ -580,9 +581,9 @@ export function renderSyncPageHtml({
               <div class="cached-shops-section" data-testid="cached-shops-section" style="margin: 14px 0;">
                 <div class="job-card-header" style="margin-bottom: 6px; flex-wrap: wrap; gap: 8px;">
                   <div>
-                    <h3 style="margin: 0;">&#128230; Cached Bike Shops (${cachedShops.length})</h3>
+                    <h3 style="margin: 0;">&#128230; ${escapeHtml(t('sync.cached_shops_heading', { count: cachedShops.length }))}</h3>
                     <div class="panel-hint" style="margin: 2px 0 0 0;">
-                      Verified public menus &amp; pages saved locally on this device for fast offline browsing${cachedShops.length > 0 ? ` (&approx;${formatApproxSize(totalBytes)})` : ''}. Downloadable in Bikefix backup format and importable as your own data.
+                      ${escapeHtml(t('sync.cached_shops_hint', { size: cachedShops.length > 0 ? ` (≈${formatApproxSize(totalBytes)})` : '' }))}
                     </div>
                   </div>
                   ${
@@ -590,13 +591,13 @@ export function renderSyncPageHtml({
                       ? `
                     <div class="role-toggle-row" style="gap: 6px;">
                       <button type="button" id="btn-download-all-cached-shops" data-testid="btn-download-all-cached-shops" class="btn btn-secondary btn-sm" title="Download all cached bike shops as an importable Bikefix JSON backup">
-                        &#11015; Download Cache
+                        &#11015; ${escapeHtml(t('sync.download_cache'))}
                       </button>
                       <button type="button" id="btn-refresh-cached-shops" data-testid="btn-refresh-cached-shops" class="btn btn-secondary btn-sm">
-                        &#128260; Refresh All
+                        &#128260; ${escapeHtml(t('sync.refresh_all'))}
                       </button>
                       <button type="button" id="btn-clear-all-cached-shops" data-testid="btn-clear-all-cached-shops" class="btn btn-secondary btn-sm">
-                        Clear All Cache
+                        ${escapeHtml(t('sync.clear_all_cache'))}
                       </button>
                     </div>
                   `
@@ -607,11 +608,9 @@ export function renderSyncPageHtml({
                 <div data-testid="cached-shops-list">
                   ${
                     cachedShops.length === 0
-                      ? `<p class="panel-hint" style="margin-top: 6px;">${
-                          isStaffRole
-                            ? 'No cached external bike shops on this device.'
-                            : 'No cached shops. Select one on the home page or download nearby shops for offline use.'
-                        }</p>`
+                      ? `<p class="panel-hint" style="margin-top: 6px;">${escapeHtml(
+                          isStaffRole ? t('sync.no_cached_staff') : t('sync.no_cached_customer')
+                        )}</p>`
                       : cachedShops
                           .map((shop) => {
                             const canSelect =
@@ -636,25 +635,25 @@ export function renderSyncPageHtml({
                                 <div style="min-width:0; flex:1;">
                                   <div style="display:flex; align-items:center; flex-wrap:wrap; gap:6px;">
                                     <strong>${escapeHtml(shop.shopName)}</strong>
-                                    ${shop.verifiedShop ? '<span class="shared-badge" data-testid="cached-shop-verified-badge">&#10003; Verified</span>' : ''}
-                                    ${!isStaffRole && shop.isSelected ? '<span class="local-badge" data-testid="cached-shop-selected-badge">Selected</span>' : ''}
+                                    ${shop.verifiedShop ? `<span class="shared-badge" data-testid="cached-shop-verified-badge">&#10003; ${escapeHtml(t('home.verified'))}</span>` : ''}
+                                    ${!isStaffRole && shop.isSelected ? `<span class="local-badge" data-testid="cached-shop-selected-badge">${escapeHtml(t('sync.selected_badge'))}</span>` : ''}
                                   </div>
                                   <div class="panel-hint" style="margin: 3px 0 0 0;">${escapeHtml(metaBits)}</div>
                                 </div>
                                 <div style="display:flex; flex-wrap:wrap; gap:6px; flex-shrink:0;">
                                   ${
                                     canSelect
-                                      ? `<button type="button" class="btn btn-primary btn-sm" data-action="select-cached-shop" data-shop-id="${escapeAttr(shop.shopId)}">Select</button>`
+                                      ? `<button type="button" class="btn btn-primary btn-sm" data-action="select-cached-shop" data-shop-id="${escapeAttr(shop.shopId)}">${escapeHtml(t('sync.select_btn'))}</button>`
                                       : ''
                                   }
                                   ${
                                     !isStaffRole
-                                      ? `<a href="${escapeAttr(getShopStorefrontPath(shop.shopId))}" class="btn btn-secondary btn-sm">View</a>`
+                                      ? `<a href="${escapeAttr(getShopStorefrontPath(shop.shopId))}" class="btn btn-secondary btn-sm">${escapeHtml(t('notifications.view_link'))}</a>`
                                       : ''
                                   }
-                                  <button type="button" class="btn btn-secondary btn-sm" data-action="download-cached-shop" data-shop-id="${escapeAttr(shop.shopId)}" data-testid="btn-download-cached-shop-${escapeAttr(shop.shopId)}" title="Download this cached shop in Bikefix backup JSON format (importable as your own data)">Download</button>
-                                  <button type="button" class="btn btn-secondary btn-sm" data-action="refresh-cached-shop" data-shop-id="${escapeAttr(shop.shopId)}">Refresh</button>
-                                  <button type="button" class="btn btn-text btn-sm" data-action="remove-cached-shop" data-shop-id="${escapeAttr(shop.shopId)}" title="Remove cached shop">&times; Remove</button>
+                                  <button type="button" class="btn btn-secondary btn-sm" data-action="download-cached-shop" data-shop-id="${escapeAttr(shop.shopId)}" data-testid="btn-download-cached-shop-${escapeAttr(shop.shopId)}" title="Download this cached shop in Bikefix backup JSON format (importable as your own data)">${escapeHtml(t('sync.download_btn'))}</button>
+                                  <button type="button" class="btn btn-secondary btn-sm" data-action="refresh-cached-shop" data-shop-id="${escapeAttr(shop.shopId)}">${escapeHtml(t('sync.refresh_btn'))}</button>
+                                  <button type="button" class="btn btn-text btn-sm" data-action="remove-cached-shop" data-shop-id="${escapeAttr(shop.shopId)}" title="${escapeAttr(t('sync.remove_btn'))}">&times; ${escapeHtml(t('sync.remove_btn'))}</button>
                                 </div>
                               </div>
                             `
@@ -669,7 +668,7 @@ export function renderSyncPageHtml({
           <hr class="section-divider" />
 
           <label class="form-field">
-            <span>Device sync ID</span>
+            <span>${escapeHtml(t('sync.device_id_label'))}</span>
             <input type="text" id="device-public-key" readonly value="${publicKeyStr}" />
           </label>
 
@@ -708,20 +707,20 @@ export function renderSyncPageHtml({
                 registryName ||
                 chatNamesByKey.get(key) ||
                 meta?.name ||
-                (key === ownerKey ? 'Channel Owner' : 'Paired Device')
-              const roleMeta = key === ownerKey && displayLabel !== 'Channel Owner' ? 'Channel Owner &bull; ' : ''
+                (key === ownerKey ? t('sync.channel_owner') : t('sync.paired_device'))
+              const roleMeta = key === ownerKey && displayLabel !== t('sync.channel_owner') ? `${escapeHtml(t('sync.channel_owner'))} &bull; ` : ''
               return `
                 <div data-testid="sync-device-${escapeAttr(key)}" style="display:flex; justify-content:space-between; align-items:center; gap:10px; padding:8px 0; border-top:1px solid var(--border-dark);">
                   <div style="min-width:0;">
                     <strong>${escapeHtml(displayLabel)}</strong>
-                    ${isCurrent ? '<span class="local-badge" style="margin-left:6px;">This device</span>' : ''}
+                    ${isCurrent ? `<span class="local-badge" style="margin-left:6px;">${escapeHtml(t('sync.this_device'))}</span>` : ''}
                     <div class="panel-hint" style="overflow:hidden; text-overflow:ellipsis;" title="${escapeAttr(key)}">
-                      ${escapeHtml(shortKey)} &bull; ${roleMeta}${active ? 'Authorized' : 'Revoked'}
+                      ${escapeHtml(shortKey)} &bull; ${roleMeta}${escapeHtml(active ? t('sync.authorized') : t('sync.revoked'))}
                     </div>
                   </div>
                   ${
                     isOwner && !isCurrent && active && !revokedKeys.includes(key)
-                      ? `<button type="button" class="btn btn-secondary btn-sm" data-action="revoke-sync-device" data-public-key="${escapeAttr(key)}" data-device-label="${escapeAttr(displayLabel)}">Revoke</button>`
+                      ? `<button type="button" class="btn btn-secondary btn-sm" data-action="revoke-sync-device" data-public-key="${escapeAttr(key)}" data-device-label="${escapeAttr(displayLabel)}">${escapeHtml(t('sync.revoke_btn'))}</button>`
                       : ''
                   }
                 </div>
@@ -730,26 +729,25 @@ export function renderSyncPageHtml({
             return `
               <div class="sync-card" data-testid="sync-device-management" style="margin-top:12px; padding:12px; border:1px solid var(--border-dark); border-radius:8px;">
                 <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
-                  <h3 style="margin:0;">Connected Devices</h3>
+                  <h3 style="margin:0;">${escapeHtml(t('sync.connected_devices'))}</h3>
                   ${
                     canManageRecovery
-                      ? `<button type="button" id="btn-generate-recovery-code" class="btn btn-secondary btn-sm">${hasRecoveryConfigured ? 'Generate New Recovery Code' : 'Generate Recovery Code'}</button>`
+                      ? `<button type="button" id="btn-generate-recovery-code" class="btn btn-secondary btn-sm">${escapeHtml(hasRecoveryConfigured ? t('sync.gen_new_recovery') : t('sync.gen_recovery'))}</button>`
                       : ''
                   }
                 </div>
                 <p class="panel-hint">
-                  ${isOwner ? 'Owner-only controls are available on this device. Revocation immediately removes authorization to sync.' : !ownerKey ? 'Once Cloud or LAN Sync is active, this device becomes the Channel Owner.' : 'The channel owner controls device revocation.'}
-                  ${hasRecoveryConfigured ? ' An offline Recovery Code is configured.' : canManageRecovery ? ' Generate and securely store an offline Recovery Code before revoking devices.' : ''}
+                  ${escapeHtml(isOwner ? t('sync.owner_controls_hint') : !ownerKey ? t('sync.becomes_owner_hint') : t('sync.owner_revokes_hint'))}${escapeHtml(hasRecoveryConfigured ? t('sync.recovery_configured_hint') : canManageRecovery ? t('sync.recovery_generate_hint') : '')}
                 </p>
                 ${
                   oneTimeRecoveryCode
                     ? `
                   <div data-testid="one-time-recovery-code-box" style="margin:8px 0; padding:10px; border-radius:6px; background: rgba(46, 160, 67, 0.12); border: 1px solid rgba(46, 160, 67, 0.35);">
-                    <div style="font-size:0.85rem; margin-bottom:4px;"><strong>One-Time Offline Recovery Code</strong> (save safely &mdash; shown once; protects device revocation &amp; Owner key recovery):</div>
+                    <div style="font-size:0.85rem; margin-bottom:4px;"><strong>${escapeHtml(t('sync.onetime_recovery_title'))}</strong> ${escapeHtml(t('sync.onetime_recovery_hint'))}</div>
                     <code style="display:block; font-size:0.95rem; word-break:break-all; margin-bottom:6px;">${escapeHtml(oneTimeRecoveryCode)}</code>
                     <div style="display:flex; gap:6px; flex-wrap:wrap;">
-                      <button type="button" id="btn-copy-recovery-code" class="btn btn-primary btn-sm">Copy Code</button>
-                      <button type="button" id="btn-dismiss-recovery-code" class="btn btn-secondary btn-sm">I Saved It</button>
+                      <button type="button" id="btn-copy-recovery-code" class="btn btn-primary btn-sm">${escapeHtml(t('sync.copy_code'))}</button>
+                      <button type="button" id="btn-dismiss-recovery-code" class="btn btn-secondary btn-sm">${escapeHtml(t('sync.i_saved_it'))}</button>
                     </div>
                   </div>
                 `
@@ -760,11 +758,11 @@ export function renderSyncPageHtml({
                     ? `
                   <div data-testid="unlock-owner-key-box" style="margin:8px 0; padding:10px; border-radius:6px; background: rgba(56, 139, 253, 0.1); border: 1px solid rgba(56, 139, 253, 0.35);">
                     <div style="font-size:0.85rem; margin-bottom:6px;">
-                      <strong>Restore shop owner access:</strong> Enter your 24-digit recovery code to restore owner and storefront access on this device.
+                      <strong>${escapeHtml(t('sync.restore_owner_title'))}</strong> ${escapeHtml(t('sync.restore_owner_hint'))}
                     </div>
                     <div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center;">
-                      <input type="password" id="input-unlock-owner-key-code" data-testid="input-unlock-owner-key-code" placeholder="24-digit Recovery Code (dashes optional)" style="flex:1; min-width:200px;" />
-                      <button type="button" id="btn-unlock-owner-key" data-testid="btn-unlock-owner-key" class="btn btn-primary btn-sm">Restore Access</button>
+                      <input type="password" id="input-unlock-owner-key-code" data-testid="input-unlock-owner-key-code" placeholder="${escapeAttr(t('sync.recovery_placeholder'))}" style="flex:1; min-width:200px;" />
+                      <button type="button" id="btn-unlock-owner-key" data-testid="btn-unlock-owner-key" class="btn btn-primary btn-sm">${escapeHtml(t('sync.restore_access_btn'))}</button>
                     </div>
                   </div>
                 `
@@ -775,20 +773,20 @@ export function renderSyncPageHtml({
                     ? `
                   <div data-testid="inline-revoke-device-form" style="margin:8px 0; padding:10px; border-radius:6px; background: rgba(248, 81, 73, 0.1); border: 1px solid rgba(248, 81, 73, 0.35);">
                     <div style="font-size:0.85rem; margin-bottom:6px;">
-                      <strong>Revoke ${escapeHtml(pendingRevokeTarget.label || 'Paired Device')}</strong>
+                      <strong>${escapeHtml(t('sync.revoke_target_title', { label: pendingRevokeTarget.label || t('sync.paired_device') }))}</strong>
                       (<code>${escapeHtml(formatUniqueDeviceKey(pendingRevokeTarget.publicKey, combinedKeys))}</code>):
-                      Enter your 24-digit recovery code to remove this device and update the sync passphrase.
+                      ${escapeHtml(t('sync.revoke_target_hint'))}
                     </div>
                     <div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center;">
-                      <input type="password" id="input-revoke-recovery-code" data-testid="input-revoke-recovery-code" placeholder="24-digit Recovery Code (dashes optional)" style="flex:1; min-width:200px;" ${revokeInProgress ? 'disabled' : ''} />
-                      <button type="button" id="btn-confirm-revoke-device" data-testid="btn-confirm-revoke-device" class="btn btn-primary btn-sm" ${revokeInProgress ? 'disabled' : ''}>${revokeInProgress ? 'Revoking...' : 'Confirm Revoke'}</button>
-                      <button type="button" id="btn-cancel-revoke-device" data-testid="btn-cancel-revoke-device" class="btn btn-secondary btn-sm" ${revokeInProgress ? 'disabled' : ''}>Cancel</button>
+                      <input type="password" id="input-revoke-recovery-code" data-testid="input-revoke-recovery-code" placeholder="${escapeAttr(t('sync.recovery_placeholder'))}" style="flex:1; min-width:200px;" ${revokeInProgress ? 'disabled' : ''} />
+                      <button type="button" id="btn-confirm-revoke-device" data-testid="btn-confirm-revoke-device" class="btn btn-primary btn-sm" ${revokeInProgress ? 'disabled' : ''}>${escapeHtml(revokeInProgress ? t('sync.revoking_btn') : t('sync.confirm_revoke_btn'))}</button>
+                      <button type="button" id="btn-cancel-revoke-device" data-testid="btn-cancel-revoke-device" class="btn btn-secondary btn-sm" ${revokeInProgress ? 'disabled' : ''}>${escapeHtml(t('common.cancel'))}</button>
                     </div>
                   </div>
                 `
                     : ''
                 }
-                ${rows || '<div class="panel-hint">No paired devices found yet.</div>'}
+                ${rows || `<div class="panel-hint">${escapeHtml(t('sync.no_paired_devices'))}</div>`}
               </div>
             `
           })()}
@@ -813,23 +811,23 @@ export function renderSyncPageHtml({
             return `
               <div class="storage-persistence-status" data-testid="storage-persistence-status" style="margin-top: 10px; padding: 10px; border-radius: 6px; background: rgba(127, 127, 127, 0.08); font-size: 0.85rem;">
                 <div>
-                  <strong>Local Storage:</strong> <code>${engineLabel}</code>${usageStr} &bull;
+                  <strong>${escapeHtml(t('sync.local_storage_label'))}</strong> <code>${engineLabel}</code>${usageStr} &bull;
                   ${
                     persisted
-                      ? '<span style="color: var(--success, #2ea043);">Protected against browser eviction</span>'
-                      : '<span>Best-effort browser storage</span>'
+                      ? `<span style="color: var(--success, #2ea043);">${escapeHtml(t('sync.storage_protected'))}</span>`
+                      : `<span>${escapeHtml(t('sync.storage_best_effort'))}</span>`
                   }
                 </div>
                 ${
                   !persisted && storageStatus?.supported
-                    ? `<button type="button" id="btn-request-persistent-storage" class="btn btn-secondary btn-sm" style="margin-top: 6px;">Request Persistent Storage</button>`
+                    ? `<button type="button" id="btn-request-persistent-storage" class="btn btn-secondary btn-sm" style="margin-top: 6px;">${escapeHtml(t('sync.request_persistent'))}</button>`
                     : ''
                 }
                 ${
                   pendingTotal > 0
                     ? `<div style="margin-top: 6px;">
-                        <span>${pendingTotal} offline update(s) queued for automatic sync on reconnect.</span>
-                        <button type="button" id="btn-flush-offline-queues" class="btn btn-secondary btn-sm" style="margin-left: 6px;">Retry Now</button>
+                        <span>${escapeHtml(t('sync.offline_queued', { count: pendingTotal }))}</span>
+                        <button type="button" id="btn-flush-offline-queues" class="btn btn-secondary btn-sm" style="margin-left: 6px;">${escapeHtml(t('sync.retry_now'))}</button>
                       </div>`
                     : ''
                 }
@@ -840,17 +838,17 @@ export function renderSyncPageHtml({
           <hr class="section-divider" />
 
           <div class="backup-section">
-            <h3>Local JSON Backup</h3>
+            <h3>${escapeHtml(t('sync.backup_heading'))}</h3>
             <label class="form-field">
-              <span>Backup passphrase (recommended; preserves shop publishing access)</span>
-              <input type="password" id="backup-passphrase" placeholder="Optional passphrase" />
+              <span>${escapeHtml(t('sync.backup_passphrase_label'))}</span>
+              <input type="password" id="backup-passphrase" placeholder="${escapeAttr(t('sync.backup_passphrase_placeholder'))}" />
             </label>
             <div class="role-toggle-row">
               <button type="button" id="btn-export-backup" class="btn btn-secondary btn-sm">
-                Export JSON Backup
+                ${escapeHtml(t('sync.export_json_backup'))}
               </button>
               <label class="btn btn-secondary btn-sm" style="cursor: pointer;">
-                Import Backup File
+                ${escapeHtml(t('sync.import_backup_file'))}
                 <input type="file" id="input-import-backup" accept=".json,.jsonl,.txt" style="display: none;" />
               </label>
             </div>
@@ -872,65 +870,65 @@ export function renderSyncPageHtml({
                     const items = [
                       {
                         key: 'profile',
-                        label: 'Local Profile & Shop Details',
+                        label: t('sync.import_profile_label'),
                         available: s.hasProfile,
                         detail: s.hasProfile
                           ? `${profileBits || 'Saved profile'}${s.exportedFromCache && hasOwnShop ? ' (unchecked by default to keep your shop)' : ''}`
-                          : 'None in file'
+                          : t('sync.import_none_in_file')
                       },
                       {
                         key: 'parts',
-                        label: 'Parts & Pricing Catalogue',
+                        label: t('sync.import_parts_label'),
                         available: s.partsCount > 0,
                         detail: `${s.partsCount} item(s)`
                       },
                       {
                         key: 'pages',
-                        label: 'Shop Pages',
+                        label: t('jobs.shop_pages_title'),
                         available: s.pagesCount > 0,
                         detail: `${s.pagesCount} page(s)`
                       },
                       {
                         key: 'bikes',
-                        label: 'Bikes & Service History',
+                        label: t('sync.import_bikes_label'),
                         available: s.bikesCount > 0,
                         detail: `${s.bikesCount} bike(s)`
                       },
                       {
                         key: 'customers',
-                        label: 'Customers Directory',
+                        label: t('sync.import_customers_label'),
                         available: s.customersCount > 0,
                         detail: `${s.customersCount} customer(s)`
                       },
                       {
                         key: 'jobs',
-                        label: 'Repair Jobs & Logs',
+                        label: t('sync.import_jobs_label'),
                         available: s.jobsCount > 0,
                         detail: `${s.jobsCount} job(s)`
                       },
                       {
                         key: 'settings',
-                        label: 'App Preferences & Location',
+                        label: t('sync.import_settings_label'),
                         available: s.hasSettings,
                         detail: s.hasSettings
                           ? 'Selected shop, location & UI preferences'
-                          : 'None in file'
+                          : t('sync.import_none_in_file')
                       },
                       {
                         key: 'syncSettings',
-                        label: 'Sync Settings',
+                        label: t('sync.import_sync_label'),
                         available: s.hasSyncSettings,
                         detail: s.hasSyncSettings
                           ? s.syncCode
                             ? `Channel ${s.syncCode}, Cloud/LAN targets`
                             : 'Cloud/LAN sync targets & LAN URL'
-                          : 'None in file'
+                          : t('sync.import_none_in_file')
                       },
                       ...(s.hasSigningKey
                         ? [
                             {
                               key: 'signingKey',
-                              label: 'Shop access key',
+                              label: t('sync.import_key_label'),
                               available: true,
                               detail: 'Restores access to your public listing and shared jobs'
                             }
@@ -946,17 +944,17 @@ export function renderSyncPageHtml({
                       >
                         <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 8px;">
                           <div>
-                            <strong>Choose what to import</strong>
+                            <strong>${escapeHtml(t('sync.choose_import_heading'))}</strong>
                             <span class="panel-hint" style="margin-left: 6px;">
                               ${escapeHtml(pendingImportBackup.fileName)}${s.exportedFromCache ? ' · Cached shop backup' : ''}
                             </span>
                           </div>
                           <div class="role-toggle-row" style="gap: 6px;">
                             <button type="button" id="btn-import-select-all" data-testid="btn-import-select-all" class="btn btn-text btn-sm">
-                              Select All
+                              ${escapeHtml(t('sync.select_all'))}
                             </button>
                             <button type="button" id="btn-import-select-none" data-testid="btn-import-select-none" class="btn btn-text btn-sm">
-                              Select None
+                              ${escapeHtml(t('sync.select_none'))}
                             </button>
                           </div>
                         </div>
@@ -992,7 +990,7 @@ export function renderSyncPageHtml({
                             class="btn btn-primary btn-sm"
                             ${selectedCount === 0 ? 'disabled' : ''}
                           >
-                            Import Selected (${selectedCount})
+                            ${escapeHtml(t('sync.import_selected', { count: selectedCount }))}
                           </button>
                           <button
                             type="button"
@@ -1000,7 +998,7 @@ export function renderSyncPageHtml({
                             data-testid="btn-cancel-import-backup"
                             class="btn btn-secondary btn-sm"
                           >
-                            Cancel
+                            ${escapeHtml(t('common.cancel'))}
                           </button>
                         </div>
                       </div>

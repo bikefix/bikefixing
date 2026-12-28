@@ -5,6 +5,11 @@ import {
   AWAITING_PART_STATUSES,
   AWAITING_PART_STATUS_LABELS
 } from '../../core/awaitingParts.js'
+import { t } from '../../i18n/index.js'
+
+function awaitingStatusLabel(status) {
+  return t(`awaiting_parts.status_${status}`, {}, AWAITING_PART_STATUS_LABELS[status] || status)
+}
 
 function formatPartEventDate(at) {
   const timestamp = Number(at)
@@ -33,7 +38,7 @@ function renderStateControl(entry, canEdit) {
   const stateClass = `awaiting-part-state-${entry.status}`
   if (!canEdit) {
     return `<span class="awaiting-part-state-pill ${stateClass}" data-testid="awaiting-part-status-label">${escapeHtml(
-      AWAITING_PART_STATUS_LABELS[entry.status] || AWAITING_PART_STATUS_LABELS.needs_order
+      awaitingStatusLabel(entry.status || 'needs_order')
     )}</span>`
   }
   return `
@@ -41,13 +46,13 @@ function renderStateControl(entry, canEdit) {
       class="awaiting-part-state ${stateClass}"
       data-awaiting-part-status="${escapeAttr(key)}"
       data-testid="awaiting-part-status"
-      aria-label="Status for ${escapeAttr(entry.title)}"
-      title="Update this waiting part"
+      aria-label="${escapeAttr(t('awaiting_parts.status_aria', { title: entry.title }))}"
+      title="${escapeAttr(t('awaiting_parts.update_title'))}"
     >
       ${AWAITING_PART_STATUSES.map(
         (status) =>
           `<option value="${status}" ${status === entry.status ? 'selected' : ''}>${escapeHtml(
-            AWAITING_PART_STATUS_LABELS[status]
+            awaitingStatusLabel(status)
           )}</option>`
       ).join('')}
     </select>
@@ -58,9 +63,9 @@ function renderAwaitingPartChip(entry, canEdit) {
   const key = getAwaitingPartKey(entry)
   const meta =
     entry.status === 'ordered' && entry.orderedBy
-      ? `Ordered by ${escapeHtml(entry.orderedBy)}${entry.orderedAt ? ` \u00b7 ${escapeHtml(formatPartEventDate(entry.orderedAt))}` : ''}`
+      ? `${escapeHtml(t('awaiting_parts.ordered_by', { name: entry.orderedBy }))}${entry.orderedAt ? ` \u00b7 ${escapeHtml(formatPartEventDate(entry.orderedAt))}` : ''}`
       : entry.status === 'needs_order' && entry.requestedBy
-        ? `Requested by ${escapeHtml(entry.requestedBy)}${entry.requestedAt ? ` \u00b7 ${escapeHtml(formatPartEventDate(entry.requestedAt))}` : ''}`
+        ? `${escapeHtml(t('awaiting_parts.requested_by', { name: entry.requestedBy }))}${entry.requestedAt ? ` \u00b7 ${escapeHtml(formatPartEventDate(entry.requestedAt))}` : ''}`
         : ''
   return `
     <span class="awaiting-part-chip" data-testid="awaiting-part-chip" data-awaiting-part-key="${escapeAttr(key)}">
@@ -75,8 +80,8 @@ function renderAwaitingPartChip(entry, canEdit) {
               class="awaiting-part-remove"
               data-awaiting-part-remove="${escapeAttr(key)}"
               data-testid="btn-remove-awaiting-part"
-              aria-label="Remove ${escapeAttr(entry.title)} from waiting parts"
-              title="Remove from waiting parts"
+              aria-label="${escapeAttr(t('awaiting_parts.remove_aria', { title: entry.title }))}"
+              title="${escapeAttr(t('awaiting_parts.remove_title'))}"
             >&times;</button>`
           : ''
       }
@@ -90,9 +95,9 @@ function buildSummary(entries) {
     totals[entry.status] = (totals[entry.status] || 0) + entry.num
   })
   return [
-    totals.needs_order ? `${totals.needs_order} to order` : '',
-    totals.ordered ? `${totals.ordered} ordered` : '',
-    totals.arrived ? `${totals.arrived} arrived` : ''
+    totals.needs_order ? t('awaiting_parts.summary_to_order', { count: totals.needs_order }) : '',
+    totals.ordered ? t('awaiting_parts.summary_ordered', { count: totals.ordered }) : '',
+    totals.arrived ? t('awaiting_parts.summary_arrived', { count: totals.arrived }) : ''
   ]
     .filter(Boolean)
     .join(' \u00b7 ')
@@ -115,10 +120,10 @@ export function renderAwaitingPartsHtml(
       class="awaiting-parts-panel awaiting-parts-${escapeAttr(variant)}"
       data-testid="${testId}"
       data-job-id="${escapeAttr(job.id)}"
-      aria-label="Parts this job is waiting for"
+      aria-label="${escapeAttr(t('awaiting_parts.section_aria'))}"
     >
       <div class="awaiting-parts-heading">
-        <strong>&#9203; Waiting for parts</strong>
+        <strong>&#9203; ${escapeHtml(t('awaiting_parts.heading'))}</strong>
         ${summary ? `<span class="awaiting-parts-count">${escapeHtml(summary)}</span>` : ''}
       </div>
       ${
@@ -127,7 +132,7 @@ export function renderAwaitingPartsHtml(
               ${entries.map((entry) => renderAwaitingPartChip(entry, canEdit)).join('')}
             </div>`
           : `<p class="panel-hint awaiting-parts-empty" data-testid="awaiting-parts-empty">
-              No parts marked as waiting yet. Open the job and long-press a part to mark it as waiting.
+              ${escapeHtml(t('awaiting_parts.empty'))}
             </p>`
       }
     </section>

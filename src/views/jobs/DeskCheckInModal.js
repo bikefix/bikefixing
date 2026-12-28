@@ -1,5 +1,6 @@
 import localFirst from '../../localFirst.js'
 import { escapeAttr, escapeHtml, getShopCheckInPath } from '../viewUtils.js'
+import { t } from '../../i18n/index.js'
 
 const DESK_CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
 const ACTIVE_DESK_TOKEN_STORAGE_KEY = 'bikefix_active_desk_checkin_token'
@@ -155,12 +156,12 @@ export function renderDeskCheckInModalHtml({
     <div class="card edit-card jobs-panel desk-checkin-page" data-testid="desk-checkin-qr-modal">
       <div class="card-title job-card-header no-print">
         <div>
-          <h2>Walk-in check-in QR</h2>
+          <h2>${escapeHtml(t('desk_qr.heading'))}</h2>
           <div class="panel-hint" style="margin: 4px 0 0;">
-            Single-use QR. A fresh code appears after each check-in.
+            ${escapeHtml(t('desk_qr.subtitle'))}
           </div>
         </div>
-        <button type="button" id="btn-close-desk-checkin-modal" data-testid="btn-close-desk-checkin-modal" class="btn btn-text btn-sm">Done</button>
+        <button type="button" id="btn-close-desk-checkin-modal" data-testid="btn-close-desk-checkin-modal" class="btn btn-text btn-sm">${escapeHtml(t('common.done'))}</button>
       </div>
       <div class="card-text">
           ${
@@ -169,13 +170,13 @@ export function renderDeskCheckInModalHtml({
             <div class="desk-checkin-print-placard" data-testid="desk-checkin-print-placard">
               <div class="desk-checkin-placard-header">
                 <h3>${escapeHtml(shopName)}</h3>
-                <p>Walk-In Bike Repair Check-In &mdash; Ticket #${escapeHtml(shortCode)}</p>
+                <p>${escapeHtml(t('desk_qr.placard_subtitle', { code: shortCode }))}</p>
               </div>
               <div class="desk-checkin-placard-qr">${qrPrintSvg}</div>
               <ol class="desk-checkin-placard-steps">
-                <li>Scan with your phone camera. No app or account needed.</li>
-                <li>Ticket <strong>#${escapeHtml(shortCode)}</strong> opens at the desk.</li>
-                <li>Hand over your bike; the team will message you when it's ready.</li>
+                <li>${escapeHtml(t('desk_qr.step_1'))}</li>
+                <li>${escapeHtml(t('desk_qr.step_2', { code: shortCode }))}</li>
+                <li>${escapeHtml(t('desk_qr.step_3'))}</li>
               </ol>
               ${
                 profile.openingHours || profile.phone
@@ -188,10 +189,10 @@ export function renderDeskCheckInModalHtml({
               }
               <div class="no-print" style="margin-top: 12px; display: flex; gap: 8px; justify-content: center;">
                 <button type="button" id="btn-desk-placard-print-now" class="btn btn-primary btn-sm">
-                  Print Ticket QR
+                  ${escapeHtml(t('desk_qr.print_ticket_qr'))}
                 </button>
                 <button type="button" id="btn-desk-placard-close" class="btn btn-secondary btn-sm">
-                  Hide Print Preview
+                  ${escapeHtml(t('desk_qr.hide_print_preview'))}
                 </button>
               </div>
             </div>
@@ -201,36 +202,36 @@ export function renderDeskCheckInModalHtml({
 
           ${
             !ready
-              ? '<p class="panel-hint">Preparing your shop for walk-in check-in&hellip;</p>'
+              ? `<p class="panel-hint">${escapeHtml(t('desk_qr.preparing'))}</p>`
               : `
             <div class="status-banner status-banner-info" data-testid="desk-checkin-waiting-banner" style="margin-bottom: 12px;">
               <span>
-                &#9203; <strong>Waiting for Ticket <code data-testid="desk-checkin-code">#${escapeHtml(shortCode)}</code> to be scanned.</strong>
-                It opens here, then a fresh QR appears for the next customer.
-                ${!isPublished ? ' (Unlisted mode: booking key embedded in QR.)' : ''}
+                &#9203; <strong>${escapeHtml(t('desk_qr.waiting_heading', { code: shortCode }))}</strong>
+                <code data-testid="desk-checkin-code" style="display:none;">#${escapeHtml(shortCode)}</code>
+                ${escapeHtml(t('desk_qr.waiting_hint'))}${!isPublished ? escapeHtml(t('desk_qr.unlisted_hint')) : ''}
               </span>
             </div>
 
             <div class="tracking-qr-box" data-testid="desk-checkin-qr-box">
               <div class="tracking-qr-svg" data-testid="desk-checkin-qr-svg">${qrSvg}</div>
               <p class="tracking-qr-caption">
-                Ask the customer to scan <strong>Ticket #${escapeHtml(shortCode)}</strong> with their phone.
+                ${escapeHtml(t('desk_qr.scan_caption', { code: shortCode }))}
               </p>
               <div class="role-toggle-row tracking-qr-actions">
                 <button type="button" id="btn-copy-desk-checkin-url" data-testid="btn-copy-desk-checkin-url" class="btn btn-primary btn-sm">
-                  Copy Check-In Link
+                  ${escapeHtml(t('desk_qr.copy_link'))}
                 </button>
                 <button type="button" id="btn-rotate-desk-qr" data-testid="btn-rotate-desk-qr" class="btn btn-secondary btn-sm">
-                  &#128260; New Unique QR
+                  &#128260; ${escapeHtml(t('desk_qr.new_unique_qr'))}
                 </button>
                 <button type="button" id="btn-print-desk-qr" data-testid="btn-print-desk-qr" class="btn btn-secondary btn-sm">
-                  Print QR
+                  ${escapeHtml(t('desk_qr.print_qr'))}
                 </button>
               </div>
             </div>
 
             <label class="form-field">
-              <span>Unique Single-Use Check-In Link (Ticket #${escapeHtml(shortCode)})</span>
+              <span>${escapeHtml(t('desk_qr.unique_link_label', { code: shortCode }))}</span>
               <input type="text" id="desk-checkin-url" data-testid="desk-checkin-url" readonly value="${escapeAttr(checkInUrl)}" />
             </label>
           `
@@ -257,7 +258,7 @@ export function bindDeskCheckInModalEvents(
     if (val && navigator.clipboard && navigator.clipboard.writeText) {
       navigator.clipboard.writeText(val).catch(() => {})
     }
-    e.currentTarget.textContent = 'Copied!'
+    e.currentTarget.textContent = t('common.copied')
   })
 
   const triggerPrintSafe = () => {

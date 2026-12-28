@@ -1,3 +1,6 @@
+import { t } from '../i18n/index.js'
+import { escapeAttr } from '../views/viewUtils.js'
+
 export function renderAppShellHtml() {
   return `      <div class="app-shell">
         <main class="app-main">
@@ -12,8 +15,8 @@ export function renderAppShellHtml() {
                   class="btn btn-secondary btn-sm app-nav-back-btn"
                   data-testid="nav-back-btn"
                   data-history-back
-                  aria-label="Back"
-                  title="Back"
+                  aria-label="${escapeAttr(t('common.back'))}"
+                  title="${escapeAttr(t('common.back'))}"
                   hidden
                 >
                   <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="display:block;">
@@ -24,15 +27,15 @@ export function renderAppShellHtml() {
                   class="status-nav-icons"
                   data-testid="staff-status-icons"
                   role="group"
-                  aria-label="Job status categories"
+                  aria-label="${escapeAttr(t('nav.job_status_categories'))}"
                   hidden
                 ></div>
                 <a
                   href="/jobs"
                   class="btn btn-secondary btn-sm"
                   data-testid="nav-jobs-icon"
-                  aria-label="Open Bikefix jobs"
-                  title="Open Bikefix"
+                  aria-label="${escapeAttr(t('nav.open_bikefix_jobs'))}"
+                  title="${escapeAttr(t('nav.open_bikefix'))}"
                 >
                   <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="display:block;">
                     <circle cx="5.5" cy="16.5" r="3.5"></circle>
@@ -44,8 +47,8 @@ export function renderAppShellHtml() {
                   href="/chat"
                   class="btn btn-secondary btn-sm status-nav-icon-link"
                   data-testid="nav-chat-icon"
-                  aria-label="Open Chat"
-                  title="Open Chat"
+                  aria-label="${escapeAttr(t('nav.open_chat'))}"
+                  title="${escapeAttr(t('nav.open_chat'))}"
                   style="display: none;"
                 >
                   <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="display:block;">
@@ -63,8 +66,8 @@ export function renderAppShellHtml() {
                   id="btn-toggle-create"
                   class="btn btn-sm app-nav-add-job-btn"
                   data-testid="btn-new-job"
-                  aria-label="Add job"
-                  title="Add job"
+                  aria-label="${escapeAttr(t('nav.add_job'))}"
+                  title="${escapeAttr(t('nav.add_job'))}"
                 >
                   <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="display:block;">
                     <path d="M12 5v14M5 12h14"></path>
@@ -75,11 +78,11 @@ export function renderAppShellHtml() {
                     type="button"
                     class="btn btn-secondary btn-sm context-nav-toggle"
                     data-testid="nav-more-icon"
-                    aria-label="More navigation"
+                    aria-label="${escapeAttr(t('nav.more_navigation'))}"
                     aria-haspopup="true"
                     aria-expanded="false"
                     aria-controls="nav-more-menu"
-                    title="More"
+                    title="${escapeAttr(t('common.more'))}"
                   >
                     <svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor" aria-hidden="true" style="display:block;">
                       <circle cx="12" cy="5" r="1.8"></circle>

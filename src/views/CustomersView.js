@@ -11,6 +11,7 @@ import {
   navigateApp,
   createBackgroundRenderGuard
 } from './viewUtils.js'
+import { t } from '../i18n/index.js'
 
 export function renderCustomersView(container, app) {
   const wrapper = document.createElement('div')
@@ -138,17 +139,17 @@ export function renderCustomersView(container, app) {
       wrapper.innerHTML = `
         <div class="card edit-card jobs-panel" data-testid="route-role-notice">
           <div class="card-title">
-            <h2>Customers Directory (Workshop Only)</h2>
+            <h2>${escapeHtml(t('customers.workshop_only_title'))}</h2>
           </div>
           <div class="card-text">
             <p class="panel-hint" style="margin-top: 0;">
-              Only Workshop mode can view customer records or import CSVs.
+              ${escapeHtml(t('customers.workshop_only_hint'))}
             </p>
             <div class="role-toggle-row">
               <button type="button" class="btn btn-primary btn-sm" data-action="open-role-switcher">
-                Switch Role
+                ${escapeHtml(t('onboarding.switch_role'))}
               </button>
-              <a href="/jobs" class="btn btn-secondary btn-sm" data-history-back>Back to Jobs</a>
+              <a href="/jobs" class="btn btn-secondary btn-sm" data-history-back>${escapeHtml(t('jobs.back_to_jobs'))}</a>
             </div>
           </div>
         </div>
@@ -169,7 +170,7 @@ export function renderCustomersView(container, app) {
       <div class="jobs-header card" data-testid="customers-page-header">
         <div class="jobs-header-top">
           <div>
-            <h1 class="jobs-title">Customers</h1>
+            <h1 class="jobs-title">${escapeHtml(t('nav.customers'))}</h1>
           </div>
         </div>
 

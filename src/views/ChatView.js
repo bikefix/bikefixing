@@ -25,6 +25,7 @@ import {
   bindVoiceRecorderDom
 } from './chat/voiceRecorder.js'
 import { createLongPressContextMenu } from './contextMenu.js'
+import { t } from '../i18n/index.js'
 
 export function renderChatView(container, app, params = {}) {
   localFirst.loadState()
@@ -103,14 +104,14 @@ export function renderChatView(container, app, params = {}) {
     const guestNameInput = wrapper.querySelector('#chat-guest-name-input')
     const enteredName = guestNameInput?.value.trim() || ''
     if (!enteredName || isBlankOrGenericDisplayName(enteredName)) {
-      statusBanner = 'Please enter your name before sending a message.'
+      statusBanner = t('chat.name_required')
       statusBannerType = 'error'
       render()
       wrapper.querySelector('#chat-guest-name-input')?.focus()
       return false
     }
     applyGuestNameFromDom()
-    if (statusBanner === 'Please enter your name before sending a message.') {
+    if (statusBanner === t('chat.name_required')) {
       statusBanner = ''
     }
     return true
@@ -139,7 +140,7 @@ export function renderChatView(container, app, params = {}) {
       if (typeof syncVoiceControls === 'function') syncVoiceControls(recState)
     },
     onError: (err) => {
-      statusBanner = err?.message || 'Could not record voice note.'
+      statusBanner = err?.message || t('chat.voice_record_error')
       statusBannerType = 'error'
       render()
     }
@@ -300,7 +301,9 @@ export function renderChatView(container, app, params = {}) {
         if (optimistic) {
           selectedId = optimistic.id
           showShareQrPanel = false
-          statusBanner = `Joined chat: ${optimistic.title || optimistic.name || parsed.docId}`
+          statusBanner = t('chat.joined_banner', {
+            title: optimistic.title || optimistic.name || parsed.docId
+          })
           statusBannerType = 'success'
           render()
         }
@@ -308,11 +311,13 @@ export function renderChatView(container, app, params = {}) {
       if (joined) {
         selectedId = joined.id
         showShareQrPanel = false
-        statusBanner = `Joined chat: ${joined.title || joined.name || parsed.docId}`
+        statusBanner = t('chat.joined_banner', {
+          title: joined.title || joined.name || parsed.docId
+        })
         statusBannerType = 'success'
       }
     } catch (err) {
-      statusBanner = err?.message || 'Could not join chat link.'
+      statusBanner = err?.message || t('chat.join_link_error')
       statusBannerType = 'error'
     }
     render()
@@ -376,26 +381,26 @@ export function renderChatView(container, app, params = {}) {
 
     function renderConversationBody(conv) {
       return `
-        <section class="card chat-conv-body" data-testid="chat-conversation-pane" aria-label="Active Conversation">
+        <section class="card chat-conv-body" data-testid="chat-conversation-pane" aria-label="${escapeAttr(t('chat.active_conv_aria'))}">
           ${showShareQrPanel
             ? `<div class="chat-share-qr-panel" data-testid="chat-share-qr-panel">
                 ${activeQrSvg
                   ? `<div class="tracking-qr-svg" data-testid="chat-share-qr-svg">${activeQrSvg}</div>
                     <div class="chat-share-qr-info">
                       <p class="panel-hint" style="margin: 0 0 8px;">
-                        Scan this QR code or open the link below to start chatting.
+                        ${escapeHtml(t('chat.scan_qr_hint'))}
                       </p>
                       <div class="input-with-icon">
                         <input type="text" id="chat-share-url-input" data-testid="chat-share-url-input" readonly value="${escapeAttr(activeQrUrl)}" />
-                        <button type="button" id="btn-copy-chat-share-url" data-testid="btn-copy-chat-share-url" class="btn btn-secondary btn-sm">Copy</button>
+                        <button type="button" id="btn-copy-chat-share-url" data-testid="btn-copy-chat-share-url" class="btn btn-secondary btn-sm">${escapeHtml(t('chat.copy_btn'))}</button>
                       </div>
                     </div>`
                   : `<div class="chat-share-qr-info">
                       <p class="panel-hint" style="margin: 0 0 8px;">
-                        Enable sharing on this job to create a private chat QR code &amp; link.
+                        ${escapeHtml(t('chat.enable_qr_hint'))}
                       </p>
                       <button type="button" id="btn-enable-job-chat-qr" class="btn btn-primary btn-sm" data-testid="btn-enable-job-chat-qr">
-                        Enable Share QR
+                        ${escapeHtml(t('chat.enable_share_qr'))}
                       </button>
                     </div>`
                 }
@@ -409,14 +414,14 @@ export function renderChatView(container, app, params = {}) {
           <div class="chat-page-composer">
             ${!conv.conversationEnded ? renderChatNotificationWarningHtml({ permission: notificationPermission, jobId: conv.kind === 'job' ? conv.id : '' }) : ''}
             ${needsGuestName && !conv.conversationEnded
-              ? `<input type="text" id="chat-guest-name-input" data-testid="chat-guest-name-input" placeholder="Your name (required to chat)" class="chat-guest-name-input" required />`
+              ? `<input type="text" id="chat-guest-name-input" data-testid="chat-guest-name-input" placeholder="${escapeAttr(t('job.chat_name_placeholder'))}" class="chat-guest-name-input" required />`
               : ''
             }
             <div class="chat-input-row" style="margin: 0; align-items: flex-end;">
-              <textarea rows="1" id="chat-page-msg-input" data-testid="chat-page-msg-input" placeholder="${conv.conversationEnded ? 'Conversation ended' : 'Write a message...'}" ${conv.conversationEnded ? 'disabled' : ''}></textarea>
+              <textarea rows="1" id="chat-page-msg-input" data-testid="chat-page-msg-input" placeholder="${escapeAttr(conv.conversationEnded ? t('chat.ended_placeholder') : t('chat.write_placeholder'))}" ${conv.conversationEnded ? 'disabled' : ''}></textarea>
               ${renderVoiceRecordControlsHtml({ ...voiceRecorder.getState(), disabled: Boolean(conv.conversationEnded) })}
               <button type="button" id="btn-send-chat-page" data-testid="btn-send-chat-page" class="btn btn-primary btn-sm" style="flex-shrink: 0;" ${conv.conversationEnded ? 'disabled' : ''}>
-                Send
+                ${escapeHtml(t('job.send_btn'))}
               </button>
             </div>
           </div>
@@ -428,13 +433,13 @@ export function renderChatView(container, app, params = {}) {
       <div class="chat-page-shell" data-testid="chat-page">
         <div class="chat-page-topbar">
           <div class="chat-page-topbar-left">
-            <h2 style="margin: 0;">Chats</h2>
+            <h2 style="margin: 0;">${escapeHtml(t('nav.chats'))}</h2>
           </div>
           <div class="chat-page-topbar-actions">
             ${
               mappableShops.length > 0
                 ? `<div class="chat-map-shop-picker" data-testid="chat-map-shop-picker">
-                    <select id="chat-map-shop-select" data-testid="chat-map-shop-select" class="form-select chat-map-shop-select" aria-label="Bike shop on map">
+                    <select id="chat-map-shop-select" data-testid="chat-map-shop-select" class="form-select chat-map-shop-select" aria-label="${escapeAttr(t('chat.shop_on_map_aria'))}">
                       ${mappableShops
                         .map(
                           (s) =>
@@ -442,7 +447,7 @@ export function renderChatView(container, app, params = {}) {
                         )
                         .join('')}
                     </select>
-                    <button type="button" id="btn-chat-map-shop" class="btn btn-secondary btn-sm" data-testid="btn-chat-map-shop">&#128172; Message Shop</button>
+                    <button type="button" id="btn-chat-map-shop" class="btn btn-secondary btn-sm" data-testid="btn-chat-map-shop">&#128172; ${escapeHtml(t('chat.message_shop'))}</button>
                   </div>`
                 : ''
             }
@@ -459,10 +464,10 @@ export function renderChatView(container, app, params = {}) {
         }
 
         <div class="chat-page-layout">
-          <div class="chat-concertina" data-testid="chat-conversations-list" aria-label="Conversations">
+          <div class="chat-concertina" data-testid="chat-conversations-list" aria-label="${escapeAttr(t('chat.conversations_aria'))}">
             ${convs.length === 0
               ? `<div class="panel-hint" style="padding: 16px;" data-testid="chat-empty-list">
-                  No conversations yet. Message on a job or click <strong>+ Share Chat QR</strong> to start a chat via QR code or link.
+                  ${escapeHtml(t('chat.empty_list'))}
                 </div>`
                   : convs
                       .map((c) => {
@@ -490,18 +495,18 @@ export function renderChatView(container, app, params = {}) {
                           <div class="chat-conv-head">
                             <div class="chat-conv-title-row">
                               <strong class="chat-conv-title">${escapeHtml(c.jobName)}</strong>
-                              ${c.conversationEnded ? `<span class="chat-conv-ended-badge" data-testid="chat-conv-ended-badge">Ended</span>` : ''}
+                              ${c.conversationEnded ? `<span class="chat-conv-ended-badge" data-testid="chat-conv-ended-badge">${escapeHtml(t('chat.ended_badge'))}</span>` : ''}
                               ${unreadCount > 0 ? `<span class="chat-conv-unread-badge" data-testid="chat-conv-unread-badge" aria-hidden="true">${unreadCount > 9 ? '9+' : unreadCount}</span>` : ''}
                               ${
                                 c.kind === 'job' && c.jobId
-                                  ? `<a href="${escapeAttr(preserveEmulatorQuery(`/jobs/${encodeURIComponent(c.jobId)}`))}" class="btn btn-secondary btn-sm chat-conv-open-job" data-testid="chat-conv-open-job" aria-label="Opens Job">Job</a>`
+                                  ? `<a href="${escapeAttr(preserveEmulatorQuery(`/jobs/${encodeURIComponent(c.jobId)}`))}" class="btn btn-secondary btn-sm chat-conv-open-job" data-testid="chat-conv-open-job" aria-label="${escapeAttr(t('chat.opens_job_aria'))}">${escapeHtml(t('chat.job_btn'))}</a>`
                                   : ''
                               }
                             </div>
-                            <button type="button" class="chat-conv-menu-btn" data-testid="chat-conv-menu-btn" data-conv-id="${escapeAttr(c.id)}" aria-label="Options">&#8942;</button>
-                            <div class="panel-hint chat-conv-sub">${escapeHtml(subMeta) || 'Direct Chat'}</div>
+                            <button type="button" class="chat-conv-menu-btn" data-testid="chat-conv-menu-btn" data-conv-id="${escapeAttr(c.id)}" aria-label="${escapeAttr(t('common.options'))}">&#8942;</button>
+                            <div class="panel-hint chat-conv-sub">${escapeHtml(subMeta) || escapeHtml(t('chat.direct_chat'))}</div>
                             <div class="chat-conv-preview">
-                              <span class="chat-conv-preview-text">${escapeHtml(c.lastMessage || 'No messages yet')}</span>
+                              <span class="chat-conv-preview-text">${escapeHtml(c.lastMessage || t('chat.no_messages_yet'))}</span>
                               ${
                                 lastSender || timeStr
                                   ? `<span class="chat-conv-preview-meta">${escapeHtml(lastSender)}${lastSender && timeStr ? ' · ' : ''}${escapeHtml(timeStr)}</span>`
@@ -520,20 +525,20 @@ export function renderChatView(container, app, params = {}) {
         </div>
 
         <details class="chat-more-details" data-testid="chat-more-details" ${chatMoreOpen ? 'open' : ''}>
-          <summary class="card edit-card chat-more-summary" data-testid="chat-more-summary">More</summary>
+          <summary class="card edit-card chat-more-summary" data-testid="chat-more-summary">${escapeHtml(t('common.more'))}</summary>
           <div class="chat-more-content">
             <div class="card edit-card" data-testid="chat-sound-card">
               <button type="button" id="btn-toggle-chat-sound" data-testid="btn-toggle-chat-sound" class="btn btn-secondary btn-sm" style="width:100%; text-align:left;">
-                ${chatSoundOn ? 'Mute chat sounds' : 'Unmute chat sounds'}
+                ${escapeHtml(chatSoundOn ? t('chat.mute_sounds') : t('chat.unmute_sounds'))}
               </button>
             </div>
             <div class="card edit-card" data-testid="chat-qr-generator-card">
               <div class="card-title">
-                <h3>New Conversation QR &amp; Link</h3>
+                <h3>${escapeHtml(t('chat.new_qr_heading'))}</h3>
               </div>
               <div class="card-text">
                 <p class="panel-hint" style="margin-top: 0;">
-                  Generate a shareable QR code and link someone can scan or open to start a new chat with you.
+                  ${escapeHtml(t('chat.new_qr_hint'))}
                 </p>
                 <div class="chat-page-topbar-actions">
                   <input
@@ -541,11 +546,11 @@ export function renderChatView(container, app, params = {}) {
                     id="chat-qr-topic-input"
                     data-testid="chat-qr-topic-input"
                     class="chat-qr-topic-input"
-                    placeholder="Topic or name (optional)"
-                    aria-label="Chat QR topic or name"
+                    placeholder="${escapeAttr(t('chat.qr_topic_placeholder'))}"
+                    aria-label="${escapeAttr(t('chat.qr_topic_aria'))}"
                   />
                   <button type="button" id="btn-new-chat-qr" class="btn btn-primary btn-sm" data-testid="btn-new-chat-qr">
-                    + Share Chat QR
+                    ${escapeHtml(t('chat.share_chat_qr'))}
                   </button>
                 </div>
               </div>
@@ -633,12 +638,16 @@ export function renderChatView(container, app, params = {}) {
 
     function getConvMenuConfig(conv) {
       const actions = []
-      actions.push({ label: showShareQrPanel ? 'Hide QR' : 'Share QR', testId: 'chat-context-share-qr', onClick: toggleCurrentChatQr })
+      actions.push({
+        label: showShareQrPanel ? t('chat.hide_qr') : t('chat.share_qr'),
+        testId: 'chat-context-share-qr',
+        onClick: toggleCurrentChatQr
+      })
       return {
-        title: conv.jobName || 'Conversation',
+        title: conv.jobName || t('chat.conversation_fallback'),
         menuTestId: 'chat-context-menu',
         deleteTestId: 'chat-context-delete',
-        deleteLabel: 'Delete conversation',
+        deleteLabel: t('chat.delete_conversation'),
         menuAttrs: { 'data-conv-id': conv.id },
         deleteAttrs: { 'data-delete-conv': conv.id },
         actions,
@@ -698,10 +707,10 @@ export function renderChatView(container, app, params = {}) {
           selectedId = res.conversation.id
           showShareQrPanel = false
           if (res.inboxResult && res.inboxResult.reason === 'NO_SHOP_BOOKING_KEY') {
-            statusBanner = `Started local chat for ${chosen.shopName}. Share the QR link if they haven't enabled encrypted map inbox yet.`
+            statusBanner = t('chat.started_local_chat', { shopName: chosen.shopName })
             statusBannerType = 'info'
           } else {
-            statusBanner = `Encrypted chat opened with ${chosen.shopName}.`
+            statusBanner = t('chat.encrypted_chat_opened', { shopName: chosen.shopName })
             statusBannerType = 'success'
           }
           render()
@@ -710,7 +719,7 @@ export function renderChatView(container, app, params = {}) {
           }
         }
       } catch (err) {
-        statusBanner = err?.message || 'Could not start chat with this bike shop.'
+        statusBanner = err?.message || t('chat.start_shop_error')
         statusBannerType = 'error'
         render()
       } finally {
@@ -724,7 +733,7 @@ export function renderChatView(container, app, params = {}) {
       if (res && res.conversation) {
         selectedId = res.conversation.id
         showShareQrPanel = true
-        statusBanner = 'Chat QR code ready! Share the QR or link to start chatting.'
+        statusBanner = t('chat.qr_ready_banner')
         statusBannerType = 'success'
         render()
         if (app && typeof window !== 'undefined') {
@@ -749,7 +758,7 @@ export function renderChatView(container, app, params = {}) {
       } else if (urlInput) {
         urlInput.select()
       }
-      statusBanner = 'Chat link copied!'
+      statusBanner = t('chat.link_copied')
       statusBannerType = 'success'
       render()
     })

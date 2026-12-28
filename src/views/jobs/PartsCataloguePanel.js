@@ -12,6 +12,7 @@ import {
   formatPartPriceHtml,
   sanitizePartImageSrc
 } from '../viewUtils.js'
+import { t } from '../../i18n/index.js'
 
 export function renderPartsCatalogueHtml({
   partsCatalogue,
@@ -31,45 +32,45 @@ export function renderPartsCatalogueHtml({
     <div class="card edit-card jobs-panel" data-testid="parts-catalogue-panel">
       <div class="card-title job-card-header">
         <div>
-          <h2>Parts (${q ? `${filteredParts.length} / ${partsCatalogue.length}` : partsCatalogue.length})</h2>
-          <span class="local-badge">Bike Shop Staff Only &bull; ${shopLabel}</span>
+          <h2>${escapeHtml(t('nav.parts'))} (${q ? `${filteredParts.length} / ${partsCatalogue.length}` : partsCatalogue.length})</h2>
+          <span class="local-badge">${escapeHtml(t('parts.staff_only'))} &bull; ${escapeHtml(shopLabel)}</span>
         </div>
-        <button type="button" id="btn-close-parts-catalogue" class="btn btn-text btn-sm">Close</button>
+        <button type="button" id="btn-close-parts-catalogue" class="btn btn-text btn-sm">${escapeHtml(t('common.close'))}</button>
       </div>
       <div class="card-text">
         <div data-testid="parts-add-form">
         <div class="form-row-3">
           <label class="form-field">
-            <span>Part</span>
-            <input type="text" id="cat-part-title" placeholder="Name" value="${escapeAttr(editingPart ? editingPart.title : '')}" />
+            <span>${escapeHtml(t('parts.part_label'))}</span>
+            <input type="text" id="cat-part-title" placeholder="${escapeAttr(t('jobs.create.name_placeholder'))}" value="${escapeAttr(editingPart ? editingPart.title : '')}" />
           </label>
           <label class="form-field">
-            <span>Category</span>
-            <input type="text" id="cat-part-category" placeholder="Category" value="${escapeAttr(editingPart ? editingPart.category || 'Parts' : 'Parts')}" />
+            <span>${escapeHtml(t('parts.category_label'))}</span>
+            <input type="text" id="cat-part-category" placeholder="${escapeAttr(t('parts.category_label'))}" value="${escapeAttr(editingPart ? editingPart.category || 'Parts' : 'Parts')}" />
           </label>
           <label class="form-field">
-            <span>Make</span>
-            <input type="text" id="cat-part-make" placeholder="Make" value="${escapeAttr(editingPart ? editingPart.make || '' : '')}" />
+            <span>${escapeHtml(t('parts.make_label'))}</span>
+            <input type="text" id="cat-part-make" placeholder="${escapeAttr(t('parts.make_label'))}" value="${escapeAttr(editingPart ? editingPart.make || '' : '')}" />
           </label>
         </div>
         <div class="form-row-3">
           <label class="form-field">
-            <span>Part (£)</span>
+            <span>${escapeHtml(t('parts.part_price_label'))}</span>
             <input type="number" id="cat-part-item-price" value="${editingPart ? editingPart.itemPrice ?? 0 : 20}" min="0" step="0.01" />
           </label>
           <label class="form-field">
-            <span>Labour (£)</span>
+            <span>${escapeHtml(t('parts.labour_price_label'))}</span>
             <input type="number" id="cat-part-labour-price" value="${editingPart ? editingPart.labourPrice ?? 0 : 15}" min="0" step="0.01" />
           </label>
         </div>
         <div class="form-row-3" style="margin-top: 6px;">
           <label class="form-field">
-            <span>Weight (order)</span>
+            <span>${escapeHtml(t('parts.weight_order_label'))}</span>
             <input
               type="number"
               id="cat-part-weight"
               data-testid="cat-part-weight"
-              placeholder="e.g. 10 (lower first)"
+              placeholder="${escapeAttr(t('parts.weight_placeholder'))}"
               step="any"
               value="${editingPart && editingPart.weight !== undefined && editingPart.weight !== '' ? escapeAttr(editingPart.weight) : ''}"
             />
@@ -77,7 +78,7 @@ export function renderPartsCatalogueHtml({
         </div>
         <div class="form-row-3" data-testid="private-part-fields" style="margin-top: 6px;">
           <label class="form-field">
-            <span>Last Ordered (private)</span>
+            <span>${escapeHtml(t('parts.last_ordered_private'))}</span>
             <input
               type="text"
               id="cat-part-last-order"
@@ -87,7 +88,7 @@ export function renderPartsCatalogueHtml({
             />
           </label>
           <label class="form-field">
-            <span>Ordered By (private)</span>
+            <span>${escapeHtml(t('parts.ordered_by_private'))}</span>
             <input
               type="text"
               id="cat-part-ordered-by"
@@ -97,18 +98,18 @@ export function renderPartsCatalogueHtml({
             />
           </label>
           <label class="form-field">
-            <span>Internal Notes (private)</span>
+            <span>${escapeHtml(t('parts.internal_notes_private'))}</span>
             <input
               type="text"
               id="cat-part-internal-notes"
               data-testid="cat-part-internal-notes"
-              placeholder="Supplier shelf notes"
+              placeholder="${escapeAttr(t('parts.internal_notes_placeholder'))}"
               value="${escapeAttr(editingPart ? localFirst.getPrivatePart(editingPart.id)?.internalNotes || editingPart.internalNotes || '' : '')}"
             />
           </label>
         </div>
         <div class="form-field part-upload-box">
-          <span>Part picture (optional; resized to max 200&times;200)</span>
+          <span>${escapeHtml(t('parts.picture_label'))}</span>
           <div class="flex-row-wrap" style="gap:10px; margin-top:4px; display:flex;">
             <img
               id="cat-part-image-preview"
@@ -128,14 +129,14 @@ export function renderPartsCatalogueHtml({
                   class="btn btn-text btn-sm"
                   style="display:${sanitizePartImageSrc(editingPart?.image) ? 'inline-flex' : 'none'};"
                 >
-                  &times; Remove Picture
+                  &times; ${escapeHtml(t('parts.remove_picture'))}
                 </button>
               </div>
               <input
                 type="text"
                 id="cat-part-image"
                 data-testid="cat-part-image"
-                placeholder="Or paste Base64 data:image/... string or image URL"
+                placeholder="${escapeAttr(t('parts.image_paste_placeholder'))}"
                 value="${escapeAttr(editingPart?.image || '')}"
               />
               <div id="cat-part-image-info" data-testid="cat-part-image-info" class="panel-hint" style="margin:0;"></div>
@@ -149,7 +150,7 @@ export function renderPartsCatalogueHtml({
             data-testid="cat-part-customer-selectable"
             ${editingPart?.customerSelectable ? 'checked' : ''}
           />
-          <span>Show on Customer Menu</span>
+          <span>${escapeHtml(t('parts.show_on_menu'))}</span>
         </label>
         <div
           id="cat-part-markdown-editor-wrap"
@@ -158,18 +159,18 @@ export function renderPartsCatalogueHtml({
           style="display: ${editingPart?.customerSelectable ? 'block' : 'none'};"
         >
           <label class="form-field" style="margin-bottom: 8px;">
-            <span>Customer Menu Description (Markdown)</span>
+            <span>${escapeHtml(t('parts.menu_desc_label'))}</span>
             <textarea
               id="cat-part-job-description"
               data-testid="cat-part-job-description"
               rows="7"
               style="width: 100%; min-height: 150px; font-family: monospace; resize: vertical;"
-              placeholder="Describe the service or part. Markdown supported."
+              placeholder="${escapeAttr(t('parts.menu_desc_placeholder'))}"
             >${escapeAttr(editingPart?.jobDescription || editingPart?.content || '')}</textarea>
           </label>
           <div style="margin-top: 8px;">
             <div style="font-size: 0.8rem; font-weight: 600; opacity: 0.75; margin-bottom: 4px;">
-              Customer Preview
+              ${escapeHtml(t('parts.customer_preview'))}
             </div>
             <div
               id="cat-part-markdown-preview"
@@ -178,22 +179,22 @@ export function renderPartsCatalogueHtml({
             >${
               editingPart?.jobDescription || editingPart?.content
                 ? renderSafeMarkdown(editingPart.jobDescription || editingPart.content)
-                : '<span class="panel-hint" style="margin:0;">Preview will appear here as you type Markdown above.</span>'
+                : `<span class="panel-hint" style="margin:0;">${escapeHtml(t('parts.preview_placeholder'))}</span>`
             }</div>
           </div>
         </div>
         <div class="card-actions" style="padding-top: 0; margin-bottom: 14px;">
           <button type="button" id="btn-save-catalogue-part" class="btn btn-primary btn-sm" data-testid="btn-save-catalogue-part">
-            ${editingPart ? 'Save Part' : '+ Add Part'}
+            ${escapeHtml(editingPart ? t('parts.save_part') : t('parts.add_part'))}
           </button>
           ${
             editingPart
-              ? `<button type="button" id="btn-save-as-new-part" class="btn btn-secondary btn-sm" data-testid="btn-save-as-new-part">Save as New</button>`
+              ? `<button type="button" id="btn-save-as-new-part" class="btn btn-secondary btn-sm" data-testid="btn-save-as-new-part">${escapeHtml(t('parts.save_as_new'))}</button>`
               : ''
           }
           ${
             editingPart
-              ? `<button type="button" id="btn-cancel-edit-part" class="btn btn-secondary btn-sm" data-testid="btn-cancel-edit-part">Cancel Edit</button>`
+              ? `<button type="button" id="btn-cancel-edit-part" class="btn btn-secondary btn-sm" data-testid="btn-cancel-edit-part">${escapeHtml(t('pages.cancel_edit_btn'))}</button>`
               : ''
           }
         </div>
@@ -201,15 +202,15 @@ export function renderPartsCatalogueHtml({
         <div class="card-actions" style="padding-top: 0; margin-bottom: 14px;">
           <input type="file" id="parts-csv-file" accept=".csv,text/csv" style="display:none" data-testid="parts-csv-file" />
           <button type="button" id="btn-import-parts-csv" class="btn btn-secondary btn-sm" data-testid="btn-import-parts-csv">
-            Import CSV
+            ${escapeHtml(t('customers.import_csv'))}
           </button>
           <button type="button" id="btn-export-parts-csv" class="btn btn-secondary btn-sm" data-testid="btn-export-parts-csv">
-            Export CSV
+            ${escapeHtml(t('customers.export_csv'))}
           </button>
           ${
             partsCatalogue.length === 0
               ? `<button type="button" id="btn-seed-shop-parts" class="btn btn-secondary btn-sm">
-                  Load Starter Parts
+                  ${escapeHtml(t('parts.load_starter_parts'))}
                 </button>`
               : ''
           }
@@ -227,16 +228,16 @@ export function renderPartsCatalogueHtml({
             id="parts-search-input"
             class="parts-search-input"
             data-testid="parts-search-input"
-            placeholder="Search parts by name, make, category, or part no..."
+            placeholder="${escapeAttr(t('parts.search_placeholder'))}"
             value="${escapeAttr(partsSearchQuery)}"
           />
         </div>
         <div class="part-picker-results" data-testid="parts-catalogue-table" style="max-height: 440px;">
           ${
             filteredParts.length === 0
-              ? `<div class="panel-hint" style="margin:0;">${
-                  q ? `No parts match "${escapeAttr(partsSearchQuery)}".` : 'No parts yet.'
-                }</div>`
+              ? `<div class="panel-hint" style="margin:0;">${escapeHtml(
+                  q ? t('parts.no_match', { query: partsSearchQuery }) : t('parts.empty_list')
+                )}</div>`
               : renderGroupedPartResultsHtml(
                   filteredParts,
                   (p) => {
@@ -306,14 +307,14 @@ export function renderPartsCatalogueHtml({
                       </div>
                       <div class="part-picker-catalogue-footer">
                         ${priceHtml ? `<span class="part-picker-price">${priceHtml}</span>` : '<span></span>'}
-                        <label class="part-picker-menu-toggle" title="Show on Customer Menu">
+                        <label class="part-picker-menu-toggle" title="${escapeAttr(t('parts.show_on_menu'))}">
                           <input
                             type="checkbox"
                             data-toggle-customer-part="${escapeAttr(p.id)}"
                             data-testid="toggle-customer-part-${escapeAttr(p.id)}"
                             ${p.customerSelectable ? 'checked' : ''}
                           />
-                          <span>${p.customerSelectable ? 'Menu' : 'Shop'}</span>
+                          <span>${escapeHtml(p.customerSelectable ? t('parts.menu_badge') : t('parts.shop_badge'))}</span>
                         </label>
                       </div>
                     </div>

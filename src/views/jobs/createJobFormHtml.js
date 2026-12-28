@@ -3,6 +3,7 @@ import { isBlankOrGenericDisplayName } from '../../core/geoPricing.js'
 import { escapeAttr, escapeHtml } from '../viewUtils.js'
 import { formatBikeShortLabel } from './CustomersPanel.js'
 import { BOOKING_TRIAGE_ITEMS } from './RoleExtrasPanel.js'
+import { t } from '../../i18n/index.js'
 
 export function renderCreateJobFormHtml({
   allBikes, allCustomers, explicitNewBikeForCustomer,
@@ -38,12 +39,12 @@ export function renderCreateJobFormHtml({
                       (!isBlankOrGenericDisplayName(profileName) ? profileName : '')
                     return `
               <label class="form-field" style="margin-bottom: 10px;">
-                <span>Your Name (required)</span>
+                <span>${escapeHtml(t('jobs.create.your_name_required'))}</span>
                 <input
                   type="text"
                   id="new-customer-name"
                   data-testid="new-customer-name"
-                  placeholder="Enter your name"
+                  placeholder="${escapeAttr(t('jobs.create.enter_your_name'))}"
                   required
                   value="${escapeAttr(prefilledRiderName)}"
                 />
@@ -61,12 +62,12 @@ export function renderCreateJobFormHtml({
                     ? `
                   <div class="selected-customer-chip" data-testid="selected-customer-chip">
                     <div>
-                      <strong>Returning Customer:</strong> ${escapeHtml(selectedCustomerForCreate.name || selectedCustomerForCreate.phone || selectedCustomerForCreate.email || 'Customer')}
+                      <strong>${escapeHtml(t('jobs.create.returning_customer'))}</strong> ${escapeHtml(selectedCustomerForCreate.name || selectedCustomerForCreate.phone || selectedCustomerForCreate.email || t('jobs.create.customer_fallback'))}
                       ${selectedCustomerForCreate.phone ? `<span class="local-badge">&#128222; ${escapeHtml(selectedCustomerForCreate.phone)}</span>` : ''}
                       ${selectedCustomerForCreate.email ? `<span class="local-badge">&#9993; ${escapeHtml(selectedCustomerForCreate.email)}</span>` : ''}
                     </div>
                     <button type="button" id="btn-clear-selected-customer" class="btn btn-secondary btn-sm" data-testid="btn-new-customer-inline">
-                      + New / Different Customer
+                      ${escapeHtml(t('jobs.create.new_different_customer'))}
                     </button>
                   </div>
                 `
@@ -77,7 +78,7 @@ export function renderCreateJobFormHtml({
                     ? `
                   <div class="customer-bike-picker" data-testid="customer-bike-options">
                     <div class="customer-bike-picker-label">
-                      Choose a bike for ${escapeHtml(selectedCustomerForCreate.name || 'this customer')} (${selectedCustomerBikes.length} saved):
+                      ${escapeHtml(t('jobs.create.choose_bike_for', { name: selectedCustomerForCreate.name || t('jobs.create.this_customer'), count: selectedCustomerBikes.length }))}
                     </div>
                     <div class="customer-picker-item-list">
                       ${selectedCustomerBikes
@@ -133,7 +134,7 @@ export function renderCreateJobFormHtml({
                         data-testid="pick-customer-bike-new"
                         aria-pressed="${!preselectedBikeId && explicitNewBikeForCustomer ? 'true' : 'false'}"
                       >
-                        <span><strong>+ Add a New Bike</strong></span>
+                        <span><strong>${escapeHtml(t('jobs.create.add_new_bike'))}</strong></span>
                       </button>
                     </div>
                   </div>
@@ -145,12 +146,12 @@ export function renderCreateJobFormHtml({
                     ? `
                   <div class="customer-picker-dropdown" data-testid="new-job-customer-picker-dropdown">
                     <label class="form-field" style="margin-bottom: 0;">
-                      <span>Find a customer</span>
+                      <span>${escapeHtml(t('jobs.create.find_customer'))}</span>
                       <input
                         type="search"
                         id="new-job-customer-search"
                         data-testid="new-job-customer-search"
-                        placeholder="Search name, phone, email, or bike..."
+                        placeholder="${escapeAttr(t('jobs.create.find_customer_placeholder'))}"
                         value="${escapeAttr(newJobCustomerSearchQuery)}"
                       />
                     </label>
@@ -163,8 +164,8 @@ export function renderCreateJobFormHtml({
 
               <div class="form-row-3" data-testid="receptionist-top-customer-fields">
                 <label class="form-field">
-                  <span>${isCustomer ? 'Your Name' : 'Customer Name'}</span>
-                  <input type="text" id="new-customer-name" placeholder="Name" value="${escapeAttr(
+                  <span>${escapeHtml(isCustomer ? t('onboarding.your_name') : t('jobs.create.customer_name'))}</span>
+                  <input type="text" id="new-customer-name" placeholder="${escapeAttr(t('jobs.create.name_placeholder'))}" value="${escapeAttr(
                     prefillCustomerName ||
                       selectedCustomerForCreate?.name ||
                       selectedBikeForCreate?.customer?.name ||
@@ -172,8 +173,8 @@ export function renderCreateJobFormHtml({
                   )}" />
                 </label>
                 <label class="form-field">
-                  <span>Phone Number</span>
-                  <input type="tel" id="new-customer-phone" placeholder="Phone number" value="${escapeAttr(
+                  <span>${escapeHtml(t('jobs.create.phone_number'))}</span>
+                  <input type="tel" id="new-customer-phone" placeholder="${escapeAttr(t('jobs.create.phone_placeholder'))}" value="${escapeAttr(
                     prefillCustomerPhone ||
                       selectedCustomerForCreate?.phone ||
                       selectedBikeForCreate?.phone ||
@@ -182,8 +183,8 @@ export function renderCreateJobFormHtml({
                   )}" />
                 </label>
                 <label class="form-field">
-                  <span>Email (optional)</span>
-                  <input type="email" id="new-customer-email" placeholder="Email (optional)" value="${escapeAttr(
+                  <span>${escapeHtml(t('jobs.create.email_optional'))}</span>
+                  <input type="email" id="new-customer-email" placeholder="${escapeAttr(t('jobs.create.email_optional'))}" value="${escapeAttr(
                     prefillCustomerEmail ||
                       selectedCustomerForCreate?.email ||
                       selectedBikeForCreate?.customer?.email ||
@@ -198,28 +199,38 @@ export function renderCreateJobFormHtml({
               allBikes.length > 0
                 ? `
               <label class="form-field">
-                <span>${
+                <span>${escapeHtml(
                   selectedCustomerForCreate
-                    ? `Choose ${escapeHtml(selectedCustomerForCreate.name || 'Customer')}'s Saved Bike or Add New`
-                    : 'Reuse a Saved Bike or Create a New Bike'
-                }</span>
+                    ? t('jobs.create.choose_saved_bike_for', {
+                        name: selectedCustomerForCreate.name || t('jobs.create.customer_fallback')
+                      })
+                    : t('jobs.create.reuse_saved_bike')
+                )}</span>
                 <select id="new-job-bike-select" class="form-select" data-testid="new-job-bike-select">
-                  <option value="">${
+                  <option value="">${escapeHtml(
                     selectedCustomerForCreate &&
                     selectedCustomerBikes.length > 1 &&
                     !explicitNewBikeForCustomer
-                      ? `Select a bike or add new for ${escapeHtml(selectedCustomerForCreate.name || 'Customer')}...`
-                      : `+ Create a New Bike${selectedCustomerForCreate?.name ? ` for ${escapeHtml(selectedCustomerForCreate.name)}` : ''}`
-                  }</option>
+                      ? t('jobs.create.select_or_add_for', {
+                          name: selectedCustomerForCreate.name || t('jobs.create.customer_fallback')
+                        })
+                      : selectedCustomerForCreate?.name
+                        ? t('jobs.create.create_new_bike_for', { name: selectedCustomerForCreate.name })
+                        : t('jobs.create.create_new_bike')
+                  )}</option>
                   ${
                     selectedCustomerForCreate && selectedCustomerBikes.length > 0
                       ? `
-                    <optgroup label="${escapeAttr(selectedCustomerForCreate.name || 'Customer')}'s Bikes">
+                    <optgroup label="${escapeAttr(
+                      t('jobs.create.customers_bikes', {
+                        name: selectedCustomerForCreate.name || t('jobs.create.customer_fallback')
+                      })
+                    )}">
                       ${selectedCustomerBikes
                         .map(
                           (b) => `
                           <option value="${escapeAttr(b.id)}" ${preselectedBikeId === b.id ? 'selected' : ''}>
-                            ${escapeHtml(formatBikeShortLabel(b) || 'Bike')}
+                            ${escapeHtml(formatBikeShortLabel(b) || t('jobs.create.bike_fallback'))}
                           </option>
                         `
                         )
@@ -232,7 +243,7 @@ export function renderCreateJobFormHtml({
                     otherWorkshopBikes.length > 0
                       ? selectedCustomerForCreate && selectedCustomerBikes.length > 0
                         ? `
-                      <optgroup label="Other Workshop Bikes">
+                      <optgroup label="${escapeAttr(t('jobs.create.other_workshop_bikes'))}">
                         ${otherWorkshopBikes
                           .map(
                             (b) => `
@@ -263,14 +274,14 @@ export function renderCreateJobFormHtml({
 
             <div class="form-row-2">
               <label class="form-field">
-                <span>Bike Make</span>
-                <input type="text" id="new-bike-make" placeholder="e.g. Brompton, Trek" value="${escapeAttr(
+                <span>${escapeHtml(t('common.bike_make'))}</span>
+                <input type="text" id="new-bike-make" placeholder="${escapeAttr(t('jobs.create.make_placeholder'))}" value="${escapeAttr(
                   prefillMake || (selectedBikeForCreate ? selectedBikeForCreate.make : '')
                 )}" />
               </label>
               <label class="form-field">
-                <span>Bike Model</span>
-                <input type="text" id="new-bike-model" placeholder="e.g. C Line, Domane" value="${escapeAttr(
+                <span>${escapeHtml(t('common.bike_model'))}</span>
+                <input type="text" id="new-bike-model" placeholder="${escapeAttr(t('jobs.create.model_placeholder'))}" value="${escapeAttr(
                   prefillModel || (selectedBikeForCreate ? selectedBikeForCreate.model : '')
                 )}" />
               </label>
@@ -278,13 +289,13 @@ export function renderCreateJobFormHtml({
 
             <div class="form-row-2">
               <label class="form-field">
-                <span>Bike Colour</span>
+                <span>${escapeHtml(t('jobs.create.bike_colour'))}</span>
                 <input type="color" id="new-bike-color" value="${escapeAttr(
                   prefillBikeColor || selectedBikeForCreate?.color || '#33B679'
                 )}" />
               </label>
               <label class="form-field">
-                <span>Due Date</span>
+                <span>${escapeHtml(t('jobs.create.due_date'))}</span>
                 <input type="date" id="new-job-due" value="${escapeAttr(
                   prefillDue || localFirst.getTodayKey()
                 )}" />
@@ -292,24 +303,24 @@ export function renderCreateJobFormHtml({
             </div>
 
             <label class="form-field" style="margin-bottom: 10px;">
-              <span>${isCustomer ? 'Preferred drop-off time' : 'Drop-off time (optional)'}</span>
+              <span>${escapeHtml(isCustomer ? t('jobs.create.preferred_dropoff') : t('jobs.create.dropoff_optional'))}</span>
               <input
                 type="text"
                 id="new-job-dropoff-time"
                 data-testid="new-job-dropoff-time"
-                placeholder="e.g. Tomorrow at 9:30"
+                placeholder="${escapeAttr(t('jobs.create.dropoff_placeholder'))}"
                 value="${escapeAttr(prefillDropOff)}"
               />
             </label>
 
             <div class="part-picker-box" data-testid="new-job-part-picker">
               <label class="form-field" style="margin-bottom: 6px;">
-                <span>Add parts from the shop</span>
+                <span>${escapeHtml(t('jobs.create.add_parts_shop'))}</span>
                 <input
                   type="search"
                   id="new-job-part-search"
                   data-testid="new-job-part-search"
-                  placeholder="Search parts or categories..."
+                  placeholder="${escapeAttr(t('jobs.create.search_parts_placeholder'))}"
                   value="${escapeAttr(newJobPartSearchQuery)}"
                 />
               </label>
@@ -319,14 +330,14 @@ export function renderCreateJobFormHtml({
             </div>
 
             <label class="form-field">
-              <span>Problem notes</span>
-              <textarea id="new-job-notes" rows="3" placeholder="e.g. Slipping gears, rear brake cable...">${escapeAttr(prefillNotes)}</textarea>
+              <span>${escapeHtml(t('jobs.create.problem_notes'))}</span>
+              <textarea id="new-job-notes" rows="3" placeholder="${escapeAttr(t('jobs.create.problem_notes_placeholder'))}">${escapeAttr(prefillNotes)}</textarea>
             </label>
             ${
               localFirst.isFeatureEnabled('shopBookingTriage')
                 ? `
               <div data-testid="booking-triage-section" style="margin-top: 8px; padding: 10px; border: 1px solid var(--border-dark); border-radius: 8px;">
-                <div style="font-weight:600; font-size:0.88rem; margin-bottom:6px;">&#128221; Quick Equipment Triage</div>
+                <div style="font-weight:600; font-size:0.88rem; margin-bottom:6px;">&#128221; ${escapeHtml(t('jobs.create.quick_triage'))}</div>
                 <div style="display:flex; flex-wrap:wrap; gap:10px;">
                   ${BOOKING_TRIAGE_ITEMS.map(
                     (item) => `
@@ -343,19 +354,19 @@ export function renderCreateJobFormHtml({
             }
           </div>
           <div class="card-actions">
-            <button type="button" id="btn-cancel-create" class="btn btn-secondary">Cancel</button>
+            <button type="button" id="btn-cancel-create" class="btn btn-secondary">${escapeHtml(t('common.cancel'))}</button>
             ${
               isShop
                 ? `
-              <button type="button" id="btn-save-to-booked-job" class="btn btn-secondary" data-testid="btn-save-to-booked-job">Save to Booked</button>
-              <button type="button" id="btn-save-to-todo-job" class="btn btn-primary" data-testid="btn-save-to-todo-job">Save to To Do</button>
+              <button type="button" id="btn-save-to-booked-job" class="btn btn-secondary" data-testid="btn-save-to-booked-job">${escapeHtml(t('jobs.create.save_to_booked'))}</button>
+              <button type="button" id="btn-save-to-todo-job" class="btn btn-primary" data-testid="btn-save-to-todo-job">${escapeHtml(t('jobs.create.save_to_todo'))}</button>
             `
                 : `
-              <button type="button" id="btn-save-job" class="btn btn-primary" data-testid="btn-save-new-job">${
+              <button type="button" id="btn-save-job" class="btn btn-primary" data-testid="btn-save-new-job">${escapeHtml(
                 isCustomer && localFirst.getSelectedShopId()
-                  ? 'Send Booking Request'
-                  : 'Save Job'
-              }</button>
+                  ? t('jobs.create.send_booking_request')
+                  : t('jobs.create.save_job')
+              )}</button>
             `
             }
           </div>

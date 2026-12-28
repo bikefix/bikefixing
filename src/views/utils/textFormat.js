@@ -1,4 +1,5 @@
 import localFirst, { normalizeRole } from '../../localFirst.js'
+import { t } from '../../i18n/index.js'
 
 const gbpFormatter = new Intl.NumberFormat('en-GB', {
   style: 'currency',
@@ -56,8 +57,8 @@ export function calcPrice(services = [], app) {
 }
 
 export function roleLabelFor(role) {
-  if (normalizeRole(role) === 'shop') return 'Workshop'
-  return 'Rider'
+  if (normalizeRole(role) === 'shop') return t('common.workshop')
+  return t('common.rider')
 }
 
 export function roleIconFor(role) {

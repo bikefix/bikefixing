@@ -56,6 +56,7 @@ bikefixing/
 │   ├── sw.js                    # Offline service worker (precaches all lazy chunks)
 │   └── parts-template.csv       # Header-only Parts CSV template (with Visible to Customer)
 ├── scripts/
+│   ├── build-i18n.js            # Compiles src/i18n/translations.csv into per-language JSON bundles
 │   ├── bump-version.js          # Semantic version bumper (npm run bump)
 │   ├── deploy.js                # Lint, build, Vitest, Playwright E2E, Git & Firebase release pipeline
 │   ├── lan-sync-server.js       # Zero-dependency local Wi-Fi sync relay (no internet needed for local sync)
@@ -73,6 +74,7 @@ bikefixing/
 │   ├── conflictPrompt.js        # Multi-device sync conflict resolution UI
 │   ├── simpleIDB.js             # IndexedDB wrapper for spillover storage & public caches
 │   ├── router/index.js          # Client-side SPA router & route guards
+│   ├── i18n/                    # UI translations (translations.csv, runtime t()/tn(), compiled locales/*.json)
 │   ├── core/                    # State schema, sync merge, pricing, geo, constants, logger & domain mixins
 │   │                            #   (storage, notifications, roles, jobs, bikes, customers, sign-off, chat, …)
 │   ├── sync/                    # Firestore backup, chunking, shared jobs, chat, booking inbox & LAN target
@@ -122,6 +124,9 @@ npm install
 
 # Development server
 npm run dev
+
+# Compile translations CSV -> src/i18n/locales/*.json (also runs automatically in npm run build)
+npm run build:i18n
 
 # Production build (dist/)
 npm run build
@@ -211,3 +216,47 @@ Bikefix exposes a **read-only, zero-knowledge, ECDSA-verified Model Context Prot
   }
 }
 ```
+
+---
+
+## Translations & Adding New Languages
+
+Bikefix supports multiple UI languages (currently **English** `en` and **Polish** `pl`) using a single spreadsheet-friendly CSV source compiled into lazy-loaded per-language JSON bundles at build time. Users can switch languages on the **Role Onboarding** screen or in **Options** (`/options`); the choice is stored per device in `localStorage` (`bikefix_language`), and any missing key falls back to English automatically.
+
+### How to add a new language
+
+1. **Add a column to `src/i18n/translations.csv`**
+   - Open `src/i18n/translations.csv` in a text editor or spreadsheet app (save as **UTF-8 CSV**).
+   - Add the new ISO 639-1 language code to the header row (e.g. `key,en,pl,de`) and fill in translations in that column.
+   - Wrap values containing commas or quotes in double quotes (`"..."`, escaping inner quotes as `""`).
+   - Keep `{{variable}}` placeholders intact (e.g. `{{shopName}}`, `{{count}}`) — the build script rejects unknown or mistyped placeholders.
+   - For pluralized keys (`.one`, `.few`, `.many`, `.other`), `tn()` uses the browser's `Intl.PluralRules` for the active locale, so provide the forms required by your target language (or `.one` and `.other` for languages like German/Spanish/French).
+
+2. **Compile the CSV to JSON**
+   ```sh
+   npm run build:i18n
+   ```
+   This validates duplicate keys and placeholders and generates `src/i18n/locales/<lang>.json` (e.g. `src/i18n/locales/de.json`). Missing cells emit a warning and fall back to English at runtime.
+
+3. **Register the language in `src/i18n/index.js`**
+   Add an entry to `SUPPORTED_LOCALES` and a lazy loader to `LOCALE_LOADERS`:
+   ```js
+   export const SUPPORTED_LOCALES = Object.freeze([
+     { code: 'en', label: 'English' },
+     { code: 'pl', label: 'Polski' },
+     { code: 'de', label: 'Deutsch' }
+   ])
+
+   const LOCALE_LOADERS = {
+     en: async () => enMessages,
+     pl: () => import('./locales/pl.json').then((m) => m.default || m),
+     de: () => import('./locales/de.json').then((m) => m.default || m)
+   }
+   ```
+
+4. **Verify**
+   ```sh
+   npm run build
+   npx vitest run src/__tests__/i18n.spec.js
+   ```
+   Vite automatically code-splits the new locale JSON into its own lazy chunk and adds it to `precache-manifest.json` so it works offline.

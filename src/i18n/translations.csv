@@ -1,913 +1,913 @@
-key,en,pl
-common.cancel,Cancel,Anuluj
-common.options,Options,Opcje
-common.back,Back,Wstecz
-common.more,More,Więcej
-common.delete,Delete,Usuń
-common.language,Language,Język
-common.rider,Rider,Rowerzysta
-common.workshop,Workshop,Warsztat
-common.active_role,Active Role,Aktywna rola
-nav.more_navigation,More navigation,Więcej opcji nawigacji
-nav.open_bikefix,Open Bikefix,Otwórz Bikefix
-nav.open_bikefix_jobs,Open Bikefix jobs,Otwórz zlecenia Bikefix
-nav.open_chat,Open Chat,Otwórz czat
-nav.open_chat_unread,"Open Chat ({{unread}})","Otwórz czat ({{unread}})"
-nav.unread_messages.one,{{count}} unread message,{{count}} nieprzeczytana wiadomość
-nav.unread_messages.few,{{count}} unread messages,{{count}} nieprzeczytane wiadomości
-nav.unread_messages.many,{{count}} unread messages,{{count}} nieprzeczytanych wiadomości
-nav.unread_messages.other,{{count}} unread messages,{{count}} nieprzeczytanych wiadomości
-nav.add_job,Add job,Dodaj zlecenie
-nav.job_status_categories,Job status categories,Kategorie statusu zleceń
-nav.customers,Customers,Klienci
-nav.parts,Parts,Części
-nav.pages_count,Pages ({{count}}),Strony ({{count}})
-nav.profile,Profile,Profil
-nav.sync,Sync,Synchronizacja
-nav.chats,Chats,Czaty
-nav.edit_details,Edit Details,Edytuj szczegóły
-nav.close_details,Close Details,Zamknij szczegóły
-nav.invoice,Invoice,Faktura
-nav.view_invoice,View Invoice,Zobacz fakturę
-nav.print_tag,Print Tag,Drukuj zawieszkę
-nav.receipt,Receipt,Paragon
-nav.archive_job,Archive Job,Archiwizuj zlecenie
-status.PendingApproval,Pending Approval,Oczekujące na akceptację
-status.Booked,Booked,Zarezerwowane
-status.ToDo,ToDo,Do zrobienia
-status.AwaitingCustomer,AwaitingCustomer,Oczekuje na klienta
-status.AwaitingParts,AwaitingParts,Oczekuje na części
-status.Ready,Ready,Gotowe
-status.Collected,Collected,Odebrane
-status.jobs_count.one,{{count}} job,{{count}} zlecenie
-status.jobs_count.few,{{count}} jobs,{{count}} zlecenia
-status.jobs_count.many,{{count}} jobs,{{count}} zleceń
-status.jobs_count.other,{{count}} jobs,{{count}} zleceń
-onboarding.welcome,Welcome to Bikefix,Witamy w Bikefix
-onboarding.switch_role,Switch Role,Zmień rolę
-onboarding.your_name,Your Name,Twoje imię
-onboarding.name_placeholder,e.g. Alex or Sam,np. Ola lub Marek
-onboarding.role_with_name,{{role}} ({{name}}),{{role}} ({{name}})
-onboarding.rider_desc,"Manage your bikes, book repairs, and track live updates from your workshop.","Zarządzaj rowerami, rezerwuj naprawy i śledź postęp prac na żywo."
-onboarding.workshop_desc,"Manage workshop jobs, customers, parts catalogue, and public shop pages.","Zarządzaj zleceniami warsztatu, klientami, katalogiem części i stroną warsztatu."
-onboarding.join_workshop_title,Join Existing Workshop,Dołącz do warsztatu
-onboarding.join_workshop_desc,Connect this device to a workshop that is already set up using a QR code or pairing link.,Połącz to urządzenie z istniejącym warsztatem za pomocą kodu QR lub linku parowania.
-onboarding.install_app,Install App,Zainstaluj aplikację
-onboarding.desk_qr,Desk QR,Kod QR recepcji
-onboarding.desk_qr_title,Show or print your front-desk walk-in customer check-in QR code,Pokaż lub wydrukuj kod QR do rejestracji klientów w recepcji
-onboarding.options_title,Open role options,Otwórz opcje roli
-options.title,Optional Features & Role Tools,Opcjonalne funkcje i narzędzia roli
-options.subtitle,"Keep Bikefix simple by default, or turn on extra tools for your workflow. All options start OFF and stay on Just this device unless you set a feature to All devices (Sync) ({{enabled}}/{{total}} active).","Domyślnie Bikefix jest prosty, ale możesz włączyć dodatkowe narzędzia. Wszystkie opcje są domyślnie wyłączone i zapisywane tylko na tym urządzeniu, chyba że wybierzesz synchronizację ({{enabled}}/{{total}} aktywnych)."
-options.language_heading,Interface Language,Język interfejsu
-options.language_hint,Choose the display language for this device.,Wybierz język wyświetlania na tym urządzeniu.
-options.language_updated,Language switched to {{language}}.,Zmieniono język na {{language}}.
-options.enable_all_role,Enable All for My Role,Włącz wszystkie dla mojej roli
-options.reset_all,Turn All Off (Minimal UI),Wyłącz wszystkie (minimalny interfejs)
-options.alert_settings,Alert Settings,Ustawienia powiadomień
-options.rider_section,Rider Options,Opcje rowerzysty
-options.workshop_section,Workshop Options,Opcje warsztatu
-options.devices_label,Devices:,Urządzenia:
-options.scope_local,Just this device,Tylko to urządzenie
-options.scope_sync,All devices (Sync),Wszystkie urządzenia (Sync)
-options.done_return,Done & Return,Gotowe i wróć
-options.loading_local_data,Loading your local workshop data…,Ładowanie lokalnych danych warsztatu…
-common.phone,Phone,Telefon
-common.email,Email,E-mail
-common.hours,Hours,Godziny otwarcia
-common.saving,Saving…,Zapisywanie…
-common.bike_make,Bike Make,Marka roweru
-common.bike_model,Bike Model,Model roweru
-common.saved_bike,Saved Bike,Zapisany rower
-checkin.missing_shop_link,Missing bike shop link — please scan the front-desk QR code again.,Brak linku do warsztatu — zeskanuj ponownie kod QR z recepcji.
-checkin.name_required,Please enter your name so the workshop team knows whose bike this is.,Podaj swoje imię, aby warsztat wiedział, czyj to rower.
-checkin.badge,Walk-In Check-In,Rejestracja na miejscu
-checkin.badge_with_code,Walk-In Check-In — #{{code}},Rejestracja na miejscu — #{{code}}
-checkin.verified_shop,Verified Shop,Zweryfikowany warsztat
-checkin.heading,Check In at {{shopName}},Zamelduj się w {{shopName}}
-checkin.subtitle_claimed,Ticket is live at the desk. Add your contact details or open it now.,Zgłoszenie jest aktywne w recepcji. Dodaj swoje dane kontaktowe lub otwórz je teraz.
-checkin.subtitle_claimed_code,Ticket #{{code}} is live at the desk. Add your contact details or open it now.,Zgłoszenie #{{code}} jest aktywne w recepcji. Dodaj swoje dane kontaktowe lub otwórz je teraz.
-checkin.subtitle_unclaimed,No account needed. The shop will add your bike and quote.,Konto nie jest wymagane. Warsztat doda Twój rower i wycenę.
-checkin.claiming_ticket,Claiming ticket…,Pobieranie zgłoszenia…
-checkin.ticket_claimed,Ticket Claimed!,Zgłoszenie odebrane!
-checkin.ticket_claimed_code,Ticket #{{code}} Claimed!,Zgłoszenie #{{code}} odebrane!
-checkin.connecting_shop,Connecting to {{shopName}}…,Łączenie z {{shopName}}…
-checkin.name_placeholder,e.g. Maya Patel,np. Anna Kowalska
-checkin.phone_placeholder,e.g. +44 7700 900123,np. +48 600 100 200
-checkin.email_placeholder,e.g. maya@example.com,np. anna@example.com
-checkin.new_bike_option,-- New bike --,-- Nowy rower --
-checkin.optional_title,Optional — the shop can fill this in,Opcjonalne — warsztat może to uzupełnić
-checkin.make_placeholder,"e.g. Brompton, Trek, Specialized","np. Kross, Romet, Trek"
-checkin.model_placeholder,"e.g. C Line, FX2","np. Hexagon, FX2"
-checkin.notes_label,What needs looking at?,Co wymaga naprawy?
-checkin.notes_placeholder,"e.g. Rear puncture, gears skipping, full service...","np. Przebita tylna dętka, przeskakujące przerzutki, pełny serwis..."
-checkin.submit_save_open,Save My Details & Open Live Ticket,Zapisz dane i otwórz zgłoszenie na żywo
-checkin.submit_claim,Check In & Claim Repair Ticket,Zamelduj się i odbierz zgłoszenie naprawy
-checkin.skip_open_now,Skip — Open Live Ticket Now →,Pomiń — otwórz zgłoszenie teraz →
-checkin.secure_notice,Your details are sent securely to {{shopName}}.,Twoje dane są bezpiecznie przesyłane do {{shopName}}.
-common.close,Close,Zamknij
-common.edit,edit,edytuj
-common.chat,Chat,Czat
-common.location,Location,Lokalizacja
-common.bike_shop,Bike Shop,Warsztat rowerowy
-home.book_in,book in,zarezerwuj
-home.chat_open_error,Could not open encrypted chat with this bike shop.,Nie udało się otworzyć szyfrowanego czatu z tym warsztatem.
-home.map_search_placeholder,Search bike shops & public parts...,Szukaj warsztatów i części…
-home.menu_items_count.one,{{count}} menu items,{{count}} pozycja w cenniku
-home.menu_items_count.few,{{count}} menu items,{{count}} pozycje w cenniku
-home.menu_items_count.many,{{count}} menu items,{{count}} pozycji w cenniku
-home.menu_items_count.other,{{count}} menu items,{{count}} pozycji w cenniku
-home.verified,Verified,Zweryfikowany
-home.instant_booking,Instant Booking,Natychmiastowa rezerwacja
-home.instant_booking_since,Instant Booking (since {{since}}),Natychmiastowa rezerwacja (od {{since}})
-home.map_center,Center,Wyśrodkuj
-home.map_center_title,Center map on {{shopName}},Wyśrodkuj mapę na {{shopName}}
-home.chat_with_shop,Chat with {{shopName}},Czat z {{shopName}}
-home.start_encrypted_chat,Start encrypted chat with {{shopName}},Rozpocznij szyfrowany czat z {{shopName}}
-home.map_directory_summary,{{activeCount}} active Bikefix shop(s) · {{dirCount}} UK independent bike shops on map (tap a grey pin for details),{{activeCount}} aktywnych warsztatów Bikefix · {{dirCount}} niezależnych warsztatów na mapie (kliknij szary punkt po szczegóły)
-home.independent_shop_popup,Independent UK bike shop ({{geohash}}) · Not on Bikefix yet,Niezależny warsztat rowerowy ({{geohash}}) · Jeszcze nie w Bikefix
-home.your_location_heading,Your Location (Cyclist),Twoja lokalizacja (Rowerzysta)
-home.postcode_or_area,Your Postcode or Area,Twój kod pocztowy lub okolica
-home.postcode_placeholder,e.g. NW1 8AF or Camden,np. 00-001 lub Warszawa
-home.local_radius,Local Radius,Zasięg wyszukiwania
-home.use_my_gps,Use My GPS,Użyj mojego GPS
-home.auto_locate_label,Update location on each visit,Aktualizuj lokalizację przy każdej wizycie
-home.auto_download_label,Download nearby shop info automatically,Pobieraj automatycznie dane pobliskich warsztatów
-home.save_location,Save Location,Zapisz lokalizację
-home.download_local_shops,Download Local Shops ({{count}}),Pobierz pobliskie warsztaty ({{count}})
-home.location_cleared,Location cleared.,Lokalizacja została wyczyszczona.
-home.location_set,Location set to {{label}} ({{radius}} km).,Ustawiono lokalizację: {{label}} ({{radius}} km).
-home.location_looking_up,"Looking up ""{{query}}""...",Wyszukiwanie „{{query}}”…
-home.location_not_found_hint,"Could not find ""{{query}}"". Try a UK postcode or Use My GPS.",Nie znaleziono „{{query}}”. Spróbuj innego kodu pocztowego lub użyj GPS.
-home.location_not_found,"Could not find ""{{query}}"".",Nie znaleziono „{{query}}”.
-home.finding_location,Finding your location...,Wyszukiwanie Twojej lokalizacji…
-home.updated_location,Updated location to {{geohash}}.,Zaktualizowano lokalizację na {{geohash}}.
-home.location_unavailable,Location unavailable.,Lokalizacja niedostępna.
-home.downloaded_shops_short,Downloaded {{count}} local shop(s).,Pobrano {{count}} lokalnych warsztatów.
-home.downloaded_shops_detail,"Downloaded {{shops}} shop(s): {{pages}} page(s), {{parts}} menu item(s).","Pobrano {{shops}} warsztatów: {{pages}} stron, {{parts}} pozycji w cenniku."
-home.shop_search_placeholder,"Search bike shops by name, parts or services...","Szukaj warsztatów po nazwie, częściach lub usługach…"
-home.nearest_3_shops,Nearest 3 Bike Shops,3 najbliższe warsztaty
-home.default_bikefix_option,-- Default Bikefix --,-- Domyślny Bikefix --
-home.hide_map,Hide Map,Ukryj mapę
-home.show_map,Map,Mapa
-home.verified_shop_label,Verified: {{shopName}},Zweryfikowany: {{shopName}}
-home.showing_shop_content,Showing {{shopName}} content,Wyświetlanie treści: {{shopName}}
-home.draft_private,Draft (Private),Szkic (Prywatny)
-jobs.empty_pending,No customer bookings are currently waiting for approval.,Brak rezerwacji klientów oczekujących na akceptację.
-jobs.empty_customer,You have no active repair jobs yet.,Nie masz jeszcze żadnych aktywnych zleceń naprawy.
-jobs.empty_shop,No workshop jobs match the current filter.,Żadne zlecenie warsztatu nie pasuje do bieżącego filtra.
-jobs.empty_hint_shop,"Click ""+"" above to book in a bike locally, or select another status queue from the top bar.","Kliknij „+” powyżej, aby dodać zlecenie lokalnie, lub wybierz inną kategorię statusu u góry."
-jobs.empty_hint_customer,"Scan a Tracking QR link from your bike shop, or click ""+"" above to book a repair for your bike.","Zeskanuj kod QR z warsztatu lub kliknij „+” powyżej, aby zarezerwować naprawę roweru."
-jobs.walkin_fill_out,Walk-In — Fill Out,Klient z ulicy — Uzupełnij
-jobs.show_more_jobs,Show more jobs ({{remaining}} remaining),Pokaż więcej zleceń (pozostało {{remaining}})
-jobs.loading_search_matches,"Loading matching customers, parts & chats…","Ładowanie pasujących klientów, części i czatów…"
-jobs.show_more_archived,Show more results ({{count}} archived),Pokaż więcej wyników ({{count}} zarchiwizowanych)
-jobs.notifications_btn,Notifications,Powiadomienia
-jobs.notif_optin_region,Bike Ready Notifications,Powiadomienia o gotowości roweru
-jobs.notif_optin_title,Would you like to be alerted when your bike is ready?,Czy chcesz otrzymać powiadomienie gdy rower będzie gotowy?
-jobs.notif_optin_denied,"Browser notifications are currently blocked in site settings. Allow them in your browser settings to get alerts when your bike is ready, awaiting your reply, or has new messages.","Powiadomienia przeglądarki są zablokowane. Zezwól na nie w ustawieniach, aby otrzymywać alerty gdy rower będzie gotowy lub gdy pojawią się nowe wiadomości."
-jobs.notif_optin_prompt,"Turn on browser notifications so we can alert you when {{jobName}} is ready, awaiting your reply, or has new messages.","Włącz powiadomienia przeglądarki, abyśmy mogli dać znać, gdy {{jobName}} będzie gotowe lub gdy warsztat wyśle wiadomość."
-jobs.notif_settings_btn,Notification Settings,Ustawienia powiadomień
-jobs.notif_yes_alert,Yes, Alert Me,Tak, powiadom mnie
-jobs.notif_no_thanks,No thanks,Nie, dziękuję
-jobs.booking_rescheduled,Rescheduled,Zmieniono termin
-jobs.booking_confirmed_instant,Confirmed (Instant Booking),Potwierdzono (Natychmiastowa rezerwacja)
-jobs.booking_accepted,Accepted,Zaakceptowano
-jobs.booking_cancelled,Cancelled,Anulowano
-jobs.booking_rejected,Rejected,Odrzucono
-jobs.booking_by_for,by {{shop}} for {{jobName}}!,przez {{shop}} dla {{jobName}}!
-jobs.booking_confirmed_time,Confirmed drop-off time: {{time}}.,Potwierdzony termin oddania: {{time}}.
-jobs.booking_requested_time,(Requested: {{time}}),(Proponowano: {{time}})
-jobs.booking_reason_by_for,by {{shop}} for {{jobName}}. Reason: {{reason}},przez {{shop}} dla {{jobName}}. Powód: {{reason}}
-jobs.no_reason_provided,No reason provided,Nie podano powodu
-jobs.view_job,View Job,Zobacz zlecenie
-jobs.dismiss_notification,Dismiss notification,Zamknij powiadomienie
-jobs.map_notice_heading,Not on the public map:,Nie ma Cię na publicznej mapie:
-jobs.map_notice_body,"Add opening hours and a Customer Menu item, then sync it to the cloud.","Dodaj godziny otwarcia i pozycję w cenniku klienta, a następnie zsynchronizuj z chmurą."
-jobs.map_notice_set,set,ustaw
-jobs.map_notice_opening_hours,Opening Hours,Godziny otwarcia
-jobs.map_notice_customer_menu,Customer Menu ({{count}}),Cennik klienta ({{count}})
-jobs.map_notice_synced,Synced to Cloud,Zsynchronizowano z chmurą
-jobs.map_notice_sync_btn,Sync Customer Menu to Cloud,Synchronizuj cennik z chmurą
-jobs.data_safety_banner,Data stays on this browser. Enable Sync or export a backup to protect workshop records.,Dane są zapisane tylko w tej przeglądarce. Włącz synchronizację lub wyeksportuj kopię zapasową.
-jobs.enable_sync,Enable Sync,Włącz synchronizację
-jobs.export_backup,Export Backup,Eksportuj kopię
-jobs.search_placeholder,Search workshop jobs...,Szukaj zleceń warsztatu…
-jobs.desk_qr_role_notice,Front-desk walk-in check-in QR codes at /desk-qr are managed in Workshop mode.,Kody QR recepcji (/desk-qr) są zarządzane w trybie Warsztatu.
-jobs.shop_pages_title,Shop Pages,Strony warsztatu
-jobs.shop_pages_role_notice,Storefront pages at /pages are managed in Workshop mode.,Strony wizytówki (/pages) są zarządzane w trybie Warsztatu.
-jobs.parts_catalogue_title,Parts Catalogue,Katalog części
-jobs.parts_catalogue_rider_notice,Riders don’t need a personal parts list — choose a bike shop when booking a job to browse their verified Customer Menu.,Rowerzyści nie potrzebują własnej listy części — wybierz warsztat przy rezerwacji, aby przeglądać jego cennik.
-jobs.book_repair_job,Book a Repair Job,Zarezerwuj naprawę
-jobs.back_to_jobs,Back to Jobs,Wróć do zleceń
-jobs.import_title_customer,Track a Shared Job from Your Bike Shop,Śledź udostępnione zlecenie z warsztatu
-jobs.import_title_shop,Import Shared Job,Importuj udostępnione zlecenie
-jobs.import_hint,Paste the link or enter the Share ID and key from your bike shop.,Wklej link lub wpisz ID udostępnienia i klucz z warsztatu.
-jobs.import_link_label,Share Link or Share ID (docId or docId:key),Link udostępnienia lub ID (docId lub docId:key)
-jobs.import_link_placeholder,Paste #share?col=... link or Share ID,Wklej link #share?col=... lub ID udostępnienia
-jobs.import_key_label,Encryption Key (if not included in link),Klucz szyfrowania (jeśli nie ma go w linku)
-jobs.import_key_placeholder,16-character key,16-znakowy klucz
-jobs.import_confirm,Verify & Import,Zweryfikuj i importuj
-jobs.create.your_name_required,Your Name (required),Twoje imię (wymagane)
-jobs.create.enter_your_name,Enter your name,Wpisz swoje imię
-jobs.create.returning_customer,Returning Customer:,Stały klient:
-jobs.create.customer_fallback,Customer,Klient
-jobs.create.new_different_customer,+ New / Different Customer,+ Nowy / inny klient
-jobs.create.choose_bike_for,Choose a bike for {{name}} ({{count}} saved):,Wybierz rower dla {{name}} (zapisanych: {{count}}):
-jobs.create.this_customer,this customer,tego klienta
-jobs.create.bike_fallback,Bike,Rower
-jobs.create.add_new_bike,+ Add a New Bike,+ Dodaj nowy rower
-jobs.create.find_customer,Find a customer,Znajdź klienta
-jobs.create.find_customer_placeholder,"Search name, phone, email, or bike...","Szukaj po imieniu, telefonie, e-mailu lub rowerze…"
-jobs.create.customer_name,Customer Name,Imię i nazwisko klienta
-jobs.create.name_placeholder,Name,Imię i nazwisko
-jobs.create.phone_number,Phone Number,Numer telefonu
-jobs.create.phone_placeholder,Phone number,Numer telefonu
-jobs.create.email_optional,Email (optional),E-mail (opcjonalnie)
-jobs.create.choose_saved_bike_for,Choose {{name}}'s Saved Bike or Add New,Wybierz zapisany rower klienta {{name}} lub dodaj nowy
-jobs.create.reuse_saved_bike,Reuse a Saved Bike or Create a New Bike,Użyj zapisanego roweru lub dodaj nowy
-jobs.create.select_or_add_for,Select a bike or add new for {{name}}...,Wybierz rower lub dodaj nowy dla {{name}}…
-jobs.create.create_new_bike,+ Create a New Bike,+ Dodaj nowy rower
-jobs.create.create_new_bike_for,+ Create a New Bike for {{name}},+ Dodaj nowy rower dla {{name}}
-jobs.create.customers_bikes,{{name}}'s Bikes,Rowery klienta {{name}}
-jobs.create.other_workshop_bikes,Other Workshop Bikes,Inne rowery w warsztacie
-jobs.create.make_placeholder,"e.g. Brompton, Trek","np. Kross, Trek"
-jobs.create.model_placeholder,"e.g. C Line, Domane","np. Hexagon, Domane"
-jobs.create.bike_colour,Bike Colour,Kolor roweru
-jobs.create.due_date,Due Date,Termin realizacji
-jobs.create.preferred_dropoff,Preferred drop-off time,Preferowany termin oddania
-jobs.create.dropoff_optional,Drop-off time (optional),Termin oddania (opcjonalnie)
-jobs.create.dropoff_placeholder,e.g. Tomorrow at 9:30,np. Jutro o 9:30
-jobs.create.add_parts_shop,Add parts from the shop,Dodaj części z katalogu warsztatu
-jobs.create.search_parts_placeholder,Search parts or categories...,Szukaj części lub kategorii…
-jobs.create.problem_notes,Problem notes,Opis usterki
-jobs.create.problem_notes_placeholder,"e.g. Slipping gears, rear brake cable...","np. Przeskakujące przerzutki, linka tylnego hamulca…"
-jobs.create.quick_triage,Quick Equipment Triage,Szybki przegląd wyposażenia
-jobs.create.save_to_booked,Save to Booked,Zapisz jako Zarezerwowane
-jobs.create.save_to_todo,Save to To Do,Zapisz jako Do zrobienia
-jobs.create.send_booking_request,Send Booking Request,Wyślij prośbę o rezerwację
-jobs.create.save_job,Save Job,Zapisz zlecenie
-pending.repair_request_fallback,Bike Repair Request,Prośba o naprawę roweru
-pending.customer_label,Customer: {{name}},Klient: {{name}}
-pending.max_price,Max: {{price}},Maks.: {{price}}
-pending.open_chat,Open / Chat,Otwórz / Czat
-pending.requested_dropoff,Requested Drop-off:,Proponowany termin oddania:
-pending.not_specified,Not specified,Nie podano
-pending.est_total,Est. Total:,Szacowany koszt:
-pending.due_label,Due:,Termin:
-pending.requested_items,Requested Items:,Wybrane pozycje:
-pending.confirm_dropoff,Confirm Drop-off Time,Potwierdź termin oddania
-pending.confirm_dropoff_placeholder,e.g. Tomorrow 10:00,np. Jutro 10:00
-pending.accept_booking,Accept Booking,Akceptuj rezerwację
-pending.rejection_reason,Rejection Reason (if declining),Powód odrzucenia (jeśli odrzucasz)
-pending.rejection_reason_placeholder,e.g. Fully booked until Monday,np. Brak wolnych terminów do poniedziałku
-pending.reject_btn,Reject,Odrzuć
-pending.section_aria,Pending booking approvals,Rezerwacje oczekujące na akceptację
-pending.section_heading,Pending Approval ({{count}}),Oczekujące na akceptację ({{count}})
-pending.rejected_banner,"Rejected booking for ""{{jobName}}"" — customer notified.","Odrzucono rezerwację dla „{{jobName}}” — powiadomiono klienta."
-awaiting_parts.status_needs_order,To order,Do zamówienia
-awaiting_parts.status_ordered,Ordered,Zamówione
-awaiting_parts.status_arrived,Arrived,Dotarło
-awaiting_parts.status_aria,Status for {{title}},Status dla {{title}}
-awaiting_parts.update_title,Update this waiting part,Zaktualizuj oczekującą część
-awaiting_parts.ordered_by,Ordered by {{name}},Zamówił(a): {{name}}
-awaiting_parts.requested_by,Requested by {{name}},Zgłosił(a): {{name}}
-awaiting_parts.remove_aria,Remove {{title}} from waiting parts,Usuń {{title}} z oczekujących części
-awaiting_parts.remove_title,Remove from waiting parts,Usuń z oczekujących części
-awaiting_parts.summary_to_order,{{count}} to order,{{count}} do zamówienia
-awaiting_parts.summary_ordered,{{count}} ordered,{{count}} zamówione
-awaiting_parts.summary_arrived,{{count}} arrived,{{count}} dotarło
-awaiting_parts.section_aria,Parts this job is waiting for,Części na które czeka zlecenie
-awaiting_parts.heading,Waiting for parts,Oczekiwanie na części
-awaiting_parts.empty,No parts marked as waiting yet. Open the job and long-press a part to mark it as waiting.,Nie oznaczono jeszcze żadnych oczekujących części. Otwórz zlecenie i przytrzymaj część, aby oznaczyć ją jako oczekującą.
-job.ready_default_msg,Your bike is ready for collection!,Twój rower jest gotowy do odbioru!
-job.ready_modal_title,Set Ready Message for {{jobName}},Ustaw wiadomość o gotowości dla {{jobName}}
-job.ready_modal_hint,Customise the message sent to the customer when this bike is marked Ready.,Dostosuj wiadomość wysyłaną do klienta po oznaczeniu roweru jako Gotowe.
-job.ready_message_label,Ready Message,Wiadomość o gotowości
-job.ready_leave_blank,Leave blank to use the default:,Pozostaw puste, aby użyć domyślnej:
-job.ready_confirm_btn,Set & Move to Ready,Ustaw i oznacz jako Gotowe
-job.walkin_customer_checked_in,Checked in at {{shopName}}!,Zameldowano w {{shopName}}!
-job.walkin_customer_checked_in_code,Checked in at {{shopName}} (Ticket #{{code}})!,Zameldowano w {{shopName}} (Zgłoszenie #{{code}})!
-job.walkin_customer_hint,Ticket claimed. The workshop is adding your bike and repair details.,Zgłoszenie odebrane. Warsztat dodaje szczegóły roweru i naprawy.
-job.walkin_staff_heading,Walk-In Customer Check-In,Rejestracja klienta z ulicy
-job.walkin_staff_body,{{customerName}} claimed this ticket. Add details below to send it to To-Do; parts can come later.,{{customerName}} odebrał(a) to zgłoszenie. Uzupełnij szczegóły poniżej, aby przenieść je do Do zrobienia; części możesz dodać później.
-job.you_requested,You requested,Proponowano
-job.customer_requested,Customer requested,Klient proponował
-job.chat_name_placeholder,Your name (required to chat),Twoje imię (wymagane do czatu)
-job.chat_ended_placeholder,Conversation ended by other user,Rozmowa zakończona przez drugą stronę
-job.chat_write_placeholder,Write a message about this bike...,Napisz wiadomość o tym rowerze…
-job.send_btn,Send,Wyślij
-job.status_stages_aria,Job status stages,Etapy statusu zlecenia
-job.dropoff_label,Drop-off:,Oddanie:
-job.completed_invoice_paid,Job Completed — Invoice Paid,Zlecenie ukończone — Faktura opłacona
-job.completed_invoice_ready,Job Completed — Invoice Ready,Zlecenie ukończone — Faktura gotowa
-job.status_label,Status:,Status:
-job.total_label,Total:,Razem:
-job.ref_label,Ref:,Nr:
-job.open_print_invoice,Open & Print Invoice,Otwórz i wydrukuj fakturę
-job.signed_off_by,Signed Off by {{shopName}},Zatwierdzone przez {{shopName}}
-job.signed_by,Signed by {{name}},Podpisał(a): {{name}}
-job.signed_by_on,Signed by {{name}} on {{date}},Podpisał(a): {{name}} dnia {{date}}
-job.workshop_staff_fallback,Workshop Staff,Personel warsztatu
-job.verifying,Verifying…,Weryfikacja…
-job.signoff_locked_hint,Work details are locked and permanently saved in this bike’s service history. You can still message each other in Job Chat above.,Szczegóły naprawy są zablokowane i trwale zapisane w historii serwisowej roweru. Nadal możecie pisać w czacie powyżej.
-job.signoff_ready_hint,"Signed off, but not locked yet — extras can still be added to the invoice while Ready (e.g. a lock or light when the customer arrives). Adding or removing parts clears this sign-off so it can be re-signed when the bike is Collected. You can still message each other in Job Chat above.","Zatwierdzone, ale jeszcze niezablokowane — możesz dodać dodatkowe pozycje do faktury, dopóki zlecenie jest Gotowe. Dodanie lub usunięcie części wyczyści podpis do ponownego zatwierdzenia przy odbiorze. Czat powyżej pozostaje aktywny."
-job.managed_by_shop,Managed by {{shopName}}:,Zarządzane przez {{shopName}}:
-job.the_bike_shop,the bike shop,warsztat rowerowy
-job.customer_locked_hint,Only the bike shop can edit this job now that it has been accepted. You can message the workshop in Job Chat above and follow live progress below.,Po akceptacji tylko warsztat może edytować to zlecenie. Możesz pisać w czacie powyżej i śledzić postęp prac poniżej.
-job.returning_visits.one,Returning Customer ({{count}} prior visit):,Stały klient ({{count}} wcześniejsza wizyta):
-job.returning_visits.few,Returning Customer ({{count}} prior visits):,Stały klient ({{count}} wcześniejsze wizyty):
-job.returning_visits.many,Returning Customer ({{count}} prior visits):,Stały klient ({{count}} wcześniejszych wizyt):
-job.returning_visits.other,Returning Customer ({{count}} prior visits):,Stały klient ({{count}} wcześniejszych wizyt):
-job.last_visit,Last visit {{date}} — {{name}},Ostatnia wizyta {{date}} — {{name}}
-job.edit_walkin_heading,Fill Out Walk-In Job & Bike Details,Uzupełnij szczegóły zlecenia z ulicy i roweru
-job.edit_details_heading,Edit Job & Bike Details,Edytuj szczegóły zlecenia i roweru
-job.frame_number,Frame Number,Numer ramy
-job.max_price_label,Max Price Before Contacting (£),Maks. kwota bez kontaktu (£)
-job.customer_phone,Customer Phone,Telefon klienta
-job.customer_email,Customer Email,E-mail klienta
-job.workshop_notes_label,Workshop Notes & Problem Description,Notatki warsztatu i opis usterki
-job.workshop_notes_placeholder,Describe what needs fixing...,Opisz, co wymaga naprawy…
-job.save_send_todo,Save & Send to To-Do Queue,Zapisz i wyślij do Do zrobienia
-job.save_job_details,Save Job Details,Zapisz szczegóły zlecenia
-job.walkin_todo_hint,"Adds this job to Mechanic To-Do, even without parts.",Dodaje zlecenie do listy Do zrobienia mechanika, nawet bez części.
-job.loaner_tag_label,Courtesy / Loaner Tag:,Rower zastępczy / zawieszka:
-job.loaner_tag_placeholder,e.g. Shop Loaner #2 / Lock,np. Zastępczy #2 / Zapięcie
-job.save_loaner_tag,Save Loaner Tag,Zapisz oznaczenie
-job.no_parts_labour,No parts or labour added yet.,Nie dodano jeszcze części ani robocizny.
-job.last_order_label,Last order: {{value}},Ostatnie zamówienie: {{value}}
-job.ordered_by_label,Ordered by: {{value}},Zamówił(a): {{value}}
-job.notes_label,Notes: {{value}},Notatki: {{value}}
-job.service_row_delete_title,Right-click or long-press to delete,Kliknij prawym lub przytrzymaj, aby usunąć
-job.repair_bundles_heading,1-Tap Repair Bundles,Szybkie pakiety napraw
-job.bench_checklist_heading,Bench Safety Checklist,Lista kontrolna bezpieczeństwa
-job.copy_to_signoff,Copy to Sign-Off Note,Kopiuj do notatki zatwierdzenia
-job.previously_fitted,Previously fitted on this bike:,Wcześniej montowane w tym rowerze:
-job.add_from_parts_list,Add from Parts List,Dodaj z katalogu części
-job.manage_parts_link,+ Add / Manage Parts →,+ Dodaj / Zarządzaj częściami →
-job.signoff_collected_hint,Sign off to lock the work details and add a verified service record to the bike’s history.,Zatwierdź, aby zablokować szczegóły naprawy i dodać zweryfikowany wpis do historii roweru.
-job.signoff_note_placeholder,"Optional sign-off note (e.g. Test ridden, brakes & gears checked)...","Opcjonalna notatka zatwierdzenia (np. Jazda próbna, hamulce i przerzutki sprawdzone)…"
-job.signoff_save_history,Sign Off & Save to Bike History,Zatwierdź i zapisz w historii roweru
-job.finish_signoff,Finish & Sign Off Job,Zakończ i zatwierdź zlecenie
-job.recommended_check_label,Optional Recommended Next Cyclist Check (attaches a reminder to cyclist’s bike),Opcjonalne zalecenie kolejnego przeglądu (dodaje przypomnienie do roweru klienta)
-job.recommended_none,None,Brak
-job.recommended_chain_wear,Check Chain Wear (90 days),Sprawdź zużycie łańcucha (90 dni)
-job.recommended_oil_chain,Oil & Wipe Chain (14 days),Nasmaruj i wyczyść łańcuch (14 dni)
-job.recommended_tyre_pressure,Check Tyre Pressure (30 days),Sprawdź ciśnienie w oponach (30 dni)
-job.recommended_brake_safety,Brake & Safety Check (180 days),Przegląd hamulców i bezpieczeństwa (180 dni)
-job.bike_history_heading,Bike History: {{bike}},Historia roweru: {{bike}}
-job.history_records.one,{{count}} History Record,{{count}} wpis w historii
-job.history_records.few,{{count}} History Records,{{count}} wpisy w historii
-job.history_records.many,{{count}} History Records,{{count}} wpisów w historii
-job.history_records.other,{{count}} History Records,{{count}} wpisów w historii
-job.history_title_placeholder,Add past job or maintenance done (e.g. Replaced chain)...,Dodaj przeszłą naprawę lub serwis (np. Wymiana łańcucha)…
-job.history_notes_placeholder,Notes / Shop (optional),Notatki / Warsztat (opcjonalnie)
-job.add_to_bike_history,+ Add to Bike History,+ Dodaj do historii roweru
-job.export_bike_history,Export Bike History,Eksportuj historię roweru
-job.no_bike_history,No bike history entries yet.,Brak wpisów w historii roweru.
-job.activity_logs_heading,Activity & Workshop Logs,Dziennik aktywności warsztatu
-job.add_progress_note_placeholder,Add a progress note...,Dodaj notatkę o postępie…
-job.dictate_title,Dictate log note,Dyktuj notatkę
-job.dictate_btn,Dictate,Dyktuj
-job.save_log_btn,Save Log,Zapisz wpis
-job.no_logs_yet,No logs recorded yet.,Brak zapisanych wpisów.
-job.synced_with_customer_summary,Synced with {{shopName}} — Open on another device,Zsynchronizowane z {{shopName}} — Otwórz na innym urządzeniu
-job.synced_with_staff_summary,Live synced with {{customerName}} — Tracking QR & Co-Editor Link,Synchronizacja na żywo z {{customerName}} — Kod QR i link współedycji
-job.syncs_realtime_hint,This job syncs in real time with the people below.,To zlecenie synchronizuje się w czasie rzeczywistym z osobami poniżej.
-job.scan_open_another_device,Scan to open this repair and chat on another device,Zeskanuj, aby otworzyć naprawę i czat na innym urządzeniu
-job.scan_track_and_chat,Scan to track this repair & chat with the workshop,Zeskanuj, aby śledzić naprawę i rozmawiać z warsztatem
-job.cyclist_tracking_link,Cyclist Tracking & Chat Link,Link śledzenia i czatu dla rowerzysty
-job.customer_tracking_link,Customer Tracking & Chat Link,Link śledzenia i czatu dla klienta
-job.coeditor_link,Co-Editor Link,Link współedycji
-job.saved_offline_notice,Saved offline — this booking will sync with {{shopName}} when you’re back online.,Zapisano offline — ta rezerwacja zsynchronizuje się z {{shopName}} po powrocie połączenia.
-job.shared_sync_heading,Shared Job Sync,Synchronizacja udostępnionego zlecenia
-job.local_only_hint,This job is only on this device. Enable sharing to create a private link for the customer or another mechanic.,To zlecenie jest tylko na tym urządzeniu. Włącz udostępnianie, aby utworzyć prywatny link dla klienta lub innego mechanika.
-job.enable_sharing_btn,Enable Job Sharing,Włącz udostępnianie zlecenia
-job.booking_section_heading,Drop-off Times & Booking Status,Terminy oddania i status rezerwacji
-job.booking_status_label,Booking Status:,Status rezerwacji:
-job.booking_status_accepted_instant,Accepted (Instant Booking),Zaakceptowano (Natychmiastowa rezerwacja)
-job.booking_status_pending,Pending,Oczekujące
-job.customer_dropoff_label,Customer Drop-off Time:,Termin oddania klienta:
-job.not_set_yet,Not set yet,Nie ustawiono
-job.shop_confirmed_time_label,Shop Confirmed Time:,Potwierdzony termin warsztatu:
-job.awaiting_shop,Awaiting shop,Oczekuje na warsztat
-job.rejection_reason_label,Rejection Reason:,Powód odrzucenia:
-job.cancellation_reason_label,Cancellation Reason:,Powód anulowania:
-job.when_bring_bike,When can you bring the bike in?,Kiedy możesz przywieźć rower?
-job.save_dropoff_time,Save Drop-off Time,Zapisz termin oddania
-job.shop_confirmed_dropoff_input,Shop confirmed drop-off time,Potwierdzony termin oddania
-job.accept_job_btn,Accept Job,Akceptuj zlecenie
-job.rejection_reason_input,Rejection Reason,Powód odrzucenia
-job.rejection_reason_placeholder,e.g. Fully booked until next week,np. Brak wolnych terminów do przyszłego tygodnia
-job.reject_job_btn,Reject Job,Odrzuć zlecenie
-job.reschedule_dropoff_input,Reschedule confirmed drop-off time,Zmień potwierdzony termin oddania
-job.reschedule_btn,Reschedule,Zmień termin
-job.cancel_booking_reason_input,Cancel booking reason,Powód anulowania rezerwacji
-job.cancel_booking_reason_placeholder,e.g. Workshop closed for maintenance,np. Warsztat nieczynny z powodu konserwacji
-job.cancel_booking_btn,Cancel Booking,Anuluj rezerwację
-customers.workshop_only_title,Customers Directory (Workshop Only),Katalog klientów (tylko Warsztat)
-customers.workshop_only_hint,Only Workshop mode can view customer records or import CSVs.,Tylko tryb Warsztatu umożliwia przeglądanie bazy klientów i import CSV.
-notifications.pref_ready_title,Bike Ready (Ready),Rower gotowy (Gotowe)
-notifications.pref_ready_desc,Alert me right away when my bike is finished and ready for pickup.,Powiadom mnie od razu, gdy mój rower będzie gotowy do odbioru.
-notifications.pref_awaiting_title,Awaiting Cyclist (AwaitingCustomer),Oczekuje na rowerzystę (Oczekuje na klienta)
-notifications.pref_awaiting_desc,Alert me when the workshop needs my reply or approval on extra parts/quotes.,Powiadom mnie, gdy warsztat będzie potrzebował mojej odpowiedzi lub akceptacji wyceny.
-notifications.pref_messages_title,Messages (Job Chat),Wiadomości (Czat zlecenia)
-notifications.pref_messages_desc,Alert me when reception or the mechanic sends me a new message.,Powiadom mnie, gdy recepcja lub mechanik wyśle nową wiadomość.
-notifications.pref_booking_title,Booking Confirmation & Sign-Off Updates,Potwierdzenia rezerwacji i zatwierdzenia
-notifications.pref_booking_desc,"Alert me when the bike shop accepts my booking, confirms a drop-off time, or signs off the repair.","Powiadom mnie, gdy warsztat zaakceptuje rezerwację, potwierdzi termin lub zatwierdzi naprawę."
-notifications.pref_sound_title,Bicycle Freewheel Sound,Dźwięk wolnobiegu roweru
-notifications.pref_sound_desc,Play a subtle bicycle freehub click sound when incoming messages arrive.,Odtwarzaj delikatny dźwięk klikania wolnobiegu przy nowych wiadomościach.
-notifications.saved_focus_job,"Saved ""{{jobName}}""! Choose which alerts you would like to receive below.","Zapisano „{{jobName}}”! Wybierz poniżej, jakie powiadomienia chcesz otrzymywać."
-notifications.status_granted_title,Browser notifications are ON,Powiadomienia przeglądarki są WŁĄCZONE
-notifications.status_granted_hint,You will receive browser alerts according to your choices below.,Będziesz otrzymywać powiadomienia zgodnie z poniższymi ustawieniami.
-notifications.status_denied_title,Browser notifications are blocked,Powiadomienia przeglądarki są zablokowane
-notifications.status_denied_hint,Notifications are blocked by your browser site settings. Click the lock/site icon next to the address bar to allow notifications.,Powiadomienia są zablokowane w ustawieniach witryny. Kliknij ikonę kłódki obok paska adresu, aby je włączyć.
-notifications.status_unsupported_title,Browser notifications unavailable,Powiadomienia przeglądarki niedostępne
-notifications.status_unsupported_hint,This browser environment does not support desktop/mobile Web Notifications. In-app alerts and freewheel sound remain active.,Ta przeglądarka nie obsługuje powiadomień Web Notifications. Alerty w aplikacji i dźwięk wolnobiegu działają nadal.
-notifications.status_default_title,Browser notifications are OFF,Powiadomienia przeglądarki są WYŁĄCZONE
-notifications.status_default_hint,Turn on browser notifications to get instant alerts when your bike is ready or the shop messages you.,Włącz powiadomienia przeglądarki, aby dostawać natychmiastowe alerty o gotowości roweru i nowych wiadomościach.
-notifications.heading,Notification Preferences,Ustawienia powiadomień
-notifications.subtitle,Choose when Bikefix alerts you in your browser while your bike is with the shop.,Wybierz, kiedy Bikefix ma wyświetlać powiadomienia w przeglądarce podczas naprawy roweru.
-notifications.open_ticket,Open Ticket →,Otwórz zgłoszenie →
-notifications.enable_btn,Enable Browser Notifications,Włącz powiadomienia przeglądarki
-notifications.send_test_btn,Send Test Alert,Wyślij testowe powiadomienie
-notifications.inbox_aria,Current Notifications,Bieżące powiadomienia
-notifications.current_alerts,Current Alerts,Bieżące alerty
-notifications.dismissed_hint,Dismissed alerts stay hidden from your dashboard until they are no longer relevant.,Zamknięte alerty pozostają ukryte na pulpicie, dopóki nie stracą ważności.
-notifications.dismissed_badge,Dismissed,Zamknięte
-notifications.view_link,View,Zobacz
-notifications.show_again,Show Again,Pokaż ponownie
-notifications.dismiss_btn,Dismiss,Zamknij
-notifications.save_done,Save Preferences & Done,Zapisz ustawienia i wróć
-notifications.turn_all_on,Turn All On (Default),Włącz wszystkie (domyślne)
-notifications.enabled_feedback,Browser notifications enabled! Choose which alerts you want below.,Powiadomienia przeglądarki włączone! Wybierz poniżej, jakie alerty chcesz otrzymywać.
-notifications.blocked_feedback,Notifications were blocked by the browser. Allow notifications in your browser site settings if you change your mind.,Powiadomienia zostały zablokowane przez przeglądarkę. Możesz je włączyć w ustawieniach witryny.
-notifications.test_title,Bikefix Alerts Active,Alerty Bikefix aktywne
-notifications.test_body,We will alert you according to your selected bike repair preferences.,Będziemy Cię powiadamiać zgodnie z wybranymi ustawieniami naprawy roweru.
-notifications.test_sent,Test browser alert sent!,Wysłano testowe powiadomienie!
-notifications.test_failed,Could not trigger test alert in this browser.,Nie udało się wysłać testowego powiadomienia w tej przeglądarce.
-notifications.hidden_feedback,Notification hidden from your dashboard. You can still see it here while it is relevant.,Powiadomienie ukryte na pulpicie. Nadal możesz je zobaczyć tutaj, dopóki jest aktualne.
-notifications.restored_feedback,Notification restored to your dashboard.,Przywrócono powiadomienie na pulpit.
-notifications.saved_feedback,Notification preferences saved!,Zapisano ustawienia powiadomień!
-notifications.all_on_feedback,All notification alerts turned on (default).,Włączono wszystkie powiadomienia (domyślne).
-invoice.workshop_fallback,Bikefix Workshop,Warsztat Bikefix
-invoice.bicycle_fallback,Bicycle,Rower
-invoice.vat_reg,VAT Reg:,NIP / VAT:
-invoice.doc_heading,INVOICE,FAKTURA
-invoice.status_paid,PAID,OPŁACONA
-invoice.status_due,BALANCE DUE,DO ZAPŁATY
-invoice.number_label,Invoice #,Faktura nr
-invoice.issue_date,Issue Date,Data wystawienia
-invoice.due_date,Due Date,Termin płatności
-invoice.job_ref,Job Ref,Nr zlecenia
-invoice.bill_to,Bill To,Nabywca
-invoice.walkin_customer,Walk-in Customer,Klient z ulicy
-invoice.bicycle_and_repair,Bicycle & Repair,Rower i naprawa
-invoice.frame_serial,Frame / Serial #:,Nr ramy / seryjny:
-invoice.work_notes,Work Notes:,Opis prac:
-invoice.col_item_desc,Item / Description,Pozycja / Opis
-invoice.col_qty,Qty,Ilość
-invoice.col_price,Price,Cena
-invoice.payment_received,Payment Received,Płatność otrzymana
-invoice.paid_summary,Paid {{amount}}{{via}}{{on}}.,Zapłacono {{amount}}{{via}}{{on}}.
-invoice.paid_via, via {{method}}, ({{method}})
-invoice.paid_on, on {{date}}, dnia {{date}}
-invoice.payment_details_terms,Payment Details & Terms,Warunki i dane płatności
-invoice.notes_heading,Notes,Uwagi
-invoice.parts_subtotal,Parts Subtotal,Suma części
-invoice.labour_subtotal,Labour Subtotal,Suma robocizny
-invoice.discount,Discount,Rabat
-invoice.net_ex_vat,Net (ex VAT),Netto (bez VAT)
-invoice.includes_vat,Includes VAT ({{rate}}%),W tym VAT ({{rate}}%)
-invoice.vat_rate,VAT ({{rate}}%),VAT ({{rate}}%)
-invoice.total,Total,Razem
-invoice.amount_paid,Amount Paid,Zapłacono
-invoice.balance_due,Balance Due,Pozostało do zapłaty
-invoice.thank_you,Thank you for riding with {{shopName}}.,Dziękujemy za skorzystanie z usług {{shopName}}.
-invoice.signed_off_label,Signed Off,Zatwierdzone
-invoice.track_repair_history,Track Repair & History,Śledź naprawę i historię
-invoice.scan_open_live,Scan to open your live job & messages,Zeskanuj, aby otworzyć zlecenie i wiadomości
-invoice.not_found_title,Invoice Not Found,Nie znaleziono faktury
-invoice.not_found_body,Could not find job {{jobId}} locally on this device.,Nie znaleziono zlecenia {{jobId}} lokalnie na tym urządzeniu.
-invoice.marked_paid,Marked Paid,Oznaczono jako opłaconą
-invoice.mark_as_paid,Mark as Paid,Oznacz jako opłaconą
-invoice.hide_settings,Hide Invoice Settings,Ukryj ustawienia faktury
-invoice.edit_details,Edit Invoice Details,Edytuj dane faktury
-invoice.print_pdf,Print / Save PDF,Drukuj / Zapisz PDF
-invoice.settings_heading,Invoice Settings,Ustawienia faktury
-invoice.invoice_number,Invoice Number,Numer faktury
-invoice.payment_status,Payment Status,Status płatności
-invoice.paid_in_full,Paid in full,Opłacona w całości
-invoice.payment_method,Payment Method,Metoda płatności
-invoice.select_method,-- Select method --,-- Wybierz metodę --
-invoice.method_card,Card,Karta
-invoice.method_cash,Cash,Gotówka
-invoice.method_bank_transfer,Bank Transfer,Przelew bankowy
-invoice.method_cycle_to_work,Cycle to Work,Program rowerowy
-invoice.method_other,Other,Inna
-invoice.paid_date,Paid Date,Data płatności
-invoice.discount_gbp,Discount (£),Rabat (£)
-invoice.vat_rate_pct,VAT Rate (%),Stawka VAT (%)
-invoice.vat_calculation,VAT Calculation,Naliczanie VAT
-invoice.vat_inclusive,Prices include VAT (UK retail),Ceny zawierają VAT (brutto)
-invoice.vat_exclusive,Add VAT on top,Dolicz VAT (netto)
-invoice.notes_warranty,Invoice Notes / Warranty (optional),Uwagi / Gwarancja na fakturze (opcjonalnie)
-invoice.notes_placeholder,e.g. All labour guaranteed for 30 days.,np. Gwarancja na usługę 30 dni.
-invoice.shop_billing_summary,Shop Billing Header (saved to Shop Profile for all invoices),Dane sprzedawcy (zapisane w profilu warsztatu dla wszystkich faktur)
-invoice.shop_business_address,Shop Business Address,Adres firmy
-invoice.shop_address_placeholder,"e.g. 42 Chalk Farm Road, London NW1 8AJ","np. ul. Rowerowa 12, 00-001 Warszawa"
-invoice.vat_reg_number,VAT Registration Number,Numer NIP / VAT
-invoice.vat_reg_placeholder,e.g. GB 123 4567 89,np. PL 1234567890
-invoice.payment_terms_bank,Payment Terms & Bank Details,Warunki płatności i numer konta
-invoice.payment_terms_placeholder,e.g. Due on collection; BACS: 00-00-00 / 12345678,np. Płatność przy odbiorze; konto: 00 0000 0000...
-invoice.save_details,Save Invoice Details,Zapisz dane faktury
-profile.device_connected,Device connected. Sync is ready (Channel {{code}}).,Urządzenie połączone. Synchronizacja gotowa (Kanał {{code}}).
-profile.subtitle,"Workshop role, contact info, and shop location. To sync or back up, open Data Sync.","Rola warsztatu, dane kontaktowe i lokalizacja. Aby zsynchronizować lub zrobić kopię, otwórz Synchronizację danych."
-profile.data_sync,Data Sync,Synchronizacja danych
-profile.shop_name,Bike Shop Name,Nazwa warsztatu
-profile.shop_name_placeholder,e.g. Camden Bikefix,np. Rowerowy Serwis Centrum
-profile.display_name_placeholder,Display Name,Wyświetlane imię
-profile.phone_optional,Phone (optional),Telefon (opcjonalnie)
-profile.opening_hours_placeholder,Monday to Saturday 10:00 - 5:00,Poniedziałek–Sobota 10:00–17:00
-profile.shop_address,Shop Address,Adres warsztatu
-profile.shop_address_placeholder,"e.g. 44 Emerald Street, WC1N 3QH","np. ul. Rowerowa 12, 00-001 Warszawa"
-profile.vat_number,VAT Number,Numer NIP / VAT
-profile.payment_terms_placeholder,e.g. Payment due on collection,np. Płatność przy odbiorze
-profile.default_ready_message,Default Ready Message,Domyślna wiadomość o gotowości
-profile.default_ready_placeholder,e.g. Your bike is ready for collection!,np. Twój rower jest gotowy do odbioru!
-profile.default_ready_hint,Shown to the customer when a job is moved to Ready. Pre-fills the ready message screen.,Pokazywana klientowi po oznaczeniu zlecenia jako Gotowe. Wstępnie wypełnia ekran wiadomości.
-profile.shop_location,Shop Location,Lokalizacja warsztatu
-profile.find_btn,Find,Znajdź
-profile.pick_location_map_title,Pick shop location on map,Wybierz lokalizację warsztatu na mapie
-profile.open_location_map_aria,Open Shop Location Map,Otwórz mapę lokalizacji warsztatu
-profile.area_label,Area:,Obszar:
-profile.location_code_label,Location code:,Kod lokalizacji:
-profile.enter_postcode_or_map,Enter a postcode or click the map button.,Wpisz kod pocztowy lub kliknij przycisk mapy.
-profile.set_shop_location,Set Shop Location,Ustaw lokalizację warsztatu
-profile.use_gps,Use GPS,Użyj GPS
-profile.selected_geohash,Selected geohash:,Wybrany geohash:
-profile.selected_location,Selected location:,Wybrana lokalizacja:
-profile.click_map_location,Click the map to set your location.,Kliknij na mapie, aby ustawić lokalizację.
-profile.save_local_profile,Save Local Profile,Zapisz profil lokalny
-profile.go_to_jobs,Go to Jobs,Przejdź do zleceń
-profile.saved_as,Saved profile as {{role}} ({{name}}).,Zapisano profil jako {{role}} ({{name}}).
-profile.conflict_resolved,Saved chosen shop details ({{details}}) and synced across devices.,Zapisano wybrane dane warsztatu ({{details}}) i zsynchronizowano między urządzeniami.
-profile.lookup_not_found,"Could not find ""{{query}}"". Try a UK postcode (e.g. NW1 8AF) or pick on the map.","Nie znaleziono „{{query}}”. Spróbuj innego kodu pocztowego lub wskaż na mapie."
-profile.gps_error,Could not read location. Check browser permissions or enter a postcode.,Nie udało się odczytać lokalizacji. Sprawdź uprawnienia przeglądarki lub wpisz kod pocztowy.
-chat.name_required,Please enter your name before sending a message.,Podaj swoje imię przed wysłaniem wiadomości.
-chat.voice_record_error,Could not record voice note.,Nie udało się nagrać wiadomości głosowej.
-chat.joined_banner,Joined chat: {{title}},Dołączono do czatu: {{title}}
-chat.join_link_error,Could not join chat link.,Nie udało się otworzyć linku czatu.
-chat.active_conv_aria,Active Conversation,Aktywna rozmowa
-chat.scan_qr_hint,Scan this QR code or open the link below to start chatting.,Zeskanuj ten kod QR lub otwórz link poniżej, aby rozpocząć czat.
-chat.copy_btn,Copy,Kopiuj
-chat.enable_qr_hint,Enable sharing on this job to create a private chat QR code & link.,Włącz udostępnianie zlecenia, aby utworzyć prywatny kod QR i link czatu.
-chat.enable_share_qr,Enable Share QR,Włącz udostępnianie QR
-chat.ended_placeholder,Conversation ended,Rozmowa zakończona
-chat.write_placeholder,Write a message...,Napisz wiadomość…
-chat.shop_on_map_aria,Bike shop on map,Warsztat rowerowy na mapie
-chat.message_shop,Message Shop,Napisz do warsztatu
-chat.conversations_aria,Conversations,Rozmowy
-chat.empty_list,No conversations yet. Message on a job or click + Share Chat QR to start a chat via QR code or link.,Brak rozmów. Napisz w zleceniu lub kliknij + Udostępnij QR czatu, aby rozpocząć rozmowę.
-chat.ended_badge,Ended,Zakończono
-chat.opens_job_aria,Opens Job,Otwiera zlecenie
-chat.job_btn,Job,Zlecenie
-chat.direct_chat,Direct Chat,Czat bezpośredni
-chat.no_messages_yet,No messages yet,Brak wiadomości
-chat.mute_sounds,Mute chat sounds,Wycisz dźwięki czatu
-chat.unmute_sounds,Unmute chat sounds,Włącz dźwięki czatu
-chat.new_qr_heading,New Conversation QR & Link,Kod QR i link nowej rozmowy
-chat.new_qr_hint,Generate a shareable QR code and link someone can scan or open to start a new chat with you.,Wygeneruj kod QR i link, który ktoś może zeskanować, aby rozpocząć z Tobą nowy czat.
-chat.qr_topic_placeholder,Topic or name (optional),Temat lub nazwa (opcjonalnie)
-chat.qr_topic_aria,Chat QR topic or name,Temat lub nazwa kodu QR czatu
-chat.share_chat_qr,+ Share Chat QR,+ Udostępnij QR czatu
-chat.hide_qr,Hide QR,Ukryj QR
-chat.share_qr,Share QR,Udostępnij QR
-chat.conversation_fallback,Conversation,Rozmowa
-chat.delete_conversation,Delete conversation,Usuń rozmowę
-chat.started_local_chat,"Started local chat for {{shopName}}. Share the QR link if they haven't enabled encrypted map inbox yet.","Rozpoczęto lokalny czat dla {{shopName}}. Udostępnij link QR, jeśli warsztat nie włączył jeszcze szyfrowanej skrzynki."
-chat.encrypted_chat_opened,Encrypted chat opened with {{shopName}}.,Otwarto szyfrowany czat z {{shopName}}.
-chat.start_shop_error,Could not start chat with this bike shop.,Nie udało się rozpocząć czatu z tym warsztatem.
-chat.qr_ready_banner,Chat QR code ready! Share the QR or link to start chatting.,Kod QR czatu gotowy! Udostępnij kod lub link, aby rozpocząć rozmowę.
-chat.link_copied,Chat link copied!,Skopiowano link czatu!
-sync.heading,Data Sync & Backup,Synchronizacja danych i kopia zapasowa
-sync.profile_role_btn,Profile & Role,Profil i rola
-sync.jobs_btn,Jobs,Zlecenia
-sync.subtitle,"Your data stays on this device. Sync it across your devices when you're ready.",Twoje dane zostają na tym urządzeniu. Zsynchronizuj je między urządzeniami, gdy będziesz gotowy.
-sync.pairing_loading,Syncing data from your other device…,Synchronizowanie danych z drugiego urządzenia…
-sync.paired_ready,Device Paired & Ready,Urządzenie sparowane i gotowe
-sync.paired_kept_local,Synced with your workshop while keeping this device’s existing role and name.,Zsynchronizowano z warsztatem z zachowaniem dotychczasowej roli i imienia tego urządzenia.
-sync.paired_cloned,Set up just like the device you were just using — no need to retype anything. You can change the role or name for this device anytime.,Skonfigurowano tak samo jak poprzednie urządzenie — bez ponownego wpisywania. Rolę i imię możesz zmienić w każdej chwili.
-sync.continue_my_bikes,Continue to My Bikes →,Przejdź do Moich rowerów →
-sync.continue_workshop,Continue to Workshop →,Przejdź do Warsztatu →
-sync.hide_identity_opts,Hide Role & Name Options,Ukryj opcje roli i imienia
-sync.change_identity_opts,Change Role or Name for This Device,Zmień rolę lub imię na tym urządzeniu
-sync.identity_local_only,Only changes this device — your shop details and other devices stay untouched.,Zmienia tylko to urządzenie — dane warsztatu i pozostałe urządzenia pozostają bez zmian.
-sync.enter_name_device,Enter your name (this device),Wpisz swoje imię (to urządzenie)
-sync.save_identity_device,Save Role & Name for This Device,Zapisz rolę i imię na tym urządzeniu
-sync.public_map_heading,Public Map Listing (Cloud),Wizytówka na mapie publicznej (Chmura)
-sync.public_map_hint,"Your bike shop will not be listed on the public map until you set your location, add opening hours, add at least one item to your Customer Menu, and sync it to the cloud.","Twój warsztat nie pojawi się na publicznej mapie, dopóki nie ustawisz lokalizacji, godzin otwarcia, przynajmniej jednej pozycji w cenniku klienta i nie zsynchronizujesz danych z chmurą."
-sync.sync_public_btn,Sync Customer Menu & Opening Hours to Cloud,Synchronizuj cennik i godziny otwarcia z chmurą
-sync.remove_public_title,Remove your public shop listing from the cloud,Usuń publiczną wizytówkę warsztatu z chmury
-sync.remove_public_btn,Remove Public Data,Usuń dane publiczne
-sync.passphrase_heading,Sync Passphrase,Hasło synchronizacji
-sync.passphrase_hint,Use the same passphrase on each device to sync your data.,Użyj tego samego hasła na każdym urządzeniu, aby synchronizować dane.
-sync.passphrase_placeholder,Enter or create a passphrase...,Wpisz lub utwórz hasło…
-sync.hide_btn,Hide,Ukryj
-sync.show_btn,Show,Pokaż
-sync.generate_passphrase,Generate Passphrase,Wygeneruj hasło
-sync.save_passphrase,Save Passphrase,Zapisz hasło
-sync.passphrase_saved,Passphrase saved on this device,Hasło zapisane na tym urządzeniu
-sync.cloud_heading,Cloud Sync Across Devices,Synchronizacja w chmurze między urządzeniami
-sync.cloud_hint,Sync updates across your devices in real time.,Synchronizuj zmiany między urządzeniami w czasie rzeczywistym.
-sync.enable_cloud,Enable Cloud Sync,Włącz synchronizację w chmurze
-sync.pair_heading,Pair / Add Another Device,Sparuj / Dodaj kolejne urządzenie
-sync.pair_hint,"Show the code, link, and QR to connect another device.","Pokaż kod, link i kod QR, aby połączyć kolejne urządzenie."
-sync.pair_toggle,Pair Another Device,Sparuj kolejne urządzenie
-sync.cloud_backup_active,Cloud Backup Active,Kopia w chmurze aktywna
-sync.channel_id_hint,"Channel Identifier: {{code}} • Toggle ""Pair Another Device"" above to connect a phone, tablet, or second computer.","ID kanału: {{code}} • Włącz „Sparuj kolejne urządzenie” powyżej, aby podłączyć telefon, tablet lub drugi komputer."
-sync.code_label,Sync code (use on each device),Kod synchronizacji (użyj na każdym urządzeniu)
-sync.save_sync_code,Save & Sync Code,Zapisz i zsynchronizuj kod
-sync.new_code,New Code,Nowy kod
-sync.copy_code,Copy Code,Kopiuj kod
-sync.copy_pairing_link,Copy Device Pairing Link,Kopiuj link parowania urządzenia
-sync.save_passphrase_for_qr,Save a passphrase to create a pairing link and QR code.,Zapisz hasło, aby wygenerować link parowania i kod QR.
-sync.scan_to_pair,Scan to pair a device,Zeskanuj, aby sparować urządzenie
-sync.qr_clone_hint,Sets up the new device just like this one ({{who}}) with all your synced data ready — no retyping. They can switch role or name anytime.,Konfiguruje nowe urządzenie tak samo jak to ({{who}}) ze wszystkimi danymi — bez wpisywania. Rolę i imię można zmienić w każdej chwili.
-sync.qr_auto_hint,Sets up sync automatically on the scanned device.,Automatycznie konfiguruje synchronizację na zeskanowanym urządzeniu.
-sync.sync_now_btn,Sync Now (Pull & Merge All Devices),Synchronizuj teraz (Pobierz i scal urządzenia)
-sync.lan_heading,Local Wi-Fi Sync (No Cloud / No Firebase),Lokalna synchronizacja Wi-Fi (Bez chmury / Firebase)
-sync.enable_lan,Enable LAN Sync,Włącz synchronizację LAN
-sync.lan_hint,"Sync workshop devices over local Wi-Fi using a relay on the reception PC or a Raspberry Pi. When enabled, Bikefix looks for the node on this device and checks shared workshop addresses.","Synchronizuj urządzenia warsztatu po lokalnym Wi-Fi przez przekaźnik na komputerze w recepcji lub Raspberry Pi."
-sync.find_lan_node,Find LAN Node,Znajdź węzeł LAN
-sync.save_test_lan,Save & Test LAN,Zapisz i przetestuj LAN
-sync.conflict_heading,Merge Conflict Handling (This Device Only),Obsługa konfliktów scalania (tylko to urządzenie)
-sync.conflict_hint,"New items added on different devices are always merged together. Choose what happens on this device if the same shop detail, part, page, bike, or job was edited on two devices before syncing (saved only on this device):","Nowe elementy z różnych urządzeń są zawsze łączone. Wybierz, co zrobić na tym urządzeniu, jeśli ten sam wpis został zmieniony na dwóch urządzeniach przed synchronizacją:"
-sync.conflict_local_label,Prefer Local (Default),Preferuj lokalne (domyślne)
-sync.conflict_local_desc,Keep this device’s edits on conflicts. Non-conflicting cloud updates still sync automatically.,Zachowaj zmiany z tego urządzenia w razie konfliktu. Pozostałe zmiany z chmury nadal synchronizują się automatycznie.
-sync.conflict_cloud_label,Prefer Cloud,Preferuj chmurę
-sync.conflict_cloud_desc,Let the synced cloud/other device version win when conflicting edits occur.,Wybieraj wersję z chmury / innego urządzenia w razie konfliktu.
-sync.conflict_ask_label,Ask Me,Pytaj mnie
-sync.conflict_ask_desc,Pause and ask me to pick between this device and the cloud for each conflict.,Zatrzymaj i zapytaj, którą wersję zachować dla każdego konfliktu.
-sync.cached_shops_heading,Cached Bike Shops ({{count}}),Zapisane warsztaty w pamięci podręcznej ({{count}})
-sync.cached_shops_hint,Verified public menus & pages saved locally on this device for fast offline browsing{{size}}. Downloadable in Bikefix backup format and importable as your own data.,Zweryfikowane publiczne cenniki i strony zapisane lokalnie dla szybkiego przeglądania offline{{size}}.
-sync.download_cache,Download Cache,Pobierz pamięć podręczną
-sync.refresh_all,Refresh All,Odśwież wszystkie
-sync.clear_all_cache,Clear All Cache,Wyczyść pamięć podręczną
-sync.no_cached_staff,No cached external bike shops on this device.,Brak zapisanych zewnętrznych warsztatów na tym urządzeniu.
-sync.no_cached_customer,No cached shops. Select one on the home page or download nearby shops for offline use.,Brak zapisanych warsztatów. Wybierz warsztat na stronie głównej lub pobierz pobliskie do użytku offline.
-sync.selected_badge,Selected,Wybrany
-sync.select_btn,Select,Wybierz
-sync.download_btn,Download,Pobierz
-sync.refresh_btn,Refresh,Odśwież
-sync.remove_btn,Remove,Usuń
-sync.device_id_label,Device sync ID,ID synchronizacji urządzenia
-sync.this_device,This device,To urządzenie
-sync.channel_owner,Channel Owner,Właściciel kanału
-sync.paired_device,Paired Device,Sparowane urządzenie
-sync.authorized,Authorized,Autoryzowane
-sync.revoked,Revoked,Odwołane
-sync.revoke_btn,Revoke,Odwołaj
-sync.connected_devices,Connected Devices,Połączone urządzenia
-sync.gen_new_recovery,Generate New Recovery Code,Wygeneruj nowy kod odzyskiwania
-sync.gen_recovery,Generate Recovery Code,Wygeneruj kod odzyskiwania
-sync.owner_controls_hint,Owner-only controls are available on this device. Revocation immediately removes authorization to sync.,Na tym urządzeniu dostępne są opcje właściciela. Odwołanie natychmiast odbiera dostęp do synchronizacji.
-sync.becomes_owner_hint,Once Cloud or LAN Sync is active, this device becomes the Channel Owner.,Po włączeniu synchronizacji w chmurze lub LAN to urządzenie stanie się właścicielem kanału.
-sync.owner_revokes_hint,The channel owner controls device revocation.,Właściciel kanału zarządza odwoływaniem urządzeń.
-sync.recovery_configured_hint, An offline Recovery Code is configured., Skonfigurowano kod odzyskiwania offline.
-sync.recovery_generate_hint, Generate and securely store an offline Recovery Code before revoking devices., Wygeneruj i bezpiecznie zapisz kod odzyskiwania offline przed odwoływaniem urządzeń.
-sync.onetime_recovery_title,One-Time Offline Recovery Code,Jednorazowy kod odzyskiwania offline
-sync.onetime_recovery_hint,(save safely — shown once; protects device revocation & Owner key recovery):,(zapisz bezpiecznie — pokazywany raz; chroni odwoływanie urządzeń i odzyskiwanie klucza właściciela):
-sync.i_saved_it,I Saved It,Zapisałem kod
-sync.restore_owner_title,Restore shop owner access:,Przywróć dostęp właściciela warsztatu:
-sync.restore_owner_hint,Enter your 24-digit recovery code to restore owner and storefront access on this device.,Wpisz 24-cyfrowy kod odzyskiwania, aby przywrócić uprawnienia właściciela na tym urządzeniu.
-sync.recovery_placeholder,24-digit Recovery Code (dashes optional),24-cyfrowy kod odzyskiwania (myślniki opcjonalne)
-sync.restore_access_btn,Restore Access,Przywróć dostęp
-sync.revoke_target_title,Revoke {{label}},Odwołaj {{label}}
-sync.revoke_target_hint,Enter your 24-digit recovery code to remove this device and update the sync passphrase.,Wpisz 24-cyfrowy kod odzyskiwania, aby usunąć to urządzenie i zaktualizować hasło synchronizacji.
-sync.revoking_btn,Revoking...,Odwoływanie…
-sync.confirm_revoke_btn,Confirm Revoke,Potwierdź odwołanie
-sync.no_paired_devices,No paired devices found yet.,Nie znaleziono jeszcze sparowanych urządzeń.
-sync.local_storage_label,Local Storage:,Pamięć lokalna:
-sync.storage_protected,Protected against browser eviction,Chroniona przed czyszczeniem przeglądarki
-sync.storage_best_effort,Best-effort browser storage,Standardowa pamięć przeglądarki
-sync.request_persistent,Request Persistent Storage,Poproś o trwałą pamięć
-sync.offline_queued,{{count}} offline update(s) queued for automatic sync on reconnect.,{{count}} zmian offline w kolejce do automatycznej synchronizacji po połączeniu.
-sync.retry_now,Retry Now,Ponów teraz
-sync.backup_heading,Local JSON Backup,Lokalna kopia zapasowa JSON
-sync.backup_passphrase_label,Backup passphrase (recommended; preserves shop publishing access),Hasło kopii zapasowej (zalecane; zachowuje dostęp do publikowania warsztatu)
-sync.backup_passphrase_placeholder,Optional passphrase,Opcjonalne hasło
-sync.export_json_backup,Export JSON Backup,Eksportuj kopię JSON
-sync.import_backup_file,Import Backup File,Importuj plik kopii
-sync.choose_import_heading,Choose what to import,Wybierz co zaimportować
-sync.select_all,Select All,Zaznacz wszystko
-sync.select_none,Select None,Odznacz wszystko
-sync.import_selected,Import Selected ({{count}}),Importuj wybrane ({{count}})
-sync.import_profile_label,Local Profile & Shop Details,Profil lokalny i dane warsztatu
-sync.import_parts_label,Parts & Pricing Catalogue,Katalog części i cennik
-sync.import_bikes_label,Bikes & Service History,Rowery i historia serwisowa
-sync.import_customers_label,Customers Directory,Katalog klientów
-sync.import_jobs_label,Repair Jobs & Logs,Zlecenia naprawy i dzienniki
-sync.import_settings_label,App Preferences & Location,Ustawienia aplikacji i lokalizacja
-sync.import_sync_label,Sync Settings,Ustawienia synchronizacji
-sync.import_key_label,Shop access key,Klucz dostępu warsztatu
-sync.import_none_in_file,None in file,Brak w pliku
-common.done,Done,Gotowe
-common.copied,Copied!,Skopiowano!
-error.missing_passphrase_backup,"This backup{{filePart}} needs a passphrase. Enter it above, then select the file again.","Ta kopia zapasowa{{filePart}} wymaga hasła. Wpisz je powyżej i wybierz plik ponownie."
-error.missing_passphrase_shared_job,Enter the share key from your bike shop to open this job.,Wpisz klucz udostępnienia z warsztatu, aby otworzyć to zlecenie.
-error.missing_passphrase_generic,Enter and save your sync passphrase first.,Najpierw wpisz i zapisz hasło synchronizacji.
-error.wrong_passphrase_backup,Wrong passphrase{{filePart}}. Check for typos and try again.,Nieprawidłowe hasło{{filePart}}. Sprawdź literówki i spróbuj ponownie.
-error.wrong_passphrase_shared_job,Wrong share key. Check it with your bike shop and try again.,Nieprawidłowy klucz udostępnienia. Zweryfikuj go w warsztacie i spróbuj ponownie.
-error.wrong_passphrase_pairing,Wrong passphrase in the pairing link. Ask your workshop for a new QR code.,Nieprawidłowe hasło w linku parowania. Poproś warsztat o nowy kod QR.
-error.wrong_passphrase_lan,Wrong passphrase. Check that both devices use the same one.,Nieprawidłowe hasło. Sprawdź, czy oba urządzenia używają tego samego hasła.
-error.wrong_passphrase_channel,Wrong passphrase{{channelPart}}. Check for typos and try again.,Nieprawidłowe hasło{{channelPart}}. Sprawdź literówki i spróbuj ponownie.
-error.incomplete_pairing_link,Incomplete pairing link. Scan the QR code again.,Niekompletny link parowania. Zeskanuj kod QR ponownie.
-error.corrupted_backup,Could not open{{filePart}} — it may be corrupted or incomplete.,Nie udało się otworzyć{{filePart}} — plik może być uszkodzony lub niekompletny.
-error.corrupted_sync,Sync data may be corrupted or incomplete.,Dane synchronizacji mogą być uszkodzone lub niekompletne.
-error.invalid_json_backup,Could not read{{filePart}} — it is not a valid Bikefix JSON backup file.,Nie udało się odczytać{{filePart}} — to nie jest poprawny plik kopii zapasowej Bikefix JSON.
-error.invalid_json_generic,Data format was invalid or corrupted JSON.,Nieprawidłowy lub uszkodzony format danych JSON.
-error.invalid_signature,This data could not be verified and was not loaded.,Nie udało się zweryfikować tych danych — nie zostały wczytane.
-error.lan_not_paired,This device is not paired with the local server. Scan a new QR code from the workshop device.,To urządzenie nie jest sparowane z serwerem lokalnym. Zeskanuj nowy kod QR z urządzenia warsztatu.
-error.owner_only,Only the shop owner can make this change.,Tylko właściciel warsztatu może wprowadzić tę zmianę.
-error.not_allowed,This device is not allowed to perform that action.,To urządzenie nie ma uprawnień do wykonania tej akcji.
-error.storage_full,Browser storage is full. Clear cached bike shops or free up browser storage and try again.,Pamięć przeglądarki jest pełna. Wyczyść zapisane warsztaty lub zwolnij miejsce i spróbuj ponownie.
-error.shared_job_not_found,Shared job not found — double-check the Share ID or ask your bike shop to re-share the link.,Nie znaleziono udostępnionego zlecenia — sprawdź ID lub poproś warsztat o ponowne udostępnienie linku.
-error.lan_unreachable,Could not reach the Local LAN Sync server{{urlPart}}. Make sure the server is running and this device is on the same Wi-Fi network.,Nie można połączyć się z serwerem lokalnej synchronizacji LAN{{urlPart}}. Upewnij się, że serwer działa i jesteś w tej samej sieci Wi-Fi.
-error.shared_job_offline,Could not reach the cloud to load this shared job — check your internet connection and try again.,Brak połączenia z chmurą do wczytania zlecenia — sprawdź internet i spróbuj ponownie.
-error.sync_server_unreachable,Could not reach the sync server — check your internet or Wi-Fi connection and try again.,Brak połączenia z serwerem synchronizacji — sprawdź internet lub Wi-Fi i spróbuj ponownie.
-error.unexpected,An unexpected error occurred. Please try again.,Wystąpił nieoczekiwany błąd. Spróbuj ponownie.
-feature.custReminders.title,Bike Maintenance Reminders & Care Log,Przypomnienia o konserwacji i dziennik roweru
-feature.custReminders.desc,"Interval reminders per bike (oil chain, check chain wear, tyre pressure), quick 1-tap care logs, and overdue alerts.","Przypomnienia okresowe dla roweru (smarowanie łańcucha, zużycie łańcucha, ciśnienie w oponach) oraz szybkie wpisy."
-feature.custPassport.title,Printable Bike Passport & Spend Summary,Paszport roweru do druku i podsumowanie wydatków
-feature.custPassport.desc,Shows total logged maintenance spend and lets you print a framed ownership & verified history passport.,Pokazuje łączne koszty serwisu i pozwala wydrukować paszport właściciela ze zweryfikowaną historią.
-feature.custSeasonalAlerts.title,Seasonal Care Tips & Annual Spend Insights,Porady sezonowe i roczne podsumowanie wydatków
-feature.custSeasonalAlerts.desc,Shows a gentle seasonal maintenance tip (winter wet-lube / summer wear check) and this-year spend.,Pokazuje sezonowe wskazówki konserwacyjne i tegoroczne wydatki na serwis.
-feature.mechBundles.title,1-Tap Repair Bundles & Macros,Szybkie pakiety napraw i makra
-feature.mechBundles.desc,"Quick workshop buttons (Puncture £20, Gear Tune £25, Brake Service £30, Safety Check £35) inside job detail.","Szybkie przyciski warsztatowe (Przebita dętka, Regulacja przerzutek, Serwis hamulców, Przegląd) na stronie zlecenia."
-feature.mechBenchChecklist.title,"Bench Safety Checklist, Spec Recall & Next-Check Sign-Off","Lista kontrolna bezpieczeństwa, historia części i zalecenia"
-feature.mechBenchChecklist.desc,"Brakes/chain/tyres quick checks, past parts fitted on the bike, and optional rider next-check reminder on Sign-Off.","Szybka kontrola hamulców/łańcucha/opon, wcześniej montowane części oraz przypomnienie przy zatwierdzaniu."
-feature.mechChatTemplates.title,Quick Reply Templates & Voice Dictation,Szablony szybkich odpowiedzi i dyktowanie głosowe
-feature.mechChatTemplates.desc,1-tap quote & status reply chips in Job Chat plus microphone voice-to-note dictation on workshop logs.,Przyciski szybkich odpowiedzi w czacie zlecenia oraz dyktowanie notatek głosowych.
-feature.jobActivityLogs.title,Activity & Workshop Logs on Job Page,Dziennik aktywności na stronie zlecenia
-feature.jobActivityLogs.desc,Shows the Activity & Workshop Logs card on each job page for recording and viewing workshop progress notes.,Pokazuje kartę dziennika aktywności na stronie każdego zlecenia.
-feature.recCollectionAlerts.title,Overdue Collection Follow-Ups & Courtesy Loaner Tag,Przypomnienia o odbiorze i oznaczenie roweru zastępczego
-feature.recCollectionAlerts.desc,Highlights bikes waiting Ready for 3+ days and tracks shop loaner bikes or courtesy locks during handover.,Wyróżnia rowery gotowe do odbioru od ponad 3 dni i śledzi wypożyczone rowery/zapięcia zastępcze.
-feature.recDeskSummary.title,Daily Front-Desk Counter Summary,Dzienne podsumowanie recepcji
-feature.recDeskSummary.desc,"Shows a compact strip for today’s check-ins, unpaid vs. paid Ready jobs, and completed collections.","Pokazuje pasek podsumowania dzisiejszych przyjęć, nieopłaconych i opłaconych zleceń oraz odbiorów."
-feature.recCustomerRecall.title,Returning Customer Visit Recall & Loaner Handover Prompt,Historia wizyt stałego klienta i przypomnienie o zwrocie sprzętu
-feature.recCustomerRecall.desc,Highlights prior workshop visits on jobs and reminds staff to collect courtesy loaners at handover.,Pokazuje wcześniejsze wizyty klienta w zleceniu i przypomina o odbiorze sprzętu zastępczego.
-feature.shopQueueLoad.title,Workshop Queue Busyness Badge,Wskaźnik obłożenia warsztatu
-feature.shopQueueLoad.desc,Displays a live To-Do workload indicator (Light / Moderate / Busy Queue) on your workshop dashboard.,Wyświetla wskaźnik obciążenia pracą (Małe / Średnie / Duże) na pulpicie warsztatu.
-feature.shopBookingTriage.title,Pre-Booking Triage Questions,Pytania wstępne przy rezerwacji
-feature.shopBookingTriage.desc,"Adds quick equipment questions (Tubeless tyres, E-Bike battery key, Lock included) to the new-job booking form.","Dodaje szybkie pytania o wyposażenie (opony bezdętkowe, kluczyk baterii e-bike, zapięcie) do formularza rezerwacji."
-feature.shopAutoAcceptBookings.title,Instant Booking,Natychmiastowa rezerwacja
-feature.shopAutoAcceptBookings.desc,Customer bookings arrive already confirmed with their preferred drop-off time instead of waiting in Pending Approval. You can still reschedule or cancel any booking once it arrives.,Rezerwacje klientów są automatycznie potwierdzane z ich preferowanym terminem zamiast czekać na akceptację. Nadal możesz je przełożyć lub anulować.
-desk_qr.heading,Walk-in check-in QR,Kod QR rejestracji na miejscu
-desk_qr.subtitle,Single-use QR. A fresh code appears after each check-in.,Jednorazowy kod QR. Po każdej rejestracji pojawia się nowy kod.
-desk_qr.placard_subtitle,Walk-In Bike Repair Check-In — Ticket #{{code}},Rejestracja naprawy roweru na miejscu — Zgłoszenie #{{code}}
-desk_qr.step_1,Scan with your phone camera. No app or account needed.,Zeskanuj aparatem telefonu. Aplikacja ani konto nie są wymagane.
-desk_qr.step_2,Ticket #{{code}} opens at the desk.,Zgłoszenie #{{code}} otwiera się w recepcji.
-desk_qr.step_3,Hand over your bike; the team will message you when it's ready.,Zostaw rower; warsztat wyśle Ci wiadomość, gdy będzie gotowy.
-desk_qr.print_ticket_qr,Print Ticket QR,Drukuj kod QR zgłoszenia
-desk_qr.hide_print_preview,Hide Print Preview,Ukryj podgląd wydruku
-desk_qr.preparing,Preparing your shop for walk-in check-in…,Przygotowywanie warsztatu do rejestracji na miejscu…
-desk_qr.waiting_heading,Waiting for Ticket #{{code}} to be scanned.,Oczekiwanie na zeskanowanie zgłoszenia #{{code}}.
-desk_qr.waiting_hint,"It opens here, then a fresh QR appears for the next customer.","Otworzy się tutaj, a następnie pojawi się nowy kod QR dla kolejnego klienta."
-desk_qr.unlisted_hint, (Unlisted mode: booking key embedded in QR.), (Tryb niepubliczny: klucz rezerwacji osadzony w QR.)
-desk_qr.scan_caption,Ask the customer to scan Ticket #{{code}} with their phone.,Poproś klienta o zeskanowanie zgłoszenia #{{code}} telefonem.
-desk_qr.copy_link,Copy Check-In Link,Kopiuj link rejestracji
-desk_qr.new_unique_qr,New Unique QR,Nowy unikalny QR
-desk_qr.print_qr,Print QR,Drukuj QR
-desk_qr.unique_link_label,Unique Single-Use Check-In Link (Ticket #{{code}}),Jednorazowy link rejestracji (Zgłoszenie #{{code}})
-share_modal.heading,Customer Tracking QR: {{jobName}},Kod QR śledzenia dla klienta: {{jobName}}
-share_modal.offline_hint,Offline. Scan or print now; the job will sync when you're back online.,Tryb offline. Zeskanuj lub wydrukuj teraz; zlecenie zsynchronizuje się po powrocie połączenia.
-share_modal.scan_caption,Scan to track the repair and message the workshop.,Zeskanuj, aby śledzić naprawę i pisać z warsztatem.
-share_modal.copy_tracking_link,Copy Tracking Link,Kopiuj link śledzenia
-share_modal.print_receipt_qr,Print Receipt (with QR),Drukuj potwierdzenie (z QR)
-share_modal.print_frame_tag,Print Frame Tag,Drukuj zawieszkę na ramę
-share_modal.customer_link_label,Customer tracking & chat link,Link śledzenia i czatu dla klienta
-share_modal.staff_details_summary,Staff access details,Dostęp dla personelu
-share_modal.staff_details_hint,Share this link only with staff who need to edit the job.,Udostępniaj ten link wyłącznie pracownikom, którzy mają edytować zlecenie.
-share_modal.co_mechanic_link,Co-Mechanic / Editor Link,Link dla mechanika / współedytora
-share_modal.doc_id_label,Share Document ID,ID dokumentu udostępnienia
-share_modal.access_key_label,Job access key,Klucz dostępu do zlecenia
-share_modal.gen_invite_btn,Generate Single-Use Co-Editor Invite Token,Wygeneruj jednorazowy token zaproszenia współedytora
-share_modal.preparing_link,Preparing share link...,Przygotowywanie linku udostępniania…
-share_modal.generating_invite,Generating signed single-use invite token...,Generowanie jednorazowego tokenu zaproszenia…
-share_modal.invite_link_prefix,Single-use invite link:,Jednorazowy link zaproszenia:
-share_modal.invite_error,Could not create cloud token: {{message}},Nie udało się utworzyć tokenu w chmurze: {{message}}
-bikes.add_heading,Add a Bike,Dodaj rower
-bikes.colour_label,Colour,Kolor
-bikes.owner_cyclist,Owner / Cyclist Name,Właściciel / Rowerzysta
-bikes.owner_customer,Owner / Customer Name,Właściciel / Klient
-bikes.owner_placeholder,Owner name,Imię właściciela
-bikes.phone_reception,Phone Number (for reception),Numer telefonu (dla recepcji)
-bikes.frame_or_notes,Frame / Serial Number or Notes (optional),Nr ramy / seryjny lub notatki (opcjonalnie)
-bikes.notes_placeholder,"e.g. 6-speed, Marathon Plus tyres","np. 6-biegowy, opony Marathon Plus"
-bikes.save_bike,Save Bike,Zapisz rower
-bikes.heading,Bikes,Rowery
-bikes.import_history_btn,Import Bike History,Importuj historię roweru
-bikes.show_bikes,Show Bikes,Pokaż rowery
-bikes.empty_list,"No bikes yet. Add one, or create a job to save it for next time.","Brak rowerów. Dodaj rower lub utwórz zlecenie, aby zapisać go na przyszłość."
-bikes.close_edit,Close Edit,Zamknij edycję
-bikes.edit_btn,Edit,Edytuj
-bikes.add_job_btn,+ Job,+ Zlecenie
-bikes.history_btn,History ({{count}}),Historia ({{count}})
-bikes.edit_heading,Edit Bike,Edytuj rower
-bikes.history_drawer_heading,Bike History & Past Jobs Done,Historia roweru i wykonane naprawy
-bikes.history_what_done,What was done? (e.g. New chain & tyres),Co zostało zrobione? (np. Nowy łańcuch i opony)
-bikes.history_notes_placeholder,Notes / Shop / Mileage (optional),Notatki / Warsztat / Przebieg (opcjonalnie)
-bikes.import_history_file,Import History File,Importuj plik historii
-bikes.no_history_yet,No bike history yet.,Brak historii roweru.
-bikes.show_more_bikes,Show more bikes ({{remaining}} remaining),Pokaż więcej rowerów (pozostało {{remaining}})
-bikes.total_bikes,Total Bikes: {{count}},Łącznie rowerów: {{count}}
-bikes.close_bike_form,Close Bike Form,Zamknij formularz roweru
-bikes.add_bike_btn,+ Add Bike,+ Dodaj rower
-bikes.updated_banner,"Updated bike ""{{bike}}""!","Zaktualizowano rower „{{bike}}”!"
-bikes.saved_banner,"Saved bike ""{{bike}}"" locally!","Zapisano rower „{{bike}}” lokalnie!"
-bikes.logged_care_banner,"Logged ""{{title}}"" to bike history!","Zapisano „{{title}}” w historii roweru!"
-bikes.added_reminder_banner,"Added maintenance reminder: ""{{title}}"" (every {{days}}d).","Dodano przypomnienie o serwisie: „{{title}}” (co {{days}} dni)."
-bikes.completed_reminder_banner,Completed maintenance reminder & logged to bike history!,Ukończono przypomnienie i zapisano w historii roweru!
-pages.heading,Shop Page Content,Treść stron warsztatu
-pages.preview_storefront,Preview Storefront,Podgląd wizytówki
-pages.booking_url_label,Booking URL:,Link do rezerwacji:
-pages.public_share_heading,Public Share (Signed Only):,Publiczne udostępnienie (tylko podpisane):
-pages.set_map_pin,Set Map Pin,Ustaw pinezkę na mapie
-pages.publish_public_btn,Publish Public Share,Opublikuj wizytówkę
-pages.private_data_heading,Private shop data:,Prywatne dane warsztatu:
-pages.private_data_hint,"Drafts, jobs, bikes, and customers stay in","Szkice, zlecenia, rowery i klienci zostają w"
-pages.empty_list,No shop page content added yet.,Nie dodano jeszcze żadnych stron warsztatu.
-pages.published_badge,Published,Opublikowana
-pages.untitled,Untitled,Bez tytułu
-pages.publish_btn,Publish,Opublikuj
-pages.unpublish_btn,Unpublish,Cofnij publikację
-pages.url_label,Page URL,Adres URL strony
-pages.title_label,Title,Tytuł
-pages.title_placeholder,"e.g. Opening Hours, Workshop Specials","np. Godziny otwarcia, Promocje serwisu"
-pages.weight_label,Order / Weight,Kolejność / Waga
-pages.content_label,Content (Markdown — safe for customers),Treść (Markdown — bezpieczna dla klientów)
-pages.image_url_label,Image URL (optional),URL obrazka (opcjonalnie)
-pages.image_url_placeholder,https://... or upload below,https://... lub wgraj poniżej
-pages.upload_image_label,Upload Image (Max 1024px),Wgraj obrazek (maks. 1024px)
-pages.aspect_ratio_label,Aspect Ratio,Proporcje
-pages.black_and_white,Black & White,Czarno-białe
-pages.crop_horizontal,Crop Horizontal,Kadrowanie poziome
-pages.crop_vertical,Crop Vertical,Kadrowanie pionowe
-pages.published_checkbox_hint,(public on storefront; uncheck to keep it private in your backup),(widoczne na wizytówce; odznacz, aby zachować prywatnie w kopii zapasowej)
-pages.cancel_edit_btn,Cancel Edit,Anuluj edycję
-pages.update_page_btn,Update Page Content,Zaktualizuj treść strony
-pages.add_page_btn,+ Add Page Content,+ Dodaj treść strony
-customers.empty_list,"No customers yet. Add one below, or book a job to save them automatically.","Brak klientów. Dodaj klienta poniżej lub utwórz zlecenie, aby zapisać go automatycznie."
-customers.no_match,"No customers match ""{{query}}"".","Żaden klient nie pasuje do „{{query}}”."
-customers.unnamed,Unnamed Customer,Klient bez nazwy
-customers.book_in_btn,+ Book In,+ Przyjmij zlecenie
-customers.bikes_and_jobs,Bikes & Jobs,Rowery i zlecenia
-customers.edit_heading,Edit Customer,Edytuj klienta
-customers.save_customer,Save Customer,Zapisz klienta
-customers.saved_bikes_heading,Saved Bikes ({{count}}),Zapisane rowery ({{count}})
-customers.no_bikes_yet,No bikes recorded for this customer yet.,Brak zapisanych rowerów dla tego klienta.
-customers.book_in_this_bike,+ Book In This Bike,+ Przyjmij ten rower
-customers.past_active_jobs,Past & Active Jobs ({{count}}),Przeszłe i aktywne zlecenia ({{count}})
-customers.no_jobs_yet,No jobs recorded for this customer yet.,Brak zleceń dla tego klienta.
-customers.open_job,Open Job,Otwórz zlecenie
-customers.private_notice,Workshop customers stay private and are never published.,Klienci warsztatu pozostają prywatni i nigdy nie są publikowani.
-customers.total_customers,Total Customers:,Łącznie klientów:
-customers.saved_bikes_label,Saved Bikes:,Zapisane rowery:
-customers.workshop_jobs_label,Workshop Jobs:,Zlecenia warsztatu:
-customers.import_csv,Import CSV,Importuj CSV
-customers.csv_template,CSV Template,Szablon CSV
-customers.export_csv,Export CSV,Eksportuj CSV
-customers.close_form,Close Form,Zamknij formularz
-customers.add_customer,+ Add Customer,+ Dodaj klienta
-customers.add_new_heading,Add New Customer,Dodaj nowego klienta
-customers.reception_notes_label,Reception Notes (optional),Notatki recepcji (opcjonalnie)
-customers.reception_notes_placeholder,"e.g. Prefers text when ready, rides to work daily","np. Woli SMS gdy gotowe, dojeżdża codziennie do pracy"
-parts.staff_only,Bike Shop Staff Only,Tylko personel warsztatu
-parts.part_label,Part,Część
-parts.category_label,Category,Kategoria
-parts.make_label,Make,Marka
-parts.part_price_label,Part (£),Część (£)
-parts.labour_price_label,Labour (£),Robocizna (£)
-parts.weight_order_label,Weight (order),Waga (kolejność)
-parts.weight_placeholder,e.g. 10 (lower first),np. 10 (mniejsze wyżej)
-parts.last_ordered_private,Last Ordered (private),Ostatnie zamówienie (prywatne)
-parts.ordered_by_private,Ordered By (private),Zamówił(a) (prywatne)
-parts.internal_notes_private,Internal Notes (private),Notatki wewnętrzne (prywatne)
-parts.internal_notes_placeholder,Supplier shelf notes,Notatki dostawcy / magazynu
-parts.picture_label,Part picture (optional; resized to max 200×200),Zdjęcie części (opcjonalnie; skalowane do 200×200)
-parts.remove_picture,Remove Picture,Usuń zdjęcie
-parts.image_paste_placeholder,Or paste Base64 data:image/... string or image URL,Lub wklej adres URL obrazka lub data:image/...
-parts.show_on_menu,Show on Customer Menu,Pokaż w cenniku klienta
-parts.menu_desc_label,Customer Menu Description (Markdown),Opis w cenniku klienta (Markdown)
-parts.menu_desc_placeholder,Describe the service or part. Markdown supported.,Opisz usługę lub część. Obsługuje Markdown.
-parts.customer_preview,Customer Preview,Podgląd dla klienta
-parts.preview_placeholder,Preview will appear here as you type Markdown above.,Podgląd pojawi się tutaj podczas pisania.
-parts.save_part,Save Part,Zapisz część
-parts.add_part,+ Add Part,+ Dodaj część
-parts.save_as_new,Save as New,Zapisz jako nową
-parts.load_starter_parts,Load Starter Parts,Wczytaj przykładowe części
-parts.search_placeholder,"Search parts by name, make, category, or part no...","Szukaj części po nazwie, marce, kategorii lub numerze…"
-parts.no_match,"No parts match ""{{query}}"".","Żadna część nie pasuje do „{{query}}”."
-parts.empty_list,No parts yet.,Brak części w katalogu.
-parts.menu_badge,Menu,Cennik
-parts.shop_badge,Shop,Warsztat
+key,en,pl,,
+common.cancel,Cancel,Anuluj,,
+common.options,Options,Opcje,,
+common.back,Back,Wstecz,,
+common.more,More,Więcej,,
+common.delete,Delete,Usuń,,
+common.language,Language,Język,,
+common.rider,Rider,Rowerzysta,,
+common.workshop,Workshop,Warsztat,,
+common.active_role,Active Role,Aktywna rola,,
+nav.more_navigation,More navigation,Więcej opcji nawigacji,,
+nav.open_bikefix,Open Bikefix,Otwórz Bikefix,,
+nav.open_bikefix_jobs,Open Bikefix jobs,Otwórz zlecenia Bikefix,,
+nav.open_chat,Open Chat,Otwórz czat,,
+nav.open_chat_unread,Open Chat ({{unread}}),Otwórz czat ({{unread}}),,
+nav.unread_messages.one,{{count}} unread message,{{count}} nieprzeczytana wiadomość,,
+nav.unread_messages.few,{{count}} unread messages,{{count}} nieprzeczytane wiadomości,,
+nav.unread_messages.many,{{count}} unread messages,{{count}} nieprzeczytanych wiadomości,,
+nav.unread_messages.other,{{count}} unread messages,{{count}} nieprzeczytanych wiadomości,,
+nav.add_job,Add job,Dodaj zlecenie,,
+nav.job_status_categories,Job status categories,Kategorie statusu zleceń,,
+nav.customers,Customers,Klienci,,
+nav.parts,Parts,Części,,
+nav.pages_count,Pages ({{count}}),Strony ({{count}}),,
+nav.profile,Profile,Profil,,
+nav.sync,Sync,Synchronizacja,,
+nav.chats,Chats,Czaty,,
+nav.edit_details,Edit Details,Edytuj szczegóły,,
+nav.close_details,Close Details,Zamknij szczegóły,,
+nav.invoice,Invoice,Faktura,,
+nav.view_invoice,View Invoice,Zobacz fakturę,,
+nav.print_tag,Print Tag,Drukuj zawieszkę,,
+nav.receipt,Receipt,Paragon,,
+nav.archive_job,Archive Job,Archiwizuj zlecenie,,
+status.PendingApproval,Pending Approval,Oczekujące na akceptację,,
+status.Booked,Booked,Zarezerwowane,,
+status.ToDo,ToDo,Do zrobienia,,
+status.AwaitingCustomer,AwaitingCustomer,Oczekuje na klienta,,
+status.AwaitingParts,AwaitingParts,Oczekuje na części,,
+status.Ready,Ready,Gotowe,,
+status.Collected,Collected,Odebrane,,
+status.jobs_count.one,{{count}} job,{{count}} zlecenie,,
+status.jobs_count.few,{{count}} jobs,{{count}} zlecenia,,
+status.jobs_count.many,{{count}} jobs,{{count}} zleceń,,
+status.jobs_count.other,{{count}} jobs,{{count}} zleceń,,
+onboarding.welcome,Welcome to Bikefix,Witamy w Bikefix,,
+onboarding.switch_role,Switch Role,Zmień rolę,,
+onboarding.your_name,Your Name,Twoje imię,,
+onboarding.name_placeholder,e.g. Alex or Sam,np. Ola lub Marek,,
+onboarding.role_with_name,{{role}} ({{name}}),{{role}} ({{name}}),,
+onboarding.rider_desc,"Manage your bikes, book repairs, and track live updates from your workshop.","Zarządzaj rowerami, rezerwuj naprawy i śledź postęp prac na żywo.",,
+onboarding.workshop_desc,"Manage workshop jobs, customers, parts catalogue, and public shop pages.","Zarządzaj zleceniami warsztatu, klientami, katalogiem części i stroną warsztatu.",,
+onboarding.join_workshop_title,Join Existing Workshop,Dołącz do warsztatu,,
+onboarding.join_workshop_desc,Connect this device to a workshop that is already set up using a QR code or pairing link.,Połącz to urządzenie z istniejącym warsztatem za pomocą kodu QR lub linku parowania.,,
+onboarding.install_app,Install App,Zainstaluj aplikację,,
+onboarding.desk_qr,Desk QR,Kod QR recepcji,,
+onboarding.desk_qr_title,Show or print your front-desk walk-in customer check-in QR code,Pokaż lub wydrukuj kod QR do rejestracji klientów w recepcji,,
+onboarding.options_title,Open role options,Otwórz opcje roli,,
+options.title,Optional Features & Role Tools,Opcjonalne funkcje i narzędzia roli,,
+options.subtitle,"Keep Bikefix simple by default, or turn on extra tools for your workflow. All options start OFF and stay on Just this device unless you set a feature to All devices (Sync) ({{enabled}}/{{total}} active).","Domyślnie Bikefix jest prosty, ale możesz włączyć dodatkowe narzędzia. Wszystkie opcje są domyślnie wyłączone i zapisywane tylko na tym urządzeniu, chyba że wybierzesz synchronizację ({{enabled}}/{{total}} aktywnych).",,
+options.language_heading,Interface Language,Język interfejsu,,
+options.language_hint,Choose the display language for this device.,Wybierz język wyświetlania na tym urządzeniu.,,
+options.language_updated,Language switched to {{language}}.,Zmieniono język na {{language}}.,,
+options.enable_all_role,Enable All for My Role,Włącz wszystkie dla mojej roli,,
+options.reset_all,Turn All Off (Minimal UI),Wyłącz wszystkie (minimalny interfejs),,
+options.alert_settings,Alert Settings,Ustawienia powiadomień,,
+options.rider_section,Rider Options,Opcje rowerzysty,,
+options.workshop_section,Workshop Options,Opcje warsztatu,,
+options.devices_label,Devices:,Urządzenia:,,
+options.scope_local,Just this device,Tylko to urządzenie,,
+options.scope_sync,All devices (Sync),Wszystkie urządzenia (Sync),,
+options.done_return,Done & Return,Gotowe i wróć,,
+options.loading_local_data,Loading your local workshop data…,Ładowanie lokalnych danych warsztatu…,,
+common.phone,Phone,Telefon,,
+common.email,Email,E-mail,,
+common.hours,Hours,Godziny otwarcia,,
+common.saving,Saving…,Zapisywanie…,,
+common.bike_make,Bike Make,Marka roweru,,
+common.bike_model,Bike Model,Model roweru,,
+common.saved_bike,Saved Bike,Zapisany rower,,
+checkin.missing_shop_link,Missing bike shop link — please scan the front-desk QR code again.,Brak linku do warsztatu — zeskanuj ponownie kod QR z recepcji.,,
+checkin.name_required,Please enter your name so the workshop team knows whose bike this is.,Podaj swoje imię,aby warsztat wiedział,czyj to rower.
+checkin.badge,Walk-In Check-In,Rejestracja na miejscu,,
+checkin.badge_with_code,Walk-In Check-In — #{{code}},Rejestracja na miejscu — #{{code}},,
+checkin.verified_shop,Verified Shop,Zweryfikowany warsztat,,
+checkin.heading,Check In at {{shopName}},Zamelduj się w {{shopName}},,
+checkin.subtitle_claimed,Ticket is live at the desk. Add your contact details or open it now.,Zgłoszenie jest aktywne w recepcji. Dodaj swoje dane kontaktowe lub otwórz je teraz.,,
+checkin.subtitle_claimed_code,Ticket #{{code}} is live at the desk. Add your contact details or open it now.,Zgłoszenie #{{code}} jest aktywne w recepcji. Dodaj swoje dane kontaktowe lub otwórz je teraz.,,
+checkin.subtitle_unclaimed,No account needed. The shop will add your bike and quote.,Konto nie jest wymagane. Warsztat doda Twój rower i wycenę.,,
+checkin.claiming_ticket,Claiming ticket…,Pobieranie zgłoszenia…,,
+checkin.ticket_claimed,Ticket Claimed!,Zgłoszenie odebrane!,,
+checkin.ticket_claimed_code,Ticket #{{code}} Claimed!,Zgłoszenie #{{code}} odebrane!,,
+checkin.connecting_shop,Connecting to {{shopName}}…,Łączenie z {{shopName}}…,,
+checkin.name_placeholder,e.g. Maya Patel,np. Anna Kowalska,,
+checkin.phone_placeholder,e.g. +44 7700 900123,np. +48 600 100 200,,
+checkin.email_placeholder,e.g. maya@example.com,np. anna@example.com,,
+checkin.new_bike_option,-- New bike --,-- Nowy rower --,,
+checkin.optional_title,Optional — the shop can fill this in,Opcjonalne — warsztat może to uzupełnić,,
+checkin.make_placeholder,"e.g. Brompton, Trek, Specialized","np. Kross, Romet, Trek",,
+checkin.model_placeholder,"e.g. C Line, FX2","np. Hexagon, FX2",,
+checkin.notes_label,What needs looking at?,Co wymaga naprawy?,,
+checkin.notes_placeholder,"e.g. Rear puncture, gears skipping, full service...","np. Przebita tylna dętka, przeskakujące przerzutki, pełny serwis...",,
+checkin.submit_save_open,Save My Details & Open Live Ticket,Zapisz dane i otwórz zgłoszenie na żywo,,
+checkin.submit_claim,Check In & Claim Repair Ticket,Zamelduj się i odbierz zgłoszenie naprawy,,
+checkin.skip_open_now,Skip — Open Live Ticket Now →,Pomiń — otwórz zgłoszenie teraz →,,
+checkin.secure_notice,Your details are sent securely to {{shopName}}.,Twoje dane są bezpiecznie przesyłane do {{shopName}}.,,
+common.close,Close,Zamknij,,
+common.edit,edit,edytuj,,
+common.chat,Chat,Czat,,
+common.location,Location,Lokalizacja,,
+common.bike_shop,Bike Shop,Warsztat rowerowy,,
+home.book_in,book in,zarezerwuj,,
+home.chat_open_error,Could not open encrypted chat with this bike shop.,Nie udało się otworzyć szyfrowanego czatu z tym warsztatem.,,
+home.map_search_placeholder,Search bike shops & public parts...,Szukaj warsztatów i części…,,
+home.menu_items_count.one,{{count}} menu items,{{count}} pozycja w cenniku,,
+home.menu_items_count.few,{{count}} menu items,{{count}} pozycje w cenniku,,
+home.menu_items_count.many,{{count}} menu items,{{count}} pozycji w cenniku,,
+home.menu_items_count.other,{{count}} menu items,{{count}} pozycji w cenniku,,
+home.verified,Verified,Zweryfikowany,,
+home.instant_booking,Instant Booking,Natychmiastowa rezerwacja,,
+home.instant_booking_since,Instant Booking (since {{since}}),Natychmiastowa rezerwacja (od {{since}}),,
+home.map_center,Center,Wyśrodkuj,,
+home.map_center_title,Center map on {{shopName}},Wyśrodkuj mapę na {{shopName}},,
+home.chat_with_shop,Chat with {{shopName}},Czat z {{shopName}},,
+home.start_encrypted_chat,Start encrypted chat with {{shopName}},Rozpocznij szyfrowany czat z {{shopName}},,
+home.map_directory_summary,{{activeCount}} active Bikefix shop(s) · {{dirCount}} UK independent bike shops on map (tap a grey pin for details),{{activeCount}} aktywnych warsztatów Bikefix · {{dirCount}} niezależnych warsztatów na mapie (kliknij szary punkt po szczegóły),,
+home.independent_shop_popup,Independent bike shop ({{geohash}}) · Not on Bikefix yet,Niezależny warsztat rowerowy ({{geohash}}) · Jeszcze nie w Bikefix,,
+home.your_location_heading,Your Location (Cyclist),Twoja lokalizacja (Rowerzysta),,
+home.postcode_or_area,Your Postcode or Area,Twój kod pocztowy lub okolica,,
+home.postcode_placeholder,e.g. NW1 8AF or Camden,np. 00-001 lub Warszawa,,
+home.local_radius,Local Radius,Zasięg wyszukiwania,,
+home.use_my_gps,Use My GPS,Użyj mojego GPS,,
+home.auto_locate_label,Update location on each visit,Aktualizuj lokalizację przy każdej wizycie,,
+home.auto_download_label,Download nearby shop info automatically,Pobieraj automatycznie dane pobliskich warsztatów,,
+home.save_location,Save Location,Zapisz lokalizację,,
+home.download_local_shops,Download Local Shops ({{count}}),Pobierz pobliskie warsztaty ({{count}}),,
+home.location_cleared,Location cleared.,Lokalizacja została wyczyszczona.,,
+home.location_set,Location set to {{label}} ({{radius}} km).,Ustawiono lokalizację: {{label}} ({{radius}} km).,,
+home.location_looking_up,"Looking up ""{{query}}""...",Wyszukiwanie „{{query}}”…,,
+home.location_not_found_hint,"Could not find ""{{query}}"". Try a UK postcode or Use My GPS.",Nie znaleziono „{{query}}”. Spróbuj innego kodu pocztowego lub użyj GPS.,,
+home.location_not_found,"Could not find ""{{query}}"".",Nie znaleziono „{{query}}”.,,
+home.finding_location,Finding your location...,Wyszukiwanie Twojej lokalizacji…,,
+home.updated_location,Updated location to {{geohash}}.,Zaktualizowano lokalizację na {{geohash}}.,,
+home.location_unavailable,Location unavailable.,Lokalizacja niedostępna.,,
+home.downloaded_shops_short,Downloaded {{count}} local shop(s).,Pobrano {{count}} lokalnych warsztatów.,,
+home.downloaded_shops_detail,"Downloaded {{shops}} shop(s): {{pages}} page(s), {{parts}} menu item(s).","Pobrano {{shops}} warsztatów: {{pages}} stron, {{parts}} pozycji w cenniku.",,
+home.shop_search_placeholder,"Search bike shops by name, parts or services...","Szukaj warsztatów po nazwie, częściach lub usługach…",,
+home.nearest_3_shops,Nearest 3 Bike Shops,3 najbliższe warsztaty,,
+home.default_bikefix_option,-- Default Bikefix --,-- Domyślny Bikefix --,,
+home.hide_map,Hide Map,Ukryj mapę,,
+home.show_map,Map,Mapa,,
+home.verified_shop_label,Verified: {{shopName}},Zweryfikowany: {{shopName}},,
+home.showing_shop_content,Showing {{shopName}} content,Wyświetlanie treści: {{shopName}},,
+home.draft_private,Draft (Private),Szkic (Prywatny),,
+jobs.empty_pending,No customer bookings are currently waiting for approval.,Brak rezerwacji klientów oczekujących na akceptację.,,
+jobs.empty_customer,You have no active repair jobs yet.,Nie masz jeszcze żadnych aktywnych zleceń naprawy.,,
+jobs.empty_shop,No workshop jobs match the current filter.,Żadne zlecenie warsztatu nie pasuje do bieżącego filtra.,,
+jobs.empty_hint_shop,"Click ""+"" above to book in a bike locally, or select another status queue from the top bar.","Kliknij „+” powyżej, aby dodać zlecenie lokalnie, lub wybierz inną kategorię statusu u góry.",,
+jobs.empty_hint_customer,"Scan a Tracking QR link from your bike shop, or click ""+"" above to book a repair for your bike.","Zeskanuj kod QR z warsztatu lub kliknij „+” powyżej, aby zarezerwować naprawę roweru.",,
+jobs.walkin_fill_out,Walk-In — Fill Out,Klient z ulicy — Uzupełnij,,
+jobs.show_more_jobs,Show more jobs ({{remaining}} remaining),Pokaż więcej zleceń (pozostało {{remaining}}),,
+jobs.loading_search_matches,"Loading matching customers, parts & chats…","Ładowanie pasujących klientów, części i czatów…",,
+jobs.show_more_archived,Show more results ({{count}} archived),Pokaż więcej wyników ({{count}} zarchiwizowanych),,
+jobs.notifications_btn,Notifications,Powiadomienia,,
+jobs.notif_optin_region,Bike Ready Notifications,Powiadomienia o gotowości roweru,,
+jobs.notif_optin_title,Would you like to be alerted when your bike is ready?,Czy chcesz otrzymać powiadomienie gdy rower będzie gotowy?,,
+jobs.notif_optin_denied,"Browser notifications are currently blocked in site settings. Allow them in your browser settings to get alerts when your bike is ready, awaiting your reply, or has new messages.","Powiadomienia przeglądarki są zablokowane. Zezwól na nie w ustawieniach, aby otrzymywać alerty gdy rower będzie gotowy lub gdy pojawią się nowe wiadomości.",,
+jobs.notif_optin_prompt,"Turn on browser notifications so we can alert you when {{jobName}} is ready, awaiting your reply, or has new messages.","Włącz powiadomienia przeglądarki, abyśmy mogli dać znać, gdy {{jobName}} będzie gotowe lub gdy warsztat wyśle wiadomość.",,
+jobs.notif_settings_btn,Notification Settings,Ustawienia powiadomień,,
+jobs.notif_yes_alert,Yes,Alert Me,Tak,powiadom mnie
+jobs.notif_no_thanks,No thanks,Nie,dziękuję,
+jobs.booking_rescheduled,Rescheduled,Zmieniono termin,,
+jobs.booking_confirmed_instant,Confirmed (Instant Booking),Potwierdzono (Natychmiastowa rezerwacja),,
+jobs.booking_accepted,Accepted,Zaakceptowano,,
+jobs.booking_cancelled,Cancelled,Anulowano,,
+jobs.booking_rejected,Rejected,Odrzucono,,
+jobs.booking_by_for,by {{shop}} for {{jobName}}!,przez {{shop}} dla {{jobName}}!,,
+jobs.booking_confirmed_time,Confirmed drop-off time: {{time}}.,Potwierdzony termin oddania: {{time}}.,,
+jobs.booking_requested_time,(Requested: {{time}}),(Proponowano: {{time}}),,
+jobs.booking_reason_by_for,by {{shop}} for {{jobName}}. Reason: {{reason}},przez {{shop}} dla {{jobName}}. Powód: {{reason}},,
+jobs.no_reason_provided,No reason provided,Nie podano powodu,,
+jobs.view_job,View Job,Zobacz zlecenie,,
+jobs.dismiss_notification,Dismiss notification,Zamknij powiadomienie,,
+jobs.map_notice_heading,Not on the public map:,Nie ma Cię na publicznej mapie:,,
+jobs.map_notice_body,"Add opening hours and a Customer Menu item, then sync it to the cloud.","Dodaj godziny otwarcia i pozycję w cenniku klienta, a następnie zsynchronizuj z chmurą.",,
+jobs.map_notice_set,set,ustaw,,
+jobs.map_notice_opening_hours,Opening Hours,Godziny otwarcia,,
+jobs.map_notice_customer_menu,Customer Menu ({{count}}),Cennik klienta ({{count}}),,
+jobs.map_notice_synced,Synced to Cloud,Zsynchronizowano z chmurą,,
+jobs.map_notice_sync_btn,Sync Customer Menu to Cloud,Synchronizuj cennik z chmurą,,
+jobs.data_safety_banner,Data stays on this browser. Enable Sync or export a backup to protect workshop records.,Dane są zapisane tylko w tej przeglądarce. Włącz synchronizację lub wyeksportuj kopię zapasową.,,
+jobs.enable_sync,Enable Sync,Włącz synchronizację,,
+jobs.export_backup,Export Backup,Eksportuj kopię,,
+jobs.search_placeholder,Search workshop jobs...,Szukaj zleceń warsztatu…,,
+jobs.desk_qr_role_notice,Front-desk walk-in check-in QR codes at /desk-qr are managed in Workshop mode.,Kody QR recepcji (/desk-qr) są zarządzane w trybie Warsztatu.,,
+jobs.shop_pages_title,Shop Pages,Strony warsztatu,,
+jobs.shop_pages_role_notice,Storefront pages at /pages are managed in Workshop mode.,Strony wizytówki (/pages) są zarządzane w trybie Warsztatu.,,
+jobs.parts_catalogue_title,Parts Catalogue,Katalog części,,
+jobs.parts_catalogue_rider_notice,Riders don’t need a personal parts list — choose a bike shop when booking a job to browse their verified Customer Menu.,Rowerzyści nie potrzebują własnej listy części — wybierz warsztat przy rezerwacji,aby przeglądać jego cennik.,
+jobs.book_repair_job,Book a Repair Job,Zarezerwuj naprawę,,
+jobs.back_to_jobs,Back to Jobs,Wróć do zleceń,,
+jobs.import_title_customer,Track a Shared Job from Your Bike Shop,Śledź udostępnione zlecenie z warsztatu,,
+jobs.import_title_shop,Import Shared Job,Importuj udostępnione zlecenie,,
+jobs.import_hint,Paste the link or enter the Share ID and key from your bike shop.,Wklej link lub wpisz ID udostępnienia i klucz z warsztatu.,,
+jobs.import_link_label,Share Link or Share ID (docId or docId:key),Link udostępnienia lub ID (docId lub docId:key),,
+jobs.import_link_placeholder,Paste #share?col=... link or Share ID,Wklej link #share?col=... lub ID udostępnienia,,
+jobs.import_key_label,Encryption Key (if not included in link),Klucz szyfrowania (jeśli nie ma go w linku),,
+jobs.import_key_placeholder,16-character key,16-znakowy klucz,,
+jobs.import_confirm,Verify & Import,Zweryfikuj i importuj,,
+jobs.create.your_name_required,Your Name (required),Twoje imię (wymagane),,
+jobs.create.enter_your_name,Enter your name,Wpisz swoje imię,,
+jobs.create.returning_customer,Returning Customer:,Stały klient:,,
+jobs.create.customer_fallback,Customer,Klient,,
+jobs.create.new_different_customer,+ New / Different Customer,+ Nowy / inny klient,,
+jobs.create.choose_bike_for,Choose a bike for {{name}} ({{count}} saved):,Wybierz rower dla {{name}} (zapisanych: {{count}}):,,
+jobs.create.this_customer,this customer,tego klienta,,
+jobs.create.bike_fallback,Bike,Rower,,
+jobs.create.add_new_bike,+ Add a New Bike,+ Dodaj nowy rower,,
+jobs.create.find_customer,Find a customer,Znajdź klienta,,
+jobs.create.find_customer_placeholder,"Search name, phone, email, or bike...","Szukaj po imieniu, telefonie, e-mailu lub rowerze…",,
+jobs.create.customer_name,Customer Name,Imię i nazwisko klienta,,
+jobs.create.name_placeholder,Name,Imię i nazwisko,,
+jobs.create.phone_number,Phone Number,Numer telefonu,,
+jobs.create.phone_placeholder,Phone number,Numer telefonu,,
+jobs.create.email_optional,Email (optional),E-mail (opcjonalnie),,
+jobs.create.choose_saved_bike_for,Choose {{name}}'s Saved Bike or Add New,Wybierz zapisany rower klienta {{name}} lub dodaj nowy,,
+jobs.create.reuse_saved_bike,Reuse a Saved Bike or Create a New Bike,Użyj zapisanego roweru lub dodaj nowy,,
+jobs.create.select_or_add_for,Select a bike or add new for {{name}}...,Wybierz rower lub dodaj nowy dla {{name}}…,,
+jobs.create.create_new_bike,+ Create a New Bike,+ Dodaj nowy rower,,
+jobs.create.create_new_bike_for,+ Create a New Bike for {{name}},+ Dodaj nowy rower dla {{name}},,
+jobs.create.customers_bikes,{{name}}'s Bikes,Rowery klienta {{name}},,
+jobs.create.other_workshop_bikes,Other Workshop Bikes,Inne rowery w warsztacie,,
+jobs.create.make_placeholder,"e.g. Brompton, Trek","np. Kross, Trek",,
+jobs.create.model_placeholder,"e.g. C Line, Domane","np. Hexagon, Domane",,
+jobs.create.bike_colour,Bike Colour,Kolor roweru,,
+jobs.create.due_date,Due Date,Termin realizacji,,
+jobs.create.preferred_dropoff,Preferred drop-off time,Preferowany termin oddania,,
+jobs.create.dropoff_optional,Drop-off time (optional),Termin oddania (opcjonalnie),,
+jobs.create.dropoff_placeholder,e.g. Tomorrow at 9:30,np. Jutro o 9:30,,
+jobs.create.add_parts_shop,Add parts from the shop,Dodaj części z katalogu warsztatu,,
+jobs.create.search_parts_placeholder,Search parts or categories...,Szukaj części lub kategorii…,,
+jobs.create.problem_notes,Problem notes,Opis usterki,,
+jobs.create.problem_notes_placeholder,"e.g. Slipping gears, rear brake cable...","np. Przeskakujące przerzutki, linka tylnego hamulca…",,
+jobs.create.quick_triage,Quick Equipment Triage,Szybki przegląd wyposażenia,,
+jobs.create.save_to_booked,Save to Booked,Zapisz jako Zarezerwowane,,
+jobs.create.save_to_todo,Save to To Do,Zapisz jako Do zrobienia,,
+jobs.create.send_booking_request,Send Booking Request,Wyślij prośbę o rezerwację,,
+jobs.create.save_job,Save Job,Zapisz zlecenie,,
+pending.repair_request_fallback,Bike Repair Request,Prośba o naprawę roweru,,
+pending.customer_label,Customer: {{name}},Klient: {{name}},,
+pending.max_price,Max: {{price}},Maks.: {{price}},,
+pending.open_chat,Open / Chat,Otwórz / Czat,,
+pending.requested_dropoff,Requested Drop-off:,Proponowany termin oddania:,,
+pending.not_specified,Not specified,Nie podano,,
+pending.est_total,Est. Total:,Szacowany koszt:,,
+pending.due_label,Due:,Termin:,,
+pending.requested_items,Requested Items:,Wybrane pozycje:,,
+pending.confirm_dropoff,Confirm Drop-off Time,Potwierdź termin oddania,,
+pending.confirm_dropoff_placeholder,e.g. Tomorrow 10:00,np. Jutro 10:00,,
+pending.accept_booking,Accept Booking,Akceptuj rezerwację,,
+pending.rejection_reason,Rejection Reason (if declining),Powód odrzucenia (jeśli odrzucasz),,
+pending.rejection_reason_placeholder,e.g. Fully booked until Monday,np. Brak wolnych terminów do poniedziałku,,
+pending.reject_btn,Reject,Odrzuć,,
+pending.section_aria,Pending booking approvals,Rezerwacje oczekujące na akceptację,,
+pending.section_heading,Pending Approval ({{count}}),Oczekujące na akceptację ({{count}}),,
+pending.rejected_banner,"Rejected booking for ""{{jobName}}"" — customer notified.",Odrzucono rezerwację dla „{{jobName}}” — powiadomiono klienta.,,
+awaiting_parts.status_needs_order,To order,Do zamówienia,,
+awaiting_parts.status_ordered,Ordered,Zamówione,,
+awaiting_parts.status_arrived,Arrived,Dotarło,,
+awaiting_parts.status_aria,Status for {{title}},Status dla {{title}},,
+awaiting_parts.update_title,Update this waiting part,Zaktualizuj oczekującą część,,
+awaiting_parts.ordered_by,Ordered by {{name}},Zamówił(a): {{name}},,
+awaiting_parts.requested_by,Requested by {{name}},Zgłosił(a): {{name}},,
+awaiting_parts.remove_aria,Remove {{title}} from waiting parts,Usuń {{title}} z oczekujących części,,
+awaiting_parts.remove_title,Remove from waiting parts,Usuń z oczekujących części,,
+awaiting_parts.summary_to_order,{{count}} to order,{{count}} do zamówienia,,
+awaiting_parts.summary_ordered,{{count}} ordered,{{count}} zamówione,,
+awaiting_parts.summary_arrived,{{count}} arrived,{{count}} dotarło,,
+awaiting_parts.section_aria,Parts this job is waiting for,Części na które czeka zlecenie,,
+awaiting_parts.heading,Waiting for parts,Oczekiwanie na części,,
+awaiting_parts.empty,No parts marked as waiting yet. Open the job and long-press a part to mark it as waiting.,Nie oznaczono jeszcze żadnych oczekujących części. Otwórz zlecenie i przytrzymaj część,aby oznaczyć ją jako oczekującą.,
+job.ready_default_msg,Your bike is ready for collection!,Twój rower jest gotowy do odbioru!,,
+job.ready_modal_title,Set Ready Message for {{jobName}},Ustaw wiadomość o gotowości dla {{jobName}},,
+job.ready_modal_hint,Customise the message sent to the customer when this bike is marked Ready.,Dostosuj wiadomość wysyłaną do klienta po oznaczeniu roweru jako Gotowe.,,
+job.ready_message_label,Ready Message,Wiadomość o gotowości,,
+job.ready_leave_blank,Leave blank to use the default:,Pozostaw puste,aby użyć domyślnej:,
+job.ready_confirm_btn,Set & Move to Ready,Ustaw i oznacz jako Gotowe,,
+job.walkin_customer_checked_in,Checked in at {{shopName}}!,Zameldowano w {{shopName}}!,,
+job.walkin_customer_checked_in_code,Checked in at {{shopName}} (Ticket #{{code}})!,Zameldowano w {{shopName}} (Zgłoszenie #{{code}})!,,
+job.walkin_customer_hint,Ticket claimed. The workshop is adding your bike and repair details.,Zgłoszenie odebrane. Warsztat dodaje szczegóły roweru i naprawy.,,
+job.walkin_staff_heading,Walk-In Customer Check-In,Rejestracja klienta z ulicy,,
+job.walkin_staff_body,{{customerName}} claimed this ticket. Add details below to send it to To-Do; parts can come later.,{{customerName}} odebrał(a) to zgłoszenie. Uzupełnij szczegóły poniżej,aby przenieść je do Do zrobienia; części możesz dodać później.,
+job.you_requested,You requested,Proponowano,,
+job.customer_requested,Customer requested,Klient proponował,,
+job.chat_name_placeholder,Your name (required to chat),Twoje imię (wymagane do czatu),,
+job.chat_ended_placeholder,Conversation ended by other user,Rozmowa zakończona przez drugą stronę,,
+job.chat_write_placeholder,Write a message about this bike...,Napisz wiadomość o tym rowerze…,,
+job.send_btn,Send,Wyślij,,
+job.status_stages_aria,Job status stages,Etapy statusu zlecenia,,
+job.dropoff_label,Drop-off:,Oddanie:,,
+job.completed_invoice_paid,Job Completed — Invoice Paid,Zlecenie ukończone — Faktura opłacona,,
+job.completed_invoice_ready,Job Completed — Invoice Ready,Zlecenie ukończone — Faktura gotowa,,
+job.status_label,Status:,Status:,,
+job.total_label,Total:,Razem:,,
+job.ref_label,Ref:,Nr:,,
+job.open_print_invoice,Open Invoice,Otwórz i wydrukuj fakturę,,
+job.signed_off_by,Signed Off by {{shopName}},Zatwierdzone przez {{shopName}},,
+job.signed_by,Signed by {{name}},Podpisał(a): {{name}},,
+job.signed_by_on,Signed by {{name}} on {{date}},Podpisał(a): {{name}} dnia {{date}},,
+job.workshop_staff_fallback,Workshop Staff,Personel warsztatu,,
+job.verifying,Verifying…,Weryfikacja…,,
+job.signoff_locked_hint,Work details are locked and permanently saved in this bike’s service history. You can still message each other in Job Chat above.,Szczegóły naprawy są zablokowane i trwale zapisane w historii serwisowej roweru. Nadal możecie pisać w czacie powyżej.,,
+job.signoff_ready_hint,"Signed off, but not locked yet — extras can still be added to the invoice while Ready (e.g. a lock or light when the customer arrives). Adding or removing parts clears this sign-off so it can be re-signed when the bike is Collected. You can still message each other in Job Chat above.","Zatwierdzone, ale jeszcze niezablokowane — możesz dodać dodatkowe pozycje do faktury, dopóki zlecenie jest Gotowe. Dodanie lub usunięcie części wyczyści podpis do ponownego zatwierdzenia przy odbiorze. Czat powyżej pozostaje aktywny.",,
+job.managed_by_shop,Managed by {{shopName}}:,Zarządzane przez {{shopName}}:,,
+job.the_bike_shop,the bike shop,warsztat rowerowy,,
+job.customer_locked_hint,Only the bike shop can edit this job now that it has been accepted. You can message the workshop in Job Chat above and follow live progress below.,Po akceptacji tylko warsztat może edytować to zlecenie. Możesz pisać w czacie powyżej i śledzić postęp prac poniżej.,,
+job.returning_visits.one,Returning Customer ({{count}} prior visit):,Stały klient ({{count}} wcześniejsza wizyta):,,
+job.returning_visits.few,Returning Customer ({{count}} prior visits):,Stały klient ({{count}} wcześniejsze wizyty):,,
+job.returning_visits.many,Returning Customer ({{count}} prior visits):,Stały klient ({{count}} wcześniejszych wizyt):,,
+job.returning_visits.other,Returning Customer ({{count}} prior visits):,Stały klient ({{count}} wcześniejszych wizyt):,,
+job.last_visit,Last visit {{date}} — {{name}},Ostatnia wizyta {{date}} — {{name}},,
+job.edit_walkin_heading,Fill Out Walk-In Job & Bike Details,Uzupełnij szczegóły zlecenia z ulicy i roweru,,
+job.edit_details_heading,Edit Job & Bike Details,Edytuj szczegóły zlecenia i roweru,,
+job.frame_number,Frame Number,Numer ramy,,
+job.max_price_label,Max Price Before Contacting (£),Maks. kwota bez kontaktu (£),,
+job.customer_phone,Customer Phone,Telefon klienta,,
+job.customer_email,Customer Email,E-mail klienta,,
+job.workshop_notes_label,Workshop Notes & Problem Description,Notatki warsztatu i opis usterki,,
+job.workshop_notes_placeholder,Describe what needs fixing...,Opisz,co wymaga naprawy…,
+job.save_send_todo,Save & Send to To-Do Queue,Zapisz i wyślij do Do zrobienia,,
+job.save_job_details,Save Job Details,Zapisz szczegóły zlecenia,,
+job.walkin_todo_hint,"Adds this job to Mechanic To-Do, even without parts.",Dodaje zlecenie do listy Do zrobienia mechanika,nawet bez części.,
+job.loaner_tag_label,Courtesy / Loaner Tag:,Rower zastępczy / zawieszka:,,
+job.loaner_tag_placeholder,e.g. Shop Loaner #2 / Lock,np. Zastępczy #2 / Zapięcie,,
+job.save_loaner_tag,Save Loaner Tag,Zapisz oznaczenie,,
+job.no_parts_labour,No parts or labour added yet.,Nie dodano jeszcze części ani robocizny.,,
+job.last_order_label,Last order: {{value}},Ostatnie zamówienie: {{value}},,
+job.ordered_by_label,Ordered by: {{value}},Zamówił(a): {{value}},,
+job.notes_label,Notes: {{value}},Notatki: {{value}},,
+job.service_row_delete_title,Right-click or long-press to delete,Kliknij prawym lub przytrzymaj,aby usunąć,
+job.repair_bundles_heading,1-Tap Repair Bundles,Szybkie pakiety napraw,,
+job.bench_checklist_heading,Bench Safety Checklist,Lista kontrolna bezpieczeństwa,,
+job.copy_to_signoff,Copy to Sign-Off Note,Kopiuj do notatki zatwierdzenia,,
+job.previously_fitted,Previously fitted on this bike:,Wcześniej montowane w tym rowerze:,,
+job.add_from_parts_list,Add from Parts List,Dodaj z katalogu części,,
+job.manage_parts_link,+ Add / Manage Parts →,+ Dodaj / Zarządzaj częściami →,,
+job.signoff_collected_hint,Sign off to lock the work details and add a verified service record to the bike’s history.,Zatwierdź,aby zablokować szczegóły naprawy i dodać zweryfikowany wpis do historii roweru.,
+job.signoff_note_placeholder,"Optional sign-off note (e.g. Test ridden, brakes & gears checked)...","Opcjonalna notatka zatwierdzenia (np. Jazda próbna, hamulce i przerzutki sprawdzone)…",,
+job.signoff_save_history,Sign Off & Save to Bike History,Zatwierdź i zapisz w historii roweru,,
+job.finish_signoff,Finish & Sign Off Job,Zakończ i zatwierdź zlecenie,,
+job.recommended_check_label,Optional Recommended Next Cyclist Check (attaches a reminder to cyclist’s bike),Opcjonalne zalecenie kolejnego przeglądu (dodaje przypomnienie do roweru klienta),,
+job.recommended_none,None,Brak,,
+job.recommended_chain_wear,Check Chain Wear (90 days),Sprawdź zużycie łańcucha (90 dni),,
+job.recommended_oil_chain,Oil & Wipe Chain (14 days),Nasmaruj i wyczyść łańcuch (14 dni),,
+job.recommended_tyre_pressure,Check Tyre Pressure (30 days),Sprawdź ciśnienie w oponach (30 dni),,
+job.recommended_brake_safety,Brake & Safety Check (180 days),Przegląd hamulców i bezpieczeństwa (180 dni),,
+job.bike_history_heading,Bike History: {{bike}},Historia roweru: {{bike}},,
+job.history_records.one,{{count}} History Record,{{count}} wpis w historii,,
+job.history_records.few,{{count}} History Records,{{count}} wpisy w historii,,
+job.history_records.many,{{count}} History Records,{{count}} wpisów w historii,,
+job.history_records.other,{{count}} History Records,{{count}} wpisów w historii,,
+job.history_title_placeholder,Add past job or maintenance done (e.g. Replaced chain)...,Dodaj przeszłą naprawę lub serwis (np. Wymiana łańcucha)…,,
+job.history_notes_placeholder,Notes / Shop (optional),Notatki / Warsztat (opcjonalnie),,
+job.add_to_bike_history,+ Add to Bike History,+ Dodaj do historii roweru,,
+job.export_bike_history,Export Bike History,Eksportuj historię roweru,,
+job.no_bike_history,No bike history entries yet.,Brak wpisów w historii roweru.,,
+job.activity_logs_heading,Activity & Workshop Logs,Dziennik aktywności warsztatu,,
+job.add_progress_note_placeholder,Add a progress note...,Dodaj notatkę o postępie…,,
+job.dictate_title,Dictate log note,Dyktuj notatkę,,
+job.dictate_btn,Dictate,Dyktuj,,
+job.save_log_btn,Save Log,Zapisz wpis,,
+job.no_logs_yet,No logs recorded yet.,Brak zapisanych wpisów.,,
+job.synced_with_customer_summary,Synced with {{shopName}} — Open on another device,Zsynchronizowane z {{shopName}} — Otwórz na innym urządzeniu,,
+job.synced_with_staff_summary,Live synced with {{customerName}} — Tracking QR & Co-Editor Link,Synchronizacja na żywo z {{customerName}} — Kod QR i link współedycji,,
+job.syncs_realtime_hint,This job syncs in real time with the people below.,To zlecenie synchronizuje się w czasie rzeczywistym z osobami poniżej.,,
+job.scan_open_another_device,Scan to open this repair and chat on another device,Zeskanuj,aby otworzyć naprawę i czat na innym urządzeniu,
+job.scan_track_and_chat,Scan to track this repair & chat with the workshop,Zeskanuj,aby śledzić naprawę i rozmawiać z warsztatem,
+job.cyclist_tracking_link,Cyclist Tracking & Chat Link,Link śledzenia i czatu dla rowerzysty,,
+job.customer_tracking_link,Customer Tracking & Chat Link,Link śledzenia i czatu dla klienta,,
+job.coeditor_link,Co-Editor Link,Link współedycji,,
+job.saved_offline_notice,Saved offline — this booking will sync with {{shopName}} when you’re back online.,Zapisano offline — ta rezerwacja zsynchronizuje się z {{shopName}} po powrocie połączenia.,,
+job.shared_sync_heading,Shared Job Sync,Synchronizacja udostępnionego zlecenia,,
+job.local_only_hint,This job is only on this device. Enable sharing to create a private link for the customer or another mechanic.,To zlecenie jest tylko na tym urządzeniu. Włącz udostępnianie,aby utworzyć prywatny link dla klienta lub innego mechanika.,
+job.enable_sharing_btn,Enable Job Sharing,Włącz udostępnianie zlecenia,,
+job.booking_section_heading,Drop-off Times & Booking Status,Terminy oddania i status rezerwacji,,
+job.booking_status_label,Booking Status:,Status rezerwacji:,,
+job.booking_status_accepted_instant,Accepted (Instant Booking),Zaakceptowano (Natychmiastowa rezerwacja),,
+job.booking_status_pending,Pending,Oczekujące,,
+job.customer_dropoff_label,Customer Drop-off Time:,Termin oddania klienta:,,
+job.not_set_yet,Not set yet,Nie ustawiono,,
+job.shop_confirmed_time_label,Shop Confirmed Time:,Potwierdzony termin warsztatu:,,
+job.awaiting_shop,Awaiting shop,Oczekuje na warsztat,,
+job.rejection_reason_label,Rejection Reason:,Powód odrzucenia:,,
+job.cancellation_reason_label,Cancellation Reason:,Powód anulowania:,,
+job.when_bring_bike,When can you bring the bike in?,Kiedy możesz przywieźć rower?,,
+job.save_dropoff_time,Save Drop-off Time,Zapisz termin oddania,,
+job.shop_confirmed_dropoff_input,Shop confirmed drop-off time,Potwierdzony termin oddania,,
+job.accept_job_btn,Accept Job,Akceptuj zlecenie,,
+job.rejection_reason_input,Rejection Reason,Powód odrzucenia,,
+job.rejection_reason_placeholder,e.g. Fully booked until next week,np. Brak wolnych terminów do przyszłego tygodnia,,
+job.reject_job_btn,Reject Job,Odrzuć zlecenie,,
+job.reschedule_dropoff_input,Reschedule confirmed drop-off time,Zmień potwierdzony termin oddania,,
+job.reschedule_btn,Reschedule,Zmień termin,,
+job.cancel_booking_reason_input,Cancel booking reason,Powód anulowania rezerwacji,,
+job.cancel_booking_reason_placeholder,e.g. Workshop closed for maintenance,np. Warsztat nieczynny z powodu konserwacji,,
+job.cancel_booking_btn,Cancel Booking,Anuluj rezerwację,,
+customers.workshop_only_title,Customers Directory (Workshop Only),Katalog klientów (tylko Warsztat),,
+customers.workshop_only_hint,Only Workshop mode can view customer records or import CSVs.,Tylko tryb Warsztatu umożliwia przeglądanie bazy klientów i import CSV.,,
+notifications.pref_ready_title,Bike Ready (Ready),Rower gotowy (Gotowe),,
+notifications.pref_ready_desc,Alert me right away when my bike is finished and ready for pickup.,Powiadom mnie od razu,gdy mój rower będzie gotowy do odbioru.,
+notifications.pref_awaiting_title,Awaiting Cyclist (AwaitingCustomer),Oczekuje na rowerzystę (Oczekuje na klienta),,
+notifications.pref_awaiting_desc,Alert me when the workshop needs my reply or approval on extra parts/quotes.,Powiadom mnie,gdy warsztat będzie potrzebował mojej odpowiedzi lub akceptacji wyceny.,
+notifications.pref_messages_title,Messages (Job Chat),Wiadomości (Czat zlecenia),,
+notifications.pref_messages_desc,Alert me when reception or the mechanic sends me a new message.,Powiadom mnie,gdy recepcja lub mechanik wyśle nową wiadomość.,
+notifications.pref_booking_title,Booking Confirmation & Sign-Off Updates,Potwierdzenia rezerwacji i zatwierdzenia,,
+notifications.pref_booking_desc,"Alert me when the bike shop accepts my booking, confirms a drop-off time, or signs off the repair.","Powiadom mnie, gdy warsztat zaakceptuje rezerwację, potwierdzi termin lub zatwierdzi naprawę.",,
+notifications.pref_sound_title,Bicycle Freewheel Sound,Dźwięk wolnobiegu roweru,,
+notifications.pref_sound_desc,Play a subtle bicycle freehub click sound when incoming messages arrive.,Odtwarzaj delikatny dźwięk klikania wolnobiegu przy nowych wiadomościach.,,
+notifications.saved_focus_job,"Saved ""{{jobName}}""! Choose which alerts you would like to receive below.","Zapisano „{{jobName}}”! Wybierz poniżej, jakie powiadomienia chcesz otrzymywać.",,
+notifications.status_granted_title,Browser notifications are ON,Powiadomienia przeglądarki są WŁĄCZONE,,
+notifications.status_granted_hint,You will receive browser alerts according to your choices below.,Będziesz otrzymywać powiadomienia zgodnie z poniższymi ustawieniami.,,
+notifications.status_denied_title,Browser notifications are blocked,Powiadomienia przeglądarki są zablokowane,,
+notifications.status_denied_hint,Notifications are blocked by your browser site settings. Click the lock/site icon next to the address bar to allow notifications.,Powiadomienia są zablokowane w ustawieniach witryny. Kliknij ikonę kłódki obok paska adresu,aby je włączyć.,
+notifications.status_unsupported_title,Browser notifications unavailable,Powiadomienia przeglądarki niedostępne,,
+notifications.status_unsupported_hint,This browser environment does not support desktop/mobile Web Notifications. In-app alerts and freewheel sound remain active.,Ta przeglądarka nie obsługuje powiadomień Web Notifications. Alerty w aplikacji i dźwięk wolnobiegu działają nadal.,,
+notifications.status_default_title,Browser notifications are OFF,Powiadomienia przeglądarki są WYŁĄCZONE,,
+notifications.status_default_hint,Turn on browser notifications to get instant alerts when your bike is ready or the shop messages you.,Włącz powiadomienia przeglądarki,aby dostawać natychmiastowe alerty o gotowości roweru i nowych wiadomościach.,
+notifications.heading,Notification Preferences,Ustawienia powiadomień,,
+notifications.subtitle,Choose when Bikefix alerts you in your browser while your bike is with the shop.,Wybierz,kiedy Bikefix ma wyświetlać powiadomienia w przeglądarce podczas naprawy roweru.,
+notifications.open_ticket,Open Ticket →,Otwórz zgłoszenie →,,
+notifications.enable_btn,Enable Browser Notifications,Włącz powiadomienia przeglądarki,,
+notifications.send_test_btn,Send Test Alert,Wyślij testowe powiadomienie,,
+notifications.inbox_aria,Current Notifications,Bieżące powiadomienia,,
+notifications.current_alerts,Current Alerts,Bieżące alerty,,
+notifications.dismissed_hint,Dismissed alerts stay hidden from your dashboard until they are no longer relevant.,Zamknięte alerty pozostają ukryte na pulpicie,dopóki nie stracą ważności.,
+notifications.dismissed_badge,Dismissed,Zamknięte,,
+notifications.view_link,View,Zobacz,,
+notifications.show_again,Show Again,Pokaż ponownie,,
+notifications.dismiss_btn,Dismiss,Zamknij,,
+notifications.save_done,Save Preferences & Done,Zapisz ustawienia i wróć,,
+notifications.turn_all_on,Turn All On (Default),Włącz wszystkie (domyślne),,
+notifications.enabled_feedback,Browser notifications enabled! Choose which alerts you want below.,Powiadomienia przeglądarki włączone! Wybierz poniżej,jakie alerty chcesz otrzymywać.,
+notifications.blocked_feedback,Notifications were blocked by the browser. Allow notifications in your browser site settings if you change your mind.,Powiadomienia zostały zablokowane przez przeglądarkę. Możesz je włączyć w ustawieniach witryny.,,
+notifications.test_title,Bikefix Alerts Active,Alerty Bikefix aktywne,,
+notifications.test_body,We will alert you according to your selected bike repair preferences.,Będziemy Cię powiadamiać zgodnie z wybranymi ustawieniami naprawy roweru.,,
+notifications.test_sent,Test browser alert sent!,Wysłano testowe powiadomienie!,,
+notifications.test_failed,Could not trigger test alert in this browser.,Nie udało się wysłać testowego powiadomienia w tej przeglądarce.,,
+notifications.hidden_feedback,Notification hidden from your dashboard. You can still see it here while it is relevant.,Powiadomienie ukryte na pulpicie. Nadal możesz je zobaczyć tutaj,dopóki jest aktualne.,
+notifications.restored_feedback,Notification restored to your dashboard.,Przywrócono powiadomienie na pulpit.,,
+notifications.saved_feedback,Notification preferences saved!,Zapisano ustawienia powiadomień!,,
+notifications.all_on_feedback,All notification alerts turned on (default).,Włączono wszystkie powiadomienia (domyślne).,,
+invoice.workshop_fallback,Bikefix Workshop,Warsztat Bikefix,,
+invoice.bicycle_fallback,Bicycle,Rower,,
+invoice.vat_reg,VAT Reg:,NIP / VAT:,,
+invoice.doc_heading,INVOICE,FAKTURA,,
+invoice.status_paid,PAID,OPŁACONA,,
+invoice.status_due,BALANCE DUE,DO ZAPŁATY,,
+invoice.number_label,Invoice #,Faktura nr,,
+invoice.issue_date,Issue Date,Data wystawienia,,
+invoice.due_date,Due Date,Termin płatności,,
+invoice.job_ref,Job Ref,Nr zlecenia,,
+invoice.bill_to,Bill To,Nabywca,,
+invoice.walkin_customer,Walk-in Customer,Klient z ulicy,,
+invoice.bicycle_and_repair,Bicycle & Repair,Rower i naprawa,,
+invoice.frame_serial,Frame / Serial #:,Nr ramy / seryjny:,,
+invoice.work_notes,Work Notes:,Opis prac:,,
+invoice.col_item_desc,Item / Description,Pozycja / Opis,,
+invoice.col_qty,Qty,Ilość,,
+invoice.col_price,Price,Cena,,
+invoice.payment_received,Payment Received,Płatność otrzymana,,
+invoice.paid_summary,Paid {{amount}}{{via}}{{on}}.,Zapłacono {{amount}}{{via}}{{on}}.,,
+invoice.paid_via,via {{method}},({{method}}),,
+invoice.paid_on,on {{date}},dnia {{date}},,
+invoice.payment_details_terms,Payment Details & Terms,Warunki i dane płatności,,
+invoice.notes_heading,Notes,Uwagi,,
+invoice.parts_subtotal,Parts Subtotal,Suma części,,
+invoice.labour_subtotal,Labour Subtotal,Suma robocizny,,
+invoice.discount,Discount,Rabat,,
+invoice.net_ex_vat,Net (ex VAT),Netto (bez VAT),,
+invoice.includes_vat,Includes VAT ({{rate}}%),W tym VAT ({{rate}}%),,
+invoice.vat_rate,VAT ({{rate}}%),VAT ({{rate}}%),,
+invoice.total,Total,Razem,,
+invoice.amount_paid,Amount Paid,Zapłacono,,
+invoice.balance_due,Balance Due,Pozostało do zapłaty,,
+invoice.thank_you,Thank you for riding with {{shopName}}.,Dziękujemy za skorzystanie z usług {{shopName}}.,,
+invoice.signed_off_label,Signed Off,Zatwierdzone,,
+invoice.track_repair_history,Track Repair & History,Śledź naprawę i historię,,
+invoice.scan_open_live,Scan to open your live job & messages,Zeskanuj,aby otworzyć zlecenie i wiadomości,
+invoice.not_found_title,Invoice Not Found,Nie znaleziono faktury,,
+invoice.not_found_body,Could not find job {{jobId}} locally on this device.,Nie znaleziono zlecenia {{jobId}} lokalnie na tym urządzeniu.,,
+invoice.marked_paid,Marked Paid,Oznaczono jako opłaconą,,
+invoice.mark_as_paid,Mark as Paid,Oznacz jako opłaconą,,
+invoice.hide_settings,Hide Invoice Settings,Ukryj ustawienia faktury,,
+invoice.edit_details,Edit Invoice Details,Edytuj dane faktury,,
+invoice.print_pdf,Print / Save PDF,Drukuj / Zapisz PDF,,
+invoice.settings_heading,Invoice Settings,Ustawienia faktury,,
+invoice.invoice_number,Invoice Number,Numer faktury,,
+invoice.payment_status,Payment Status,Status płatności,,
+invoice.paid_in_full,Paid in full,Opłacona w całości,,
+invoice.payment_method,Payment Method,Metoda płatności,,
+invoice.select_method,-- Select method --,-- Wybierz metodę --,,
+invoice.method_card,Card,Karta,,
+invoice.method_cash,Cash,Gotówka,,
+invoice.method_bank_transfer,Bank Transfer,Przelew bankowy,,
+invoice.method_cycle_to_work,Cycle to Work,Program rowerowy,,
+invoice.method_other,Other,Inna,,
+invoice.paid_date,Paid Date,Data płatności,,
+invoice.discount_gbp,Discount (£),Rabat (£),,
+invoice.vat_rate_pct,VAT Rate (%),Stawka VAT (%),,
+invoice.vat_calculation,VAT Calculation,Naliczanie VAT,,
+invoice.vat_inclusive,Prices include VAT (UK retail),Ceny zawierają VAT (brutto),,
+invoice.vat_exclusive,Add VAT on top,Dolicz VAT (netto),,
+invoice.notes_warranty,Invoice Notes / Warranty (optional),Uwagi / Gwarancja na fakturze (opcjonalnie),,
+invoice.notes_placeholder,e.g. All labour guaranteed for 30 days.,np. Gwarancja na usługę 30 dni.,,
+invoice.shop_billing_summary,Shop Billing Header (saved to Shop Profile for all invoices),Dane sprzedawcy (zapisane w profilu warsztatu dla wszystkich faktur),,
+invoice.shop_business_address,Shop Business Address,Adres firmy,,
+invoice.shop_address_placeholder,"e.g. 42 Chalk Farm Road, London NW1 8AJ","np. ul. Rowerowa 12, 00-001 Warszawa",,
+invoice.vat_reg_number,VAT Registration Number,Numer NIP / VAT,,
+invoice.vat_reg_placeholder,e.g. GB 123 4567 89,np. PL 1234567890,,
+invoice.payment_terms_bank,Payment Terms & Bank Details,Warunki płatności i numer konta,,
+invoice.payment_terms_placeholder,e.g. Due on collection; BACS: 00-00-00 / 12345678,np. Płatność przy odbiorze; konto: 00 0000 0000...,,
+invoice.save_details,Save Invoice Details,Zapisz dane faktury,,
+profile.device_connected,Device connected. Sync is ready (Channel {{code}}).,Urządzenie połączone. Synchronizacja gotowa (Kanał {{code}}).,,
+profile.subtitle,"Workshop role, contact info, and shop location. To sync or back up, open Data Sync.","Rola warsztatu, dane kontaktowe i lokalizacja. Aby zsynchronizować lub zrobić kopię, otwórz Synchronizację danych.",,
+profile.data_sync,Data Sync,Synchronizacja danych,,
+profile.shop_name,Bike Shop Name,Nazwa warsztatu,,
+profile.shop_name_placeholder,e.g. Camden Bikefix,np. Rowerowy Serwis Centrum,,
+profile.display_name_placeholder,Display Name,Wyświetlane imię,,
+profile.phone_optional,Phone (optional),Telefon (opcjonalnie),,
+profile.opening_hours_placeholder,Monday to Saturday 10:00 - 5:00,Poniedziałek–Sobota 10:00–17:00,,
+profile.shop_address,Shop Address,Adres warsztatu,,
+profile.shop_address_placeholder,"e.g. 44 Emerald Street, WC1N 3QH","np. ul. Rowerowa 12, 00-001 Warszawa",,
+profile.vat_number,VAT Number,Numer NIP / VAT,,
+profile.payment_terms_placeholder,e.g. Payment due on collection,np. Płatność przy odbiorze,,
+profile.default_ready_message,Default Ready Message,Domyślna wiadomość o gotowości,,
+profile.default_ready_placeholder,e.g. Your bike is ready for collection!,np. Twój rower jest gotowy do odbioru!,,
+profile.default_ready_hint,Shown to the customer when a job is moved to Ready. Pre-fills the ready message screen.,Pokazywana klientowi po oznaczeniu zlecenia jako Gotowe. Wstępnie wypełnia ekran wiadomości.,,
+profile.shop_location,Shop Location,Lokalizacja warsztatu,,
+profile.find_btn,Find,Znajdź,,
+profile.pick_location_map_title,Pick shop location on map,Wybierz lokalizację warsztatu na mapie,,
+profile.open_location_map_aria,Open Shop Location Map,Otwórz mapę lokalizacji warsztatu,,
+profile.area_label,Area:,Obszar:,,
+profile.location_code_label,Location code:,Kod lokalizacji:,,
+profile.enter_postcode_or_map,Enter a postcode or click the map button.,Wpisz kod pocztowy lub kliknij przycisk mapy.,,
+profile.set_shop_location,Set Shop Location,Ustaw lokalizację warsztatu,,
+profile.use_gps,Use GPS,Użyj GPS,,
+profile.selected_geohash,Selected geohash:,Wybrany geohash:,,
+profile.selected_location,Selected location:,Wybrana lokalizacja:,,
+profile.click_map_location,Click the map to set your location.,Kliknij na mapie,aby ustawić lokalizację.,
+profile.save_local_profile,Save Local Profile,Zapisz profil lokalny,,
+profile.go_to_jobs,Go to Jobs,Przejdź do zleceń,,
+profile.saved_as,Saved profile as {{role}} ({{name}}).,Zapisano profil jako {{role}} ({{name}}).,,
+profile.conflict_resolved,Saved chosen shop details ({{details}}) and synced across devices.,Zapisano wybrane dane warsztatu ({{details}}) i zsynchronizowano między urządzeniami.,,
+profile.lookup_not_found,"Could not find ""{{query}}"". Try a UK postcode (e.g. NW1 8AF) or pick on the map.",Nie znaleziono „{{query}}”. Spróbuj innego kodu pocztowego lub wskaż na mapie.,,
+profile.gps_error,Could not read location. Check browser permissions or enter a postcode.,Nie udało się odczytać lokalizacji. Sprawdź uprawnienia przeglądarki lub wpisz kod pocztowy.,,
+chat.name_required,Please enter your name before sending a message.,Podaj swoje imię przed wysłaniem wiadomości.,,
+chat.voice_record_error,Could not record voice note.,Nie udało się nagrać wiadomości głosowej.,,
+chat.joined_banner,Joined chat: {{title}},Dołączono do czatu: {{title}},,
+chat.join_link_error,Could not join chat link.,Nie udało się otworzyć linku czatu.,,
+chat.active_conv_aria,Active Conversation,Aktywna rozmowa,,
+chat.scan_qr_hint,Scan this QR code or open the link below to start chatting.,Zeskanuj ten kod QR lub otwórz link poniżej,aby rozpocząć czat.,
+chat.copy_btn,Copy,Kopiuj,,
+chat.enable_qr_hint,Enable sharing on this job to create a private chat QR code & link.,Włącz udostępnianie zlecenia,aby utworzyć prywatny kod QR i link czatu.,
+chat.enable_share_qr,Enable Share QR,Włącz udostępnianie QR,,
+chat.ended_placeholder,Conversation ended,Rozmowa zakończona,,
+chat.write_placeholder,Write a message...,Napisz wiadomość…,,
+chat.shop_on_map_aria,Bike shop on map,Warsztat rowerowy na mapie,,
+chat.message_shop,Message Shop,Napisz do warsztatu,,
+chat.conversations_aria,Conversations,Rozmowy,,
+chat.empty_list,No conversations yet. Message on a job or click + Share Chat QR to start a chat via QR code or link.,Brak rozmów. Napisz w zleceniu lub kliknij + Udostępnij QR czatu,aby rozpocząć rozmowę.,
+chat.ended_badge,Ended,Zakończono,,
+chat.opens_job_aria,Opens Job,Otwiera zlecenie,,
+chat.job_btn,Job,Zlecenie,,
+chat.direct_chat,Direct Chat,Czat bezpośredni,,
+chat.no_messages_yet,No messages yet,Brak wiadomości,,
+chat.mute_sounds,Mute chat sounds,Wycisz dźwięki czatu,,
+chat.unmute_sounds,Unmute chat sounds,Włącz dźwięki czatu,,
+chat.new_qr_heading,New Conversation QR & Link,Kod QR i link nowej rozmowy,,
+chat.new_qr_hint,Generate a shareable QR code and link someone can scan or open to start a new chat with you.,Wygeneruj kod QR i link,który ktoś może zeskanować,aby rozpocząć z Tobą nowy czat.
+chat.qr_topic_placeholder,Topic or name (optional),Temat lub nazwa (opcjonalnie),,
+chat.qr_topic_aria,Chat QR topic or name,Temat lub nazwa kodu QR czatu,,
+chat.share_chat_qr,+ Share Chat QR,+ Udostępnij QR czatu,,
+chat.hide_qr,Hide QR,Ukryj QR,,
+chat.share_qr,Share QR,Udostępnij QR,,
+chat.conversation_fallback,Conversation,Rozmowa,,
+chat.delete_conversation,Delete conversation,Usuń rozmowę,,
+chat.started_local_chat,Started local chat for {{shopName}}. Share the QR link if they haven't enabled encrypted map inbox yet.,"Rozpoczęto lokalny czat dla {{shopName}}. Udostępnij link QR, jeśli warsztat nie włączył jeszcze szyfrowanej skrzynki.",,
+chat.encrypted_chat_opened,Encrypted chat opened with {{shopName}}.,Otwarto szyfrowany czat z {{shopName}}.,,
+chat.start_shop_error,Could not start chat with this bike shop.,Nie udało się rozpocząć czatu z tym warsztatem.,,
+chat.qr_ready_banner,Chat QR code ready! Share the QR or link to start chatting.,Kod QR czatu gotowy! Udostępnij kod lub link,aby rozpocząć rozmowę.,
+chat.link_copied,Chat link copied!,Skopiowano link czatu!,,
+sync.heading,Data Sync & Backup,Synchronizacja danych i kopia zapasowa,,
+sync.profile_role_btn,Profile & Role,Profil i rola,,
+sync.jobs_btn,Jobs,Zlecenia,,
+sync.subtitle,Your data stays on this device. Sync it across your devices when you're ready.,Twoje dane zostają na tym urządzeniu. Zsynchronizuj je między urządzeniami,gdy będziesz gotowy.,
+sync.pairing_loading,Syncing data from your other device…,Synchronizowanie danych z drugiego urządzenia…,,
+sync.paired_ready,Device Paired & Ready,Urządzenie sparowane i gotowe,,
+sync.paired_kept_local,Synced with your workshop while keeping this device’s existing role and name.,Zsynchronizowano z warsztatem z zachowaniem dotychczasowej roli i imienia tego urządzenia.,,
+sync.paired_cloned,Set up just like the device you were just using — no need to retype anything. You can change the role or name for this device anytime.,Skonfigurowano tak samo jak poprzednie urządzenie — bez ponownego wpisywania. Rolę i imię możesz zmienić w każdej chwili.,,
+sync.continue_my_bikes,Continue to My Bikes →,Przejdź do Moich rowerów →,,
+sync.continue_workshop,Continue to Workshop →,Przejdź do Warsztatu →,,
+sync.hide_identity_opts,Hide Role & Name Options,Ukryj opcje roli i imienia,,
+sync.change_identity_opts,Change Role or Name for This Device,Zmień rolę lub imię na tym urządzeniu,,
+sync.identity_local_only,Only changes this device — your shop details and other devices stay untouched.,Zmienia tylko to urządzenie — dane warsztatu i pozostałe urządzenia pozostają bez zmian.,,
+sync.enter_name_device,Enter your name (this device),Wpisz swoje imię (to urządzenie),,
+sync.save_identity_device,Save Role & Name for This Device,Zapisz rolę i imię na tym urządzeniu,,
+sync.public_map_heading,Public Map Listing (Cloud),Wizytówka na mapie publicznej (Chmura),,
+sync.public_map_hint,"Your bike shop will not be listed on the public map until you set your location, add opening hours, add at least one item to your Customer Menu, and sync it to the cloud.","Twój warsztat nie pojawi się na publicznej mapie, dopóki nie ustawisz lokalizacji, godzin otwarcia, przynajmniej jednej pozycji w cenniku klienta i nie zsynchronizujesz danych z chmurą.",,
+sync.sync_public_btn,Sync Customer Menu & Opening Hours to Cloud,Synchronizuj cennik i godziny otwarcia z chmurą,,
+sync.remove_public_title,Remove your public shop listing from the cloud,Usuń publiczną wizytówkę warsztatu z chmury,,
+sync.remove_public_btn,Remove Public Data,Usuń dane publiczne,,
+sync.passphrase_heading,Sync Passphrase,Hasło synchronizacji,,
+sync.passphrase_hint,Use the same passphrase on each device to sync your data.,Użyj tego samego hasła na każdym urządzeniu,aby synchronizować dane.,
+sync.passphrase_placeholder,Enter or create a passphrase...,Wpisz lub utwórz hasło…,,
+sync.hide_btn,Hide,Ukryj,,
+sync.show_btn,Show,Pokaż,,
+sync.generate_passphrase,Generate Passphrase,Wygeneruj hasło,,
+sync.save_passphrase,Save Passphrase,Zapisz hasło,,
+sync.passphrase_saved,Passphrase saved on this device,Hasło zapisane na tym urządzeniu,,
+sync.cloud_heading,Cloud Sync Across Devices,Synchronizacja w chmurze między urządzeniami,,
+sync.cloud_hint,Sync updates across your devices in real time.,Synchronizuj zmiany między urządzeniami w czasie rzeczywistym.,,
+sync.enable_cloud,Enable Cloud Sync,Włącz synchronizację w chmurze,,
+sync.pair_heading,Pair / Add Another Device,Sparuj / Dodaj kolejne urządzenie,,
+sync.pair_hint,"Show the code, link, and QR to connect another device.","Pokaż kod, link i kod QR, aby połączyć kolejne urządzenie.",,
+sync.pair_toggle,Pair Another Device,Sparuj kolejne urządzenie,,
+sync.cloud_backup_active,Cloud Backup Active,Kopia w chmurze aktywna,,
+sync.channel_id_hint,"Channel Identifier: {{code}} • Toggle ""Pair Another Device"" above to connect a phone, tablet, or second computer.","ID kanału: {{code}} • Włącz „Sparuj kolejne urządzenie” powyżej, aby podłączyć telefon, tablet lub drugi komputer.",,
+sync.code_label,Sync code (use on each device),Kod synchronizacji (użyj na każdym urządzeniu),,
+sync.save_sync_code,Save & Sync Code,Zapisz i zsynchronizuj kod,,
+sync.new_code,New Code,Nowy kod,,
+sync.copy_code,Copy Code,Kopiuj kod,,
+sync.copy_pairing_link,Copy Device Pairing Link,Kopiuj link parowania urządzenia,,
+sync.save_passphrase_for_qr,Save a passphrase to create a pairing link and QR code.,Zapisz hasło,aby wygenerować link parowania i kod QR.,
+sync.scan_to_pair,Scan to pair a device,Zeskanuj,aby sparować urządzenie,
+sync.qr_clone_hint,Sets up the new device just like this one ({{who}}) with all your synced data ready — no retyping. They can switch role or name anytime.,Konfiguruje nowe urządzenie tak samo jak to ({{who}}) ze wszystkimi danymi — bez wpisywania. Rolę i imię można zmienić w każdej chwili.,,
+sync.qr_auto_hint,Sets up sync automatically on the scanned device.,Automatycznie konfiguruje synchronizację na zeskanowanym urządzeniu.,,
+sync.sync_now_btn,Sync Now (Pull & Merge All Devices),Synchronizuj teraz (Pobierz i scal urządzenia),,
+sync.lan_heading,Local Wi-Fi Sync (No Cloud / No Firebase),Lokalna synchronizacja Wi-Fi (Bez chmury / Firebase),,
+sync.enable_lan,Enable LAN Sync,Włącz synchronizację LAN,,
+sync.lan_hint,"Sync workshop devices over local Wi-Fi using a relay on the reception PC or a Raspberry Pi. When enabled, Bikefix looks for the node on this device and checks shared workshop addresses.",Synchronizuj urządzenia warsztatu po lokalnym Wi-Fi przez przekaźnik na komputerze w recepcji lub Raspberry Pi.,,
+sync.find_lan_node,Find LAN Node,Znajdź węzeł LAN,,
+sync.save_test_lan,Save & Test LAN,Zapisz i przetestuj LAN,,
+sync.conflict_heading,Merge Conflict Handling (This Device Only),Obsługa konfliktów scalania (tylko to urządzenie),,
+sync.conflict_hint,"New items added on different devices are always merged together. Choose what happens on this device if the same shop detail, part, page, bike, or job was edited on two devices before syncing (saved only on this device):","Nowe elementy z różnych urządzeń są zawsze łączone. Wybierz, co zrobić na tym urządzeniu, jeśli ten sam wpis został zmieniony na dwóch urządzeniach przed synchronizacją:",,
+sync.conflict_local_label,Prefer Local (Default),Preferuj lokalne (domyślne),,
+sync.conflict_local_desc,Keep this device’s edits on conflicts. Non-conflicting cloud updates still sync automatically.,Zachowaj zmiany z tego urządzenia w razie konfliktu. Pozostałe zmiany z chmury nadal synchronizują się automatycznie.,,
+sync.conflict_cloud_label,Prefer Cloud,Preferuj chmurę,,
+sync.conflict_cloud_desc,Let the synced cloud/other device version win when conflicting edits occur.,Wybieraj wersję z chmury / innego urządzenia w razie konfliktu.,,
+sync.conflict_ask_label,Ask Me,Pytaj mnie,,
+sync.conflict_ask_desc,Pause and ask me to pick between this device and the cloud for each conflict.,Zatrzymaj i zapytaj,którą wersję zachować dla każdego konfliktu.,
+sync.cached_shops_heading,Cached Bike Shops ({{count}}),Zapisane warsztaty w pamięci podręcznej ({{count}}),,
+sync.cached_shops_hint,Verified public menus & pages saved locally on this device for fast offline browsing{{size}}. Downloadable in Bikefix backup format and importable as your own data.,Zweryfikowane publiczne cenniki i strony zapisane lokalnie dla szybkiego przeglądania offline{{size}}.,,
+sync.download_cache,Download Cache,Pobierz pamięć podręczną,,
+sync.refresh_all,Refresh All,Odśwież wszystkie,,
+sync.clear_all_cache,Clear All Cache,Wyczyść pamięć podręczną,,
+sync.no_cached_staff,No cached external bike shops on this device.,Brak zapisanych zewnętrznych warsztatów na tym urządzeniu.,,
+sync.no_cached_customer,No cached shops. Select one on the home page or download nearby shops for offline use.,Brak zapisanych warsztatów. Wybierz warsztat na stronie głównej lub pobierz pobliskie do użytku offline.,,
+sync.selected_badge,Selected,Wybrany,,
+sync.select_btn,Select,Wybierz,,
+sync.download_btn,Download,Pobierz,,
+sync.refresh_btn,Refresh,Odśwież,,
+sync.remove_btn,Remove,Usuń,,
+sync.device_id_label,Device sync ID,ID synchronizacji urządzenia,,
+sync.this_device,This device,To urządzenie,,
+sync.channel_owner,Channel Owner,Właściciel kanału,,
+sync.paired_device,Paired Device,Sparowane urządzenie,,
+sync.authorized,Authorized,Autoryzowane,,
+sync.revoked,Revoked,Odwołane,,
+sync.revoke_btn,Revoke,Odwołaj,,
+sync.connected_devices,Connected Devices,Połączone urządzenia,,
+sync.gen_new_recovery,Generate New Recovery Code,Wygeneruj nowy kod odzyskiwania,,
+sync.gen_recovery,Generate Recovery Code,Wygeneruj kod odzyskiwania,,
+sync.owner_controls_hint,Owner-only controls are available on this device. Revocation immediately removes authorization to sync.,Na tym urządzeniu dostępne są opcje właściciela. Odwołanie natychmiast odbiera dostęp do synchronizacji.,,
+sync.becomes_owner_hint,Once Cloud or LAN Sync is active,this device becomes the Channel Owner.,Po włączeniu synchronizacji w chmurze lub LAN to urządzenie stanie się właścicielem kanału.,
+sync.owner_revokes_hint,The channel owner controls device revocation.,Właściciel kanału zarządza odwoływaniem urządzeń.,,
+sync.recovery_configured_hint,An offline Recovery Code is configured.,Skonfigurowano kod odzyskiwania offline.,,
+sync.recovery_generate_hint,Generate and securely store an offline Recovery Code before revoking devices.,Wygeneruj i bezpiecznie zapisz kod odzyskiwania offline przed odwoływaniem urządzeń.,,
+sync.onetime_recovery_title,One-Time Offline Recovery Code,Jednorazowy kod odzyskiwania offline,,
+sync.onetime_recovery_hint,(save safely — shown once; protects device revocation & Owner key recovery):,(zapisz bezpiecznie — pokazywany raz; chroni odwoływanie urządzeń i odzyskiwanie klucza właściciela):,,
+sync.i_saved_it,I Saved It,Zapisałem kod,,
+sync.restore_owner_title,Restore shop owner access:,Przywróć dostęp właściciela warsztatu:,,
+sync.restore_owner_hint,Enter your 24-digit recovery code to restore owner and storefront access on this device.,Wpisz 24-cyfrowy kod odzyskiwania,aby przywrócić uprawnienia właściciela na tym urządzeniu.,
+sync.recovery_placeholder,24-digit Recovery Code (dashes optional),24-cyfrowy kod odzyskiwania (myślniki opcjonalne),,
+sync.restore_access_btn,Restore Access,Przywróć dostęp,,
+sync.revoke_target_title,Revoke {{label}},Odwołaj {{label}},,
+sync.revoke_target_hint,Enter your 24-digit recovery code to remove this device and update the sync passphrase.,Wpisz 24-cyfrowy kod odzyskiwania,aby usunąć to urządzenie i zaktualizować hasło synchronizacji.,
+sync.revoking_btn,Revoking...,Odwoływanie…,,
+sync.confirm_revoke_btn,Confirm Revoke,Potwierdź odwołanie,,
+sync.no_paired_devices,No paired devices found yet.,Nie znaleziono jeszcze sparowanych urządzeń.,,
+sync.local_storage_label,Local Storage:,Pamięć lokalna:,,
+sync.storage_protected,Protected against browser eviction,Chroniona przed czyszczeniem przeglądarki,,
+sync.storage_best_effort,Best-effort browser storage,Standardowa pamięć przeglądarki,,
+sync.request_persistent,Request Persistent Storage,Poproś o trwałą pamięć,,
+sync.offline_queued,{{count}} offline update(s) queued for automatic sync on reconnect.,{{count}} zmian offline w kolejce do automatycznej synchronizacji po połączeniu.,,
+sync.retry_now,Retry Now,Ponów teraz,,
+sync.backup_heading,Local JSON Backup,Lokalna kopia zapasowa JSON,,
+sync.backup_passphrase_label,Backup passphrase (recommended; preserves shop publishing access),Hasło kopii zapasowej (zalecane; zachowuje dostęp do publikowania warsztatu),,
+sync.backup_passphrase_placeholder,Optional passphrase,Opcjonalne hasło,,
+sync.export_json_backup,Export JSON Backup,Eksportuj kopię JSON,,
+sync.import_backup_file,Import Backup File,Importuj plik kopii,,
+sync.choose_import_heading,Choose what to import,Wybierz co zaimportować,,
+sync.select_all,Select All,Zaznacz wszystko,,
+sync.select_none,Select None,Odznacz wszystko,,
+sync.import_selected,Import Selected ({{count}}),Importuj wybrane ({{count}}),,
+sync.import_profile_label,Local Profile & Shop Details,Profil lokalny i dane warsztatu,,
+sync.import_parts_label,Parts & Pricing Catalogue,Katalog części i cennik,,
+sync.import_bikes_label,Bikes & Service History,Rowery i historia serwisowa,,
+sync.import_customers_label,Customers Directory,Katalog klientów,,
+sync.import_jobs_label,Repair Jobs & Logs,Zlecenia naprawy i dzienniki,,
+sync.import_settings_label,App Preferences & Location,Ustawienia aplikacji i lokalizacja,,
+sync.import_sync_label,Sync Settings,Ustawienia synchronizacji,,
+sync.import_key_label,Shop access key,Klucz dostępu warsztatu,,
+sync.import_none_in_file,None in file,Brak w pliku,,
+common.done,Done,Gotowe,,
+common.copied,Copied!,Skopiowano!,,
+error.missing_passphrase_backup,"This backup{{filePart}} needs a passphrase. Enter it above, then select the file again.",Ta kopia zapasowa{{filePart}} wymaga hasła. Wpisz je powyżej i wybierz plik ponownie.,,
+error.missing_passphrase_shared_job,Enter the share key from your bike shop to open this job.,Wpisz klucz udostępnienia z warsztatu,aby otworzyć to zlecenie.,
+error.missing_passphrase_generic,Enter and save your sync passphrase first.,Najpierw wpisz i zapisz hasło synchronizacji.,,
+error.wrong_passphrase_backup,Wrong passphrase{{filePart}}. Check for typos and try again.,Nieprawidłowe hasło{{filePart}}. Sprawdź literówki i spróbuj ponownie.,,
+error.wrong_passphrase_shared_job,Wrong share key. Check it with your bike shop and try again.,Nieprawidłowy klucz udostępnienia. Zweryfikuj go w warsztacie i spróbuj ponownie.,,
+error.wrong_passphrase_pairing,Wrong passphrase in the pairing link. Ask your workshop for a new QR code.,Nieprawidłowe hasło w linku parowania. Poproś warsztat o nowy kod QR.,,
+error.wrong_passphrase_lan,Wrong passphrase. Check that both devices use the same one.,Nieprawidłowe hasło. Sprawdź,czy oba urządzenia używają tego samego hasła.,
+error.wrong_passphrase_channel,Wrong passphrase{{channelPart}}. Check for typos and try again.,Nieprawidłowe hasło{{channelPart}}. Sprawdź literówki i spróbuj ponownie.,,
+error.incomplete_pairing_link,Incomplete pairing link. Scan the QR code again.,Niekompletny link parowania. Zeskanuj kod QR ponownie.,,
+error.corrupted_backup,Could not open{{filePart}} — it may be corrupted or incomplete.,Nie udało się otworzyć{{filePart}} — plik może być uszkodzony lub niekompletny.,,
+error.corrupted_sync,Sync data may be corrupted or incomplete.,Dane synchronizacji mogą być uszkodzone lub niekompletne.,,
+error.invalid_json_backup,Could not read{{filePart}} — it is not a valid Bikefix JSON backup file.,Nie udało się odczytać{{filePart}} — to nie jest poprawny plik kopii zapasowej Bikefix JSON.,,
+error.invalid_json_generic,Data format was invalid or corrupted JSON.,Nieprawidłowy lub uszkodzony format danych JSON.,,
+error.invalid_signature,This data could not be verified and was not loaded.,Nie udało się zweryfikować tych danych — nie zostały wczytane.,,
+error.lan_not_paired,This device is not paired with the local server. Scan a new QR code from the workshop device.,To urządzenie nie jest sparowane z serwerem lokalnym. Zeskanuj nowy kod QR z urządzenia warsztatu.,,
+error.owner_only,Only the shop owner can make this change.,Tylko właściciel warsztatu może wprowadzić tę zmianę.,,
+error.not_allowed,This device is not allowed to perform that action.,To urządzenie nie ma uprawnień do wykonania tej akcji.,,
+error.storage_full,Browser storage is full. Clear cached bike shops or free up browser storage and try again.,Pamięć przeglądarki jest pełna. Wyczyść zapisane warsztaty lub zwolnij miejsce i spróbuj ponownie.,,
+error.shared_job_not_found,Shared job not found — double-check the Share ID or ask your bike shop to re-share the link.,Nie znaleziono udostępnionego zlecenia — sprawdź ID lub poproś warsztat o ponowne udostępnienie linku.,,
+error.lan_unreachable,Could not reach the Local LAN Sync server{{urlPart}}. Make sure the server is running and this device is on the same Wi-Fi network.,Nie można połączyć się z serwerem lokalnej synchronizacji LAN{{urlPart}}. Upewnij się,że serwer działa i jesteś w tej samej sieci Wi-Fi.,
+error.shared_job_offline,Could not reach the cloud to load this shared job — check your internet connection and try again.,Brak połączenia z chmurą do wczytania zlecenia — sprawdź internet i spróbuj ponownie.,,
+error.sync_server_unreachable,Could not reach the sync server — check your internet or Wi-Fi connection and try again.,Brak połączenia z serwerem synchronizacji — sprawdź internet lub Wi-Fi i spróbuj ponownie.,,
+error.unexpected,An unexpected error occurred. Please try again.,Wystąpił nieoczekiwany błąd. Spróbuj ponownie.,,
+feature.custReminders.title,Bike Maintenance Reminders & Care Log,Przypomnienia o konserwacji i dziennik roweru,,
+feature.custReminders.desc,"Interval reminders per bike (oil chain, check chain wear, tyre pressure), quick 1-tap care logs, and overdue alerts.","Przypomnienia okresowe dla roweru (smarowanie łańcucha, zużycie łańcucha, ciśnienie w oponach) oraz szybkie wpisy.",,
+feature.custPassport.title,Printable Bike Passport & Spend Summary,Paszport roweru do druku i podsumowanie wydatków,,
+feature.custPassport.desc,Shows total logged maintenance spend and lets you print a framed ownership & verified history passport.,Pokazuje łączne koszty serwisu i pozwala wydrukować paszport właściciela ze zweryfikowaną historią.,,
+feature.custSeasonalAlerts.title,Seasonal Care Tips & Annual Spend Insights,Porady sezonowe i roczne podsumowanie wydatków,,
+feature.custSeasonalAlerts.desc,Shows a gentle seasonal maintenance tip (winter wet-lube / summer wear check) and this-year spend.,Pokazuje sezonowe wskazówki konserwacyjne i tegoroczne wydatki na serwis.,,
+feature.mechBundles.title,1-Tap Repair Bundles & Macros,Szybkie pakiety napraw i makra,,
+feature.mechBundles.desc,"Quick workshop buttons (Puncture £20, Gear Tune £25, Brake Service £30, Safety Check £35) inside job detail.","Szybkie przyciski warsztatowe (Przebita dętka, Regulacja przerzutek, Serwis hamulców, Przegląd) na stronie zlecenia.",,
+feature.mechBenchChecklist.title,"Bench Safety Checklist, Spec Recall & Next-Check Sign-Off","Lista kontrolna bezpieczeństwa, historia części i zalecenia",,
+feature.mechBenchChecklist.desc,"Brakes/chain/tyres quick checks, past parts fitted on the bike, and optional rider next-check reminder on Sign-Off.","Szybka kontrola hamulców/łańcucha/opon, wcześniej montowane części oraz przypomnienie przy zatwierdzaniu.",,
+feature.mechChatTemplates.title,Quick Reply Templates & Voice Dictation,Szablony szybkich odpowiedzi i dyktowanie głosowe,,
+feature.mechChatTemplates.desc,1-tap quote & status reply chips in Job Chat plus microphone voice-to-note dictation on workshop logs.,Przyciski szybkich odpowiedzi w czacie zlecenia oraz dyktowanie notatek głosowych.,,
+feature.jobActivityLogs.title,Activity & Workshop Logs on Job Page,Dziennik aktywności na stronie zlecenia,,
+feature.jobActivityLogs.desc,Shows the Activity & Workshop Logs card on each job page for recording and viewing workshop progress notes.,Pokazuje kartę dziennika aktywności na stronie każdego zlecenia.,,
+feature.recCollectionAlerts.title,Overdue Collection Follow-Ups & Courtesy Loaner Tag,Przypomnienia o odbiorze i oznaczenie roweru zastępczego,,
+feature.recCollectionAlerts.desc,Highlights bikes waiting Ready for 3+ days and tracks shop loaner bikes or courtesy locks during handover.,Wyróżnia rowery gotowe do odbioru od ponad 3 dni i śledzi wypożyczone rowery/zapięcia zastępcze.,,
+feature.recDeskSummary.title,Daily Front-Desk Counter Summary,Dzienne podsumowanie recepcji,,
+feature.recDeskSummary.desc,"Shows a compact strip for today’s check-ins, unpaid vs. paid Ready jobs, and completed collections.","Pokazuje pasek podsumowania dzisiejszych przyjęć, nieopłaconych i opłaconych zleceń oraz odbiorów.",,
+feature.recCustomerRecall.title,Returning Customer Visit Recall & Loaner Handover Prompt,Historia wizyt stałego klienta i przypomnienie o zwrocie sprzętu,,
+feature.recCustomerRecall.desc,Highlights prior workshop visits on jobs and reminds staff to collect courtesy loaners at handover.,Pokazuje wcześniejsze wizyty klienta w zleceniu i przypomina o odbiorze sprzętu zastępczego.,,
+feature.shopQueueLoad.title,Workshop Queue Busyness Badge,Wskaźnik obłożenia warsztatu,,
+feature.shopQueueLoad.desc,Displays a live To-Do workload indicator (Light / Moderate / Busy Queue) on your workshop dashboard.,Wyświetla wskaźnik obciążenia pracą (Małe / Średnie / Duże) na pulpicie warsztatu.,,
+feature.shopBookingTriage.title,Pre-Booking Triage Questions,Pytania wstępne przy rezerwacji,,
+feature.shopBookingTriage.desc,"Adds quick equipment questions (Tubeless tyres, E-Bike battery key, Lock included) to the new-job booking form.","Dodaje szybkie pytania o wyposażenie (opony bezdętkowe, kluczyk baterii e-bike, zapięcie) do formularza rezerwacji.",,
+feature.shopAutoAcceptBookings.title,Instant Booking,Natychmiastowa rezerwacja,,
+feature.shopAutoAcceptBookings.desc,Customer bookings arrive already confirmed with their preferred drop-off time instead of waiting in Pending Approval. You can still reschedule or cancel any booking once it arrives.,Rezerwacje klientów są automatycznie potwierdzane z ich preferowanym terminem zamiast czekać na akceptację. Nadal możesz je przełożyć lub anulować.,,
+desk_qr.heading,Walk-in check-in QR,Kod QR rejestracji na miejscu,,
+desk_qr.subtitle,Single-use QR. A fresh code appears after each check-in.,Jednorazowy kod QR. Po każdej rejestracji pojawia się nowy kod.,,
+desk_qr.placard_subtitle,Walk-In Bike Repair Check-In — Ticket #{{code}},Rejestracja naprawy roweru na miejscu — Zgłoszenie #{{code}},,
+desk_qr.step_1,Scan with your phone camera. No app or account needed.,Zeskanuj aparatem telefonu. Aplikacja ani konto nie są wymagane.,,
+desk_qr.step_2,Ticket #{{code}} opens at the desk.,Zgłoszenie #{{code}} otwiera się w recepcji.,,
+desk_qr.step_3,Hand over your bike; the team will message you when it's ready.,Zostaw rower; warsztat wyśle Ci wiadomość,gdy będzie gotowy.,
+desk_qr.print_ticket_qr,Print Ticket QR,Drukuj kod QR zgłoszenia,,
+desk_qr.hide_print_preview,Hide Print Preview,Ukryj podgląd wydruku,,
+desk_qr.preparing,Preparing your shop for walk-in check-in…,Przygotowywanie warsztatu do rejestracji na miejscu…,,
+desk_qr.waiting_heading,Waiting for Ticket #{{code}} to be scanned.,Oczekiwanie na zeskanowanie zgłoszenia #{{code}}.,,
+desk_qr.waiting_hint,"It opens here, then a fresh QR appears for the next customer.","Otworzy się tutaj, a następnie pojawi się nowy kod QR dla kolejnego klienta.",,
+desk_qr.unlisted_hint,(Unlisted mode: booking key embedded in QR.),(Tryb niepubliczny: klucz rezerwacji osadzony w QR.),,
+desk_qr.scan_caption,Ask the customer to scan Ticket #{{code}} with their phone.,Poproś klienta o zeskanowanie zgłoszenia #{{code}} telefonem.,,
+desk_qr.copy_link,Copy Check-In Link,Kopiuj link rejestracji,,
+desk_qr.new_unique_qr,New Unique QR,Nowy unikalny QR,,
+desk_qr.print_qr,Print QR,Drukuj QR,,
+desk_qr.unique_link_label,Unique Single-Use Check-In Link (Ticket #{{code}}),Jednorazowy link rejestracji (Zgłoszenie #{{code}}),,
+share_modal.heading,Customer Tracking QR: {{jobName}},Kod QR śledzenia dla klienta: {{jobName}},,
+share_modal.offline_hint,Offline. Scan or print now; the job will sync when you're back online.,Tryb offline. Zeskanuj lub wydrukuj teraz; zlecenie zsynchronizuje się po powrocie połączenia.,,
+share_modal.scan_caption,Scan to track the repair and message the workshop.,Zeskanuj,aby śledzić naprawę i pisać z warsztatem.,
+share_modal.copy_tracking_link,Copy Tracking Link,Kopiuj link śledzenia,,
+share_modal.print_receipt_qr,Print Receipt (with QR),Drukuj potwierdzenie (z QR),,
+share_modal.print_frame_tag,Print Frame Tag,Drukuj zawieszkę na ramę,,
+share_modal.customer_link_label,Customer tracking & chat link,Link śledzenia i czatu dla klienta,,
+share_modal.staff_details_summary,Staff access details,Dostęp dla personelu,,
+share_modal.staff_details_hint,Share this link only with staff who need to edit the job.,Udostępniaj ten link wyłącznie pracownikom,którzy mają edytować zlecenie.,
+share_modal.co_mechanic_link,Co-Mechanic / Editor Link,Link dla mechanika / współedytora,,
+share_modal.doc_id_label,Share Document ID,ID dokumentu udostępnienia,,
+share_modal.access_key_label,Job access key,Klucz dostępu do zlecenia,,
+share_modal.gen_invite_btn,Generate Single-Use Co-Editor Invite Token,Wygeneruj jednorazowy token zaproszenia współedytora,,
+share_modal.preparing_link,Preparing share link...,Przygotowywanie linku udostępniania…,,
+share_modal.generating_invite,Generating signed single-use invite token...,Generowanie jednorazowego tokenu zaproszenia…,,
+share_modal.invite_link_prefix,Single-use invite link:,Jednorazowy link zaproszenia:,,
+share_modal.invite_error,Could not create cloud token: {{message}},Nie udało się utworzyć tokenu w chmurze: {{message}},,
+bikes.add_heading,Add a Bike,Dodaj rower,,
+bikes.colour_label,Colour,Kolor,,
+bikes.owner_cyclist,Owner / Cyclist Name,Właściciel / Rowerzysta,,
+bikes.owner_customer,Owner / Customer Name,Właściciel / Klient,,
+bikes.owner_placeholder,Owner name,Imię właściciela,,
+bikes.phone_reception,Phone Number (for reception),Numer telefonu (dla recepcji),,
+bikes.frame_or_notes,Frame / Serial Number or Notes (optional),Nr ramy / seryjny lub notatki (opcjonalnie),,
+bikes.notes_placeholder,"e.g. 6-speed, Marathon Plus tyres","np. 6-biegowy, opony Marathon Plus",,
+bikes.save_bike,Save Bike,Zapisz rower,,
+bikes.heading,Bikes,Rowery,,
+bikes.import_history_btn,Import Bike History,Importuj historię roweru,,
+bikes.show_bikes,Show Bikes,Pokaż rowery,,
+bikes.empty_list,"No bikes yet. Add one, or create a job to save it for next time.","Brak rowerów. Dodaj rower lub utwórz zlecenie, aby zapisać go na przyszłość.",,
+bikes.close_edit,Close Edit,Zamknij edycję,,
+bikes.edit_btn,Edit,Edytuj,,
+bikes.add_job_btn,+ Job,+ Zlecenie,,
+bikes.history_btn,History ({{count}}),Historia ({{count}}),,
+bikes.edit_heading,Edit Bike,Edytuj rower,,
+bikes.history_drawer_heading,Bike History & Past Jobs Done,Historia roweru i wykonane naprawy,,
+bikes.history_what_done,What was done? (e.g. New chain & tyres),Co zostało zrobione? (np. Nowy łańcuch i opony),,
+bikes.history_notes_placeholder,Notes / Shop / Mileage (optional),Notatki / Warsztat / Przebieg (opcjonalnie),,
+bikes.import_history_file,Import History File,Importuj plik historii,,
+bikes.no_history_yet,No bike history yet.,Brak historii roweru.,,
+bikes.show_more_bikes,Show more bikes ({{remaining}} remaining),Pokaż więcej rowerów (pozostało {{remaining}}),,
+bikes.total_bikes,Total Bikes: {{count}},Łącznie rowerów: {{count}},,
+bikes.close_bike_form,Close Bike Form,Zamknij formularz roweru,,
+bikes.add_bike_btn,+ Add Bike,+ Dodaj rower,,
+bikes.updated_banner,"Updated bike ""{{bike}}""!",Zaktualizowano rower „{{bike}}”!,,
+bikes.saved_banner,"Saved bike ""{{bike}}"" locally!",Zapisano rower „{{bike}}” lokalnie!,,
+bikes.logged_care_banner,"Logged ""{{title}}"" to bike history!",Zapisano „{{title}}” w historii roweru!,,
+bikes.added_reminder_banner,"Added maintenance reminder: ""{{title}}"" (every {{days}}d).",Dodano przypomnienie o serwisie: „{{title}}” (co {{days}} dni).,,
+bikes.completed_reminder_banner,Completed maintenance reminder & logged to bike history!,Ukończono przypomnienie i zapisano w historii roweru!,,
+pages.heading,Shop Page Content,Treść stron warsztatu,,
+pages.preview_storefront,Preview Storefront,Podgląd wizytówki,,
+pages.booking_url_label,Booking URL:,Link do rezerwacji:,,
+pages.public_share_heading,Public Share (Signed Only):,Publiczne udostępnienie (tylko podpisane):,,
+pages.set_map_pin,Set Map Pin,Ustaw pinezkę na mapie,,
+pages.publish_public_btn,Publish Public Share,Opublikuj wizytówkę,,
+pages.private_data_heading,Private shop data:,Prywatne dane warsztatu:,,
+pages.private_data_hint,"Drafts, jobs, bikes, and customers stay in","Szkice, zlecenia, rowery i klienci zostają w",,
+pages.empty_list,No shop page content added yet.,Nie dodano jeszcze żadnych stron warsztatu.,,
+pages.published_badge,Published,Opublikowana,,
+pages.untitled,Untitled,Bez tytułu,,
+pages.publish_btn,Publish,Opublikuj,,
+pages.unpublish_btn,Unpublish,Cofnij publikację,,
+pages.url_label,Page URL,Adres URL strony,,
+pages.title_label,Title,Tytuł,,
+pages.title_placeholder,"e.g. Opening Hours, Workshop Specials","np. Godziny otwarcia, Promocje serwisu",,
+pages.weight_label,Order / Weight,Kolejność / Waga,,
+pages.content_label,Content (Markdown),Treść (Markdown),,
+pages.image_url_label,Image URL (optional),URL obrazka (opcjonalnie),,
+pages.image_url_placeholder,https://... or upload below,https://... lub wgraj poniżej,,
+pages.upload_image_label,Upload Image (Max 1024px),Wgraj obrazek (maks. 1024px),,
+pages.aspect_ratio_label,Aspect Ratio,Proporcje,,
+pages.black_and_white,Black & White,Czarno-białe,,
+pages.crop_horizontal,Crop Horizontal,Kadrowanie poziome,,
+pages.crop_vertical,Crop Vertical,Kadrowanie pionowe,,
+pages.published_checkbox_hint,(public on storefront; uncheck to keep it private in your backup),(widoczne na wizytówce; odznacz,aby zachować prywatnie w kopii zapasowej),
+pages.cancel_edit_btn,Cancel Edit,Anuluj edycję,,
+pages.update_page_btn,Update Page Content,Zaktualizuj treść strony,,
+pages.add_page_btn,+ Add Page Content,+ Dodaj treść strony,,
+customers.empty_list,"No customers yet. Add one below, or book a job to save them automatically.","Brak klientów. Dodaj klienta poniżej lub utwórz zlecenie, aby zapisać go automatycznie.",,
+customers.no_match,"No customers match ""{{query}}"".",Żaden klient nie pasuje do „{{query}}”.,,
+customers.unnamed,Unnamed Customer,Klient bez nazwy,,
+customers.book_in_btn,+ Book In,+ Przyjmij zlecenie,,
+customers.bikes_and_jobs,Bikes & Jobs,Rowery i zlecenia,,
+customers.edit_heading,Edit Customer,Edytuj klienta,,
+customers.save_customer,Save Customer,Zapisz klienta,,
+customers.saved_bikes_heading,Saved Bikes ({{count}}),Zapisane rowery ({{count}}),,
+customers.no_bikes_yet,No bikes recorded for this customer yet.,Brak zapisanych rowerów dla tego klienta.,,
+customers.book_in_this_bike,+ Book In This Bike,+ Przyjmij ten rower,,
+customers.past_active_jobs,Past & Active Jobs ({{count}}),Przeszłe i aktywne zlecenia ({{count}}),,
+customers.no_jobs_yet,No jobs recorded for this customer yet.,Brak zleceń dla tego klienta.,,
+customers.open_job,Open Job,Otwórz zlecenie,,
+customers.private_notice,Workshop customers stay private and are never published.,Klienci warsztatu pozostają prywatni i nigdy nie są publikowani.,,
+customers.total_customers,Total Customers:,Łącznie klientów:,,
+customers.saved_bikes_label,Saved Bikes:,Zapisane rowery:,,
+customers.workshop_jobs_label,Workshop Jobs:,Zlecenia warsztatu:,,
+customers.import_csv,Import CSV,Importuj CSV,,
+customers.csv_template,CSV Template,Szablon CSV,,
+customers.export_csv,Export CSV,Eksportuj CSV,,
+customers.close_form,Close Form,Zamknij formularz,,
+customers.add_customer,+ Add Customer,+ Dodaj klienta,,
+customers.add_new_heading,Add New Customer,Dodaj nowego klienta,,
+customers.reception_notes_label,Reception Notes (optional),Notatki recepcji (opcjonalnie),,
+customers.reception_notes_placeholder,"e.g. Prefers text when ready, rides to work daily","np. Woli SMS gdy gotowe, dojeżdża codziennie do pracy",,
+parts.staff_only,Bike Shop Staff Only,Tylko personel warsztatu,,
+parts.part_label,Part,Część,,
+parts.category_label,Category,Kategoria,,
+parts.make_label,Make,Marka,,
+parts.part_price_label,Part (£),Część (£),,
+parts.labour_price_label,Labour (£),Robocizna (£),,
+parts.weight_order_label,Weight (order),Waga (kolejność),,
+parts.weight_placeholder,e.g. 10 (lower first),np. 10 (mniejsze wyżej),,
+parts.last_ordered_private,Last Ordered (private),Ostatnie zamówienie (prywatne),,
+parts.ordered_by_private,Ordered By (private),Zamówił(a) (prywatne),,
+parts.internal_notes_private,Internal Notes (private),Notatki wewnętrzne (prywatne),,
+parts.internal_notes_placeholder,Supplier shelf notes,Notatki dostawcy / magazynu,,
+parts.picture_label,Part picture (optional; resized to max 200×200),Zdjęcie części (opcjonalnie; skalowane do 200×200),,
+parts.remove_picture,Remove Picture,Usuń zdjęcie,,
+parts.image_paste_placeholder,Or paste Base64 data:image/... string or image URL,Lub wklej adres URL obrazka lub data:image/...,,
+parts.show_on_menu,Show on Customer Menu,Pokaż w cenniku klienta,,
+parts.menu_desc_label,Customer Menu Description (Markdown),Opis w cenniku klienta (Markdown),,
+parts.menu_desc_placeholder,Describe the service or part. Markdown supported.,Opisz usługę lub część. Obsługuje Markdown.,,
+parts.customer_preview,Customer Preview,Podgląd dla klienta,,
+parts.preview_placeholder,Preview will appear here as you type Markdown above.,Podgląd pojawi się tutaj podczas pisania.,,
+parts.save_part,Save Part,Zapisz część,,
+parts.add_part,+ Add Part,+ Dodaj część,,
+parts.save_as_new,Save as New,Zapisz jako nową,,
+parts.load_starter_parts,Load Starter Parts,Wczytaj przykładowe części,,
+parts.search_placeholder,"Search parts by name, make, category, or part no...","Szukaj części po nazwie, marce, kategorii lub numerze…",,
+parts.no_match,"No parts match ""{{query}}"".",Żadna część nie pasuje do „{{query}}”.,,
+parts.empty_list,No parts yet.,Brak części w katalogu.,,
+parts.menu_badge,Menu,Cennik,,
+parts.shop_badge,Shop,Warsztat,,

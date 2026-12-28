@@ -124,9 +124,14 @@ export function renderChatView(container, app, params = {}) {
       const currentConv = getSelectedConversation(convs)
       if (!currentConv || currentConv.conversationEnded) return
       if (!requireChatNameFromDom()) return
+      if (draftSaveTimer) {
+        clearTimeout(draftSaveTimer)
+        draftSaveTimer = null
+      }
       const captionEl = wrapper.querySelector('#chat-page-msg-input')
       const caption = captionEl?.value.trim() || ''
       if (captionEl) captionEl.value = ''
+      localFirst.setConversationDraft(currentConv.thread, '')
       const posted = localFirst.postConversationMessage(currentConv.thread, caption, {
         senderPublicKey: myPublicKey || localFirst.CLIENT_ID || '',
         voiceNote

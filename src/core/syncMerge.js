@@ -320,6 +320,11 @@ function mergeJobRecord(
     chat: mergedChat,
     logs: mergeJobLogs(pClone.logs, secondary.logs)
   }
+  if (typeof pClone.chatDraft === 'string' && pClone.chatDraft) {
+    merged.chatDraft = pClone.chatDraft
+  } else {
+    delete merged.chatDraft
+  }
   const mergedPartEvents = mergePartEventLists(pClone, secondary)
   const mergedPartStates = derivePartStates({ partEvents: mergedPartEvents })
   const mergedAwaitingParts = getAwaitingPartEntries(mergedPartStates)
@@ -1252,6 +1257,11 @@ export function mergeStatePayloads(
           ...(mergedDcClearedAt > 0 ? { chatClearedAt: mergedDcClearedAt } : {}),
           chat: mergedDcChat,
           updatedAt: Math.max(Number(existing.updatedAt || 0) || 0, Number(dc.updatedAt || 0) || 0)
+        }
+        if (typeof primary.chatDraft === 'string' && primary.chatDraft) {
+          mergedDc.chatDraft = primary.chatDraft
+        } else {
+          delete mergedDc.chatDraft
         }
         if (newestEnd) {
           mergedDc.conversationEnded = { ...newestEnd }

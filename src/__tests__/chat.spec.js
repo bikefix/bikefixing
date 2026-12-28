@@ -1603,4 +1603,80 @@ describe('Jobs, Bikes, Roles & Routing — chat & voice notes', () => {
     localFirst.applyPayloadToState(merged)
     expect(localFirst.getChatConversations()).toHaveLength(0)
   })
+
+  it('does not resurrect a cleared chatDraft from stale paired-device state or updateLog during merge', async () => {
+    localFirst.setRole('shop', { displayName: 'Alex', shopName: 'Draft Merge Bikes' })
+    await localFirst.saveJob({
+      id: 'job_draft_merge',
+      name: 'Bottom Bracket',
+      status: 'ToDo',
+      customer: { name: 'Sam Rider' },
+      chat: {
+        m1: {
+          txt: 'Original message',
+          senderName: 'Sam Rider',
+          senderRole: 'customer',
+          timestamp: 1000
+        }
+      }
+    })
+    const { conversation: dc } = await localFirst.createDirectChat({
+      title: 'Direct Draft Merge',
+      shopName: 'Draft Merge Bikes'
+    })
+
+    const job = localFirst.state.jobs.find((j) => j.id === 'job_draft_merge')
+    localFirst.setConversationDraft(job, 'Stale job draft')
+    localFirst.setConversationDraft(dc, 'Stale direct draft')
+    // Record an edit while the draft is present so updateLog also holds a stale snapshot
+    job.description = 'Checked BB shell'
+    await localFirst.saveJob(job)
+    localFirst.saveState(true)
+
+    const staleRemoteSnapshot = JSON.parse(JSON.stringify(localFirst.getPayloadFromState()))
+
+    // Sending clears the draft and bumps updatedAt on both threads
+    localFirst.postConversationMessage(job, 'Sending job message', { msgId: 'm_job_send' })
+    localFirst.postConversationMessage(dc, 'Sending direct message', { msgId: 'm_dc_send' })
+
+    const freshLocalSnapshot = JSON.parse(JSON.stringify(localFirst.getPayloadFromState()))
+    expect(freshLocalSnapshot.jobs.find((j) => j.id === 'job_draft_merge').chatDraft).toBeUndefined()
+    expect(freshLocalSnapshot.directChats.find((d) => d.id === dc.id).chatDraft).toBeUndefined()
+
+    const mergedLocalFirst = mergeStatePayloads(freshLocalSnapshot, staleRemoteSnapshot)
+    expect(mergedLocalFirst.jobs.find((j) => j.id === 'job_draft_merge').chatDraft).toBeUndefined()
+    expect(mergedLocalFirst.directChats.find((d) => d.id === dc.id).chatDraft).toBeUndefined()
+
+    const mergedRemoteFirst = mergeStatePayloads(staleRemoteSnapshot, freshLocalSnapshot)
+    expect(mergedRemoteFirst.jobs.find((j) => j.id === 'job_draft_merge').chatDraft).toBeUndefined()
+    expect(mergedRemoteFirst.directChats.find((d) => d.id === dc.id).chatDraft).toBeUndefined()
+  })
+
+  it('clears chatDraft on the live thread when postConversationMessage receives a stale reference', async () => {
+    localFirst.setRole('shop', { displayName: 'Alex', shopName: 'Live Ref Bikes' })
+    await localFirst.saveJob({
+      id: 'job_stale_ref',
+      name: 'Chain Check',
+      status: 'ToDo',
+      customer: { name: 'Pat Rider' }
+    })
+    const liveJob = localFirst.state.jobs.find((j) => j.id === 'job_stale_ref')
+    localFirst.setConversationDraft(liveJob, 'Draft on live job')
+    const staleJobCopy = JSON.parse(JSON.stringify(liveJob))
+
+    localFirst.postConversationMessage(staleJobCopy, 'Sent from stale copy', { msgId: 'm_stale_job' })
+    expect(liveJob.chatDraft).toBeUndefined()
+    expect(localFirst.state.jobs.find((j) => j.id === 'job_stale_ref').chatDraft).toBeUndefined()
+
+    const { conversation: liveDc } = await localFirst.createDirectChat({
+      title: 'Live Ref Direct',
+      shopName: 'Live Ref Bikes'
+    })
+    localFirst.setConversationDraft(liveDc, 'Draft on live direct')
+    const staleDcCopy = JSON.parse(JSON.stringify(liveDc))
+
+    localFirst.postConversationMessage(staleDcCopy, 'Sent from stale direct copy', { msgId: 'm_stale_dc' })
+    expect(liveDc.chatDraft).toBeUndefined()
+    expect(localFirst.state.directChats.find((d) => d.id === liveDc.id).chatDraft).toBeUndefined()
+  })
 })

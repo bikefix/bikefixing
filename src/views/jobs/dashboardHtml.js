@@ -127,6 +127,22 @@ export function renderJobsListInnerHtml({
                       style="border-left: 5px solid ${escapeAttr(bikeColor)};"
                     >
                       <div class="job-card-header">
+                        <div class="job-status-Wrap">
+                          ${
+                            !isReadOnly && isShop && allowedCardStatuses.length > 1
+                              ? `
+                            <select class="form-select status-select" data-action="change-status" data-job-id="${job.id}">
+                              ${allowedCardStatuses
+                                .map(
+                                  (s) =>
+                                    `<option value="${s}" ${s === st ? 'selected' : ''}>${escapeHtml(t(`status.${s}`, {}, s))}</option>`
+                                )
+                                .join('')}
+                            </select>
+                          `
+                              : `<span class="status-pill status-${st}">${escapeHtml(t(`status.${st}`, {}, st))}</span>`
+                          }
+                        </div>
                         <div class="job-card-main">
                           <a
                             href="/job/${job.id}"
@@ -152,25 +168,7 @@ export function renderJobsListInnerHtml({
                               ? `<span class="job-todo-date" data-testid="job-todo-date">${escapeAttr(todoDateLabel)}</span>`
                               : ''
                           }
-                        </div>
-                        <div class="job-card-right">
                           <span class="job-card-total">${calcPrice(job.services, app)}</span>
-                          <div class="job-status-Wrap">
-                            ${
-                              !isReadOnly && isShop && allowedCardStatuses.length > 1
-                                ? `
-                              <select class="form-select status-select" data-action="change-status" data-job-id="${job.id}">
-                                ${allowedCardStatuses
-                                  .map(
-                                    (s) =>
-                                      `<option value="${s}" ${s === st ? 'selected' : ''}>${escapeHtml(t(`status.${s}`, {}, s))}</option>`
-                                  )
-                                  .join('')}
-                              </select>
-                            `
-                                : `<span class="status-pill status-${st}">${escapeHtml(t(`status.${st}`, {}, st))}</span>`
-                            }
-                          </div>
                         </div>
                       </div>
                     </article>

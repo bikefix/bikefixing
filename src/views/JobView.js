@@ -77,12 +77,16 @@ export function renderJobView(container, app, params = {}) {
           statusBanner = ''
         }
       }
+      if (jobDraftSaveTimer) {
+        clearTimeout(jobDraftSaveTimer)
+        jobDraftSaveTimer = null
+      }
       const captionEl = wrapper.querySelector('#chat-msg-input')
       const caption = captionEl?.value.trim() || ''
       if (captionEl) {
         captionEl.value = ''
-        captionEl.dispatchEvent(new Event('input'))
       }
+      localFirst.setConversationDraft(currentJob, '')
       const posted = localFirst.postConversationMessage(currentJob, caption, {
         senderPublicKey: myPublicKey || localFirst.CLIENT_ID || '',
         voiceNote

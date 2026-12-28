@@ -219,26 +219,55 @@
   gap: 10px 12px;
 }
 
-.job-card-main {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 8px;
-  min-width: 0;
-  flex: 1;
+.job-card-minimal .job-card-header {
+  display: flow-root;
 }
 
-.job-card-right {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  flex-shrink: 0;
+.job-card-minimal .job-status-Wrap {
+  float: right;
+  margin: 0 0 6px 10px;
+}
+
+.job-card-minimal .status-select {
+  width: auto;
+  max-width: 100%;
+  padding: 6px 10px;
+  font-size: 0.85rem;
+}
+
+.job-card-minimal .status-pill {
+  display: inline-block;
+  white-space: nowrap;
+}
+
+.job-card-main {
+  display: block;
+  min-width: 0;
+  line-height: 1.9;
+}
+
+.job-card-minimal .bike-color-pill,
+.job-card-minimal .walkin-badge,
+.job-card-minimal .job-customer-name,
+.job-card-minimal .job-todo-date,
+.job-card-minimal .job-card-total {
+  vertical-align: middle;
+}
+
+.job-card-minimal .bike-color-pill {
+  margin: 0 8px 4px 0;
+  line-height: 1.35;
+}
+
+.job-card-minimal .walkin-badge {
+  margin: 0 8px 4px 0;
 }
 
 .job-todo-date {
   font-size: 0.8rem;
   color: var(--text-secondary);
   white-space: nowrap;
+  margin-right: 8px;
 }
 
 .job-card-total {

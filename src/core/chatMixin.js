@@ -669,6 +669,12 @@ export class ChatMethods {
       ...(willSendToCloud ? { pending: true } : {})
     }
     delete thread.chatDraft
+    const liveThread = isJobThread
+      ? (this.state?.jobs || []).find((j) => j && j.id === thread.id)
+      : (this.state?.directChats || []).find((dc) => dc && dc.id === thread.id)
+    if (liveThread && liveThread !== thread) {
+      delete liveThread.chatDraft
+    }
     thread.updatedAt = Math.max(now, (Number(thread.updatedAt || 0) || 0) + 1)
 
     if (willSendToCloud) {
@@ -713,7 +719,11 @@ export class ChatMethods {
           }
         })
     } else if (isJobThread) {
-      this.saveJob(thread, { allowPostSignOffMetadataUpdate: true })
+      if (this.isJobLockedForCustomer(thread)) {
+        this.saveState()
+      } else {
+        this.saveJob(thread, { allowPostSignOffMetadataUpdate: true })
+      }
     } else {
       this.saveState()
     }

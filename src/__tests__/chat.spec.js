@@ -12,6 +12,7 @@ import { renderChatView } from '../views/ChatView.js'
 import {
   parseChatShareHashOrQuery,
   renderChatMessagesToContainer,
+  formatChatTimestamp,
   mergeChatMessages,
   renderChatMessageBubblesHtml
 } from '../views/chat/chatHelpers.js'
@@ -1678,5 +1679,31 @@ describe('Jobs, Bikes, Roles & Routing — chat & voice notes', () => {
     localFirst.postConversationMessage(staleDcCopy, 'Sent from stale direct copy', { msgId: 'm_stale_dc' })
     expect(liveDc.chatDraft).toBeUndefined()
     expect(localFirst.state.directChats.find((d) => d.id === liveDc.id).chatDraft).toBeUndefined()
+  })
+
+  it('shows days ago instead of time for chat messages from previous days', async () => {
+    const now = new Date(2026, 11, 28, 15, 30, 0).getTime()
+    const sameDayMorning = new Date(2026, 11, 28, 9, 5, 0).getTime()
+    const yesterdayLate = new Date(2026, 11, 27, 23, 55, 0).getTime()
+    const threeDaysAgo = new Date(2026, 11, 25, 10, 0, 0).getTime()
+
+    expect(formatChatTimestamp(0, now)).toBe('')
+    expect(formatChatTimestamp(sameDayMorning, now)).toBe(
+      new Date(sameDayMorning).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+    )
+    expect(formatChatTimestamp(yesterdayLate, now)).toBe('1 day ago')
+    expect(formatChatTimestamp(threeDaysAgo, now)).toBe('3 days ago')
+
+    const twoDaysAgoTs = Date.now() - 2 * 86400000
+    const bubbleHtml = renderChatMessageBubblesHtml([
+      {
+        msgId: 'm_old',
+        text: 'Older message',
+        senderName: 'Sam',
+        senderRole: 'customer',
+        timestamp: twoDaysAgoTs
+      }
+    ])
+    expect(bubbleHtml).toContain('2 days ago')
   })
 })

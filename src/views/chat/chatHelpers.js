@@ -1,7 +1,7 @@
 import { escapeHtml, escapeAttr, hasActiveAudioPlayback, preserveEmulatorQuery } from '../viewUtils.js'
 import { normalizeVoiceNote, formatVoiceNoteLabel } from '../../core/constants.js'
 import { renderSafeMarkdown, hasMarkdownFormatting } from '../../markdown.js'
-import { t } from '../../i18n/index.js'
+import { t, tn } from '../../i18n/index.js'
 
 const MAX_VOICE_BLOB_CACHE = 60
 const voiceBlobUrlCache = new Map()
@@ -158,6 +158,20 @@ export function mergeChatMessages(thread, remoteChatMessages = []) {
   return Array.from(map.values()).sort((a, b) => (a.timestamp || 0) - (b.timestamp || 0))
 }
 
+export function formatChatTimestamp(timestamp, now = Date.now()) {
+  const ts = Number(timestamp || 0)
+  if (!ts || !Number.isFinite(ts)) return ''
+  const msgDate = new Date(ts)
+  const nowDate = new Date(now)
+  const msgDay = new Date(msgDate.getFullYear(), msgDate.getMonth(), msgDate.getDate()).getTime()
+  const today = new Date(nowDate.getFullYear(), nowDate.getMonth(), nowDate.getDate()).getTime()
+  const diffDays = Math.round((today - msgDay) / 86400000)
+  if (diffDays >= 1) {
+    return tn('chat.days_ago', diffDays)
+  }
+  return msgDate.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+}
+
 function formatVoiceClock(sec = 0) {
   const clean = Math.max(0, Math.floor(Number(sec) || 0))
   const m = Math.floor(clean / 60)
@@ -228,7 +242,7 @@ export function renderChatMessageBubblesHtml(messages = [], ownOpts = {}) {
         <div class="chat-msg-item ${roleClass} ${sideClass}${pendingClass}" data-chat-side="${sideLabel}" data-msg-id="${escapeAttr(msgKey)}"${pendingAttr}>
           <div class="chat-msg-meta">
             <strong>${escapeHtml(m.senderName || t('chat.user'))}${own ? ' (' + t('chat.you') + ')' : ''}</strong>
-            <span>${isPending ? t('chat.sending') : m.timestamp ? new Date(m.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : ''}</span>
+            <span>${isPending ? t('chat.sending') : formatChatTimestamp(m.timestamp)}</span>
           </div>
           ${voiceHtml}
           ${msgTextHtml}

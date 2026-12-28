@@ -12,6 +12,7 @@ import {
   parseChatShareHashOrQuery,
   mergeChatMessages,
   renderChatMessagesToContainer,
+  formatChatTimestamp,
   renderChatMarkdownPreviewHtml,
   bindChatMarkdownPreview,
   renderConversationEndedBannerHtml,
@@ -480,12 +481,7 @@ export function renderChatView(container, app, params = {}) {
                         const subMeta = [c.shopName, c.personName]
                           .filter((s, idx, arr) => s && arr.indexOf(s) === idx && s !== c.jobName)
                           .join(' · ')
-                        const timeStr = c.lastTimestamp
-                          ? new Date(c.lastTimestamp).toLocaleTimeString([], {
-                              hour: '2-digit',
-                              minute: '2-digit'
-                            })
-                          : ''
+                        const timeStr = formatChatTimestamp(c.lastTimestamp)
                         const unreadCount = localFirst.getConversationUnreadCount(c.thread)
                         const lastMsg = c.messages?.[c.messages.length - 1] || null
                         const lastSender = lastMsg ? lastMsg.senderName : ''

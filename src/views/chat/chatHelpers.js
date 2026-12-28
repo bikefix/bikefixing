@@ -1,6 +1,7 @@
 import { escapeHtml, escapeAttr, hasActiveAudioPlayback, preserveEmulatorQuery } from '../viewUtils.js'
 import { normalizeVoiceNote, formatVoiceNoteLabel } from '../../core/constants.js'
 import { renderSafeMarkdown, hasMarkdownFormatting } from '../../markdown.js'
+import { t } from '../../i18n/index.js'
 
 const MAX_VOICE_BLOB_CACHE = 60
 const voiceBlobUrlCache = new Map()
@@ -116,7 +117,7 @@ export function mergeChatMessages(thread, remoteChatMessages = []) {
         item.text ||
         (voiceNote ? formatVoiceNoteLabel(voiceNote.durationSec) : ''),
       ...(voiceNote ? { voiceNote } : {}),
-      senderName: item.senderName || k.split('-')[1] || 'Local',
+      senderName: item.senderName || k.split('-')[1] || t('chat.user'),
       senderRole: item.senderRole || '',
       senderPublicKey: item.senderPublicKey || item.writerPublicKey || '',
       writerPublicKey: item.writerPublicKey || item.senderPublicKey || '',
@@ -196,8 +197,8 @@ export function renderChatMessageBubblesHtml(messages = [], ownOpts = {}) {
                 type="button"
                 class="btn btn-primary btn-sm chat-voice-play-btn"
                 data-testid="btn-play-voice-note"
-                aria-label="Play voice note"
-                title="Play voice note"
+                aria-label="${t('chat.play_voice_note')}"
+                title="${t('chat.play_voice_note')}"
               >&#9654;</button>
               <input
                 type="range"
@@ -226,8 +227,8 @@ export function renderChatMessageBubblesHtml(messages = [], ownOpts = {}) {
       return `
         <div class="chat-msg-item ${roleClass} ${sideClass}${pendingClass}" data-chat-side="${sideLabel}" data-msg-id="${escapeAttr(msgKey)}"${pendingAttr}>
           <div class="chat-msg-meta">
-            <strong>${escapeHtml(m.senderName || 'User')}${own ? ' (You)' : ''}</strong>
-            <span>${isPending ? 'Sending&hellip;' : m.timestamp ? new Date(m.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : ''}</span>
+            <strong>${escapeHtml(m.senderName || t('chat.user'))}${own ? ' (' + t('chat.you') + ')' : ''}</strong>
+            <span>${isPending ? t('chat.sending') : m.timestamp ? new Date(m.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : ''}</span>
           </div>
           ${voiceHtml}
           ${msgTextHtml}
@@ -364,8 +365,8 @@ export function hydrateVoiceAudioPlayers(container) {
       if (playBtn) {
         playBtn.innerHTML = playing ? '&#10074;&#10074;' : '&#9654;'
         playBtn.classList.toggle('is-playing', playing)
-        playBtn.setAttribute('aria-label', playing ? 'Pause voice note' : 'Play voice note')
-        playBtn.title = playing ? 'Pause voice note' : 'Play voice note'
+        playBtn.setAttribute('aria-label', playing ? t('chat.pause_voice_note') : t('chat.play_voice_note'))
+        playBtn.title = playing ? t('chat.pause_voice_note') : t('chat.play_voice_note')
       }
       const total = getEffectiveDuration()
       const current = audio.ended ? 0 : Math.min(total || Infinity, Number(audio.currentTime || 0) || 0)
@@ -412,7 +413,7 @@ export function hydrateVoiceAudioPlayers(container) {
             playRes.catch(() => {
               syncUi()
               if (errBox) {
-                errBox.textContent = 'Unable to play this voice note on this browser.'
+                errBox.textContent = t('chat.unable_to_play_voice')
                 errBox.hidden = false
               }
             })
@@ -498,7 +499,7 @@ export function hydrateVoiceAudioPlayers(container) {
       }
       syncUi()
       if (errBox) {
-        errBox.textContent = 'Unable to play this voice note on this browser.'
+        errBox.textContent = t('chat.unable_to_play_voice')
         errBox.hidden = false
       }
     })
@@ -509,7 +510,7 @@ export function hydrateVoiceAudioPlayers(container) {
  * Immediately inserts a green pending copy of an outgoing message into the chat list
  * so the user sees instant feedback before persistence/cloud sync completes.
  */
-export function appendPendingChatMessageBubble(listEl, text, { senderName = 'You', msgId = '' } = {}) {
+export function appendPendingChatMessageBubble(listEl, text, { senderName = t('chat.you'), msgId = '' } = {}) {
   if (!listEl || typeof document === 'undefined') return null
   const cleanText = String(text || '').trim()
   if (!cleanText) return null
@@ -526,7 +527,7 @@ export function appendPendingChatMessageBubble(listEl, text, { senderName = 'You
   bubble.innerHTML = `
     <div class="chat-msg-meta">
       <strong>${escapeHtml(senderName)} (You)</strong>
-      <span>Sending&hellip;</span>
+      <span>${t('chat.sending')}</span>
     </div>
     ${msgTextHtml}
   `
@@ -661,7 +662,7 @@ export function renderConversationEndedBannerHtml(
   { includeRemoveBtn = false } = {}
 ) {
   if (!conversationEnded || typeof conversationEnded !== 'object') return ''
-  const who = String(conversationEnded.endedByName || '').trim() || 'The other user'
+  const who = String(conversationEnded.endedByName || '').trim() || t('chat.the_other_user')
   return `
     <div class="status-banner status-banner-info chat-ended-banner" data-testid="conversation-ended-banner" role="status">
       <span><strong>${escapeHtml(who)}</strong> ended this conversation.</span>
@@ -682,10 +683,10 @@ export function renderChatSoundButtonHtml(chatSoundOn = true) {
       data-testid="btn-toggle-chat-sound"
       class="btn btn-text btn-sm"
       style="padding: 6px 8px; flex-shrink: 0;"
-      aria-label="${chatSoundOn ? 'Mute chat sound' : 'Unmute chat sound'}"
+      aria-label="${chatSoundOn ? t('chat.mute_chat_sound') : t('chat.unmute_chat_sound')}"
       aria-pressed="${chatSoundOn ? 'true' : 'false'}"
       data-sound-enabled="${chatSoundOn ? 'true' : 'false'}"
-      title="${chatSoundOn ? 'Chat sound on (click to mute)' : 'Chat sound off (click to unmute)'}"
+      title="${chatSoundOn ? t('chat.chat_sound_on') : t('chat.chat_sound_off')}"
     >
       <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="display:block;">
         <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
@@ -722,9 +723,9 @@ export function renderChatNotificationWarningHtml({
   return `
     <div class="status-banner status-banner-warning" data-testid="chat-notifications-warning" role="status" style="display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; margin: 8px 0;">
       <span>
-        <strong>Notifications are off.</strong> We won't be able to tell you when your bike is ready or when there are new chat messages.
+        <strong>${t('chat.notifications_off_title')}</strong> ${t('chat.notifications_off_body')}
       </span>
-      <button type="button" id="btn-enable-chat-notifications" data-testid="btn-enable-chat-notifications" class="btn btn-primary btn-sm" style="flex-shrink:0;">&#128276; Turn On Notifications</button>
+      <button type="button" id="btn-enable-chat-notifications" data-testid="btn-enable-chat-notifications" class="btn btn-primary btn-sm" style="flex-shrink:0;">&#128276; ${t('chat.turn_on_notifications')}</button>
     </div>
   `
 }

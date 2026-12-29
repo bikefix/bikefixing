@@ -277,7 +277,10 @@ export class SyncSharingMethods {
           email: p.email || fallback.email || '',
           openingHours: p.openingHours || fallback.openingHours || '',
           vatNumber: p.vatNumber || fallback.vatNumber || '',
-          paymentTerms: p.paymentTerms || fallback.paymentTerms || ''
+          paymentTerms: p.paymentTerms || fallback.paymentTerms || '',
+          ...(p.currency || fallback.currency
+            ? { currency: String(p.currency || fallback.currency).trim().toUpperCase() }
+            : {})
         }
         return Object.values(billing).some(Boolean) ? { shopBilling: billing } : {}
       })(),

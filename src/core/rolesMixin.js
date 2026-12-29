@@ -10,6 +10,7 @@ import {
   normalizeRoleNames
 } from './geoPricing.js'
 import { STORAGE_KEYS } from './constants.js'
+import { DEFAULT_CURRENCY, normalizeCurrency } from './currency.js'
 import { createInitialState } from './stateSchema.js'
 
 export class RolesMethods {
@@ -20,6 +21,17 @@ export class RolesMethods {
   isWorkshopStaffRole(roleOverride) {
     const role = normalizeRole(roleOverride !== undefined ? roleOverride : this.state?.role)
     return role === 'shop'
+  }
+
+  getShopCurrency(job = null) {
+    const jobCur = job?.currency || job?.shopBilling?.currency || ''
+    if (jobCur) return normalizeCurrency(jobCur)
+    if (this.isWorkshopStaffRole()) {
+      return normalizeCurrency(this.state?.profile?.currency, DEFAULT_CURRENCY)
+    }
+    const selectedCur = this.state?.selectedShopInfo?.currency || ''
+    if (selectedCur) return normalizeCurrency(selectedCur)
+    return normalizeCurrency(this.state?.profile?.currency, DEFAULT_CURRENCY)
   }
 
   getLastShopStatusTab() {
@@ -203,6 +215,10 @@ export class RolesMethods {
     if (mergedProfile.geohash !== undefined) {
       mergedProfile.geohash = normalizeGeohash(mergedProfile.geohash, 8)
     }
+    if (mergedProfile.currency !== undefined) {
+      const cleanCur = String(mergedProfile.currency || '').trim().toUpperCase()
+      mergedProfile.currency = /^[A-Z]{3}$/.test(cleanCur) ? cleanCur : ''
+    }
     if (role === 'shop') {
       const explicitShopName = String(profileUpdates.shopName ?? prevProfile.shopName ?? '').trim()
       if (explicitShopName) {
@@ -271,6 +287,7 @@ export class RolesMethods {
       'businessAddress',
       'vatNumber',
       'paymentTerms',
+      'currency',
       'defaultReadyMessage',
       'bookingEncryptionPublicKey',
       'bookingEncryptionPrivateKeyJwk'

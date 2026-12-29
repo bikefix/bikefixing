@@ -22,6 +22,7 @@ export function createInitialState() {
       businessAddress: '',
       vatNumber: '',
       paymentTerms: '',
+      currency: '',
       bookingEncryptionPublicKey: '',
       bookingEncryptionPrivateKeyJwk: '',
       instantBookingEnabled: false,

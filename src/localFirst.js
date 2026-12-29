@@ -756,6 +756,7 @@ class LocalFirstCore extends EventTarget {
         businessAddress: parsed.profile.businessAddress || '',
         vatNumber: parsed.profile.vatNumber || '',
         paymentTerms: parsed.profile.paymentTerms || '',
+        currency: parsed.profile.currency || '',
         defaultReadyMessage: parsed.profile.defaultReadyMessage || '',
         bookingEncryptionPublicKey: parsed.profile.bookingEncryptionPublicKey || '',
         bookingEncryptionPrivateKeyJwk: parsed.profile.bookingEncryptionPrivateKeyJwk || '',

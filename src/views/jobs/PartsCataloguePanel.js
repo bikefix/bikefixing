@@ -10,6 +10,7 @@ import {
   escapeAttr,
   escapeHtml,
   formatPartPriceHtml,
+  getActiveCurrencySymbol,
   sanitizePartImageSrc
 } from '../viewUtils.js'
 import { t } from '../../i18n/index.js'
@@ -55,11 +56,11 @@ export function renderPartsCatalogueHtml({
         </div>
         <div class="form-row-3">
           <label class="form-field">
-            <span>${escapeHtml(t('parts.part_price_label'))}</span>
+            <span>${escapeHtml(t('parts.part_price_label', { currency: getActiveCurrencySymbol() }))}</span>
             <input type="number" id="cat-part-item-price" value="${editingPart ? editingPart.itemPrice ?? 0 : 20}" min="0" step="0.01" />
           </label>
           <label class="form-field">
-            <span>${escapeHtml(t('parts.labour_price_label'))}</span>
+            <span>${escapeHtml(t('parts.labour_price_label', { currency: getActiveCurrencySymbol() }))}</span>
             <input type="number" id="cat-part-labour-price" value="${editingPart ? editingPart.labourPrice ?? 0 : 15}" min="0" step="0.01" />
           </label>
         </div>

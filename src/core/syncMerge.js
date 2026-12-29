@@ -84,6 +84,7 @@ export function splitPayloadIntoBuckets(payload, currentYear = CURRENT_YEAR) {
             businessAddress: src.profile.businessAddress || '',
             vatNumber: src.profile.vatNumber || '',
             paymentTerms: src.profile.paymentTerms || '',
+            currency: src.profile.currency || '',
             defaultReadyMessage: src.profile.defaultReadyMessage || '',
             bookingEncryptionPublicKey: src.profile.bookingEncryptionPublicKey || '',
             bookingEncryptionPrivateKeyJwk: src.profile.bookingEncryptionPrivateKeyJwk || '',
@@ -146,6 +147,7 @@ export function assembleBucketsIntoPayload(bucketMap = {}, currentYear = CURRENT
     businessAddress: pickBucketProfile('businessAddress'),
     vatNumber: pickBucketProfile('vatNumber'),
     paymentTerms: pickBucketProfile('paymentTerms'),
+    currency: pickBucketProfile('currency'),
     bookingEncryptionPublicKey: pickBucketProfile('bookingEncryptionPublicKey'),
     bookingEncryptionPrivateKeyJwk: pickBucketProfile('bookingEncryptionPrivateKeyJwk'),
     instantBookingEnabled: Boolean(
@@ -617,6 +619,7 @@ export function mergeStatePayloads(
     businessAddress: pickNonEmpty('businessAddress'),
     vatNumber: pickNonEmpty('vatNumber'),
     paymentTerms: pickNonEmpty('paymentTerms'),
+    currency: pickNonEmpty('currency'),
     bookingEncryptionPublicKey: pickNonEmpty('bookingEncryptionPublicKey'),
     bookingEncryptionPrivateKeyJwk: pickNonEmpty('bookingEncryptionPrivateKeyJwk'),
     instantBookingEnabled: mergedInstantEnabled,

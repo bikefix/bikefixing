@@ -7,6 +7,7 @@ import {
 } from '../postcodeLookup.js'
 import { renderProfileConflictCardHtml, bindProfileConflictEvents } from '../conflictPrompt.js'
 import { formatUserError } from '../core/errorMessages.js'
+import { DEFAULT_CURRENCY, renderCurrencyOptionsHtml } from '../core/currency.js'
 import { attachShopDirectoryAssist } from '../core/ukDirectoryLookup.js'
 import {
   escapeHtml,
@@ -246,7 +247,7 @@ export function renderLoginView(container, app) {
               />
             </label>
 
-            <div class="form-row-2" style="margin-top: 8px;">
+            <div class="form-row-3" style="margin-top: 8px;">
               <label class="form-field">
                 <span>${escapeHtml(t('profile.shop_address'))}</span>
                 <input
@@ -266,6 +267,16 @@ export function renderLoginView(container, app) {
                   value="${escapeAttr(profile.vatNumber || '')}"
                   placeholder="${escapeAttr(t('invoice.vat_reg_placeholder'))}"
                 />
+              </label>
+              <label class="form-field">
+                <span>${escapeHtml(t('profile.currency_label'))}</span>
+                <select
+                  id="identity-currency"
+                  data-testid="input-shop-currency"
+                  class="form-select"
+                >
+                  ${renderCurrencyOptionsHtml(profile.currency || DEFAULT_CURRENCY)}
+                </select>
               </label>
             </div>
 
@@ -447,6 +458,13 @@ export function renderLoginView(container, app) {
         : paymentTermsRaw !== undefined
           ? paymentTermsRaw
           : localFirst.state.profile?.paymentTerms || ''
+    const currencyRaw = wrapper.querySelector('#identity-currency')?.value.trim()
+    const currency =
+      targetRole === 'customer'
+        ? localFirst.state.profile?.currency || ''
+        : currencyRaw !== undefined
+          ? currencyRaw
+          : localFirst.state.profile?.currency || ''
     const defaultReadyMessage =
       targetRole === 'customer'
         ? localFirst.state.profile?.defaultReadyMessage || ''
@@ -463,6 +481,7 @@ export function renderLoginView(container, app) {
         businessAddress,
         vatNumber,
         paymentTerms,
+        currency,
         defaultReadyMessage,
         geohash: resolvedGeohash
       })

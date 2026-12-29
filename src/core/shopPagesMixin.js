@@ -208,6 +208,13 @@ export class ShopPagesMethods {
         openingHours:
           String(meta.openingHours || '').trim() || String(prevInfo?.openingHours || '').trim(),
         phone: String(meta.phone || '').trim() || String(prevInfo?.phone || '').trim(),
+        ...(String(meta.currency || '').trim() || String(prevInfo?.currency || '').trim()
+          ? {
+              currency: String(meta.currency || prevInfo?.currency || '')
+                .trim()
+                .toUpperCase()
+            }
+          : {}),
         geohash:
           normalizeGeohash(meta.geohash || '', 8) ||
           normalizeGeohash(found?.geohash || '', 8) ||

@@ -1,10 +1,6 @@
 import localFirst, { normalizeRole } from '../../localFirst.js'
-import { t } from '../../i18n/index.js'
-
-const gbpFormatter = new Intl.NumberFormat('en-GB', {
-  style: 'currency',
-  currency: 'GBP'
-})
+import { formatCurrency, getCurrencySymbol, normalizeCurrency } from '../../core/currency.js'
+import { getLocale, t } from '../../i18n/index.js'
 
 export function escapeHtml(val) {
   return String(val ?? '')
@@ -45,15 +41,25 @@ export function html(strings, ...values) {
   return out
 }
 
-export function formatMoney(amount, app) {
-  if (app && typeof app.money === 'function') return app.money(amount)
-  return gbpFormatter.format(+(amount || 0))
+export function getActiveCurrency(job = null) {
+  return normalizeCurrency(localFirst.getShopCurrency?.(job))
 }
 
-export function calcPrice(services = [], app) {
-  if (app && typeof app.price === 'function') return app.price(services)
+export function getActiveCurrencySymbol(job = null) {
+  return getCurrencySymbol(getActiveCurrency(job), getLocale())
+}
+
+export function formatMoney(amount, app, currency = '') {
+  const resolvedCurrency = currency ? normalizeCurrency(currency) : getActiveCurrency()
+  if (app && typeof app.money === 'function') return app.money(amount, resolvedCurrency)
+  return formatCurrency(amount, resolvedCurrency, getLocale())
+}
+
+export function calcPrice(services = [], app, currency = '') {
+  const resolvedCurrency = currency ? normalizeCurrency(currency) : getActiveCurrency()
+  if (app && typeof app.price === 'function') return app.price(services, resolvedCurrency)
   const sum = (services || []).reduce((acc, s) => acc + +(s.price || 0) * +(s.num || 1), 0)
-  return formatMoney(sum, app)
+  return formatMoney(sum, app, resolvedCurrency)
 }
 
 export function roleLabelFor(role) {

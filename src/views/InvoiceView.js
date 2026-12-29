@@ -1,5 +1,5 @@
 import localFirst, { getStatus } from '../localFirst.js'
-import { formatMoney, escapeHtml, escapeAttr } from './viewUtils.js'
+import { formatMoney, getActiveCurrency, getActiveCurrencySymbol, escapeHtml, escapeAttr } from './viewUtils.js'
 import { t } from '../i18n/index.js'
 
 const PAYMENT_METHOD_KEYS = {
@@ -135,6 +135,8 @@ export function computeInvoiceTotals(job) {
 
 export function buildInvoiceSheetHtml(job, app = null) {
   if (!job) return ''
+  const jobCurrency = getActiveCurrency(job)
+  const money = (val) => formatMoney(val, app, jobCurrency)
   const totals = computeInvoiceTotals(job)
   const { meta, lines } = totals
   const linkedBike = job.bike ? localFirst.getBike(job.bike) : null
@@ -255,7 +257,7 @@ export function buildInvoiceSheetHtml(job, app = null) {
                       ${line.description ? `<div class="invoice-item-desc">${escapeHtml(line.description)}</div>` : ''}
                     </td>
                     <td class="num-col">${line.qty}</td>
-                    <td class="num-col"><strong>${formatMoney(line.lineTotal, app)}</strong></td>
+                    <td class="num-col"><strong>${money(line.lineTotal)}</strong></td>
                   </tr>
                 `
                     )
@@ -275,7 +277,7 @@ export function buildInvoiceSheetHtml(job, app = null) {
               <div>
                 ${escapeHtml(
                   t('invoice.paid_summary', {
-                    amount: formatMoney(totals.amountPaid, app),
+                    amount: money(totals.amountPaid),
                     via: meta.paymentMethod
                       ? t('invoice.paid_via', { method: translatePaymentMethod(meta.paymentMethod) })
                       : '',
@@ -312,18 +314,18 @@ export function buildInvoiceSheetHtml(job, app = null) {
         <div class="invoice-totals-box" data-testid="invoice-totals-box">
           <div class="invoice-total-line">
             <span>${escapeHtml(t('invoice.parts_subtotal'))}</span>
-            <span>${formatMoney(totals.partsTotal, app)}</span>
+            <span>${money(totals.partsTotal)}</span>
           </div>
           <div class="invoice-total-line">
             <span>${escapeHtml(t('invoice.labour_subtotal'))}</span>
-            <span>${formatMoney(totals.labourTotal, app)}</span>
+            <span>${money(totals.labourTotal)}</span>
           </div>
           ${
             totals.discount > 0
               ? `
             <div class="invoice-total-line">
               <span>${escapeHtml(t('invoice.discount'))}</span>
-              <span>&minus;${formatMoney(totals.discount, app)}</span>
+              <span>&minus;${money(totals.discount)}</span>
             </div>
           `
               : ''
@@ -333,32 +335,32 @@ export function buildInvoiceSheetHtml(job, app = null) {
               ? `
             <div class="invoice-total-line">
               <span>${escapeHtml(t('invoice.net_ex_vat'))}</span>
-              <span data-testid="invoice-net-total">${formatMoney(totals.netTotal, app)}</span>
+              <span data-testid="invoice-net-total">${money(totals.netTotal)}</span>
             </div>
             <div class="invoice-total-line">
               <span>${escapeHtml(meta.vatMode === 'inclusive' ? t('invoice.includes_vat', { rate: meta.vatRate }) : t('invoice.vat_rate', { rate: meta.vatRate }))}</span>
-              <span data-testid="invoice-vat-amount">${formatMoney(totals.vatAmount, app)}</span>
+              <span data-testid="invoice-vat-amount">${money(totals.vatAmount)}</span>
             </div>
           `
               : ''
           }
           <div class="invoice-total-line invoice-grand-total">
             <span>${escapeHtml(t('invoice.total'))}</span>
-            <span data-testid="invoice-grand-total">${formatMoney(totals.grandTotal, app)}</span>
+            <span data-testid="invoice-grand-total">${money(totals.grandTotal)}</span>
           </div>
           ${
             meta.paid
               ? `
             <div class="invoice-total-line">
               <span>${escapeHtml(t('invoice.amount_paid'))}</span>
-              <span>&minus;${formatMoney(totals.amountPaid, app)}</span>
+              <span>&minus;${money(totals.amountPaid)}</span>
             </div>
           `
               : ''
           }
           <div class="invoice-total-line invoice-balance-due">
             <span>${escapeHtml(t('invoice.balance_due'))}</span>
-            <span data-testid="invoice-balance-due">${formatMoney(totals.balanceDue, app)}</span>
+            <span data-testid="invoice-balance-due">${money(totals.balanceDue)}</span>
           </div>
         </div>
       </section>
@@ -541,7 +543,7 @@ export function renderInvoiceView(container, app, params = {}) {
 
             <div class="form-row-3">
               <label class="form-field">
-                <span>${escapeHtml(t('invoice.discount_gbp'))}</span>
+                <span>${escapeHtml(t('invoice.discount_gbp', { currency: getActiveCurrencySymbol(job) }))}</span>
                 <input type="number" id="inv-discount" data-testid="inv-discount" value="${escapeAttr(meta.discount)}" min="0" step="0.01" />
               </label>
               <label class="form-field">

@@ -5,7 +5,8 @@ import { createRouter } from './router/index.js'
 import { CryptoKeys, E2EE } from './crypto.js'
 import localFirst from './localFirst.js'
 import { renderAppShellHtml } from './app/appShellHtml.js'
-import { gbpFormatter } from './app/appHelpers.js'
+import { formatCurrency } from './core/currency.js'
+import { getLocale } from './i18n/index.js'
 import { getPublicShops } from './app/publicShops.js'
 import { mountAppChrome } from './app/chrome.js'
 import { initApp } from './app/bootstrap.js'
@@ -56,22 +57,21 @@ export const app = {
     }
   },
 
-  money(c) {
-    if (typeof c === 'string') {
-      c = c.replace('£', '')
-    }
-    return gbpFormatter.format(+(c || 0))
+  money(c, currency) {
+    const activeCurrency = currency || localFirst.getShopCurrency?.() || 'GBP'
+    return formatCurrency(c, activeCurrency, getLocale())
   },
 
-  price(services = []) {
+  price(services = [], currency) {
     if (services.length) {
       return this.money(
         services.reduce((a, b) => {
           return +a + +b.price * +b.num
-        }, 0)
+        }, 0),
+        currency
       )
     }
-    return this.money(0)
+    return this.money(0, currency)
   },
 
   getPublicShops(cb = () => {}) {

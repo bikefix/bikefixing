@@ -1,7 +1,10 @@
-export const gbpFormatter = new Intl.NumberFormat('en-GB', {
-  style: 'currency',
-  currency: 'GBP'
-})
+import { DEFAULT_CURRENCY, formatCurrency } from '../core/currency.js'
+
+export const gbpFormatter = {
+  format(value) {
+    return formatCurrency(value, DEFAULT_CURRENCY, 'en-GB')
+  }
+}
 
 const statusIconContent = {
   Booked: '<path d="M12 6.5c-1.6-1.2-4.1-1.7-8-1.3v13c3.9-.4 6.4.1 8 1.3m0-13c1.6-1.2 4.1-1.7 8-1.3v13c-3.9-.4-6.4.1-8 1.3m0-13v13"></path>',

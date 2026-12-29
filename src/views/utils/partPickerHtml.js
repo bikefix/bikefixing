@@ -1,5 +1,6 @@
 import localFirst, { normalizeRole } from '../../localFirst.js'
-import { escapeAttr, escapeHtml, formatMoney } from './textFormat.js'
+import { escapeAttr, escapeHtml, formatMoney, getActiveCurrencySymbol } from './textFormat.js'
+import { t } from '../../i18n/index.js'
 
 export function sanitizePartImageSrc(raw) {
   const src = String(raw || '').trim()
@@ -160,6 +161,7 @@ export function renderOtherPartMoreDetailsHtml(prefix, values = {}) {
 }
 
 export function renderOtherPartFormHtml(prefix, includePrivateDetails, values = {}) {
+  const curSym = getActiveCurrencySymbol()
   return `
     <form class="part-picker-other-form" data-testid="${prefix}-other-form">
       <div class="form-row-3">
@@ -168,11 +170,11 @@ export function renderOtherPartFormHtml(prefix, includePrivateDetails, values = 
           <input type="text" id="${prefix}-other-name" value="${escapeAttr(values.title || '')}" required />
         </label>
         <label class="form-field">
-          <span>Part (£)</span>
+          <span>${escapeHtml(t('parts.part_price_label', { currency: curSym }))}</span>
           <input type="number" id="${prefix}-other-item-price" min="0" step="0.01" value="${escapeAttr(values.itemPrice ?? 0)}" />
         </label>
         <label class="form-field">
-          <span>Labour (£)</span>
+          <span>${escapeHtml(t('parts.labour_price_label', { currency: curSym }))}</span>
           <input type="number" id="${prefix}-other-labour-price" min="0" step="0.01" value="${escapeAttr(values.labourPrice ?? 0)}" />
         </label>
       </div>

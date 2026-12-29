@@ -3,6 +3,8 @@ import { renderSafeMarkdown } from '../../markdown.js'
 import {
   formatMoney,
   calcPrice,
+  getActiveCurrency,
+  getActiveCurrencySymbol,
   escapeHtml,
   escapeAttr,
   preserveEmulatorQuery,
@@ -425,7 +427,7 @@ export function renderJobDetailHtml({
                 />
               </label>
               <label class="form-field">
-                <span>${escapeHtml(t('job.max_price_label'))}</span>
+                <span>${escapeHtml(t('job.max_price_label', { currency: getActiveCurrencySymbol(job) }))}</span>
                 <input
                   type="number"
                   step="0.5"
@@ -591,10 +593,14 @@ export function renderJobDetailHtml({
                 <div data-testid="mech-repair-bundles" style="margin-bottom: 12px; padding-bottom: 10px; border-bottom: 1px solid var(--border-dark);">
                   <div style="font-weight:600; font-size:0.88rem; margin-bottom:6px;">&#9889; ${escapeHtml(t('job.repair_bundles_heading'))}</div>
                   <div style="display:flex; gap:6px; flex-wrap:wrap;">
-                    ${MECH_REPAIR_BUNDLES.map(
-                      (b) =>
-                        `<button type="button" class="btn btn-secondary btn-sm" data-mech-bundle="${escapeHtml(b.id)}" data-testid="btn-mech-bundle-${escapeHtml(b.id)}">${escapeHtml(b.label)}</button>`
-                    ).join('')}
+                    ${MECH_REPAIR_BUNDLES.map((b) => {
+                      const jobCur = getActiveCurrency(job)
+                      const bundleLabel =
+                        jobCur === 'GBP'
+                          ? b.label
+                          : `${b.title} (${formatMoney((b.itemPrice || 0) + (b.labourPrice || 0), app, jobCur)})`
+                      return `<button type="button" class="btn btn-secondary btn-sm" data-mech-bundle="${escapeHtml(b.id)}" data-testid="btn-mech-bundle-${escapeHtml(b.id)}">${escapeHtml(bundleLabel)}</button>`
+                    }).join('')}
                   </div>
                 </div>
               `

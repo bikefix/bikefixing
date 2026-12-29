@@ -178,6 +178,7 @@ export function renderHomeView(container, app, params = {}) {
         geohash: b.geohash || existing?.geohash || '',
         openingHours: b.openingHours || existing?.openingHours || '',
         phone: b.phone || existing?.phone || '',
+        currency: b.currency || existing?.currency || '',
         publicKey: b.ownerPublicKey || b.publicKey || existing?.publicKey || '',
         bookingEncryptionPublicKey: String(
           b.bookingEncryptionPublicKey || existing?.bookingEncryptionPublicKey || ''
@@ -234,6 +235,9 @@ export function renderHomeView(container, app, params = {}) {
       shopName: shop.shopName || '',
       openingHours: shop.openingHours || '',
       phone: shop.phone || '',
+      ...(shop.currency || shop._bundle?.currency
+        ? { currency: String(shop.currency || shop._bundle?.currency).trim().toUpperCase() }
+        : {}),
       geohash: shop.geohash || '',
       bookingEncryptionPublicKey: String(
         shop.bookingEncryptionPublicKey || shop._bundle?.bookingEncryptionPublicKey || ''

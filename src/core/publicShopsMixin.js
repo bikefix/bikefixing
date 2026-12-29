@@ -49,6 +49,9 @@ export class PublicShopsMethods {
       geohash: normalizeGeohash(bundle.geohash || '', 8),
       openingHours: String(bundle.openingHours || '').trim(),
       phone: String(bundle.phone || '').trim(),
+      ...(bundle.currency && String(bundle.currency).trim().toUpperCase() !== 'GBP'
+        ? { currency: String(bundle.currency).trim().toUpperCase() }
+        : {}),
       ...(bundle.bookingEncryptionPublicKey
         ? { bookingEncryptionPublicKey: String(bundle.bookingEncryptionPublicKey).trim() }
         : {}),
@@ -95,6 +98,7 @@ export class PublicShopsMethods {
     const geohash = normalizeGeohash(this.state?.profile?.geohash || '', 8)
     const openingHours = String(this.state?.profile?.openingHours || '').trim()
     const phone = String(this.state?.profile?.phone || '').trim()
+    const currency = String(this.state?.profile?.currency || '').trim().toUpperCase()
     const kp = await CryptoKeys.getOrCreateUserKeyPair()
 
     const rawPages = this.getShopPages(shopId).map((p) => ({ ...p }))
@@ -190,6 +194,7 @@ export class PublicShopsMethods {
       geohash,
       openingHours,
       phone,
+      ...(currency && /^[A-Z]{3}$/.test(currency) && currency !== 'GBP' ? { currency } : {}),
       bookingEncryptionPublicKey,
       instantBookingEnabled: Boolean(instantPolicy.enabled),
       ...(instantPolicy.since ? { instantBookingSince: instantPolicy.since } : {}),
@@ -1478,6 +1483,7 @@ export class PublicShopsMethods {
           : {}),
         ...(String(impP.vatNumber || '').trim() ? { vatNumber: impP.vatNumber } : {}),
         ...(String(impP.paymentTerms || '').trim() ? { paymentTerms: impP.paymentTerms } : {}),
+        ...(String(impP.currency || '').trim() ? { currency: impP.currency } : {}),
         ...(String(impP.ownerName || '').trim() ? { ownerName: impP.ownerName } : {}),
         ...(String(impP.displayName || '').trim() ? { displayName: impP.displayName } : {})
       }

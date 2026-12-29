@@ -1,6 +1,7 @@
 import { CryptoKeys } from '../crypto.js'
 import { htmlToMarkdown } from '../markdown.js'
 import { DEFAULT_PARTS_CATALOGUE } from './geoPricing.js'
+import { parsePriceValue } from './currency.js'
 import { createInitialState } from './stateSchema.js'
 
 export class PartsCatalogueMethods {
@@ -562,8 +563,7 @@ export class PartsCatalogueMethods {
       if (val === undefined || val === null) return 0
       const raw = String(val).trim()
       if (!raw) return 0
-      const stripped = raw.replace(/[£$€,\s]/g, '')
-      const n = Number(stripped)
+      const n = parsePriceValue(raw)
       if (Number.isFinite(n)) return n
       if (trackNan) nanPriceCount += 1
       return 0

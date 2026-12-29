@@ -923,6 +923,8 @@ parts.preview_placeholder,Preview will appear here as you type Markdown above.,P
 parts.save_part,Save Part,Zapisz część,,
 parts.add_part,+ Add Part,+ Dodaj część,,
 parts.save_as_new,Save as New,Zapisz jako nową,,
+parts.download_template,Download Template,Pobierz szablon,,
+parts.export_parts,Export Parts,Eksportuj części,,
 parts.load_starter_parts,Load Starter Parts,Wczytaj przykładowe części,,
 parts.search_placeholder,"Search parts by name, make, category, or part no...","Szukaj części po nazwie, marce, kategorii lub numerze…",,
 parts.no_match,"No parts match ""{{query}}"".",Żadna część nie pasuje do „{{query}}”.,,

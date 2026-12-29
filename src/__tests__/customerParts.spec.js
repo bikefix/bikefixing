@@ -611,14 +611,14 @@ describe('Parts Catalogue, Pictures & Storefront Pages — customer parts, image
     const lines = template.trim().split('\n')
     expect(lines.length).toBe(1)
     expect(lines[0]).toBe(
-      'Id,Category,Make,Model,Item Price,Labour Price,Price,Job Description,Weight,Supplier_ID,Supplier Part No,Last Order,Ordered by,Barcode,Visible to Customer'
+      'Id,Category,Make,Model,Item Price,Labour Price,Job Description,Weight,Supplier_ID,Supplier Part No,Last Order,Ordered by,Barcode,Visible to Customer'
     )
 
     const csvWithVisibility = [
       lines[0],
-      'P1,Brakes,Shimano,Brake Pads,12,8,,Replace pads,0,SUP1,BP-1,,,,Yes',
-      'P2,Workshop,Park Tool,Frame Jig,0,80,,Internal,0,SUP1,FJ-1,,,,No',
-      'P3,Tyres,Schwalbe,Marathon Plus,35,10,,,0,SUP2,MP-700,,,,true'
+      'P1,Brakes,Shimano,Brake Pads,12,8,Replace pads,0,SUP1,BP-1,,,,Yes',
+      'P2,Workshop,Park Tool,Frame Jig,0,80,Internal,0,SUP1,FJ-1,,,,No',
+      'P3,Tyres,Schwalbe,Marathon Plus,35,10,,0,SUP2,MP-700,,,,true'
     ].join('\n')
 
     const res = localFirst.importPartsFromCsv(csvWithVisibility)
@@ -656,30 +656,34 @@ describe('Parts Catalogue, Pictures & Storefront Pages — customer parts, image
 
     vi.useFakeTimers()
     try {
-      // Empty catalogue: Export CSV downloads the parts template
+      // Empty catalogue: button says Download Template and downloads the parts template
       const emptyContainer = document.createElement('div')
       const cleanupEmpty = renderJobsView(emptyContainer, {}, {}, { section: 'parts' })
       expect(emptyContainer.querySelector('[data-testid="btn-download-parts-csv-template"]')).toBeNull()
-      emptyContainer.querySelector('[data-testid="btn-export-parts-csv"]').click()
+      const emptyBtn = emptyContainer.querySelector('[data-testid="btn-export-parts-csv"]')
+      expect(emptyBtn.textContent.trim()).toBe('Download Template')
+      emptyBtn.click()
       expect(downloads).toEqual(['parts-template.csv'])
       cleanupEmpty()
 
-      // With parts: Export CSV exports parts data and includes private fields & visibility
+      // With parts: button says Export Parts and exports parts data including private fields & visibility
       localFirst.importPartsFromCsv(
         [
           localFirst.getPartsCsvTemplate().trim(),
-          'P1,Brakes,Shimano,"Pads, Disc",12,8,20,"Replace ""worn"" pads",5,SUP1,BP-1,2026-11-01,Alex,12345,Yes'
+          'P1,Brakes,Shimano,"Pads, Disc",12,8,"Replace ""worn"" pads",5,SUP1,BP-1,2026-11-01,Alex,12345,Yes'
         ].join('\n')
       )
 
       const exported = localFirst.exportPartsToCsv()
       const exportedLines = exported.trim().split('\n')
       expect(exportedLines[0]).toBe(localFirst.getPartsCsvTemplate().trim())
-      expect(exportedLines[1]).toContain('P1,Brakes,Shimano,"Pads, Disc",12,8,20,"Replace ""worn"" pads",5,SUP1,BP-1,2026-11-01,Alex,12345,Yes')
+      expect(exportedLines[1]).toContain('P1,Brakes,Shimano,"Pads, Disc",12,8,"Replace ""worn"" pads",5,SUP1,BP-1,2026-11-01,Alex,12345,Yes')
 
       const filledContainer = document.createElement('div')
       const cleanupFilled = renderJobsView(filledContainer, {}, {}, { section: 'parts' })
-      filledContainer.querySelector('[data-testid="btn-export-parts-csv"]').click()
+      const filledBtn = filledContainer.querySelector('[data-testid="btn-export-parts-csv"]')
+      expect(filledBtn.textContent.trim()).toBe('Export Parts')
+      filledBtn.click()
       expect(downloads).toEqual(['parts-template.csv', 'parts-export.csv'])
       cleanupFilled()
       vi.runAllTimers()

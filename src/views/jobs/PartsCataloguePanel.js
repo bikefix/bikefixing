@@ -206,7 +206,7 @@ export function renderPartsCatalogueHtml({
             ${escapeHtml(t('customers.import_csv'))}
           </button>
           <button type="button" id="btn-export-parts-csv" class="btn btn-secondary btn-sm" data-testid="btn-export-parts-csv">
-            ${escapeHtml(t('customers.export_csv'))}
+            ${escapeHtml(partsCatalogue.length > 0 ? t('parts.export_parts') : t('parts.download_template'))}
           </button>
           ${
             partsCatalogue.length === 0

@@ -10,8 +10,10 @@ body.rider-nav-fullscreen-open {
   z-index: 2000;
   background: #0c0c0e;
   display: flex;
+  flex-direction: column;
   align-items: center;
   justify-content: center;
+  gap: clamp(18px, 4vh, 36px);
   touch-action: manipulation;
   user-select: none;
   -webkit-user-select: none;
@@ -20,6 +22,20 @@ body.rider-nav-fullscreen-open {
 }
 
 .rider-nav-overlay[hidden] {
+  display: none;
+}
+
+.rider-nav-direction-label {
+  font-size: clamp(1.35rem, 5vmin, 2.2rem);
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: rgba(255, 255, 255, 0.9);
+  text-align: center;
+  pointer-events: none;
+}
+
+.rider-nav-direction-label[hidden] {
   display: none;
 }
 
@@ -39,8 +55,8 @@ body.rider-nav-fullscreen-open {
   color: #2582f6;
   filter: drop-shadow(0 0 36px var(--nav-arrow-glow, rgba(37, 130, 246, 0.55)));
   transition:
-    color 0.35s ease,
-    filter 0.35s ease;
+    color 0.6s ease,
+    filter 0.6s ease;
 }
 
 .rider-nav-arrow-svg.is-arrived {

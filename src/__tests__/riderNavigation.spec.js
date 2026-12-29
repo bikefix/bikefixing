@@ -6,6 +6,7 @@ import {
   GeoKalmanFilter,
   NAV_GEOHASH_PRECISION,
   bearingBetweenGeohashesDeg,
+  bearingToCardinalKey,
   computeArrowAngleDeg,
   computeLegProgress,
   decodeNavGeohash,
@@ -64,6 +65,20 @@ describe('Rider Navigation Math & Kalman Filter', () => {
     expect(unwrapAngleDeg(10, 350)).toBe(-10)
   })
 
+  it('maps bearings to 8 cardinal/intercardinal keys', () => {
+    expect(bearingToCardinalKey(0)).toBe('n')
+    expect(bearingToCardinalKey(359)).toBe('n')
+    expect(bearingToCardinalKey(45)).toBe('ne')
+    expect(bearingToCardinalKey(90)).toBe('e')
+    expect(bearingToCardinalKey(135)).toBe('se')
+    expect(bearingToCardinalKey(180)).toBe('s')
+    expect(bearingToCardinalKey(225)).toBe('sw')
+    expect(bearingToCardinalKey(270)).toBe('w')
+    expect(bearingToCardinalKey(315)).toBe('nw')
+    expect(bearingToCardinalKey(null)).toBe('')
+    expect(bearingToCardinalKey(NaN)).toBe('')
+  })
+
   it('computes leg progress and interpolates hot/cold blue-to-orange colors', () => {
     expect(computeLegProgress(1000, 1000, 30)).toBe(0)
     expect(computeLegProgress(1200, 1000, 30)).toBe(0)
@@ -72,15 +87,17 @@ describe('Rider Navigation Math & Kalman Filter', () => {
     expect(computeLegProgress(10, 1000, 30)).toBe(1)
 
     const cold = interpolateHotColdColor(0)
-    const mid = interpolateHotColdColor(0.5)
+    const green = interpolateHotColdColor(0.75)
     const hot = interpolateHotColdColor(1)
 
     expect(cold.hex).toBe('#2582f6')
+    expect(cold.b).toBeGreaterThan(cold.g)
+    expect(green.hex).toBe('#22c55e')
+    expect(green.g).toBeGreaterThan(green.r)
+    expect(green.g).toBeGreaterThan(green.b)
     expect(hot.hex).toBe('#ed6803')
-    expect(cold.b).toBeGreaterThan(cold.r)
-    expect(hot.r).toBeGreaterThan(hot.b)
-    expect(mid.hex).not.toBe(cold.hex)
-    expect(mid.hex).not.toBe(hot.hex)
+    expect(hot.r).toBeGreaterThan(hot.g)
+    expect(hot.g).toBeGreaterThan(hot.b)
   })
 
   it('smooths GPS noise, estimates speed/course, and bounds dead-reckoning prediction', () => {
@@ -293,6 +310,18 @@ describe('Rider Navigation Map, Fullscreen Overlay & Top Bar Integration', () =>
     expect(topArrowIcon.hidden).toBe(true)
     expect(document.body.classList.contains('rider-nav-fullscreen-open')).toBe(true)
     expect(root.querySelectorAll('.map-nav-waypoint-chip').length).toBe(2)
+
+    // In North-up mode (no compass), direction label shows underneath the arrow
+    const dirLabel = root.querySelector('[data-testid="rider-nav-direction-label"]')
+    expect(dirLabel).toBeTruthy()
+    expect(dirLabel.hidden).toBe(false)
+    expect(dirLabel.textContent).toBe('North')
+    expect(dirLabel.getAttribute('data-cardinal')).toBe('n')
+
+    // Once built-in compass activates, direction label hides
+    riderNavigation.handleCompassEvent({ webkitCompassHeading: 90 })
+    expect(dirLabel.hidden).toBe(true)
+    expect(dirLabel.textContent).toBe('')
 
     // Double-click minimizes arrow to top bar icon alongside bike, map, and add job
     overlay.dispatchEvent(new MouseEvent('dblclick', { bubbles: true, cancelable: true }))

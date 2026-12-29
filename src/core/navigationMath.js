@@ -14,9 +14,10 @@ const RAD_TO_DEG = 180 / Math.PI
 
 const HOT_COLD_STOPS = [
   { t: 0.0, r: 37, g: 130, b: 246 }, // #2582f6 cold blue
-  { t: 0.35, r: 124, g: 92, b: 246 }, // #7c5cf6 warming blue-violet
-  { t: 0.7, r: 249, g: 115, b: 22 }, // #f97316 warm amber-orange
-  { t: 1.0, r: 237, g: 104, b: 3 } // #ed6803 hot Bikefix orange
+  { t: 0.4, r: 6, g: 182, b: 212 }, // #06b6d4 cyan-teal bridge
+  { t: 0.75, r: 34, g: 197, b: 94 }, // #22c55e vivid green
+  { t: 0.92, r: 245, g: 158, b: 11 }, // #f59e0b warm amber bridge
+  { t: 1.0, r: 237, g: 104, b: 3 } // #ed6803 hot Bikefix orange on arrival
 ]
 
 function clamp(value, min, max) {
@@ -129,6 +130,21 @@ export function computeArrowAngleDeg(targetBearingDeg, compassHeadingDeg) {
   return normalizeAngle360(bearing)
 }
 
+const CARDINAL_KEYS = ['n', 'ne', 'e', 'se', 's', 'sw', 'w', 'nw']
+
+/**
+ * Maps a bearing in degrees to one of the 8 cardinal/intercardinal keys:
+ * 'n', 'ne', 'e', 'se', 's', 'sw', 'w', 'nw', or '' if invalid.
+ */
+export function bearingToCardinalKey(bearingDeg) {
+  if (bearingDeg === null || bearingDeg === undefined || !Number.isFinite(Number(bearingDeg))) {
+    return ''
+  }
+  const normalized = normalizeAngle360(bearingDeg)
+  const idx = Math.floor(((normalized + 22.5) % 360) / 45)
+  return CARDINAL_KEYS[idx] || ''
+}
+
 /**
  * Computes leg progress ratio in [0, 1] from remaining distance and leg start distance.
  */
@@ -148,8 +164,8 @@ export function computeLegProgress(
 }
 
 /**
- * Interpolates a hot/cold color along 4 vivid RGB stops from cold blue (#2582f6)
- * through blue-violet and amber-orange to hot Bikefix orange (#ed6803).
+ * Interpolates a hot/cold color along 5 vivid RGB stops from cold blue (#2582f6)
+ * through cyan-teal, green (#22c55e), and amber to hot Bikefix orange (#ed6803) on arrival.
  */
 export function interpolateHotColdColor(progress) {
   const p = Number.isFinite(Number(progress)) ? clamp(Number(progress), 0, 1) : 0

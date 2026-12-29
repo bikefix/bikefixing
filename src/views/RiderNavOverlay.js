@@ -1,5 +1,6 @@
 import localFirst from '../localFirst.js'
 import riderNavigation from '../core/riderNavigation.js'
+import { bearingToCardinalKey } from '../core/navigationMath.js'
 import { t } from '../i18n/index.js'
 
 const DOUBLE_TAP_MAX_MS = 350
@@ -35,6 +36,13 @@ export function mountRiderNavOverlay(root, nav = riderNavigation) {
     </svg>
   `
   overlayEl.appendChild(stageEl)
+
+  const directionLabelEl = document.createElement('div')
+  directionLabelEl.className = 'rider-nav-direction-label'
+  directionLabelEl.setAttribute('data-testid', 'rider-nav-direction-label')
+  directionLabelEl.hidden = true
+  overlayEl.appendChild(directionLabelEl)
+
   host.appendChild(overlayEl)
 
   const arrowEl = overlayEl.querySelector('[data-testid="rider-nav-arrow"]')
@@ -121,6 +129,14 @@ export function mountRiderNavOverlay(root, nav = riderNavigation) {
           })
       arrowEl.setAttribute('aria-label', ariaLabel)
     }
+    const showDirectionLabel =
+      !state.hasCompass &&
+      state.targetBearingDeg !== null &&
+      Number.isFinite(state.targetBearingDeg)
+    const cardinalKey = showDirectionLabel ? bearingToCardinalKey(state.targetBearingDeg) : ''
+    directionLabelEl.hidden = !cardinalKey
+    directionLabelEl.textContent = cardinalKey ? t(`map.nav_dir_${cardinalKey}`) : ''
+    directionLabelEl.setAttribute('data-cardinal', cardinalKey)
     overlayEl.setAttribute('aria-label', t('map.nav_double_tap_to_minimize'))
     overlayEl.setAttribute('title', t('map.nav_double_tap_to_minimize'))
   }

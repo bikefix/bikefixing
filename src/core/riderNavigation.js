@@ -5,8 +5,10 @@ import {
   GeoKalmanFilter,
   NAV_GEOHASH_PRECISION,
   bearingBetweenGeohashesDeg,
+  blendAnglesDeg,
   computeArrowAngleDeg,
   computeLegProgress,
+  computeTiltCompensatedHeadingDeg,
   decodeNavGeohash,
   distanceBetweenGeohashesMeters,
   interpolateHotColdColor,
@@ -16,6 +18,8 @@ import {
 } from './navigationMath.js'
 
 const COMPASS_EMA_ALPHA = 0.25
+const MOTION_HEADING_MIN_MPS = 1.8
+const MOTION_HEADING_FULL_MPS = 3.5
 const PREDICT_INTERVAL_MS = 500
 const DEFAULT_ARRIVAL_HOLD_MS = 1500
 
@@ -94,10 +98,27 @@ export function createRiderNavigation(options = {}) {
   let legStartDistanceM = null
   let compassHeadingDeg = null
   let hasCompass = false
+  let preferNorthUp = false
+  let compassPermissionState = null
+  let receivedAbsoluteEvent = false
   let continuousArrowAngleDeg = 0
   let gpsError = ''
   let nextWpSeq = 1
   let hydrated = false
+
+  function detectInitialCompassPermission() {
+    const win = getWindow()
+    return typeof win?.DeviceOrientationEvent?.requestPermission === 'function'
+      ? 'prompt'
+      : 'granted'
+  }
+
+  function ensureCompassPermissionState() {
+    if (compassPermissionState === null) {
+      compassPermissionState = detectInitialCompassPermission()
+    }
+    return compassPermissionState
+  }
 
   let watchId = null
   let compassListenersAttached = false
@@ -177,8 +198,33 @@ export function createRiderNavigation(options = {}) {
     }
 
     const color = interpolateHotColdColor(legProgress)
-    const effectiveCompassHeading = hasCompass ? compassHeadingDeg : null
-    const arrowAngleDeg = computeArrowAngleDeg(targetBearingDeg ?? 0, effectiveCompassHeading)
+    const hasMotionHeading = Boolean(
+      model.initialized &&
+        model.speedMps >= MOTION_HEADING_MIN_MPS &&
+        model.courseDeg !== null &&
+        Number.isFinite(model.courseDeg)
+    )
+    const canUseHeading = Boolean(hasCompass || hasMotionHeading)
+    const permissionState = ensureCompassPermissionState()
+
+    let effectiveHeadingDeg = null
+    let headingSource = 'north-up'
+    if (!preferNorthUp && canUseHeading) {
+      if (hasCompass && hasMotionHeading) {
+        const span = MOTION_HEADING_FULL_MPS - MOTION_HEADING_MIN_MPS
+        const weight = Math.max(0, Math.min(1, (model.speedMps - MOTION_HEADING_MIN_MPS) / span))
+        effectiveHeadingDeg = blendAnglesDeg(compassHeadingDeg, model.courseDeg, weight)
+        headingSource = 'compass'
+      } else if (hasCompass) {
+        effectiveHeadingDeg = compassHeadingDeg
+        headingSource = 'compass'
+      } else {
+        effectiveHeadingDeg = model.courseDeg
+        headingSource = 'motion'
+      }
+    }
+
+    const arrowAngleDeg = computeArrowAngleDeg(targetBearingDeg ?? 0, effectiveHeadingDeg)
     if (targetBearingDeg !== null) {
       continuousArrowAngleDeg = unwrapAngleDeg(continuousArrowAngleDeg, arrowAngleDeg)
     }
@@ -199,9 +245,14 @@ export function createRiderNavigation(options = {}) {
       legProgress,
       color,
       targetBearingDeg,
-      compassHeadingDeg: effectiveCompassHeading,
+      compassHeadingDeg: hasCompass ? compassHeadingDeg : null,
+      effectiveHeadingDeg,
       hasCompass,
-      compassMode: hasCompass ? 'compass' : 'north-up',
+      preferNorthUp,
+      canUseHeading,
+      headingSource,
+      compassPermissionState: permissionState,
+      compassMode: headingSource,
       arrowAngleDeg,
       continuousArrowAngleDeg,
       gpsError
@@ -261,19 +312,10 @@ export function createRiderNavigation(options = {}) {
     }
   }
 
-  function handleCompassEvent(event) {
-    if (!event) return false
-    let heading = null
-    if (typeof event.webkitCompassHeading === 'number' && Number.isFinite(event.webkitCompassHeading)) {
-      heading = normalizeAngle360(event.webkitCompassHeading)
-    } else if (event.absolute === true && typeof event.alpha === 'number' && Number.isFinite(event.alpha)) {
-      const screenAngle = getScreenOrientationAngle(getWindow())
-      heading = normalizeAngle360(360 - event.alpha + screenAngle)
-    } else {
-      // Ignore non-absolute orientation events so North-up remains active without a true compass
+  function applyCompassHeading(heading) {
+    if (heading === null || heading === undefined || !Number.isFinite(heading)) {
       return false
     }
-
     if (!hasCompass || compassHeadingDeg === null) {
       compassHeadingDeg = heading
     } else {
@@ -286,11 +328,53 @@ export function createRiderNavigation(options = {}) {
     return true
   }
 
+  function handleAbsoluteOrientationEvent(event) {
+    if (!event || event.absolute === false) return false
+    if (typeof event.alpha !== 'number' || !Number.isFinite(event.alpha)) return false
+    const screenAngle = getScreenOrientationAngle(getWindow())
+    const heading = computeTiltCompensatedHeadingDeg({
+      alpha: event.alpha,
+      beta: event.beta,
+      gamma: event.gamma,
+      screenAngle
+    })
+    if (heading === null) return false
+    receivedAbsoluteEvent = true
+    return applyCompassHeading(heading)
+  }
+
+  function handleCompassEvent(event) {
+    if (!event) return false
+    if (event.type === 'deviceorientationabsolute') {
+      return handleAbsoluteOrientationEvent(event)
+    }
+    const screenAngle = getScreenOrientationAngle(getWindow())
+    let heading = null
+    if (typeof event.webkitCompassHeading === 'number' && Number.isFinite(event.webkitCompassHeading)) {
+      heading = normalizeAngle360(event.webkitCompassHeading + screenAngle)
+    } else if (event.absolute === true && typeof event.alpha === 'number' && Number.isFinite(event.alpha)) {
+      if (receivedAbsoluteEvent && event.type === 'deviceorientation') {
+        return false
+      }
+      heading = computeTiltCompensatedHeadingDeg({
+        alpha: event.alpha,
+        beta: event.beta,
+        gamma: event.gamma,
+        screenAngle
+      })
+    } else {
+      // Ignore non-absolute orientation events so North-up remains active without a true compass
+      return false
+    }
+
+    return applyCompassHeading(heading)
+  }
+
   function attachCompassListeners() {
     if (compassListenersAttached) return
     const win = getWindow()
     if (!win || typeof win.addEventListener !== 'function') return
-    win.addEventListener('deviceorientationabsolute', handleCompassEvent, true)
+    win.addEventListener('deviceorientationabsolute', handleAbsoluteOrientationEvent, true)
     win.addEventListener('deviceorientation', handleCompassEvent, true)
     compassListenersAttached = true
   }
@@ -299,7 +383,7 @@ export function createRiderNavigation(options = {}) {
     if (!compassListenersAttached) return
     const win = getWindow()
     if (win && typeof win.removeEventListener === 'function') {
-      win.removeEventListener('deviceorientationabsolute', handleCompassEvent, true)
+      win.removeEventListener('deviceorientationabsolute', handleAbsoluteOrientationEvent, true)
       win.removeEventListener('deviceorientation', handleCompassEvent, true)
     }
     compassListenersAttached = false
@@ -566,6 +650,8 @@ export function createRiderNavigation(options = {}) {
     legStartDistanceM = null
     compassHeadingDeg = null
     hasCompass = false
+    preferNorthUp = false
+    receivedAbsoluteEvent = false
     continuousArrowAngleDeg = 0
     gpsError = ''
     persistRoute()
@@ -649,16 +735,52 @@ export function createRiderNavigation(options = {}) {
     return emit()
   }
 
+  function setPreferNorthUp(val) {
+    hydrateIfNeeded()
+    preferNorthUp = Boolean(val)
+    return emit()
+  }
+
+  function toggleHeadingMode() {
+    hydrateIfNeeded()
+    const snapshot = computeSnapshot()
+    if (!snapshot.canUseHeading) {
+      if (ensureCompassPermissionState() === 'prompt') {
+        preferNorthUp = false
+      }
+      return snapshot
+    }
+    preferNorthUp = !preferNorthUp
+    return emit()
+  }
+
   function requestCompassPermissionIfNeeded() {
     const win = getWindow()
     const ctor = win?.DeviceOrientationEvent
     if (ctor && typeof ctor.requestPermission === 'function') {
       try {
-        return Promise.resolve(ctor.requestPermission()).catch(() => 'denied')
+        return Promise.resolve(ctor.requestPermission())
+          .then((result) => {
+            compassPermissionState = result === 'granted' ? 'granted' : 'denied'
+            if (compassPermissionState === 'granted' && active) {
+              detachCompassListeners()
+              attachCompassListeners()
+            }
+            emit()
+            return compassPermissionState
+          })
+          .catch(() => {
+            compassPermissionState = 'denied'
+            emit()
+            return 'denied'
+          })
       } catch {
+        compassPermissionState = 'denied'
+        emit()
         return Promise.resolve('denied')
       }
     }
+    compassPermissionState = 'granted'
     return Promise.resolve('granted')
   }
 
@@ -682,6 +804,9 @@ export function createRiderNavigation(options = {}) {
     legStartDistanceM = null
     compassHeadingDeg = null
     hasCompass = false
+    preferNorthUp = false
+    compassPermissionState = null
+    receivedAbsoluteEvent = false
     continuousArrowAngleDeg = 0
     gpsError = ''
     hydrated = false
@@ -713,6 +838,8 @@ export function createRiderNavigation(options = {}) {
     enforceRoleAccess,
     handlePositionFix,
     handleCompassEvent,
+    setPreferNorthUp,
+    toggleHeadingMode,
     requestCompassPermissionIfNeeded,
     reset
   }

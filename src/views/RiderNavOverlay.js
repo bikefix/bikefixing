@@ -3,9 +3,10 @@ import riderNavigation from '../core/riderNavigation.js'
 import { bearingToCardinalKey } from '../core/navigationMath.js'
 import { t } from '../i18n/index.js'
 
+const SINGLE_TAP_DELAY_MS = 280
 const DOUBLE_TAP_MAX_MS = 350
 const DOUBLE_TAP_MAX_PX = 44
-const SYNTHETIC_DBLCLICK_SUPPRESS_MS = 400
+const SYNTHETIC_SUPPRESS_MS = 450
 
 export function mountRiderNavOverlay(root, nav = riderNavigation) {
   const host = root.querySelector?.('.app-shell') || root
@@ -43,6 +44,24 @@ export function mountRiderNavOverlay(root, nav = riderNavigation) {
   directionLabelEl.hidden = true
   overlayEl.appendChild(directionLabelEl)
 
+  const compassBtnEl = document.createElement('button')
+  compassBtnEl.type = 'button'
+  compassBtnEl.className = 'rider-nav-compass-btn'
+  compassBtnEl.setAttribute('data-testid', 'rider-nav-enable-compass')
+  compassBtnEl.textContent = t('map.nav_enable_compass')
+  compassBtnEl.hidden = true
+  compassBtnEl.addEventListener('pointerup', (event) => {
+    event.stopPropagation()
+  })
+  compassBtnEl.addEventListener('dblclick', (event) => {
+    event.stopPropagation()
+  })
+  compassBtnEl.addEventListener('click', (event) => {
+    event.stopPropagation()
+    nav.requestCompassPermissionIfNeeded()
+  })
+  overlayEl.appendChild(compassBtnEl)
+
   host.appendChild(overlayEl)
 
   const arrowEl = overlayEl.querySelector('[data-testid="rider-nav-arrow"]')
@@ -50,14 +69,37 @@ export function mountRiderNavOverlay(root, nav = riderNavigation) {
   let lastTouchUpAt = 0
   let lastTouchX = 0
   let lastTouchY = 0
-  let suppressDblClickUntil = 0
+  let suppressClickUntil = 0
+  let suppressMouseUntil = 0
+  let singleTapTimerId = null
+
+  const clearSingleTapTimer = () => {
+    if (singleTapTimerId !== null) {
+      clearTimeout(singleTapTimerId)
+      singleTapTimerId = null
+    }
+  }
+
+  const scheduleSingleTapToggle = () => {
+    clearSingleTapTimer()
+    singleTapTimerId = setTimeout(() => {
+      singleTapTimerId = null
+      lastTouchUpAt = 0
+      nav.toggleHeadingMode()
+    }, SINGLE_TAP_DELAY_MS)
+  }
 
   const handleMinimize = () => {
+    clearSingleTapTimer()
     nav.minimizeOverlay()
   }
 
+  const isInsideCompassBtn = (target) => {
+    return Boolean(target && typeof target.closest === 'function' && target.closest('[data-testid="rider-nav-enable-compass"]'))
+  }
+
   overlayEl.addEventListener('pointerup', (event) => {
-    if (event.pointerType !== 'touch') return
+    if (event.pointerType !== 'touch' || isInsideCompassBtn(event.target)) return
     const now = Date.now()
     const x = Number(event.clientX || 0)
     const y = Number(event.clientY || 0)
@@ -65,7 +107,8 @@ export function mountRiderNavOverlay(root, nav = riderNavigation) {
     const dist = Math.hypot(x - lastTouchX, y - lastTouchY)
     if (lastTouchUpAt > 0 && dt <= DOUBLE_TAP_MAX_MS && dist <= DOUBLE_TAP_MAX_PX) {
       lastTouchUpAt = 0
-      suppressDblClickUntil = now + SYNTHETIC_DBLCLICK_SUPPRESS_MS
+      suppressMouseUntil = now + SYNTHETIC_SUPPRESS_MS
+      suppressClickUntil = now + SYNTHETIC_SUPPRESS_MS
       event.preventDefault()
       handleMinimize()
       return
@@ -73,10 +116,21 @@ export function mountRiderNavOverlay(root, nav = riderNavigation) {
     lastTouchUpAt = now
     lastTouchX = x
     lastTouchY = y
+    suppressClickUntil = now + SYNTHETIC_SUPPRESS_MS
+    scheduleSingleTapToggle()
+  })
+
+  overlayEl.addEventListener('click', (event) => {
+    if (isInsideCompassBtn(event.target)) return
+    const now = Date.now()
+    if (now < suppressClickUntil || now < suppressMouseUntil || event.detail > 1) return
+    scheduleSingleTapToggle()
   })
 
   overlayEl.addEventListener('dblclick', (event) => {
-    if (Date.now() < suppressDblClickUntil) return
+    if (isInsideCompassBtn(event.target)) return
+    clearSingleTapTimer()
+    if (Date.now() < suppressMouseUntil) return
     event.preventDefault()
     handleMinimize()
   })
@@ -93,6 +147,7 @@ export function mountRiderNavOverlay(root, nav = riderNavigation) {
   function syncOverlay(stateOverride) {
     const state = stateOverride || nav.getState()
     const visible = !localFirst.isWorkshopStaffRole() && state.active && state.overlayVisible
+    if (!visible) clearSingleTapTimer()
     overlayEl.hidden = !visible
     if (typeof document !== 'undefined' && document.body) {
       document.body.classList.toggle('rider-nav-fullscreen-open', visible)
@@ -106,6 +161,7 @@ export function mountRiderNavOverlay(root, nav = riderNavigation) {
     const displayDeg = Math.round(Number.isFinite(state.arrowAngleDeg) ? state.arrowAngleDeg : 0)
     const progressPct = Math.round(Math.max(0, Math.min(1, state.legProgress || 0)) * 100)
     const arrived = Boolean(state.holdingArrival || state.completed)
+    const headingSource = state.headingSource || state.compassMode || 'north-up'
 
     stageEl.style.transform = `rotate(${angle}deg)`
     if (arrowEl) {
@@ -115,7 +171,7 @@ export function mountRiderNavOverlay(root, nav = riderNavigation) {
       arrowEl.setAttribute('data-progress', String(progressPct))
       arrowEl.setAttribute('data-color', colorHex)
       arrowEl.setAttribute('data-angle', String(displayDeg))
-      arrowEl.setAttribute('data-compass-mode', state.compassMode || 'north-up')
+      arrowEl.setAttribute('data-compass-mode', headingSource)
       arrowEl.setAttribute('data-waypoint-index', String(state.activeIndex))
       arrowEl.setAttribute('data-waypoint-count', String(state.waypoints.length))
       arrowEl.setAttribute('data-arrived', String(arrived))
@@ -130,13 +186,17 @@ export function mountRiderNavOverlay(root, nav = riderNavigation) {
       arrowEl.setAttribute('aria-label', ariaLabel)
     }
     const showDirectionLabel =
-      !state.hasCompass &&
+      headingSource === 'north-up' &&
       state.targetBearingDeg !== null &&
       Number.isFinite(state.targetBearingDeg)
     const cardinalKey = showDirectionLabel ? bearingToCardinalKey(state.targetBearingDeg) : ''
     directionLabelEl.hidden = !cardinalKey
     directionLabelEl.textContent = cardinalKey ? t(`map.nav_dir_${cardinalKey}`) : ''
     directionLabelEl.setAttribute('data-cardinal', cardinalKey)
+
+    compassBtnEl.textContent = t('map.nav_enable_compass')
+    compassBtnEl.hidden = !(state.compassPermissionState === 'prompt' && !state.hasCompass)
+
     overlayEl.setAttribute('aria-label', t('map.nav_double_tap_to_minimize'))
     overlayEl.setAttribute('title', t('map.nav_double_tap_to_minimize'))
   }

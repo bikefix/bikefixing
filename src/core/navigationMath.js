@@ -130,6 +130,47 @@ export function computeArrowAngleDeg(targetBearingDeg, compassHeadingDeg) {
   return normalizeAngle360(bearing)
 }
 
+/**
+ * Circularly interpolates from angleA toward angleB by weightB in [0, 1].
+ */
+export function blendAnglesDeg(angleA, angleB, weightB) {
+  const a = normalizeAngle360(angleA)
+  const w = clamp(Number.isFinite(Number(weightB)) ? Number(weightB) : 0, 0, 1)
+  return normalizeAngle360(a + w * shortestAngleDeltaDeg(a, angleB))
+}
+
+/**
+ * Computes tilt-compensated compass heading in [0, 360) degrees from W3C DeviceOrientation
+ * angles (alpha, beta, gamma) and screen orientation angle.
+ * When upright (20° < beta < 160°), projects device -Z (back of phone) onto Earth East-North
+ * using the Z-X'-Y'' rotation matrix so handlebar-mounted phones point accurately.
+ */
+export function computeTiltCompensatedHeadingDeg({ alpha, beta, gamma, screenAngle = 0 } = {}) {
+  if (alpha === null || alpha === undefined || !Number.isFinite(Number(alpha))) {
+    return null
+  }
+  const aDeg = Number(alpha)
+  const hasBeta = beta !== null && beta !== undefined && Number.isFinite(Number(beta))
+  const hasGamma = gamma !== null && gamma !== undefined && Number.isFinite(Number(gamma))
+
+  if (hasBeta && hasGamma) {
+    const bDeg = Number(beta)
+    const gDeg = Number(gamma)
+    if (bDeg > 20 && bDeg < 160) {
+      const a = aDeg * DEG_TO_RAD
+      const b = bDeg * DEG_TO_RAD
+      const g = gDeg * DEG_TO_RAD
+      const zEast = -Math.cos(a) * Math.sin(g) - Math.sin(a) * Math.sin(b) * Math.cos(g)
+      const zNorth = -Math.sin(a) * Math.sin(g) + Math.cos(a) * Math.sin(b) * Math.cos(g)
+      if (Math.hypot(zEast, zNorth) > 0.15) {
+        return normalizeAngle360(Math.atan2(zEast, zNorth) * RAD_TO_DEG)
+      }
+    }
+  }
+
+  return normalizeAngle360(360 - aDeg + (Number(screenAngle) || 0))
+}
+
 const CARDINAL_KEYS = ['n', 'ne', 'e', 'se', 's', 'sw', 'w', 'nw']
 
 /**

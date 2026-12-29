@@ -670,6 +670,7 @@
   "map.nav_dir_sw": "South-West",
   "map.nav_dir_w": "West",
   "map.nav_double_tap_to_minimize": "Double-tap the arrow to minimize it to the top bar",
+  "map.nav_enable_compass": "Enable compass",
   "map.nav_remove_waypoint": "Remove waypoint",
   "map.nav_show_arrow": "Show arrow",
   "map.nav_waypoint_label": "Waypoint {{index}}",

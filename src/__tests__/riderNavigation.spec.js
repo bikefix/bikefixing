@@ -7,8 +7,10 @@ import {
   NAV_GEOHASH_PRECISION,
   bearingBetweenGeohashesDeg,
   bearingToCardinalKey,
+  blendAnglesDeg,
   computeArrowAngleDeg,
   computeLegProgress,
+  computeTiltCompensatedHeadingDeg,
   decodeNavGeohash,
   distanceBetweenGeohashesMeters,
   interpolateHotColdColor,
@@ -77,6 +79,35 @@ describe('Rider Navigation Math & Kalman Filter', () => {
     expect(bearingToCardinalKey(315)).toBe('nw')
     expect(bearingToCardinalKey(null)).toBe('')
     expect(bearingToCardinalKey(NaN)).toBe('')
+  })
+
+  it('computes tilt-compensated heading and blends angles across 0/360', () => {
+    // Flat phone N/E/S/W
+    expect(computeTiltCompensatedHeadingDeg({ alpha: 0, beta: 0, gamma: 0 })).toBeCloseTo(0, 1)
+    expect(computeTiltCompensatedHeadingDeg({ alpha: 270, beta: 0, gamma: 0 })).toBeCloseTo(90, 1)
+    expect(computeTiltCompensatedHeadingDeg({ alpha: 180, beta: 0, gamma: 0 })).toBeCloseTo(180, 1)
+    expect(computeTiltCompensatedHeadingDeg({ alpha: 90, beta: 0, gamma: 0 })).toBeCloseTo(270, 1)
+    // Landscape screen angle when flat
+    expect(
+      computeTiltCompensatedHeadingDeg({ alpha: 0, beta: 0, gamma: 0, screenAngle: 90 })
+    ).toBeCloseTo(90, 1)
+    // Upright handlebar mount (beta = 90°) N/E/S/W
+    expect(computeTiltCompensatedHeadingDeg({ alpha: 0, beta: 90, gamma: 0 })).toBeCloseTo(0, 1)
+    expect(computeTiltCompensatedHeadingDeg({ alpha: 270, beta: 90, gamma: 0 })).toBeCloseTo(90, 1)
+    expect(computeTiltCompensatedHeadingDeg({ alpha: 180, beta: 90, gamma: 0 })).toBeCloseTo(180, 1)
+    expect(computeTiltCompensatedHeadingDeg({ alpha: 90, beta: 90, gamma: 0 })).toBeCloseTo(270, 1)
+    // Invalid alpha
+    expect(computeTiltCompensatedHeadingDeg({ alpha: NaN, beta: 90, gamma: 0 })).toBeNull()
+
+    // Tilted roll keeps heading finite and in [0, 360)
+    const tilted = computeTiltCompensatedHeadingDeg({ alpha: 30, beta: 60, gamma: 15 })
+    expect(tilted).toBeGreaterThanOrEqual(0)
+    expect(tilted).toBeLessThan(360)
+
+    // Circular blend across 350° -> 10°
+    expect(blendAnglesDeg(350, 10, 0)).toBeCloseTo(350, 5)
+    expect(blendAnglesDeg(350, 10, 0.5)).toBeCloseTo(0, 5)
+    expect(blendAnglesDeg(350, 10, 1)).toBeCloseTo(10, 5)
   })
 
   it('computes leg progress and interpolates hot/cold blue-to-orange colors', () => {
@@ -252,6 +283,117 @@ describe('Rider Navigation Controller', () => {
 
     nav.reset({ clearSubscribers: true })
   })
+
+  it('accepts deviceorientationabsolute without explicit absolute:true and handles iOS permission re-attach', async () => {
+    const listeners = new Map()
+    const requestPermission = vi.fn().mockResolvedValue('granted')
+    const mockWin = {
+      DeviceOrientationEvent: { requestPermission },
+      screen: { orientation: { angle: 0 } },
+      addEventListener: vi.fn((type, fn) => {
+        listeners.set(type, fn)
+      }),
+      removeEventListener: vi.fn((type) => {
+        listeners.delete(type)
+      })
+    }
+
+    const nav = createRiderNavigation({
+      isRiderAllowed: () => true,
+      getFallbackGeohash: () => toNavGeohash(52.47, 1.75),
+      storage: null,
+      window: mockWin,
+      navigator: null
+    })
+
+    expect(nav.getState().compassPermissionState).toBe('prompt')
+    nav.startNavigationWithPoint({ lat: 52.475, lng: 1.75, label: 'North' })
+    expect(mockWin.addEventListener).toHaveBeenCalledWith(
+      'deviceorientationabsolute',
+      expect.any(Function),
+      true
+    )
+
+    mockWin.addEventListener.mockClear()
+    const res = await nav.requestCompassPermissionIfNeeded()
+    expect(res).toBe('granted')
+    expect(requestPermission).toHaveBeenCalledTimes(1)
+    expect(nav.getState().compassPermissionState).toBe('granted')
+    expect(mockWin.removeEventListener).toHaveBeenCalledWith(
+      'deviceorientationabsolute',
+      expect.any(Function),
+      true
+    )
+    expect(mockWin.addEventListener).toHaveBeenCalledWith(
+      'deviceorientationabsolute',
+      expect.any(Function),
+      true
+    )
+
+    // deviceorientationabsolute with absolute: undefined still activates compass
+    const absHandler = listeners.get('deviceorientationabsolute')
+    expect(absHandler({ type: 'deviceorientationabsolute', alpha: 270, beta: 90, gamma: 0 })).toBe(
+      true
+    )
+    expect(nav.getState().hasCompass).toBe(true)
+    expect(nav.getState().headingSource).toBe('compass')
+    expect(nav.getState().compassHeadingDeg).toBeCloseTo(90, 0)
+
+    nav.reset({ clearSubscribers: true })
+  })
+
+  it('uses Kalman motion heading-up while riding without a compass and blends smoothly when compass is active', () => {
+    let clock = 1_700_000_000_000
+    const nav = createRiderNavigation({
+      isRiderAllowed: () => true,
+      getFallbackGeohash: () => '',
+      storage: null,
+      window: null,
+      navigator: null,
+      now: () => clock
+    })
+
+    // Target is due East
+    nav.startNavigationWithPoint({ lat: 52.47, lng: 1.77, label: 'East' })
+
+    // Move steadily North at ~4 m/s (above MOTION_HEADING_MIN_MPS = 1.8 and FULL = 3.5)
+    for (let i = 0; i < 6; i++) {
+      nav.handlePositionFix({
+        lat: 52.47 + (i * 4) / 111320,
+        lng: 1.75,
+        speed: 4,
+        heading: 0,
+        accuracy: 5,
+        timestamp: clock
+      })
+      clock += 1000
+    }
+
+    let state = nav.getState()
+    expect(state.hasCompass).toBe(false)
+    expect(state.headingSource).toBe('motion')
+    expect(state.canUseHeading).toBe(true)
+    expect(Math.abs(shortestAngleDeltaDeg(state.effectiveHeadingDeg, 0))).toBeLessThan(10)
+
+    // Single-toggle flips to north-up
+    state = nav.toggleHeadingMode()
+    expect(state.preferNorthUp).toBe(true)
+    expect(state.headingSource).toBe('north-up')
+
+    // Toggle back to heading mode
+    state = nav.toggleHeadingMode()
+    expect(state.preferNorthUp).toBe(false)
+    expect(state.headingSource).toBe('motion')
+
+    // When compass is also active (heading = 90°), fast motion (course ~0°) blends heading toward courseDeg
+    nav.handleCompassEvent({ webkitCompassHeading: 90 })
+    state = nav.getState()
+    expect(state.hasCompass).toBe(true)
+    expect(state.headingSource).toBe('compass')
+    expect(Math.abs(shortestAngleDeltaDeg(state.effectiveHeadingDeg, state.model.courseDeg))).toBeLessThan(15)
+
+    nav.reset({ clearSubscribers: true })
+  })
 })
 
 describe('Rider Navigation Map, Fullscreen Overlay & Top Bar Integration', () => {
@@ -364,5 +506,101 @@ describe('Rider Navigation Map, Fullscreen Overlay & Top Bar Integration', () =>
 
     cleanupMap()
     root.remove()
+  })
+
+  it('single-taps to switch between compass and North-up mode while double-tap minimizes without toggling', () => {
+    vi.useFakeTimers()
+    try {
+      localFirst.setRole('customer', { displayName: 'Alex Rider' })
+      localFirst.setCustomerLocation({ geohash: toNavGeohash(52.47, 1.75), radiusKm: 15 })
+
+      const root = document.createElement('div')
+      root.innerHTML = renderAppShellHtml()
+      document.body.appendChild(root)
+
+      const app = { route: { name: 'map', path: '/map' }, ukDirectoryShops: [] }
+      mountAppChrome(root, app)
+
+      const overlay = root.querySelector('[data-testid="rider-nav-overlay"]')
+      const dirLabel = root.querySelector('[data-testid="rider-nav-direction-label"]')
+      const compassBtn = root.querySelector('[data-testid="rider-nav-enable-compass"]')
+
+      riderNavigation.startNavigationWithPoint({ lat: 52.475, lng: 1.75, label: 'North' })
+      riderNavigation.handleCompassEvent({ webkitCompassHeading: 90 })
+      expect(overlay.hidden).toBe(false)
+      expect(compassBtn.hidden).toBe(true)
+      expect(riderNavigation.getState().headingSource).toBe('compass')
+      expect(dirLabel.hidden).toBe(true)
+
+      // Single mouse click toggles to North-up after debounce
+      overlay.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: 1 }))
+      expect(riderNavigation.getState().headingSource).toBe('compass')
+      vi.advanceTimersByTime(300)
+      expect(riderNavigation.getState().preferNorthUp).toBe(true)
+      expect(riderNavigation.getState().headingSource).toBe('north-up')
+      expect(dirLabel.hidden).toBe(false)
+      expect(dirLabel.textContent).toBe('North')
+
+      // Single touch tap toggles back to compass
+      const makeTouchUp = () => {
+        const evt = new Event('pointerup', { bubbles: true, cancelable: true })
+        Object.defineProperty(evt, 'pointerType', { value: 'touch' })
+        Object.defineProperty(evt, 'clientX', { value: 100 })
+        Object.defineProperty(evt, 'clientY', { value: 100 })
+        return evt
+      }
+      overlay.dispatchEvent(makeTouchUp())
+      vi.advanceTimersByTime(300)
+      expect(riderNavigation.getState().preferNorthUp).toBe(false)
+      expect(riderNavigation.getState().headingSource).toBe('compass')
+      expect(dirLabel.hidden).toBe(true)
+
+      // Touch double-tap minimizes without toggling preferNorthUp
+      overlay.dispatchEvent(makeTouchUp())
+      vi.advanceTimersByTime(100)
+      overlay.dispatchEvent(makeTouchUp())
+      vi.advanceTimersByTime(400)
+      expect(overlay.hidden).toBe(true)
+      expect(riderNavigation.getState().preferNorthUp).toBe(false)
+
+      root.remove()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('shows Enable compass button when iOS permission is prompt and hides after granting', async () => {
+    const origCtor = window.DeviceOrientationEvent
+    const requestPermission = vi.fn().mockResolvedValue('granted')
+    window.DeviceOrientationEvent = { requestPermission }
+    try {
+      localFirst.setRole('customer', { displayName: 'Alex Rider' })
+      localFirst.setCustomerLocation({ geohash: toNavGeohash(52.47, 1.75), radiusKm: 15 })
+
+      const root = document.createElement('div')
+      root.innerHTML = renderAppShellHtml()
+      document.body.appendChild(root)
+
+      const app = { route: { name: 'map', path: '/map' }, ukDirectoryShops: [] }
+      mountAppChrome(root, app)
+
+      const overlay = root.querySelector('[data-testid="rider-nav-overlay"]')
+      const compassBtn = root.querySelector('[data-testid="rider-nav-enable-compass"]')
+
+      riderNavigation.startNavigationWithPoint({ lat: 52.475, lng: 1.75, label: 'North' })
+      expect(overlay.hidden).toBe(false)
+      expect(compassBtn.hidden).toBe(false)
+
+      compassBtn.click()
+      await new Promise((resolve) => setTimeout(resolve, 0))
+
+      expect(requestPermission).toHaveBeenCalledTimes(1)
+      expect(compassBtn.hidden).toBe(true)
+      expect(overlay.hidden).toBe(false)
+
+      root.remove()
+    } finally {
+      window.DeviceOrientationEvent = origCtor
+    }
   })
 })

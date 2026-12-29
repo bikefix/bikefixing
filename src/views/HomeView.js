@@ -8,8 +8,9 @@ import localFirst, {
 } from '../localFirst.js'
 import { renderSafeMarkdown } from '../markdown.js'
 import { deduplicateDirectoryShops } from '../core/geoPricing.js'
-import { loadUkDirectoryShops } from '../core/ukDirectoryLookup.js'
+import { loadDirectoryShopsForGeohash, loadUkDirectoryShops } from '../core/ukDirectoryLookup.js'
 import { slugToShopId, getShopBookingPath, escapeHtml, navigateApp } from './viewUtils.js'
+import { buildDirectoryShopPopupHtml, mergeDirectoryShopLists } from './utils/directoryMapHelpers.js'
 import { getDefaultMapCenter, getLocale, t, tn } from '../i18n/index.js'
 import {
   resolveLocationInput,
@@ -541,30 +542,63 @@ export function renderHomeView(container, app, params = {}) {
                 }
               }
               if (nearest) {
-                const safeWebsite =
-                  nearest.website && /^https?:\/\//i.test(nearest.website)
-                    ? `<br/><a href="${escapeHtml(nearest.website)}" target="_blank" rel="noopener noreferrer">${escapeHtml(t('home.directory_website'))}</a>`
-                    : ''
-                const detailsHtml = [
-                  nearest.phone ? `📞 ${escapeHtml(nearest.phone)}` : '',
-                  nearest.openingHours ? `🕒 ${escapeHtml(nearest.openingHours)}` : ''
-                ]
-                  .filter(Boolean)
-                  .join('<br/>')
                 L.popup()
                   .setLatLng([nearest.lat, nearest.lng])
-                  .setContent(
-                    `<strong>${escapeHtml(nearest.name)}</strong>` +
-                      (detailsHtml ? `<br/><span style="font-size:0.85em;">${detailsHtml}</span>` : '') +
-                      safeWebsite +
-                      `<br/><span style="font-size:0.8em; opacity:0.8;">${escapeHtml(
-                        detailsHtml
-                          ? t('home.directory_confirm_note')
-                          : t('home.independent_shop_popup', { geohash: nearest.geohash })
-                      )}</span>`
-                  )
+                  .setContent(buildDirectoryShopPopupHtml(nearest))
                   .openOn(leafletMap)
               }
+            })
+            const loadedHomeCells = new Set([
+              loadedDirectoryCellKey ||
+                encodeGeohash(centerBounds.lat, centerBounds.lng, 8).slice(0, 3)
+            ])
+            leafletMap.on('moveend', () => {
+              if (!leafletMap || loadedDirectoryCellKey === '__preloaded__') return
+              const c = leafletMap.getCenter()
+              if (!c) return
+              const hash = encodeGeohash(c.lat, c.lng, 8)
+              const cell = hash.slice(0, 3)
+              if (!cell || loadedHomeCells.has(cell)) return
+              loadedHomeCells.add(cell)
+              loadDirectoryShopsForGeohash(hash)
+                .then((incoming) => {
+                  if (!viewEl.isConnected || !leafletMap || !Array.isArray(incoming) || !incoming.length) {
+                    return
+                  }
+                  const before = ukDirectoryShops.length
+                  ukDirectoryShops = mergeDirectoryShopLists(ukDirectoryShops, incoming)
+                  if (ukDirectoryShops.length === before) return
+                  const existingKeys = new Set(
+                    decodedDirPins.map((d) => `${d.geohash}|${d.name.toLowerCase()}`)
+                  )
+                  const freshPins = deduplicateDirectoryShops(incoming, allActiveShops)
+                  freshPins.forEach((d) => {
+                    const key = `${d.geohash}|${String(d.name || '').toLowerCase()}`
+                    if (existingKeys.has(key)) return
+                    existingKeys.add(key)
+                    const b = decodeGeohashBounds(d.geohash)
+                    const pin = {
+                      name: d.name,
+                      geohash: d.geohash,
+                      phone: d.phone || '',
+                      openingHours: d.openingHours || '',
+                      website: d.website || '',
+                      lat: b.lat,
+                      lng: b.lng
+                    }
+                    decodedDirPins.push(pin)
+                    L.circleMarker([pin.lat, pin.lng], {
+                      renderer: canvasRenderer,
+                      interactive: false,
+                      radius: 5,
+                      weight: 1,
+                      color: '#475569',
+                      fillColor: '#94a3b8',
+                      fillOpacity: 0.7
+                    }).addTo(leafletMap)
+                  })
+                })
+                .catch(() => {})
             })
           }
 

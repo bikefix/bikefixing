@@ -17,6 +17,7 @@ import {
   getDistanceBetweenGeohashesKm,
   normalizeDirectoryShopName
 } from '../src/core/geoPricing.js'
+import { formatShardLine, groupShopsIntoShards } from './build-shop-directory.mjs'
 
 const DEFAULT_BIKEBOOK_URL =
   'https://search-api.bikebook.co.uk/v2/Business/SearchBusiness?orderBy=Relevance&postcode=&radius=5000&pageNumber=1&pageSize=2000&location=UK&category=Workshop'
@@ -159,6 +160,54 @@ function isDuplicateEntry(candidate, existing) {
   return false
 }
 
+function sanitizeMeta(value) {
+  return String(value || '')
+    .replace(/[\t\r\n]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+}
+
+function normalizeWebsite(value) {
+  const clean = sanitizeMeta(value)
+  if (!clean) return ''
+  if (/^https?:\/\//i.test(clean)) return clean
+  if (/^[a-z0-9.-]+\.[a-z]{2,}(\/.*)?$/i.test(clean)) return `https://${clean}`
+  return ''
+}
+
+function formatBikebookHours(item) {
+  const days = [
+    ['Mo', item.mondayOpeningTime, item.mondayClosingTime],
+    ['Tu', item.tuesdayOpeningTime, item.tuesdayClosingTime],
+    ['We', item.wednesdayOpeningTime, item.wednesdayClosingTime],
+    ['Th', item.thursdayOpeningTime, item.thursdayClosingTime],
+    ['Fr', item.fridayOpeningTime, item.fridayClosingTime],
+    ['Sa', item.saturdayOpeningTime, item.saturdayClosingTime],
+    ['Su', item.sundayOpeningTime, item.sundayClosingTime]
+  ]
+  const fmtTime = (t) => {
+    const s = String(t || '').trim()
+    const m = s.match(/^(\d{1,2}:\d{2})/)
+    return m ? m[1] : ''
+  }
+  const groups = []
+  for (const [abbr, openRaw, closeRaw] of days) {
+    const open = fmtTime(openRaw)
+    const close = fmtTime(closeRaw)
+    if (!open || !close) continue
+    const range = `${open}-${close}`
+    const prev = groups[groups.length - 1]
+    if (prev && prev.range === range) {
+      prev.end = abbr
+    } else {
+      groups.push({ start: abbr, end: abbr, range })
+    }
+  }
+  return groups
+    .map((g) => `${g.start === g.end ? g.start : `${g.start}-${g.end}`} ${g.range}`)
+    .join('; ')
+}
+
 function collectNormalizedCandidates(bikebookRaw, gciRaw) {
   const candidates = []
 
@@ -174,7 +223,10 @@ function collectNormalizedCandidates(bikebookRaw, gciRaw) {
     candidates.push({
       name: item.displayName,
       lat: Number(item.latitude),
-      lng: Number(item.longitude)
+      lng: Number(item.longitude),
+      phone: sanitizeMeta(item.contactNumber),
+      openingHours: formatBikebookHours(item),
+      website: normalizeWebsite(item.website)
     })
   }
 
@@ -186,7 +238,10 @@ function collectNormalizedCandidates(bikebookRaw, gciRaw) {
     candidates.push({
       name: store.name,
       lat: Number(store.data?.map_lat),
-      lng: Number(store.data?.map_lng)
+      lng: Number(store.data?.map_lng),
+      phone: sanitizeMeta(store.data?.phone),
+      openingHours: sanitizeMeta(store.data?.hours || store.data?.opening_hours),
+      website: normalizeWebsite(store.data?.website)
     })
   }
 
@@ -223,13 +278,22 @@ async function main() {
     const entry = {
       name,
       geohash,
+      phone: raw.phone || '',
+      openingHours: raw.openingHours || '',
+      website: raw.website || '',
       norm,
       compact: norm.replace(/\s+/g, ''),
       core: stripCoreForMatch(name),
       words: significantWords(name)
     }
 
-    if (seen.some((existing) => isDuplicateEntry(entry, existing))) continue
+    const dup = seen.find((existing) => isDuplicateEntry(entry, existing))
+    if (dup) {
+      if (!dup.phone && entry.phone) dup.phone = entry.phone
+      if (!dup.openingHours && entry.openingHours) dup.openingHours = entry.openingHours
+      if (!dup.website && entry.website) dup.website = entry.website
+      continue
+    }
     seen.push(entry)
   }
 
@@ -239,7 +303,36 @@ async function main() {
   const __dirname = path.dirname(fileURLToPath(import.meta.url))
   const outPath = path.resolve(__dirname, '../public/uk-independent-bike-shops.txt')
   fs.writeFileSync(outPath, outputLines.join('\n') + '\n', 'utf8')
-  console.log(`Wrote ${outputLines.length} independent UK bike shops to ${outPath}`)
+
+  const shardDir = path.resolve(__dirname, '../public/directory')
+  const shardMap = groupShopsIntoShards(seen)
+  fs.mkdirSync(shardDir, { recursive: true })
+  const prefixes = [...shardMap.keys()].sort()
+  let withPhone = 0
+  let withHours = 0
+  let withWebsite = 0
+  for (const prefix of prefixes) {
+    const list = shardMap.get(prefix)
+    for (const s of list) {
+      if (s.phone) withPhone += 1
+      if (s.openingHours) withHours += 1
+      if (s.website) withWebsite += 1
+    }
+    fs.writeFileSync(
+      path.join(shardDir, `${prefix}.tsv`),
+      list.map(formatShardLine).filter(Boolean).join('\n') + '\n',
+      'utf8'
+    )
+  }
+  fs.writeFileSync(
+    path.join(shardDir, 'index.json'),
+    `${JSON.stringify({ precision: 3, shards: prefixes }, null, 2)}\n`,
+    'utf8'
+  )
+
+  console.log(
+    `Wrote ${seen.length} UK bike shops (${withPhone} phone, ${withHours} hours, ${withWebsite} website) across ${prefixes.length} shards in ${shardDir}`
+  )
 }
 
 main().catch((err) => {

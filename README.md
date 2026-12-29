@@ -260,3 +260,21 @@ Bikefix supports multiple UI languages (currently **English** `en` and **Polish*
    npx vitest run src/__tests__/i18n.spec.js
    ```
    Vite automatically code-splits the new locale JSON into its own lazy chunk and adds it to `precache-manifest.json` so it works offline.
+
+---
+
+## Bike Shop Directory Shards
+
+Nearby non-Bikefix bike shops are stored in geohash-3 `.tsv` shards under `public/directory/` (indexed by `public/directory/index.json`) so clients only download shops near their location instead of a single nationwide list. Each row holds `<geohash>\t<name>\t<phone>\t<openingHours>\t<website>`.
+
+You can re-run the full UK refresh + OpenStreetMap enrichment anytime with:
+
+```sh
+node scripts/fetch-uk-bike-shops.mjs && node scripts/build-shop-directory.mjs --enrich-osm-country=GB
+```
+
+Or add another country's bike shops directly from OSM (with phone, opening hours, and website included) via:
+
+```sh
+node scripts/build-shop-directory.mjs --osm-country=PL
+```

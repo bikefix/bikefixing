@@ -29,6 +29,7 @@ export function mountAppChrome(root, app) {
         clean === '/jobs' ||
         clean === '/bike' ||
         clean === '/people' ||
+        clean === '/map' ||
         clean === '/chat' ||
         /^\/chat\/[^/]+$/.test(clean) ||
         /^\/jobs?\/[^/]+(\/invoice)?$/.test(clean)
@@ -60,6 +61,7 @@ export function mountAppChrome(root, app) {
     const chatNavEl = root.querySelector('[data-testid="nav-chat-icon"]')
     const statusIconsEl = root.querySelector('[data-testid="staff-status-icons"]')
     const jobsNavEl = root.querySelector('[data-testid="nav-jobs-icon"]')
+    const mapNavEl = root.querySelector('[data-testid="nav-map-icon"]')
     const addJobNavEl = root.querySelector('[data-testid="btn-new-job"]')
     const contextNavEl = root.querySelector('[data-testid="context-navigation"]')
     const contextMenuButtonEl = root.querySelector('[data-testid="nav-more-icon"]')
@@ -188,6 +190,13 @@ export function mountAppChrome(root, app) {
         jobsNavEl.setAttribute('aria-label', t('nav.open_bikefix_jobs'))
         jobsNavEl.title = t('nav.open_bikefix')
         jobsNavEl.style.display = isStaff ? 'none' : ''
+      }
+      if (mapNavEl) {
+        mapNavEl.setAttribute('aria-label', t('nav.open_map'))
+        mapNavEl.title = t('nav.open_map')
+        mapNavEl.href = preserveEmulatorQuery('/map')
+        mapNavEl.style.display = isStaff ? 'none' : ''
+        setNavCurrent(mapNavEl, isRouteWithin(pathname, '/map'))
       }
       if (contextMenuButtonEl) {
         contextMenuButtonEl.setAttribute('aria-label', t('nav.more_navigation'))

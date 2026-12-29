@@ -37,6 +37,11 @@ const loadWorkshopHomeView = loadAssumedRoleView(
 export const routes = [
   { path: '/', name: 'home', load: loadHomeView },
   {
+    path: '/map',
+    name: 'map',
+    load: () => import('../views/MapView.js').then((m) => m.renderMapView)
+  },
+  {
     path: '/bike',
     name: 'customer-home',
     meta: { section: 'jobs' },

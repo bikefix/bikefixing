@@ -21,6 +21,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import {
   encodeGeohash,
+  getDistanceBetweenGeohashesKm,
   normalizeDirectoryShopName,
   normalizeGeohash,
   parseDirectoryShopsText
@@ -171,14 +172,69 @@ function loadExistingShards(outDir) {
   return existing
 }
 
+export function enrichShopsFromOsm(existingShops = [], osmShops = []) {
+  const byPrefix = new Map()
+  for (const osm of osmShops) {
+    const gh = normalizeGeohash(osm?.geohash || '', 8)
+    const norm = normalizeDirectoryShopName(osm?.name || '')
+    if (!gh || !norm) continue
+    const p3 = gh.slice(0, 3)
+    if (!byPrefix.has(p3)) byPrefix.set(p3, [])
+    byPrefix.get(p3).push({ ...osm, geohash: gh, norm })
+  }
+
+  let enrichedPhone = 0
+  let enrichedHours = 0
+  let enrichedWebsite = 0
+
+  const out = existingShops.map((shop) => {
+    const gh = normalizeGeohash(shop?.geohash || '', 8)
+    const norm = normalizeDirectoryShopName(shop?.name || '')
+    if (!gh || !norm) return shop
+    const candidates = byPrefix.get(gh.slice(0, 3)) || []
+    let best = null
+    let bestDist = Infinity
+    for (const c of candidates) {
+      const dist = getDistanceBetweenGeohashesKm(gh, c.geohash)
+      if (!Number.isFinite(dist) || dist > 0.4) continue
+      const nameOverlap =
+        c.norm === norm ||
+        (Math.min(c.norm.length, norm.length) >= 4 &&
+          (c.norm.includes(norm) || norm.includes(c.norm)))
+      if ((nameOverlap || dist <= 0.06) && dist < bestDist) {
+        best = c
+        bestDist = dist
+      }
+    }
+    if (!best) return shop
+    const next = { ...shop }
+    if (!next.phone && best.phone) {
+      next.phone = best.phone
+      enrichedPhone += 1
+    }
+    if (!next.openingHours && best.openingHours) {
+      next.openingHours = best.openingHours
+      enrichedHours += 1
+    }
+    if (!next.website && best.website) {
+      next.website = best.website
+      enrichedWebsite += 1
+    }
+    return next
+  })
+
+  return { shops: out, enrichedPhone, enrichedHours, enrichedWebsite }
+}
+
 export async function buildDirectoryShards({
   ukTxtPath = DEFAULT_UK_TXT,
   outDir = DEFAULT_OUT_DIR,
   osmCountry = '',
   osmBbox = '',
+  enrichOsmCountry = '',
   mergeExisting = true
 } = {}) {
-  const collected = []
+  let collected = []
 
   if (mergeExisting) {
     collected.push(...loadExistingShards(outDir))
@@ -195,6 +251,15 @@ export async function buildDirectoryShards({
       `[directory] Fetched ${osmShops.length} OpenStreetMap bicycle shops (${osmCountry || osmBbox})`
     )
     collected.push(...osmShops)
+  }
+
+  if (enrichOsmCountry) {
+    const osmShops = await fetchOsmBicycleShops({ country: enrichOsmCountry })
+    const res = enrichShopsFromOsm(collected, osmShops)
+    collected = res.shops
+    console.log(
+      `[directory] Enriched from OSM (${enrichOsmCountry}): +${res.enrichedPhone} phone, +${res.enrichedHours} hours, +${res.enrichedWebsite} website`
+    )
   }
 
   const shardMap = groupShopsIntoShards(collected)
@@ -229,10 +294,12 @@ if (isDirectRun) {
   const args = process.argv.slice(2)
   const countryArg = args.find((a) => a.startsWith('--osm-country='))
   const bboxArg = args.find((a) => a.startsWith('--osm-bbox='))
+  const enrichArg = args.find((a) => a.startsWith('--enrich-osm-country='))
   const osmCountry = countryArg ? countryArg.split('=')[1].trim() : ''
   const osmBbox = bboxArg ? bboxArg.split('=')[1].trim() : ''
+  const enrichOsmCountry = enrichArg ? enrichArg.split('=')[1].trim() : ''
 
-  buildDirectoryShards({ osmCountry, osmBbox })
+  buildDirectoryShards({ osmCountry, osmBbox, enrichOsmCountry })
     .then((res) => {
       console.log(
         `[directory] Built ${res.shardCount} geohash-${SHARD_PRECISION} shards (${res.totalShops} shops) in public/directory/`

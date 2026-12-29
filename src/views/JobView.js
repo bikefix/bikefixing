@@ -23,6 +23,8 @@ import { createVoiceNoteRecorder } from './chat/voiceRecorder.js'
 export { buildPrintableTicketHtml }
 import { buildSharedJobParticipants, renderSharedJobParticipantsHtml } from './job/sharedParticipants.js'
 import { renderJobDetailHtml } from './job/jobDetailHtml.js'
+import { t } from '../i18n/index.js'
+import { translateDefaultReason } from '../i18n/automatedMessages.js'
 import { bindJobDetailEvents } from './job/bindJobDetailEvents.js'
 import { renderReadyMessageModalHtml } from './job/jobDetailHtml.js'
 
@@ -627,17 +629,30 @@ export function renderJobView(container, app, params = {}) {
         (n.jobId === currJob.id ||
           (currJob.sharing && n.docId && currJob.sharing.docId === n.docId))
       ) {
-        statusBanner = `New message from ${n.senderName}: ${n.text}`
+        statusBanner = t('auto.banner.new_message_from', {
+          senderName: n.senderName,
+          text: n.text
+        })
       }
     }
     if (detail && detail.type === 'booking_decision_notification' && detail.booking) {
       const currJob = findJob()
       if (currJob && (!detail.jobId || detail.jobId === currJob.id)) {
         const b = detail.booking
+        const rawTime = b.shopConfirmedTime || b.customerDropOffTime || 'Confirmed'
         statusBanner =
           b.status === 'accepted'
-            ? `Accepted by ${b.shopName || 'Bike Shop'}! Confirmed drop-off time: ${b.shopConfirmedTime || b.customerDropOffTime || 'Confirmed'}.`
-            : `Rejected by ${b.shopName || 'Bike Shop'}. Reason: ${b.rejectionReason || 'No reason provided'}`
+            ? t('auto.banner.booking_accepted', {
+                shopName: b.shopName || 'Bike Shop',
+                time: rawTime === 'Confirmed' ? t('auto.reason.confirmed') : rawTime
+              })
+            : t('auto.banner.booking_rejected', {
+                shopName: b.shopName || 'Bike Shop',
+                reason: translateDefaultReason(
+                  b.rejectionReason || 'No reason provided',
+                  'auto.reason.no_reason_provided'
+                )
+              })
       }
     }
     if (

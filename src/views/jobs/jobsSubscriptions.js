@@ -3,6 +3,8 @@ import { navigateApp } from '../viewUtils.js'
 import { emptyOtherDraft } from '../../otherPart.js'
 import { formatUserError } from '../../core/errorMessages.js'
 import { rotateActiveDeskToken } from './DeskCheckInModal.js'
+import { t } from '../../i18n/index.js'
+import { translateDefaultReason } from '../../i18n/automatedMessages.js'
 
 export function bindJobsViewSubscriptions(wrapper, ctx, helpers) {
   const safeBackgroundRender = () => {
@@ -42,16 +44,27 @@ export function bindJobsViewSubscriptions(wrapper, ctx, helpers) {
   const unsub = localFirst.subscribe((detail) => {
     if (detail && detail.type === 'job_message_notification' && detail.notification) {
       const n = detail.notification
-      ctx.statusBannerMsg = `New message on "${n.jobName}" from ${n.senderName}: ${n.text}`
+      ctx.statusBannerMsg = t('auto.banner.new_message_job', {
+        jobName: n.jobName,
+        senderName: n.senderName,
+        text: n.text
+      })
       ctx.statusBannerType = 'info'
     }
     if (detail && detail.type === 'booking_decision_notification' && detail.booking) {
       const b = detail.booking
       if (b.status === 'accepted') {
-        ctx.statusBannerMsg = `Accepted by ${b.shopName || 'Bike Shop'}! Confirmed drop-off time: ${b.shopConfirmedTime || b.customerDropOffTime || 'Confirmed'}.`
+        const rawTime = b.shopConfirmedTime || b.customerDropOffTime || 'Confirmed'
+        ctx.statusBannerMsg = t('auto.banner.booking_accepted', {
+          shopName: b.shopName || 'Bike Shop',
+          time: rawTime === 'Confirmed' ? t('auto.reason.confirmed') : rawTime
+        })
         ctx.statusBannerType = 'success'
       } else if (b.status === 'rejected') {
-        ctx.statusBannerMsg = `Rejected by ${b.shopName || 'Bike Shop'}. Reason: ${b.rejectionReason || 'No reason given'}`
+        ctx.statusBannerMsg = t('auto.banner.booking_rejected', {
+          shopName: b.shopName || 'Bike Shop',
+          reason: translateDefaultReason(b.rejectionReason || 'No reason given', 'auto.reason.no_reason_provided')
+        })
         ctx.statusBannerType = 'error'
       }
       safeBackgroundRender()

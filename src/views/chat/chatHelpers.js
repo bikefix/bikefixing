@@ -679,10 +679,10 @@ export function renderConversationEndedBannerHtml(
   const who = String(conversationEnded.endedByName || '').trim() || t('chat.the_other_user')
   return `
     <div class="status-banner status-banner-info chat-ended-banner" data-testid="conversation-ended-banner" role="status">
-      <span><strong>${escapeHtml(who)}</strong> ended this conversation.</span>
+      <span><strong>${escapeHtml(who)}</strong> ${escapeHtml(t('auto.chat.ended_banner_after'))}</span>
       ${
         includeRemoveBtn
-          ? `<button type="button" id="btn-remove-ended-conv" data-testid="btn-remove-ended-conv" class="btn btn-secondary btn-sm">Remove</button>`
+          ? `<button type="button" id="btn-remove-ended-conv" data-testid="btn-remove-ended-conv" class="btn btn-secondary btn-sm">${escapeHtml(t('auto.chat.remove_btn'))}</button>`
           : ''
       }
     </div>

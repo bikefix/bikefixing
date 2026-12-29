@@ -23,6 +23,7 @@ import {
 } from '../jobs/RoleExtrasPanel.js'
 import { renderAwaitingPartsHtml } from '../jobs/AwaitingPartsPanel.js'
 import { t, tn } from '../../i18n/index.js'
+import { formatJobLogNote } from '../../i18n/automatedMessages.js'
 
 export function renderReadyMessageModalHtml({ job, defaultMessage, currentMessage }) {
   const defaultFallback = defaultMessage || t('job.ready_default_msg')
@@ -183,7 +184,7 @@ export function renderJobDetailHtml({
             <div data-testid="chat-quick-templates" style="display:flex; gap:6px; flex-wrap:wrap; margin: 8px 0;">
               ${CHAT_QUICK_TEMPLATES.map(
                 (tpl) =>
-                  `<button type="button" class="btn btn-text btn-sm" data-chat-template="${escapeHtml(tpl.text)}">${escapeHtml(tpl.label)}</button>`
+                  `<button type="button" class="btn btn-text btn-sm" data-chat-template="${escapeHtml(t(tpl.textKey, {}, tpl.text))}">${escapeHtml(t(tpl.labelKey, {}, tpl.label))}</button>`
               ).join('')}
             </div>
           `
@@ -781,7 +782,7 @@ export function renderJobDetailHtml({
                         <div class="job-log-item">
                           <strong>${escapeHtml(d)}</strong>
                           ${entry.status ? `<span class="status-pill">${escapeHtml(t(`status.${entry.status}`, {}, entry.status))}</span>` : ''}
-                          <span>${escapeHtml(entry.note || `Logged (${entry.count || 1})`)}</span>
+                          <span>${escapeHtml(formatJobLogNote(entry.note, entry.count || 1))}</span>
                         </div>
                       `
                     })

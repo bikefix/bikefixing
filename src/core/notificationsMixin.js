@@ -6,6 +6,8 @@ import {
   playFreewheelSound
 } from './freewheelSound.js'
 import { createInitialState } from './stateSchema.js'
+import { formatAutomatedText } from '../i18n/automatedMessages.js'
+import { t } from '../i18n/index.js'
 
 export class NotificationsMethods {
   _setupNotificationService() {
@@ -55,9 +57,25 @@ export class NotificationsMethods {
           try {
             const bodyText =
               notification.type === 'job_chat_message'
-                ? `${notification.senderName || 'Participant'}: ${notification.text || ''}`
-                : notification.text || notification.body || ''
-            new NotificationCtor(notification.title || 'Bikefix Update', {
+                ? t(
+                    'auto.notif.new_message_body',
+                    {
+                      senderName: notification.senderName || t('auto.chat.default_participant'),
+                      text: notification.text || ''
+                    },
+                    `${notification.senderName || 'Participant'}: ${notification.text || ''}`
+                  )
+                : formatAutomatedText(
+                    notification.textKey,
+                    notification.textVars,
+                    notification.text || notification.body || ''
+                  )
+            const titleText = formatAutomatedText(
+              notification.titleKey,
+              notification.titleVars,
+              notification.title || t('auto.notif.update_title')
+            )
+            new NotificationCtor(titleText, {
               body: bodyText,
               tag:
                 notification.tag ||
@@ -322,6 +340,8 @@ export class NotificationsMethods {
           id: 'notif_' + (msgId || Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 7)),
           type,
           title: `New message on ${jobName}`,
+          titleKey: 'auto.notif.new_message_title',
+          titleVars: { jobName },
           jobId: targetJob?.id || jobId || docId,
           docId: docId || targetJob?.sharing?.docId || '',
           jobName,
@@ -375,7 +395,11 @@ export class NotificationsMethods {
         let prefKey = ''
         let notifType = 'job_status_change'
         let title = ''
+        let titleKey = ''
+        let titleVars = null
         let text = ''
+        let textKey = ''
+        let textVars = null
         let eventKey = ''
 
         if (
@@ -389,33 +413,65 @@ export class NotificationsMethods {
           const isRescheduled =
             booking.status === 'accepted' && Number(booking.rescheduledAt || 0) > 0
           eventKey = `booking_${docId || jobId}_${booking.status}_${booking.rescheduledAt || booking.decidedAt || ''}`
-          title =
-            booking.status === 'cancelled'
-              ? `Booking Cancelled: ${jobName}`
-              : booking.status === 'rejected'
-                ? `Booking Rejected: ${jobName}`
-                : isRescheduled
-                  ? `Booking Rescheduled: ${jobName}`
-                  : `Booking Accepted: ${jobName}`
-          text =
-            booking.status === 'cancelled'
-              ? `${shopName} cancelled your booking: ${booking.cancellationReason || booking.rejectionReason || 'See job details'}`
-              : booking.status === 'rejected'
-                ? `${shopName} could not accept: ${booking.rejectionReason || 'See job details'}`
-                : isRescheduled
-                  ? `${shopName} rescheduled your drop-off time${booking.shopConfirmedTime ? ` to ${booking.shopConfirmedTime}` : ''}.`
-                  : `${shopName} accepted your booking${booking.shopConfirmedTime ? ` (${booking.shopConfirmedTime})` : ''}.`
+          titleVars = { jobName }
+          if (booking.status === 'cancelled') {
+            const reason = booking.cancellationReason || booking.rejectionReason || 'See job details'
+            titleKey = 'auto.notif.booking_cancelled_title'
+            title = `Booking Cancelled: ${jobName}`
+            textKey = 'auto.notif.booking_cancelled_text'
+            textVars = { shopName, reason }
+            text = `${shopName} cancelled your booking: ${reason}`
+          } else if (booking.status === 'rejected') {
+            const reason = booking.rejectionReason || 'See job details'
+            titleKey = 'auto.notif.booking_rejected_title'
+            title = `Booking Rejected: ${jobName}`
+            textKey = 'auto.notif.booking_rejected_text'
+            textVars = { shopName, reason }
+            text = `${shopName} could not accept: ${reason}`
+          } else if (isRescheduled) {
+            titleKey = 'auto.notif.booking_rescheduled_title'
+            title = `Booking Rescheduled: ${jobName}`
+            textKey = booking.shopConfirmedTime
+              ? 'auto.notif.booking_rescheduled_text_time'
+              : 'auto.notif.booking_rescheduled_text'
+            textVars = booking.shopConfirmedTime
+              ? { shopName, time: booking.shopConfirmedTime }
+              : { shopName }
+            text = `${shopName} rescheduled your drop-off time${booking.shopConfirmedTime ? ` to ${booking.shopConfirmedTime}` : ''}.`
+          } else {
+            titleKey = 'auto.notif.booking_accepted_title'
+            title = `Booking Accepted: ${jobName}`
+            textKey = booking.shopConfirmedTime
+              ? 'auto.notif.booking_accepted_text_time'
+              : 'auto.notif.booking_accepted_text'
+            textVars = booking.shopConfirmedTime
+              ? { shopName, time: booking.shopConfirmedTime }
+              : { shopName }
+            text = `${shopName} accepted your booking${booking.shopConfirmedTime ? ` (${booking.shopConfirmedTime})` : ''}.`
+          }
         } else if (nextStatus === 'Ready' && nextStatus !== prevStatus) {
           prefKey = 'ready'
           eventKey = `status_${docId || jobId}_Ready_${targetJob?.Ready || timestamp}`
+          titleKey = 'auto.notif.ready_title'
+          titleVars = { jobName }
           title = `Bike Ready: ${jobName}`
-          text = targetJob?.readyMessage
-            ? `${jobName} — ${targetJob.readyMessage}`
-            : `${jobName} is Ready for collection at ${shopName}!`
+          if (targetJob?.readyMessage) {
+            textKey = 'auto.notif.ready_text_custom'
+            textVars = { jobName, readyMessage: targetJob.readyMessage }
+            text = `${jobName} — ${targetJob.readyMessage}`
+          } else {
+            textKey = 'auto.notif.ready_text'
+            textVars = { jobName, shopName }
+            text = `${jobName} is Ready for collection at ${shopName}!`
+          }
         } else if (nextStatus === 'AwaitingCustomer' && nextStatus !== prevStatus) {
           prefKey = 'awaitingCustomer'
           eventKey = `status_${docId || jobId}_AwaitingCustomer_${targetJob?.AwaitingCustomer || timestamp}`
+          titleKey = 'auto.notif.awaiting_customer_title'
+          titleVars = { jobName }
           title = `Reply Needed: ${jobName}`
+          textKey = 'auto.notif.awaiting_customer_text'
+          textVars = { shopName, jobName }
           text = `${shopName} updated ${jobName} to Awaiting Customer — please check your messages or quote.`
         } else {
           return Promise.resolve({ skipped: true, reason: 'status_not_subscribed' })
@@ -431,11 +487,13 @@ export class NotificationsMethods {
           prefKey,
           status: nextStatus,
           title,
+          ...(titleKey ? { titleKey, titleVars } : {}),
           jobId: targetJob?.id || jobId || docId,
           docId: docId || targetJob?.sharing?.docId || '',
           jobName,
           senderName: shopName,
           text,
+          ...(textKey ? { textKey, textVars } : {}),
           writerPublicKey,
           tag: `bikefix_${eventKey}`,
           timestamp,
@@ -646,6 +704,11 @@ export class NotificationsMethods {
         const id = this.getBookingDecisionNotificationId(j)
         const shopLbl = b.shopName || j.shopName || 'Bike Shop'
         if (b.status === 'accepted') {
+          const headingKey = b.rescheduledAt
+            ? 'auto.notif.inbox_heading_rescheduled'
+            : b.instantBooked
+              ? 'auto.notif.inbox_heading_instant'
+              : 'auto.notif.inbox_heading_accepted'
           const heading = b.rescheduledAt
             ? 'Booking Rescheduled'
             : b.instantBooked
@@ -664,11 +727,23 @@ export class NotificationsMethods {
             jobId: j.id,
             bookingStatus: 'accepted',
             title: `${heading}: ${j.name}`,
+            titleKey: 'auto.notif.inbox_title_generic',
+            titleVars: { headingKey, jobName: j.name },
             message: `${heading} by ${shopLbl} for ${j.name}!${confirmed}${requested}`,
+            messageKey: 'auto.notif.inbox_accepted_msg',
+            messageVars: {
+              headingKey,
+              shopName: shopLbl,
+              jobName: j.name,
+              confirmedTime: b.shopConfirmedTime || '',
+              requestedTime: b.customerDropOffTime || ''
+            },
             href: `/job/${j.id}`,
-            linkLabel: 'View Job'
+            linkLabel: 'View Job',
+            linkLabelKey: 'auto.notif.view_job'
           })
         } else if (b.status === 'cancelled') {
+          const reason = b.cancellationReason || b.rejectionReason || 'No reason provided'
           pushItem({
             id,
             type: 'booking_decision',
@@ -676,11 +751,17 @@ export class NotificationsMethods {
             jobId: j.id,
             bookingStatus: 'cancelled',
             title: `Booking Cancelled: ${j.name}`,
-            message: `Cancelled by ${shopLbl} for ${j.name}. Reason: ${b.cancellationReason || b.rejectionReason || 'No reason provided'}`,
+            titleKey: 'auto.notif.booking_cancelled_title',
+            titleVars: { jobName: j.name },
+            message: `Cancelled by ${shopLbl} for ${j.name}. Reason: ${reason}`,
+            messageKey: 'auto.notif.inbox_cancelled_msg',
+            messageVars: { shopName: shopLbl, jobName: j.name, reason },
             href: `/job/${j.id}`,
-            linkLabel: 'View Job'
+            linkLabel: 'View Job',
+            linkLabelKey: 'auto.notif.view_job'
           })
         } else {
+          const reason = b.rejectionReason || 'No reason provided'
           pushItem({
             id,
             type: 'booking_decision',
@@ -688,9 +769,14 @@ export class NotificationsMethods {
             jobId: j.id,
             bookingStatus: 'rejected',
             title: `Booking Rejected: ${j.name}`,
-            message: `Rejected by ${shopLbl} for ${j.name}. Reason: ${b.rejectionReason || 'No reason provided'}`,
+            titleKey: 'auto.notif.booking_rejected_title',
+            titleVars: { jobName: j.name },
+            message: `Rejected by ${shopLbl} for ${j.name}. Reason: ${reason}`,
+            messageKey: 'auto.notif.inbox_rejected_msg',
+            messageVars: { shopName: shopLbl, jobName: j.name, reason },
             href: `/job/${j.id}`,
-            linkLabel: 'View Job'
+            linkLabel: 'View Job',
+            linkLabelKey: 'auto.notif.view_job'
           })
         }
       })

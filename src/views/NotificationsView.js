@@ -1,6 +1,7 @@
 import localFirst from '../localFirst.js'
 import { escapeAttr, escapeHtml, navigateApp, preserveEmulatorQuery } from './viewUtils.js'
 import { t } from '../i18n/index.js'
+import { formatAutomatedText } from '../i18n/automatedMessages.js'
 
 const NOTIFICATION_PREF_ROWS = [
   {
@@ -175,6 +176,31 @@ export function renderNotificationsView(container, app) {
                       .map((item) => {
                         const toneClass = `status-banner-${escapeAttr(item.tone || 'info')}`
                         const href = item.href ? preserveEmulatorQuery(item.href) : ''
+                        const localizedTitle = formatAutomatedText(
+                          item.titleKey,
+                          item.titleVars?.headingKey
+                            ? { ...item.titleVars, heading: t(item.titleVars.headingKey) }
+                            : item.titleVars,
+                          item.title
+                        )
+                        let localizedMessage = formatAutomatedText(
+                          item.messageKey,
+                          item.messageVars?.headingKey
+                            ? { ...item.messageVars, heading: t(item.messageVars.headingKey) }
+                            : item.messageVars,
+                          item.message
+                        )
+                        if (item.messageKey === 'auto.notif.inbox_accepted_msg' && item.messageVars) {
+                          if (item.messageVars.confirmedTime) {
+                            localizedMessage += ` ${t('auto.notif.inbox_confirmed_part', { time: item.messageVars.confirmedTime })}`
+                          }
+                          if (item.messageVars.requestedTime) {
+                            localizedMessage += ` ${t('auto.notif.inbox_requested_part', { time: item.messageVars.requestedTime })}`
+                          }
+                        }
+                        const localizedLinkLabel = item.linkLabelKey
+                          ? t(item.linkLabelKey, {}, item.linkLabel || t('notifications.view_link'))
+                          : item.linkLabel || t('notifications.view_link')
                         return `
                           <div
                             class="status-banner ${toneClass} notifications-inbox-item${item.dismissed ? ' is-dismissed' : ''}"
@@ -185,19 +211,19 @@ export function renderNotificationsView(container, app) {
                           >
                             <div class="notifications-inbox-body">
                               <div class="notifications-inbox-title">
-                                <strong>${escapeHtml(item.title)}</strong>
+                                <strong>${escapeHtml(localizedTitle)}</strong>
                                 ${
                                   item.dismissed
                                     ? `<span class="notifications-dismissed-badge" data-testid="notification-dismissed-badge">${escapeHtml(t('notifications.dismissed_badge'))}</span>`
                                     : ''
                                 }
                               </div>
-                              <div class="notifications-inbox-message">${escapeHtml(item.message)}</div>
+                              <div class="notifications-inbox-message">${escapeHtml(localizedMessage)}</div>
                             </div>
                             <div class="role-toggle-row">
                               ${
                                 href
-                                  ? `<a href="${escapeAttr(href)}" class="btn btn-secondary btn-sm">${escapeHtml(item.linkLabel || t('notifications.view_link'))}</a>`
+                                  ? `<a href="${escapeAttr(href)}" class="btn btn-secondary btn-sm">${escapeHtml(localizedLinkLabel)}</a>`
                                   : ''
                               }
                               ${

@@ -2,6 +2,7 @@ import { normalizeRole, isBlankOrGenericDisplayName } from './geoPricing.js'
 import { STORAGE_KEYS, normalizeVoiceNote, formatVoiceNoteLabel } from './constants.js'
 import { createInitialState } from './stateSchema.js'
 import { logger } from './logger.js'
+import { t } from '../i18n/index.js'
 
 export class ChatMethods {
   _serializeDirectChat(dc) {
@@ -292,7 +293,7 @@ export class ChatMethods {
         draft: this.getConversationDraft(job),
         conversationEnded: endedMeta,
         lastMessage: endedMeta
-          ? `Ended by ${endedMeta.endedByName || 'other user'}`
+          ? t('auto.chat.ended_by', { name: endedMeta.endedByName || t('chat.the_other_user') })
           : lastMsg?.text || '',
         lastTimestamp: Math.max(
           lastMsg?.timestamp || 0,
@@ -339,8 +340,8 @@ export class ChatMethods {
         draft: this.getConversationDraft(dc),
         conversationEnded: endedMeta,
         lastMessage: endedMeta
-          ? `Ended by ${endedMeta.endedByName || 'other user'}`
-          : lastMsg?.text || 'Ready to chat via QR or link',
+          ? t('auto.chat.ended_by', { name: endedMeta.endedByName || t('chat.the_other_user') })
+          : lastMsg?.text || t('auto.chat.ready_qr_link'),
         lastTimestamp: Math.max(
           lastMsg?.timestamp || 0,
           Number(endedMeta?.endedAt || 0) || 0,

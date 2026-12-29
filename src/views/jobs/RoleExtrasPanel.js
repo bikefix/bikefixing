@@ -1,5 +1,6 @@
 import localFirst from '../../localFirst.js'
 import { escapeAttr, escapeHtml, formatMoney } from '../viewUtils.js'
+import { t } from '../../i18n/index.js'
 
 export const MECH_REPAIR_BUNDLES = Object.freeze([
   { id: 'puncture_20', label: 'Puncture Repair (£20)', title: 'Puncture Repair', itemPrice: 8, labourPrice: 12, log: 'Fixed puncture & checked tyre carcass' },
@@ -39,20 +40,26 @@ export function getSeasonalBikeCareTip(dateKey = localFirst.getTodayKey()) {
   const month = parseInt(String(dateKey || '').slice(5, 7), 10) || new Date().getMonth() + 1
   const isWinterHalf = month >= 10 || month <= 3
   return isWinterHalf
-    ? 'Winter Care Tip: Switch to wet chain lube, inspect tyre tread, and check lights & mudguard bolts.'
-    : 'Fair-Weather Care Tip: Wipe drivetrain for dry lube, check brake pad thickness, and inspect tyre sidewalls.'
+    ? t('auto.tip.winter')
+    : t('auto.tip.fair_weather')
 }
 
 export const CHAT_QUICK_TEMPLATES = Object.freeze([
   {
+    labelKey: 'auto.tpl.quote_label',
+    textKey: 'auto.tpl.quote_text',
     label: 'Approve Chain + Cassette quote',
     text: 'Chain and cassette are worn (~£65 incl. fitting) — happy for me to go ahead?'
   },
   {
+    labelKey: 'auto.tpl.ready_label',
+    textKey: 'auto.tpl.ready_text',
     label: 'Ready for collection',
     text: 'All finished and test ridden! Your bike is ready to collect.'
   },
   {
+    labelKey: 'auto.tpl.waiting_part_label',
+    textKey: 'auto.tpl.waiting_part_text',
     label: 'Waiting on ordered part',
     text: 'We have ordered the replacement part and will message as soon as it arrives.'
   }

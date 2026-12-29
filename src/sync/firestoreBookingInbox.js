@@ -3,6 +3,7 @@ import { COLLECTIONS, STORAGE_KEYS, SIGNING_CONTRACTS } from '../core/constants.
 import { hashNow } from '../core/geoPricing.js'
 import { playFreewheelSound } from '../core/freewheelSound.js'
 import { logger } from '../core/logger.js'
+import { t } from '../i18n/index.js'
 
 const MAX_STORED_PROCESSED_IDS = 300
 
@@ -1080,9 +1081,12 @@ export function createFirestoreBookingInboxMethods(core) {
         ) {
           try {
             new Notification(
-              willAutoAccept ? 'New Instant Booking Confirmed' : 'New Bike Booking Pending Approval',
+              willAutoAccept ? t('auto.notif.instant_push_title') : t('auto.notif.pending_push_title'),
               {
-                body: `${decryptedJob.customer?.name || 'Customer'} booked a repair for ${decryptedJob.name || 'a bike'}.`
+                body: t('auto.notif.booking_push_body', {
+                  customerName: decryptedJob.customer?.name || 'Customer',
+                  jobName: decryptedJob.name || 'a bike'
+                })
               }
             )
           } catch {

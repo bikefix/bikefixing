@@ -12,6 +12,7 @@ import {
 } from '../../partPicker.js'
 import { formatUserError } from '../../core/errorMessages.js'
 import { isBlankOrGenericDisplayName } from '../../core/geoPricing.js'
+import { getIntlLocale, t } from '../../i18n/index.js'
 import {
   escapeHtml,
   preserveEmulatorQuery,
@@ -303,12 +304,12 @@ export function bindJobDetailEvents(wrapper, job, ctx) {
         typeof window !== 'undefined' &&
         (window.SpeechRecognition || window.webkitSpeechRecognition)
       if (!SR) {
-        ctx.statusBanner = 'Voice dictation is not supported in this browser.'
+        ctx.statusBanner = t('job.dictate_unsupported')
         ctx.render()
         return
       }
       const recognition = new SR()
-      recognition.lang = 'en-GB'
+      recognition.lang = getIntlLocale()
       recognition.onresult = (evt) => {
         const spoken = evt?.results?.[0]?.[0]?.transcript || ''
         const noteEl = wrapper.querySelector('#new-log-note')
@@ -317,7 +318,7 @@ export function bindJobDetailEvents(wrapper, job, ctx) {
         }
       }
       recognition.onerror = () => {
-        ctx.statusBanner = 'Could not capture voice dictation.'
+        ctx.statusBanner = t('job.dictate_error')
         ctx.render()
       }
       recognition.start()

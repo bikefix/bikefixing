@@ -14,23 +14,23 @@ import { renderPartsCatalogueHtml } from './PartsCataloguePanel.js'
 import { renderPendingBookingsSectionHtml } from './PendingBookingsPanel.js'
 import { renderShareModalHtml } from './ShareModal.js'
 import { renderShopPagesPanelHtml } from './PagesManagerPanel.js'
-import { t } from '../../i18n/index.js'
-
-const SHORT_MONTHS = [
-  'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
-  'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'
-]
+import { getIntlLocale, t } from '../../i18n/index.js'
 
 function formatTodoDate(hash) {
   const ms = statusHashToMs(hash)
   if (!ms) return ''
   const d = new Date(ms)
   if (Number.isNaN(d.getTime())) return ''
-  const day = d.getDate()
-  const month = SHORT_MONTHS[d.getMonth()]
-  const year = d.getFullYear()
-  const currentYear = new Date().getFullYear()
-  return year === currentYear ? `${day} ${month}` : `${day} ${month} ${year}`
+  const sameYear = d.getFullYear() === new Date().getFullYear()
+  try {
+    return new Intl.DateTimeFormat(getIntlLocale(), {
+      day: 'numeric',
+      month: 'short',
+      ...(sameYear ? {} : { year: 'numeric' })
+    }).format(d)
+  } catch {
+    return d.toISOString().slice(0, 10)
+  }
 }
 
 export function renderJobsListInnerHtml({

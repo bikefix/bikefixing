@@ -7,6 +7,7 @@ import {
   preserveEmulatorQuery,
   sanitizePartImageSrc
 } from '../viewUtils.js'
+import { DEFAULT_LOCALE, getIntlLocale, getLocale } from '../../i18n/index.js'
 
 export function renderRichCustomerSearchResultsHtml({
   filteredCustomers = [],
@@ -143,8 +144,9 @@ export function renderRichChatSearchResultsHtml({
                 .filter((s, idx, arr) => s && arr.indexOf(s) === idx && s !== jobLabel)
                 .join(' · ')
               const snippet = m.text.length > 140 ? `${m.text.slice(0, 140)}…` : m.text
+              const timeLocale = getLocale() === DEFAULT_LOCALE ? [] : getIntlLocale()
               const timeStr = m.timestamp
-                ? new Date(m.timestamp).toLocaleTimeString([], {
+                ? new Date(m.timestamp).toLocaleTimeString(timeLocale, {
                     hour: '2-digit',
                     minute: '2-digit'
                   })

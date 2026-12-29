@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { compileTranslations, parseCsv } from '../../scripts/build-i18n.js'
 import { STORAGE_KEYS } from '../core/constants.js'
-import { getLocale, initLocale, setLocale, t, tn } from '../i18n/index.js'
+import { getIntlLocale, getLocale, initLocale, setLocale, t, tn } from '../i18n/index.js'
 import { renderRoleOnboarding } from '../views/RoleOnboarding.js'
 import { resetTestEnv } from './testSetup.js'
 
@@ -97,5 +97,11 @@ describe('i18n CSV compiler & runtime', () => {
     expect(wrapper.querySelector('h2').textContent).toBe('Witamy w Bikefix')
     expect(wrapper.querySelector('#onboarding-display-name').value).toBe('Marek')
     expect(wrapper.querySelector('#onboarding-language-select').value).toBe('pl')
+  })
+
+  it('resolves BCP-47 Intl locales for dates, times, and speech recognition', async () => {
+    expect(getIntlLocale()).toBe('en-GB')
+    await setLocale('pl', { persist: false, notify: false })
+    expect(getIntlLocale()).toBe('pl-PL')
   })
 })

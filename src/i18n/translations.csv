@@ -1000,3 +1000,5 @@ auto.tpl.ready_text,All finished and test ridden! Your bike is ready to collect.
 auto.tpl.waiting_part_label,Waiting on ordered part,Oczekiwanie na zamówioną część,,
 auto.tpl.waiting_part_text,We have ordered the replacement part and will message as soon as it arrives.,Zamówiliśmy część zamienną i damy znać od razu po dostawie.,,
 profile.currency_label,Shop Currency,Waluta warsztatu,,
+job.dictate_unsupported,Voice dictation is not supported in this browser.,Dyktowanie głosowe nie jest obsługiwane w tej przeglądarce.,,
+job.dictate_error,Could not capture voice dictation.,Nie udało się przechwycić dyktowania głosowego.,,

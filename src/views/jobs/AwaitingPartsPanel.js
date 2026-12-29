@@ -5,7 +5,7 @@ import {
   AWAITING_PART_STATUSES,
   AWAITING_PART_STATUS_LABELS
 } from '../../core/awaitingParts.js'
-import { t } from '../../i18n/index.js'
+import { getIntlLocale, t } from '../../i18n/index.js'
 
 function awaitingStatusLabel(status) {
   return t(`awaiting_parts.status_${status}`, {}, AWAITING_PART_STATUS_LABELS[status] || status)
@@ -14,7 +14,7 @@ function awaitingStatusLabel(status) {
 function formatPartEventDate(at) {
   const timestamp = Number(at)
   if (!Number.isFinite(timestamp) || timestamp <= 0) return ''
-  return new Date(timestamp).toLocaleDateString(undefined, {
+  return new Date(timestamp).toLocaleDateString(getIntlLocale(), {
     day: 'numeric',
     month: 'short',
     year: 'numeric'

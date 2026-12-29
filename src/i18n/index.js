@@ -1,4 +1,5 @@
 import { STORAGE_KEYS } from '../core/constants.js'
+import { resolveIntlLocale } from '../core/currency.js'
 import enMessages from './locales/en.json'
 
 export const DEFAULT_LOCALE = 'en'
@@ -48,6 +49,10 @@ export function getSavedLocale() {
 
 export function getLocale() {
   return currentLocale
+}
+
+export function getIntlLocale(code = currentLocale) {
+  return resolveIntlLocale(code)
 }
 
 export function getLocaleLabel(code = currentLocale) {

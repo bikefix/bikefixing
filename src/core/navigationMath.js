@@ -6,19 +6,28 @@ import {
 } from './geoPricing.js'
 
 export const NAV_GEOHASH_PRECISION = 9
-export const DEFAULT_ARRIVAL_RADIUS_M = 30
+export const DEFAULT_ARRIVAL_RADIUS_M = 15
 
 const EARTH_RADIUS_M = 6371000
 const DEG_TO_RAD = Math.PI / 180
 const RAD_TO_DEG = 180 / Math.PI
 
-const HOT_COLD_STOPS = [
-  { t: 0.0, r: 37, g: 130, b: 246 }, // #2582f6 cold blue
-  { t: 0.4, r: 6, g: 182, b: 212 }, // #06b6d4 cyan-teal bridge
-  { t: 0.75, r: 34, g: 197, b: 94 }, // #22c55e vivid green
-  { t: 0.92, r: 245, g: 158, b: 11 }, // #f59e0b warm amber bridge
-  { t: 1.0, r: 237, g: 104, b: 3 } // #ed6803 hot Bikefix orange on arrival
+const APPROACH_COLOR_STOPS = [
+  { t: 0.0, r: 37, g: 130, b: 246 }, // #2582f6 moving away (vivid blue)
+  { t: 0.25, r: 96, g: 165, b: 250 }, // #60a5fa sky blue
+  { t: 0.5, r: 203, g: 213, b: 225 }, // #cbd5e1 neutral / stationary silver
+  { t: 0.75, r: 245, g: 158, b: 11 }, // #f59e0b warm amber
+  { t: 1.0, r: 237, g: 104, b: 3 } // #ed6803 moving towards (vivid orange)
 ]
+
+export const ARRIVED_GREEN_COLOR = Object.freeze({
+  hex: '#22c55e',
+  rgb: 'rgb(34, 197, 94)',
+  glowRgba: 'rgba(34, 197, 94, 0.55)',
+  r: 34,
+  g: 197,
+  b: 94
+})
 
 function clamp(value, min, max) {
   return Math.min(max, Math.max(min, value))
@@ -205,24 +214,52 @@ export function computeLegProgress(
 }
 
 /**
- * Interpolates a hot/cold color along 5 vivid RGB stops from cold blue (#2582f6)
- * through cyan-teal, green (#22c55e), and amber to hot Bikefix orange (#ed6803) on arrival.
+ * Computes movement alignment toward the target in [-1, 1]:
+ * -1 = moving directly away, 0 = stationary or perpendicular, +1 = moving directly towards.
  */
-export function interpolateHotColdColor(progress) {
-  const p = Number.isFinite(Number(progress)) ? clamp(Number(progress), 0, 1) : 0
-  let lower = HOT_COLD_STOPS[0]
-  let upper = HOT_COLD_STOPS[HOT_COLD_STOPS.length - 1]
-  for (let i = 0; i < HOT_COLD_STOPS.length - 1; i++) {
-    const a = HOT_COLD_STOPS[i]
-    const b = HOT_COLD_STOPS[i + 1]
-    if (p >= a.t && p <= b.t) {
+export function computeApproachScore(model, targetBearingDeg) {
+  if (
+    !model?.initialized ||
+    targetBearingDeg === null ||
+    targetBearingDeg === undefined ||
+    !Number.isFinite(Number(targetBearingDeg))
+  ) {
+    return 0
+  }
+  const vx = Number(model.vx) || 0
+  const vy = Number(model.vy) || 0
+  const speedMps = Math.hypot(vx, vy)
+  if (speedMps < 0.25) return 0
+  const targetRad = Number(targetBearingDeg) * DEG_TO_RAD
+  const closingMps = vx * Math.sin(targetRad) + vy * Math.cos(targetRad)
+  const cosAlign = clamp(closingMps / speedMps, -1, 1)
+  const speedConfidence = clamp((speedMps - 0.25) / 1.0, 0, 1)
+  return clamp(cosAlign * speedConfidence, -1, 1)
+}
+
+/**
+ * Returns the navigation arrow color:
+ * - green (#22c55e) when arrived within arrival radius
+ * - blue (#2582f6) when moving away, neutral silver (#cbd5e1) when stationary/perpendicular,
+ *   orange (#ed6803) when moving towards the target.
+ */
+export function computeNavigationArrowColor({ approachScore = 0, arrived = false } = {}) {
+  if (arrived) return { ...ARRIVED_GREEN_COLOR }
+  const score = Number.isFinite(Number(approachScore)) ? clamp(Number(approachScore), -1, 1) : 0
+  const t = (score + 1) / 2
+  let lower = APPROACH_COLOR_STOPS[0]
+  let upper = APPROACH_COLOR_STOPS[APPROACH_COLOR_STOPS.length - 1]
+  for (let i = 0; i < APPROACH_COLOR_STOPS.length - 1; i++) {
+    const a = APPROACH_COLOR_STOPS[i]
+    const b = APPROACH_COLOR_STOPS[i + 1]
+    if (t >= a.t && t <= b.t) {
       lower = a
       upper = b
       break
     }
   }
   const span = upper.t - lower.t
-  const f = span > 0 ? (p - lower.t) / span : 0
+  const f = span > 0 ? (t - lower.t) / span : 0
   const r = Math.round(lower.r + (upper.r - lower.r) * f)
   const g = Math.round(lower.g + (upper.g - lower.g) * f)
   const b = Math.round(lower.b + (upper.b - lower.b) * f)

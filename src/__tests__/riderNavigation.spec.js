@@ -3,17 +3,19 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import localFirst from '../localFirst.js'
 import { resetTestEnv } from './testSetup.js'
 import {
+  DEFAULT_ARRIVAL_RADIUS_M,
   GeoKalmanFilter,
   NAV_GEOHASH_PRECISION,
   bearingBetweenGeohashesDeg,
   bearingToCardinalKey,
   blendAnglesDeg,
+  computeApproachScore,
   computeArrowAngleDeg,
   computeLegProgress,
+  computeNavigationArrowColor,
   computeTiltCompensatedHeadingDeg,
   decodeNavGeohash,
   distanceBetweenGeohashesMeters,
-  interpolateHotColdColor,
   shortestAngleDeltaDeg,
   toNavGeohash,
   unwrapAngleDeg
@@ -110,25 +112,34 @@ describe('Rider Navigation Math & Kalman Filter', () => {
     expect(blendAnglesDeg(350, 10, 1)).toBeCloseTo(10, 5)
   })
 
-  it('computes leg progress and interpolates hot/cold blue-to-orange colors', () => {
-    expect(computeLegProgress(1000, 1000, 30)).toBe(0)
-    expect(computeLegProgress(1200, 1000, 30)).toBe(0)
-    expect(computeLegProgress(515, 1000, 30)).toBeCloseTo(0.5, 2)
-    expect(computeLegProgress(30, 1000, 30)).toBe(1)
-    expect(computeLegProgress(10, 1000, 30)).toBe(1)
+  it('computes approach score and colors: blue away, orange towards, green on 15m arrival', () => {
+    expect(DEFAULT_ARRIVAL_RADIUS_M).toBe(15)
+    expect(computeLegProgress(1000, 1000, 15)).toBe(0)
+    expect(computeLegProgress(1200, 1000, 15)).toBe(0)
+    expect(computeLegProgress(507.5, 1000, 15)).toBeCloseTo(0.5, 2)
+    expect(computeLegProgress(15, 1000, 15)).toBe(1)
+    expect(computeLegProgress(10, 1000, 15)).toBe(1)
 
-    const cold = interpolateHotColdColor(0)
-    const green = interpolateHotColdColor(0.75)
-    const hot = interpolateHotColdColor(1)
+    // Moving North toward target at bearing 0° -> +1
+    expect(computeApproachScore({ initialized: true, vx: 0, vy: 3 }, 0)).toBeCloseTo(1, 3)
+    // Moving South away from target at bearing 0° -> -1
+    expect(computeApproachScore({ initialized: true, vx: 0, vy: -3 }, 0)).toBeCloseTo(-1, 3)
+    // Stationary -> 0
+    expect(computeApproachScore({ initialized: true, vx: 0.05, vy: 0.05 }, 0)).toBe(0)
 
-    expect(cold.hex).toBe('#2582f6')
-    expect(cold.b).toBeGreaterThan(cold.g)
-    expect(green.hex).toBe('#22c55e')
-    expect(green.g).toBeGreaterThan(green.r)
-    expect(green.g).toBeGreaterThan(green.b)
-    expect(hot.hex).toBe('#ed6803')
-    expect(hot.r).toBeGreaterThan(hot.g)
-    expect(hot.g).toBeGreaterThan(hot.b)
+    const away = computeNavigationArrowColor({ approachScore: -1, arrived: false })
+    const towards = computeNavigationArrowColor({ approachScore: 1, arrived: false })
+    const neutral = computeNavigationArrowColor({ approachScore: 0, arrived: false })
+    const arrived = computeNavigationArrowColor({ approachScore: -1, arrived: true })
+
+    expect(away.hex).toBe('#2582f6')
+    expect(away.b).toBeGreaterThan(away.r)
+    expect(towards.hex).toBe('#ed6803')
+    expect(towards.r).toBeGreaterThan(towards.b)
+    expect(neutral.hex).toBe('#cbd5e1')
+    expect(arrived.hex).toBe('#22c55e')
+    expect(arrived.g).toBeGreaterThan(arrived.r)
+    expect(arrived.g).toBeGreaterThan(arrived.b)
   })
 
   it('smooths GPS noise, estimates speed/course, and bounds dead-reckoning prediction', () => {
@@ -182,7 +193,7 @@ describe('Rider Navigation Controller', () => {
     vi.useRealTimers()
   })
 
-  it('transitions multi-waypoint queue: blue start -> warm -> orange arrival -> blue to next -> orange finish', () => {
+  it('colors arrow orange towards, blue away, green within 15m, and advances manually', () => {
     const storageMap = new Map()
     const mockStorage = {
       getItem: (k) => (storageMap.has(k) ? storageMap.get(k) : null),
@@ -196,9 +207,7 @@ describe('Rider Navigation Controller', () => {
       storage: mockStorage,
       window: null,
       navigator: null,
-      now: () => clock,
-      arrivalRadiusM: 30,
-      arrivalHoldMs: 1500
+      now: () => clock
     })
 
     const startLat = 52.47
@@ -212,43 +221,78 @@ describe('Rider Navigation Controller', () => {
     nav.addWaypoint({ lat: wp2Lat, lng: wp2Lng, label: 'Stop 2' })
     nav.startNavigation()
 
-    // Initial fix at start -> cold blue, ~0% progress
+    // Initial stationary fix -> neutral silver
     let state = nav.handlePositionFix({ lat: startLat, lng: startLng, timestamp: clock })
     expect(state.activeIndex).toBe(0)
-    expect(state.legProgress).toBe(0)
-    expect(state.color.hex).toBe('#2582f6')
+    expect(state.arrived).toBe(false)
+    expect(state.color.hex).toBe('#cbd5e1')
     expect(state.targetBearingDeg).toBeCloseTo(0, 0)
 
-    // Halfway to wp1 -> warming
-    clock += 10000
-    state = nav.handlePositionFix({ lat: 52.4725, lng: startLng, timestamp: clock })
-    expect(state.legProgress).toBeGreaterThan(0.3)
-    expect(state.legProgress).toBeLessThan(0.8)
+    // Moving towards wp1 (North at 4 m/s) -> orange
+    clock += 2000
+    state = nav.handlePositionFix({
+      lat: startLat + 0.0002,
+      lng: startLng,
+      speed: 4,
+      heading: 0,
+      accuracy: 5,
+      timestamp: clock
+    })
+    expect(state.approachScore).toBeGreaterThan(0.5)
+    expect(state.color.hex).toBe('#ed6803')
 
-    // Arrive at wp1 -> holds hot orange for arrivalHoldMs
+    // Moving away from wp1 (South at 4 m/s) -> blue
+    for (let i = 0; i < 4; i++) {
+      clock += 1000
+      state = nav.handlePositionFix({
+        lat: startLat + 0.0001 - i * 0.00004,
+        lng: startLng,
+        speed: 4,
+        heading: 180,
+        accuracy: 5,
+        timestamp: clock
+      })
+    }
+    expect(state.approachScore).toBeLessThan(-0.5)
+    expect(state.color.hex).toBe('#2582f6')
+
+    // 20m south of wp1 is NOT arrived yet (threshold is 15m)
+    clock += 60000
+    state = nav.handlePositionFix({
+      lat: wp1Lat - 20 / 111320,
+      lng: wp1Lng,
+      timestamp: clock,
+      accuracy: 5
+    })
+    expect(state.arrived).toBe(false)
+
+    // Within 15m of wp1 -> turns green and waits for manual advance (does NOT auto-advance)
     clock += 10000
     state = nav.handlePositionFix({ lat: wp1Lat, lng: wp1Lng, timestamp: clock, accuracy: 5 })
-    expect(state.holdingArrival).toBe(true)
-    expect(state.legProgress).toBe(1)
-    expect(state.color.hex).toBe('#ed6803')
+    expect(state.arrived).toBe(true)
+    expect(state.hasNextWaypoint).toBe(true)
+    expect(state.color.hex).toBe('#22c55e')
     expect(state.waypoints[0].reached).toBe(true)
     expect(state.activeIndex).toBe(0)
 
-    // After hold timer, advances to wp2 and resets back to blue
-    vi.advanceTimersByTime(1500)
-    state = nav.getState()
-    expect(state.holdingArrival).toBe(false)
+    vi.advanceTimersByTime(5000)
+    expect(nav.getState().activeIndex).toBe(0)
+    expect(nav.getState().arrived).toBe(true)
+
+    // Manually advance to wp2
+    state = nav.advanceToNextWaypoint()
     expect(state.activeIndex).toBe(1)
-    expect(state.legProgress).toBe(0)
-    expect(state.color.hex).toBe('#2582f6')
+    expect(state.arrived).toBe(false)
+    expect(state.hasNextWaypoint).toBe(false)
     expect(state.targetBearingDeg).toBeCloseTo(90, 0)
 
-    // Arrive at final waypoint -> completed hot orange
-    clock += 20000
+    // Arrive at final waypoint -> green & completed, no next waypoint
+    clock += 60000
     state = nav.handlePositionFix({ lat: wp2Lat, lng: wp2Lng, timestamp: clock, accuracy: 5 })
+    expect(state.arrived).toBe(true)
     expect(state.completed).toBe(true)
-    expect(state.legProgress).toBe(1)
-    expect(state.color.hex).toBe('#ed6803')
+    expect(state.hasNextWaypoint).toBe(false)
+    expect(state.color.hex).toBe('#22c55e')
     expect(state.waypoints[1].reached).toBe(true)
 
     nav.reset({ clearSubscribers: true })
@@ -602,5 +646,65 @@ describe('Rider Navigation Map, Fullscreen Overlay & Top Bar Integration', () =>
     } finally {
       window.DeviceOrientationEvent = origCtor
     }
+  })
+
+  it('shows Next waypoint and Close when green within 15m, and Close-only at final waypoint', () => {
+    localFirst.setRole('customer', { displayName: 'Alex Rider' })
+
+    const root = document.createElement('div')
+    root.innerHTML = renderAppShellHtml()
+    document.body.appendChild(root)
+
+    const app = { route: { name: 'map', path: '/map' }, ukDirectoryShops: [] }
+    mountAppChrome(root, app)
+
+    const overlay = root.querySelector('[data-testid="rider-nav-overlay"]')
+    const arrowEl = root.querySelector('[data-testid="rider-nav-arrow"]')
+    const topArrowIcon = root.querySelector('[data-testid="nav-arrow-icon"]')
+    const arrivalActions = root.querySelector('[data-testid="rider-nav-arrival-actions"]')
+    const nextBtn = root.querySelector('[data-testid="rider-nav-next-waypoint"]')
+    const closeBtn = root.querySelector('[data-testid="rider-nav-close"]')
+
+    const wp1 = { lat: 52.475, lng: 1.75 }
+    const wp2 = { lat: 52.475, lng: 1.7582 }
+    riderNavigation.addWaypoint({ ...wp1, label: 'Stop 1' })
+    riderNavigation.addWaypoint({ ...wp2, label: 'Stop 2' })
+    riderNavigation.startNavigation()
+
+    expect(arrivalActions.hidden).toBe(true)
+
+    // Arrive within 15m of Stop 1 -> green + Next waypoint & Close
+    const t0 = Date.now()
+    riderNavigation.handlePositionFix({ lat: wp1.lat, lng: wp1.lng, accuracy: 5, timestamp: t0 })
+    expect(arrowEl.getAttribute('data-color')).toBe('#22c55e')
+    expect(arrivalActions.hidden).toBe(false)
+    expect(nextBtn.hidden).toBe(false)
+    expect(closeBtn.hidden).toBe(false)
+
+    // Click Next waypoint -> advances to Stop 2, hides arrival actions
+    nextBtn.click()
+    expect(riderNavigation.getState().activeIndex).toBe(1)
+    expect(arrivalActions.hidden).toBe(true)
+    expect(overlay.hidden).toBe(false)
+
+    // Arrive at final Stop 2 -> green + Close only
+    riderNavigation.handlePositionFix({
+      lat: wp2.lat,
+      lng: wp2.lng,
+      accuracy: 5,
+      timestamp: t0 + 120000
+    })
+    expect(arrowEl.getAttribute('data-color')).toBe('#22c55e')
+    expect(arrivalActions.hidden).toBe(false)
+    expect(nextBtn.hidden).toBe(true)
+    expect(closeBtn.hidden).toBe(false)
+
+    // Click Close -> clears navigation and hides overlay & top bar icon
+    closeBtn.click()
+    expect(overlay.hidden).toBe(true)
+    expect(topArrowIcon.hidden).toBe(true)
+    expect(riderNavigation.getState().waypoints.length).toBe(0)
+
+    root.remove()
   })
 })

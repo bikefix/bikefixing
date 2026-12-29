@@ -6,12 +6,13 @@ import {
   NAV_GEOHASH_PRECISION,
   bearingBetweenGeohashesDeg,
   blendAnglesDeg,
+  computeApproachScore,
   computeArrowAngleDeg,
   computeLegProgress,
+  computeNavigationArrowColor,
   computeTiltCompensatedHeadingDeg,
   decodeNavGeohash,
   distanceBetweenGeohashesMeters,
-  interpolateHotColdColor,
   shortestAngleDeltaDeg,
   toNavGeohash,
   unwrapAngleDeg
@@ -21,7 +22,6 @@ const COMPASS_EMA_ALPHA = 0.25
 const MOTION_HEADING_MIN_MPS = 1.8
 const MOTION_HEADING_FULL_MPS = 3.5
 const PREDICT_INTERVAL_MS = 500
-const DEFAULT_ARRIVAL_HOLD_MS = 1500
 
 function normalizeAngle360(deg) {
   const n = Number(deg)
@@ -82,9 +82,6 @@ export function createRiderNavigation(options = {}) {
   const arrivalRadiusM = Number.isFinite(Number(options.arrivalRadiusM))
     ? Number(options.arrivalRadiusM)
     : DEFAULT_ARRIVAL_RADIUS_M
-  const arrivalHoldMs = Number.isFinite(Number(options.arrivalHoldMs))
-    ? Number(options.arrivalHoldMs)
-    : DEFAULT_ARRIVAL_HOLD_MS
 
   const kalman = new GeoKalmanFilter(options.kalmanOptions)
   const subscribers = new Set()
@@ -94,7 +91,7 @@ export function createRiderNavigation(options = {}) {
   let active = false
   let overlayVisible = false
   let completed = false
-  let holdingArrival = false
+  let arrivedAtWaypoint = false
   let legStartDistanceM = null
   let compassHeadingDeg = null
   let hasCompass = false
@@ -123,7 +120,6 @@ export function createRiderNavigation(options = {}) {
   let watchId = null
   let compassListenersAttached = false
   let predictIntervalId = null
-  let arrivalHoldTimerId = null
   let wakeLockSentinel = null
   let visibilityListenerAttached = false
 
@@ -141,7 +137,8 @@ export function createRiderNavigation(options = {}) {
           waypoints,
           activeIndex,
           active,
-          completed
+          completed,
+          arrivedAtWaypoint
         })
       )
     } catch {
@@ -167,6 +164,7 @@ export function createRiderNavigation(options = {}) {
       // Never auto-open fullscreen overlay on reload
       overlayVisible = false
       completed = Boolean(parsed.completed)
+      arrivedAtWaypoint = Boolean(parsed.arrivedAtWaypoint)
     } catch {
       // ignore malformed storage
     }
@@ -190,14 +188,19 @@ export function createRiderNavigation(options = {}) {
         ? bearingBetweenGeohashesDeg(currentGeohash, targetGeohash)
         : null
 
+    const hasNextWaypoint = activeIndex + 1 < waypoints.length
+    const withinArrivalRadius = Number.isFinite(remainingMeters) && remainingMeters <= arrivalRadiusM
+    const arrived = Boolean(arrivedAtWaypoint || completed || withinArrivalRadius)
+
     let legProgress = 0
-    if (holdingArrival || completed) {
+    if (arrived) {
       legProgress = 1
     } else if (Number.isFinite(remainingMeters)) {
       legProgress = computeLegProgress(remainingMeters, legStartDistanceM, arrivalRadiusM)
     }
 
-    const color = interpolateHotColdColor(legProgress)
+    const approachScore = arrived ? 0 : computeApproachScore(model, targetBearingDeg)
+    const color = computeNavigationArrowColor({ approachScore, arrived })
     const hasMotionHeading = Boolean(
       model.initialized &&
         model.speedMps >= MOTION_HEADING_MIN_MPS &&
@@ -234,7 +237,9 @@ export function createRiderNavigation(options = {}) {
       overlayVisible,
       minimized: active && !overlayVisible,
       completed,
-      holdingArrival,
+      arrived,
+      arrivedAtWaypoint,
+      hasNextWaypoint,
       waypoints: waypoints.map((wp) => ({ ...wp })),
       activeIndex,
       activeWaypoint: activeWaypoint ? { ...activeWaypoint } : null,
@@ -243,6 +248,7 @@ export function createRiderNavigation(options = {}) {
       remainingMeters: Number.isFinite(remainingMeters) ? remainingMeters : null,
       legStartDistanceM,
       legProgress,
+      approachScore,
       color,
       targetBearingDeg,
       compassHeadingDeg: hasCompass ? compassHeadingDeg : null,
@@ -407,12 +413,6 @@ export function createRiderNavigation(options = {}) {
     predictIntervalId = null
   }
 
-  function clearArrivalHoldTimer() {
-    if (arrivalHoldTimerId === null) return
-    clearTimeout(arrivalHoldTimerId)
-    arrivalHoldTimerId = null
-  }
-
   function startGpsWatch() {
     if (watchId !== null) return
     const nav = getNavigator()
@@ -468,7 +468,6 @@ export function createRiderNavigation(options = {}) {
     stopGpsWatch()
     detachCompassListeners()
     stopPredictTimer()
-    clearArrivalHoldTimer()
     releaseWakeLock()
     const win = getWindow()
     if (visibilityListenerAttached && win?.document?.removeEventListener) {
@@ -513,9 +512,8 @@ export function createRiderNavigation(options = {}) {
       waypoints = []
       activeIndex = 0
       completed = false
-      holdingArrival = false
+      arrivedAtWaypoint = false
       legStartDistanceM = null
-      clearArrivalHoldTimer()
     }
 
     const wp = {
@@ -548,9 +546,6 @@ export function createRiderNavigation(options = {}) {
       return true
     }
 
-    clearArrivalHoldTimer()
-    holdingArrival = false
-
     if (idx < activeIndex) {
       activeIndex = Math.max(0, activeIndex - 1)
     } else if (activeIndex >= waypoints.length) {
@@ -558,6 +553,7 @@ export function createRiderNavigation(options = {}) {
     }
 
     if (removingActive) {
+      arrivedAtWaypoint = false
       legStartDistanceM = null
       completed = waypoints.every((wp) => wp.reached)
       initLegStartDistanceIfNeeded()
@@ -592,9 +588,8 @@ export function createRiderNavigation(options = {}) {
       waypoints = []
       activeIndex = 0
       completed = false
-      holdingArrival = false
+      arrivedAtWaypoint = false
       legStartDistanceM = null
-      clearArrivalHoldTimer()
     }
 
     const lastUnreached = [...waypoints].reverse().find((wp) => !wp.reached)
@@ -646,7 +641,7 @@ export function createRiderNavigation(options = {}) {
     active = false
     overlayVisible = false
     completed = false
-    holdingArrival = false
+    arrivedAtWaypoint = false
     legStartDistanceM = null
     compassHeadingDeg = null
     hasCompass = false
@@ -683,7 +678,7 @@ export function createRiderNavigation(options = {}) {
     })
 
     const activeWp = waypoints[activeIndex]
-    if (!activeWp || completed || holdingArrival) {
+    if (!activeWp || completed || arrivedAtWaypoint) {
       return emit()
     }
 
@@ -695,43 +690,38 @@ export function createRiderNavigation(options = {}) {
       if (remaining <= arrivalRadiusM) {
         activeWp.reached = true
         activeWp.reachedAt = ts
-
-        if (activeIndex + 1 < waypoints.length) {
-          holdingArrival = true
-          persistRoute()
-          const arrivalSnapshot = emit()
-          clearArrivalHoldTimer()
-          arrivalHoldTimerId = setTimeout(() => {
-            arrivalHoldTimerId = null
-            if (waypoints.length === 0 || activeIndex + 1 >= waypoints.length) {
-              holdingArrival = false
-              completed = true
-              persistRoute()
-              emit()
-              return
-            }
-            activeIndex += 1
-            holdingArrival = false
-            const nextModel = kalman.predict(now())
-            const nextWp = waypoints[activeIndex]
-            const nextDist =
-              nextModel.initialized && nextWp
-                ? distanceBetweenGeohashesMeters(nextModel.geohash, nextWp.geohash)
-                : Infinity
-            legStartDistanceM = Number.isFinite(nextDist) ? Math.max(nextDist, arrivalRadiusM) : null
-            persistRoute()
-            emit()
-          }, arrivalHoldMs)
-          return arrivalSnapshot
+        arrivedAtWaypoint = true
+        if (activeIndex >= waypoints.length - 1) {
+          completed = true
         }
-
-        completed = true
-        holdingArrival = false
         persistRoute()
         return emit()
       }
     }
 
+    return emit()
+  }
+
+  function advanceToNextWaypoint() {
+    hydrateIfNeeded()
+    const currentWp = waypoints[activeIndex]
+    if (!currentWp) return computeSnapshot()
+    if (!currentWp.reached) {
+      currentWp.reached = true
+      currentWp.reachedAt = now()
+    }
+    if (activeIndex + 1 < waypoints.length) {
+      activeIndex += 1
+      arrivedAtWaypoint = false
+      completed = false
+      legStartDistanceM = null
+      initLegStartDistanceIfNeeded()
+      persistRoute()
+      return emit()
+    }
+    completed = true
+    arrivedAtWaypoint = true
+    persistRoute()
     return emit()
   }
 
@@ -800,7 +790,7 @@ export function createRiderNavigation(options = {}) {
     active = false
     overlayVisible = false
     completed = false
-    holdingArrival = false
+    arrivedAtWaypoint = false
     legStartDistanceM = null
     compassHeadingDeg = null
     hasCompass = false
@@ -831,6 +821,7 @@ export function createRiderNavigation(options = {}) {
     removeWaypoint,
     startNavigation,
     startNavigationWithPoint,
+    advanceToNextWaypoint,
     openOverlay,
     minimizeOverlay,
     clear,

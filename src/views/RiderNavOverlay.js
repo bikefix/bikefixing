@@ -44,18 +44,52 @@ export function mountRiderNavOverlay(root, nav = riderNavigation) {
   directionLabelEl.hidden = true
   overlayEl.appendChild(directionLabelEl)
 
+  const arrivalActionsEl = document.createElement('div')
+  arrivalActionsEl.className = 'rider-nav-arrival-actions'
+  arrivalActionsEl.setAttribute('data-testid', 'rider-nav-arrival-actions')
+  arrivalActionsEl.hidden = true
+
+  const stopEvent = (event) => {
+    event.stopPropagation()
+  }
+
+  const nextWaypointBtnEl = document.createElement('button')
+  nextWaypointBtnEl.type = 'button'
+  nextWaypointBtnEl.className = 'rider-nav-action-btn rider-nav-action-primary'
+  nextWaypointBtnEl.setAttribute('data-testid', 'rider-nav-next-waypoint')
+  nextWaypointBtnEl.textContent = t('map.nav_next_waypoint')
+  nextWaypointBtnEl.hidden = true
+  nextWaypointBtnEl.addEventListener('pointerup', stopEvent)
+  nextWaypointBtnEl.addEventListener('dblclick', stopEvent)
+  nextWaypointBtnEl.addEventListener('click', (event) => {
+    event.stopPropagation()
+    nav.advanceToNextWaypoint()
+  })
+  arrivalActionsEl.appendChild(nextWaypointBtnEl)
+
+  const closeBtnEl = document.createElement('button')
+  closeBtnEl.type = 'button'
+  closeBtnEl.className = 'rider-nav-action-btn rider-nav-action-secondary'
+  closeBtnEl.setAttribute('data-testid', 'rider-nav-close')
+  closeBtnEl.textContent = t('common.close')
+  closeBtnEl.addEventListener('pointerup', stopEvent)
+  closeBtnEl.addEventListener('dblclick', stopEvent)
+  closeBtnEl.addEventListener('click', (event) => {
+    event.stopPropagation()
+    nav.clear()
+  })
+  arrivalActionsEl.appendChild(closeBtnEl)
+
+  overlayEl.appendChild(arrivalActionsEl)
+
   const compassBtnEl = document.createElement('button')
   compassBtnEl.type = 'button'
   compassBtnEl.className = 'rider-nav-compass-btn'
   compassBtnEl.setAttribute('data-testid', 'rider-nav-enable-compass')
   compassBtnEl.textContent = t('map.nav_enable_compass')
   compassBtnEl.hidden = true
-  compassBtnEl.addEventListener('pointerup', (event) => {
-    event.stopPropagation()
-  })
-  compassBtnEl.addEventListener('dblclick', (event) => {
-    event.stopPropagation()
-  })
+  compassBtnEl.addEventListener('pointerup', stopEvent)
+  compassBtnEl.addEventListener('dblclick', stopEvent)
   compassBtnEl.addEventListener('click', (event) => {
     event.stopPropagation()
     nav.requestCompassPermissionIfNeeded()
@@ -94,12 +128,12 @@ export function mountRiderNavOverlay(root, nav = riderNavigation) {
     nav.minimizeOverlay()
   }
 
-  const isInsideCompassBtn = (target) => {
-    return Boolean(target && typeof target.closest === 'function' && target.closest('[data-testid="rider-nav-enable-compass"]'))
+  const isInteractiveControl = (target) => {
+    return Boolean(target && typeof target.closest === 'function' && target.closest('button'))
   }
 
   overlayEl.addEventListener('pointerup', (event) => {
-    if (event.pointerType !== 'touch' || isInsideCompassBtn(event.target)) return
+    if (event.pointerType !== 'touch' || isInteractiveControl(event.target)) return
     const now = Date.now()
     const x = Number(event.clientX || 0)
     const y = Number(event.clientY || 0)
@@ -121,14 +155,14 @@ export function mountRiderNavOverlay(root, nav = riderNavigation) {
   })
 
   overlayEl.addEventListener('click', (event) => {
-    if (isInsideCompassBtn(event.target)) return
+    if (isInteractiveControl(event.target)) return
     const now = Date.now()
     if (now < suppressClickUntil || now < suppressMouseUntil || event.detail > 1) return
     scheduleSingleTapToggle()
   })
 
   overlayEl.addEventListener('dblclick', (event) => {
-    if (isInsideCompassBtn(event.target)) return
+    if (isInteractiveControl(event.target)) return
     clearSingleTapTimer()
     if (Date.now() < suppressMouseUntil) return
     event.preventDefault()
@@ -160,7 +194,8 @@ export function mountRiderNavOverlay(root, nav = riderNavigation) {
       : 0
     const displayDeg = Math.round(Number.isFinite(state.arrowAngleDeg) ? state.arrowAngleDeg : 0)
     const progressPct = Math.round(Math.max(0, Math.min(1, state.legProgress || 0)) * 100)
-    const arrived = Boolean(state.holdingArrival || state.completed)
+    const approachPct = Math.round(Math.max(-1, Math.min(1, state.approachScore || 0)) * 100)
+    const arrived = Boolean(state.arrived || state.completed)
     const headingSource = state.headingSource || state.compassMode || 'north-up'
 
     stageEl.style.transform = `rotate(${angle}deg)`
@@ -169,6 +204,7 @@ export function mountRiderNavOverlay(root, nav = riderNavigation) {
       arrowEl.style.setProperty('--nav-arrow-glow', glowRgba)
       arrowEl.classList.toggle('is-arrived', arrived)
       arrowEl.setAttribute('data-progress', String(progressPct))
+      arrowEl.setAttribute('data-approach', String(approachPct))
       arrowEl.setAttribute('data-color', colorHex)
       arrowEl.setAttribute('data-angle', String(displayDeg))
       arrowEl.setAttribute('data-compass-mode', headingSource)
@@ -194,8 +230,13 @@ export function mountRiderNavOverlay(root, nav = riderNavigation) {
     directionLabelEl.textContent = cardinalKey ? t(`map.nav_dir_${cardinalKey}`) : ''
     directionLabelEl.setAttribute('data-cardinal', cardinalKey)
 
+    arrivalActionsEl.hidden = !arrived
+    nextWaypointBtnEl.textContent = t('map.nav_next_waypoint')
+    nextWaypointBtnEl.hidden = !(arrived && state.hasNextWaypoint)
+    closeBtnEl.textContent = t('common.close')
+
     compassBtnEl.textContent = t('map.nav_enable_compass')
-    compassBtnEl.hidden = !(state.compassPermissionState === 'prompt' && !state.hasCompass)
+    compassBtnEl.hidden = !(state.compassPermissionState === 'prompt' && !state.hasCompass && !arrived)
 
     overlayEl.setAttribute('aria-label', t('map.nav_double_tap_to_minimize'))
     overlayEl.setAttribute('title', t('map.nav_double_tap_to_minimize'))

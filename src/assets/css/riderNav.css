@@ -66,6 +66,53 @@ body.rider-nav-fullscreen-open {
   display: none;
 }
 
+.rider-nav-arrival-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+}
+
+.rider-nav-arrival-actions[hidden] {
+  display: none;
+}
+
+.rider-nav-action-btn {
+  padding: 12px 24px;
+  border-radius: 999px;
+  font-size: 1rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  cursor: pointer;
+}
+
+.rider-nav-action-btn[hidden] {
+  display: none;
+}
+
+.rider-nav-action-primary {
+  border: none;
+  background: #22c55e;
+  color: #052e16;
+}
+
+.rider-nav-action-primary:hover,
+.rider-nav-action-primary:focus-visible {
+  background: #16a34a;
+}
+
+.rider-nav-action-secondary {
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  background: rgba(255, 255, 255, 0.12);
+  color: #ffffff;
+}
+
+.rider-nav-action-secondary:hover,
+.rider-nav-action-secondary:focus-visible {
+  background: rgba(255, 255, 255, 0.22);
+}
+
 .rider-nav-arrow-stage {
   display: flex;
   align-items: center;
@@ -241,7 +288,7 @@ body.rider-nav-fullscreen-open {
 }
 
 .map-nav-waypoint-chip.is-reached {
-  border-color: #ed6803;
+  border-color: #22c55e;
   opacity: 0.72;
 }
 
@@ -264,7 +311,7 @@ body.rider-nav-fullscreen-open {
 }
 
 .map-nav-waypoint-chip.is-reached .map-nav-waypoint-num {
-  background: #ed6803;
+  background: #22c55e;
 }
 
 .map-nav-waypoint-label {
@@ -322,5 +369,5 @@ body.rider-nav-fullscreen-open {
 }
 
 .map-nav-waypoint-pin.is-reached {
-  background: #ed6803;
+  background: #22c55e;
 }

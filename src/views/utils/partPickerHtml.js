@@ -14,7 +14,7 @@ export function sanitizePartImageSrc(raw) {
 export function formatPartPriceHtml(
   part,
   app = null,
-  { includeTotal = false, role = localFirst.state?.role } = {}
+  { includeTotal = false, role = localFirst.state?.role, currency = '' } = {}
 ) {
   const itemPrice = +(part?.itemPrice || 0)
   const labourPrice = +(part?.labourPrice || 0)
@@ -23,27 +23,27 @@ export function formatPartPriceHtml(
   if (!hasItem && !hasLabour) return ''
   if (normalizeRole(role) === 'shop') {
     const total = (hasItem ? itemPrice : 0) + (hasLabour ? labourPrice : 0)
-    const val = formatMoney(total, app)
+    const val = formatMoney(total, app, currency)
     return includeTotal ? `<strong>${val}</strong>` : val
   }
   if (hasItem && hasLabour) {
-    const base = `Part ${formatMoney(itemPrice, app)} + Labour ${formatMoney(labourPrice, app)}`
+    const base = `Part ${formatMoney(itemPrice, app, currency)} + Labour ${formatMoney(labourPrice, app, currency)}`
     return includeTotal
-      ? `${base} = <strong>${formatMoney(itemPrice + labourPrice, app)}</strong>`
+      ? `${base} = <strong>${formatMoney(itemPrice + labourPrice, app, currency)}</strong>`
       : base
   }
   if (hasItem) {
-    const val = formatMoney(itemPrice, app)
+    const val = formatMoney(itemPrice, app, currency)
     return includeTotal ? `Part <strong>${val}</strong>` : `Part ${val}`
   }
-  const val = formatMoney(labourPrice, app)
+  const val = formatMoney(labourPrice, app, currency)
   return includeTotal ? `Labour <strong>${val}</strong>` : `Labour ${val}`
 }
 
 export function renderPartPickerRowHtml(part, options = {}) {
-  const { app = null, buttonAttrs = '', role = localFirst.state?.role } = options
+  const { app = null, buttonAttrs = '', role = localFirst.state?.role, currency = '' } = options
   const safeImg = sanitizePartImageSrc(part.image)
-  const priceHtml = formatPartPriceHtml(part, app, { role })
+  const priceHtml = formatPartPriceHtml(part, app, { role, currency })
 
   return `
     <button type="button" class="part-picker-row part-picker-row-clickable" ${buttonAttrs}>

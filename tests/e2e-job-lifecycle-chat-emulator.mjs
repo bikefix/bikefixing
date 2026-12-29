@@ -22,7 +22,7 @@ import {
   createEmulatorPage,
   onboardRole,
   waitForEmulatorDoc,
-  selectCustomerShopFromHome,
+  selectBookingShop,
   pauseIfWatching,
   watchBeat,
   selectJobDetailStatus,
@@ -140,8 +140,8 @@ async function run() {
       )
     )
 
-    await selectCustomerShopFromHome(custPage, server.baseUrl, 'shop_hackney_bikefix')
     await custPage.click('[data-action="new-job-for-bike"]')
+    await selectBookingShop(custPage, 'shop_hackney_bikefix')
     await custPage.waitForFunction(() =>
       (document.querySelector('[data-testid="new-job-part-results"]')?.textContent || '').includes(
         'Drivetrain & Brake Service'

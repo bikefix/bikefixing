@@ -5,7 +5,7 @@ import localFirst, {
 } from '../localFirst.js'
 import { deduplicateDirectoryShops } from '../core/geoPricing.js'
 import { loadDirectoryShopsForGeohash, loadUkDirectoryShops } from '../core/ukDirectoryLookup.js'
-import { escapeHtml, getShopBookingPath, navigateApp } from './viewUtils.js'
+import { escapeHtml, getShopBookingPath, getShopStorefrontPath, navigateApp } from './viewUtils.js'
 import { getDefaultMapCenter, getLocale, t, tn } from '../i18n/index.js'
 import {
   resolveLocationInput,
@@ -90,6 +90,7 @@ export function renderMapView(container, app) {
   let searchQuery = ''
   let showLocationPanel = false
   let locationStatusMsg = ''
+  let autoDownloadedThisVisit = false
   let leafletModRef = null
   let leafletMap = null
   let markersLayer = null
@@ -258,37 +259,10 @@ export function renderMapView(container, app) {
     return { activeShops, directoryPins: dirWithDist, allActive }
   }
 
-  function applySelectedShop(shop) {
+  function cacheShopBundleForCustomer(shop) {
     if (!shop || !shop.shopId || localFirst.isWorkshopStaffRole()) return
-    const meta = {
-      shopId: shop.shopId,
-      shopName: shop.shopName || '',
-      openingHours: shop.openingHours || '',
-      phone: shop.phone || '',
-      ...(shop.currency || shop._bundle?.currency
-        ? { currency: String(shop.currency || shop._bundle?.currency).trim().toUpperCase() }
-        : {}),
-      geohash: shop.geohash || '',
-      bookingEncryptionPublicKey: String(
-        shop.bookingEncryptionPublicKey || shop._bundle?.bookingEncryptionPublicKey || ''
-      ).trim(),
-      instantBookingEnabled: Boolean(
-        shop.instantBookingEnabled || shop._bundle?.instantBookingEnabled
-      ),
-      instantBookingSince: String(
-        shop.instantBookingSince || shop._bundle?.instantBookingSince || ''
-      ).trim(),
-      instantBookingUpdatedAt:
-        Number(shop.instantBookingUpdatedAt || shop._bundle?.instantBookingUpdatedAt || 0) || 0,
-      verifiedShop: Boolean(shop.verifiedShop),
-      verifiedCustomerCount: Number(shop.verifiedCustomerCount || 0) || 0
-    }
     if (shop._bundle && shop._bundle.signature) {
-      localFirst.applyPublicShopBundleForCustomer(shop._bundle).catch(() => {
-        localFirst.setSelectedShop(shop.shopId, shop.publicKey || '', getAllExtraPages(), meta)
-      })
-    } else {
-      localFirst.setSelectedShop(shop.shopId, shop.publicKey || '', getAllExtraPages(), meta)
+      localFirst.applyPublicShopBundleForCustomer(shop._bundle).catch(() => {})
     }
   }
 
@@ -421,6 +395,7 @@ export function renderMapView(container, app) {
       return
     }
     const loc = localFirst.getCustomerLocation()
+    const nearby = loc.geohash ? localFirst.findLocalBikeShops(remotePublicShops) : []
     locPanelEl.style.display = ''
     locPanelEl.innerHTML = `
       <div class="job-card-header" style="margin-bottom: 8px;">
@@ -455,13 +430,73 @@ export function renderMapView(container, app) {
           </button>
         </div>
       </div>
-      ${locationStatusMsg ? `<p class="panel-hint" style="margin:0;">${escapeHtml(locationStatusMsg)}</p>` : ''}
+      <div class="role-toggle-row" style="margin-bottom: 8px; flex-wrap: wrap; gap: 10px;">
+        <label style="display:inline-flex; align-items:center; gap:6px; font-size:0.84rem; cursor:pointer;">
+          <input type="checkbox" id="toggle-customer-auto-locate" data-testid="toggle-customer-auto-locate" ${loc.autoUpdateOnVisit ? 'checked' : ''} />
+          <span>${escapeHtml(t('home.auto_locate_label'))}</span>
+        </label>
+        <label style="display:inline-flex; align-items:center; gap:6px; font-size:0.84rem; cursor:pointer;">
+          <input type="checkbox" id="toggle-customer-auto-download" data-testid="toggle-customer-auto-download" ${loc.autoDownloadNearby ? 'checked' : ''} />
+          <span>${escapeHtml(t('home.auto_download_label'))}</span>
+        </label>
+      </div>
+      <div class="role-toggle-row" style="gap: 8px; flex-wrap: wrap;">
+        <button type="button" id="btn-download-local-shops" data-testid="btn-download-local-shops" class="btn btn-primary btn-sm">
+          ${escapeHtml(t('home.download_local_shops', { count: nearby.length }))}
+        </button>
+        ${locationStatusMsg ? `<span class="panel-hint" style="margin:0;">${escapeHtml(locationStatusMsg)}</span>` : ''}
+      </div>
     `
 
     locPanelEl.querySelector('#btn-close-map-loc')?.addEventListener('click', () => {
       showLocationPanel = false
       renderToolbar()
       renderLocationPanel()
+    })
+
+    locPanelEl.querySelector('#toggle-customer-auto-locate')?.addEventListener('change', (e) => {
+      localFirst.setCustomerLocation({ autoUpdateOnVisit: Boolean(e.target.checked) })
+    })
+
+    locPanelEl.querySelector('#toggle-customer-auto-download')?.addEventListener('change', (e) => {
+      const enabled = Boolean(e.target.checked)
+      localFirst.setCustomerLocation({ autoDownloadNearby: enabled })
+      if (enabled && remotePublicShops.length > 0) {
+        localFirst.downloadLocalShopsPublicContent(remotePublicShops).then((res) => {
+          locationStatusMsg = t('home.downloaded_shops_short', {
+            count: res.downloadedShops.length
+          })
+          renderLocationPanel()
+        })
+      }
+    })
+
+    locPanelEl.querySelector('#btn-download-local-shops')?.addEventListener('click', () => {
+      const rawLoc = locPanelEl.querySelector('#input-map-geohash')?.value.trim() || ''
+      const radiusKm = Number(locPanelEl.querySelector('#select-map-radius')?.value || 15)
+      const runDownload = (gh) => {
+        if (gh) localFirst.setCustomerLocation({ geohash: gh, radiusKm })
+        localFirst
+          .downloadLocalShopsPublicContent(remotePublicShops, { geohash: gh, radiusKm })
+          .then((res) => {
+            locationStatusMsg = t('home.downloaded_shops_detail', {
+              shops: res.downloadedShops.length,
+              pages: res.pagesCount,
+              parts: res.partsCount
+            })
+            renderToolbar()
+            renderLocationPanel()
+            syncMapMarkers()
+            renderResultsLists()
+          })
+      }
+      if (!rawLoc || isRawGeohashInput(rawLoc)) {
+        runDownload(rawLoc)
+        return
+      }
+      resolveLocationInput(rawLoc)
+        .then((res) => runDownload(res?.geohash || resolveLocationSync(rawLoc)))
+        .catch(() => runDownload(resolveLocationSync(rawLoc)))
     })
 
     const applyResolvedLocation = (hash, label, radiusKm) => {
@@ -579,16 +614,15 @@ export function renderMapView(container, app) {
       }).addTo(directoryPinsLayer)
     })
 
-    const selectedShopId = localFirst.getSelectedShopId()
     activeShops
       .filter((s) => localFirst.isShopEligibleForPublicMap(s))
       .forEach((shop) => {
         const b = decodeGeohashBounds(shop.geohash)
         if (!b) return
         const marker = L.circleMarker([b.lat, b.lng], {
-          radius: shop.shopId === selectedShopId ? 10 : 8,
-          color: shop.shopId === selectedShopId ? '#1b7f37' : '#2563eb',
-          fillColor: shop.shopId === selectedShopId ? '#33b679' : '#3b82f6',
+          radius: 8,
+          color: '#2563eb',
+          fillColor: '#3b82f6',
           fillOpacity: 0.9
         }).addTo(markersLayer)
         const tooltipParts = [shop.shopName]
@@ -604,8 +638,8 @@ export function renderMapView(container, app) {
           if (e && L.DomEvent && typeof L.DomEvent.stopPropagation === 'function') {
             L.DomEvent.stopPropagation(e)
           }
-          applySelectedShop(shop)
-          navigateApp(app, '/')
+          cacheShopBundleForCustomer(shop)
+          navigateApp(app, getShopStorefrontPath(shop.shopId))
         })
       })
   }
@@ -811,7 +845,6 @@ export function renderMapView(container, app) {
 
   function renderResultsLists() {
     const { activeShops, directoryPins } = getFilteredData()
-    const selectedShopId = localFirst.getSelectedShopId()
     resultsEl.innerHTML = ''
 
     if (activeShops.length === 0 && directoryPins.length === 0) {
@@ -875,13 +908,12 @@ export function renderMapView(container, app) {
 
         const viewBtn = document.createElement('button')
         viewBtn.type = 'button'
-        viewBtn.className =
-          shop.shopId === selectedShopId ? 'btn btn-primary btn-sm' : 'btn btn-secondary btn-sm'
+        viewBtn.className = 'btn btn-secondary btn-sm'
         viewBtn.setAttribute('data-testid', `map-view-shop-${shop.shopId}`)
         viewBtn.textContent = t('map.view_shop')
         viewBtn.addEventListener('click', () => {
-          applySelectedShop(shop)
-          navigateApp(app, '/')
+          cacheShopBundleForCustomer(shop)
+          navigateApp(app, getShopStorefrontPath(shop.shopId))
         })
         actions.appendChild(viewBtn)
 
@@ -891,7 +923,7 @@ export function renderMapView(container, app) {
         bookBtn.setAttribute('data-testid', `map-book-shop-${shop.shopId}`)
         bookBtn.textContent = t('map.book')
         bookBtn.addEventListener('click', () => {
-          applySelectedShop(shop)
+          cacheShopBundleForCustomer(shop)
           navigateApp(app, getShopBookingPath(shop.shopId))
         })
         actions.appendChild(bookBtn)
@@ -1101,6 +1133,17 @@ export function renderMapView(container, app) {
     app && typeof app.getPublicShops === 'function'
       ? app.getPublicShops((shops) => {
           remotePublicShops = Array.isArray(shops) ? shops : []
+          const loc = localFirst.getCustomerLocation()
+          if (
+            !localFirst.isWorkshopStaffRole() &&
+            !autoDownloadedThisVisit &&
+            loc.autoDownloadNearby &&
+            loc.geohash &&
+            remotePublicShops.length > 0
+          ) {
+            autoDownloadedThisVisit = true
+            localFirst.downloadLocalShopsPublicContent(remotePublicShops).catch(() => {})
+          }
           syncMapMarkers()
           renderResultsLists()
         })

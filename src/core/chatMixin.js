@@ -374,9 +374,7 @@ export class ChatMethods {
       creatorName || this.state.profile?.displayName || ''
     ).trim()
     const resolvedShopId = String(shopId || this.getActiveShopId() || '').trim()
-    const resolvedShop = String(
-      shopName || this.state.profile?.shopName || this.state.selectedShopInfo?.shopName || ''
-    ).trim()
+    const resolvedShop = String(shopName || this.state.profile?.shopName || '').trim()
     const resolvedShopPk = String(shopPublicKey || '').trim()
     const resolvedTitle =
       String(title || '').trim() ||
@@ -450,15 +448,11 @@ export class ChatMethods {
       shopOrOpts.ownerPublicKey ||
         shopOrOpts.publicKey ||
         bundle?.ownerPublicKey ||
-        (this.getSelectedShopId() === shopId ? this.getSelectedShopPublicKey() : '') ||
         ''
     ).trim()
     const bookingEncryptionPublicKey = String(
       shopOrOpts.bookingEncryptionPublicKey ||
         bundle?.bookingEncryptionPublicKey ||
-        (this.state.selectedShopInfo?.shopId === shopId
-          ? this.state.selectedShopInfo.bookingEncryptionPublicKey
-          : '') ||
         ''
     ).trim()
 

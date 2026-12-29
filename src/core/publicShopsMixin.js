@@ -718,34 +718,21 @@ export class PublicShopsMethods {
       else this.state.shopPages.push(sp)
     })
 
-    this.setSelectedShop(bundle.shopId, bundle.ownerPublicKey, res.pages, {
-      shopId: bundle.shopId,
-      shopName: bundle.shopName || '',
-      openingHours: bundle.openingHours || '',
-      phone: bundle.phone || '',
-      geohash: bundle.geohash || '',
-      bookingEncryptionPublicKey: String(bundle.bookingEncryptionPublicKey || '').trim(),
-      instantBookingEnabled: Boolean(bundle.instantBookingEnabled),
-      instantBookingSince: String(bundle.instantBookingSince || '').trim(),
-      instantBookingUpdatedAt: Number(bundle.instantBookingUpdatedAt || 0) || 0,
-      verifiedShop: Boolean(bundle.verifiedShop),
-      verifiedCustomerCount: Number(bundle.verifiedCustomerCount || 0) || 0
-    })
+    this.saveState(true)
     return true
   }
 
   /**
-   * Select a bike shop for a customer and import its verified public parts list
+   * Fetch, verify, and cache a bike shop's public parts list for a customer booking session
    * (from a provided bundle, Firestore `shop_public/{shopId}`, or already-cached local verified parts).
    */
   async importPublicPartsForShop(shopId, bundle = null) {
     if (this.isWorkshopStaffRole()) {
-      return { imported: false, shopId: '', partCount: 0 }
+      return { imported: false, shopId: '', partCount: 0, ownerPublicKey: '', shopInfo: null }
     }
     const cleanId = String(shopId || '').trim()
     if (!cleanId) {
-      this.setSelectedShop('')
-      return { imported: false, shopId: '', partCount: 0 }
+      return { imported: false, shopId: '', partCount: 0, ownerPublicKey: '', shopInfo: null }
     }
 
     let targetBundle = bundle && bundle.shopId === cleanId ? bundle : null
@@ -757,22 +744,53 @@ export class PublicShopsMethods {
     if (targetBundle && targetBundle.signature && targetBundle.ownerPublicKey) {
       imported = await this.applyPublicShopBundleForCustomer(targetBundle)
       if (!imported) {
-        this.setSelectedShop('')
-        return { imported: false, shopId: cleanId, partCount: 0 }
+        return { imported: false, shopId: cleanId, partCount: 0, ownerPublicKey: '', shopInfo: null }
       }
     }
 
+    const available = this.getAvailableShops().find((s) => s.shopId === cleanId) || null
+    const resolvedPk = String(
+      targetBundle?.ownerPublicKey || available?.publicKey || ''
+    ).trim()
     if (!imported) {
-      this.setSelectedShop(cleanId)
-      await this.verifyAllForSelectedShop()
+      await this.verifyShopItems(cleanId, resolvedPk)
     }
 
-    const parts = this.getSelectablePartsForRole(cleanId)
+    const parts = this.getSelectablePartsForRole(cleanId, resolvedPk)
     if (parts.length === 0) {
-      this.setSelectedShop('')
-      return { imported: false, shopId: cleanId, partCount: 0 }
+      return { imported: false, shopId: cleanId, partCount: 0, ownerPublicKey: '', shopInfo: null }
     }
-    return { imported, shopId: cleanId, partCount: parts.length }
+
+    const shopInfo = {
+      shopId: cleanId,
+      shopName: String(targetBundle?.shopName || available?.shopName || cleanId).trim(),
+      openingHours: String(targetBundle?.openingHours || '').trim(),
+      phone: String(targetBundle?.phone || '').trim(),
+      ...(String(targetBundle?.currency || '').trim()
+        ? { currency: String(targetBundle.currency).trim().toUpperCase() }
+        : {}),
+      geohash: normalizeGeohash(targetBundle?.geohash || available?.geohash || '', 8),
+      ...(String(targetBundle?.bookingEncryptionPublicKey || '').trim()
+        ? {
+            bookingEncryptionPublicKey: String(
+              targetBundle.bookingEncryptionPublicKey
+            ).trim()
+          }
+        : {}),
+      instantBookingEnabled: Boolean(targetBundle?.instantBookingEnabled),
+      instantBookingSince: String(targetBundle?.instantBookingSince || '').trim(),
+      instantBookingUpdatedAt: Number(targetBundle?.instantBookingUpdatedAt || 0) || 0,
+      verifiedShop:
+        Boolean(targetBundle?.verifiedShop) || Number(targetBundle?.verifiedCustomerCount || 0) >= 3,
+      verifiedCustomerCount: Number(targetBundle?.verifiedCustomerCount || 0) || 0
+    }
+    return {
+      imported,
+      shopId: cleanId,
+      partCount: parts.length,
+      ownerPublicKey: resolvedPk,
+      shopInfo
+    }
   }
 
   getCustomerLocation() {
@@ -923,8 +941,6 @@ export class PublicShopsMethods {
    */
   getCachedShops(idbPublicShops = []) {
     const ownShopId = this.isWorkshopStaffRole() ? this.getActiveShopId() : ''
-    const selectedShopId = this.getSelectedShopId()
-    const selectedInfo = this.getSelectedShopInfo()
     const byId = new Map()
 
     const ensureEntry = (shopId) => {
@@ -944,7 +960,6 @@ export class PublicShopsMethods {
           instantBookingEnabled: false,
           instantBookingSince: '',
           instantBookingUpdatedAt: 0,
-          isSelected: id === selectedShopId,
           cachedPartsCount: 0,
           cachedPagesCount: 0,
           publicPartCount: 0,
@@ -1042,26 +1057,9 @@ export class PublicShopsMethods {
       }
     })
 
-    if (selectedInfo && selectedInfo.shopId) {
-      const entry = byId.get(selectedInfo.shopId)
-      if (entry) {
-        if (selectedInfo.shopName) entry.shopName = selectedInfo.shopName
-        if (selectedInfo.openingHours && !entry.openingHours) {
-          entry.openingHours = selectedInfo.openingHours
-        }
-        if (selectedInfo.geohash && !entry.geohash) entry.geohash = selectedInfo.geohash
-        if (selectedInfo.verifiedShop) entry.verifiedShop = true
-        entry.verifiedCustomerCount = Math.max(
-          entry.verifiedCustomerCount,
-          Number(selectedInfo.verifiedCustomerCount || 0) || 0
-        )
-      }
-    }
-
-    return Array.from(byId.values()).sort((a, b) => {
-      if (a.isSelected !== b.isSelected) return a.isSelected ? -1 : 1
-      return String(a.shopName || a.shopId).localeCompare(String(b.shopName || b.shopId))
-    })
+    return Array.from(byId.values()).sort((a, b) =>
+      String(a.shopName || a.shopId).localeCompare(String(b.shopName || b.shopId))
+    )
   }
 
   /**
@@ -1167,8 +1165,6 @@ export class PublicShopsMethods {
         openingHours: primaryShop.openingHours || '',
         geohash: normalizeGeohash(primaryShop.geohash || '', 8)
       },
-      selectedShopId: '',
-      selectedShopPublicKey: '',
       customerLocation: {
         geohash: '',
         autoUpdateOnVisit: false,
@@ -1239,8 +1235,7 @@ export class PublicShopsMethods {
         : []
     const jobsCount = rawJobs.filter(Boolean).length
     const hasSettings = Boolean(
-      payload.selectedShopId ||
-        payload.customerLocation?.geohash ||
+      payload.customerLocation?.geohash ||
         payload.allPreferences ||
         payload.dayBoundaryMode ||
         payload.showQuickLogOnStartup !== undefined ||
@@ -1438,11 +1433,6 @@ export class PublicShopsMethods {
             : [],
       ...(sel.settings
         ? {
-            selectedShopId: importedPayload.selectedShopId,
-            selectedShopPublicKey: importedPayload.selectedShopPublicKey,
-            ...(importedPayload.selectedShopInfo
-              ? { selectedShopInfo: importedPayload.selectedShopInfo }
-              : {}),
             ...(importedPayload.customerLocation
               ? { customerLocation: importedPayload.customerLocation }
               : {}),
@@ -1520,13 +1510,6 @@ export class PublicShopsMethods {
       merged.deletedJobIds = localPayload.deletedJobIds
     }
     if (!sel.settings) {
-      merged.selectedShopId = localPayload.selectedShopId
-      merged.selectedShopPublicKey = localPayload.selectedShopPublicKey
-      if (localPayload.selectedShopInfo !== undefined) {
-        merged.selectedShopInfo = localPayload.selectedShopInfo
-      } else {
-        delete merged.selectedShopInfo
-      }
       merged.customerLocation = localPayload.customerLocation
       merged.selectedJobId = localPayload.selectedJobId
       merged.selectedYear = localPayload.selectedYear
@@ -1638,16 +1621,7 @@ export class PublicShopsMethods {
       this._verifiedShopItemCache.clear()
     }
 
-    if (this.getSelectedShopId() === cleanId) {
-      this.setSelectedShop('')
-    } else {
-      if (this.state.selectedShopId === cleanId) {
-        this.state.selectedShopId = ''
-        this.state.selectedShopPublicKey = ''
-        this.state.selectedShopInfo = null
-      }
-      this.saveState(true)
-    }
+    this.saveState(true)
 
     let removedFromIdb = false
     if (simpleIdb && typeof simpleIdb.get === 'function' && typeof simpleIdb.set === 'function') {
@@ -1706,17 +1680,7 @@ export class PublicShopsMethods {
       this._verifiedShopItemCache.clear()
     }
 
-    const curSelected = this.getSelectedShopId()
-    if (curSelected && curSelected !== ownShopId) {
-      this.setSelectedShop('')
-    } else {
-      if (this.state.selectedShopId && this.state.selectedShopId !== ownShopId) {
-        this.state.selectedShopId = ''
-        this.state.selectedShopPublicKey = ''
-        this.state.selectedShopInfo = null
-      }
-      this.saveState(true)
-    }
+    this.saveState(true)
 
     if (simpleIdb && typeof simpleIdb.get === 'function' && typeof simpleIdb.set === 'function') {
       try {
@@ -1784,23 +1748,7 @@ export class PublicShopsMethods {
       this.state.shopPages.push(sp)
     })
 
-    if (this.getSelectedShopId() === cleanId) {
-      this.setSelectedShop(cleanId, bundle.ownerPublicKey, res.pages, {
-        shopId: cleanId,
-        shopName: bundle.shopName || '',
-        openingHours: bundle.openingHours || '',
-        phone: bundle.phone || '',
-        geohash: bundle.geohash || '',
-        bookingEncryptionPublicKey: String(bundle.bookingEncryptionPublicKey || '').trim(),
-        instantBookingEnabled: Boolean(bundle.instantBookingEnabled),
-        instantBookingSince: String(bundle.instantBookingSince || '').trim(),
-        instantBookingUpdatedAt: Number(bundle.instantBookingUpdatedAt || 0) || 0,
-        verifiedShop: Boolean(bundle.verifiedShop),
-        verifiedCustomerCount: Number(bundle.verifiedCustomerCount || 0) || 0
-      })
-    } else {
-      this.saveState(true)
-    }
+    this.saveState(true)
 
     if (simpleIdb && typeof simpleIdb.get === 'function' && typeof simpleIdb.set === 'function') {
       try {
@@ -1873,15 +1821,15 @@ export class PublicShopsMethods {
     return false
   }
 
-  async verifyAllForSelectedShop(extraPages = []) {
-    const shopId = this.getSelectedShopId()
-    const pk = this.getSelectedShopPublicKey()
+  async verifyShopItems(shopId = '', expectedPublicKey = '', extraPages = []) {
+    const cleanShopId = String(shopId || '').trim()
+    const pk = String(expectedPublicKey || '').trim()
     const validPages = []
     const invalidPages = []
     const validParts = []
     const invalidParts = []
 
-    const pages = shopId ? this.getShopPages(shopId, extraPages) : []
+    const pages = cleanShopId ? this.getShopPages(cleanShopId, extraPages) : []
     for (const sp of pages) {
       const ok = pk ? await this.verifyShopPage(sp, pk) : true
       if (pk) {
@@ -1894,7 +1842,7 @@ export class PublicShopsMethods {
     }
 
     const parts = (this.state?.parts || []).filter(
-      (p) => p && Boolean(p.customerSelectable) && (!shopId || p.shopId === shopId)
+      (p) => p && Boolean(p.customerSelectable) && (!cleanShopId || p.shopId === cleanShopId)
     )
     for (const p of parts) {
       const ok = pk ? await this.verifyShopPart(p, pk) : true
@@ -1907,7 +1855,7 @@ export class PublicShopsMethods {
       else invalidParts.push(p)
     }
 
-    this.emitChange('shop_verification', { shopId })
+    this.emitChange('shop_verification', { shopId: cleanShopId })
     return { validPages, invalidPages, validParts, invalidParts }
   }
 

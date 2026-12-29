@@ -7,6 +7,7 @@ import { normalizeVoiceNote, canonicalizeAudioMime, MAX_VOICE_NOTE_DATA_URL_CHAR
 import { renderJobsView } from '../views/JobsView.js'
 import { renderJobView } from '../views/JobView.js'
 import { renderHomeView } from '../views/HomeView.js'
+import { renderMapView } from '../views/MapView.js'
 import { matchRoute } from '../router/index.js'
 import { renderChatView } from '../views/ChatView.js'
 import {
@@ -18,7 +19,7 @@ import {
 } from '../views/chat/chatHelpers.js'
 import { hasMarkdownFormatting } from '../markdown.js'
 import { mergeStatePayloads } from '../core/syncMerge.js'
-import { createBackgroundRenderGuard, renderSelectedShopFooter } from '../views/viewUtils.js'
+import { createBackgroundRenderGuard } from '../views/viewUtils.js'
 
 describe('Jobs, Bikes, Roles & Routing — chat & voice notes', () => {
   beforeEach(() => {
@@ -928,14 +929,14 @@ describe('Jobs, Bikes, Roles & Routing — chat & voice notes', () => {
     }
 
     try {
-      renderHomeView(homeWrap, fakeApp)
-      homeWrap.querySelector('[data-testid="btn-toggle-shop-map"]').click()
-      const mapChatBtn = homeWrap.querySelector(`[data-testid="btn-map-chat-${shopId}"]`)
+      const cleanupMap = renderMapView(homeWrap, { ...fakeApp, ukDirectoryShops: [] })
+      const mapChatBtn = homeWrap.querySelector(`[data-testid="map-chat-shop-${shopId}"]`)
       expect(mapChatBtn).not.toBeNull()
       mapChatBtn.click()
       await vi.waitFor(() => {
         expect(navigatedRoutes.some((u) => u.startsWith('/chat/'))).toBe(true)
       })
+      cleanupMap()
 
       // Redirected to /chat/<docId> and created a direct chat with the shop pre-authorized
       expect(localFirst.state.directChats.length).toBe(1)
@@ -953,17 +954,20 @@ describe('Jobs, Bikes, Roles & Routing — chat & voice notes', () => {
       expect(reusedRes.reused).toBe(true)
       expect(reusedRes.conversation.id).toBe(custChat.id)
 
-      // Selected Shop Footer also offers Chat alongside Book Job
+      // Shop storefront header (/shop/:slug) offers Chat alongside booking
       await localFirst.applyPublicShopBundleForCustomer(bundle)
-      const footerEl = document.createElement('footer')
-      renderSelectedShopFooter(footerEl, localFirst, { app: fakeApp, pathname: '/' })
-      expect(footerEl.querySelector('[data-testid="footer-chat-shop"]')).not.toBeNull()
+      const storefrontEl = document.createElement('div')
+      const cleanupStorefront = renderHomeView(storefrontEl, fakeApp, {
+        shopSlug: shopId.replace(/^shop_/, '').replace(/_/g, '-')
+      })
+      expect(storefrontEl.querySelector('[data-testid="btn-bar-chat-shop"]')).not.toBeNull()
+      cleanupStorefront()
 
       // ChatView shows mapped shop picker for cyclists
       const chatWrap = document.createElement('div')
       document.body.appendChild(chatWrap)
       const cleanupChat = renderChatView(chatWrap, fakeApp)
-      expect(chatWrap.querySelector('[data-testid="chat-map-shop-select"]').value).toBe(shopId)
+      expect(chatWrap.querySelector('[data-testid="chat-map-shop-select"]')).not.toBeNull()
       cleanupChat()
       chatWrap.remove()
 

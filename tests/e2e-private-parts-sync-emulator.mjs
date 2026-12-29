@@ -14,7 +14,7 @@ import {
   startPreviewServer,
   createEmulatorPage,
   onboardRole,
-  selectCustomerShopFromHome,
+  selectBookingShop,
   waitForEmulatorDoc,
   waitForActiveRole,
   clickContextMenuItem,
@@ -95,8 +95,8 @@ async function run() {
       document.querySelector('[data-testid="bikes-list-section"]')?.textContent.includes('Santa Cruz Bronson')
     )
 
-    await selectCustomerShopFromHome(custPage, server.baseUrl, 'shop_test_bike_shop')
     await custPage.click('[data-action="new-job-for-bike"]')
+    await selectBookingShop(custPage, 'shop_test_bike_shop')
 
     await custPage.waitForFunction(() => {
       const res = document.querySelector('[data-testid="new-job-part-results"]')

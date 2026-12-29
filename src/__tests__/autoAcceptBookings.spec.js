@@ -169,12 +169,12 @@ describe('Instant Booking (policy, persistence, signatures, customer confirmatio
     localFirst.setInstantBooking(true, { republish: false, autoAcceptExisting: false })
     const shopBundle = await localFirst.buildPublicShopShareBundle()
 
-    // Switch to customer and apply verified shop bundle
+    // Switch to customer and apply verified shop bundle into local cache
     resetTestEnv()
     localFirst.setRole('customer', { displayName: 'Elena Rider' })
     const applied = await localFirst.applyPublicShopBundleForCustomer(shopBundle)
     expect(applied).toBe(true)
-    expect(localFirst.isShopInstantBookingEnabled(shopBundle.shopId)).toBe(true)
+    expect(localFirst.isShopInstantBookingEnabled(shopBundle.shopId, shopBundle)).toBe(true)
 
     // Stub submitBookingRequestToShop so unit test stays offline/deterministic
     const submitSpy = vi
@@ -183,7 +183,17 @@ describe('Instant Booking (policy, persistence, signatures, customer confirmatio
 
     const el = document.createElement('div')
     document.body.appendChild(el)
-    const cleanup = renderJobsView(el, {}, {}, { section: 'new-job' })
+    const cleanup = renderJobsView(
+      el,
+      {
+        getPublicShops(cb) {
+          cb([shopBundle])
+          return () => {}
+        }
+      },
+      { shopSlug: shopBundle.shopId.replace(/^shop_/, '').replace(/_/g, '-') },
+      { section: 'new-job' }
+    )
     try {
       expect(el.querySelector('[data-testid="booking-form-instant-badge"]')).not.toBeNull()
       el.querySelector('#new-bike-make').value = 'Brompton'

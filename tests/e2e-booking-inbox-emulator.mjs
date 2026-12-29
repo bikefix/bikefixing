@@ -18,7 +18,7 @@ import {
   startPreviewServer,
   createEmulatorPage,
   onboardRole,
-  selectCustomerShopFromHome,
+  selectBookingShop,
   waitForEmulatorDoc,
   waitForActiveRole,
   clickContextMenuItem,
@@ -103,8 +103,8 @@ async function run() {
       )
     )
 
-    await selectCustomerShopFromHome(custPage, server.baseUrl, 'shop_camden_cycles')
     await custPage.click('[data-action="new-job-for-bike"]')
+    await selectBookingShop(custPage, 'shop_camden_cycles')
     await custPage.waitForFunction(() =>
       document.querySelector('[data-testid="new-job-part-results"]')?.textContent.includes(
         'Full Gear & Brake Tune'
@@ -207,6 +207,7 @@ async function run() {
     // 6. SECOND BOOKING -> REJECTED INLINE BY SHOP -> CUSTOMER LIVE ALERT
     // ------------------------------------------------------------------
     await custPage.click('[data-action="new-job-for-bike"]')
+    await selectBookingShop(custPage, 'shop_camden_cycles')
     await custPage.waitForSelector('[data-testid="new-job-dropoff-time"]')
     await custPage.fill('[data-testid="new-job-dropoff-time"]', '2026-12-11 16:45')
     await custPage.fill('#new-job-notes', 'Quick puncture check')

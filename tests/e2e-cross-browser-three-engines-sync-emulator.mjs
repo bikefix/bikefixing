@@ -26,7 +26,7 @@ import {
   createEmulatorPage,
   onboardRole,
   setupAndPublishShop,
-  selectCustomerShopFromHome,
+  selectBookingShop,
   waitForEmulatorDoc,
   selectJobDetailStatus,
   waitForActiveRole,
@@ -174,15 +174,8 @@ async function run() {
       }
     })
     await onboardRole(custPage, server.baseUrl, 'customer', 'Maya WebKit')
-    await selectCustomerShopFromHome(
-      custPage,
-      server.baseUrl,
-      'shop_three_engine_cycles',
-      'Three Engine Cycles'
-    )
-
-    await custPage.goto(`${server.baseUrl}/jobs?emulator=1`, { waitUntil: 'domcontentloaded' })
     await custPage.click('#btn-toggle-create')
+    await selectBookingShop(custPage, 'shop_three_engine_cycles')
     await custPage.fill('#new-bike-make', 'Canyon')
     await custPage.fill('#new-bike-model', 'Endurace')
     await custPage.fill('#new-job-part-search', 'Winter Commuter Check')

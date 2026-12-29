@@ -38,10 +38,6 @@ export function createInitialState() {
     deletedPartIds: [],
     shopPages: [],
     deletedShopPageIds: [],
-    selectedShopId: '',
-    selectedShopPublicKey: '',
-    selectedShopInfo: null,
-    defaultShopDismissed: false,
     customerLocation: {
       geohash: '',
       autoUpdateOnVisit: false,

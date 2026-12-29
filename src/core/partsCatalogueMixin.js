@@ -158,17 +158,17 @@ export class PartsCatalogueMethods {
   }
 
 
-  getSelectablePartsForRole(shopIdOverride = '') {
+  getSelectablePartsForRole(shopIdOverride = '', shopPublicKeyOverride = '') {
     if (!this.state || !Array.isArray(this.state.parts)) return []
     if (this.state.role === 'customer') {
-      const targetShopId = String(shopIdOverride || this.getSelectedShopId() || '').trim()
+      const targetShopId = String(shopIdOverride || '').trim()
       if (!targetShopId) return []
-      const selectedPk = this.getSelectedShopPublicKey()
+      const expectedPk = String(shopPublicKeyOverride || '').trim()
       return this.state.parts.filter((p) => {
         if (!p || !p.customerSelectable) return false
         if (p.shopId !== targetShopId) return false
-        if (selectedPk) {
-          return this._checkOrQueueShopItemVerification('part', p, selectedPk)
+        if (expectedPk) {
+          return this._checkOrQueueShopItemVerification('part', p, expectedPk)
         }
         return true
       })

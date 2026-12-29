@@ -303,13 +303,12 @@ describe('Parts Catalogue, Pictures & Storefront Pages — customer parts, image
     await new Promise((r) => setTimeout(r, 120))
     expect(localFirst.getPart('p_toggled_on').customerSelectable).toBe(true)
 
-    // 2. Customer selects Camden Bikefix and opens Create Job form
+    // 2. Customer opens booking form for Camden Bikefix
     localFirst.setRole('customer', { displayName: 'Bob' })
-    localFirst.setSelectedShop('shop_camden_bikefix')
-    await localFirst.verifyAllForSelectedShop()
+    await localFirst.verifyShopItems('shop_camden_bikefix', '')
 
     const custContainer = document.createElement('div')
-    renderJobsView(custContainer, {}, {}, { section: 'new-job' })
+    renderJobsView(custContainer, {}, { shopSlug: 'camden-bikefix' }, { section: 'new-job' })
     custContainer
       .querySelector('[data-testid="new-job-part-results"] button.part-picker-cat-btn[data-part-category="General"]')
       ?.click()
@@ -451,7 +450,6 @@ describe('Parts Catalogue, Pictures & Storefront Pages — customer parts, image
     }
 
     // 2. Bike Shop Owner DOES see the edit button for their own shop page, pointing to /pages?edit=home_intro
-    localFirst.setSelectedShop('shop_camden_bikefix', camdenBundle.ownerPublicKey)
     const ownerHome = document.createElement('div')
     const cleanupOwner = renderHomeView(ownerHome, mockApp)
     const editBtn = ownerHome.querySelector('[data-testid="btn-edit-page-home_intro"]')
@@ -465,7 +463,7 @@ describe('Parts Catalogue, Pictures & Storefront Pages — customer parts, image
       localFirst.setRole(nonOwnerRole, { displayName: 'StaffOrCust' })
       await localFirst.applyPublicShopBundleForCustomer(camdenBundle)
       const c = document.createElement('div')
-      const cleanup = renderHomeView(c, mockApp)
+      const cleanup = renderHomeView(c, mockApp, { shopSlug: 'camden-bikefix' })
       expect(c.querySelector('[data-testid="btn-edit-page-home_intro"]')).toBeNull()
       cleanup()
     }
@@ -485,9 +483,8 @@ describe('Parts Catalogue, Pictures & Storefront Pages — customer parts, image
       content: '**Open** <script>window.__xss=1</script> [bad](javascript:alert(1))',
       Weight: 6
     })
-    localFirst.setSelectedShop('shop_camden_bikefix')
     const custHome = document.createElement('div')
-    const cleanupCustHome = renderHomeView(custHome, {})
+    const cleanupCustHome = renderHomeView(custHome, {}, { shopSlug: 'camden-bikefix' })
     expect(custHome.querySelector('script')).toBeNull()
     expect(custHome.innerHTML).toContain('<strong>Open</strong>')
     expect(custHome.innerHTML).not.toContain('javascript:alert')
@@ -768,9 +765,13 @@ describe('Parts Catalogue, Pictures & Storefront Pages — customer parts, image
     const pubBundle = await localFirst.buildPublicShopShareBundle()
     localFirst.setRole('customer', { displayName: 'Customer Tester' })
     await localFirst.applyPublicShopBundleForCustomer(pubBundle)
-    localFirst.setSelectedShop(pubBundle.shopId, pubBundle.ownerPublicKey)
     const custContainer = document.createElement('div')
-    const cleanupCust = renderJobsView(custContainer, {}, {}, { section: 'new-job' })
+    const cleanupCust = renderJobsView(
+      custContainer,
+      { route: { query: { pk: pubBundle.ownerPublicKey } } },
+      { shopSlug: pubBundle.shopId.replace(/^shop_/, '').replace(/_/g, '-') },
+      { section: 'new-job' }
+    )
 
     expect(custContainer.querySelector('[data-testid="part-picker-desc-SVC_STD"]')).toBeNull()
     expect(

@@ -132,47 +132,6 @@ export function bindBackupEvents(wrapper, ctx) {
       ctx.render()
     })
 
-    wrapper.querySelectorAll('[data-action="select-cached-shop"]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        if (localFirst.isWorkshopStaffRole()) return
-        const shopId = btn.getAttribute('data-shop-id') || ''
-        if (!shopId) return
-        const cached = localFirst
-          .getCachedShops(ctx.cachedIdbPublicShops)
-          .find((s) => s.shopId === shopId)
-        if (!cached) return
-        if (cached._bundle && cached._bundle.signature) {
-          localFirst
-            .applyPublicShopBundleForCustomer(cached._bundle)
-            .then((ok) => {
-              ctx.setFeedback(
-                ok
-                  ? `Selected "${cached.shopName}" from cached shops.`
-                  : `Could not verify cached bundle for "${cached.shopName}" — signature check failed.`,
-                ok ? 'success' : 'error'
-              )
-              ctx.render()
-            })
-            .catch((err) => {
-              ctx.setFeedback(`Could not select "${cached.shopName}": ${formatUserError(err)}`, 'error')
-              ctx.render()
-            })
-        } else {
-          localFirst.setSelectedShop(cached.shopId, cached.publicKey || '', [], {
-            shopId: cached.shopId,
-            shopName: cached.shopName,
-            openingHours: cached.openingHours,
-            phone: cached.phone,
-            geohash: cached.geohash,
-            verifiedShop: cached.verifiedShop,
-            verifiedCustomerCount: cached.verifiedCustomerCount
-          })
-          ctx.setFeedback(`Selected "${cached.shopName}" from cached shops.`, 'success')
-          ctx.render()
-        }
-      })
-    })
-
     wrapper.querySelectorAll('[data-action="refresh-cached-shop"]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const shopId = btn.getAttribute('data-shop-id') || ''

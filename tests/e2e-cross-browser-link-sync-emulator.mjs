@@ -275,8 +275,6 @@ async function run() {
       core.state.showQuickLogOnStartup = true
       core.state.backgroundSync = true
       core.state.dayBoundaryMode = '4am'
-      core.state.selectedShopId = 'shop_camden_cycle_works_hq'
-      core.state.selectedShopPublicKey = 'pk_shop_synced_123'
       core.state.selectedJobId = 'job_pinned_99'
       core.state.selectedYear = 2027
       core.state.allPreferences = {
@@ -322,8 +320,6 @@ async function run() {
         showQuickLogOnStartup: core.state.showQuickLogOnStartup,
         backgroundSync: core.state.backgroundSync,
         dayBoundaryMode: core.state.dayBoundaryMode,
-        selectedShopId: core.state.selectedShopId,
-        selectedShopPublicKey: core.state.selectedShopPublicKey,
         selectedJobId: core.state.selectedJobId,
         selectedYear: core.state.selectedYear,
         allPreferences: core.state.allPreferences
@@ -351,8 +347,6 @@ async function run() {
     assert.equal(ffSettingsSnapshot.showQuickLogOnStartup, true)
     assert.equal(ffSettingsSnapshot.backgroundSync, true)
     assert.equal(ffSettingsSnapshot.dayBoundaryMode, '4am')
-    assert.equal(ffSettingsSnapshot.selectedShopId, 'shop_camden_cycle_works_hq')
-    assert.equal(ffSettingsSnapshot.selectedShopPublicKey, 'pk_shop_synced_123')
     assert.equal(ffSettingsSnapshot.selectedJobId, 'job_pinned_99')
     assert.equal(ffSettingsSnapshot.selectedYear, 2027)
     assert.deepEqual(ffSettingsSnapshot.allPreferences, {

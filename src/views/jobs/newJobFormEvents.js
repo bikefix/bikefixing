@@ -3,7 +3,7 @@ import localFirst, {
   getDistanceBetweenGeohashesKm
 } from '../../localFirst.js'
 import { isBlankOrGenericDisplayName } from '../../core/geoPricing.js'
-import { getDefaultMapCenter, getLocale } from '../../i18n/index.js'
+import { getDefaultMapCenter, getLocale, t } from '../../i18n/index.js'
 import { getFirestoreDbAsync } from '../../sync/firebaseClient.js'
 import { getCustomerSortKey } from '../../customerPicker.js'
 import {
@@ -46,12 +46,25 @@ import {
 const validAwaitingStatus = (value) => (AWAITING_PART_STATUSES.includes(value) ? value : '')
 
 export function bindNewJobFormEvents(wrapper, ctx) {
+    if (typeof ctx.newJobFormCleanup === 'function') {
+      ctx.newJobFormCleanup()
+      ctx.newJobFormCleanup = null
+    }
     // In-between shop selector page state (used when customer starts a new job without a shop)
     let njShopSelectorShowMap = false
     let njShopSelectorSearchQuery = ''
     let njShopSelectorLeafletMap = null
     let njShopSelectorPublicShopsUnsub = null
     let njShopSelectorPublicShopsCache = null
+    let njShopSelectorFallbackFetched = false
+
+    ctx.newJobFormCleanup = () => {
+      destroyNjShopMap()
+      if (njShopSelectorPublicShopsUnsub) {
+        njShopSelectorPublicShopsUnsub()
+        njShopSelectorPublicShopsUnsub = null
+      }
+    }
 
     function getAllExtraPagesForNewJob() {
       const extra = []
@@ -61,7 +74,83 @@ export function bindNewJobFormEvents(wrapper, ctx) {
     }
 
     function getPublicShopsForNewJob() {
-      return []
+      if (Array.isArray(ctx.remotePublicShops) && ctx.remotePublicShops.length > 0) {
+        return ctx.remotePublicShops
+      }
+      return Array.isArray(njShopSelectorPublicShopsCache) ? njShopSelectorPublicShopsCache : []
+    }
+
+    function buildBookingShopMeta(shop) {
+      if (!shop || !shop.shopId) return null
+      const bundle = shop._bundle || null
+      return {
+        shopId: shop.shopId,
+        shopName: shop.shopName || bundle?.shopName || shop.shopId,
+        openingHours: shop.openingHours || bundle?.openingHours || '',
+        phone: shop.phone || bundle?.phone || '',
+        ...(shop.currency || bundle?.currency
+          ? { currency: String(shop.currency || bundle?.currency).trim().toUpperCase() }
+          : {}),
+        geohash: shop.geohash || bundle?.geohash || '',
+        ...(String(shop.bookingEncryptionPublicKey || bundle?.bookingEncryptionPublicKey || '').trim()
+          ? {
+              bookingEncryptionPublicKey: String(
+                shop.bookingEncryptionPublicKey || bundle?.bookingEncryptionPublicKey
+              ).trim()
+            }
+          : {}),
+        instantBookingEnabled: Boolean(
+          shop.instantBookingEnabled ?? bundle?.instantBookingEnabled
+        ),
+        instantBookingSince: String(
+          shop.instantBookingSince || bundle?.instantBookingSince || ''
+        ).trim(),
+        instantBookingUpdatedAt:
+          Number(shop.instantBookingUpdatedAt || bundle?.instantBookingUpdatedAt || 0) || 0,
+        verifiedShop:
+          Boolean(shop.verifiedShop) || Number(shop.verifiedCustomerCount || 0) >= 3,
+        verifiedCustomerCount: Number(shop.verifiedCustomerCount || 0) || 0
+      }
+    }
+
+    function selectBookingShop(shop) {
+      if (!shop || !shop.shopId || localFirst.isWorkshopStaffRole()) return
+      readCreateFormFieldsIntoDraft()
+      const prevShopId = ctx.bookingShopId || ''
+      if (prevShopId && prevShopId !== shop.shopId) {
+        ctx.pendingNewJobParts = []
+        ctx.pendingDeepLinkParts = []
+        ctx.newJobOtherFormOpen = false
+        ctx.newJobOtherDraft = emptyOtherDraft()
+        ctx.newJobMaxPriceValue = '45'
+      }
+      ctx.bookingShopId = shop.shopId
+      ctx.bookingShopPublicKey = String(shop.publicKey || shop._bundle?.ownerPublicKey || '').trim()
+      ctx.bookingShopInfo = buildBookingShopMeta(shop)
+      ctx.skipBookingShop = false
+      ctx.shopMenuLoadFor = ''
+      ctx.newJobShopImportStatus = ''
+      destroyNjShopMap()
+      persistNewJobDraftToUrlHash()
+      ctx.render()
+    }
+
+    function clearBookingShop({ skip = false } = {}) {
+      readCreateFormFieldsIntoDraft()
+      ctx.bookingShopId = ''
+      ctx.bookingShopPublicKey = ''
+      ctx.bookingShopInfo = null
+      ctx.skipBookingShop = Boolean(skip)
+      ctx.shopMenuLoadFor = ''
+      ctx.newJobShopImportStatus = ''
+      ctx.pendingNewJobParts = []
+      ctx.pendingDeepLinkParts = []
+      ctx.newJobOtherFormOpen = false
+      ctx.newJobOtherDraft = emptyOtherDraft()
+      ctx.newJobMaxPriceValue = '45'
+      destroyNjShopMap()
+      persistNewJobDraftToUrlHash()
+      ctx.render()
     }
 
     const readCreateFormFieldsIntoDraft = () => {
@@ -159,6 +248,7 @@ export function bindNewJobFormEvents(wrapper, ctx) {
         due: ctx.prefillDue,
         dropoff: dropoffVal,
         notes: notesVal,
+        shop: ctx.bookingShopId || '',
         parts: combinedParts,
         triage: checkedTriageIds
       }
@@ -387,11 +477,13 @@ export function bindNewJobFormEvents(wrapper, ctx) {
         (acc, item) => acc + ((+item.itemPrice || 0) + (+item.labourPrice || 0)) * (+item.num || 1),
         0
       )
+      const activeCurrency =
+        localFirst.state.role === 'customer' ? ctx.bookingShopInfo?.currency || '' : ''
       const isStaff = localFirst.isWorkshopStaffRole()
       stagedEl.innerHTML = `
         <div class="staged-parts-header">
           <strong>Selected Parts (${ctx.pendingNewJobParts.reduce((a, b) => a + (+b.num || 1), 0)})</strong>
-          <span>Total: ${formatMoney(total, ctx.app)}</span>
+          <span>Total: ${formatMoney(total, ctx.app, activeCurrency)}</span>
         </div>
         <table class="services-table" data-testid="new-job-staged-parts-table">
           <tbody>
@@ -414,8 +506,8 @@ export function bindNewJobFormEvents(wrapper, ctx) {
                       
                     </td>
                     <td><input type="number" min="1" step="1" class="staged-part-qty" data-stage-qty-idx="${idx}" value="${qty}" aria-label="Qty for ${escapeAttr(item.title)}" /></td>
-                    <td>${formatMoney(unitPrice, ctx.app)}</td>
-                    <td class="staged-part-price">${formatMoney(lineTotal, ctx.app)}</td>
+                    <td>${formatMoney(unitPrice, ctx.app, activeCurrency)}</td>
+                    <td class="staged-part-price">${formatMoney(lineTotal, ctx.app, activeCurrency)}</td>
                     <td><button type="button" class="btn btn-text btn-sm" data-remove-staged-part="${idx}" title="Remove part">&times;</button></td>
                     <td>
                       ${
@@ -552,12 +644,17 @@ export function bindNewJobFormEvents(wrapper, ctx) {
       const resultsEl = wrapper.querySelector('#new-job-part-results')
       if (!resultsEl) return
       let partsHtml = ''
-      const allParts = localFirst.getSelectablePartsForRole()
+      const activeCurrency =
+        localFirst.state.role === 'customer' ? ctx.bookingShopInfo?.currency || '' : ''
+      const allParts = localFirst.getSelectablePartsForRole(
+        ctx.bookingShopId || '',
+        ctx.bookingShopPublicKey || ''
+      )
       if (allParts.length === 0) {
         if (localFirst.state.role === 'customer') {
-          partsHtml = localFirst.getSelectedShopId()
+          partsHtml = ctx.bookingShopId
             ? `<div class="panel-hint" style="margin:0;">No Customer Menu items yet. Choose Other to add a custom item.</div>`
-            : `<div class="panel-hint" style="margin:0;">Choose a shop on the homepage to load its menu.</div>`
+            : `<div class="panel-hint" style="margin:0;">Choose a bike shop above to load its menu, or choose Other to add a custom item.</div>`
         } else {
           partsHtml = `<div class="panel-hint" style="margin:0;">No shop parts yet. Add them in Parts or choose Other.</div>`
         }
@@ -571,6 +668,7 @@ export function bindNewJobFormEvents(wrapper, ctx) {
             (p) =>
               renderPartPickerRowHtml(p, {
                 app: ctx.app,
+                currency: activeCurrency,
                 buttonAttrs: `data-action="stage-new-job-part" data-part-id="${escapeAttr(p.id)}"`
               }),
             { catPath: ctx.newJobPartCatPath }
@@ -668,15 +766,31 @@ export function bindNewJobFormEvents(wrapper, ctx) {
     const renderNewJobShopContext = () => {
       const contextWrap = wrapper.querySelector('#new-job-shop-context')
       if (!contextWrap) return
-      const activeSelectedShopId = localFirst.getSelectedShopId()
-      ctx.lastObservedSelectedShopId = activeSelectedShopId
+      const activeSelectedShopId = ctx.bookingShopId || ''
       const saveBtn = wrapper.querySelector('#btn-save-job')
       if (saveBtn && localFirst.state.role === 'customer') {
-        saveBtn.textContent = activeSelectedShopId ? 'Send Booking Request' : 'Save Job'
+        saveBtn.textContent = activeSelectedShopId
+          ? t('jobs.create.send_booking_request')
+          : t('jobs.create.save_job')
       }
 
       if (!activeSelectedShopId) {
         ctx.shopMenuLoadFor = ''
+        if (ctx.skipBookingShop) {
+          contextWrap.innerHTML = `
+            <div class="panel-hint" data-testid="new-job-no-shop-bar" style="display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap; margin-bottom:10px;">
+              <span>${escapeHtml(t('jobs.create.personal_job_no_shop'))}</span>
+              <button type="button" id="btn-choose-booking-shop" class="btn btn-secondary btn-sm" data-testid="btn-choose-booking-shop">
+                ${escapeHtml(t('jobs.create.choose_shop'))}
+              </button>
+            </div>
+          `
+          contextWrap.querySelector('#btn-choose-booking-shop')?.addEventListener('click', () => {
+            ctx.skipBookingShop = false
+            renderNewJobShopContext()
+          })
+          return
+        }
         renderNewJobShopSelectorPage(contextWrap)
         return
       }
@@ -684,7 +798,10 @@ export function bindNewJobFormEvents(wrapper, ctx) {
       const availableShop = ctx.getMergedAvailableShopsForCustomer().find(
         (shop) => shop.shopId === activeSelectedShopId
       )
-      const selectedShopInfo = localFirst.getSelectedShopInfo()
+      const selectedShopInfo =
+        ctx.bookingShopInfo && ctx.bookingShopInfo.shopId === activeSelectedShopId
+          ? ctx.bookingShopInfo
+          : null
       const shopLabel =
         availableShop?.shopName || selectedShopInfo?.shopName || activeSelectedShopId
       const shouldLoadMenu = ctx.shopMenuLoadFor !== activeSelectedShopId
@@ -695,7 +812,7 @@ export function bindNewJobFormEvents(wrapper, ctx) {
 
       const shopInstantEnabled = localFirst.isShopInstantBookingEnabled(
         activeSelectedShopId,
-        availableShop
+        availableShop || selectedShopInfo
       )
       const shopInstantSince = String(
         availableShop?.instantBookingSince ||
@@ -704,35 +821,72 @@ export function bindNewJobFormEvents(wrapper, ctx) {
           ''
       ).trim()
       contextWrap.innerHTML = `
-        <div class="panel-hint" data-testid="new-job-shop-context">
-          Booking shop: <strong>${escapeHtml(shopLabel)}</strong>
-          ${
-            shopInstantEnabled
-              ? ` <span class="shared-badge" data-testid="booking-form-instant-badge">&#9889; Instant Booking${shopInstantSince ? ` (since ${escapeHtml(shopInstantSince)})` : ''}</span>`
-              : ''
-          }
+        <div class="panel-hint" data-testid="new-job-shop-context-inner">
+          <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap;">
+            <span>
+              Booking shop: <strong>${escapeHtml(shopLabel)}</strong>
+              ${
+                shopInstantEnabled
+                  ? ` <span class="shared-badge" data-testid="booking-form-instant-badge">&#9889; Instant Booking${shopInstantSince ? ` (since ${escapeHtml(shopInstantSince)})` : ''}</span>`
+                  : ''
+              }
+            </span>
+            <button type="button" id="btn-change-booking-shop" class="btn btn-secondary btn-sm" data-testid="btn-change-booking-shop">
+              ${escapeHtml(t('jobs.create.change_shop'))}
+            </button>
+          </div>
           <div id="new-job-shop-import-status" data-testid="new-job-shop-import-status" style="margin-top: 4px;">
             ${escapeHtml(ctx.newJobShopImportStatus || 'Loading verified Customer Menu...')}
           </div>
         </div>
       `
+      contextWrap.querySelector('#btn-change-booking-shop')?.addEventListener('click', () => {
+        clearBookingShop({ skip: false })
+      })
 
       if (!shouldLoadMenu) return
       localFirst
         .importPublicPartsForShop(activeSelectedShopId, availableShop?._bundle || null)
         .then((res) => {
-          if (!wrapper.isConnected || localFirst.getSelectedShopId() !== activeSelectedShopId) return
+          if (!wrapper.isConnected || ctx.bookingShopId !== activeSelectedShopId) return
+          const latestAvailable = ctx.getMergedAvailableShopsForCustomer().find(
+            (shop) => shop.shopId === activeSelectedShopId
+          )
+          if (res.ownerPublicKey) ctx.bookingShopPublicKey = res.ownerPublicKey
+          if (res.shopInfo) {
+            const preferredName =
+              latestAvailable?.shopName && latestAvailable.shopName !== activeSelectedShopId
+                ? latestAvailable.shopName
+                : res.shopInfo.shopName && res.shopInfo.shopName !== activeSelectedShopId
+                  ? res.shopInfo.shopName
+                  : shopLabel
+            ctx.bookingShopInfo = {
+              ...(latestAvailable ? buildBookingShopMeta(latestAvailable) : {}),
+              ...res.shopInfo,
+              shopName: preferredName
+            }
+          } else if (latestAvailable) {
+            ctx.bookingShopInfo = buildBookingShopMeta(latestAvailable)
+          }
+          const resolvedLabel =
+            (latestAvailable?.shopName && latestAvailable.shopName !== activeSelectedShopId
+              ? latestAvailable.shopName
+              : '') ||
+            (res.shopInfo?.shopName && res.shopInfo.shopName !== activeSelectedShopId
+              ? res.shopInfo.shopName
+              : '') ||
+            shopLabel
           ctx.applyPendingDeepLinkParts()
           ctx.newJobShopImportStatus =
             res.partCount > 0
-              ? `Loaded ${res.partCount} verified Customer Menu item(s) from ${shopLabel}.`
-              : `${shopLabel} does not have a verified Customer Menu.`
+              ? `Loaded ${res.partCount} verified Customer Menu item(s) from ${resolvedLabel}.`
+              : `${resolvedLabel} does not have a verified Customer Menu.`
           renderNewJobShopContext()
           renderNewJobStagedParts()
           renderNewJobPartResults()
         })
         .catch((err) => {
-          if (!wrapper.isConnected || localFirst.getSelectedShopId() !== activeSelectedShopId) return
+          if (!wrapper.isConnected || ctx.bookingShopId !== activeSelectedShopId) return
           ctx.newJobShopImportStatus = `Could not load Customer Menu from ${shopLabel}: ${err.message}`
           renderNewJobShopContext()
           renderNewJobPartResults()
@@ -754,48 +908,47 @@ export function bindNewJobFormEvents(wrapper, ctx) {
     }
 
     function renderNewJobShopSelectorPage(el) {
-      // Cancel any existing public shops subscription before re-subscribing
-      if (njShopSelectorPublicShopsUnsub) {
-        njShopSelectorPublicShopsUnsub()
-        njShopSelectorPublicShopsUnsub = null
-      }
+      // Render synchronously with cached public shops first
+      renderNewJobShopSelectorPageWithShops(el, getPublicShopsForNewJob())
 
-      // Render synchronously with cached public shops (if any) first
-      renderNewJobShopSelectorPageWithShops(el, njShopSelectorPublicShopsCache)
-
-      // Fetch public shops directly from Firestore (more reliable than getPublicShops callback during initial render)
-      if (typeof ctx.app?.getPublicShops === 'function') {
+      // Subscribe via app.getPublicShops once per form mount
+      if (!njShopSelectorPublicShopsUnsub && typeof ctx.app?.getPublicShops === 'function') {
         njShopSelectorPublicShopsUnsub = ctx.app.getPublicShops((shops) => {
+          if (!wrapper.isConnected || ctx.bookingShopId || ctx.skipBookingShop) return
           njShopSelectorPublicShopsCache = shops
+          ctx.remotePublicShops = Array.isArray(shops) ? shops : []
           renderNewJobShopSelectorPageWithShops(el, shops)
         })
       }
 
       // Also fetch directly via Firestore get() as a fallback for initial load
-      getFirestoreDbAsync()
-        .then((db) => {
-          return db.collection('shop_public').get()
-        })
-        .then((snapshot) => {
-          const shops = []
-          snapshot.forEach((doc) => {
-            const d = doc.data() || {}
-            if (d.shopId || doc.id) {
-              shops.push({ shopId: doc.id, ...d })
+      if (!njShopSelectorFallbackFetched) {
+        njShopSelectorFallbackFetched = true
+        getFirestoreDbAsync()
+          .then((db) => db.collection('shop_public').get())
+          .then((snapshot) => {
+            if (!wrapper.isConnected || ctx.bookingShopId || ctx.skipBookingShop) return
+            const shops = []
+            snapshot.forEach((doc) => {
+              const d = doc.data() || {}
+              if (d.shopId || doc.id) {
+                shops.push({ shopId: doc.id, ...d })
+              }
+            })
+            if (shops.length > 0) {
+              njShopSelectorPublicShopsCache = shops
+              ctx.remotePublicShops = shops
+              renderNewJobShopSelectorPageWithShops(el, shops)
             }
           })
-          if (shops.length > 0) {
-            njShopSelectorPublicShopsCache = shops
-            renderNewJobShopSelectorPageWithShops(el, shops)
-          }
-        })
-        .catch(() => {
-          // Firestore not available; rely on getPublicShops callback
-        })
+          .catch(() => {
+            // Firestore not available; rely on getPublicShops callback
+          })
+      }
     }
 
     function renderNewJobShopSelectorPageWithShops(el, publicShops) {
-      const activeSelectedShopId = localFirst.getSelectedShopId()
+      const activeSelectedShopId = ctx.bookingShopId || ''
       const custLoc = localFirst.getCustomerLocation()
       let shops = getAllPublicShopsForSelection(publicShops)
       const q = njShopSelectorSearchQuery.toLowerCase().trim()
@@ -896,17 +1049,21 @@ export function bindNewJobFormEvents(wrapper, ctx) {
       `
 
       el.querySelector('#btn-new-job-shop-selector-close')?.addEventListener('click', () => {
-        localFirst.setSelectedShop('')
-        renderNewJobShopContext()
+        clearBookingShop({ skip: true })
       })
 
       el.querySelector('#btn-new-job-shop-selector-map')?.addEventListener('click', () => {
         njShopSelectorShowMap = !njShopSelectorShowMap
         destroyNjShopMap()
-        renderNewJobShopSelectorPage(el)
+        renderNewJobShopSelectorPageWithShops(el, getPublicShopsForNewJob())
       })
 
       el.querySelector('#btn-new-job-shop-selector-loc')?.addEventListener('click', () => {
+        const existingLoc = el.querySelector('#new-job-loc-panel')
+        if (existingLoc) {
+          existingLoc.remove()
+          return
+        }
         const locPanel = document.createElement('div')
         locPanel.id = 'new-job-loc-panel'
         renderCustomerLocationPanelInline(locPanel)
@@ -918,20 +1075,7 @@ export function bindNewJobFormEvents(wrapper, ctx) {
           const shopId = btn.getAttribute('data-shop-id')
           const shop = shops.find((s) => s.shopId === shopId)
           if (shop) {
-            localFirst.setSelectedShop(shop.shopId, shop.publicKey || '', getAllExtraPagesForNewJob(), {
-              shopId: shop.shopId,
-              shopName: shop.shopName || '',
-              openingHours: shop.openingHours || '',
-              phone: shop.phone || '',
-              geohash: shop.geohash || '',
-              instantBookingEnabled: Boolean(shop.instantBookingEnabled),
-              instantBookingSince: String(shop.instantBookingSince || '').trim(),
-              instantBookingUpdatedAt: Number(shop.instantBookingUpdatedAt || 0) || 0,
-              verifiedShop: Boolean(shop.verifiedShop),
-              verifiedCustomerCount: Number(shop.verifiedCustomerCount || 0) || 0
-            })
-            destroyNjShopMap()
-            renderNewJobShopContext()
+            selectBookingShop(shop)
           }
         })
       })
@@ -951,8 +1095,20 @@ export function bindNewJobFormEvents(wrapper, ctx) {
       const searchInput = el.querySelector('#new-job-shop-selector-search')
       if (searchInput) {
         searchInput.addEventListener('input', (e) => {
-          njShopSelectorSearchQuery = e.target.value
-          renderNewJobShopSelectorPage(el)
+          const nextValue = e.target.value
+          const cursor = e.target.selectionStart
+          njShopSelectorSearchQuery = nextValue
+          renderNewJobShopSelectorPageWithShops(el, getPublicShopsForNewJob())
+          const refocused = el.querySelector('#new-job-shop-selector-search')
+          if (refocused) {
+            refocused.focus({ preventScroll: true })
+            const pos = typeof cursor === 'number' ? cursor : refocused.value.length
+            try {
+              refocused.setSelectionRange(pos, pos)
+            } catch {
+              // ignore
+            }
+          }
         })
       }
 
@@ -977,6 +1133,7 @@ export function bindNewJobFormEvents(wrapper, ctx) {
           geohash: b.geohash || existing?.geohash || '',
           openingHours: b.openingHours || existing?.openingHours || '',
           phone: b.phone || existing?.phone || '',
+          currency: b.currency || existing?.currency || '',
           publicKey: b.ownerPublicKey || b.publicKey || existing?.publicKey || '',
           bookingEncryptionPublicKey: String(b.bookingEncryptionPublicKey || existing?.bookingEncryptionPublicKey || '').trim(),
           instantBookingEnabled: b.instantBookingEnabled !== undefined ? Boolean(b.instantBookingEnabled) : Boolean(existing?.instantBookingEnabled),
@@ -1016,20 +1173,7 @@ export function bindNewJobFormEvents(wrapper, ctx) {
           : ''
         btn.textContent = `📍 ${shop.shopName}${distText}`
         btn.addEventListener('click', () => {
-          localFirst.setSelectedShop(shop.shopId, shop.publicKey || '', getAllExtraPagesForNewJob(), {
-            shopId: shop.shopId,
-            shopName: shop.shopName || '',
-            openingHours: shop.openingHours || '',
-            phone: shop.phone || '',
-            geohash: shop.geohash || '',
-            instantBookingEnabled: Boolean(shop.instantBookingEnabled),
-            instantBookingSince: String(shop.instantBookingSince || '').trim(),
-            instantBookingUpdatedAt: Number(shop.instantBookingUpdatedAt || 0) || 0,
-            verifiedShop: Boolean(shop.verifiedShop),
-            verifiedCustomerCount: Number(shop.verifiedCustomerCount || 0) || 0
-          })
-          destroyNjShopMap()
-          renderNewJobShopContext()
+          selectBookingShop(shop)
         })
         pinsList.appendChild(btn)
       })
@@ -1056,20 +1200,7 @@ export function bindNewJobFormEvents(wrapper, ctx) {
                 radius: 8, color: '#2563eb', fillColor: '#3b82f6', fillOpacity: 0.85
               }).addTo(njShopSelectorLeafletMap).bindTooltip(shop.shopName)
                 .on('click', () => {
-                  localFirst.setSelectedShop(shop.shopId, shop.publicKey || '', getAllExtraPagesForNewJob(), {
-                    shopId: shop.shopId,
-                    shopName: shop.shopName || '',
-                    openingHours: shop.openingHours || '',
-                    phone: shop.phone || '',
-                    geohash: shop.geohash || '',
-                    instantBookingEnabled: Boolean(shop.instantBookingEnabled),
-                    instantBookingSince: String(shop.instantBookingSince || '').trim(),
-                    instantBookingUpdatedAt: Number(shop.instantBookingUpdatedAt || 0) || 0,
-                    verifiedShop: Boolean(shop.verifiedShop),
-                    verifiedCustomerCount: Number(shop.verifiedCustomerCount || 0) || 0
-                  })
-                  destroyNjShopMap()
-                  renderNewJobShopContext()
+                  selectBookingShop(shop)
                 })
             })
           })
@@ -1168,15 +1299,6 @@ export function bindNewJobFormEvents(wrapper, ctx) {
     // Always render the shop context (shows inline shop selector when no shop selected)
     renderNewJobShopContext()
 
-    // Re-render shop context when public shops load or the selected shop changes
-    localFirst.subscribe(() => {
-      if (!wrapper.isConnected) return
-      const contextWrap = wrapper.querySelector('#new-job-shop-context')
-      if (!contextWrap) return
-      if (localFirst.getSelectedShopId()) return
-      renderNewJobShopSelectorPage(contextWrap)
-    })
-
     const toggleImportBtn = wrapper.querySelector('#btn-toggle-import')
     if (toggleImportBtn) {
       toggleImportBtn.addEventListener('click', () => {
@@ -1234,9 +1356,9 @@ export function bindNewJobFormEvents(wrapper, ctx) {
         (isCustomerRole ? localFirst.state?.profile?.displayName || '' : '')
       ).trim() || ''
       if (isCustomerRole) {
-        const selectedShopId = localFirst.getSelectedShopId() || ''
+        const selectedShopId = ctx.bookingShopId || ''
         const ownShopId = String(localFirst.state.profile?.shopId || '').trim()
-        const selectedShopPk = localFirst.getSelectedShopPublicKey() || ''
+        const selectedShopPk = ctx.bookingShopPublicKey || ''
         const isOwnShop = Boolean(
           (ownShopId && selectedShopId && selectedShopId === ownShopId) ||
             (selectedShopPk && localFirst.CLIENT_ID && selectedShopPk === localFirst.CLIENT_ID)
@@ -1387,16 +1509,17 @@ export function bindNewJobFormEvents(wrapper, ctx) {
 
       const chosenShopIdForJob =
         localFirst.state.role === 'customer'
-          ? localFirst.getSelectedShopId() || ''
+          ? ctx.bookingShopId || ''
           : localFirst.getActiveShopId()
       const chosenShopMeta = chosenShopIdForJob
-        ? ctx.getMergedAvailableShopsForCustomer().find((s) => s.shopId === chosenShopIdForJob)
+        ? ctx.getMergedAvailableShopsForCustomer().find((s) => s.shopId === chosenShopIdForJob) ||
+          (ctx.bookingShopInfo?.shopId === chosenShopIdForJob ? ctx.bookingShopInfo : null)
         : null
       const isStaffBooking = localFirst.state.role !== 'customer'
       const ownShopId = String(localFirst.state.profile?.shopId || '').trim()
       const targetShopPk =
         chosenShopMeta?.publicKey ||
-        (localFirst.state.role === 'customer' ? localFirst.getSelectedShopPublicKey() : '')
+        (localFirst.state.role === 'customer' ? ctx.bookingShopPublicKey || '' : '')
       const isBookingIntoOwnShop =
         isStaffBooking ||
         Boolean(
@@ -1412,12 +1535,15 @@ export function bindNewJobFormEvents(wrapper, ctx) {
       const isShopInstantBooking =
         !isBookingIntoOwnShop &&
         Boolean(chosenShopIdForJob) &&
-        localFirst.isShopInstantBookingEnabled(chosenShopIdForJob, chosenShopMeta)
+        localFirst.isShopInstantBookingEnabled(
+          chosenShopIdForJob,
+          chosenShopMeta || ctx.bookingShopInfo
+        )
       const shopInstantSince = isShopInstantBooking
         ? String(
             chosenShopMeta?.instantBookingSince ||
               chosenShopMeta?._bundle?.instantBookingSince ||
-              localFirst.state.selectedShopInfo?.instantBookingSince ||
+              ctx.bookingShopInfo?.instantBookingSince ||
               ''
           ).trim()
         : ''
@@ -1470,6 +1596,7 @@ export function bindNewJobFormEvents(wrapper, ctx) {
         ...(chosenShopIdForJob ? { shopId: chosenShopIdForJob } : {}),
         ...(resolvedShopName ? { shopName: resolvedShopName } : {}),
         ...(targetShopPk ? { shopPublicKey: targetShopPk, ownerPublicKey: targetShopPk } : {}),
+        ...(ctx.bookingShopInfo?.currency ? { currency: ctx.bookingShopInfo.currency } : {}),
         ...(bookingBlock ? { booking: bookingBlock } : {}),
         bike: bikeIdToUse,
         theBike: { id: bikeIdToUse, make, model, color },
@@ -1565,8 +1692,8 @@ export function bindNewJobFormEvents(wrapper, ctx) {
         const shopDisplay = resolvedShopName || chosenShopIdForJob
         const bookingEncKey =
           chosenShopMeta?.bookingEncryptionPublicKey ||
-          (localFirst.state.selectedShopInfo?.shopId === chosenShopIdForJob
-            ? localFirst.state.selectedShopInfo.bookingEncryptionPublicKey || ''
+          (ctx.bookingShopInfo?.shopId === chosenShopIdForJob
+            ? ctx.bookingShopInfo.bookingEncryptionPublicKey || ''
             : '')
         if (!shouldRedirectToNotifications) {
           ctx.setBanner(`Sending booking request to ${shopDisplay}...`, 'info')

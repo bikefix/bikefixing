@@ -8,7 +8,7 @@ import { renderJobsView } from '../views/JobsView.js'
 import { renderJobView } from '../views/JobView.js'
 import { renderLoginView } from '../views/LoginView.js'
 import { renderSyncView } from '../views/SyncView.js'
-import { renderSelectedShopFooter, checkURLHashForDeviceSync } from '../views/viewUtils.js'
+import { checkURLHashForDeviceSync } from '../views/viewUtils.js'
 
 describe('Sync, Encryption, LAN & Conflict Resolution — device sync, roles & conflicts', () => {
   beforeEach(() => {
@@ -98,105 +98,21 @@ describe('Sync, Encryption, LAN & Conflict Resolution — device sync, roles & c
     activeView.cleanup()
   })
 
-  it('shows a persistent footer with the selected bike shop, preserves shop info across reload/sync, and clears cleanly', () => {
-    const footerEl = document.createElement('footer')
-    document.body.appendChild(footerEl)
-
-    // Hidden when no bike shop is selected
-    expect(renderSelectedShopFooter(footerEl, localFirst)).toBe(false)
-    expect(footerEl.style.display).toBe('none')
-    expect(document.body.classList.contains('has-selected-shop-footer')).toBe(false)
-
-    // Selecting a shop persists shop metadata and renders the persistent footer
-    localFirst.setSelectedShop('shop_regents_bikeworks', 'pk_regents_123', [], {
-      shopId: 'shop_regents_bikeworks',
-      shopName: 'Regents Bikeworks',
-      openingHours: 'Mon-Sat 09:00-18:00',
-      phone: '+44 20 7946 0099',
-      geohash: 'gcpvj0du'
+  it('keeps no global selected shop state across payload serialize/restore', () => {
+    const payload = localFirst.getPayloadFromState()
+    expect(payload.selectedShopId).toBeUndefined()
+    expect(payload.selectedShopPublicKey).toBeUndefined()
+    expect(payload.selectedShopInfo).toBeUndefined()
+    // Legacy payloads containing selectedShopId are safely ignored on restore
+    localFirst.applyPayloadToState({
+      ...payload,
+      selectedShopId: 'shop_legacy_removed',
+      selectedShopPublicKey: 'pk_legacy_123',
+      selectedShopInfo: { shopId: 'shop_legacy_removed', shopName: 'Legacy Shop' }
     })
-    expect(renderSelectedShopFooter(footerEl, localFirst)).toBe(true)
-    expect(footerEl.style.display).toBe('')
-    expect(document.body.classList.contains('has-selected-shop-footer')).toBe(true)
-    expect(footerEl.querySelector('[data-testid="selected-shop-footer-name"]').textContent).toBe(
-      'Regents Bikeworks'
-    )
-    expect(footerEl.querySelector('[data-testid="selected-shop-footer-meta"]').textContent).toContain(
-      'Mon-Sat 09:00-18:00'
-    )
-    // Unverified shop (< 3 back-and-forth customer chats) must NOT show the green Verified badge
-    expect(footerEl.querySelector('[data-testid="selected-shop-verified-badge"]')).toBeNull()
-    expect(footerEl.textContent).not.toContain('Verified')
-
-    // With 2 customers (still < 3), green Verified badge stays hidden
-    localFirst.setSelectedShop('shop_regents_bikeworks', 'pk_regents_123', [], {
-      shopId: 'shop_regents_bikeworks',
-      shopName: 'Regents Bikeworks',
-      openingHours: 'Mon-Sat 09:00-18:00',
-      phone: '+44 20 7946 0099',
-      geohash: 'gcpvj0du',
-      verifiedShop: false,
-      verifiedCustomerCount: 2
-    })
-    renderSelectedShopFooter(footerEl, localFirst)
-    expect(footerEl.querySelector('[data-testid="selected-shop-verified-badge"]')).toBeNull()
-
-    // Once server verifies the shop (3+ customers with back-and-forth chats), green Verified badge appears
-    localFirst.setSelectedShop('shop_regents_bikeworks', 'pk_regents_123', [], {
-      shopId: 'shop_regents_bikeworks',
-      shopName: 'Regents Bikeworks',
-      openingHours: 'Mon-Sat 09:00-18:00',
-      phone: '+44 20 7946 0099',
-      geohash: 'gcpvj0du',
-      verifiedShop: true,
-      verifiedCustomerCount: 3
-    })
-    renderSelectedShopFooter(footerEl, localFirst)
-    expect(footerEl.querySelector('[data-testid="selected-shop-verified-badge"]')).not.toBeNull()
-    expect(footerEl.textContent).toContain('Verified')
-    expect(footerEl.querySelector('a[href="/shop/regents-bikeworks/book"]')).not.toBeNull()
-    expect(footerEl.querySelector('a[href="/shop/regents-bikeworks"]')).not.toBeNull()
-
-    // Hide the footer on a booking page (/shop/:slug/book or /jobs/new) to give
-    // the booking form more room.
-    renderSelectedShopFooter(footerEl, localFirst, { pathname: '/shop/regents-bikeworks/book' })
-    expect(footerEl.style.display).toBe('none')
-    expect(document.body.classList.contains('has-selected-shop-footer')).toBe(false)
-    expect(footerEl.querySelector('[data-testid="selected-shop-footer-name"]').textContent).toBe(
-      'Regents Bikeworks'
-    )
-    expect(footerEl.querySelector('[data-testid="footer-book-job"]')).toBeNull()
-
-    renderSelectedShopFooter(footerEl, localFirst, { pathname: '/jobs/new' })
-    expect(footerEl.style.display).toBe('none')
-    expect(footerEl.querySelector('[data-testid="footer-book-job"]')).toBeNull()
-
-    // Reappears when navigating away from the booking page
-    renderSelectedShopFooter(footerEl, localFirst, { pathname: '/jobs' })
-    expect(footerEl.style.display).toBe('')
-    expect(document.body.classList.contains('has-selected-shop-footer')).toBe(true)
-    expect(footerEl.querySelector('[data-testid="footer-book-job"]')).not.toBeNull()
-
-    // Persists through payload serialization & restore (reload / multi-device sync)
-    const savedPayload = localFirst.getPayloadFromState()
-    localFirst.resetState()
-    localFirst.applyPayloadToState(savedPayload)
-    expect(localFirst.getSelectedShopInfo()).toMatchObject({
-      shopId: 'shop_regents_bikeworks',
-      shopName: 'Regents Bikeworks',
-      openingHours: 'Mon-Sat 09:00-18:00',
-      phone: '+44 20 7946 0099'
-    })
-
-    // Clicking Clear in the footer clears the selected shop and hides the footer
-    footerEl.querySelector('#btn-clear-selected-shop').click()
-    expect(localFirst.getSelectedShopId()).toBe('')
-    expect(localFirst.getSelectedShopInfo()).toBeNull()
-    expect(renderSelectedShopFooter(footerEl, localFirst)).toBe(false)
-    expect(footerEl.style.display).toBe('none')
-    expect(document.body.classList.contains('has-selected-shop-footer')).toBe(false)
-
-    footerEl.remove()
+    expect(localFirst.state.selectedShopId).toBeUndefined()
+    expect(localFirst.state.selectedShopPublicKey).toBeUndefined()
+    expect(localFirst.state.selectedShopInfo).toBeUndefined()
   })
 
   it('syncs shop name, phone, email, opening hours, location, and owner name (when blank) via Sync Code without letting mechanic/receptionist name edits overwrite other devices', async () => {

@@ -432,10 +432,14 @@ describe('Parts Catalogue, Pictures & Storefront Pages — parts UI, pricing & j
     // 2. Cyclist (Customer): labeled breakdown omitting any £0.00 component, omitting price line if both £0.00,
     //    and showing only item name + price in picker tiles
     localFirst.setRole('customer', { displayName: 'Ben Cyclist' })
-    localFirst.setSelectedShop(shopId)
-    await localFirst.verifyAllForSelectedShop()
+    await localFirst.verifyShopItems(shopId, '')
     const custEl = document.createElement('div')
-    const cleanupCust = renderJobsView(custEl, {}, {}, { section: 'new-job' })
+    const cleanupCust = renderJobsView(
+      custEl,
+      {},
+      { shopSlug: shopId.replace(/^shop_/, '').replace(/_/g, '-') },
+      { section: 'new-job' }
+    )
     const custBothTile = findPickerTile(custEl, 'data-part-id', 'p_both_nonzero')
     const custBoth = custBothTile?.querySelector('.part-picker-price')
     const custLabour = findPickerTile(custEl, 'data-part-id', 'p_labour_only')?.querySelector('.part-picker-price')

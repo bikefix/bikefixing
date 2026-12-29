@@ -93,25 +93,31 @@ describe('Public Shops, Map & Verification — shop sync, pictures & import/expo
     expect(cards[0].querySelector('[data-testid="shop-page-badge"]')).toBeNull()
     expect(homeContainer.innerHTML).toContain('<strong>1995</strong>')
 
-    // 3. Customer selects a bike shop that has NO pages of its own -> falls back to showing Bikefix's pages
-    //    while keeping the selected shop active for booking!
-    localFirst.setSelectedShop('shop_menu_only_cycles', '', [], {
-      shopId: 'shop_menu_only_cycles',
-      shopName: 'Menu Only Cycles',
-      openingHours: 'Mon-Fri 09:00-17:00',
-      geohash: 'gcpvj0du'
-    })
-    const fallbackCards = Array.from(homeContainer.querySelectorAll('article.card'))
+    // 3. Visiting a shop storefront /shop/menu-only-cycles that has NO pages of its own
+    //    falls back to Bikefix's pages while linking Book In to /shop/menu-only-cycles/book!
+    const fallbackHome = document.createElement('div')
+    const cleanupFallback = renderHomeView(
+      fallbackHome,
+      {
+        getPublicShops(cb) {
+          cb([bikefixBundle, noPagesShopBundle])
+          return () => {}
+        }
+      },
+      { shopSlug: 'menu-only-cycles' }
+    )
+    const fallbackCards = Array.from(fallbackHome.querySelectorAll('article.card'))
     expect(fallbackCards.length).toBe(1)
     expect(fallbackCards[0].getAttribute('data-shop-page-id')).toBe(homePage.id)
-    expect(homeContainer.innerHTML).toContain('<strong>1995</strong>')
-    expect(homeContainer.querySelector('[data-testid="home-book-in-btn"]').getAttribute('href')).toBe(
+    expect(fallbackHome.innerHTML).toContain('<strong>1995</strong>')
+    expect(fallbackHome.querySelector('[data-testid="home-book-in-btn"]').getAttribute('href')).toBe(
       '/shop/menu-only-cycles/book'
     )
+    cleanupFallback()
     cleanupHome()
   })
 
-  it('pins the default bikefix shop to its configured ECDSA public key and auto-selects it for visitors unless dismissed', async () => {
+  it('pins the default bikefix shop to its configured ECDSA public key without globally auto-selecting a shop', async () => {
     // 1. Verify exact default bikefix constants and that the pinned key is a valid WebCrypto P-256 SPKI key
     expect(DEFAULT_SHOP_ID).toBe('shop_bikefix')
     expect(DEFAULT_SHOP_NAME).toBe('bikefix')
@@ -171,48 +177,10 @@ describe('Public Shops, Map & Verification — shop sync, pictures & import/expo
       localFirst.findDefaultBikefixBundle([spoofedBundle, realBikefixBundle], realBikefixPk, false)
         ?.ownerPublicKey
     ).toBe(realBikefixPk)
-
-    // 4. Fresh visitor (role unset) automatically selects the pinned bikefix shop & loads its Customer Menu
-    localFirst.resetState()
-    expect(
-      await localFirst.maybeAutoSelectDefaultShop([spoofedBundle], realBikefixPk, false)
-    ).toBe(false)
-    expect(localFirst.getSelectedShopId()).toBe('')
-    const autoApplied = await localFirst.maybeAutoSelectDefaultShop(
-      [spoofedBundle, realBikefixBundle],
-      realBikefixPk
-    )
-    expect(autoApplied).toBe(true)
-    expect(localFirst.getSelectedShopId()).toBe('shop_bikefix')
-    expect(localFirst.getSelectedShopPublicKey()).toBe(realBikefixPk)
-    expect(localFirst.getSelectedShopInfo()?.shopName).toBe('bikefix')
-    expect(localFirst.getSelectablePartsForRole('shop_bikefix').map((p) => p.id)).toEqual([
-      'p_bfx_default_1'
-    ])
-
-    // 5. Clearing the selected shop (footer ×) sets defaultShopDismissed=true so it does NOT re-auto-select
-    localFirst.setSelectedShop('')
-    expect(localFirst.getSelectedShopId()).toBe('')
-    expect(localFirst.isDefaultShopDismissed()).toBe(true)
-    const afterDismiss = await localFirst.maybeAutoSelectDefaultShop(
-      [realBikefixBundle],
-      realBikefixPk
-    )
-    expect(afterDismiss).toBe(false)
-    expect(localFirst.getSelectedShopId()).toBe('')
-
-    // 6. Workshop roles (e.g. another bike shop owner) do NOT get bikefix auto-selected
-    localFirst.resetState()
-    localFirst.setRole('shop', { displayName: 'Other Owner', shopName: 'Camden Cycles' })
-    const forShopOwner = await localFirst.maybeAutoSelectDefaultShop(
-      [realBikefixBundle],
-      realBikefixPk
-    )
-    expect(forShopOwner).toBe(false)
-    expect(localFirst.getSelectedShopId()).toBe('')
+    expect(localFirst.state.selectedShopId).toBeUndefined()
   })
 
-  it('lists, selects, refreshes, removes, and clears cached bike shops on /sync without affecting a shop owner own data', async () => {
+  it('lists, refreshes, removes, and clears cached bike shops on /sync without affecting a shop owner own data', async () => {
     // 1. Build two signed public shop bundles
     localFirst.setRole('shop', {
       displayName: 'Camden Owner',
@@ -281,20 +249,14 @@ describe('Public Shops, Map & Verification — shop sync, pictures & import/expo
     expect(section.textContent).toContain('Camden Bikefix')
     expect(section.textContent).toContain('Hackney Spoke')
     expect(section.querySelector('[data-testid="cached-shop-verified-badge"]')).not.toBeNull()
+    expect(section.querySelector('[data-action="select-cached-shop"]')).toBeNull()
+    expect(section.querySelector('[data-testid="cached-shop-selected-badge"]')).toBeNull()
 
-    // Select Hackney Spoke directly from the cached shops list
-    syncEl
-      .querySelector('[data-action="select-cached-shop"][data-shop-id="shop_hackney_spoke"]')
-      .click()
-    await new Promise((r) => setTimeout(r, 60))
-    expect(localFirst.getSelectedShopId()).toBe('shop_hackney_spoke')
-
-    // Remove Hackney Spoke -> clears its parts, IDB entry, and active selection while keeping Camden Bikefix
+    // Remove Hackney Spoke -> clears its parts and IDB entry while keeping Camden Bikefix
     syncEl
       .querySelector('[data-action="remove-cached-shop"][data-shop-id="shop_hackney_spoke"]')
       .click()
     await new Promise((r) => setTimeout(r, 60))
-    expect(localFirst.getSelectedShopId()).toBe('')
     expect(localFirst.state.parts.some((p) => p.shopId === 'shop_hackney_spoke')).toBe(false)
     expect(localFirst.state.parts.some((p) => p.shopId === 'shop_camden_bikefix')).toBe(true)
     expect(idbStore.shop_public.map((b) => b.shopId)).toEqual(['shop_camden_bikefix'])
@@ -393,12 +355,17 @@ describe('Public Shops, Map & Verification — shop sync, pictures & import/expo
     localFirst.applyPayloadToState(payload)
     expect(localFirst.getPart(savedPart.id)?.image).toBe(sampleBase64Img)
 
-    // 4. Customer selects the shop and sees the part picture thumbnail in the booking Part Picker!
+    // 4. Customer opens booking form for the shop and sees the part picture thumbnail in the Part Picker!
     localFirst.resetState()
     localFirst.setRole('customer', { displayName: 'Dana' })
     await localFirst.applyPublicShopBundleForCustomer(publicBundle)
     const custJobsEl = document.createElement('div')
-    const cleanupCustJobs = renderJobsView(custJobsEl, {}, {}, { section: 'new-job' })
+    const cleanupCustJobs = renderJobsView(
+      custJobsEl,
+      {},
+      { shopSlug: publicBundle.shopId.replace(/^shop_/, '').replace(/_/g, '-') },
+      { section: 'new-job' }
+    )
     const pickerThumb = custJobsEl.querySelector(
       `[data-testid="part-picker-thumb-${savedPart.id}"]`
     )

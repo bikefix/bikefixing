@@ -12,7 +12,7 @@ import {
   startPreviewServer,
   createEmulatorPage,
   onboardRole,
-  selectCustomerShopFromHome,
+  selectBookingShop,
   waitForEmulatorDoc,
   waitForActiveRole,
   clickContextMenuItem,
@@ -104,9 +104,9 @@ async function run() {
       document.querySelector('[data-testid="bikes-list-section"]')?.textContent.includes('Brompton P Line')
     )
 
-    // Select the shop on the customer homepage, then open "+ Job" for this bike.
-    await selectCustomerShopFromHome(custPage, server.baseUrl, 'shop_camden_cycles')
+    // Open "+ Job" for this bike and select Camden Cycles in the booking shop selector.
     await custPage.click('[data-action="new-job-for-bike"]')
+    await selectBookingShop(custPage, 'shop_camden_cycles')
 
     await custPage.waitForFunction(() => {
       const res = document.querySelector('[data-testid="new-job-part-results"]')

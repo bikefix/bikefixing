@@ -20,7 +20,7 @@ import {
   createEmulatorPage,
   onboardRole,
   waitForEmulatorDoc,
-  selectCustomerShopFromHome,
+  selectBookingShop,
   waitForActiveRole,
   clickContextMenuItem,
   clickStatusNav,
@@ -102,10 +102,9 @@ async function run() {
       document.querySelector('[data-testid="bikes-list-section"]')?.textContent.includes('Trek Domane')
     )
 
-    await selectCustomerShopFromHome(custPage, server.baseUrl, 'shop_search_bike_shop')
-
     // Job 1: Shimano Brake Pads booking
     await custPage.click('[data-action="new-job-for-bike"]')
+    await selectBookingShop(custPage, 'shop_search_bike_shop')
     await custPage.waitForFunction(() => {
       const res = document.querySelector('[data-testid="new-job-part-results"]')
       return res && res.textContent.includes('Shimano Brake Pads')
@@ -148,6 +147,7 @@ async function run() {
       return btn !== null
     })
     await custPage.click('[data-action="new-job-for-bike"]')
+    await selectBookingShop(custPage, 'shop_search_bike_shop')
     await custPage.waitForFunction(() => {
       const res = document.querySelector('[data-testid="new-job-part-results"]')
       return res && res.textContent.includes('Continental Tyre')
@@ -282,64 +282,34 @@ async function run() {
     try { await shopPage.click('#btn-close-parts-catalogue') } catch { /* ignore */ }
 
     // =====================================================================
-    // SCENARIOS 7-10: Map search for bike shops (customer view only)
+    // SCENARIOS 7-10: Map search for bike shops on /map (customer view only)
     // =====================================================================
-    await custPage.goto(`${server.baseUrl}/`, { waitUntil: 'domcontentloaded' })
+    await custPage.goto(`${server.baseUrl}/map?emulator=1`, { waitUntil: 'domcontentloaded' })
     await waitForActiveRole(custPage)
-    await custPage.waitForTimeout(2000)
+    await custPage.waitForSelector('[data-testid="map-view"]', { timeout: 10000 })
+    await custPage.waitForSelector('[data-testid="map-active-shop-shop_search_bike_shop"]', {
+      timeout: 15000
+    })
 
-    const mapBtnVisible = await custPage.isVisible('[data-testid="btn-toggle-shop-map"]')
+    const mapSearchInput = await custPage.waitForSelector('[data-testid="map-search-input"]', {
+      timeout: 5000
+    })
+    await mapSearchInput.fill('Search Bike Shop')
+    await custPage.waitForTimeout(300)
+    const mapCardCount1 = await custPage.locator('[data-testid^="map-active-shop-"]').count()
+    assert.ok(mapCardCount1 === 1, 'Scenario 7: Map search by shop name returns 1 shop')
 
-    if (mapBtnVisible) {
-      await custPage.click('[data-testid="btn-toggle-shop-map"]')
-      try {
-        await custPage.waitForSelector('[data-testid="customer-shop-map-wrap"]', { timeout: 10000 })
-      } catch {
-        console.log('NOTE: Map wrap not visible after clicking map button')
-      }
+    await mapSearchInput.fill('Shimano Brake Pads')
+    await custPage.waitForTimeout(300)
+    const mapCardCount2 = await custPage.locator('[data-testid^="map-active-shop-"]').count()
+    assert.ok(mapCardCount2 >= 1, 'Scenario 8: Map search by public part returns shop')
 
-      // Wait for shops to appear on map
-      await custPage.waitForFunction(() => {
-        const pins = document.querySelectorAll('[data-testid^="map-shop-pin-"]')
-        return pins.length > 0
-      }, { timeout: 15000 })
-    } else {
-      console.log('NOTE: Map button not visible - map may not be available for this role')
-    }
-
-    const mapWrapVisible = await custPage.isVisible('[data-testid="customer-shop-map-wrap"]')
-    console.log(`DEBUG: Map wrap visible: ${mapWrapVisible}`)
-
-    if (mapWrapVisible) {
-      // SCENARIO 7-8: Map search (only if multiple shops make search input visible)
-      const mapSearchInputVisible = await custPage.isVisible('#shop-map-search-input')
-      if (mapSearchInputVisible) {
-        // SCENARIO 7: Map search for bike shop by name
-        const mapSearchInput = await custPage.waitForSelector('#shop-map-search-input', { timeout: 5000 })
-        await mapSearchInput.fill('Search Bike Shop')
-        await custPage.waitForTimeout(500)
-        const mapPinCount1 = await custPage.locator('[data-testid^="map-shop-pin-"]').count()
-        assert.ok(mapPinCount1 === 1, 'Scenario 7: Map search by shop name returns 1 shop')
-
-        // SCENARIO 8: Map search by public part name (Shimano Brake Pads)
-        await mapSearchInput.fill('Shimano Brake Pads')
-        await custPage.waitForTimeout(500)
-        const mapPinCount2 = await custPage.locator('[data-testid^="map-shop-pin-"]').count()
-        assert.ok(mapPinCount2 >= 1, 'Scenario 8: Map search by public part returns shop')
-
-        // Clear search
-        await mapSearchInput.fill('')
-      }
-
-      // SCENARIO 9 & 10: Map pins render with shop name
-      const mapPinCount3 = await custPage.locator('[data-testid^="map-shop-pin-"]').count()
-      assert.ok(mapPinCount3 >= 1, 'Scenario 9/10: Map shows shop pins')
-
-      const pinText = await custPage.locator('[data-testid^="map-shop-pin-"]').first().textContent()
-      assert.ok(pinText.includes('Search Bike Shop'), 'Scenario 9/10: Map pin shows shop name')
-    } else {
-      console.log('NOTE: Map not available - skipping map search scenarios 7-10')
-    }
+    await mapSearchInput.fill('')
+    await custPage.waitForTimeout(200)
+    const cardText = await custPage
+      .locator('[data-testid="map-active-shop-shop_search_bike_shop"]')
+      .textContent()
+    assert.ok(cardText.includes('Search Bike Shop'), 'Scenario 9/10: Map card shows shop name')
 
     console.log('PASS: e2e-workshop-search-emulator (All search scenarios verified!)')
     await shopCtx.close()

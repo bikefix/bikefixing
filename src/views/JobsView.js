@@ -162,8 +162,14 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
   let prefillTriage = Array.isArray(initialUrlDraft?.triage) ? [...initialUrlDraft.triage] : []
   let pendingDeepLinkShopId =
     initialRouteSection === 'new-job'
-      ? routeShopId || (initialQuery.shop || '').trim()
+      ? routeShopId || (initialQuery.shop || '').trim() || (initialUrlDraft?.shop || '').trim()
       : ''
+  let bookingShopId = ''
+  let bookingShopPublicKey =
+    initialRouteSection === 'new-job' ? (initialQuery.pk || '').trim() : ''
+  let bookingShopInfo = null
+  let skipBookingShop = false
+  let newJobFormCleanup = null
   let pendingDeepLinkParts =
     Array.isArray(initialUrlDraft?.parts) && initialUrlDraft.parts.length > 0
       ? initialUrlDraft.parts.map((p) =>
@@ -199,7 +205,6 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
     `other_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`
   let remotePublicShops = []
   let newJobShopImportStatus = ''
-  let lastObservedSelectedShopId = localFirst.getSelectedShopId()
   let shopMenuLoadFor = ''
   let syncCreateFormShopContext = null
   let showAddBikeForm = false
@@ -626,9 +631,13 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
     expandedBikeHistoryId: { get: () => expandedBikeHistoryId, set: (value) => { expandedBikeHistoryId = value } },
     expandedCustomerId: { get: () => expandedCustomerId, set: (value) => { expandedCustomerId = value } },
     explicitNewBikeForCustomer: { get: () => explicitNewBikeForCustomer, set: (value) => { explicitNewBikeForCustomer = value } },
+    bookingShopId: { get: () => bookingShopId, set: (value) => { bookingShopId = value } },
+    bookingShopInfo: { get: () => bookingShopInfo, set: (value) => { bookingShopInfo = value } },
+    bookingShopPublicKey: { get: () => bookingShopPublicKey, set: (value) => { bookingShopPublicKey = value } },
     isImportingCustomerQr: { get: () => isImportingCustomerQr, set: (value) => { isImportingCustomerQr = value } },
     isInShopOwnerSetup: { get: () => isInShopOwnerSetup, set: (value) => { isInShopOwnerSetup = value } },
-    lastObservedSelectedShopId: { get: () => lastObservedSelectedShopId, set: (value) => { lastObservedSelectedShopId = value } },
+    newJobFormCleanup: { get: () => newJobFormCleanup, set: (value) => { newJobFormCleanup = value } },
+    skipBookingShop: { get: () => skipBookingShop, set: (value) => { skipBookingShop = Boolean(value) } },
     newJobCustomerSearchQuery: { get: () => newJobCustomerSearchQuery, set: (value) => { newJobCustomerSearchQuery = value } },
     newJobMaxPriceValue: { get: () => newJobMaxPriceValue, set: (value) => { newJobMaxPriceValue = value } },
     newJobOtherDraft: { get: () => newJobOtherDraft, set: (value) => { newJobOtherDraft = value } },
@@ -867,7 +876,7 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
 
     if (showCreateForm) {
       const nextHtml = renderCreateJobFormHtml({
-        allBikes, allCustomers, explicitNewBikeForCustomer,
+        allBikes, allCustomers, bookingShopId, explicitNewBikeForCustomer,
         isCustomer, isShop, newJobCustomerSearchQuery, newJobPartSearchQuery,
         otherWorkshopBikes, prefillBikeColor, prefillCustomerEmail, prefillCustomerName,
         prefillCustomerPhone, prefillDropOff, prefillDue, prefillMake,
@@ -998,6 +1007,7 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
   }
 
   helpers.handleUrlShareImport()
+  helpers.ensurePublicShopsSubscription()
   render()
 
   // Re-render after async IndexedDB hydration completes so jobs appear in the list

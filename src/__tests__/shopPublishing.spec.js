@@ -335,53 +335,41 @@ describe('Public Shops, Map & Verification — publishing & verification', () =>
       }
     ]
 
-    // 3. Customer opens HomeView on "/" with shops loaded from shop_public
+    // 3. Customer opens direct storefront URLs /shop/:slug (no global shop dropdown on /)
     localFirst.resetState()
     localFirst.setRole('customer', { displayName: 'Alice' })
-    const homeContainer = document.createElement('div')
     const mockApp = {
       getPublicShops(cb) {
         cb(publicBundles)
         return () => {}
       }
     }
-    const cleanupHome = renderHomeView(homeContainer, mockApp)
 
-    // Before selecting a bike shop: neither non-default shop's content is shown
-    expect(homeContainer.textContent).not.toContain('Camden Opening Hours')
-    expect(homeContainer.textContent).not.toContain('Hackney Same-Day Punctures')
+    // On "/", neither non-default shop's content or dropdown is shown
+    const mainHome = document.createElement('div')
+    const cleanupMainHome = renderHomeView(mainHome, mockApp)
+    expect(mainHome.querySelector('[data-testid="customer-shop-select"]')).toBeNull()
+    expect(mainHome.textContent).not.toContain('Camden Opening Hours')
+    expect(mainHome.textContent).not.toContain('Hackney Same-Day Punctures')
+    cleanupMainHome()
 
-    // Shop without Customer Menu must NOT be selectable in the dropdown
-    const shopSelect = homeContainer.querySelector('[data-testid="customer-shop-select"]')
-    expect(shopSelect).not.toBeNull()
-    expect(shopSelect.textContent).toContain('Camden Bikefix')
-    expect(shopSelect.textContent).toContain('Hackney Cycles')
-    expect(shopSelect.textContent).not.toContain('No Menu Cycles')
-
-    // Customer selects "Camden Bikefix" -> dropdown hides once a shop is selected!
-    shopSelect.value = 'shop_camden_bikefix'
-    shopSelect.dispatchEvent(new Event('change', { bubbles: true }))
-
-    expect(homeContainer.querySelector('[data-testid="customer-shop-select"]')).toBeNull()
-    expect(homeContainer.textContent).toContain('Camden Opening Hours')
-    expect(homeContainer.querySelector('[data-testid="shop-page-badge"]')?.textContent).toBe(
+    // Direct storefront /shop/camden-bikefix shows Camden's pages
+    const camdenHome = document.createElement('div')
+    const cleanupCamden = renderHomeView(camdenHome, mockApp, { shopSlug: 'camden-bikefix' })
+    expect(camdenHome.textContent).toContain('Camden Opening Hours')
+    expect(camdenHome.querySelector('[data-testid="shop-page-badge"]')?.textContent).toBe(
       'Camden Bikefix'
     )
-    expect(homeContainer.textContent).toContain('Open Tue-Sat 9am to 6pm in Camden!')
-    expect(homeContainer.textContent).not.toContain('Hackney Same-Day Punctures')
+    expect(camdenHome.textContent).toContain('Open Tue-Sat 9am to 6pm in Camden!')
+    expect(camdenHome.textContent).not.toContain('Hackney Same-Day Punctures')
+    cleanupCamden()
 
-    // Clearing the selected shop brings back the selector so customer can switch to "Hackney Cycles"
-    localFirst.setSelectedShop('')
-    const shopSelect2 = homeContainer.querySelector('[data-testid="customer-shop-select"]')
-    expect(shopSelect2).not.toBeNull()
-    shopSelect2.value = 'shop_hackney_cycles'
-    shopSelect2.dispatchEvent(new Event('change', { bubbles: true }))
-
-    expect(homeContainer.querySelector('[data-testid="customer-shop-select"]')).toBeNull()
-    expect(homeContainer.textContent).toContain('Hackney Same-Day Punctures')
-    expect(homeContainer.textContent).not.toContain('Camden Opening Hours')
-
-    cleanupHome()
+    // Direct storefront /shop/hackney-cycles shows Hackney's pages
+    const hackneyHome = document.createElement('div')
+    const cleanupHackney = renderHomeView(hackneyHome, mockApp, { shopSlug: 'hackney-cycles' })
+    expect(hackneyHome.textContent).toContain('Hackney Same-Day Punctures')
+    expect(hackneyHome.textContent).not.toContain('Camden Opening Hours')
+    cleanupHackney()
   })
 
   it('uses the selected bike shop ECDSA public key to verify all parts, labour, and page content and rejects tampered or forged items', async () => {
@@ -444,48 +432,59 @@ describe('Public Shops, Map & Verification — publishing & verification', () =>
       price: 1007
     }
 
-    // 3. Customer selects Shop A (pinning Shop A's public key)
+    // 3. Customer verifies Shop A's pages and parts against Shop A's public key
     localFirst.resetState()
     localFirst.setRole('customer', { displayName: 'Charlie' })
     localFirst.state.parts = [validPart, tamperedPart]
-    localFirst.setSelectedShop('shop_camden_bikefix', shopAKp.publicKeyBase64)
-    expect(localFirst.getSelectedShopPublicKey()).toBe(shopAKp.publicKeyBase64)
 
     // Verify cryptographically
     const remotePages = [validPage, forgedPage]
-    const verification = await localFirst.verifyAllForSelectedShop(remotePages)
+    const verification = await localFirst.verifyShopItems(
+      'shop_camden_bikefix',
+      shopAKp.publicKeyBase64,
+      remotePages
+    )
     expect(verification.validPages.map((p) => p.id)).toEqual(['sp_valid_camden'])
     expect(verification.invalidPages.map((p) => p.id)).toEqual(['sp_forged_camden'])
     expect(verification.validParts.map((p) => p.id)).toEqual(['p_valid_camden'])
     expect(verification.invalidParts.map((p) => p.id)).toEqual(['p_tampered_camden'])
 
-    // 4. HomeView renders ONLY the genuine signed page from Shop A's public key (loaded from shop_public)
+    // 4. Direct storefront /shop/camden-bikefix renders ONLY the genuine signed page from Shop A's public key
     const homeContainer = document.createElement('div')
-    const cleanupHome = renderHomeView(homeContainer, {
-      getPublicShops(cb) {
-        cb([
-          {
-            shopId: 'shop_camden_bikefix',
-            shopName: 'Camden Bikefix',
-            geohash: 'gcpvj0du',
-            openingHours: 'Mon-Sat 09:00-18:00',
-            ownerPublicKey: shopAKp.publicKeyBase64,
-            pages: remotePages,
-            publicParts: [validPart]
-          }
-        ])
-        return () => {}
-      }
-    })
+    const cleanupHome = renderHomeView(
+      homeContainer,
+      {
+        getPublicShops(cb) {
+          cb([
+            {
+              shopId: 'shop_camden_bikefix',
+              shopName: 'Camden Bikefix',
+              geohash: 'gcpvj0du',
+              openingHours: 'Mon-Sat 09:00-18:00',
+              ownerPublicKey: shopAKp.publicKeyBase64,
+              pages: remotePages,
+              publicParts: [validPart]
+            }
+          ])
+          return () => {}
+        }
+      },
+      { shopSlug: 'camden-bikefix' }
+    )
     expect(homeContainer.textContent).toContain('Verified Camden Offer')
     expect(homeContainer.textContent).toContain('Camden Bikefix')
     expect(homeContainer.textContent).not.toContain('✓ Verified: Camden Bikefix')
     expect(homeContainer.textContent).not.toContain('Forged Phishing Banner')
     cleanupHome()
 
-    // 5. Customer's part/labour search box renders ONLY the genuine signed part and rejects the tampered part
+    // 5. Customer's booking form part/labour search renders ONLY the genuine signed part and rejects the tampered part
     const custJobsContainer = document.createElement('div')
-    renderJobsView(custJobsContainer, {}, {}, { section: 'new-job' })
+    renderJobsView(
+      custJobsContainer,
+      { route: { query: { pk: shopAKp.publicKeyBase64 } } },
+      { shopSlug: 'camden-bikefix' },
+      { section: 'new-job' }
+    )
     const resultsText = custJobsContainer.querySelector('[data-testid="new-job-part-results"]').textContent
     expect(resultsText).toContain('Verified Tube & Fit')
     expect(resultsText).not.toContain('Tampered Labour Price Part')
@@ -579,48 +578,50 @@ describe('Public Shops, Map & Verification — publishing & verification', () =>
       )
     ).rejects.toThrow()
 
-    // 4. Customer opens HomeView, clicks Map, selects Camden Bikefix on the map, and sees verified public content & customer parts
+    // 4. Customer opens direct storefront /shop/camden-bikefix and sees verified public content & customer parts (no global selection)
     localFirst.resetState()
     localFirst.setRole('customer', { displayName: 'Dana' })
+    expect(await localFirst.applyPublicShopBundleForCustomer(publicBundle)).toBe(true)
     const homeContainer = document.createElement('div')
-    const cleanupHome = renderHomeView(homeContainer, {
-      getPublicShops(cb) {
-        cb([publicBundle])
-        return () => {}
-      }
-    })
+    const cleanupHome = renderHomeView(
+      homeContainer,
+      {
+        getPublicShops(cb) {
+          cb([publicBundle])
+          return () => {}
+        }
+      },
+      { shopSlug: 'camden-bikefix' }
+    )
 
-    const mapToggleBtn = homeContainer.querySelector('[data-testid="btn-toggle-shop-map"]')
-    expect(mapToggleBtn).not.toBeNull()
-    mapToggleBtn.click()
-
-    const mapPin = homeContainer.querySelector('[data-testid="map-shop-pin-shop_camden_bikefix"]')
-    expect(mapPin).not.toBeNull()
-    mapPin.click()
-    await vi.waitFor(() => {
-      expect(localFirst.getSelectedShopPublicKey()).toBe(publicBundle.ownerPublicKey)
-    })
     expect(homeContainer.textContent).toContain('Camden Workshop Map Info')
     expect(homeContainer.textContent).toContain('Camden Bikefix')
     // Brand-new shop with 0 customer back-and-forth chats must NOT show the green Verified badge yet
     expect(homeContainer.textContent).not.toContain('✓ Verified: Camden Bikefix')
-    // Verified public customer-selectable part is now available to the customer (without shop-only parts)
-    const custSelectable = localFirst.getSelectablePartsForRole()
+    // Verified public customer-selectable part is available when queried by shopId & publicKey
+    const custSelectable = localFirst.getSelectablePartsForRole(
+      publicBundle.shopId,
+      publicBundle.ownerPublicKey
+    )
     expect(custSelectable.map((p) => p.id)).toEqual(['p_pub_1'])
     cleanupHome()
 
     // 5. Once server marks shop verified (3+ distinct customers with back-and-forth chats), green ✓ Verified appears!
     const verifiedHomeContainer = document.createElement('div')
     const verifiedBundle = { ...publicBundle, verifiedShop: true, verifiedCustomerCount: 3 }
-    const cleanupVerifiedHome = renderHomeView(verifiedHomeContainer, {
-      getPublicShops(cb) {
-        cb([verifiedBundle])
-        return () => {}
-      }
-    })
+    const cleanupVerifiedHome = renderHomeView(
+      verifiedHomeContainer,
+      {
+        getPublicShops(cb) {
+          cb([verifiedBundle])
+          return () => {}
+        }
+      },
+      { shopSlug: 'camden-bikefix' }
+    )
     expect(verifiedHomeContainer.textContent).toContain('✓ Verified: Camden Bikefix')
     expect(
-      verifiedHomeContainer.querySelector('[data-testid="selected-shop-indicator"]').className
+      verifiedHomeContainer.querySelector('[data-testid="shop-storefront-badge"]').className
     ).toContain('shared-badge')
     cleanupVerifiedHome()
   })
@@ -694,35 +695,38 @@ describe('Public Shops, Map & Verification — publishing & verification', () =>
     })
 
     try {
-      const homeContainer = document.createElement('div')
-      const cleanupHome = renderHomeView(homeContainer, {
+      const { renderMapView } = await import('../views/MapView.js')
+      const mapContainer = document.createElement('div')
+      const cleanupMap = renderMapView(mapContainer, {
+        ukDirectoryShops: [],
         getPublicShops(cb) {
           cb([londonBundle, edinburghBundle])
           return () => {}
         }
       })
 
-      // Geolocation must NOT be requested on initial page load before opening the map
+      // Geolocation must NOT be requested on initial page load before clicking GPS
       expect(mockGeo).not.toHaveBeenCalled()
 
-      // Opening the Map asks for location and centralizes the map on the cyclist's location
-      homeContainer.querySelector('[data-testid="btn-toggle-shop-map"]').click()
+      // Clicking GPS asks for location and centralizes the map on the cyclist's location
+      mapContainer.querySelector('[data-testid="map-gps-btn"]').click()
       expect(mockGeo).toHaveBeenCalledTimes(1)
       await new Promise((r) => setTimeout(r, 20))
       expect(
-        homeContainer.querySelector('[data-testid="customer-shop-map"]')?.getAttribute('data-center-geohash')
+        mapContainer.querySelector('[data-testid="rider-shop-map-canvas"]')?.getAttribute('data-center-geohash')
       ).toBe(localFirst.getCustomerLocation().geohash)
 
       // Open Location panel & click Download Local Shops
-      homeContainer.querySelector('[data-testid="btn-toggle-customer-location"]').click()
-      homeContainer.querySelector('[data-testid="btn-download-local-shops"]').click()
-      await new Promise((r) => setTimeout(r, 80))
+      mapContainer.querySelector('[data-testid="map-location-btn"]').click()
+      mapContainer.querySelector('[data-testid="btn-download-local-shops"]').click()
 
       // Verified local London shop's public page & customer part were downloaded; faraway Edinburgh shop was NOT
-      expect(localFirst.state.shopPages.some((p) => p.id === 'sp_local_london')).toBe(true)
+      await vi.waitFor(() => {
+        expect(localFirst.state.shopPages.some((p) => p.id === 'sp_local_london')).toBe(true)
+        expect(localFirst.state.parts.some((p) => p.id === 'p_local_london')).toBe(true)
+      })
       expect(localFirst.state.shopPages.some((p) => p.id === 'sp_far_edinburgh')).toBe(false)
-      expect(localFirst.state.parts.some((p) => p.id === 'p_local_london')).toBe(true)
-      cleanupHome()
+      cleanupMap()
     } finally {
       Object.defineProperty(navigator, 'geolocation', {
         configurable: true,
@@ -803,17 +807,21 @@ describe('Public Shops, Map & Verification — publishing & verification', () =>
     expect(custContainer.querySelector('[data-testid="new-job-shop-select"]')).toBeNull()
     expect(custContainer.querySelector('[data-testid="new-job-shop-selector"]')).not.toBeNull()
 
-    // Shops without a Customer Menu cannot be selected by applying their bundle directly.
+    // Shops without a Customer Menu cannot be cached/applied for booking.
     const appliedNoMenu = await localFirst.applyPublicShopBundleForCustomer(ineligibleNoMenuBundle)
     expect(appliedNoMenu).toBe(false)
-    expect(localFirst.getSelectedShopId()).toBe('')
 
-    // The customer selects the shop from the customer homepage, then returns to the job form.
+    // The customer selects Soho Cycles inside the booking form (via /shop/soho-cycles/book)
     custContainer.querySelector('#btn-cancel-create').click()
     const shopImport = await localFirst.importPublicPartsForShop(publicBundle.shopId, publicBundle)
     expect(shopImport.partCount).toBe(1)
     cleanupJobs()
-    cleanupJobs = renderJobsView(custContainer, mockCustApp, {}, { section: 'new-job' })
+    cleanupJobs = renderJobsView(
+      custContainer,
+      mockCustApp,
+      { shopSlug: 'soho-cycles' },
+      { section: 'new-job' }
+    )
 
     expect(custContainer.querySelector('[data-testid="new-job-shop-select"]')).toBeNull()
     expect(custContainer.querySelector('[data-testid="new-job-shop-context"]').textContent).toContain(
@@ -832,12 +840,16 @@ describe('Public Shops, Map & Verification — publishing & verification', () =>
     expect(resultsText).toContain('Hydraulic Brake Bleed')
     expect(resultsText).not.toContain('Internal Press Tooling')
 
-    // Clearing the selected shop shows the inline shop selector page.
-    localFirst.setSelectedShop('')
+    // Clicking "Change shop" reopens the inline shop selector page; pick Soho Cycles again
+    custContainer.querySelector('[data-testid="btn-change-booking-shop"]').click()
     expect(custContainer.querySelector('[data-testid="new-job-shop-select"]')).toBeNull()
     expect(custContainer.querySelector('[data-testid="new-job-shop-selector"]')).not.toBeNull()
-    const reselect = await localFirst.importPublicPartsForShop(publicBundle.shopId, publicBundle)
-    expect(reselect.partCount).toBe(1)
+    custContainer.querySelector('[data-testid="btn-select-shop-shop_soho_cycles"]').click()
+    await vi.waitFor(() => {
+      expect(
+        custContainer.querySelector('[data-testid="new-job-part-results"]').textContent
+      ).toContain('Hydraulic Brake Bleed')
+    })
 
     // Customer stages the imported public part and saves the job
     custContainer.querySelector('#new-bike-make').value = 'Specialized'
@@ -852,8 +864,8 @@ describe('Public Shops, Map & Verification — publishing & verification', () =>
     expect(savedJob.shopId).toBe(publicBundle.shopId)
     expect(savedJob.shopName).toBe('Soho Cycles')
     expect(savedJob.services.some((s) => s.partId === 'p_soho_public')).toBe(true)
+    expect(localFirst.state.selectedShopId).toBeUndefined()
 
-    localFirst.setSelectedShop('')
     cleanupJobs()
     custContainer.remove()
   })
@@ -921,22 +933,20 @@ describe('Public Shops, Map & Verification — publishing & verification', () =>
     expect(localFirst.isShopEligibleForPublicMap(readyBundle)).toBe(true)
 
     localFirst.setRole('customer', { displayName: 'Pat' })
-    localFirst.setSelectedShop('')
-    const homeAfter = document.createElement('div')
-    const cleanupHomeAfter = renderHomeView(homeAfter, {
+    const mapAfter = document.createElement('div')
+    const { renderMapView } = await import('../views/MapView.js')
+    const cleanupMapAfter = renderMapView(mapAfter, {
+      ukDirectoryShops: [],
       getPublicShops(cb) {
         cb([readyBundle])
         return () => {}
       }
     })
-    const mapBtn = homeAfter.querySelector('[data-testid="btn-toggle-shop-map"]')
-    expect(mapBtn).not.toBeNull()
-    mapBtn.click()
-    const pin = homeAfter.querySelector('[data-testid="map-shop-pin-shop_hackney_spoke"]')
-    expect(pin).not.toBeNull()
-    expect(pin.textContent).toContain('Tue-Sat 09:30-18:00')
-    expect(pin.textContent).toContain('1 menu items')
-    cleanupHomeAfter()
+    const card = mapAfter.querySelector('[data-testid="map-active-shop-shop_hackney_spoke"]')
+    expect(card).not.toBeNull()
+    expect(card.textContent).toContain('Tue-Sat 09:30-18:00')
+    expect(card.textContent).toContain('1 menu items')
+    cleanupMapAfter()
   })
 
   it('associates a private shop-only part record with public parts and supports booking accept/reject with drop-off times', async () => {

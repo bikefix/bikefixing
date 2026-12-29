@@ -293,8 +293,6 @@ function genPayload(device, assignments, tombstoneFlags) {
       staffNames: [],
       roleNames: { shop: 'Owner' }
     },
-    selectedShopId: 'shop_test',
-    selectedShopPublicKey: 'owner_pk',
     jobs,
     bikes,
     customers,

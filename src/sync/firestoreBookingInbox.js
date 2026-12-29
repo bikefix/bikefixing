@@ -119,18 +119,6 @@ export function createFirestoreBookingInboxMethods(core) {
       const cleanExplicit = String(explicitKey || '').trim()
       if (cleanExplicit) return { bookingEncryptionPublicKey: cleanExplicit, ownerPublicKey: '' }
 
-      const selectedInfo = core.state?.selectedShopInfo
-      if (
-        selectedInfo &&
-        selectedInfo.shopId === shopId &&
-        String(selectedInfo.bookingEncryptionPublicKey || '').trim()
-      ) {
-        return {
-          bookingEncryptionPublicKey: String(selectedInfo.bookingEncryptionPublicKey).trim(),
-          ownerPublicKey: String(core.state?.selectedShopPublicKey || '').trim()
-        }
-      }
-
       if (typeof core.fetchPublicShopBundle === 'function') {
         const bundle = await core.fetchPublicShopBundle(shopId).catch(() => null)
         if (bundle && bundle.ownerPublicKey && bundle.bookingEncryptionPublicKey) {
@@ -293,7 +281,7 @@ export function createFirestoreBookingInboxMethods(core) {
         return { sent: false, reason: 'JOB_NOT_FOUND' }
       }
 
-      const shopId = String(options.shopId || job.shopId || core.getSelectedShopId() || '').trim()
+      const shopId = String(options.shopId || job.shopId || '').trim()
       if (!shopId) {
         return { sent: false, reason: 'NO_SHOP_ID' }
       }

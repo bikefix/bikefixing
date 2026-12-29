@@ -362,37 +362,12 @@ export async function onboardRole(page, baseUrl, role, displayName) {
   await waitForActiveRole(page)
 }
 
-export async function selectCustomerShopFromHome(page, baseUrl, shopId) {
-  const returnUrl = new URL(page.url())
-  const returnPath = `${returnUrl.pathname}${returnUrl.search}${returnUrl.hash}`
-  await page.goto(`${baseUrl}/?emulator=1`, { waitUntil: 'domcontentloaded' })
-  await page.waitForFunction(
-    () =>
-      window.HabitualCore &&
-      (window.HabitualCore.getSelectedShopId() ||
-        document.querySelector('[data-testid="customer-shop-select"]'))
-  )
-
-  const selectedShopId = await page.evaluate(() => window.HabitualCore?.getSelectedShopId() || '')
-  if (selectedShopId !== shopId) {
-    if (selectedShopId) {
-      await page.waitForSelector('[data-testid="btn-clear-selected-shop"]')
-      await page.click('[data-testid="btn-clear-selected-shop"]')
-    }
-    await page.waitForSelector('[data-testid="customer-shop-select"]')
-    await page.selectOption('[data-testid="customer-shop-select"]', shopId)
-    await page.waitForFunction(
-      (id) => window.HabitualCore?.getSelectedShopId() === id,
-      shopId
-    )
-  }
-
-  await page.goto(`${baseUrl}${returnPath}`, { waitUntil: 'domcontentloaded' })
-  if (returnUrl.pathname.startsWith('/shop/')) {
-    await page.waitForSelector('[data-testid="selected-shop-footer"]')
-  } else {
-    await waitForActiveRole(page)
-  }
+export async function selectBookingShop(page, shopId) {
+  await page.waitForSelector('[data-testid="new-job-shop-selector"]', { timeout: 15000 })
+  const btnSel = `[data-testid="btn-select-shop-${shopId}"]`
+  await page.waitForSelector(btnSel, { timeout: 15000 })
+  await page.click(btnSel)
+  await page.waitForSelector('#new-job-shop-context', { timeout: 15000 })
 }
 
 export async function waitForBookingDelivery(

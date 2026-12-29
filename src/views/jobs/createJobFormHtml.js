@@ -6,7 +6,7 @@ import { BOOKING_TRIAGE_ITEMS } from './RoleExtrasPanel.js'
 import { t } from '../../i18n/index.js'
 
 export function renderCreateJobFormHtml({
-  allBikes, allCustomers, explicitNewBikeForCustomer,
+  allBikes, allCustomers, bookingShopId = '', explicitNewBikeForCustomer,
   isCustomer, isShop, newJobCustomerSearchQuery, newJobPartSearchQuery,
   otherWorkshopBikes, prefillBikeColor, prefillCustomerEmail, prefillCustomerName,
   prefillCustomerPhone, prefillDropOff, prefillDue, prefillMake,
@@ -30,7 +30,7 @@ export function renderCreateJobFormHtml({
                 : ''
             }
             ${
-              isCustomer && localFirst.getSelectedShopId()
+              isCustomer && bookingShopId
                 ? (() => {
                     const profileName = String(localFirst.state?.profile?.displayName || '').trim()
                     const prefilledRiderName =
@@ -363,7 +363,7 @@ export function renderCreateJobFormHtml({
             `
                 : `
               <button type="button" id="btn-save-job" class="btn btn-primary" data-testid="btn-save-new-job">${escapeHtml(
-                isCustomer && localFirst.getSelectedShopId()
+                isCustomer && bookingShopId
                   ? t('jobs.create.send_booking_request')
                   : t('jobs.create.save_job')
               )}</button>

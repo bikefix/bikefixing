@@ -52,13 +52,13 @@ flowchart LR
 
 ## Step-by-Step Customer Journey
 
-### Step 1: Discover Local Bike Shops & Browse Storefront Pages (`/` & `/shop/:slug`)
+### Step 1: Discover Local Bike Shops & Browse Storefront Pages (`/map`, `/` & `/shop/:slug`)
 
-1. Open Bikefix to browse the storefront pages (by default showing the **Bikefix** storefront, or use the shop selector, map, or a shop's direct URL like `/shop/camden-cycles`).
-2. Click **Your Location** to optionally find shops near you:
+1. Open Bikefix on **`/`** for the default **Bikefix** storefront, tap the **Map** icon (**`/map`**) to discover nearby bike shops, or visit a shop's direct URL like `/shop/camden-cycles`.
+2. On **`/map`**, click **Location** to optionally find shops near you:
    - Click **Use My GPS**, type a **UK postcode / area name**, or enter an 8-character geohash and choose a search radius (`5 km` – `50 km`).
-   - Optionally tick **Update my location on every visit** or **Auto-download nearby shops' public content** for offline browsing.
-3. Click a bike shop on the map or in the selector to view its opening hours, storefront pages, and Customer Menu services.
+   - Optionally tick **Update location on each visit** or **Download nearby shop info automatically** for offline browsing.
+3. Click **View Shop** on any Bikefix shop to open its storefront (`/shop/:slug`), or click **Book** to jump straight into booking a repair (`/shop/:slug/book`). There is no global selected shop to manage or clear outside of booking.
 4. **Automatic tamper protection:** Every shop's public storefront, pages, Customer Menu items, and public booking encryption key are signed with that shop's **ECDSA P-256** cryptographic key. Your browser verifies those signatures automatically and rejects forged or tampered listings.
 5. **Optional direct chat:** Open a shop and use **Chat** to start an encrypted conversation without first creating a repair job. The conversation remains separate from your bike and repair history.
 
@@ -85,8 +85,8 @@ flowchart LR
 ### Step 3: Book a Repair & Send It Automatically to the Bike Shop (`/jobs` or `/jobs/new`)
 
 1. Click **`+ Job`** — or open a shop's direct booking URL (`/shop/:shopSlug/book`).
-2. Choose a **Bike Shop** from the dropdown.
-   - Cyclists do **not** have to maintain a personal parts list. Selecting a shop automatically loads that shop's ECDSA-verified **Customer Menu** — only the services and parts that shop has published, complete with prices, thumbnails, and formatted descriptions.
+2. Choose a **Bike Shop** inside the booking form (with search, map, and a **Change shop** button if you want to switch while booking). No shop selection is persisted globally once you leave or finish booking.
+   - Cyclists do **not** have to maintain a personal parts list. Picking a shop for a booking automatically loads that shop's ECDSA-verified **Customer Menu** — only the services and parts that shop has published, complete with prices, thumbnails, and formatted descriptions.
 3. Select one of your saved bikes (or create a new one), pick the services or parts you need, review the auto-calculated **Max price before contacting you** (default 10% above selected items until you edit it), add any notes about the issue, and enter **When can you bring the bike in?** (your requested drop-off time).
 4. Click **Send Booking Request**:
    - After saving a job, Bikefix also offers browser alerts via **`/notifications`** so you can choose which alerts to receive (`Bike Ready`, `Awaiting Cyclist`, `Messages`, `Booking Confirmation & Sign-Off`, and bicycle freewheel sound).
@@ -107,7 +107,7 @@ flowchart LR
 ### Step 4: Drop-Off Confirmation (or Scanning a Walk-In Tracking QR) (`/job/:id`)
 
 - **If you booked in-app (Step 3):**
-  - If the shop has **Instant Booking** enabled (marked with a **`⚡ Instant Booking`** badge on the map, shop footer, and booking form), your booking is confirmed immediately with your preferred drop-off time once verified against the shop's signed public policy — no Pending Approval wait. Even if the shop's workshop devices are temporarily offline, your confirmation is stamped server-side and the encrypted job imports directly as **Booked** when they reconnect; the shop can still **Reschedule** your confirmed drop-off time or **Cancel** with a reason, which updates your job live.
+  - If the shop has **Instant Booking** enabled (marked with a **`⚡ Instant Booking`** badge on the map, storefront header, and booking form), your booking is confirmed immediately with your preferred drop-off time once verified against the shop's signed public policy — no Pending Approval wait. Even if the shop's workshop devices are temporarily offline, your confirmation is stamped server-side and the encrypted job imports directly as **Booked** when they reconnect; the shop can still **Reschedule** your confirmed drop-off time or **Cancel** with a reason, which updates your job live.
   - Otherwise, the bike shop's Owner or Receptionist receives your booking live in **Pending Approval** and either:
     - **Accepts** with a **Shop Confirmed Drop-off Time** (both your requested time and the shop's confirmed time appear clearly with a green `✅ Accepted` banner — and the job automatically locks so **only the bike shop can edit** status, details, parts/labour, or workshop logs, while **Job Chat** stays completely open!), or
     - **Rejects** with a clear **Rejection Reason** (for example, if the workshop is fully booked).
@@ -162,7 +162,7 @@ Because Bikefix stores your data on your device by default, clearing your browse
 
 1. **Encrypted Cloud Backup & Multi-Device Sync:**
    - Enter a strong **Master Encryption Passphrase** and save it.
-   - Bikefix encrypts **every field** of your bikes, service history, jobs, saved shop selection, settings, and customer location with AES-256-GCM (`ENC:...`) and backs it up to your personal sync channel (`workshop_sync/{syncCode}`).
+   - Bikefix encrypts **every field** of your bikes, service history, jobs, settings, and customer location with AES-256-GCM (`ENC:...`) and backs it up to your personal sync channel (`workshop_sync/{syncCode}`).
    - To add a laptop, tablet, or replacement phone, toggle **Pair Another Device** and scan the offline **QR code** (or open the pairing link `#sync?code=...&pass=...`).
    - **What stays local vs. synced:** Only your device's **Role** and **Display Name** stay specific to each device; every bike, job, history entry, and preference syncs automatically across your paired devices.
 2. **Manual File Backup (`Export JSON Backup` / `Import Backup File`):**

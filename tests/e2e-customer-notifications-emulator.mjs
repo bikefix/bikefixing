@@ -22,7 +22,7 @@ import {
   startPreviewServer,
   createEmulatorPage,
   onboardRole,
-  selectCustomerShopFromHome,
+  selectBookingShop,
   setupAndPublishShop,
   selectJobDetailStatus,
   openJobMore
@@ -102,9 +102,9 @@ async function run() {
     await custPage.evaluate(() => localStorage.setItem('bikefix_use_firestore_emulator', 'true'))
 
     await onboardRole(custPage, server.baseUrl, 'customer', 'Jamie Notifications')
-    await selectCustomerShopFromHome(custPage, server.baseUrl, 'shop_camden_notify_cycles')
     await custPage.goto(`${server.baseUrl}/jobs/new?emulator=1`, { waitUntil: 'domcontentloaded' })
     await custPage.waitForSelector('[data-testid="create-job-panel"]')
+    await selectBookingShop(custPage, 'shop_camden_notify_cycles')
     await custPage.fill('#new-bike-make', 'Trek')
     await custPage.fill('#new-bike-model', 'Domane SL5')
     await custPage.click('[data-action="stage-new-job-part"]')

@@ -6,7 +6,7 @@ import { CryptoKeys } from '../crypto.js'
 import { renderJobsView } from '../views/JobsView.js'
 import { renderSyncView } from '../views/SyncView.js'
 import { renderHomeView } from '../views/HomeView.js'
-import { renderSelectedShopFooter } from '../views/viewUtils.js'
+import { renderMapView } from '../views/MapView.js'
 import { deduplicateDirectoryShops, parseDirectoryShopsText } from '../core/geoPricing.js'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -16,7 +16,7 @@ describe('Public Shops, Map & Verification — map discovery & directory', () =>
     resetTestEnv()
   })
 
-  it('shows all 6 bike shops on the map while displaying only the nearest 3 in the HomeView dropdown', async () => {
+  it('shows all 6 bike shops on MapView sorted nearest-first when customer location moves, while keeping HomeView free of a shop selector', async () => {
     const specs = [
       { id: 'shop_camden_cycles', name: 'Camden Cycles', gh: 'gcpvhv8t' },
       { id: 'shop_bloomsbury_bikeworks', name: 'Bloomsbury Bikeworks', gh: 'gcpvj5qn' },
@@ -57,47 +57,61 @@ describe('Public Shops, Map & Verification — map discovery & directory', () =>
     localFirst.setRole('customer', { displayName: 'Jordan' })
     localFirst.setCustomerLocation({ geohash: 'gcpvhv84', radiusKm: 30 })
 
-    const container = document.createElement('div')
-    const cleanup = renderHomeView(container, {
+    // HomeView has NO global shop selector dropdown or map bar
+    const homeEl = document.createElement('div')
+    const cleanupHome = renderHomeView(homeEl, {
       getPublicShops(cb) {
         cb(bundles)
         return () => {}
       }
     })
+    expect(homeEl.querySelector('[data-testid="customer-shop-select"]')).toBeNull()
+    expect(homeEl.querySelector('[data-testid="btn-toggle-shop-map"]')).toBeNull()
+    cleanupHome()
 
-    // Dropdown shows Default + nearest 3 to Camden (gcpvhv84)
-    const selectEl = container.querySelector('[data-testid="customer-shop-select"]')
-    const optionValues = Array.from(selectEl.querySelectorAll('option'))
-      .map((o) => o.value)
-      .filter(Boolean)
-    expect(optionValues).toEqual([
+    // MapView renders ALL 6 eligible bike shops sorted nearest-first to Camden (gcpvhv84)
+    const navigated = []
+    const mapContainer = document.createElement('div')
+    const cleanupMap = renderMapView(mapContainer, {
+      ukDirectoryShops: [],
+      router: { push: (url) => navigated.push(url) },
+      getPublicShops(cb) {
+        cb(bundles)
+        return () => {}
+      }
+    })
+    const camdenOrder = Array.from(
+      mapContainer.querySelectorAll('.map-shop-card-active')
+    ).map((el) => el.getAttribute('data-testid').replace('map-active-shop-', ''))
+    expect(camdenOrder.length).toBe(6)
+    expect(camdenOrder.slice(0, 3)).toEqual([
       'shop_camden_cycles',
       'shop_bloomsbury_bikeworks',
       'shop_hampstead_velo'
     ])
 
-    // Opening the Map renders ALL 6 eligible bike shop pins
-    container.querySelector('[data-testid="btn-toggle-shop-map"]').click()
-    const mapPins = container.querySelectorAll('[data-testid^="map-shop-pin-"]')
-    expect(mapPins.length).toBe(6)
-
-    // Moving customer location to Stratford (u10j0nf5) switches the dropdown to the new nearest 3
+    // Moving customer location to Stratford (u10j0nf5) re-sorts nearest-first
     localFirst.setCustomerLocation({ geohash: 'u10j0nf5', radiusKm: 30 })
-    const selectEl2 = container.querySelector('[data-testid="customer-shop-select"]')
-    const optionValues2 = Array.from(selectEl2.querySelectorAll('option'))
-      .map((o) => o.value)
-      .filter(Boolean)
-    expect(optionValues2).toEqual([
+    const stratfordOrder = Array.from(
+      mapContainer.querySelectorAll('.map-shop-card-active')
+    ).map((el) => el.getAttribute('data-testid').replace('map-active-shop-', ''))
+    expect(stratfordOrder.length).toBe(6)
+    expect(stratfordOrder.slice(0, 3)).toEqual([
       'shop_stratford_gears',
       'shop_forest_gate_repairs',
       'shop_hackney_marsh_cycles'
     ])
-    expect(container.querySelectorAll('[data-testid^="map-shop-pin-"]').length).toBe(6)
 
-    cleanup()
+    // Clicking View Shop navigates to /shop/:slug; clicking Book navigates to /shop/:slug/book
+    mapContainer.querySelector('[data-testid="map-view-shop-shop_stratford_gears"]').click()
+    mapContainer.querySelector('[data-testid="map-book-shop-shop_stratford_gears"]').click()
+    expect(navigated).toEqual(['/shop/stratford-gears', '/shop/stratford-gears/book'])
+    expect(localFirst.state.selectedShopId).toBeUndefined()
+
+    cleanupMap()
   })
 
-  it('loads compact geohash-first UK independent bike shops text list and deduplicates against active Bikefix shops on the map', async () => {
+  it('loads compact geohash-first UK independent bike shops text list and deduplicates against active Bikefix shops on MapView', async () => {
     const txtPath = path.resolve(process.cwd(), 'public/uk-independent-bike-shops.txt')
     const rawText = fs.readFileSync(txtPath, 'utf8')
     const directory = parseDirectoryShopsText(rawText)
@@ -121,7 +135,6 @@ describe('Public Shops, Map & Verification — map discovery & directory', () =>
     })
     const activeBundle = await localFirst.buildPublicShopShareBundle()
 
-    // Text format: `<8-char-geohash> <Shop Name>` per line
     const sampleDirText = [
       'gcpvhv88 Camden Cycles Ltd',
       'gcpvhv84 Renamed Same Address Shop',
@@ -130,26 +143,24 @@ describe('Public Shops, Map & Verification — map discovery & directory', () =>
     const deduped = deduplicateDirectoryShops(sampleDirText, [activeBundle])
     expect(deduped).toEqual([{ name: 'Biggar Bike Shed', geohash: 'gcvj2s1b' }])
 
+    localFirst.resetState()
     localFirst.setRole('customer', { displayName: 'Pat' })
-    localFirst.setSelectedShop('')
-    const homeEl = document.createElement('div')
-    const cleanup = renderHomeView(homeEl, {
+    const mapEl = document.createElement('div')
+    const cleanup = renderMapView(mapEl, {
       ukDirectoryShops: parseDirectoryShopsText(sampleDirText),
       getPublicShops(cb) {
         cb([activeBundle])
         return () => {}
       }
     })
-    homeEl.querySelector('[data-testid="btn-toggle-shop-map"]').click()
-    expect(homeEl.querySelectorAll('[data-testid^="map-shop-pin-"]').length).toBe(1)
-    expect(homeEl.querySelector('[data-testid="map-directory-summary"]')?.textContent).toContain(
+    expect(mapEl.querySelectorAll('.map-shop-card-active').length).toBe(1)
+    expect(mapEl.querySelector('[data-testid="map-directory-summary"]')?.textContent).toContain(
       '1 active Bikefix shop(s) · 1 UK independent bike shops'
     )
     cleanup()
   })
 
-  it('applies bike shop selection only to cyclists, while shop owners, receptionists, and mechanics always use their own workshop', async () => {
-    // 1. Build two distinct signed public shop bundles: Own Workshop ("Camden Cycles") and External ("Other Cycles")
+  it('keeps workshop staff locked to their own workshop while cyclists browse /shop/:slug without global shop selection', async () => {
     localFirst.setRole('shop', {
       displayName: 'Marcus Owner',
       shopName: 'Camden Cycles',
@@ -214,135 +225,173 @@ describe('Public Shops, Map & Verification — map discovery & directory', () =>
       }
     }
 
-    const footerEl = document.createElement('footer')
-    document.body.appendChild(footerEl)
+    for (const staffRole of ['shop', 'receptionist', 'mechanic']) {
+      localFirst.resetState()
+      localFirst.applyPayloadToState({ ...camdenSavedState, role: staffRole })
+      localFirst.setRole(staffRole, {
+        displayName: staffRole === 'shop' ? 'Marcus Owner' : `${staffRole} Staff`,
+        shopName: 'Camden Cycles',
+        shopId: 'shop_camden_cycles'
+      })
 
-    try {
-      // 2. Verify all three workshop staff roles: shop owner, receptionist, and mechanic
-      for (const staffRole of ['shop', 'receptionist', 'mechanic']) {
-        localFirst.resetState()
+      expect(localFirst.isWorkshopStaffRole()).toBe(true)
+      expect(localFirst.getActiveShopId()).toBe('shop_camden_cycles')
+      expect(await localFirst.applyPublicShopBundleForCustomer(otherBundle)).toBe(false)
+      expect(await localFirst.importPublicPartsForShop('shop_other_cycles', otherBundle)).toEqual({
+        imported: false,
+        shopId: '',
+        partCount: 0,
+        ownerPublicKey: '',
+        shopInfo: null
+      })
 
-        // Simulate a visitor who had previously selected an external shop before becoming workshop staff
-        await localFirst.applyPublicShopBundleForCustomer(otherBundle)
-        expect(localFirst.getSelectedShopId()).toBe('shop_other_cycles')
-        expect(renderSelectedShopFooter(footerEl, localFirst)).toBe(true)
+      // HomeView ignores external /shop/:slug deep-links for workshop staff
+      const homeEl = document.createElement('div')
+      const cleanupHome = renderHomeView(homeEl, mockApp, { shopSlug: 'other-cycles' })
+      expect(homeEl.querySelector('[data-testid="shop-storefront-header"]').style.display).toBe('none')
+      expect(
+        homeEl.querySelector('[data-testid="home-book-in-btn"]').getAttribute('href')
+      ).toBe('/shop/camden-cycles/book')
+      expect(homeEl.textContent).toContain('Camden Cycles Workshop')
+      expect(homeEl.textContent).not.toContain('Other Cycles Info')
+      expect(homeEl.textContent).toContain('Camden Private Draft')
+      expect(homeEl.querySelector('[data-testid="btn-edit-page-sp_own_camden_pub"]')).not.toBeNull()
+      cleanupHome()
 
-        // Hydrate their workshop data and switch into the staff role
-        localFirst.applyPayloadToState({
-          ...camdenSavedState,
-          role: staffRole,
-          selectedShopId: 'shop_other_cycles',
-          selectedShopPublicKey: otherBundle.ownerPublicKey,
-          selectedShopInfo: {
-            shopId: 'shop_other_cycles',
-            shopName: 'Other Cycles'
-          }
-        })
-        localFirst.setRole(staffRole, {
-          displayName: staffRole === 'shop' ? 'Marcus Owner' : `${staffRole} Staff`,
-          shopName: 'Camden Cycles',
-          shopId: 'shop_camden_cycles'
-        })
-
-        // Core getters ignore selectedShopId for workshop staff; mutators are no-ops
-        expect(localFirst.isWorkshopStaffRole()).toBe(true)
-        expect(localFirst.getActiveShopId()).toBe('shop_camden_cycles')
-        expect(localFirst.getSelectedShopId()).toBe('')
-        expect(localFirst.getSelectedShopPublicKey()).toBe('')
-        expect(localFirst.getSelectedShopInfo()).toBeNull()
-        expect(localFirst.setSelectedShop('shop_other_cycles', otherBundle.ownerPublicKey)).toBe('')
-        expect(await localFirst.applyPublicShopBundleForCustomer(otherBundle)).toBe(false)
-        expect(await localFirst.importPublicPartsForShop('shop_other_cycles', otherBundle)).toEqual({
-          imported: false,
-          shopId: '',
-          partCount: 0
-        })
-        expect(await localFirst.maybeAutoSelectDefaultShop([otherBundle], otherBundle.ownerPublicKey)).toBe(
-          false
-        )
-
-        // Persistent Selected Bike Shop footer MUST stay hidden for workshop staff
-        expect(renderSelectedShopFooter(footerEl, localFirst)).toBe(false)
-        expect(footerEl.style.display).toBe('none')
-        expect(document.body.classList.contains('has-selected-shop-footer')).toBe(false)
-
-        // HomeView hides cyclist shop selector/map/location, uses own shop pages & booking link,
-        // and ignores external /shop/:slug deep-links for shop selection
-        const homeEl = document.createElement('div')
-        const cleanupHome = renderHomeView(homeEl, mockApp, { shopSlug: 'other-cycles' })
-        expect(homeEl.querySelector('[data-testid="customer-shop-selector-bar"]').style.display).toBe(
-          'none'
-        )
-        expect(homeEl.querySelector('[data-testid="customer-shop-select"]')).toBeNull()
-        expect(homeEl.querySelector('[data-testid="btn-toggle-shop-map"]')).toBeNull()
-        expect(homeEl.querySelector('[data-testid="btn-toggle-customer-location"]')).toBeNull()
-        expect(
-          homeEl.querySelector('[data-testid="home-book-in-btn"]').getAttribute('href')
-        ).toBe('/shop/camden-cycles/book')
-        expect(homeEl.textContent).toContain('Camden Cycles Workshop')
-        expect(homeEl.textContent).not.toContain('Other Cycles Info')
-        expect(homeEl.textContent).toContain('Camden Private Draft')
-        expect(homeEl.querySelector('[data-testid="btn-edit-page-sp_own_camden_pub"]')).not.toBeNull()
-        cleanupHome()
-
-        // JobsView booking route deep-link to an external shop does NOT switch staff away from their own workshop
-        const jobsEl = document.createElement('div')
-        const cleanupJobs = renderJobsView(
-          jobsEl,
-          mockApp,
-          { shopSlug: 'other-cycles' },
-          { section: 'new-job' }
-        )
-        expect(localFirst.getSelectedShopId()).toBe('')
-        cleanupJobs()
-
-        // SyncView hides Select/Selected on cached external shops and protects own workshop for ALL staff roles
-        const idbStore = { shop_public: [camdenBundle, otherBundle] }
-        const mockSimpleIDB = {
-          get: async (k) => idbStore[k],
-          set: async (k, v) => {
-            idbStore[k] = v
-          }
+      // SyncView hides Select/Selected on cached external shops and protects own workshop
+      const idbStore = { shop_public: [camdenBundle, otherBundle] }
+      const mockSimpleIDB = {
+        get: async (k) => idbStore[k],
+        set: async (k, v) => {
+          idbStore[k] = v
         }
-        expect(localFirst.getCachedShops(idbStore.shop_public).map((s) => s.shopId)).toEqual([
-          'shop_other_cycles'
-        ])
-        const syncEl = document.createElement('div')
-        const cleanupSync = renderSyncView(syncEl, { SimpleIDB: mockSimpleIDB })
-        await new Promise((r) => setTimeout(r, 60))
-        expect(syncEl.querySelector('[data-action="select-cached-shop"]')).toBeNull()
-        expect(syncEl.querySelector('[data-testid="cached-shop-selected-badge"]')).toBeNull()
-        cleanupSync()
-
-        // Clearing external cache preserves own shop's parts & pages for owner, receptionist, AND mechanic
-        await localFirst.clearAllCachedShops(mockSimpleIDB)
-        expect(localFirst.state.parts.some((p) => p.shopId === 'shop_camden_cycles')).toBe(true)
-        expect(localFirst.state.shopPages.some((p) => p.shopId === 'shop_camden_cycles')).toBe(true)
-        expect(idbStore.shop_public.map((b) => b.shopId)).toEqual(['shop_camden_cycles'])
       }
+      expect(localFirst.getCachedShops(idbStore.shop_public).map((s) => s.shopId)).toEqual([
+        'shop_other_cycles'
+      ])
+      const syncEl = document.createElement('div')
+      const cleanupSync = renderSyncView(syncEl, { SimpleIDB: mockSimpleIDB })
+      await new Promise((r) => setTimeout(r, 60))
+      expect(syncEl.querySelector('[data-action="select-cached-shop"]')).toBeNull()
+      expect(syncEl.querySelector('[data-testid="cached-shop-selected-badge"]')).toBeNull()
+      cleanupSync()
 
-      // 3. Switching to Cyclist ('customer') re-enables bike shop selection, selector UI, and footer
-      localFirst.setRole('customer', { displayName: 'Alex Cyclist' })
-      expect(localFirst.isWorkshopStaffRole()).toBe(false)
-      expect(await localFirst.applyPublicShopBundleForCustomer(otherBundle)).toBe(true)
-      expect(localFirst.getSelectedShopId()).toBe('shop_other_cycles')
-      expect(renderSelectedShopFooter(footerEl, localFirst)).toBe(true)
-      expect(footerEl.querySelector('[data-testid="selected-shop-footer-name"]').textContent).toBe(
-        'Other Cycles'
+      await localFirst.clearAllCachedShops(mockSimpleIDB)
+      expect(localFirst.state.parts.some((p) => p.shopId === 'shop_camden_cycles')).toBe(true)
+      expect(localFirst.state.shopPages.some((p) => p.shopId === 'shop_camden_cycles')).toBe(true)
+      expect(idbStore.shop_public.map((b) => b.shopId)).toEqual(['shop_camden_cycles'])
+    }
+
+    // Switching to Cyclist: visiting /shop/other-cycles shows that storefront without persisting global selection
+    localFirst.setRole('customer', { displayName: 'Alex Cyclist' })
+    expect(localFirst.isWorkshopStaffRole()).toBe(false)
+    expect(await localFirst.applyPublicShopBundleForCustomer(otherBundle)).toBe(true)
+    expect(localFirst.state.selectedShopId).toBeUndefined()
+
+    const cyclistStorefront = document.createElement('div')
+    const cleanupStorefront = renderHomeView(cyclistStorefront, mockApp, {
+      shopSlug: 'other-cycles'
+    })
+    expect(
+      cyclistStorefront.querySelector('[data-testid="shop-storefront-header"]').style.display
+    ).toBe('')
+    expect(cyclistStorefront.textContent).toContain('Other Cycles Info')
+    expect(
+      cyclistStorefront.querySelector('[data-testid="home-book-in-btn"]').getAttribute('href')
+    ).toBe('/shop/other-cycles/book')
+    cleanupStorefront()
+
+    // Visiting main '/' shows no shop storefront header and links Book In to /jobs/new
+    const cyclistMain = document.createElement('div')
+    const cleanupMain = renderHomeView(cyclistMain, mockApp)
+    expect(cyclistMain.querySelector('[data-testid="shop-storefront-header"]').style.display).toBe(
+      'none'
+    )
+    expect(cyclistMain.querySelector('[data-testid="home-book-in-btn"]').getAttribute('href')).toBe(
+      '/jobs/new'
+    )
+    cleanupMain()
+  })
+
+  it('scopes bike shop selection strictly to the booking form on /jobs/new (select, change, cancel/save leave no global state)', async () => {
+    localFirst.setRole('shop', {
+      displayName: 'Owner A',
+      shopName: 'Alpha Cycles',
+      currency: 'EUR',
+      geohash: 'gcpvj0du',
+      openingHours: 'Mon-Fri 09:00-18:00'
+    })
+    await localFirst.savePart({
+      id: 'p_alpha_1',
+      title: 'Alpha Tune',
+      itemPrice: 10,
+      labourPrice: 20,
+      customerSelectable: true
+    })
+    const alphaBundle = await localFirst.buildPublicShopShareBundle()
+
+    localFirst.resetState()
+    CryptoKeys._cachedKeyPair = null
+    localFirst.setRole('shop', {
+      displayName: 'Owner B',
+      shopName: 'Beta Bikes',
+      currency: 'GBP',
+      geohash: 'gcpvj0du',
+      openingHours: 'Mon-Sat 09:00-18:00'
+    })
+    await localFirst.savePart({
+      id: 'p_beta_1',
+      title: 'Beta Service',
+      itemPrice: 5,
+      labourPrice: 15,
+      customerSelectable: true
+    })
+    const betaBundle = await localFirst.buildPublicShopShareBundle()
+
+    localFirst.resetState()
+    localFirst.setRole('customer', { displayName: 'Casey Rider' })
+
+    const el = document.createElement('div')
+    document.body.appendChild(el)
+    const cleanup = renderJobsView(
+      el,
+      {
+        getPublicShops(cb) {
+          cb([alphaBundle, betaBundle])
+          return () => {}
+        }
+      },
+      {},
+      { section: 'new-job' }
+    )
+    try {
+      // Inline shop selector shows both shops
+      expect(el.querySelector('[data-testid="new-job-shop-selector"]')).not.toBeNull()
+      el.querySelector('[data-testid="btn-select-shop-shop_alpha_cycles"]').click()
+
+      await new Promise((r) => setTimeout(r, 30))
+      expect(el.querySelector('[data-testid="new-job-shop-context"]').textContent).toContain(
+        'Alpha Cycles'
       )
+      expect(el.querySelector('#btn-save-job').textContent).toContain('Send Booking Request')
+      expect(el.querySelector('[data-testid="new-job-part-results"]').textContent).toContain('€')
 
-      const cyclistHome = document.createElement('div')
-      const cleanupCyclistHome = renderHomeView(cyclistHome, mockApp)
-      expect(
-        cyclistHome.querySelector('[data-testid="customer-shop-selector-bar"]').style.display
-      ).toBe('')
-      expect(cyclistHome.textContent).toContain('Other Cycles Info')
-      expect(
-        cyclistHome.querySelector('[data-testid="home-book-in-btn"]').getAttribute('href')
-      ).toBe('/shop/other-cycles/book')
-      cleanupCyclistHome()
+      // Change shop mid-booking
+      el.querySelector('[data-testid="btn-change-booking-shop"]').click()
+      expect(el.querySelector('[data-testid="new-job-shop-selector"]')).not.toBeNull()
+      el.querySelector('[data-testid="btn-select-shop-shop_beta_bikes"]').click()
+      await new Promise((r) => setTimeout(r, 30))
+      expect(el.querySelector('[data-testid="new-job-shop-context"]').textContent).toContain(
+        'Beta Bikes'
+      )
+      expect(el.querySelector('[data-testid="new-job-part-results"]').textContent).toContain('£')
+
+      // No global shop selection persisted
+      expect(localFirst.state.selectedShopId).toBeUndefined()
+      expect(localFirst.getPayloadFromState().selectedShopId).toBeUndefined()
     } finally {
-      footerEl.remove()
+      cleanup()
+      el.remove()
     }
   })
 })

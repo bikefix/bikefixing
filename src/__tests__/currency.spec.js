@@ -84,15 +84,10 @@ describe('Multi-currency formatting, parsing & shop currency propagation', () =>
     expect(invoiceHtml).toContain('120,00')
     expect(invoiceHtml).toContain('zł')
 
-    // Switch to customer viewing a Euro shop
+    // Switch to customer viewing a Euro shop (currency resolved from job/shop object, no global selected shop)
     localFirst.setRole('customer', { displayName: 'Anna' })
-    localFirst.setSelectedShop('berlin_bikes', '', [], {
-      shopId: 'berlin_bikes',
-      shopName: 'Berlin Bikes',
-      currency: 'EUR'
-    })
-    expect(localFirst.getShopCurrency()).toBe('EUR')
-    // A job from a PLN shop still reports PLN even while another shop is selected
+    expect(localFirst.getShopCurrency({ shopId: 'berlin_bikes', currency: 'EUR' })).toBe('EUR')
+    // A job from a PLN shop still reports PLN
     expect(localFirst.getShopCurrency(job)).toBe('PLN')
   })
 })

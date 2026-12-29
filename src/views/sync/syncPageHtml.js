@@ -613,10 +613,6 @@ export function renderSyncPageHtml({
                         )}</p>`
                       : cachedShops
                           .map((shop) => {
-                            const canSelect =
-                              !isStaffRole &&
-                              !shop.isSelected &&
-                              localFirst.hasCustomerMenu(shop)
                             const metaBits = [
                               `${shop.cachedPartsCount || shop.publicPartCount} menu item(s)`,
                               `${shop.cachedPagesCount} page(s)`,
@@ -636,16 +632,10 @@ export function renderSyncPageHtml({
                                   <div style="display:flex; align-items:center; flex-wrap:wrap; gap:6px;">
                                     <strong>${escapeHtml(shop.shopName)}</strong>
                                     ${shop.verifiedShop ? `<span class="shared-badge" data-testid="cached-shop-verified-badge">&#10003; ${escapeHtml(t('home.verified'))}</span>` : ''}
-                                    ${!isStaffRole && shop.isSelected ? `<span class="local-badge" data-testid="cached-shop-selected-badge">${escapeHtml(t('sync.selected_badge'))}</span>` : ''}
                                   </div>
                                   <div class="panel-hint" style="margin: 3px 0 0 0;">${escapeHtml(metaBits)}</div>
                                 </div>
                                 <div style="display:flex; flex-wrap:wrap; gap:6px; flex-shrink:0;">
-                                  ${
-                                    canSelect
-                                      ? `<button type="button" class="btn btn-primary btn-sm" data-action="select-cached-shop" data-shop-id="${escapeAttr(shop.shopId)}">${escapeHtml(t('sync.select_btn'))}</button>`
-                                      : ''
-                                  }
                                   ${
                                     !isStaffRole
                                       ? `<a href="${escapeAttr(getShopStorefrontPath(shop.shopId))}" class="btn btn-secondary btn-sm">${escapeHtml(t('notifications.view_link'))}</a>`
@@ -911,7 +901,7 @@ export function renderSyncPageHtml({
                         label: t('sync.import_settings_label'),
                         available: s.hasSettings,
                         detail: s.hasSettings
-                          ? 'Selected shop, location & UI preferences'
+                          ? 'Location & UI preferences'
                           : t('sync.import_none_in_file')
                       },
                       {

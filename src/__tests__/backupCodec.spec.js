@@ -26,7 +26,6 @@ function makeSamplePayload(ownerKp = null) {
       openingHours: 'Mon-Sat 09:00-18:00',
       phone: '+44 20 7946 0001'
     },
-    selectedShopId: 'shop_camden_cycles',
     dayBoundaryMode: '4am',
     allPreferences: { sortOrder: 'manual', showCount: true },
     syncSettings: {

@@ -47,7 +47,7 @@ export function renderCheckInView(container, app, params = {}) {
   const rawSlug = params.shopSlug || mergedQuery.shop || ''
   const deskToken = String(mergedQuery.t || mergedQuery.token || '').trim()
   const deskCode = deskToken ? extractDeskCodeFromToken(deskToken) : ''
-  const shopId = slugToShopId(rawSlug) || String(localFirst.getSelectedShopId() || '').trim()
+  const shopId = slugToShopId(rawSlug)
   const hashFallback = parseCheckInHashFallback()
   // Keep LAN server URL purely ephemeral in memory for this check-in session (never persisted or trusted as user sync server)
   const temporaryLanUrl = hashFallback.lanUrl || sanitizeLanUrl(mergedQuery.lan || '')
@@ -63,27 +63,12 @@ export function renderCheckInView(container, app, params = {}) {
 
   let shopName =
     hashFallback.shopName ||
-    (localFirst.state?.selectedShopInfo?.shopId === shopId
-      ? localFirst.state.selectedShopInfo.shopName
-      : '') ||
     fallbackNameFromSlug ||
     'Bike Shop'
-  let shopOpeningHours =
-    localFirst.state?.selectedShopInfo?.shopId === shopId
-      ? localFirst.state.selectedShopInfo.openingHours || ''
-      : ''
-  let shopPhone =
-    localFirst.state?.selectedShopInfo?.shopId === shopId
-      ? localFirst.state.selectedShopInfo.phone || ''
-      : ''
-  let ownerPublicKey =
-    hashFallback.ownerPublicKey ||
-    (localFirst.state?.selectedShopId === shopId ? localFirst.state?.selectedShopPublicKey || '' : '')
-  let bookingEncryptionPublicKey =
-    hashFallback.bookingEncryptionPublicKey ||
-    (localFirst.state?.selectedShopInfo?.shopId === shopId
-      ? localFirst.state.selectedShopInfo.bookingEncryptionPublicKey || ''
-      : '')
+  let shopOpeningHours = ''
+  let shopPhone = ''
+  let ownerPublicKey = hashFallback.ownerPublicKey || ''
+  let bookingEncryptionPublicKey = hashFallback.bookingEncryptionPublicKey || ''
   let shopVerified = false
   let loadingShop = Boolean(shopId && !bookingEncryptionPublicKey)
   let claimingTicket = false
@@ -174,16 +159,6 @@ export function renderCheckInView(container, app, params = {}) {
         displayName:
           localFirst.state.profile?.displayName || cleanName || 'Walk-In Cyclist'
       }
-    }
-
-    if (shopId && !localFirst.isWorkshopStaffRole()) {
-      localFirst.setSelectedShop(shopId, ownerPublicKey || '', [], {
-        shopId,
-        shopName,
-        openingHours: shopOpeningHours,
-        phone: shopPhone,
-        ...(bookingEncryptionPublicKey ? { bookingEncryptionPublicKey } : {})
-      })
     }
   }
 

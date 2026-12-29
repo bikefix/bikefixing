@@ -35,9 +35,6 @@ export function splitPayloadIntoBuckets(payload, currentYear = CURRENT_YEAR) {
       updatedAt,
       role: src.role || null,
       profile: src.profile ? { ...src.profile } : {},
-      selectedShopId: src.selectedShopId || '',
-      selectedShopPublicKey: src.selectedShopPublicKey || '',
-      ...(src.selectedShopInfo ? { selectedShopInfo: { ...src.selectedShopInfo } } : {}),
       customerLocation: src.customerLocation ? { ...src.customerLocation } : undefined,
       jobs: jobsList,
       deletedJobIds: deletedJobs,
@@ -181,9 +178,6 @@ export function assembleBucketsIntoPayload(bucketMap = {}, currentYear = CURRENT
     updatedAt,
     role: jobsB.role || null,
     profile: mergedProfile,
-    selectedShopId: jobsB.selectedShopId || '',
-    selectedShopPublicKey: jobsB.selectedShopPublicKey || '',
-    ...(jobsB.selectedShopInfo ? { selectedShopInfo: { ...jobsB.selectedShopInfo } } : {}),
     ...(jobsB.customerLocation ? { customerLocation: { ...jobsB.customerLocation } } : {}),
     jobs: jobsList,
     deletedJobIds,
@@ -789,18 +783,6 @@ export function mergeStatePayloads(
     deletedPartIds: mergedDeletedPartIds,
     deletedShopPageIds: mergedDeletedShopPageIds,
     deletedJobIds: mergedDeletedHabitIds,
-    selectedShopId: remoteIsNewer
-      ? remotePayload.selectedShopId || localPayload.selectedShopId || ''
-      : localPayload.selectedShopId || remotePayload.selectedShopId || '',
-    selectedShopPublicKey: remoteIsNewer
-      ? remotePayload.selectedShopPublicKey || localPayload.selectedShopPublicKey || ''
-      : localPayload.selectedShopPublicKey || remotePayload.selectedShopPublicKey || '',
-    ...(() => {
-      const info = remoteIsNewer
-        ? remotePayload.selectedShopInfo || localPayload.selectedShopInfo || null
-        : localPayload.selectedShopInfo || remotePayload.selectedShopInfo || null
-      return info ? { selectedShopInfo: info } : {}
-    })(),
     bikes: [],
     customers: [],
     parts: [],
@@ -1561,9 +1543,6 @@ export function computeSharedDataHash(data) {
   delete shared.remoteHashHistory
   delete shared.wrappedShopOwnerKeypair
   delete shared.updateLog
-  if (!shared.selectedShopInfo) {
-    delete shared.selectedShopInfo
-  }
   if (Array.isArray(shared.parts)) {
     shared.parts = sortById(shared.parts)
   }

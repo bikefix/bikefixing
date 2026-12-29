@@ -73,9 +73,6 @@ const KNOWN_TOMBSTONE_KEYS = [
 ]
 
 const KNOWN_SETTINGS_KEYS = [
-  'selectedShopId',
-  'selectedShopPublicKey',
-  'selectedShopInfo',
   'customerLocation',
   'selectedJobId',
   'selectedYear',

@@ -20,7 +20,7 @@ import {
   startPreviewServer,
   createEmulatorPage,
   onboardRole,
-  selectCustomerShopFromHome,
+  selectBookingShop,
   waitForEmulatorDoc,
   waitForActiveRole,
   clickContextMenuItem,
@@ -104,10 +104,8 @@ async function run() {
     await custPage.click('[data-testid="btn-save-bike"]')
     await custPage.waitForSelector('[data-action="new-job-for-bike"]')
 
-    await selectCustomerShopFromHome(custPage, server.baseUrl, 'shop_instant_cycles')
-    await custPage.waitForSelector('[data-testid="selected-shop-instant-booking-badge"]')
-
     await custPage.click('[data-action="new-job-for-bike"]')
+    await selectBookingShop(custPage, 'shop_instant_cycles')
     await custPage.waitForSelector('[data-testid="booking-form-instant-badge"]')
     await custPage.waitForFunction(() =>
       (document.querySelector('[data-testid="new-job-part-results"]')?.textContent || '').includes(

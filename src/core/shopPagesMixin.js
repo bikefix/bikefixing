@@ -72,11 +72,11 @@ export class ShopPagesMethods {
       .sort((a, b) => (Number(a.Weight) || 0) - (Number(b.Weight) || 0))
   }
 
-  getVerifiedShopPages(shopId = null, extraPages = []) {
+  getVerifiedShopPages(shopId = null, extraPages = [], expectedPublicKey = '') {
     const pages = this.getShopPages(shopId, extraPages)
-    const selectedPk = this.getSelectedShopPublicKey()
-    if (!selectedPk) return pages
-    return pages.filter((sp) => this._checkOrQueueShopItemVerification('page', sp, selectedPk))
+    const pk = String(expectedPublicKey || '').trim()
+    if (!pk) return pages
+    return pages.filter((sp) => this._checkOrQueueShopItemVerification('page', sp, pk))
   }
 
   getAvailableShops(extraPages = []) {
@@ -141,108 +141,6 @@ export class ShopPagesMethods {
       .sort((a, b) => a.shopName.localeCompare(b.shopName))
   }
 
-  setSelectedShop(shopId, publicKey = '', extraPages = [], shopMeta = null) {
-    if (!this.state) this.state = createInitialState()
-    if (this.isWorkshopStaffRole()) {
-      return ''
-    }
-    const prevSelectedId = String(this.state.selectedShopId || '').trim()
-    const cleanId = String(shopId || '').trim()
-    this.state.selectedShopId = cleanId
-    const found = cleanId
-      ? this.getAvailableShops(extraPages).find((s) => s.shopId === cleanId)
-      : null
-    let resolvedPk = String(publicKey || '').trim()
-    if (!resolvedPk && found && found.publicKey) {
-      resolvedPk = found.publicKey
-    }
-    const isDefaultBikefixId =
-      cleanId === DEFAULT_SHOP_ID || cleanId.toLowerCase() === DEFAULT_SHOP_NAME
-    if (isDefaultBikefixId && !resolvedPk && !this.isLocalTestOrEmulatorEnv()) {
-      resolvedPk = DEFAULT_SHOP_PUBLIC_KEY
-    }
-    this.state.selectedShopPublicKey = cleanId ? resolvedPk : ''
-    if (!cleanId) {
-      this.state.selectedShopInfo = null
-      if (prevSelectedId) {
-        this.state.defaultShopDismissed = true
-      }
-    } else {
-      const prevInfo =
-        this.state.selectedShopInfo && this.state.selectedShopInfo.shopId === cleanId
-          ? this.state.selectedShopInfo
-          : null
-      const meta = shopMeta && typeof shopMeta === 'object' ? shopMeta : {}
-      const resolvedName =
-        String(meta.shopName || '').trim() ||
-        (found?.shopName && found.shopName !== cleanId ? found.shopName : '') ||
-        String(prevInfo?.shopName || '').trim() ||
-        (isDefaultBikefixId ? DEFAULT_SHOP_NAME : '') ||
-        found?.shopName ||
-        cleanId
-      const resolvedVerifiedCount =
-        meta.verifiedCustomerCount !== undefined
-          ? Number(meta.verifiedCustomerCount) || 0
-          : Number(prevInfo?.verifiedCustomerCount) || 0
-      const resolvedVerifiedShop =
-        meta.verifiedShop !== undefined
-          ? Boolean(meta.verifiedShop)
-          : Boolean(prevInfo?.verifiedShop) || resolvedVerifiedCount >= 3
-      const resolvedInstantEnabled =
-        meta.instantBookingEnabled !== undefined
-          ? Boolean(meta.instantBookingEnabled)
-          : Boolean(prevInfo?.instantBookingEnabled)
-      const resolvedInstantSince =
-        meta.instantBookingSince !== undefined
-          ? String(meta.instantBookingSince || '').trim()
-          : resolvedInstantEnabled
-            ? String(prevInfo?.instantBookingSince || '').trim()
-            : ''
-      const resolvedInstantUpdatedAt =
-        meta.instantBookingUpdatedAt !== undefined
-          ? Number(meta.instantBookingUpdatedAt || 0) || 0
-          : Number(prevInfo?.instantBookingUpdatedAt || 0) || 0
-      this.state.selectedShopInfo = {
-        shopId: cleanId,
-        shopName: resolvedName,
-        openingHours:
-          String(meta.openingHours || '').trim() || String(prevInfo?.openingHours || '').trim(),
-        phone: String(meta.phone || '').trim() || String(prevInfo?.phone || '').trim(),
-        ...(String(meta.currency || '').trim() || String(prevInfo?.currency || '').trim()
-          ? {
-              currency: String(meta.currency || prevInfo?.currency || '')
-                .trim()
-                .toUpperCase()
-            }
-          : {}),
-        geohash:
-          normalizeGeohash(meta.geohash || '', 8) ||
-          normalizeGeohash(found?.geohash || '', 8) ||
-          normalizeGeohash(prevInfo?.geohash || '', 8),
-        ...(String(meta.bookingEncryptionPublicKey || '').trim() ||
-        String(prevInfo?.bookingEncryptionPublicKey || '').trim()
-          ? {
-              bookingEncryptionPublicKey:
-                String(meta.bookingEncryptionPublicKey || '').trim() ||
-                String(prevInfo?.bookingEncryptionPublicKey || '').trim()
-            }
-          : {}),
-        instantBookingEnabled: resolvedInstantEnabled,
-        instantBookingSince: resolvedInstantSince,
-        instantBookingUpdatedAt: resolvedInstantUpdatedAt,
-        verifiedShop: resolvedVerifiedShop,
-        verifiedCustomerCount: resolvedVerifiedCount
-      }
-    }
-    this.saveState(true)
-    this.emitChange('selected_shop', {
-      shopId: this.state.selectedShopId,
-      publicKey: this.state.selectedShopPublicKey,
-      shopInfo: this.state.selectedShopInfo
-    })
-    return this.state.selectedShopId
-  }
-
   isLocalTestOrEmulatorEnv() {
     if (typeof import.meta !== 'undefined' && import.meta.env && import.meta.env.MODE === 'test') {
       return true
@@ -263,15 +161,11 @@ export class ShopPagesMethods {
     return false
   }
 
-  isDefaultShopDismissed() {
-    return Boolean(this.state?.defaultShopDismissed)
-  }
-
   /**
    * Locate the default 'bikefix' public shop bundle.
    * Always matches the pinned DEFAULT_SHOP_PUBLIC_KEY first (cryptographic identity).
    * In local emulator / Vitest environments only, falls back to matching shop_bikefix
-   * so ephemeral-key tests can exercise the default-shop transition.
+   * so ephemeral-key tests can exercise the default-shop storefront.
    */
   findDefaultBikefixBundle(
     publicShops = [],
@@ -296,69 +190,6 @@ export class ShopPagesMethods {
             String(b.shopId || '').trim().toLowerCase() === DEFAULT_SHOP_NAME)
       ) || null
     )
-  }
-
-  /**
-   * Automatically select the pinned default 'bikefix' shop for visitors and customers
-   * when no shop is currently selected and the user has not dismissed it.
-   * Requires a cryptographically valid bundle signed by DEFAULT_SHOP_PUBLIC_KEY
-   * with at least 1 verified Customer Menu item.
-   */
-  async maybeAutoSelectDefaultShop(
-    publicShops = [],
-    expectedPubKey = DEFAULT_SHOP_PUBLIC_KEY,
-    allowUnpinnedFallback = this.isLocalTestOrEmulatorEnv()
-  ) {
-    if (!this.state) this.loadState()
-    if (this.getSelectedShopId()) return false
-    if (this.isDefaultShopDismissed()) return false
-    if (this.isWorkshopStaffRole()) return false
-
-    const bundle = this.findDefaultBikefixBundle(publicShops, expectedPubKey, allowUnpinnedFallback)
-    if (!bundle || !this.hasCustomerMenu(bundle)) return false
-    return this.applyPublicShopBundleForCustomer(bundle)
-  }
-
-  getSelectedShopId() {
-    if (this.isWorkshopStaffRole()) return ''
-    return String(this.state?.selectedShopId || '').trim()
-  }
-
-  getSelectedShopPublicKey() {
-    if (this.isWorkshopStaffRole()) return ''
-    return String(this.state?.selectedShopPublicKey || '').trim()
-  }
-
-  getSelectedShopInfo() {
-    if (this.isWorkshopStaffRole()) return null
-    const shopId = this.getSelectedShopId()
-    if (!shopId) return null
-    const stored =
-      this.state?.selectedShopInfo && this.state.selectedShopInfo.shopId === shopId
-        ? this.state.selectedShopInfo
-        : null
-    const found = this.getAvailableShops().find((s) => s.shopId === shopId) || null
-    const shopName =
-      String(stored?.shopName || '').trim() ||
-      String(found?.shopName || '').trim() ||
-      shopId
-    const verifiedCustomerCount = Number(stored?.verifiedCustomerCount || 0) || 0
-    return {
-      shopId,
-      shopName,
-      openingHours: String(stored?.openingHours || '').trim(),
-      phone: String(stored?.phone || '').trim(),
-      geohash: normalizeGeohash(stored?.geohash || found?.geohash || '', 8),
-      publicKey: this.getSelectedShopPublicKey(),
-      ...(stored?.bookingEncryptionPublicKey
-        ? { bookingEncryptionPublicKey: String(stored.bookingEncryptionPublicKey).trim() }
-        : {}),
-      instantBookingEnabled: Boolean(stored?.instantBookingEnabled),
-      instantBookingSince: String(stored?.instantBookingSince || '').trim(),
-      instantBookingUpdatedAt: Number(stored?.instantBookingUpdatedAt || 0) || 0,
-      verifiedShop: Boolean(stored?.verifiedShop) || verifiedCustomerCount >= 3,
-      verifiedCustomerCount
-    }
   }
 
   async _publishShopPageToFirestore(page) {

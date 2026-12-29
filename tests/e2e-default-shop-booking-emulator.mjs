@@ -21,6 +21,7 @@ import {
   createEmulatorPage,
   waitForEmulatorDoc,
   selectJobDetailStatus,
+  selectBookingShop,
   waitForActiveRole,
   clickContextMenuItem,
   clickStatusNav,
@@ -115,29 +116,28 @@ async function run() {
     const { context: visCtx, page: visPage } = await createEmulatorPage(browser)
     await visPage.goto(`${server.baseUrl}/?emulator=1`, { waitUntil: 'domcontentloaded' })
 
-    // Fresh visitor lands on "/" with NO manual shop selection:
-    // default `bikefix` is auto-selected and Book In points to `/shop/bikefix/book`.
+    // Fresh visitor lands on "/" with NO global shop selection:
+    // default `bikefix` renders its storefront pages and Book In points to `/jobs/new`.
     await visPage.waitForFunction(
       () => {
         const bookBtn = document.querySelector('[data-testid="home-book-in-btn"]')
-        const selectedId = window.HabitualCore?.getSelectedShopId?.() || ''
         return (
-          selectedId === 'shop_bikefix' &&
           bookBtn &&
-          bookBtn.getAttribute('href') === '/shop/bikefix/book' &&
+          bookBtn.getAttribute('href') === '/jobs/new' &&
           (document.body.textContent || '').includes('Bikefix Default Workshop')
         )
       },
       { timeout: 15000 }
     )
 
-    // Click Book In -> lands on `/shop/bikefix/book`, completes customer onboarding,
-    // and lands straight on "Book a repair" with Bikefix's Customer Menu loaded.
+    // Click Book In -> lands on `/jobs/new`, completes customer onboarding,
+    // selects Bikefix in the booking shop selector, and loads Bikefix's Customer Menu.
     await visPage.click('[data-testid="home-book-in-btn"]')
     await visPage.waitForSelector('#onboarding-display-name')
     await visPage.fill('#onboarding-display-name', 'Alex Rider')
     await visPage.click('#btn-choose-customer')
 
+    await selectBookingShop(visPage, 'shop_bikefix')
     await visPage.waitForFunction(
       () =>
         (document.querySelector('[data-testid="new-job-part-results"]')?.textContent || '').includes(

@@ -21,7 +21,7 @@ import {
   createEmulatorPage,
   waitForRoleOnboarding,
   onboardRole,
-  selectCustomerShopFromHome,
+  selectBookingShop,
   waitForEmulatorDoc,
   waitForActiveRole,
   clickContextMenuItem
@@ -98,28 +98,17 @@ async function run() {
     const { context: custCtx, page: custPage } = await createEmulatorPage(browser)
     await onboardRole(custPage, server.baseUrl, 'customer', 'Robin Rider')
 
-    await custPage.goto(`${server.baseUrl}/?emulator=1`, { waitUntil: 'domcontentloaded' })
-    await custPage.waitForSelector('[data-testid="customer-shop-selector-bar"]')
+    await custPage.goto(`${server.baseUrl}/map?emulator=1`, { waitUntil: 'domcontentloaded' })
+    await custPage.waitForSelector('[data-testid="map-view"]')
     await new Promise((r) => setTimeout(r, 800))
 
-    // Regents Bikeworks must NOT appear in the customer shop dropdown or on the public map because it has no opening hours yet
-    const selectBefore = await custPage.$('[data-testid="customer-shop-select"]')
-    const selectTextBefore = selectBefore ? (await selectBefore.textContent()) || '' : ''
-    assert.ok(
-      !selectTextBefore.includes('Regents Bikeworks'),
-      `Shop without opening hours must NOT appear in customer shop menu, got: ${selectTextBefore}`
+    // Regents Bikeworks must NOT appear on /map because it has no opening hours yet
+    const regentsCardBefore = await custPage.$('[data-testid="map-active-shop-shop_regents_bikeworks"]')
+    assert.equal(
+      regentsCardBefore,
+      null,
+      'Shop without opening hours must not be listed on the public map'
     )
-    const mapBtnLoc = custPage.locator('[data-testid="btn-toggle-shop-map"]')
-    if ((await mapBtnLoc.count()) > 0) {
-      await mapBtnLoc.click()
-      await new Promise((r) => setTimeout(r, 300))
-      const regentsPinBefore = await custPage.$('[data-testid="map-shop-pin-shop_regents_bikeworks"]')
-      assert.equal(
-        regentsPinBefore,
-        null,
-        'Shop without opening hours must not be listed on the public map'
-      )
-    }
 
     // ------------------------------------------------------------------
     // 3. OWNER: Adds Opening Hours on /login and re-syncs to Cloud
@@ -140,15 +129,16 @@ async function run() {
     )
 
     // ------------------------------------------------------------------
-    // 4. CUSTOMER: Uses Customer Location, opens Map, clicks pin, verifies
-    //    signed Markdown renders safely with XSS blocked & no edit button
+    // 4. CUSTOMER: Uses /map location & download, views direct storefront
+    //    /shop/regents-bikeworks, verifies signed Markdown & XSS defense,
+    //    and confirms no persistent selected-shop footer or homepage selector
     // ------------------------------------------------------------------
-    await custPage.goto(`${server.baseUrl}/?emulator=1`, { waitUntil: 'domcontentloaded' })
-    await custPage.waitForSelector('[data-testid="btn-toggle-shop-map"]')
+    await custPage.goto(`${server.baseUrl}/map?emulator=1`, { waitUntil: 'domcontentloaded' })
+    await custPage.waitForSelector('[data-testid="map-view"]')
 
     // Verify customer location panel & local download
-    await custPage.click('[data-testid="btn-toggle-customer-location"]')
-    await custPage.fill('[data-testid="input-customer-geohash"]', 'gcpvj0du')
+    await custPage.click('[data-testid="map-location-btn"]')
+    await custPage.fill('[data-testid="input-map-geohash"]', 'gcpvj0du')
     await custPage.click('[data-testid="btn-download-local-shops"]')
     await custPage.waitForFunction(() =>
       document.body.textContent.includes('Downloaded ') &&
@@ -156,39 +146,36 @@ async function run() {
       document.body.textContent.includes(' menu item(s).')
     )
 
-    // Open Map and click the Regents Bikeworks pin
-    await custPage.click('[data-testid="btn-toggle-shop-map"]')
-    await custPage.waitForSelector('[data-testid="map-shop-pin-shop_regents_bikeworks"]')
-    const pinText = await custPage.textContent('[data-testid="map-shop-pin-shop_regents_bikeworks"]')
-    assert.ok(pinText.includes('Mon-Sat 08:30-18:00'), 'Map pin should show opening hours')
-    assert.ok(pinText.includes('1 menu items'), 'Map pin should show Customer Menu item count')
+    // Verify Regents Bikeworks card shows opening hours & menu count
+    await custPage.waitForSelector('[data-testid="map-active-shop-shop_regents_bikeworks"]')
+    const cardText = await custPage.textContent('[data-testid="map-active-shop-shop_regents_bikeworks"]')
+    assert.ok(cardText.includes('Mon-Sat 08:30-18:00'), 'Map card should show opening hours')
+    assert.ok(cardText.includes('1 menu items'), 'Map card should show Customer Menu item count')
 
-    // Before selecting any bike shop, the front-page "book in" button keeps the Bikebook URL
-    const initialBookHref = await custPage.getAttribute('[data-testid="home-book-in-btn"]', 'href')
-    assert.equal(
-      initialBookHref,
-      'https://bikebook.co.uk/mechanic/bikefix/book',
-      'Front-page book-in link must stay on Bikebook when no shop is selected'
-    )
-
-    await custPage.click('[data-testid="map-shop-pin-shop_regents_bikeworks"]')
-
+    // Click View Shop -> opens direct storefront /shop/regents-bikeworks
+    await custPage.click('[data-testid="map-view-shop-shop_regents_bikeworks"]')
     await custPage.waitForFunction(() => {
-      const ind = document.querySelector('[data-testid="selected-shop-indicator"]')
+      const badge = document.querySelector('[data-testid="shop-storefront-badge"]')
       return (
-        ind &&
-        ind.textContent.includes('Regents Bikeworks') &&
-        !ind.textContent.includes('✓ Verified') &&
+        window.location.pathname === '/shop/regents-bikeworks' &&
+        badge &&
+        badge.textContent.includes('Regents Bikeworks') &&
+        !badge.textContent.includes('✓ Verified') &&
         document.body.textContent.includes('Regents Canal Workshop') &&
         document.body.textContent.includes('Walk-in Repairs')
       )
     })
 
-    // Once a bike shop is selected, the front-page "Select Bike Shop" dropdown is hidden
+    // No persistent selected-shop footer or dropdown should exist
+    assert.equal(
+      await custPage.$('[data-testid="selected-shop-footer"]'),
+      null,
+      'Persistent selected shop footer must not exist'
+    )
     assert.equal(
       await custPage.$('[data-testid="customer-shop-select"]'),
       null,
-      'Front-page Bike Shop selector must be hidden once a bike shop is selected'
+      'Shop selector dropdown must not exist on storefront'
     )
 
     // Verify XSS never executed, dangerous href was stripped, and customer sees NO page edit link
@@ -203,37 +190,31 @@ async function run() {
     assert.equal(xssResult.hasBadLink, false, 'javascript: links must be stripped from Markdown')
     assert.equal(xssResult.hasEditLink, false, 'Customer must NOT see page Edit button')
 
-    // Persistent Selected Bike Shop Footer must appear with shop name & hours,
-    // front-page "book in" must switch to /shop/regents-bikeworks/book,
-    // footer must persist across navigation & page reload, and clear cleanly!
-    await custPage.waitForSelector('[data-testid="selected-shop-footer"]', { state: 'visible' })
-    const selectedBookHref = await custPage.getAttribute('[data-testid="home-book-in-btn"]', 'href')
+    const storefrontBookHref = await custPage.getAttribute('[data-testid="home-book-in-btn"]', 'href')
     assert.equal(
-      selectedBookHref,
+      storefrontBookHref,
       '/shop/regents-bikeworks/book',
-      `Front-page book-in link must switch to shop booking URL once selected, got: ${selectedBookHref}`
-    )
-    const homeFooterText = (await custPage.textContent('[data-testid="selected-shop-footer"]')) || ''
-    assert.ok(
-      homeFooterText.includes('Regents Bikeworks') && !homeFooterText.includes('Verified'),
-      `Footer on / must show selected shop without green Verified mark (< 3 customer chats), got: ${homeFooterText}`
+      `Storefront book-in link must point to shop booking URL, got: ${storefrontBookHref}`
     )
 
-    // Navigate to /sync and reload -> footer must persist across routes & reloads,
-    // and Cached Bike Shops panel must list Regents Bikeworks with Refresh working live!
+    // Navigate to /sync -> Cached Bike Shops panel lists Regents Bikeworks without Selected/Select
     await custPage.goto(`${server.baseUrl}/sync?emulator=1`, { waitUntil: 'domcontentloaded' })
-    await custPage.waitForSelector('[data-testid="selected-shop-footer"]', { state: 'visible' })
-    const syncFooterText = (await custPage.textContent('[data-testid="selected-shop-footer"]')) || ''
-    assert.ok(
-      syncFooterText.includes('Regents Bikeworks'),
-      `Footer must persist on /sync after navigation/reload, got: ${syncFooterText}`
-    )
     await custPage.waitForSelector('[data-cached-shop-row="shop_regents_bikeworks"]')
     const cachedSectionText =
       (await custPage.textContent('[data-testid="cached-shops-section"]')) || ''
     assert.ok(
-      cachedSectionText.includes('Regents Bikeworks') && cachedSectionText.includes('Selected'),
-      `Cached Bike Shops panel on /sync should show Regents Bikeworks as Selected, got: ${cachedSectionText}`
+      cachedSectionText.includes('Regents Bikeworks'),
+      `Cached Bike Shops panel on /sync should show Regents Bikeworks, got: ${cachedSectionText}`
+    )
+    assert.equal(
+      await custPage.$('[data-action="select-cached-shop"]'),
+      null,
+      'Cached Bike Shops panel must not have a Select button'
+    )
+    assert.equal(
+      await custPage.$('[data-testid="cached-shop-selected-badge"]'),
+      null,
+      'Cached Bike Shops panel must not show a Selected badge'
     )
     await custPage.click(
       '[data-action="refresh-cached-shop"][data-shop-id="shop_regents_bikeworks"]'
@@ -244,59 +225,18 @@ async function run() {
       )
     )
 
-    // The selected-shop footer is hidden on the booking page to give the form more room.
-    await custPage.click('[data-testid="footer-book-job"]')
-    await custPage.waitForFunction(() => window.location.pathname === '/shop/regents-bikeworks/book')
-    assert.equal(
-      await custPage.isVisible('[data-testid="selected-shop-footer"]'),
-      false,
-      'Selected shop footer must be hidden on /shop/regents-bikeworks/book'
-    )
-    assert.equal(
-      await custPage.evaluate(() =>
-        document.body.classList.contains('has-selected-shop-footer')
-      ),
-      false,
-      'Booking page must not reserve space for the hidden footer'
-    )
-    assert.equal(
-      await custPage.$('[data-testid="footer-book-job"]'),
-      null,
-      'Footer actions must not be rendered when the footer is hidden'
-    )
-    assert.equal(
-      await custPage.$('[data-testid="new-job-shop-select"]'),
-      null,
-      'Booking form must not include a Bike Shop selector'
-    )
-
-    // Leaving the booking page restores the footer. Clear the selected shop from Home,
-    // then verify an unselected booking form offers the shop selector.
-    await custPage.goto(`${server.baseUrl}/?emulator=1`, { waitUntil: 'domcontentloaded' })
-    await custPage.waitForSelector('[data-testid="selected-shop-footer"]', { state: 'visible' })
-    await custPage.click('[data-testid="btn-clear-selected-shop"]')
-    await custPage.waitForSelector('[data-testid="customer-shop-select"]', { state: 'visible' })
+    // Booking form at /jobs/new offers the inline shop selector and lets you pick a shop
     await custPage.goto(`${server.baseUrl}/jobs/new?emulator=1`, {
       waitUntil: 'domcontentloaded'
     })
-    await custPage.waitForSelector('[data-testid="new-job-shop-selector"]', {
-      state: 'visible',
-      timeout: 15000
-    })
-    await selectCustomerShopFromHome(custPage, server.baseUrl, 'shop_regents_bikeworks')
-    assert.equal(
-      await custPage.$('[data-testid="new-job-shop-select"]'),
-      null,
-      'Selecting a shop from home must not restore a booking-form selector'
+    await selectBookingShop(custPage, 'shop_regents_bikeworks')
+    await custPage.waitForFunction(() =>
+      (document.querySelector('#new-job-shop-context')?.textContent || '').includes(
+        'Regents Bikeworks'
+      )
     )
-    assert.equal(
-      await custPage.isVisible('[data-testid="selected-shop-footer"]'),
-      false,
-      'Selected shop footer must remain hidden while booking'
-    )
-    await custPage.fill('#new-bike-make', 'Brompton')
 
-    // Visiting the shop storefront after booking restores the footer and its "Book Job" action.
+    // Direct storefront /shop/regents-bikeworks displays green ✓ Verified badge after server verification
     await custPage.goto(`${server.baseUrl}/shop/regents-bikeworks?emulator=1`, {
       waitUntil: 'domcontentloaded'
     })
@@ -305,19 +245,6 @@ async function run() {
         window.location.pathname === '/shop/regents-bikeworks' &&
         (document.body.textContent || '').includes('Regents Canal Workshop')
     )
-    await custPage.waitForSelector('[data-testid="selected-shop-footer"]', { state: 'visible' })
-    assert.equal(
-      await custPage.isVisible('[data-testid="footer-book-job"]'),
-      true,
-      'Footer "Book Job" button should reappear when leaving the booking page'
-    )
-    assert.equal(
-      await custPage.getAttribute('[data-testid="home-book-in-btn"]', 'href'),
-      '/shop/regents-bikeworks/book'
-    )
-
-    // Live Green ✓ Verified badge test: once server marks shop verified (3+ customers with
-    // back-and-forth chats), the live UI immediately displays the green ✓ Verified badge!
     const verifyPatchRes = await fetch(
       'http://127.0.0.1:8080/v1/projects/bikefix-248611/databases/(default)/documents/shop_public/shop_regents_bikeworks?updateMask.fieldPaths=verifiedShop&updateMask.fieldPaths=verifiedCustomerCount',
       {
@@ -333,32 +260,26 @@ async function run() {
     )
     assert.equal(verifyPatchRes.ok, true, 'Failed to patch verifiedShop=true in emulator')
     await custPage.waitForFunction(() => {
-      const ind = document.querySelector('[data-testid="selected-shop-indicator"]')
-      const footerBadge = document.querySelector('[data-testid="selected-shop-verified-badge"]')
+      const badge = document.querySelector('[data-testid="shop-storefront-badge"]')
       return (
-        ind &&
-        ind.textContent.includes('✓ Verified: Regents Bikeworks') &&
-        ind.className.includes('shared-badge') &&
-        footerBadge &&
-        footerBadge.textContent.includes('Verified')
+        badge &&
+        badge.textContent.includes('✓ Verified: Regents Bikeworks') &&
+        badge.className.includes('shared-badge')
       )
     })
 
-    // Clicking Clear in the footer clears the selected shop, hides the footer,
-    // and reverts the front-page book-in link back to Bikebook!
-    await custPage.click('[data-testid="btn-clear-selected-shop"]')
-    await custPage.waitForFunction(() => {
-      const f = document.querySelector('[data-testid="selected-shop-footer"]')
-      return f && f.style.display === 'none'
-    })
+    // Visiting main '/' has no shop selector dropdown and links Book In to /jobs/new
+    await custPage.goto(`${server.baseUrl}/?emulator=1`, { waitUntil: 'domcontentloaded' })
+    await custPage.waitForSelector('[data-testid="home-book-in-btn"]')
     assert.equal(
       await custPage.getAttribute('[data-testid="home-book-in-btn"]', 'href'),
-      'https://bikebook.co.uk/mechanic/bikefix/book',
-      'Clearing selected shop must revert book-in button back to Bikebook URL'
+      '/jobs/new',
+      'Main homepage book-in button must point to /jobs/new'
     )
-    assert.ok(
+    assert.equal(
       await custPage.$('[data-testid="customer-shop-select"]'),
-      'Clearing selected shop must reveal the Bike Shop selector again'
+      null,
+      'Main homepage must not render a Bike Shop selector'
     )
 
     // ------------------------------------------------------------------

@@ -115,7 +115,6 @@ export function createJobsViewHelpers(wrapper, ctx) {
     ) {
       ctx.unsubPublicShops = ctx.app.getPublicShops((shops) => {
         ctx.remotePublicShops = Array.isArray(shops) ? shops : []
-        localFirst.maybeAutoSelectDefaultShop(ctx.remotePublicShops).catch(() => {})
         if (
           ctx.showCreateForm &&
           localFirst.state.role === 'customer' &&
@@ -202,6 +201,12 @@ export function createJobsViewHelpers(wrapper, ctx) {
     ctx.newJobOtherFormOpen = false
     ctx.newJobOtherDraft = emptyOtherDraft()
     ctx.newJobMaxPriceValue = '45'
+    ctx.bookingShopId = ''
+    ctx.bookingShopPublicKey = ''
+    ctx.bookingShopInfo = null
+    ctx.skipBookingShop = false
+    ctx.shopMenuLoadFor = ''
+    ctx.newJobShopImportStatus = ''
     if (clearHash) {
       writeNewJobDraftToUrlHash(null)
     }
@@ -209,7 +214,10 @@ export function createJobsViewHelpers(wrapper, ctx) {
 
   function applyPendingDeepLinkParts() {
     if (ctx.pendingDeepLinkParts.length === 0) return
-    const selectable = localFirst.getSelectablePartsForRole()
+    const selectable = localFirst.getSelectablePartsForRole(
+      ctx.bookingShopId || '',
+      ctx.bookingShopPublicKey || ''
+    )
     const isStaff = localFirst.state?.role && localFirst.state.role !== 'customer'
     const remaining = []
     ctx.pendingDeepLinkParts.forEach((entry) => {
@@ -257,15 +265,18 @@ export function createJobsViewHelpers(wrapper, ctx) {
 
   function activateDeepLinkedShop(targetShop) {
     if (!targetShop || localFirst.isWorkshopStaffRole()) return
-    const existingPk =
-      localFirst.getSelectedShopId() === targetShop ? localFirst.getSelectedShopPublicKey() : ''
-    localFirst.setSelectedShop(targetShop, existingPk)
+    ctx.bookingShopId = targetShop
+    ctx.skipBookingShop = false
+    ctx.shopMenuLoadFor = ''
+    ctx.newJobShopImportStatus = ''
     if (typeof localFirst.importPublicPartsForShop === 'function') {
       localFirst
         .importPublicPartsForShop(targetShop)
-        .then(() => {
+        .then((res) => {
+          if (!wrapper.isConnected || ctx.bookingShopId !== targetShop) return
+          if (res?.ownerPublicKey) ctx.bookingShopPublicKey = res.ownerPublicKey
+          if (res?.shopInfo) ctx.bookingShopInfo = res.shopInfo
           applyPendingDeepLinkParts()
-          if (!wrapper.isConnected) return
           if (ctx.showCreateForm && typeof ctx.syncCreateFormShopContext === 'function') {
             ctx.syncCreateFormShopContext()
           } else {
@@ -282,9 +293,6 @@ export function createJobsViewHelpers(wrapper, ctx) {
     } else if (localFirst.hasRole()) {
       activateDeepLinkedShop(ctx.pendingDeepLinkShopId)
       ctx.pendingDeepLinkShopId = ''
-    } else {
-      // Still mark the shop as selected immediately so the persistent footer informs the visitor
-      localFirst.setSelectedShop(ctx.pendingDeepLinkShopId)
     }
   }
   applyPendingDeepLinkParts()

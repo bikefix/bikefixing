@@ -128,13 +128,6 @@ export function renderAppShellHtml() {
             <div id="router-outlet"></div>
           </div>
         </main>
-        <footer
-          id="selected-shop-footer"
-          class="app-footer selected-shop-footer"
-          data-testid="selected-shop-footer"
-          aria-live="polite"
-          style="display: none;"
-        ></footer>
       </div>
     `
 }

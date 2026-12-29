@@ -1,6 +1,5 @@
 import localFirst from '../../localFirst.js'
 import { navigateApp } from '../viewUtils.js'
-import { emptyOtherDraft } from '../../otherPart.js'
 import { formatUserError } from '../../core/errorMessages.js'
 import { rotateActiveDeskToken } from './DeskCheckInModal.js'
 import { t } from '../../i18n/index.js'
@@ -69,25 +68,6 @@ export function bindJobsViewSubscriptions(wrapper, ctx, helpers) {
       }
       safeBackgroundRender()
       return
-    }
-    if (ctx.showCreateForm && localFirst.state.role === 'customer') {
-      const nextSelectedShopId = localFirst.getSelectedShopId()
-      if (nextSelectedShopId !== ctx.lastObservedSelectedShopId) {
-        const hadPreviousShop = Boolean(ctx.lastObservedSelectedShopId)
-        ctx.lastObservedSelectedShopId = nextSelectedShopId
-        ctx.newJobShopImportStatus = ''
-        ctx.shopMenuLoadFor = ''
-        if (hadPreviousShop) {
-          ctx.pendingNewJobParts = []
-          ctx.pendingDeepLinkParts = []
-          ctx.newJobMaxPriceValue = '45'
-          ctx.newJobOtherFormOpen = false
-          ctx.newJobOtherDraft = emptyOtherDraft()
-        }
-        if (typeof ctx.syncCreateFormShopContext === 'function') {
-          ctx.syncCreateFormShopContext()
-        }
-      }
     }
     if (detail && detail.type === 'sync_error') {
       ctx.statusBannerMsg = detail.message || formatUserError(detail.error, { kind: 'channel' })
@@ -201,6 +181,10 @@ export function bindJobsViewSubscriptions(wrapper, ctx, helpers) {
 
   return () => {
     ctx.destroyed = true
+    if (typeof ctx.newJobFormCleanup === 'function') {
+      ctx.newJobFormCleanup()
+      ctx.newJobFormCleanup = null
+    }
     unsub()
     if (typeof ctx.unsubPublicShops === 'function') ctx.unsubPublicShops()
     if (ctx.pointerResetTimer) {

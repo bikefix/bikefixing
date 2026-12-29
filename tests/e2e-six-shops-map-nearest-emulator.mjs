@@ -118,62 +118,46 @@ async function run() {
     await Promise.all(SHOPS.slice(0, 3).map((s) => publishShopViaUi(browser, server.baseUrl, s)))
     await Promise.all(SHOPS.slice(3, 6).map((s) => publishShopViaUi(browser, server.baseUrl, s)))
 
-    // Customer opens "/" and waits until all 6 shops are synced from Firestore Emulator
+    // Customer opens /map and waits until all 6 shops are synced from Firestore Emulator
     const { context: custCtx, page: custPage } = await createEmulatorPage(browser)
     await onboardRole(custPage, server.baseUrl, 'customer', 'Alex Cyclist')
 
-    await custPage.goto(`${server.baseUrl}/?emulator=1`, { waitUntil: 'domcontentloaded' })
-    await custPage.waitForSelector('[data-testid="btn-toggle-customer-location"]')
+    await custPage.goto(`${server.baseUrl}/map?emulator=1`, { waitUntil: 'domcontentloaded' })
+    await custPage.waitForSelector('[data-testid="map-view"]')
     await custPage.waitForFunction(
-      () => (window.app?.localFirst?.getAvailableShops?.() || []).length >= 0,
-      { timeout: 10000 }
-    )
-
-    // Wait for all 6 published shops to be available on the HomeView map
-    await custPage.click('[data-testid="btn-toggle-shop-map"]')
-    await custPage.waitForFunction(
-      () => document.querySelectorAll('[data-testid^="map-shop-pin-"]').length === 6,
+      () => document.querySelectorAll('.map-shop-card-active').length === 6,
       { timeout: 20000 }
     )
 
     // Set Customer Location A: Camden (gcpvhv84)
-    await custPage.click('[data-testid="btn-toggle-customer-location"]')
-    await custPage.fill('[data-testid="input-customer-geohash"]', 'gcpvhv84')
-    await custPage.selectOption('[data-testid="select-customer-radius"]', '30')
-    await custPage.click('[data-testid="btn-save-customer-loc"]')
+    await custPage.click('[data-testid="map-location-btn"]')
+    await custPage.fill('[data-testid="input-map-geohash"]', 'gcpvhv84')
+    await custPage.click('[data-testid="btn-save-map-loc"]')
 
     await custPage.waitForFunction(() => {
-      const opts = Array.from(document.querySelectorAll('[data-testid="customer-shop-select"] option'))
-      return opts.length === 4 && (opts[1]?.textContent || '').includes('Camden Cycles')
+      const cards = Array.from(document.querySelectorAll('.map-shop-card-active'))
+      return (
+        cards.length === 6 &&
+        cards[0].getAttribute('data-testid') === 'map-active-shop-shop_camden_cycles'
+      )
     })
 
-    // Verify dropdown shows ONLY the nearest 3 shops in exact distance order,
-    // while all 6 shops appear on the map!
     const camdenCheck = await custPage.evaluate(() => {
-      const opts = Array.from(
-        document.querySelectorAll('[data-testid="customer-shop-select"] option')
+      const ids = Array.from(document.querySelectorAll('.map-shop-card-active')).map((el) =>
+        el.getAttribute('data-testid').replace('map-active-shop-', '')
       )
-        .filter((o) => o.value)
-        .map((o) => ({ value: o.value, text: o.textContent.trim() }))
-      const mapPins = Array.from(document.querySelectorAll('[data-testid^="map-shop-pin-"]')).map(
-        (el) => el.getAttribute('data-testid')
-      )
-      const leafletMarkers = document.querySelectorAll(
-        '#customer-shop-map .leaflet-interactive'
-      ).length
-      return { opts, mapPins, leafletMarkers }
+      const firstText = document.querySelector('.map-shop-card-active')?.textContent || ''
+      return { ids, firstText }
     })
 
-    assert.equal(camdenCheck.mapPins.length, 6, 'Map must display all 6 bike shops')
-    for (const s of SHOPS) {
-      assert.ok(
-        camdenCheck.mapPins.includes(`map-shop-pin-${s.shopId}`),
-        `Expected ${s.shopName} pin on map`
-      )
-    }
-    if (camdenCheck.leafletMarkers > 0) {
-      assert.equal(camdenCheck.leafletMarkers, 6, 'Leaflet canvas must render 6 markers')
-    }
+    assert.equal(camdenCheck.ids.length, 6, 'Map must display all 6 bike shops')
+    assert.deepEqual(
+      camdenCheck.ids.slice(0, 3),
+      ['shop_camden_cycles', 'shop_bloomsbury_bikeworks', 'shop_hampstead_velo'],
+      `Camden order must show nearest 3 first, got: ${JSON.stringify(camdenCheck.ids)}`
+    )
+    assert.ok(camdenCheck.firstText.includes('km'), 'Shop card must show distance in km')
+
     await custPage.waitForSelector('[data-testid="map-directory-summary"]')
     const dirSummaryText = await custPage.textContent('[data-testid="map-directory-summary"]')
     assert.ok(
@@ -181,55 +165,46 @@ async function run() {
         dirSummaryText?.includes('UK independent bike shops on map'),
       `Expected UK independent directory summary alongside active shops, got: ${dirSummaryText}`
     )
-    assert.deepEqual(
-      camdenCheck.opts.map((o) => o.value),
-      ['shop_camden_cycles', 'shop_bloomsbury_bikeworks', 'shop_hampstead_velo'],
-      `Dropdown must show ONLY the nearest 3 shops from Camden, got: ${JSON.stringify(camdenCheck.opts)}`
-    )
-    assert.ok(camdenCheck.opts[0].text.includes('km'), 'Dropdown options must show distance in km')
 
-    // Click one of the farther 3 shops directly on the map ("Stratford Gears") -> loads its storefront!
-    await custPage.click('[data-testid="map-shop-pin-shop_stratford_gears"]')
-    await custPage.waitForFunction(() =>
-      (document.querySelector('[data-testid="selected-shop-indicator"]')?.textContent || '').includes(
-        'Stratford Gears'
-      )
-    )
-    assert.ok(
-      (await custPage.textContent('body')).includes('Stratford Gears Workshop'),
-      'Selecting a farther shop directly from the map must display its storefront'
-    )
-
-    // Clear selection, update Customer Location B: Stratford (u10j0nf5), reopen Map
-    await custPage.click('[data-testid="btn-clear-selected-shop"]')
-    await custPage.waitForSelector('[data-testid="customer-shop-select"]')
-    await custPage.click('[data-testid="btn-toggle-shop-map"]')
+    // Click View Shop on Stratford Gears -> opens /shop/stratford-gears directly
+    await custPage.click('[data-testid="map-view-shop-shop_stratford_gears"]')
     await custPage.waitForFunction(
-      () => document.querySelectorAll('[data-testid^="map-shop-pin-"]').length === 6
+      () =>
+        window.location.pathname === '/shop/stratford-gears' &&
+        (document.body.textContent || '').includes('Stratford Gears Workshop')
     )
 
-    await custPage.fill('[data-testid="input-customer-geohash"]', 'u10j0nf5')
-    await custPage.click('[data-testid="btn-save-customer-loc"]')
+    // Return to /map, update Customer Location B: Stratford (u10j0nf5)
+    await custPage.goto(`${server.baseUrl}/map?emulator=1`, { waitUntil: 'domcontentloaded' })
+    await custPage.waitForFunction(
+      () => document.querySelectorAll('.map-shop-card-active').length === 6,
+      { timeout: 20000 }
+    )
+    await custPage.click('[data-testid="map-location-btn"]')
+    await custPage.fill('[data-testid="input-map-geohash"]', 'u10j0nf5')
+    await custPage.click('[data-testid="btn-save-map-loc"]')
     await custPage.waitForFunction(() => {
-      const opts = Array.from(document.querySelectorAll('[data-testid="customer-shop-select"] option'))
-      return opts.length === 4 && (opts[1]?.textContent || '').includes('Stratford Gears')
+      const cards = Array.from(document.querySelectorAll('.map-shop-card-active'))
+      return (
+        cards.length === 6 &&
+        cards[0].getAttribute('data-testid') === 'map-active-shop-shop_stratford_gears'
+      )
     })
 
-    const stratfordCheck = await custPage.evaluate(() => ({
-      opts: Array.from(document.querySelectorAll('[data-testid="customer-shop-select"] option'))
-        .filter((o) => o.value)
-        .map((o) => ({ value: o.value, text: o.textContent.trim() })),
-      mapCount: document.querySelectorAll('[data-testid^="map-shop-pin-"]').length
-    }))
-    assert.equal(stratfordCheck.mapCount, 6, 'All 6 bike shops must stay on the map')
+    const stratfordIds = await custPage.evaluate(() =>
+      Array.from(document.querySelectorAll('.map-shop-card-active')).map((el) =>
+        el.getAttribute('data-testid').replace('map-active-shop-', '')
+      )
+    )
+    assert.equal(stratfordIds.length, 6, 'All 6 bike shops must stay on /map')
     assert.deepEqual(
-      stratfordCheck.opts.map((o) => o.value),
+      stratfordIds.slice(0, 3),
       ['shop_stratford_gears', 'shop_forest_gate_repairs', 'shop_hackney_marsh_cycles'],
-      `Dropdown must update dynamically to nearest 3 shops from Stratford, got: ${JSON.stringify(stratfordCheck.opts)}`
+      `Stratford order must update dynamically to nearest 3, got: ${JSON.stringify(stratfordIds)}`
     )
 
     console.log(
-      'PASS: e2e-six-shops-map-nearest-emulator (All 6 shops shown on map; dropdown displays nearest 3 sorted by distance for both Camden NW1 and Stratford E15!)'
+      'PASS: e2e-six-shops-map-nearest-emulator (All 6 shops shown on /map sorted nearest-first for both Camden NW1 and Stratford E15, and View Shop navigates directly to /shop/:slug!)'
     )
     await custCtx.close()
   } finally {

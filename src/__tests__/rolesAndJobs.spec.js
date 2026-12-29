@@ -701,41 +701,21 @@ describe('Jobs, Bikes, Roles & Routing — roles, jobs & bikes', () => {
       params: { shopSlug: 'regents-bikeworks', pageSlug: 'servicing' }
     })
 
-    // Front page "book in" button keeps Bikebook URL when NO shop is selected
+    // Front page "book in" button points to /jobs/new when on main homepage
     const homeEl = document.createElement('div')
     const cleanupHome = renderHomeView(homeEl, {})
     const bookBtn = homeEl.querySelector('[data-testid="home-book-in-btn"]')
-    expect(bookBtn.getAttribute('href')).toBe('https://bikebook.co.uk/mechanic/bikefix/book')
-
-    // Once a bike shop is selected, "book in" switches to that shop's dedicated booking URL
-    localFirst.setSelectedShop('shop_regents_bikeworks', 'pk_regents', [], {
-      shopId: 'shop_regents_bikeworks',
-      shopName: 'Regents Bikeworks'
-    })
-    expect(bookBtn.getAttribute('href')).toBe('/shop/regents-bikeworks/book')
-
-    // Clearing the selected shop switches "book in" right back to Bikebook
-    localFirst.setSelectedShop('')
-    expect(bookBtn.getAttribute('href')).toBe('https://bikebook.co.uk/mechanic/bikefix/book')
+    expect(bookBtn.getAttribute('href')).toBe('/jobs/new')
     cleanupHome()
-  })
 
-  it('clears the selected shop only when switching from Workshop staff to Rider', () => {
-    // A Rider's selected shop is preserved when re-setting the same role
-    // (e.g. onboarding / profile edits) ...
-    localFirst.setRole('customer', { displayName: 'Alex Rider' })
-    localFirst.setSelectedShop('shop_regents_bikeworks', 'pk_regents', [], {
-      shopId: 'shop_regents_bikeworks',
-      shopName: 'Regents Bikeworks'
-    })
-    localFirst.setRole('customer', { displayName: 'Alex Rider' })
-    expect(localFirst.getSelectedShopId()).toBe('shop_regents_bikeworks')
-
-    // ... but switching Workshop -> Rider does not inherit the old shop.
-    localFirst.setRole('shop', { displayName: 'Marcus', shopName: 'Camden Bikefix' })
-    localFirst.setRole('customer', { displayName: 'Alex Rider' })
-    expect(localFirst.getSelectedShopId()).toBe('')
-    expect(localFirst.state.selectedShopId).toBe('')
+    // On a shop's direct storefront URL /shop/:slug, "book in" points to /shop/:slug/book without selecting globally
+    const shopHomeEl = document.createElement('div')
+    const cleanupShopHome = renderHomeView(shopHomeEl, {}, { shopSlug: 'regents-bikeworks' })
+    expect(shopHomeEl.querySelector('[data-testid="home-book-in-btn"]').getAttribute('href')).toBe(
+      '/shop/regents-bikeworks/book'
+    )
+    expect(localFirst.state.selectedShopId).toBeUndefined()
+    cleanupShopHome()
   })
 
   it('auto-calculates the contact threshold as 10% above selected items', async () => {

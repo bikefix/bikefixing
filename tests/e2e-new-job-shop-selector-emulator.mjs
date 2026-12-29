@@ -225,6 +225,13 @@ async function run() {
       `Save button says "Send Booking Request" (got: ${saveBtnText})`
     )
 
+    // No persistent global selected shop footer should exist
+    assert.equal(await custPage.$('[data-testid="selected-shop-footer"]'), null)
+
+    // "Change shop" button reopens the inline selector so the cyclist can switch mid-booking
+    await custPage.click('[data-testid="btn-change-booking-shop"]')
+    await custPage.waitForSelector('[data-testid="new-job-shop-selector"]', { timeout: 5000 })
+
     console.log(
       'PASS: e2e-new-job-shop-selector-emulator (Customer picks from 6 shops in inline shop selector, search filters, returns to new job page with shop context!)'
     )

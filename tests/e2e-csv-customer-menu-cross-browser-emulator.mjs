@@ -27,7 +27,7 @@ import {
   startPreviewServer,
   createEmulatorPage,
   onboardRole,
-  selectCustomerShopFromHome,
+  selectBookingShop,
   waitForEmulatorDoc,
   waitForActiveRole,
   clickContextMenuItem
@@ -173,9 +173,9 @@ async function run() {
       )
     )
 
-    // Customer selects "Hackney Bike Works" from the homepage before opening "+ Job".
-    await selectCustomerShopFromHome(custPage, server.baseUrl, 'shop_hackney_bike_works')
+    // Customer opens "+ Job" for their bike and selects "Hackney Bike Works" inside the booking form.
     await custPage.click('[data-action="new-job-for-bike"]')
+    await selectBookingShop(custPage, 'shop_hackney_bike_works')
 
     // Wait for verified Customer Menu items to load into the picker
     await custPage.waitForFunction(() => {

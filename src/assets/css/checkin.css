@@ -11,8 +11,7 @@ body:has(.app-shell.is-checkin-page) {
   min-height: 100dvh;
 }
 
-.app-shell.is-checkin-page .app-header,
-.app-shell.is-checkin-page .selected-shop-footer {
+.app-shell.is-checkin-page .app-header {
   display: none !important;
 }
 

@@ -137,9 +137,6 @@
 }
 
 @media print {
-  .selected-shop-footer {
-    display: none !important;
-  }
   .share-modal-backdrop {
     position: static;
     background: transparent;

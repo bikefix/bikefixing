@@ -447,8 +447,6 @@ describe('Sync, Encryption, LAN & Conflict Resolution — QR, LAN & device setti
         openingHours: '',
         geohash: ''
       },
-      selectedShopId: 'shop_old_sel',
-      selectedShopPublicKey: 'old_pk',
       customerLocation: {
         geohash: '',
         autoUpdateOnVisit: false,
@@ -496,8 +494,6 @@ describe('Sync, Encryption, LAN & Conflict Resolution — QR, LAN & device setti
         geohash: 'gcpvj0du',
         lastPublicPublishAt: 4900
       },
-      selectedShopId: 'shop_camden_cycle_works',
-      selectedShopPublicKey: 'pk_camden_abc123',
       customerLocation: {
         geohash: 'gcpvj0du',
         autoUpdateOnVisit: true,
@@ -554,8 +550,6 @@ describe('Sync, Encryption, LAN & Conflict Resolution — QR, LAN & device setti
     expect(restoredB.profile.openingHours).toBe('Mon-Sat 08:30-18:00')
     expect(restoredB.profile.geohash).toBe('gcpvj0du')
     expect(restoredB.profile.lastPublicPublishAt).toBe(4900)
-    expect(restoredB.selectedShopId).toBe('shop_camden_cycle_works')
-    expect(restoredB.selectedShopPublicKey).toBe('pk_camden_abc123')
     expect(restoredB.customerLocation).toEqual({
       geohash: 'gcpvj0du',
       autoUpdateOnVisit: true,

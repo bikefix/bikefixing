@@ -4,7 +4,7 @@ import { resetTestEnv } from './testSetup.js'
 import localFirst, { normalizeGeohash, encodeGeohash } from '../localFirst.js'
 import { renderLoginView } from '../views/LoginView.js'
 import { renderRoleOnboarding } from '../views/RoleOnboarding.js'
-import { renderHomeView } from '../views/HomeView.js'
+import { renderMapView } from '../views/MapView.js'
 import { resolveLocationInput, resolveLocationSync, isRawGeohashInput, lookupOfflineUkPostcode, formatGeohashAreaHint } from '../postcodeLookup.js'
 import { findUkDirectoryMatchesByName, findNearestUkDirectoryShops } from '../core/ukDirectoryLookup.js'
 
@@ -186,22 +186,22 @@ describe('Postcode & Area Lookup', () => {
       profileEl.querySelector('#btn-save-profile').click()
       expect(localFirst.state.profile.geohash).toBe(resolvedE8)
 
-      // 3. HomeView customer location panel: enter UK postcode "SW1A 1AA" and click Save Location
+      // 3. MapView customer location panel: enter UK postcode "SW1A 1AA" and click Save Location
       localFirst.resetState()
       localFirst.setRole('customer', { displayName: 'Alex' })
-      const homeEl = document.createElement('div')
-      const cleanupHome = renderHomeView(homeEl, { navigate: vi.fn() }, {})
-      homeEl.querySelector('[data-testid="btn-toggle-customer-location"]').click()
-      const custInput = homeEl.querySelector('[data-testid="input-customer-geohash"]')
+      const mapEl = document.createElement('div')
+      const cleanupMap = renderMapView(mapEl, { navigate: vi.fn(), ukDirectoryShops: [] })
+      mapEl.querySelector('[data-testid="map-location-btn"]').click()
+      const custInput = mapEl.querySelector('[data-testid="input-map-geohash"]')
       custInput.value = 'SW1A 1AA'
-      homeEl.querySelector('#btn-save-customer-loc').click()
+      mapEl.querySelector('#btn-save-map-loc').click()
 
       await vi.waitFor(() => {
         expect(localFirst.getCustomerLocation().geohash).toMatch(/^gcp[0-9b-hjkmnp-z]{5}$/)
       })
       // Friendly area badge on location toggle button (e.g. "📍 SW1")
-      expect(homeEl.querySelector('[data-testid="btn-toggle-customer-location"]').textContent).toContain('SW1')
-      cleanupHome()
+      expect(mapEl.querySelector('[data-testid="map-location-btn"]').textContent).toContain('SW1')
+      cleanupMap()
     } finally {
       globalThis.fetch = origFetch
     }

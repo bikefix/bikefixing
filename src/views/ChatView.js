@@ -383,7 +383,6 @@ export function renderChatView(container, app, params = {}) {
     const activeQrUrl = activeConv && showShareQrPanel ? getConversationQrUrl(activeConv) : ''
     const activeQrSvg = activeQrUrl ? localFirst.generateQRCodeSVG(activeQrUrl, 200) : ''
     const mappableShops = getMappablePublicShops()
-    const currentSelectedShopId = localFirst.getSelectedShopId()
 
     function renderConversationBody(conv) {
       return `
@@ -449,7 +448,7 @@ export function renderChatView(container, app, params = {}) {
                       ${mappableShops
                         .map(
                           (s) =>
-                            `<option value="${escapeAttr(s.shopId)}" ${s.shopId === currentSelectedShopId ? 'selected' : ''}>${escapeHtml(s.shopName)}</option>`
+                            `<option value="${escapeAttr(s.shopId)}">${escapeHtml(s.shopName)}</option>`
                         )
                         .join('')}
                     </select>

@@ -31,6 +31,7 @@ export function serializeNewJobDraftToHash(draft = {}) {
   add('status', draft.status)
   add('dropoff', draft.dropoff)
   add('notes', draft.notes)
+  add('shop', draft.shop)
   if (Array.isArray(draft.parts) && draft.parts.length > 0) {
     draft.parts.forEach((p) => {
       if (!p) return
@@ -107,6 +108,7 @@ export function parseNewJobDraftFromHash(rawHash = '') {
     read('status')
     read('dropoff')
     read('notes')
+    read('shop')
 
     const parsePartToken = (token) => {
       const clean = String(token || '').trim()

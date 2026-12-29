@@ -467,9 +467,13 @@ describe('Jobs, Bikes, Roles & Routing — customers, booking, invoice & CSV', (
 
     // 2. Shop Owner temporarily switches to Customer role on the SAME device and books their own bike into their own shop
     localFirst.setRole('customer', { displayName: 'Marcus' })
-    localFirst.setSelectedShop('shop_camden_cycles')
     const selfCustEl = document.createElement('div')
-    const cleanupSelfCust = renderJobsView(selfCustEl, {}, {}, { section: 'new-job' })
+    const cleanupSelfCust = renderJobsView(
+      selfCustEl,
+      {},
+      { shopSlug: 'camden-cycles' },
+      { section: 'new-job' }
+    )
     selfCustEl.querySelector('#new-bike-make').value = 'Surly'
     selfCustEl.querySelector('#new-bike-model').value = 'Straggler'
     selfCustEl.querySelector('#new-job-dropoff-time').value = 'Friday 14:00'
@@ -490,9 +494,13 @@ describe('Jobs, Bikes, Roles & Routing — customers, booking, invoice & CSV', (
     // 3. External customer booking into another shop STILL requires shop Accept/Reject review
     localFirst.resetState()
     localFirst.setRole('customer', { displayName: 'External Rider' })
-    localFirst.setSelectedShop('shop_other_workshop', 'pk_other_shop_123')
     const extCustEl = document.createElement('div')
-    const cleanupExtCust = renderJobsView(extCustEl, {}, {}, { section: 'new-job' })
+    const cleanupExtCust = renderJobsView(
+      extCustEl,
+      { route: { query: { pk: 'pk_other_shop_123' } } },
+      { shopSlug: 'other-workshop' },
+      { section: 'new-job' }
+    )
     extCustEl.querySelector('#new-bike-make').value = 'Trek'
     extCustEl.querySelector('#new-bike-model').value = 'Domane'
     extCustEl.querySelector('#new-job-dropoff-time').value = 'Monday 10:00'

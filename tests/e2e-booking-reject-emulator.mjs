@@ -11,7 +11,7 @@ import {
   startPreviewServer,
   createEmulatorPage,
   onboardRole,
-  selectCustomerShopFromHome,
+  selectBookingShop,
   waitForEmulatorDoc,
   waitForActiveRole,
   clickContextMenuItem,
@@ -78,8 +78,8 @@ async function run() {
       document.querySelector('[data-testid="bikes-list-section"]')?.textContent.includes('Trek Domane SL5')
     )
 
-    await selectCustomerShopFromHome(custPage, server.baseUrl, 'shop_soho_bikeworks')
     await custPage.click('[data-action="new-job-for-bike"]')
+    await selectBookingShop(custPage, 'shop_soho_bikeworks')
 
     await custPage.waitForFunction(() =>
       document.querySelector('[data-testid="new-job-part-results"]')?.textContent.includes('Wheel Build & True')

@@ -27,8 +27,6 @@ describe('Parts Catalogue, Pictures & Storefront Pages — backup, routes & draf
       geohash: 'gcpvj0du',
       lastPublicPublishAt: now - 500
     })
-    localFirst.state.selectedShopId = 'shop_bikefix_flagship'
-    localFirst.state.selectedShopPublicKey = 'pk_flagship_999'
     localFirst.state.customerLocation = {
       geohash: 'gcpvj0du',
       autoUpdateOnVisit: true,
@@ -227,8 +225,6 @@ describe('Parts Catalogue, Pictures & Storefront Pages — backup, routes & draf
     expect(restored.profile.openingHours).toBe('Mon-Sat 08:30-18:00')
     expect(restored.profile.geohash).toBe('gcpvj0du')
     expect(restored.profile.lastPublicPublishAt).toBe(now - 500)
-    expect(restored.selectedShopId).toBe('shop_bikefix_flagship')
-    expect(restored.selectedShopPublicKey).toBe('pk_flagship_999')
     expect(restored.customerLocation).toEqual({
       geohash: 'gcpvj0du',
       autoUpdateOnVisit: true,
@@ -731,7 +727,6 @@ describe('Parts Catalogue, Pictures & Storefront Pages — backup, routes & draf
     expect(decryptedDraft.published).toBe(false)
 
     // 3. Owner previewing their own shop on HomeView sees BOTH published and draft (marked Draft (Private))
-    localFirst.setSelectedShop('shop_camden_bikefix', publicBundle.ownerPublicKey)
     const ownerHome = document.createElement('div')
     const cleanupOwnerHome = renderHomeView(ownerHome, {
       getPublicShops(cb) {
@@ -785,24 +780,32 @@ describe('Parts Catalogue, Pictures & Storefront Pages — backup, routes & draf
     localFirst.setRole('customer', { displayName: 'Dana' })
     await localFirst.applyPublicShopBundleForCustomer(publicBundle)
     const custHomeBefore = document.createElement('div')
-    const cleanupCustBefore = renderHomeView(custHomeBefore, {
-      getPublicShops(cb) {
-        cb([publicBundle])
-        return () => {}
-      }
-    })
+    const cleanupCustBefore = renderHomeView(
+      custHomeBefore,
+      {
+        getPublicShops(cb) {
+          cb([publicBundle])
+          return () => {}
+        }
+      },
+      { shopSlug: 'camden-bikefix' }
+    )
     expect(custHomeBefore.textContent).toContain('Public Workshop Info')
     expect(custHomeBefore.textContent).not.toContain('Secret Winter Sale Draft')
     cleanupCustBefore()
 
     await localFirst.applyPublicShopBundleForCustomer(publicBundleAfterPublish)
     const custHomeAfter = document.createElement('div')
-    const cleanupCustAfter = renderHomeView(custHomeAfter, {
-      getPublicShops(cb) {
-        cb([publicBundleAfterPublish])
-        return () => {}
-      }
-    })
+    const cleanupCustAfter = renderHomeView(
+      custHomeAfter,
+      {
+        getPublicShops(cb) {
+          cb([publicBundleAfterPublish])
+          return () => {}
+        }
+      },
+      { shopSlug: 'camden-bikefix' }
+    )
     expect(custHomeAfter.textContent).toContain('Secret Winter Sale Draft')
     cleanupCustAfter()
   })

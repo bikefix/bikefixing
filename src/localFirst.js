@@ -642,12 +642,6 @@ class LocalFirstCore extends EventTarget {
               email: '',
               openingHours: ''
             },
-      selectedShopId: this.state && this.state.selectedShopId ? this.state.selectedShopId : '',
-      selectedShopPublicKey:
-        this.state && this.state.selectedShopPublicKey ? this.state.selectedShopPublicKey : '',
-      ...(this.state && this.state.selectedShopInfo
-        ? { selectedShopInfo: { ...this.state.selectedShopInfo } }
-        : {}),
       customerLocation: this.getCustomerLocation(),
       bikes: serializedBikes,
       deletedBikeIds: deletedBikes.length > 0 ? Array.from(new Set(deletedBikes)) : [],
@@ -854,40 +848,6 @@ class LocalFirstCore extends EventTarget {
     })
     this.state.privateParts = restoredPrivateParts
 
-    if (parsed.selectedShopId !== undefined) {
-      this.state.selectedShopId = String(parsed.selectedShopId || '').trim()
-    }
-    if (parsed.selectedShopPublicKey !== undefined) {
-      this.state.selectedShopPublicKey = String(parsed.selectedShopPublicKey || '').trim()
-    }
-    if (parsed.selectedShopInfo !== undefined) {
-      this.state.selectedShopInfo =
-        parsed.selectedShopInfo &&
-        typeof parsed.selectedShopInfo === 'object' &&
-        parsed.selectedShopInfo.shopId
-          ? {
-              shopId: String(parsed.selectedShopInfo.shopId || '').trim(),
-              shopName: String(parsed.selectedShopInfo.shopName || '').trim(),
-              openingHours: String(parsed.selectedShopInfo.openingHours || '').trim(),
-              phone: String(parsed.selectedShopInfo.phone || '').trim(),
-              geohash: normalizeGeohash(parsed.selectedShopInfo.geohash || '', 8),
-              ...(parsed.selectedShopInfo.bookingEncryptionPublicKey
-                ? {
-                    bookingEncryptionPublicKey: String(
-                      parsed.selectedShopInfo.bookingEncryptionPublicKey
-                    ).trim()
-                  }
-                : {}),
-              instantBookingEnabled: Boolean(parsed.selectedShopInfo.instantBookingEnabled),
-              instantBookingSince: String(parsed.selectedShopInfo.instantBookingSince || '').trim(),
-              instantBookingUpdatedAt: Number(parsed.selectedShopInfo.instantBookingUpdatedAt || 0) || 0,
-              verifiedShop: Boolean(parsed.selectedShopInfo.verifiedShop),
-              verifiedCustomerCount: Number(parsed.selectedShopInfo.verifiedCustomerCount || 0) || 0
-            }
-          : null
-    } else if (!this.state.selectedShopId) {
-      this.state.selectedShopInfo = null
-    }
     if (parsed.customerLocation && typeof parsed.customerLocation === 'object') {
       this.state.customerLocation = {
         geohash: normalizeGeohash(parsed.customerLocation.geohash || '', 8),

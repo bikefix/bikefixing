@@ -570,6 +570,7 @@ export class JobsMethods {
   }
 
   isShopInstantBookingEnabled(shopId = '', shopMeta = null) {
+    const cleanId = String(shopId || '').trim()
     if (shopMeta && typeof shopMeta === 'object') {
       if (shopMeta.instantBookingEnabled !== undefined) {
         return Boolean(shopMeta.instantBookingEnabled)
@@ -578,11 +579,7 @@ export class JobsMethods {
         return Boolean(shopMeta._bundle.instantBookingEnabled)
       }
     }
-    const cleanId = String(shopId || this.getSelectedShopId() || '').trim()
-    const info = this.state?.selectedShopInfo
-    if (info && (!cleanId || info.shopId === cleanId)) {
-      return Boolean(info.instantBookingEnabled)
-    }
+    void cleanId
     return false
   }
 

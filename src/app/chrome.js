@@ -1,5 +1,5 @@
 import localFirst, { getStatus } from '../localFirst.js'
-import { preserveEmulatorQuery, renderSelectedShopFooter } from '../views/viewUtils.js'
+import { preserveEmulatorQuery } from '../views/viewUtils.js'
 import { getStaffStatusNavigationData } from '../views/statusNavigation.js'
 import {
   buildContextNavigationSections,
@@ -15,7 +15,6 @@ import { mountRiderNavOverlay } from '../views/RiderNavOverlay.js'
 export function mountAppChrome(root, app) {
     const shellEl = root.querySelector('.app-shell')
     const headerEl = root.querySelector('.app-header')
-    const footerEl = root.querySelector('#selected-shop-footer')
     const isCheckInRoute = (pathname = '') => {
       const clean = String(pathname || '/').replace(/\/+$/, '') || '/'
       return clean === '/checkin' || /^\/shop\/[^/]+\/checkin$/.test(clean)
@@ -268,12 +267,7 @@ export function mountAppChrome(root, app) {
       }
     }
     app._syncChrome = syncChrome
-    const syncFooter = () => renderSelectedShopFooter(footerEl, localFirst, { app })
-    const syncLayout = () => {
-      syncChrome()
-      syncFooter()
-    }
-    syncLayout()
+    syncChrome()
     const onContextMenuPointerDown = () => {
       contextMenuPointerActive = true
     }
@@ -354,8 +348,8 @@ export function mountAppChrome(root, app) {
       }
     })
     if (typeof window !== 'undefined') {
-      window.addEventListener('bikefix-route-change', syncLayout)
-      window.addEventListener('bikefix-locale-change', syncLayout)
+      window.addEventListener('bikefix-route-change', syncChrome)
+      window.addEventListener('bikefix-locale-change', syncChrome)
     }
     localFirst.subscribe((detail) => {
       if (
@@ -366,20 +360,9 @@ export function mountAppChrome(root, app) {
         detail.type === 'reset' ||
         detail.type === 'role' ||
         detail.type === 'shop_pages' ||
-        detail.type === 'selected_shop' ||
         detail.type === 'chat_read'
       ) {
         syncChrome()
-      }
-      if (
-        !detail ||
-        detail.type === 'selected_shop' ||
-        detail.type === 'apply' ||
-        detail.type === 'multi_device_sync' ||
-        detail.type === 'shop_pages' ||
-        detail.type === 'role'
-      ) {
-        syncFooter()
       }
       if (
         detail &&

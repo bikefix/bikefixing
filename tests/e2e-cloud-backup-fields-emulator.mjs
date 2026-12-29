@@ -51,8 +51,6 @@ async function run() {
         lastPublicPublishAt: now - 500
       })
 
-      core.state.selectedShopId = 'shop_bikefix_cloud_vault'
-      core.state.selectedShopPublicKey = 'pk_vault_777'
       core.state.customerLocation = {
         geohash: 'gcpvj0du',
         autoUpdateOnVisit: true,
@@ -275,8 +273,6 @@ async function run() {
     assert.equal(restored.profile.openingHours, 'Mon-Sat 08:30-18:00')
     assert.equal(restored.profile.geohash, 'gcpvj0du')
     assert.equal(restored.profile.lastPublicPublishAt, seededNow - 500)
-    assert.equal(restored.selectedShopId, 'shop_bikefix_cloud_vault')
-    assert.equal(restored.selectedShopPublicKey, 'pk_vault_777')
     assert.deepEqual(restored.customerLocation, {
       geohash: 'gcpvj0du',
       autoUpdateOnVisit: true,

@@ -55,6 +55,19 @@ export function getIntlLocale(code = currentLocale) {
   return resolveIntlLocale(code)
 }
 
+const DEFAULT_MAP_CENTERS = Object.freeze({
+  en: { lat: 54.2, lng: -2.5, zoom: 6 },
+  pl: { lat: 52.1, lng: 19.4, zoom: 6 },
+  de: { lat: 51.2, lng: 10.4, zoom: 6 },
+  fr: { lat: 46.6, lng: 2.2, zoom: 6 },
+  es: { lat: 40.4, lng: -3.7, zoom: 6 }
+})
+
+export function getDefaultMapCenter(code = currentLocale) {
+  const clean = String(code || '').trim().toLowerCase().split(/[-_]/)[0]
+  return DEFAULT_MAP_CENTERS[clean] || { lat: 50.0, lng: 10.0, zoom: 5 }
+}
+
 export function getLocaleLabel(code = currentLocale) {
   const normalized = normalizeLocale(code)
   return SUPPORTED_LOCALES.find((l) => l.code === normalized)?.label || normalized

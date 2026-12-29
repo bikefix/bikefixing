@@ -3,6 +3,7 @@ import localFirst, {
   getDistanceBetweenGeohashesKm
 } from '../../localFirst.js'
 import { isBlankOrGenericDisplayName } from '../../core/geoPricing.js'
+import { getDefaultMapCenter, getLocale } from '../../i18n/index.js'
 import { getFirestoreDbAsync } from '../../sync/firebaseClient.js'
 import { getCustomerSortKey } from '../../customerPicker.js'
 import {
@@ -1043,7 +1044,7 @@ export function bindNewJobFormEvents(wrapper, ctx) {
               ? decodeGeohashBounds(custLoc.geohash)
               : shops.length > 0 && shops[0].geohash
                 ? decodeGeohashBounds(shops[0].geohash)
-                : { lat: 54.2, lng: -2.5 }
+                : getDefaultMapCenter(getLocale())
             njShopSelectorLeafletMap = L.map(canvas).setView([centerBounds.lat, centerBounds.lng], 12)
             L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
               attribution: '&copy; OpenStreetMap contributors'

@@ -1002,3 +1002,5 @@ auto.tpl.waiting_part_text,We have ordered the replacement part and will message
 profile.currency_label,Shop Currency,Waluta warsztatu,,
 job.dictate_unsupported,Voice dictation is not supported in this browser.,Dyktowanie głosowe nie jest obsługiwane w tej przeglądarce.,,
 job.dictate_error,Could not capture voice dictation.,Nie udało się przechwycić dyktowania głosowego.,,
+home.directory_confirm_note,Directory listing — call to confirm,Wpis z katalogu — zadzwoń, aby potwierdzić,,
+home.directory_website,Website,Strona www,,

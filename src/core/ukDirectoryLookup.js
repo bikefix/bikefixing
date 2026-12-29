@@ -1,5 +1,6 @@
 import {
   getDistanceBetweenGeohashesKm,
+  getGeohashNeighborhood,
   normalizeDirectoryShopName,
   normalizeGeohash,
   parseDirectoryShopsText
@@ -7,9 +8,15 @@ import {
 import { formatGeohashAreaHint } from '../postcodeLookup.js'
 
 const UK_DIRECTORY_URL = '/uk-independent-bike-shops.txt'
+const DIRECTORY_BASE_URL = '/directory'
+const DIRECTORY_INDEX_URL = `${DIRECTORY_BASE_URL}/index.json`
 
 let cachedDirectoryShops = null
 let pendingLoadPromise = null
+let cachedShardIndex = null
+let pendingShardIndexPromise = null
+const cachedShardsByPrefix = new Map()
+const pendingShardPromises = new Map()
 
 function escapeHtml(str) {
   return String(str ?? '')
@@ -27,13 +34,108 @@ function formatDistanceLabel(km) {
 }
 
 /**
- * Loads and caches the parsed UK independent bike shops directory.
- * Accepts `preloaded` (or `fetchFn`) for deterministic unit testing.
+ * Loads the compact shard index (`public/directory/index.json`) listing available 3-char geohash cells.
  */
-export async function loadUkDirectoryShops(options = {}) {
+export async function loadDirectoryShardIndex(options = {}) {
+  const { fetchFn = null, forceRefresh = false } = options
+  if (!forceRefresh && cachedShardIndex) return cachedShardIndex
+  const isVitest = typeof window !== 'undefined' && Boolean(window.__VITEST__)
+  if (isVitest && typeof fetchFn !== 'function') {
+    return { precision: 3, shards: [] }
+  }
+  const activeFetch =
+    typeof fetchFn === 'function' ? fetchFn : typeof fetch === 'function' ? fetch : null
+  if (!activeFetch) return { precision: 3, shards: [] }
+  if (!forceRefresh && pendingShardIndexPromise) return pendingShardIndexPromise
+
+  pendingShardIndexPromise = Promise.resolve()
+    .then(() => activeFetch(DIRECTORY_INDEX_URL))
+    .then((res) => (res && res.ok ? res.json() : null))
+    .then((data) => {
+      const precision = Number(data?.precision) > 0 ? Number(data.precision) : 3
+      const shards = Array.isArray(data?.shards) ? data.shards.map((s) => String(s).trim()) : []
+      const normalized = { precision, shards }
+      if (!fetchFn) cachedShardIndex = normalized
+      return normalized
+    })
+    .catch(() => ({ precision: 3, shards: [] }))
+    .finally(() => {
+      pendingShardIndexPromise = null
+    })
+
+  return pendingShardIndexPromise
+}
+
+/**
+ * Fetches only the 3-char geohash shards around `geohash` (center + neighbors) that exist in `index.json`.
+ * Zero 404s for empty/unindexed regions, and zero downloads for irrelevant countries.
+ */
+export async function loadDirectoryShopsForGeohash(geohash, options = {}) {
   const { preloaded = null, fetchFn = null, forceRefresh = false } = options
   if (Array.isArray(preloaded) && preloaded.length > 0) {
     return preloaded
+  }
+  const clean = normalizeGeohash(geohash, 8)
+  if (!clean || clean.length < 3) return []
+
+  const isVitest = typeof window !== 'undefined' && Boolean(window.__VITEST__)
+  if (isVitest && typeof fetchFn !== 'function') return []
+  const activeFetch =
+    typeof fetchFn === 'function' ? fetchFn : typeof fetch === 'function' ? fetch : null
+  if (!activeFetch) return []
+
+  const index = await loadDirectoryShardIndex({ fetchFn: activeFetch, forceRefresh })
+  if (!index.shards.length) return []
+
+  const availableSet = new Set(index.shards)
+  const wanted = getGeohashNeighborhood(clean, index.precision).filter((p) => availableSet.has(p))
+  if (wanted.length === 0) return []
+
+  const useCache = !fetchFn && !forceRefresh
+  const shardResults = await Promise.all(
+    wanted.map((prefix) => {
+      if (useCache && cachedShardsByPrefix.has(prefix)) {
+        return Promise.resolve(cachedShardsByPrefix.get(prefix))
+      }
+      if (useCache && pendingShardPromises.has(prefix)) {
+        return pendingShardPromises.get(prefix)
+      }
+      const p = Promise.resolve()
+        .then(() => activeFetch(`${DIRECTORY_BASE_URL}/${encodeURIComponent(prefix)}.tsv`))
+        .then((res) => (res && res.ok ? res.text() : ''))
+        .then((text) => {
+          const parsed = parseDirectoryShopsText(text)
+          if (useCache) cachedShardsByPrefix.set(prefix, parsed)
+          return parsed
+        })
+        .catch(() => [])
+        .finally(() => {
+          if (useCache) pendingShardPromises.delete(prefix)
+        })
+      if (useCache) pendingShardPromises.set(prefix, p)
+      return p
+    })
+  )
+
+  return shardResults.flat()
+}
+
+/**
+ * Loads and caches directory shops. When `nearGeohash` is provided, loads only the
+ * nearby 3-char geohash shards from `/directory/`; otherwise falls back to the legacy UK list.
+ * Accepts `preloaded` (or `fetchFn`) for deterministic unit testing.
+ */
+export async function loadUkDirectoryShops(options = {}) {
+  const { preloaded = null, fetchFn = null, forceRefresh = false, nearGeohash = '' } = options
+  if (Array.isArray(preloaded) && preloaded.length > 0) {
+    return preloaded
+  }
+  if (nearGeohash) {
+    const sharded = await loadDirectoryShopsForGeohash(nearGeohash, { fetchFn, forceRefresh })
+    if (sharded.length > 0) return sharded
+    // If nearGeohash is outside any indexed shard, return empty instead of downloading UK shops!
+    const index = await loadDirectoryShardIndex({ fetchFn, forceRefresh })
+    if (index.shards.length > 0) return []
   }
   if (!forceRefresh && Array.isArray(cachedDirectoryShops) && cachedDirectoryShops.length > 0) {
     return cachedDirectoryShops

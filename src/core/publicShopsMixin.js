@@ -777,8 +777,10 @@ export class PublicShopsMethods {
 
   getCustomerLocation() {
     const loc = (this.state && this.state.customerLocation) || {}
+    const label = String(loc.locationLabel || '').trim()
     return {
       geohash: normalizeGeohash(loc.geohash || '', 8),
+      ...(label ? { locationLabel: label } : {}),
       autoUpdateOnVisit: Boolean(loc.autoUpdateOnVisit),
       autoDownloadNearby: Boolean(loc.autoDownloadNearby),
       radiusKm: Number(loc.radiusKm) > 0 ? Number(loc.radiusKm) : 15,
@@ -789,11 +791,19 @@ export class PublicShopsMethods {
   setCustomerLocation(updates = {}) {
     if (!this.state) this.state = createInitialState()
     const curr = this.getCustomerLocation()
+    const nextGeohash =
+      updates.geohash !== undefined
+        ? normalizeGeohash(updates.geohash, 8)
+        : curr.geohash
+    const nextLabel =
+      updates.locationLabel !== undefined
+        ? String(updates.locationLabel || '').trim()
+        : nextGeohash !== curr.geohash
+          ? ''
+          : String(curr.locationLabel || '').trim()
     const next = {
-      geohash:
-        updates.geohash !== undefined
-          ? normalizeGeohash(updates.geohash, 8)
-          : curr.geohash,
+      geohash: nextGeohash,
+      ...(nextLabel ? { locationLabel: nextLabel } : {}),
       autoUpdateOnVisit:
         updates.autoUpdateOnVisit !== undefined
           ? Boolean(updates.autoUpdateOnVisit)

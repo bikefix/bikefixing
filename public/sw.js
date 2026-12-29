@@ -3,7 +3,6 @@ const PRECACHE_URLS = [
   '/',
   '/index.html',
   '/manifest.webmanifest',
-  '/uk-independent-bike-shops.txt',
   '/bikefix.png',
   '/icon.svg',
   '/favicon.ico'

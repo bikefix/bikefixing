@@ -317,6 +317,8 @@
   "home.chat_open_error": "Nie udało się otworzyć szyfrowanego czatu z tym warsztatem.",
   "home.chat_with_shop": "Czat z {{shopName}}",
   "home.default_bikefix_option": "-- Domyślny Bikefix --",
+  "home.directory_confirm_note": "Wpis z katalogu — zadzwoń",
+  "home.directory_website": "Strona www",
   "home.download_local_shops": "Pobierz pobliskie warsztaty ({{count}})",
   "home.downloaded_shops_detail": "Pobrano {{shops}} warsztatów: {{pages}} stron, {{parts}} pozycji w cenniku.",
   "home.downloaded_shops_short": "Pobrano {{count}} lokalnych warsztatów.",

@@ -179,8 +179,10 @@ export function normalizeDirectoryShopName(name) {
 }
 
 /**
- * Parses compact line-based directory text (`<8-char-geohash> <Shop Name>` per line)
- * into `[{ name, geohash }]` objects.
+ * Parses compact line-based directory text in either:
+ *   - Legacy format: `<8-char-geohash> <Shop Name>`
+ *   - Extended TSV shard format: `<8-char-geohash>\t<Shop Name>[\t<phone>[\t<openingHours>[\t<website>]]]`
+ * Returns `[{ name, geohash, ...(phone/openingHours/website when present) }]`.
  */
 export function parseDirectoryShopsText(text = '') {
   if (!text || typeof text !== 'string') return []
@@ -189,6 +191,23 @@ export function parseDirectoryShopsText(text = '') {
   for (const rawLine of lines) {
     const line = rawLine.trim()
     if (!line || line.startsWith('#')) continue
+    if (line.includes('\t')) {
+      const cols = line.split('\t')
+      const geohash = normalizeGeohash(cols[0] || '', 8)
+      const name = String(cols[1] || '').trim()
+      if (!geohash || !name) continue
+      const phone = String(cols[2] || '').trim()
+      const openingHours = String(cols[3] || '').trim()
+      const website = String(cols[4] || '').trim()
+      result.push({
+        name,
+        geohash,
+        ...(phone ? { phone } : {}),
+        ...(openingHours ? { openingHours } : {}),
+        ...(website ? { website } : {})
+      })
+      continue
+    }
     const match = line.match(/^([0-9b-hjkmnp-z]{8})\s+(.+)$/i)
     if (!match) continue
     const geohash = normalizeGeohash(match[1], 8)
@@ -198,6 +217,30 @@ export function parseDirectoryShopsText(text = '') {
     }
   }
   return result
+}
+
+/**
+ * Returns the given geohash prefix (e.g. 3-char cell) plus its up to 8 surrounding neighbor cells.
+ */
+export function getGeohashNeighborhood(geohash = '', precision = 3) {
+  const clean = normalizeGeohash(geohash, precision)
+  if (!clean || clean.length < precision) return []
+  const bounds = decodeGeohashBounds(clean)
+  if (!bounds || !Array.isArray(bounds.sw) || !Array.isArray(bounds.ne)) return [clean]
+  const latStep = Math.max(bounds.ne[0] - bounds.sw[0], 0.0001)
+  const lngStep = Math.max(bounds.ne[1] - bounds.sw[1], 0.0001)
+  const prefixes = new Set([clean])
+  for (const dLat of [-1, 0, 1]) {
+    for (const dLng of [-1, 0, 1]) {
+      const lat = Math.max(-89.9, Math.min(89.9, bounds.lat + dLat * latStep))
+      let lng = bounds.lng + dLng * lngStep
+      if (lng > 180) lng -= 360
+      if (lng < -180) lng += 360
+      const neighbor = encodeGeohash(lat, lng, precision)
+      if (neighbor) prefixes.add(neighbor)
+    }
+  }
+  return [...prefixes]
 }
 
 /**
@@ -240,7 +283,16 @@ export function deduplicateDirectoryShops(directoryShops = [], activeShops = [])
     const dedupeKey = `${normName}|${geohash.slice(0, 6)}`
     if (seenKeys.has(dedupeKey)) continue
     seenKeys.add(dedupeKey)
-    result.push({ name, geohash })
+    const phone = String(raw.phone || '').trim()
+    const openingHours = String(raw.openingHours || '').trim()
+    const website = String(raw.website || '').trim()
+    result.push({
+      name,
+      geohash,
+      ...(phone ? { phone } : {}),
+      ...(openingHours ? { openingHours } : {}),
+      ...(website ? { website } : {})
+    })
   }
   return result
 }

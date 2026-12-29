@@ -317,6 +317,8 @@
   "home.chat_open_error": "Could not open encrypted chat with this bike shop.",
   "home.chat_with_shop": "Chat with {{shopName}}",
   "home.default_bikefix_option": "-- Default Bikefix --",
+  "home.directory_confirm_note": "Directory listing — call to confirm",
+  "home.directory_website": "Website",
   "home.download_local_shops": "Download Local Shops ({{count}})",
   "home.downloaded_shops_detail": "Downloaded {{shops}} shop(s): {{pages}} page(s), {{parts}} menu item(s).",
   "home.downloaded_shops_short": "Downloaded {{count}} local shop(s).",

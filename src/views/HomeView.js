@@ -3,13 +3,14 @@ import localFirst, {
   DEFAULT_SHOP_NAME,
   DEFAULT_SHOP_PUBLIC_KEY,
   decodeGeohashBounds,
+  encodeGeohash,
   getDistanceBetweenGeohashesKm
 } from '../localFirst.js'
 import { renderSafeMarkdown } from '../markdown.js'
 import { deduplicateDirectoryShops } from '../core/geoPricing.js'
 import { loadUkDirectoryShops } from '../core/ukDirectoryLookup.js'
 import { slugToShopId, getShopBookingPath, escapeHtml, navigateApp } from './viewUtils.js'
-import { t, tn } from '../i18n/index.js'
+import { getDefaultMapCenter, getLocale, t, tn } from '../i18n/index.js'
 import {
   resolveLocationInput,
   resolveLocationSync,
@@ -115,16 +116,21 @@ export function renderHomeView(container, app, params = {}) {
   let autoDownloadedThisVisit = false
   let leafletMap = null
   let ukDirectoryShops = Array.isArray(app?.ukDirectoryShops) ? app.ukDirectoryShops : []
-  let directoryLoaded = Array.isArray(app?.ukDirectoryShops)
+  let loadedDirectoryCellKey = Array.isArray(app?.ukDirectoryShops) ? '__preloaded__' : ''
   let lastShopBarSignature = ''
   let lastPagesSignature = ''
 
   function ensureUkDirectoryLoaded() {
-    if (directoryLoaded || localFirst.isWorkshopStaffRole()) return
-    directoryLoaded = true
-    loadUkDirectoryShops({ preloaded: app?.ukDirectoryShops })
+    if (localFirst.isWorkshopStaffRole() || loadedDirectoryCellKey === '__preloaded__') return
+    const custGeohash = localFirst.getCustomerLocation()?.geohash || ''
+    const fallbackCenter = getDefaultMapCenter(getLocale())
+    const nearGeohash = custGeohash || encodeGeohash(fallbackCenter.lat, fallbackCenter.lng, 8)
+    const cellKey = nearGeohash.slice(0, 3)
+    if (cellKey === loadedDirectoryCellKey) return
+    loadedDirectoryCellKey = cellKey
+    loadUkDirectoryShops({ preloaded: app?.ukDirectoryShops, nearGeohash })
       .then((list) => {
-        if (list.length > 0 && viewEl.isConnected && !localFirst.isWorkshopStaffRole()) {
+        if (viewEl.isConnected && !localFirst.isWorkshopStaffRole()) {
           ukDirectoryShops = list
           if (!localFirst.getSelectedShopId()) {
             renderShopSelectorBar()
@@ -467,12 +473,17 @@ export function renderHomeView(container, app, params = {}) {
           const L = leafletMod.default || leafletMod
           if (!L || !mapCanvas.isConnected) return
           const hasCustLoc = Boolean(custLoc.geohash)
+          const fallbackCenter = getDefaultMapCenter(getLocale())
           const centerBounds = hasCustLoc
             ? decodeGeohashBounds(custLoc.geohash)
             : mapEligibleShops.length > 0
               ? decodeGeohashBounds(mapEligibleShops[0].geohash)
-              : { lat: 54.2, lng: -2.5 }
-          const defaultZoom = hasCustLoc ? 12 : mapEligibleShops.length > 0 ? 12 : 6
+              : fallbackCenter
+          const defaultZoom = hasCustLoc
+            ? 12
+            : mapEligibleShops.length > 0
+              ? 12
+              : fallbackCenter.zoom || 6
           leafletMap = L.map(mapCanvas).setView([centerBounds.lat, centerBounds.lng], defaultZoom)
           L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
             attribution: '&copy; OpenStreetMap contributors'
@@ -495,7 +506,15 @@ export function renderHomeView(container, app, params = {}) {
             const canvasRenderer = L.canvas({ padding: 0.5 })
             const decodedDirPins = directoryPins.map((d) => {
               const b = decodeGeohashBounds(d.geohash)
-              return { name: d.name, geohash: d.geohash, lat: b.lat, lng: b.lng }
+              return {
+                name: d.name,
+                geohash: d.geohash,
+                phone: d.phone || '',
+                openingHours: d.openingHours || '',
+                website: d.website || '',
+                lat: b.lat,
+                lng: b.lng
+              }
             })
             decodedDirPins.forEach((d) => {
               L.circleMarker([d.lat, d.lng], {
@@ -522,10 +541,27 @@ export function renderHomeView(container, app, params = {}) {
                 }
               }
               if (nearest) {
+                const safeWebsite =
+                  nearest.website && /^https?:\/\//i.test(nearest.website)
+                    ? `<br/><a href="${escapeHtml(nearest.website)}" target="_blank" rel="noopener noreferrer">${escapeHtml(t('home.directory_website'))}</a>`
+                    : ''
+                const detailsHtml = [
+                  nearest.phone ? `📞 ${escapeHtml(nearest.phone)}` : '',
+                  nearest.openingHours ? `🕒 ${escapeHtml(nearest.openingHours)}` : ''
+                ]
+                  .filter(Boolean)
+                  .join('<br/>')
                 L.popup()
                   .setLatLng([nearest.lat, nearest.lng])
                   .setContent(
-                    `<strong>${escapeHtml(nearest.name)}</strong><br/><span style="font-size:0.85em;">${escapeHtml(t('home.independent_shop_popup', { geohash: nearest.geohash }))}</span>`
+                    `<strong>${escapeHtml(nearest.name)}</strong>` +
+                      (detailsHtml ? `<br/><span style="font-size:0.85em;">${detailsHtml}</span>` : '') +
+                      safeWebsite +
+                      `<br/><span style="font-size:0.8em; opacity:0.8;">${escapeHtml(
+                        detailsHtml
+                          ? t('home.directory_confirm_note')
+                          : t('home.independent_shop_popup', { geohash: nearest.geohash })
+                      )}</span>`
                   )
                   .openOn(leafletMap)
               }
@@ -665,7 +701,11 @@ export function renderHomeView(container, app, params = {}) {
             renderCustomerLocationPanel()
             return
           }
-          localFirst.setCustomerLocation({ geohash: hash, radiusKm })
+          localFirst.setCustomerLocation({
+            geohash: hash,
+            locationLabel: res?.label || '',
+            radiusKm
+          })
           locationStatusMsg = t('home.location_set', {
             label: res?.label || hash,
             radius: radiusKm
@@ -835,7 +875,8 @@ export function renderHomeView(container, app, params = {}) {
     locBtn.id = 'btn-toggle-customer-location'
     locBtn.className = showLocationPanel ? 'btn btn-primary btn-sm' : 'btn btn-secondary btn-sm'
     locBtn.setAttribute('data-testid', 'btn-toggle-customer-location')
-    const locAreaHint = custLoc.geohash ? formatGeohashAreaHint(custLoc.geohash) : ''
+    const locAreaHint =
+      custLoc.locationLabel || (custLoc.geohash ? formatGeohashAreaHint(custLoc.geohash) : '')
     const locShortLabel = locAreaHint ? locAreaHint.split(' · ')[0] : custLoc.geohash
     locBtn.textContent = custLoc.geohash ? `📍 ${locShortLabel}` : `📍 ${t('common.location')}`
     if (custLoc.geohash) {

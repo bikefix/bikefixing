@@ -337,7 +337,8 @@ export function renderLoginView(container, app) {
                 ${
                   profile.geohash
                     ? (() => {
-                        const hint = formatGeohashAreaHint(profile.geohash)
+                        const hint =
+                          profile.locationLabel || formatGeohashAreaHint(profile.geohash)
                         return hint
                           ? `${escapeHtml(t('profile.area_label'))} <strong>${escapeAttr(hint)}</strong> (<code>${escapeAttr(profile.geohash)}</code>)`
                           : `${escapeHtml(t('profile.location_code_label'))} <code>${escapeAttr(profile.geohash)}</code>`
@@ -561,6 +562,9 @@ export function renderLoginView(container, app) {
       }
       if (localFirst.state.profile) {
         localFirst.state.profile.geohash = hash
+        if (explicitLabel) {
+          localFirst.state.profile.locationLabel = explicitLabel
+        }
       }
       if (mapController) mapController.updateOverlay(hash)
       if (notifyDirectory && directoryAssist) {

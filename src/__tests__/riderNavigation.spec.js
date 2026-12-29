@@ -113,7 +113,7 @@ describe('Rider Navigation Math & Kalman Filter', () => {
   })
 
   it('computes approach score and colors: blue away, orange towards, green on 15m arrival', () => {
-    expect(DEFAULT_ARRIVAL_RADIUS_M).toBe(15)
+    expect(DEFAULT_ARRIVAL_RADIUS_M).toBe(45)
     expect(computeLegProgress(1000, 1000, 15)).toBe(0)
     expect(computeLegProgress(1200, 1000, 15)).toBe(0)
     expect(computeLegProgress(507.5, 1000, 15)).toBeCloseTo(0.5, 2)

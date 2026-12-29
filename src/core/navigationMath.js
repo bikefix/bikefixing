@@ -6,7 +6,7 @@ import {
 } from './geoPricing.js'
 
 export const NAV_GEOHASH_PRECISION = 9
-export const DEFAULT_ARRIVAL_RADIUS_M = 15
+export const DEFAULT_ARRIVAL_RADIUS_M = 45
 
 const EARTH_RADIUS_M = 6371000
 const DEG_TO_RAD = Math.PI / 180

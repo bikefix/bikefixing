@@ -19,6 +19,8 @@ import {
   getSafeExternalUrl,
   mergeDirectoryShopLists
 } from './utils/directoryMapHelpers.js'
+import riderNavigation from '../core/riderNavigation.js'
+import { decodeNavGeohash, toNavGeohash } from '../core/navigationMath.js'
 
 const MAX_DIRECTORY_LIST_ITEMS = 30
 
@@ -64,6 +66,16 @@ export function renderMapView(container, app) {
   summaryEl.style.margin = '6px 0 0'
   mapWrapEl.appendChild(summaryEl)
 
+  const waypointsBarEl = document.createElement('div')
+  waypointsBarEl.className = 'map-nav-waypoints-bar'
+  waypointsBarEl.setAttribute('data-testid', 'map-nav-waypoints-bar')
+  waypointsBarEl.hidden = true
+  mapWrapEl.appendChild(waypointsBarEl)
+
+  const testNavPopupHostEl = document.createElement('div')
+  testNavPopupHostEl.className = 'map-nav-popup-host'
+  mapWrapEl.appendChild(testNavPopupHostEl)
+
   const resultsEl = document.createElement('div')
   resultsEl.className = 'map-view-results'
   viewEl.appendChild(resultsEl)
@@ -82,6 +94,7 @@ export function renderMapView(container, app) {
   let leafletMap = null
   let markersLayer = null
   let directoryPinsLayer = null
+  let waypointsLayer = null
   let decodedDirPinsForClick = []
   let destroyed = false
 
@@ -587,11 +600,213 @@ export function renderMapView(container, app) {
           tooltipParts.push(tn('home.menu_items_count', shop.publicPartCount))
         }
         marker.bindTooltip(tooltipParts.join(' · '))
-        marker.on('click', () => {
+        marker.on('click', (e) => {
+          if (e && L.DomEvent && typeof L.DomEvent.stopPropagation === 'function') {
+            L.DomEvent.stopPropagation(e)
+          }
           applySelectedShop(shop)
           navigateApp(app, '/')
         })
       })
+  }
+
+  function buildMapNavPopupEl({ geohash, label = '', directoryShop = null, onClose = null } = {}) {
+    const popupEl = document.createElement('div')
+    popupEl.className = 'map-nav-popup'
+    popupEl.setAttribute('data-testid', 'map-nav-popup')
+
+    const infoEl = document.createElement('div')
+    infoEl.className = 'map-nav-popup-info'
+    if (directoryShop) {
+      infoEl.innerHTML = buildDirectoryShopPopupHtml(directoryShop)
+    } else {
+      const hint = formatGeohashAreaHint(geohash)
+      const heading = label || hint || geohash
+      infoEl.innerHTML = `<strong>${escapeHtml(heading)}</strong><br/><span class="map-nav-popup-geohash">${escapeHtml(geohash)}</span>`
+    }
+    popupEl.appendChild(infoEl)
+
+    const actionsEl = document.createElement('div')
+    actionsEl.className = 'map-nav-popup-actions'
+
+    const navState = riderNavigation.getState()
+    const hasUnreached = navState.waypoints.some((wp) => !wp.reached)
+
+    const startBtn = document.createElement('button')
+    startBtn.type = 'button'
+    startBtn.className = 'map-nav-popup-btn map-nav-popup-btn-primary'
+    startBtn.setAttribute('data-testid', 'map-nav-start-arrow')
+    startBtn.textContent = hasUnreached ? t('map.nav_add_and_show_arrow') : t('map.nav_show_arrow')
+    startBtn.addEventListener('click', () => {
+      onClose?.()
+      riderNavigation.requestCompassPermissionIfNeeded()
+      riderNavigation.startNavigationWithPoint({ geohash, label })
+    })
+    actionsEl.appendChild(startBtn)
+
+    const addBtn = document.createElement('button')
+    addBtn.type = 'button'
+    addBtn.className = 'map-nav-popup-btn map-nav-popup-btn-secondary'
+    addBtn.setAttribute('data-testid', 'map-nav-add-waypoint')
+    addBtn.textContent = t('map.nav_add_waypoint')
+    addBtn.addEventListener('click', () => {
+      riderNavigation.addWaypoint({ geohash, label })
+      onClose?.()
+    })
+    actionsEl.appendChild(addBtn)
+
+    popupEl.appendChild(actionsEl)
+    return popupEl
+  }
+
+  function renderWaypointsBar(navStateOverride) {
+    const isStaff = localFirst.isWorkshopStaffRole()
+    const navState = navStateOverride || riderNavigation.getState()
+    const waypoints = navState.waypoints || []
+    if (isStaff || waypoints.length === 0) {
+      waypointsBarEl.hidden = true
+      waypointsBarEl.innerHTML = ''
+      return
+    }
+
+    waypointsBarEl.hidden = false
+    waypointsBarEl.innerHTML = ''
+
+    const headerRow = document.createElement('div')
+    headerRow.className = 'map-nav-waypoints-header'
+
+    const titleEl = document.createElement('strong')
+    titleEl.className = 'map-nav-waypoints-title'
+    titleEl.textContent = t('map.nav_waypoints_heading', { count: waypoints.length })
+    headerRow.appendChild(titleEl)
+
+    const headerActions = document.createElement('div')
+    headerActions.className = 'map-nav-waypoints-actions'
+
+    const showArrowBtn = document.createElement('button')
+    showArrowBtn.type = 'button'
+    showArrowBtn.className = 'btn btn-primary btn-sm'
+    showArrowBtn.setAttribute('data-testid', 'map-nav-bar-show-arrow')
+    showArrowBtn.textContent = t('map.nav_show_arrow')
+    showArrowBtn.addEventListener('click', () => {
+      riderNavigation.requestCompassPermissionIfNeeded()
+      riderNavigation.openOverlay()
+    })
+    headerActions.appendChild(showArrowBtn)
+
+    const clearBtn = document.createElement('button')
+    clearBtn.type = 'button'
+    clearBtn.className = 'btn btn-secondary btn-sm'
+    clearBtn.setAttribute('data-testid', 'map-nav-clear')
+    clearBtn.textContent = t('map.nav_clear_route')
+    clearBtn.addEventListener('click', () => {
+      riderNavigation.clear()
+    })
+    headerActions.appendChild(clearBtn)
+
+    headerRow.appendChild(headerActions)
+    waypointsBarEl.appendChild(headerRow)
+
+    const chipsEl = document.createElement('div')
+    chipsEl.className = 'map-nav-waypoints-chips'
+
+    waypoints.forEach((wp, idx) => {
+      const chip = document.createElement('span')
+      const isActive = idx === navState.activeIndex && !navState.completed
+      chip.className = 'map-nav-waypoint-chip'
+      if (wp.reached) chip.classList.add('is-reached')
+      if (isActive) chip.classList.add('is-active')
+      chip.setAttribute('data-testid', `map-nav-wp-chip-${idx}`)
+
+      const num = document.createElement('span')
+      num.className = 'map-nav-waypoint-num'
+      num.textContent = String(idx + 1)
+      chip.appendChild(num)
+
+      const labelSpan = document.createElement('span')
+      labelSpan.className = 'map-nav-waypoint-label'
+      labelSpan.textContent = wp.label || wp.geohash
+      labelSpan.title = wp.geohash
+      chip.appendChild(labelSpan)
+
+      const removeBtn = document.createElement('button')
+      removeBtn.type = 'button'
+      removeBtn.className = 'map-nav-waypoint-remove'
+      removeBtn.setAttribute('data-testid', `map-nav-remove-wp-${idx}`)
+      removeBtn.setAttribute('aria-label', t('map.nav_remove_waypoint'))
+      removeBtn.textContent = '×'
+      removeBtn.addEventListener('click', () => {
+        riderNavigation.removeWaypoint(wp.id)
+      })
+      chip.appendChild(removeBtn)
+
+      chipsEl.appendChild(chip)
+    })
+
+    waypointsBarEl.appendChild(chipsEl)
+  }
+
+  function syncWaypointMarkers(navStateOverride) {
+    if (!leafletMap || !leafletModRef || !waypointsLayer) return
+    const L = leafletModRef
+    waypointsLayer.clearLayers()
+    if (localFirst.isWorkshopStaffRole()) return
+
+    const navState = navStateOverride || riderNavigation.getState()
+    const waypoints = navState.waypoints || []
+    if (waypoints.length === 0) return
+
+    const lineCoords = []
+    if (navState.currentGeohash) {
+      const curBounds = decodeNavGeohash(navState.currentGeohash)
+      if (curBounds) lineCoords.push([curBounds.lat, curBounds.lng])
+    }
+
+    waypoints.forEach((wp, idx) => {
+      const b = decodeNavGeohash(wp.geohash)
+      if (!b) return
+      if (!wp.reached || idx === navState.activeIndex) {
+        lineCoords.push([b.lat, b.lng])
+      }
+      const isActive = idx === navState.activeIndex && !navState.completed
+      const pinClasses = ['map-nav-waypoint-pin']
+      if (wp.reached) pinClasses.push('is-reached')
+      if (isActive) pinClasses.push('is-active')
+      const icon = L.divIcon({
+        className: 'map-nav-waypoint-icon-wrap',
+        html: `<div class="${pinClasses.join(' ')}">${idx + 1}</div>`,
+        iconSize: [26, 26],
+        iconAnchor: [13, 13]
+      })
+      const wpMarker = L.marker([b.lat, b.lng], { icon }).addTo(waypointsLayer)
+      wpMarker.bindTooltip(wp.label || t('map.nav_waypoint_label', { index: idx + 1 }))
+    })
+
+    if (lineCoords.length >= 2) {
+      L.polyline(lineCoords, {
+        color: '#2582f6',
+        weight: 3,
+        opacity: 0.78,
+        dashArray: '8 8'
+      }).addTo(waypointsLayer)
+    }
+  }
+
+  // Expose synchronous helper for headless/jsdom unit tests to simulate map clicks
+  mapCanvasEl._openNavPopupAt = (lat, lng, label = '') => {
+    testNavPopupHostEl.innerHTML = ''
+    if (localFirst.isWorkshopStaffRole()) return null
+    const gh = toNavGeohash(lat, lng)
+    if (!gh) return null
+    const popupEl = buildMapNavPopupEl({
+      geohash: gh,
+      label,
+      onClose: () => {
+        testNavPopupHostEl.innerHTML = ''
+      }
+    })
+    testNavPopupHostEl.appendChild(popupEl)
+    return popupEl
   }
 
   function renderResultsLists() {
@@ -818,9 +1033,10 @@ export function renderMapView(container, app) {
 
         directoryPinsLayer = L.layerGroup().addTo(leafletMap)
         markersLayer = L.layerGroup().addTo(leafletMap)
+        waypointsLayer = L.layerGroup().addTo(leafletMap)
 
         leafletMap.on('click', (e) => {
-          if (!e?.latlng || decodedDirPinsForClick.length === 0) return
+          if (!e?.latlng) return
           const clickPt = leafletMap.latLngToContainerPoint(e.latlng)
           let nearest = null
           let bestDist = 14
@@ -832,12 +1048,26 @@ export function renderMapView(container, app) {
               nearest = d
             }
           }
-          if (nearest) {
-            L.popup()
-              .setLatLng([nearest.lat, nearest.lng])
-              .setContent(buildDirectoryShopPopupHtml(nearest))
-              .openOn(leafletMap)
+          if (localFirst.isWorkshopStaffRole()) {
+            if (nearest) {
+              L.popup()
+                .setLatLng([nearest.lat, nearest.lng])
+                .setContent(buildDirectoryShopPopupHtml(nearest))
+                .openOn(leafletMap)
+            }
+            return
           }
+          const targetLat = nearest ? nearest.lat : e.latlng.lat
+          const targetLng = nearest ? nearest.lng : e.latlng.lng
+          const targetGh = nearest ? nearest.geohash : toNavGeohash(targetLat, targetLng)
+          const targetLabel = nearest ? nearest.name : ''
+          const popupEl = buildMapNavPopupEl({
+            geohash: targetGh,
+            label: targetLabel,
+            directoryShop: nearest || null,
+            onClose: () => leafletMap?.closePopup?.()
+          })
+          L.popup().setLatLng([targetLat, targetLng]).setContent(popupEl).openOn(leafletMap)
         })
 
         leafletMap.on('moveend', () => {
@@ -849,6 +1079,7 @@ export function renderMapView(container, app) {
         })
 
         syncMapMarkers()
+        syncWaypointMarkers()
       })
       .catch(() => {})
   }
@@ -856,9 +1087,15 @@ export function renderMapView(container, app) {
   renderToolbar()
   renderLocationPanel()
   syncMapMarkers()
+  renderWaypointsBar()
   renderResultsLists()
   loadDirectoryAround(getAnchorGeohash())
   initLeafletMap()
+
+  const unsubNav = riderNavigation.subscribe((navState) => {
+    renderWaypointsBar(navState)
+    syncWaypointMarkers(navState)
+  })
 
   const unsubPublicShops =
     app && typeof app.getPublicShops === 'function'
@@ -874,6 +1111,11 @@ export function renderMapView(container, app) {
     if (custLoc.geohash) loadDirectoryAround(custLoc.geohash)
     renderToolbar()
     syncMapMarkers()
+    renderWaypointsBar()
+    syncWaypointMarkers()
+    if (localFirst.isWorkshopStaffRole()) {
+      testNavPopupHostEl.innerHTML = ''
+    }
     renderResultsLists()
   })
 
@@ -887,6 +1129,7 @@ export function renderMapView(container, app) {
       }
       leafletMap = null
     }
+    unsubNav()
     unsubLocal()
     if (typeof unsubPublicShops === 'function') unsubPublicShops()
   }

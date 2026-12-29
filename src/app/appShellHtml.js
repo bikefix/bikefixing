@@ -56,6 +56,18 @@ export function renderAppShellHtml() {
                     <line x1="16" y1="6" x2="16" y2="22"></line>
                   </svg>
                 </a>
+                <button
+                  type="button"
+                  class="btn btn-secondary btn-sm nav-arrow-btn"
+                  data-testid="nav-arrow-icon"
+                  aria-label="${escapeAttr(t('nav.open_navigation_arrow'))}"
+                  title="${escapeAttr(t('nav.open_navigation_arrow'))}"
+                  hidden
+                >
+                  <svg class="nav-arrow-icon-svg" viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true" style="display:block;">
+                    <path d="M12 2L4.5 20.29l.71.71L12 18l6.79 3 .71-.71z"></path>
+                  </svg>
+                </button>
                 <a
                   href="/chat"
                   class="btn btn-secondary btn-sm status-nav-icon-link"

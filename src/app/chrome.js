@@ -9,6 +9,8 @@ import {
 } from '../views/contextNavigation.js'
 import { renderStatusIconSvg } from './appHelpers.js'
 import { t, tn } from '../i18n/index.js'
+import riderNavigation from '../core/riderNavigation.js'
+import { mountRiderNavOverlay } from '../views/RiderNavOverlay.js'
 
 export function mountAppChrome(root, app) {
     const shellEl = root.querySelector('.app-shell')
@@ -62,7 +64,43 @@ export function mountAppChrome(root, app) {
     const statusIconsEl = root.querySelector('[data-testid="staff-status-icons"]')
     const jobsNavEl = root.querySelector('[data-testid="nav-jobs-icon"]')
     const mapNavEl = root.querySelector('[data-testid="nav-map-icon"]')
+    const navArrowBtnEl = root.querySelector('[data-testid="nav-arrow-icon"]')
+    const navArrowIconSvgEl = navArrowBtnEl?.querySelector('.nav-arrow-icon-svg')
     const addJobNavEl = root.querySelector('[data-testid="btn-new-job"]')
+    const syncNavOverlay = mountRiderNavOverlay(root, riderNavigation)
+    const syncNavChrome = (stateOverride) => {
+      if (!root.isConnected) return
+      const navState = stateOverride || riderNavigation.getState()
+      const showIcon =
+        !localFirst.isWorkshopStaffRole() && navState.active && !navState.overlayVisible
+      if (navArrowBtnEl) {
+        navArrowBtnEl.hidden = !showIcon
+        const colorHex = navState.color?.hex || '#2582f6'
+        const displayDeg = Math.round(
+          Number.isFinite(navState.arrowAngleDeg) ? navState.arrowAngleDeg : 0
+        )
+        const progressPct = Math.round(Math.max(0, Math.min(1, navState.legProgress || 0)) * 100)
+        const angle = Number.isFinite(navState.continuousArrowAngleDeg)
+          ? navState.continuousArrowAngleDeg
+          : 0
+        navArrowBtnEl.setAttribute('data-color', colorHex)
+        navArrowBtnEl.setAttribute('data-angle', String(displayDeg))
+        navArrowBtnEl.setAttribute('data-progress', String(progressPct))
+        navArrowBtnEl.setAttribute('aria-label', t('nav.open_navigation_arrow'))
+        navArrowBtnEl.title = t('nav.open_navigation_arrow')
+        if (showIcon) {
+          navArrowBtnEl.style.color = colorHex
+          navArrowBtnEl.style.borderColor = colorHex
+        } else {
+          navArrowBtnEl.style.color = ''
+          navArrowBtnEl.style.borderColor = ''
+        }
+        if (navArrowIconSvgEl) {
+          navArrowIconSvgEl.style.transform = `rotate(${angle}deg)`
+        }
+      }
+      syncNavOverlay(navState)
+    }
     const contextNavEl = root.querySelector('[data-testid="context-navigation"]')
     const contextMenuButtonEl = root.querySelector('[data-testid="nav-more-icon"]')
     const contextMenuEl = root.querySelector('[data-testid="nav-more-menu"]')
@@ -198,6 +236,8 @@ export function mountAppChrome(root, app) {
         mapNavEl.style.display = isStaff ? 'none' : ''
         setNavCurrent(mapNavEl, isRouteWithin(pathname, '/map'))
       }
+      const enforcedNavState = riderNavigation.enforceRoleAccess()
+      syncNavChrome(enforcedNavState)
       if (contextMenuButtonEl) {
         contextMenuButtonEl.setAttribute('aria-label', t('nav.more_navigation'))
         contextMenuButtonEl.title = t('common.more')
@@ -259,6 +299,13 @@ export function mountAppChrome(root, app) {
       if (isBookingRoute(curPath)) {
         event.preventDefault()
       }
+    })
+    navArrowBtnEl?.addEventListener('click', () => {
+      riderNavigation.requestCompassPermissionIfNeeded()
+      riderNavigation.openOverlay()
+    })
+    riderNavigation.subscribe((navState) => {
+      syncNavChrome(navState)
     })
     contextMenuButtonEl?.addEventListener('click', () => {
       setContextMenuOpen(!contextMenuOpen)

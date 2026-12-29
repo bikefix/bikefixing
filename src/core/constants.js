@@ -33,6 +33,7 @@ export const STORAGE_KEYS = Object.freeze({
   RECOVERY_CODE_HASH: 'bikefix_sync_recovery_code_hash',
   WRAPPED_OWNER_KEY: 'bikefix_wrapped_owner_keypair',
   LAST_STATUS_TAB: 'bikefix_last_status_tab',
+  RIDER_NAV_ROUTE: 'bikefix_rider_nav_route',
   LANGUAGE: 'bikefix_language',
   USE_EMULATOR: 'bikefix_use_firestore_emulator'
 })

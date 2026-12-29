@@ -1,0 +1,283 @@
+/* Rider Simple Geohash Navigation Arrow & Map Waypoints */
+
+body.rider-nav-fullscreen-open {
+  overflow: hidden;
+}
+
+.rider-nav-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 2000;
+  background: #0c0c0e;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-tap-highlight-color: transparent;
+  cursor: pointer;
+}
+
+.rider-nav-overlay[hidden] {
+  display: none;
+}
+
+.rider-nav-arrow-stage {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: min(68vmin, 360px);
+  height: min(68vmin, 360px);
+  transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: transform;
+}
+
+.rider-nav-arrow-svg {
+  width: 100%;
+  height: 100%;
+  color: #2582f6;
+  filter: drop-shadow(0 0 36px var(--nav-arrow-glow, rgba(37, 130, 246, 0.55)));
+  transition:
+    color 0.35s ease,
+    filter 0.35s ease;
+}
+
+.rider-nav-arrow-svg.is-arrived {
+  animation: rider-nav-pulse 1.15s ease-in-out infinite;
+}
+
+@keyframes rider-nav-pulse {
+  0%,
+  100% {
+    transform: scale(1);
+  }
+  50% {
+    transform: scale(1.07);
+  }
+}
+
+/* Top navigation bar minimized arrow icon */
+.app-nav .nav-arrow-btn {
+  display: inline-flex;
+  width: 34px;
+  height: 34px;
+  align-items: center;
+  justify-content: center;
+  padding: 6px !important;
+}
+
+.app-nav .nav-arrow-btn[hidden] {
+  display: none;
+}
+
+.nav-arrow-icon-svg {
+  transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: transform;
+}
+
+/* High-contrast popup inside Leaflet's white popup card */
+.map-nav-popup {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 190px;
+  color: #0f172a;
+}
+
+.map-nav-popup-info {
+  color: #0f172a;
+  font-size: 0.9rem;
+  line-height: 1.35;
+}
+
+.map-nav-popup-info a {
+  color: #1d4ed8;
+}
+
+.map-nav-popup-geohash {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.78rem;
+  color: #475569;
+}
+
+.map-nav-popup-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding-top: 6px;
+  border-top: 1px solid #cbd5e1;
+}
+
+.map-nav-popup-btn {
+  flex: 1 1 auto;
+  padding: 7px 10px;
+  border: none;
+  border-radius: 6px;
+  font-size: 0.8rem;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.map-nav-popup-btn-primary {
+  background: #ed6803;
+  color: #ffffff;
+}
+
+.map-nav-popup-btn-primary:hover,
+.map-nav-popup-btn-primary:focus-visible {
+  background: #d95d02;
+}
+
+.map-nav-popup-btn-secondary {
+  background: #1e293b;
+  color: #ffffff;
+}
+
+.map-nav-popup-btn-secondary:hover,
+.map-nav-popup-btn-secondary:focus-visible {
+  background: #0f172a;
+}
+
+/* Ordered waypoints bar below the map */
+.map-nav-waypoints-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--border-dark);
+  border-radius: 8px;
+  background: var(--surface-raised);
+}
+
+.map-nav-waypoints-bar[hidden] {
+  display: none;
+}
+
+.map-nav-waypoints-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.map-nav-waypoints-title {
+  font-size: 0.9rem;
+}
+
+.map-nav-waypoints-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.map-nav-waypoints-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.map-nav-waypoint-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  padding: 4px 6px 4px 4px;
+  border: 1px solid var(--border-dark);
+  border-radius: 999px;
+  background: var(--surface-dark);
+  color: var(--text-primary);
+  font-size: 0.8rem;
+}
+
+.map-nav-waypoint-chip.is-active {
+  border-color: #2582f6;
+}
+
+.map-nav-waypoint-chip.is-reached {
+  border-color: #ed6803;
+  opacity: 0.72;
+}
+
+.map-nav-waypoint-num {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 999px;
+  background: #334155;
+  color: #ffffff;
+  font-size: 0.72rem;
+  font-weight: 700;
+  flex: 0 0 20px;
+}
+
+.map-nav-waypoint-chip.is-active .map-nav-waypoint-num {
+  background: #2582f6;
+}
+
+.map-nav-waypoint-chip.is-reached .map-nav-waypoint-num {
+  background: #ed6803;
+}
+
+.map-nav-waypoint-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 180px;
+}
+
+.map-nav-waypoint-remove {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: none;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 1rem;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.map-nav-waypoint-remove:hover,
+.map-nav-waypoint-remove:focus-visible {
+  background: rgba(255, 255, 255, 0.12);
+  color: var(--text-primary);
+}
+
+/* Numbered Leaflet waypoint markers */
+.map-nav-waypoint-icon-wrap {
+  background: transparent;
+  border: none;
+}
+
+.map-nav-waypoint-pin {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 999px;
+  background: #1e293b;
+  color: #ffffff;
+  border: 2px solid #ffffff;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.45);
+  font-size: 0.78rem;
+  font-weight: 700;
+}
+
+.map-nav-waypoint-pin.is-active {
+  background: #2582f6;
+}
+
+.map-nav-waypoint-pin.is-reached {
+  background: #ed6803;
+}

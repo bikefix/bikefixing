@@ -36,6 +36,7 @@ export const STORAGE_KEYS = Object.freeze({
   RIDER_NAV_ROUTE: 'bikefix_rider_nav_route',
   RIDER_SAVED_PLACES: 'bikefix_rider_saved_places',
   RIDER_SAVED_ROUTES: 'bikefix_rider_saved_routes',
+  RIDER_SAVED_TRAILS: 'bikefix_rider_saved_trails',
   LANGUAGE: 'bikefix_language',
   USE_EMULATOR: 'bikefix_use_firestore_emulator'
 })

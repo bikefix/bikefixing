@@ -6,7 +6,7 @@ import localFirst, {
 import { deduplicateDirectoryShops } from '../core/geoPricing.js'
 import { loadDirectoryShopsForGeohash, loadUkDirectoryShops } from '../core/ukDirectoryLookup.js'
 import { escapeHtml, getShopBookingPath, getShopStorefrontPath, navigateApp } from './viewUtils.js'
-import { getDefaultMapCenter, getLocale, t, tn } from '../i18n/index.js'
+import { getDefaultMapCenter, getIntlLocale, getLocale, t, tn } from '../i18n/index.js'
 import {
   resolveLocationInput,
   resolveLocationSync,
@@ -21,7 +21,11 @@ import {
 } from './utils/directoryMapHelpers.js'
 import riderNavigation from '../core/riderNavigation.js'
 import riderPlacesStore from '../core/riderPlacesStore.js'
-import { decodeNavGeohash, toNavGeohash } from '../core/navigationMath.js'
+import {
+  decodeNavGeohash,
+  distanceBetweenGeohashesMeters,
+  toNavGeohash
+} from '../core/navigationMath.js'
 import {
   buildPlaceShareUrl,
   buildRouteShareUrl,
@@ -91,15 +95,52 @@ export function renderMapView(container, app) {
   reviewTrailLabelEl.textContent = t('map.nav_review_trail_label')
   reviewTrailBarEl.appendChild(reviewTrailLabelEl)
 
+  const reviewTrailActionsEl = document.createElement('div')
+  reviewTrailActionsEl.className = 'map-review-trail-actions'
+
+  const reviewTrailNameInputEl = document.createElement('input')
+  reviewTrailNameInputEl.type = 'text'
+  reviewTrailNameInputEl.setAttribute('data-testid', 'map-trail-name-input')
+  reviewTrailNameInputEl.placeholder = t('map.nav_trail_name_placeholder')
+  reviewTrailActionsEl.appendChild(reviewTrailNameInputEl)
+
+  const reviewTrailSaveBtnEl = document.createElement('button')
+  reviewTrailSaveBtnEl.type = 'button'
+  reviewTrailSaveBtnEl.className = 'btn btn-primary btn-sm'
+  reviewTrailSaveBtnEl.setAttribute('data-testid', 'map-trail-save-btn')
+  reviewTrailSaveBtnEl.textContent = t('map.nav_save_trail')
+  reviewTrailSaveBtnEl.addEventListener('click', () => {
+    const pts = riderNavigation.getState().reviewTrail || []
+    if (pts.length < 2) return
+    const distM = computeTrailDistanceMeters(pts)
+    const fallbackName = t('map.nav_default_trail_name', {
+      distance: formatTrailDistance(distM)
+    })
+    const saved = riderPlacesStore.saveTrail({
+      name: reviewTrailNameInputEl.value.trim() || fallbackName,
+      points: pts
+    })
+    if (saved) {
+      reviewTrailNameInputEl.value = ''
+      selectedSavedTrailId = saved.id
+      riderNavigation.dismissReviewTrail()
+      syncSavedTrailLayer()
+      focusMapOnGeohashes(saved.points)
+    }
+  })
+  reviewTrailActionsEl.appendChild(reviewTrailSaveBtnEl)
+
   const reviewTrailBtnEl = document.createElement('button')
   reviewTrailBtnEl.type = 'button'
-  reviewTrailBtnEl.className = 'btn btn-primary btn-sm'
+  reviewTrailBtnEl.className = 'btn btn-secondary btn-sm'
   reviewTrailBtnEl.setAttribute('data-testid', 'map-trail-reviewed-btn')
   reviewTrailBtnEl.textContent = t('map.nav_reviewed_btn')
   reviewTrailBtnEl.addEventListener('click', () => {
+    reviewTrailNameInputEl.value = ''
     riderNavigation.dismissReviewTrail()
   })
-  reviewTrailBarEl.appendChild(reviewTrailBtnEl)
+  reviewTrailActionsEl.appendChild(reviewTrailBtnEl)
+  reviewTrailBarEl.appendChild(reviewTrailActionsEl)
   mapWrapEl.appendChild(reviewTrailBarEl)
 
   const waypointsBarEl = document.createElement('div')
@@ -161,11 +202,14 @@ export function renderMapView(container, app) {
   let markersLayer = null
   let directoryPinsLayer = null
   let savedPlacesLayer = null
+  let savedTrailLayer = null
   let waypointsLayer = null
   let routeEditLayer = null
   let decodedDirPinsForClick = []
   let placeEditorDraft = null
   let routeEditorDraft = null
+  let trailRenameDraft = null
+  let selectedSavedTrailId = ''
   let activeGeohashPickTarget = null
   let sharedImport = null
   let routeNameDraft = ''
@@ -972,9 +1016,118 @@ export function renderMapView(container, app) {
     placesRoutesPanelEl.scrollIntoView?.({ behavior: 'smooth', block: 'nearest' })
   }
 
+  function computeTrailDistanceMeters(points) {
+    if (!Array.isArray(points) || points.length < 2) return 0
+    let total = 0
+    for (let i = 1; i < points.length; i++) {
+      const seg = distanceBetweenGeohashesMeters(points[i - 1].geohash, points[i].geohash)
+      if (Number.isFinite(seg) && seg > 0) total += seg
+    }
+    return total
+  }
+
+  function formatTrailDistance(meters) {
+    const m = Number(meters)
+    if (!Number.isFinite(m) || m <= 0) return '0 m'
+    if (m >= 1000) return `${(m / 1000).toFixed(1)} km`
+    return `${Math.round(m)} m`
+  }
+
+  function drawColorCodedTrailOnLayer(L, layer, points, { liveCoord = null, liveColor = null } = {}) {
+    const decodedTrail = points
+      .map((pt) => {
+        const b = decodeNavGeohash(pt.geohash)
+        return b ? { lat: b.lat, lng: b.lng, color: pt.color || '#ed6803' } : null
+      })
+      .filter(Boolean)
+
+    if (decodedTrail.length >= 2) {
+      let runColor = decodedTrail[1].color
+      let runCoords = [
+        [decodedTrail[0].lat, decodedTrail[0].lng],
+        [decodedTrail[1].lat, decodedTrail[1].lng]
+      ]
+      for (let i = 2; i < decodedTrail.length; i++) {
+        const curr = decodedTrail[i]
+        if (curr.color === runColor) {
+          runCoords.push([curr.lat, curr.lng])
+        } else {
+          L.polyline(runCoords, {
+            color: runColor,
+            weight: 4,
+            opacity: 0.92
+          }).addTo(layer)
+          const prev = decodedTrail[i - 1]
+          runColor = curr.color
+          runCoords = [
+            [prev.lat, prev.lng],
+            [curr.lat, curr.lng]
+          ]
+        }
+      }
+      L.polyline(runCoords, {
+        color: runColor,
+        weight: 4,
+        opacity: 0.92
+      }).addTo(layer)
+    }
+
+    if (decodedTrail.length >= 1) {
+      const startPt = decodedTrail[0]
+      L.circleMarker([startPt.lat, startPt.lng], {
+        interactive: false,
+        radius: 5,
+        weight: 2,
+        color: '#ffffff',
+        fillColor: startPt.color,
+        fillOpacity: 1
+      }).addTo(layer)
+      const lastPt = decodedTrail[decodedTrail.length - 1]
+      const endCoord = liveCoord || [lastPt.lat, lastPt.lng]
+      const endColor = liveColor || lastPt.color
+      L.circleMarker(endCoord, {
+        interactive: false,
+        radius: 7,
+        weight: 2,
+        color: '#ffffff',
+        fillColor: endColor,
+        fillOpacity: 1
+      }).addTo(layer)
+    }
+
+    return decodedTrail
+  }
+
+  function syncSavedTrailLayer() {
+    const selectedTrail = selectedSavedTrailId
+      ? riderPlacesStore.getTrailById(selectedSavedTrailId)
+      : null
+    if (!selectedTrail) {
+      selectedSavedTrailId = ''
+      mapCanvasEl.removeAttribute('data-saved-trail-id')
+      mapCanvasEl.removeAttribute('data-saved-trail-points')
+    } else {
+      mapCanvasEl.setAttribute('data-saved-trail-id', selectedTrail.id)
+      mapCanvasEl.setAttribute('data-saved-trail-points', String(selectedTrail.points.length))
+    }
+
+    if (!leafletMap || !leafletModRef || !savedTrailLayer) return
+    savedTrailLayer.clearLayers()
+    if (selectedTrail) {
+      drawColorCodedTrailOnLayer(leafletModRef, savedTrailLayer, selectedTrail.points)
+    }
+  }
+
   function renderPlacesRoutesPanel() {
     const places = riderPlacesStore.getPlaces()
     const routes = riderPlacesStore.getRoutes()
+    const trails = riderPlacesStore.getTrails()
+    if (selectedSavedTrailId && !trails.some((tr) => tr.id === selectedSavedTrailId)) {
+      selectedSavedTrailId = ''
+    }
+    if (trailRenameDraft && !trails.some((tr) => tr.id === trailRenameDraft.id)) {
+      trailRenameDraft = null
+    }
     if (routeEditorDraft && !routes.some((r) => r.id === routeEditorDraft.id)) {
       routeEditorDraft = null
       if (activeGeohashPickTarget?.kind === 'route-stop') {
@@ -1726,6 +1879,174 @@ export function renderMapView(container, app) {
     }
     gridEl.appendChild(routesSection)
 
+    // Saved Trails section
+    const trailsSection = document.createElement('div')
+    trailsSection.className = 'map-saved-section'
+    trailsSection.setAttribute('data-testid', 'map-saved-trails-list')
+
+    const trailsHeading = document.createElement('h2')
+    trailsHeading.className = 'map-saved-heading'
+    trailsHeading.textContent = t('map.nav_trails_heading', { count: trails.length })
+    trailsSection.appendChild(trailsHeading)
+
+    if (trails.length === 0) {
+      const empty = document.createElement('p')
+      empty.className = 'panel-hint'
+      empty.style.margin = '0'
+      empty.textContent = t('map.nav_trails_empty_hint')
+      trailsSection.appendChild(empty)
+    } else {
+      const list = document.createElement('div')
+      list.className = 'map-saved-list'
+      trails.forEach((trail, idx) => {
+        const isSelected = selectedSavedTrailId === trail.id
+        const isRenaming = Boolean(trailRenameDraft && trailRenameDraft.id === trail.id)
+        const card = document.createElement('div')
+        card.className = [
+          'map-saved-card',
+          'is-clickable',
+          isSelected ? 'is-active' : '',
+          isRenaming ? 'is-editing' : ''
+        ]
+          .filter(Boolean)
+          .join(' ')
+        card.setAttribute('data-testid', 'map-saved-trail-card')
+
+        const toggleTrail = () => {
+          if (selectedSavedTrailId === trail.id) {
+            selectedSavedTrailId = ''
+          } else {
+            selectedSavedTrailId = trail.id
+            focusMapOnGeohashes(trail.points, { scrollIntoView: true })
+          }
+          syncSavedTrailLayer()
+          renderPlacesRoutesPanel()
+        }
+
+        card.addEventListener('click', (e) => {
+          if (e.target?.closest?.('button, a, input')) return
+          toggleTrail()
+        })
+
+        const title = document.createElement('div')
+        title.className = 'map-saved-card-title'
+        title.textContent = trail.name
+        card.appendChild(title)
+
+        const dateLabel = trail.createdAt
+          ? new Intl.DateTimeFormat(getIntlLocale(), {
+              dateStyle: 'medium',
+              timeStyle: 'short'
+            }).format(new Date(trail.createdAt))
+          : ''
+        const meta = document.createElement('div')
+        meta.className = 'map-saved-card-meta'
+        meta.textContent = [formatTrailDistance(trail.distanceMeters), dateLabel]
+          .filter(Boolean)
+          .join(' · ')
+        card.appendChild(meta)
+
+        const actions = document.createElement('div')
+        actions.className = 'map-saved-card-actions'
+
+        const toggleBtn = document.createElement('button')
+        toggleBtn.type = 'button'
+        toggleBtn.className = isSelected ? 'btn btn-primary btn-sm' : 'btn btn-secondary btn-sm'
+        toggleBtn.setAttribute('data-testid', `map-trail-toggle-${idx}`)
+        toggleBtn.textContent = isSelected ? t('map.nav_hide_trail') : t('map.nav_show_trail')
+        toggleBtn.addEventListener('click', toggleTrail)
+        actions.appendChild(toggleBtn)
+
+        const editBtn = document.createElement('button')
+        editBtn.type = 'button'
+        editBtn.className = isRenaming
+          ? 'btn btn-text btn-sm map-saved-icon-btn is-active'
+          : 'btn btn-text btn-sm map-saved-icon-btn'
+        editBtn.setAttribute('data-testid', `map-trail-edit-${idx}`)
+        editBtn.setAttribute('aria-label', t('map.nav_edit_trail'))
+        editBtn.title = t('map.nav_edit_trail')
+        editBtn.setAttribute('aria-expanded', isRenaming ? 'true' : 'false')
+        editBtn.innerHTML = ICON_EDIT_SVG
+        editBtn.addEventListener('click', () => {
+          if (isRenaming) {
+            trailRenameDraft = null
+          } else {
+            trailRenameDraft = { id: trail.id, name: trail.name }
+          }
+          renderPlacesRoutesPanel()
+        })
+        actions.appendChild(editBtn)
+
+        const delBtn = document.createElement('button')
+        delBtn.type = 'button'
+        delBtn.className = 'btn btn-text btn-sm map-saved-icon-btn map-saved-icon-btn-danger'
+        delBtn.setAttribute('data-testid', `map-trail-delete-${idx}`)
+        delBtn.setAttribute('aria-label', t('common.delete'))
+        delBtn.title = t('common.delete')
+        delBtn.innerHTML = ICON_DELETE_SVG
+        delBtn.addEventListener('click', () => {
+          if (selectedSavedTrailId === trail.id) selectedSavedTrailId = ''
+          if (trailRenameDraft?.id === trail.id) trailRenameDraft = null
+          riderPlacesStore.deleteTrail(trail.id)
+          syncSavedTrailLayer()
+        })
+        actions.appendChild(delBtn)
+
+        card.appendChild(actions)
+
+        if (isRenaming && trailRenameDraft) {
+          const renameBox = document.createElement('div')
+          renameBox.className = 'map-route-concertina'
+          renameBox.setAttribute('data-testid', 'map-trail-rename-editor')
+
+          const nameInput = document.createElement('input')
+          nameInput.type = 'text'
+          nameInput.setAttribute('data-testid', 'map-trail-rename-input')
+          nameInput.placeholder = t('map.nav_trail_name_placeholder')
+          nameInput.value = trailRenameDraft.name
+          nameInput.addEventListener('input', (e) => {
+            if (trailRenameDraft) trailRenameDraft.name = e.target.value
+          })
+          renameBox.appendChild(nameInput)
+
+          const renameActions = document.createElement('div')
+          renameActions.className = 'map-place-editor-actions'
+
+          const saveBtn = document.createElement('button')
+          saveBtn.type = 'button'
+          saveBtn.className = 'btn btn-primary btn-sm'
+          saveBtn.setAttribute('data-testid', 'map-trail-rename-save-btn')
+          saveBtn.textContent = t('map.nav_save_changes')
+          saveBtn.addEventListener('click', () => {
+            if (!trailRenameDraft) return
+            const nextName = nameInput.value.trim() || trailRenameDraft.name.trim()
+            const idToUpdate = trailRenameDraft.id
+            trailRenameDraft = null
+            riderPlacesStore.saveTrail({ id: idToUpdate, name: nextName })
+          })
+          renameActions.appendChild(saveBtn)
+
+          const cancelBtn = document.createElement('button')
+          cancelBtn.type = 'button'
+          cancelBtn.className = 'btn btn-secondary btn-sm'
+          cancelBtn.setAttribute('data-testid', 'map-trail-rename-cancel-btn')
+          cancelBtn.textContent = t('common.cancel')
+          cancelBtn.addEventListener('click', () => {
+            trailRenameDraft = null
+            renderPlacesRoutesPanel()
+          })
+          renameActions.appendChild(cancelBtn)
+
+          renameBox.appendChild(renameActions)
+          card.appendChild(renameBox)
+        }
+
+        list.appendChild(card)
+      })
+      trailsSection.appendChild(list)
+    }
+    gridEl.appendChild(trailsSection)
+
     placesRoutesPanelEl.appendChild(gridEl)
     updateGeohashPickUiState()
   }
@@ -1869,6 +2190,8 @@ export function renderMapView(container, app) {
     if (reviewTrailCount > 0) {
       mapCanvasEl.setAttribute('data-nav-review-trail-count', String(reviewTrailCount))
       reviewTrailLabelEl.textContent = t('map.nav_review_trail_label')
+      reviewTrailNameInputEl.placeholder = t('map.nav_trail_name_placeholder')
+      reviewTrailSaveBtnEl.textContent = t('map.nav_save_trail')
       reviewTrailBtnEl.textContent = t('map.nav_reviewed_btn')
       reviewTrailBarEl.hidden = false
     } else {
@@ -1979,68 +2302,12 @@ export function renderMapView(container, app) {
     if (waypoints.length === 0 && trailToDraw.length === 0) return
 
     if (trailToDraw.length > 0) {
-      const decodedTrail = trailToDraw
-        .map((pt) => {
-          const b = decodeNavGeohash(pt.geohash)
-          return b ? { lat: b.lat, lng: b.lng, color: pt.color || '#ed6803' } : null
-        })
-        .filter(Boolean)
-
-      if (decodedTrail.length >= 2) {
-        let runColor = decodedTrail[1].color
-        let runCoords = [
-          [decodedTrail[0].lat, decodedTrail[0].lng],
-          [decodedTrail[1].lat, decodedTrail[1].lng]
-        ]
-        for (let i = 2; i < decodedTrail.length; i++) {
-          const curr = decodedTrail[i]
-          if (curr.color === runColor) {
-            runCoords.push([curr.lat, curr.lng])
-          } else {
-            L.polyline(runCoords, {
-              color: runColor,
-              weight: 4,
-              opacity: 0.92
-            }).addTo(waypointsLayer)
-            const prev = decodedTrail[i - 1]
-            runColor = curr.color
-            runCoords = [
-              [prev.lat, prev.lng],
-              [curr.lat, curr.lng]
-            ]
-          }
-        }
-        L.polyline(runCoords, {
-          color: runColor,
-          weight: 4,
-          opacity: 0.92
-        }).addTo(waypointsLayer)
-      }
-
-      if (decodedTrail.length >= 1) {
-        const startPt = decodedTrail[0]
-        L.circleMarker([startPt.lat, startPt.lng], {
-          interactive: false,
-          radius: 5,
-          weight: 2,
-          color: '#ffffff',
-          fillColor: startPt.color,
-          fillOpacity: 1
-        }).addTo(waypointsLayer)
-        const lastPt = decodedTrail[decodedTrail.length - 1]
-        const liveBounds =
-          !isReviewMode && navState.currentGeohash ? decodeNavGeohash(navState.currentGeohash) : null
-        const liveCoord = liveBounds ? [liveBounds.lat, liveBounds.lng] : [lastPt.lat, lastPt.lng]
-        const liveColor = isReviewMode ? lastPt.color : navState.color?.hex || lastPt.color
-        L.circleMarker(liveCoord, {
-          interactive: false,
-          radius: 7,
-          weight: 2,
-          color: '#ffffff',
-          fillColor: liveColor,
-          fillOpacity: 1
-        }).addTo(waypointsLayer)
-      }
+      const liveBounds =
+        !isReviewMode && navState.currentGeohash ? decodeNavGeohash(navState.currentGeohash) : null
+      const decodedTrail = drawColorCodedTrailOnLayer(L, waypointsLayer, trailToDraw, {
+        liveCoord: liveBounds ? [liveBounds.lat, liveBounds.lng] : null,
+        liveColor: isReviewMode ? null : navState.color?.hex || null
+      })
 
       if (
         isReviewMode &&
@@ -2338,6 +2605,7 @@ export function renderMapView(container, app) {
         directoryPinsLayer = L.layerGroup().addTo(leafletMap)
         markersLayer = L.layerGroup().addTo(leafletMap)
         savedPlacesLayer = L.layerGroup().addTo(leafletMap)
+        savedTrailLayer = L.layerGroup().addTo(leafletMap)
         waypointsLayer = L.layerGroup().addTo(leafletMap)
         routeEditLayer = L.layerGroup().addTo(leafletMap)
 
@@ -2378,6 +2646,7 @@ export function renderMapView(container, app) {
 
         syncMapMarkers()
         syncSavedPlaceMarkers()
+        syncSavedTrailLayer()
         syncWaypointMarkers()
         syncRouteEditPreviewMarkers()
         if (sharedImport) {
@@ -2453,6 +2722,7 @@ export function renderMapView(container, app) {
   const unsubPlaces = riderPlacesStore.subscribe(() => {
     renderPlacesRoutesPanel()
     syncSavedPlaceMarkers()
+    syncSavedTrailLayer()
   })
 
   const unsubPublicShops =
@@ -2484,6 +2754,7 @@ export function renderMapView(container, app) {
     if (
       !routeEditorDraft &&
       !placeEditorDraft &&
+      !trailRenameDraft &&
       (typeof document === 'undefined' || !placesRoutesPanelEl.contains(document.activeElement))
     ) {
       renderPlacesRoutesPanel()
@@ -2512,6 +2783,7 @@ export function renderMapView(container, app) {
     markersLayer = null
     directoryPinsLayer = null
     savedPlacesLayer = null
+    savedTrailLayer = null
     waypointsLayer = null
     routeEditLayer = null
     leafletModRef = null

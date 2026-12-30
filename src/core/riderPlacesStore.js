@@ -1,8 +1,70 @@
 import { STORAGE_KEYS } from './constants.js'
-import { NAV_GEOHASH_PRECISION, decodeNavGeohash, toNavGeohash } from './navigationMath.js'
+import {
+  NAV_GEOHASH_PRECISION,
+  decodeNavGeohash,
+  distanceBetweenGeohashesMeters,
+  toNavGeohash
+} from './navigationMath.js'
+
+const MAX_SAVED_TRAIL_POINTS = 2000
 
 function clonePlace(place) {
   return { ...place }
+}
+
+function cloneTrail(trail) {
+  return {
+    ...trail,
+    points: trail.points.map((pt) => ({ ...pt }))
+  }
+}
+
+function sanitizeTrailPoints(rawPoints) {
+  if (!Array.isArray(rawPoints)) return []
+  return rawPoints
+    .map((entry) => {
+      const rawGh = Array.isArray(entry) ? entry[0] : entry?.geohash
+      const rawColor = Array.isArray(entry) ? entry[1] : entry?.color
+      const decoded = decodeNavGeohash(rawGh)
+      if (!decoded) return null
+      const color = typeof rawColor === 'string' && rawColor ? rawColor : '#ed6803'
+      return { geohash: decoded.geohash, color }
+    })
+    .filter(Boolean)
+    .slice(-MAX_SAVED_TRAIL_POINTS)
+}
+
+function computeTrailDistanceMeters(points) {
+  if (!Array.isArray(points) || points.length < 2) return 0
+  let total = 0
+  for (let i = 1; i < points.length; i++) {
+    const seg = distanceBetweenGeohashesMeters(points[i - 1].geohash, points[i].geohash)
+    if (Number.isFinite(seg) && seg > 0) total += seg
+  }
+  return Math.round(total)
+}
+
+function sanitizeTrail(raw, index = 0) {
+  if (!raw || typeof raw !== 'object') return null
+  const points = sanitizeTrailPoints(raw.points)
+  if (points.length < 2) return null
+  const id = String(raw.id || `trail_${Date.now()}_${index}`).trim()
+  const computedDist = computeTrailDistanceMeters(points)
+  const distanceMeters =
+    Number.isFinite(Number(raw.distanceMeters)) && Number(raw.distanceMeters) > 0
+      ? Math.round(Number(raw.distanceMeters))
+      : computedDist
+  const name = String(raw.name || '').trim() || `Ride (${distanceMeters} m)`
+  const createdAt = Number.isFinite(Number(raw.createdAt)) ? Number(raw.createdAt) : Date.now()
+  const updatedAt = Number.isFinite(Number(raw.updatedAt)) ? Number(raw.updatedAt) : createdAt
+  return {
+    id,
+    name,
+    points,
+    distanceMeters,
+    createdAt,
+    updatedAt
+  }
 }
 
 function sanitizePlace(raw, index = 0) {
@@ -70,6 +132,7 @@ export function createRiderPlacesStore(options = {}) {
   const subscribers = new Set()
   let places = []
   let routes = []
+  let trails = []
   let hydrated = false
   let seq = 1
 
@@ -95,6 +158,17 @@ export function createRiderPlacesStore(options = {}) {
         const parsed = JSON.parse(rawRoutes)
         if (Array.isArray(parsed)) {
           routes = parsed.map((r, i) => sanitizeRoute(r, i)).filter(Boolean)
+        }
+      }
+    } catch {
+      // ignore malformed storage
+    }
+    try {
+      const rawTrails = storage.getItem(STORAGE_KEYS.RIDER_SAVED_TRAILS)
+      if (rawTrails) {
+        const parsed = JSON.parse(rawTrails)
+        if (Array.isArray(parsed)) {
+          trails = parsed.map((t, i) => sanitizeTrail(t, i)).filter(Boolean)
         }
       }
     } catch {
@@ -130,6 +204,28 @@ export function createRiderPlacesStore(options = {}) {
     }
   }
 
+  function persistTrails() {
+    const storage = getStorage()
+    if (!storage) return
+    try {
+      if (trails.length === 0) {
+        storage.removeItem(STORAGE_KEYS.RIDER_SAVED_TRAILS)
+        return
+      }
+      const serialized = trails.map((tr) => ({
+        id: tr.id,
+        name: tr.name,
+        distanceMeters: tr.distanceMeters,
+        createdAt: tr.createdAt,
+        updatedAt: tr.updatedAt,
+        points: tr.points.map((pt) => [pt.geohash, pt.color])
+      }))
+      storage.setItem(STORAGE_KEYS.RIDER_SAVED_TRAILS, JSON.stringify(serialized))
+    } catch {
+      // ignore storage errors
+    }
+  }
+
   function resolveEnrichedRoute(route) {
     const placeMap = new Map(places.map((p) => [p.id, p]))
     return {
@@ -153,7 +249,8 @@ export function createRiderPlacesStore(options = {}) {
     hydrateIfNeeded()
     return {
       places: places.map(clonePlace),
-      routes: routes.map(resolveEnrichedRoute)
+      routes: routes.map(resolveEnrichedRoute),
+      trails: trails.map(cloneTrail)
     }
   }
 
@@ -341,6 +438,77 @@ export function createRiderPlacesStore(options = {}) {
     return true
   }
 
+  function getTrails() {
+    hydrateIfNeeded()
+    return trails.map(cloneTrail)
+  }
+
+  function getTrailById(id) {
+    hydrateIfNeeded()
+    const cleanId = String(id || '').trim()
+    if (!cleanId) return null
+    const found = trails.find((tr) => tr.id === cleanId)
+    return found ? cloneTrail(found) : null
+  }
+
+  function saveTrail({ id, name, points = [] } = {}) {
+    hydrateIfNeeded()
+    if (!isRiderAllowed()) return null
+
+    const ts = now()
+    const cleanId = String(id || '').trim()
+    const cleanPoints = sanitizeTrailPoints(points)
+
+    if (cleanId) {
+      const idx = trails.findIndex((tr) => tr.id === cleanId)
+      if (idx >= 0) {
+        const existing = trails[idx]
+        const nextPoints = cleanPoints.length >= 2 ? cleanPoints : existing.points
+        const nextDist =
+          cleanPoints.length >= 2 ? computeTrailDistanceMeters(cleanPoints) : existing.distanceMeters
+        const updated = {
+          ...existing,
+          name: String(name || '').trim() || existing.name,
+          points: nextPoints,
+          distanceMeters: nextDist,
+          updatedAt: ts
+        }
+        trails[idx] = updated
+        persistTrails()
+        emit()
+        return cloneTrail(updated)
+      }
+    }
+
+    if (cleanPoints.length < 2) return null
+    const distanceMeters = computeTrailDistanceMeters(cleanPoints)
+    const cleanName = String(name || '').trim() || `Ride (${distanceMeters} m)`
+    const trail = {
+      id: cleanId || `trail_${ts}_${seq++}`,
+      name: cleanName,
+      points: cleanPoints,
+      distanceMeters,
+      createdAt: ts,
+      updatedAt: ts
+    }
+    trails.unshift(trail)
+    persistTrails()
+    emit()
+    return cloneTrail(trail)
+  }
+
+  function deleteTrail(id) {
+    hydrateIfNeeded()
+    if (!isRiderAllowed()) return false
+    const cleanId = String(id || '').trim()
+    const idx = trails.findIndex((tr) => tr.id === cleanId)
+    if (idx < 0) return false
+    trails.splice(idx, 1)
+    persistTrails()
+    emit()
+    return true
+  }
+
   function subscribe(fn) {
     if (typeof fn !== 'function') return () => {}
     subscribers.add(fn)
@@ -352,6 +520,7 @@ export function createRiderPlacesStore(options = {}) {
   function reset({ clearSubscribers = false } = {}) {
     places = []
     routes = []
+    trails = []
     hydrated = false
     seq = 1
     const storage = getStorage()
@@ -359,6 +528,7 @@ export function createRiderPlacesStore(options = {}) {
       try {
         storage.removeItem(STORAGE_KEYS.RIDER_SAVED_PLACES)
         storage.removeItem(STORAGE_KEYS.RIDER_SAVED_ROUTES)
+        storage.removeItem(STORAGE_KEYS.RIDER_SAVED_TRAILS)
       } catch {
         // ignore
       }
@@ -376,6 +546,10 @@ export function createRiderPlacesStore(options = {}) {
     getRoutes,
     saveRoute,
     deleteRoute,
+    getTrails,
+    getTrailById,
+    saveTrail,
+    deleteTrail,
     subscribe,
     reset
   }

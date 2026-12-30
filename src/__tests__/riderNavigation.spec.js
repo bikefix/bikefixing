@@ -1869,4 +1869,117 @@ describe('Rider Navigation Map, Fullscreen Overlay & Top Bar Integration', () =>
       stopInboxSpy.mockRestore()
     }
   })
+
+  it('saves, displays, renames, and deletes recorded ride trails from the review bar', () => {
+    // Store persistence & role guard
+    const storageMap = new Map()
+    const mockStorage = {
+      getItem: (k) => (storageMap.has(k) ? storageMap.get(k) : null),
+      setItem: (k, v) => storageMap.set(k, String(v)),
+      removeItem: (k) => storageMap.delete(k)
+    }
+    let allowed = true
+    const store = createRiderPlacesStore({
+      isRiderAllowed: () => allowed,
+      storage: mockStorage
+    })
+
+    const samplePoints = [
+      { geohash: toNavGeohash(52.47, 1.75), color: '#cbd5e1' },
+      { geohash: toNavGeohash(52.471, 1.75), color: '#ed6803' },
+      { geohash: toNavGeohash(52.472, 1.75), color: '#22c55e' }
+    ]
+    expect(store.saveTrail({ name: 'Too Short', points: [samplePoints[0]] })).toBeNull()
+    const savedInStore = store.saveTrail({ name: 'Morning Ride', points: samplePoints })
+    expect(savedInStore).toBeTruthy()
+    expect(savedInStore.distanceMeters).toBeGreaterThan(150)
+
+    const reloadedStore = createRiderPlacesStore({
+      isRiderAllowed: () => true,
+      storage: mockStorage
+    })
+    expect(reloadedStore.getTrails()).toHaveLength(1)
+    expect(reloadedStore.getTrails()[0].name).toBe('Morning Ride')
+    expect(reloadedStore.getTrails()[0].points).toEqual(samplePoints)
+
+    allowed = false
+    expect(store.saveTrail({ name: 'Blocked', points: samplePoints })).toBeNull()
+    expect(store.deleteTrail(savedInStore.id)).toBe(false)
+    allowed = true
+    store.saveTrail({ id: savedInStore.id, name: 'Renamed Ride' })
+    expect(store.getTrailById(savedInStore.id).name).toBe('Renamed Ride')
+    expect(store.deleteTrail(savedInStore.id)).toBe(true)
+    expect(storageMap.size).toBe(0)
+    store.reset({ clearSubscribers: true })
+    reloadedStore.reset({ clearSubscribers: true })
+
+    // UI workflow on /map
+    localFirst.setRole('customer', { displayName: 'Alex Rider' })
+    const root = document.createElement('div')
+    root.innerHTML = renderAppShellHtml()
+    document.body.appendChild(root)
+    const app = { route: { name: 'map', path: '/map' }, ukDirectoryShops: [] }
+    mountAppChrome(root, app)
+    const outlet = root.querySelector('#router-outlet')
+    const cleanupMap = renderMapView(outlet, app)
+    const mapCanvas = outlet.querySelector('[data-testid="rider-shop-map-canvas"]')
+    const reviewBar = outlet.querySelector('[data-testid="map-review-trail-bar"]')
+
+    riderNavigation.startNavigationWithPoint({ lat: 52.48, lng: 1.75, label: 'Finish' })
+    const t0 = Date.now()
+    riderNavigation.handlePositionFix({ lat: 52.47, lng: 1.75, accuracy: 5, timestamp: t0 })
+    riderNavigation.handlePositionFix({
+      lat: 52.471,
+      lng: 1.75,
+      accuracy: 5,
+      timestamp: t0 + 10000
+    })
+    riderNavigation.handlePositionFix({
+      lat: 52.48,
+      lng: 1.75,
+      accuracy: 5,
+      timestamp: t0 + 120000
+    })
+    root.querySelector('[data-testid="rider-nav-close"]').click()
+    expect(reviewBar.hidden).toBe(false)
+
+    // Save trail with custom name
+    const nameInput = outlet.querySelector('[data-testid="map-trail-name-input"]')
+    nameInput.value = 'Seafront Loop'
+    outlet.querySelector('[data-testid="map-trail-save-btn"]').click()
+
+    expect(reviewBar.hidden).toBe(true)
+    expect(riderNavigation.getState().reviewTrail).toEqual([])
+    const savedCards = outlet.querySelectorAll('[data-testid="map-saved-trail-card"]')
+    expect(savedCards).toHaveLength(1)
+    expect(savedCards[0].textContent).toContain('Seafront Loop')
+    expect(mapCanvas.getAttribute('data-saved-trail-id')).toBe(riderPlacesStore.getTrails()[0].id)
+    expect(mapCanvas.getAttribute('data-saved-trail-points')).toBe('3')
+    expect(mapCanvas.getAttribute('data-focused-mode')).toBe('bounds')
+
+    // Hide and show again
+    outlet.querySelector('[data-testid="map-trail-toggle-0"]').click()
+    expect(mapCanvas.getAttribute('data-saved-trail-id')).toBeNull()
+    outlet.querySelector('[data-testid="map-trail-toggle-0"]').click()
+    expect(mapCanvas.getAttribute('data-saved-trail-id')).toBe(riderPlacesStore.getTrails()[0].id)
+
+    // Rename saved trail inline
+    outlet.querySelector('[data-testid="map-trail-edit-0"]').click()
+    const renameInput = outlet.querySelector('[data-testid="map-trail-rename-input"]')
+    renameInput.value = 'Evening Coast'
+    renameInput.dispatchEvent(new Event('input', { bubbles: true }))
+    outlet.querySelector('[data-testid="map-trail-rename-save-btn"]').click()
+    expect(riderPlacesStore.getTrails()[0].name).toBe('Evening Coast')
+    expect(outlet.querySelector('[data-testid="map-saved-trail-card"]').textContent).toContain(
+      'Evening Coast'
+    )
+
+    // Delete saved trail clears map layer
+    outlet.querySelector('[data-testid="map-trail-delete-0"]').click()
+    expect(riderPlacesStore.getTrails()).toHaveLength(0)
+    expect(mapCanvas.getAttribute('data-saved-trail-id')).toBeNull()
+
+    cleanupMap()
+    root.remove()
+  })
 })

@@ -96,6 +96,7 @@ const startAppAndSync = () => {
 
 if (typeof window !== 'undefined') {
   window.addEventListener('online', () => {
+    if (app?._navIsolated) return
     if (typeof localFirst.flushOfflineQueues === 'function') {
       localFirst.flushOfflineQueues().catch(() => {})
     }

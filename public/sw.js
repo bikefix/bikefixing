@@ -1,4 +1,4 @@
-const CACHE_NAME = 'bikefix-v3.18.2'
+const CACHE_NAME = 'bikefix-v3.18.4'
 const PRECACHE_URLS = [
   '/',
   '/index.html',
@@ -100,8 +100,9 @@ self.addEventListener('fetch', (event) => {
             // Opportunistically precache the current build's chunks so every
             // route is available offline after any online navigation.
             event.waitUntil(refreshPrecache())
+            return res
           }
-          return res
+          return caches.match('/index.html').then((shell) => shell || caches.match('/') || res)
         })
         .catch(() =>
           caches.match('/index.html').then((shell) => shell || caches.match('/'))

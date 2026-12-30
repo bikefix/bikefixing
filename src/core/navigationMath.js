@@ -290,7 +290,7 @@ export function computeNavigationArrowColor({ approachScore = 0, arrived = false
  */
 export class GeoKalmanFilter {
   constructor(options = {}) {
-    this.accelStd = Number.isFinite(Number(options.accelStd)) ? Number(options.accelStd) : 1.2
+    this.accelStd = Number.isFinite(Number(options.accelStd)) ? Number(options.accelStd) : 0.75
     this.maxGapResetSec = Number.isFinite(Number(options.maxGapResetSec))
       ? Number(options.maxGapResetSec)
       : 60
@@ -409,7 +409,7 @@ export class GeoKalmanFilter {
   }
 
   _initAt(lat, lng, timestampMs, accuracyMeters) {
-    const acc = clamp(Number.isFinite(Number(accuracyMeters)) ? Number(accuracyMeters) : 10, 5, 100)
+    const acc = clamp(Number.isFinite(Number(accuracyMeters)) ? Number(accuracyMeters) : 10, 8, 100)
     const posVar = acc * acc
     this.initialized = true
     this.originLat = lat
@@ -465,7 +465,7 @@ export class GeoKalmanFilter {
     if (!decoded) return this.getModel()
 
     const ts = Number.isFinite(Number(timestamp)) ? Number(timestamp) : Date.now()
-    const acc = clamp(Number.isFinite(Number(accuracyMeters)) ? Number(accuracyMeters) : 10, 5, 100)
+    const acc = clamp(Number.isFinite(Number(accuracyMeters)) ? Number(accuracyMeters) : 10, 8, 100)
     const R = acc * acc
 
     if (!this.initialized || (this.lastTimestampMs !== null && (ts - this.lastTimestampMs) / 1000 > this.maxGapResetSec)) {
@@ -496,8 +496,14 @@ export class GeoKalmanFilter {
     const pxPred = this._predictAxis(this.x, this.vx, this.px, dt)
     const pyPred = this._predictAxis(this.y, this.vy, this.py, dt)
 
-    // Position update from decoded geohash
+    // Position update from decoded geohash (reject single-sample GPS teleport spikes)
     const meas = this._latLngToEnu(decoded.lat, decoded.lng)
+    if (rawDt > 0 && rawDt < 10) {
+      const jumpDistM = Math.hypot(meas.x - pxPred.pos, meas.y - pyPred.pos)
+      if (jumpDistM / Math.max(rawDt, 1) > this.maxSpeedMps * 1.5) {
+        return this.getModel()
+      }
+    }
     let pxUpd = this._updatePosAxis(pxPred.pos, pxPred.vel, pxPred.P, meas.x, R)
     let pyUpd = this._updatePosAxis(pyPred.pos, pyPred.vel, pyPred.P, meas.y, R)
 
@@ -515,7 +521,7 @@ export class GeoKalmanFilter {
         const rad = normalizeAngle360(headingDeg) * DEG_TO_RAD
         const measVx = s * Math.sin(rad)
         const measVy = s * Math.cos(rad)
-        const Rv = 4.0
+        const Rv = 5.0
         pxUpd = this._updateVelAxis(pxUpd.pos, pxUpd.vel, pxUpd.P, measVx, Rv)
         pyUpd = this._updateVelAxis(pyUpd.pos, pyUpd.vel, pyUpd.P, measVy, Rv)
       }

@@ -217,6 +217,8 @@ export function matchRoute(pathname) {
 export function createRouter(outlet, app) {
   let currentCleanup = null
   let navId = 0
+  let suspended = false
+  let lastMountedRoute = null
 
   const HISTORY_DEPTH_KEY = '__bikefixHistoryDepth'
 
@@ -262,6 +264,7 @@ export function createRouter(outlet, app) {
   }
 
   async function resolve() {
+    suspended = false
     const thisNav = ++navId
     if (typeof currentCleanup === 'function') {
       currentCleanup()
@@ -323,7 +326,46 @@ export function createRouter(outlet, app) {
       return
     }
     if (thisNav !== navId) return
+    lastMountedRoute = { path: cleanPath, route, params, renderFn }
     currentCleanup = renderFn(outlet, app, params, route.meta || {})
+  }
+
+  function suspendView() {
+    if (suspended) return
+    suspended = true
+    navId++
+    if (typeof currentCleanup === 'function') {
+      currentCleanup()
+      currentCleanup = null
+    }
+    outlet.innerHTML = ''
+  }
+
+  function resumeView() {
+    if (!suspended) return
+    suspended = false
+    const cleanPath = normalizePath(window.location.pathname)
+    if (
+      lastMountedRoute &&
+      lastMountedRoute.path === cleanPath &&
+      typeof lastMountedRoute.renderFn === 'function'
+    ) {
+      const { route, params, renderFn } = lastMountedRoute
+      app.route = {
+        name: route.name,
+        path: cleanPath,
+        params,
+        query: Object.fromEntries(new URLSearchParams(window.location.search)),
+        meta: route.meta || {}
+      }
+      outlet.innerHTML = ''
+      if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
+        window.dispatchEvent(new CustomEvent('bikefix-route-change', { detail: app.route }))
+      }
+      currentCleanup = renderFn(outlet, app, params, route.meta || {})
+      return
+    }
+    resolve()
   }
 
   function push(url) {
@@ -376,6 +418,9 @@ export function createRouter(outlet, app) {
     push,
     replace,
     resolve,
+    suspendView,
+    resumeView,
+    isSuspended: () => suspended,
     record(url) {
       writeHistory('pushState', url, historyDepth() + 1)
     },

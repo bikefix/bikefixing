@@ -2446,6 +2446,7 @@ export function renderMapView(container, app) {
 
   const unsubNav = riderNavigation.subscribe((navState) => {
     renderWaypointsBar(navState)
+    if (navState.active && navState.overlayVisible) return
     syncWaypointMarkers(navState)
   })
 
@@ -2505,6 +2506,16 @@ export function renderMapView(container, app) {
       }
       leafletMap = null
     }
+    directoryShops = []
+    remotePublicShops = []
+    decodedDirPinsForClick = []
+    markersLayer = null
+    directoryPinsLayer = null
+    savedPlacesLayer = null
+    waypointsLayer = null
+    routeEditLayer = null
+    leafletModRef = null
+    pendingFocusRequest = null
     unsubNav()
     unsubPlaces()
     unsubLocal()

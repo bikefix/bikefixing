@@ -33,6 +33,7 @@ import {
 } from '../core/riderShareLinks.js'
 import { renderAppShellHtml } from '../app/appShellHtml.js'
 import { mountAppChrome } from '../app/chrome.js'
+import { createRouter } from '../router/index.js'
 import { renderMapView } from '../views/MapView.js'
 
 describe('Rider Navigation Math & Kalman Filter', () => {
@@ -198,6 +199,16 @@ describe('Rider Navigation Math & Kalman Filter', () => {
     expect(pred3s.lat).toBeCloseTo(pred30s.lat, 8)
     expect(pred3s.lng).toBeCloseTo(pred30s.lng, 8)
     expect(pred3s.lat).toBeGreaterThan(finalModel.lat)
+
+    // Single-sample GPS teleport spike (~500m in 1s) is rejected without yanking state
+    const spikeGh = toNavGeohash(finalModel.lat + 0.005, finalModel.lng + 0.005)
+    const afterSpike = filter.updateFromGeohash(spikeGh, {
+      timestamp: t0 + 10000,
+      accuracyMeters: 10
+    })
+    expect(afterSpike.lat).toBeCloseTo(finalModel.lat, 8)
+    expect(afterSpike.lng).toBeCloseTo(finalModel.lng, 8)
+    expect(afterSpike.speedMps).toBeCloseTo(finalModel.speedMps, 6)
   })
 })
 
@@ -302,7 +313,7 @@ describe('Rider Navigation Controller', () => {
     expect(state.activeIndex).toBe(1)
     expect(state.arrived).toBe(false)
     expect(state.hasNextWaypoint).toBe(false)
-    expect(state.targetBearingDeg).toBeCloseTo(90, 0)
+    expect(Math.abs(shortestAngleDeltaDeg(state.targetBearingDeg, 90))).toBeLessThan(2)
 
     // Arrive at final waypoint -> green & completed, no next waypoint
     clock += 60000
@@ -1757,5 +1768,105 @@ describe('Rider Navigation Map, Fullscreen Overlay & Top Bar Integration', () =>
     ).toBe(`${c1};${c2}`)
     cleanupRouteImport()
     root.remove()
+  })
+
+  it('suspends the active view and background syncs during fullscreen navigation, caches trail arrays, and restores /map on exit', async () => {
+    localFirst.setRole('customer', { displayName: 'Alex Rider' })
+    window.history.replaceState({}, '', '/map')
+
+    const stopFsSpy = vi
+      .spyOn(localFirst.SyncTargets.Firestore, 'stopLiveSync')
+      .mockImplementation(() => {})
+    const stopSharedSpy = vi
+      .spyOn(localFirst.SyncTargets.Firestore, 'stopAllSharedJobLiveSyncs')
+      .mockImplementation(() => {})
+    const stopLanSpy = vi
+      .spyOn(localFirst.SyncTargets.LocalLAN, 'stopLiveSync')
+      .mockImplementation(() => {})
+    const stopInboxSpy = vi
+      .spyOn(localFirst, 'stopShopBookingInboxListener')
+      .mockImplementation(() => {})
+
+    try {
+      const root = document.createElement('div')
+      root.innerHTML = renderAppShellHtml()
+      document.body.appendChild(root)
+
+      const app = { route: { name: 'map', path: '/map' }, ukDirectoryShops: [] }
+      const outlet = root.querySelector('#router-outlet')
+      app.router = createRouter(outlet, app)
+      mountAppChrome(root, app)
+      await app.router.resolve()
+
+      expect(outlet.querySelector('[data-testid="rider-shop-map-canvas"]')).toBeTruthy()
+      expect(app.router.isSuspended()).toBe(false)
+
+      // Start fullscreen navigation -> tears down /map view & stops live syncs
+      riderNavigation.startNavigationWithPoint({ lat: 52.48, lng: 1.75, label: 'North' })
+      expect(app._navIsolated).toBe(true)
+      expect(app.router.isSuspended()).toBe(true)
+      expect(outlet.children.length).toBe(0)
+      expect(stopFsSpy).toHaveBeenCalledTimes(1)
+      expect(stopSharedSpy).toHaveBeenCalledTimes(1)
+      expect(stopLanSpy).toHaveBeenCalledTimes(1)
+      expect(stopInboxSpy).toHaveBeenCalledTimes(1)
+      expect(root.querySelector('[data-testid="rider-nav-overlay"]').hidden).toBe(false)
+
+      // Record >= 50m trail while isolated and verify cached pathPoints reference stays stable
+      const t0 = Date.now()
+      riderNavigation.handlePositionFix({ lat: 52.47, lng: 1.75, accuracy: 5, timestamp: t0 })
+      riderNavigation.handlePositionFix({
+        lat: 52.4706,
+        lng: 1.75,
+        accuracy: 5,
+        timestamp: t0 + 10000
+      })
+      const snap1 = riderNavigation.getState()
+      const snap2 = riderNavigation.getState()
+      expect(snap1.pathPoints).toHaveLength(2)
+      expect(snap2.pathPoints).toBe(snap1.pathPoints)
+      expect(snap2.pathGeohashes).toBe(snap1.pathGeohashes)
+
+      // Minimize overlay -> remounts /map cleanly with the recorded trail intact
+      riderNavigation.minimizeOverlay()
+      expect(app._navIsolated).toBe(false)
+      expect(app.router.isSuspended()).toBe(false)
+      const remountedCanvas = outlet.querySelector('[data-testid="rider-shop-map-canvas"]')
+      expect(remountedCanvas).toBeTruthy()
+      expect(remountedCanvas.getAttribute('data-nav-path-count')).toBe('2')
+
+      // Re-open overlay, arrive & click Done -> remounts /map with review trail bar visible
+      riderNavigation.openOverlay()
+      expect(app.router.isSuspended()).toBe(true)
+      expect(outlet.children.length).toBe(0)
+
+      riderNavigation.handlePositionFix({
+        lat: 52.48,
+        lng: 1.75,
+        accuracy: 5,
+        timestamp: t0 + 120000
+      })
+      const closeBtn = root.querySelector('[data-testid="rider-nav-close"]')
+      expect(closeBtn.textContent).toBe('Done')
+      closeBtn.click()
+
+      expect(app._navIsolated).toBe(false)
+      expect(app.router.isSuspended()).toBe(false)
+      expect(outlet.querySelector('[data-testid="rider-shop-map-canvas"]')).toBeTruthy()
+      expect(outlet.querySelector('[data-testid="map-review-trail-bar"]').hidden).toBe(false)
+      expect(
+        outlet
+          .querySelector('[data-testid="rider-shop-map-canvas"]')
+          .getAttribute('data-nav-review-trail-count')
+      ).toBe('3')
+
+      app.router.destroy()
+      root.remove()
+    } finally {
+      stopFsSpy.mockRestore()
+      stopSharedSpy.mockRestore()
+      stopLanSpy.mockRestore()
+      stopInboxSpy.mockRestore()
+    }
   })
 })

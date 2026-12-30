@@ -22,6 +22,8 @@ import {
 } from './navigationMath.js'
 
 const COMPASS_EMA_ALPHA = 0.25
+const COMPASS_EMIT_MIN_MS = 100
+const MOTION_HEADING_EMA_ALPHA = 0.35
 const MOTION_HEADING_ENTER_MPS = 0.45
 const MOTION_HEADING_EXIT_MPS = MOTION_MIN_SPEED_MPS
 const MOTION_HEADING_FULL_MPS = 1.5
@@ -104,9 +106,14 @@ export function createRiderNavigation(options = {}) {
   let legStartDistanceM = null
   let pathPoints = []
   let reviewTrail = []
+  let cachedPathPoints = Object.freeze([])
+  let cachedPathGeohashes = Object.freeze([])
+  let cachedReviewTrail = Object.freeze([])
+  let lastCompassEmitMs = 0
   let compassHeadingDeg = null
   let hasCompass = false
   let motionHeadingActive = false
+  let smoothedMotionHeadingDeg = null
   let preferNorthUp = false
   let compassPermissionState = null
   let receivedAbsoluteEvent = false
@@ -135,6 +142,12 @@ export function createRiderNavigation(options = {}) {
   let wakeLockSentinel = null
   let visibilityListenerAttached = false
   let pageHideListenerAttached = false
+
+  function rebuildTrailCaches() {
+    cachedPathPoints = Object.freeze(pathPoints.map((pt) => Object.freeze({ ...pt })))
+    cachedPathGeohashes = Object.freeze(pathPoints.map((pt) => pt.geohash))
+    cachedReviewTrail = Object.freeze(reviewTrail.map((pt) => Object.freeze({ ...pt })))
+  }
 
   function parseStoredTrail(rawList) {
     if (!Array.isArray(rawList)) return []
@@ -214,6 +227,7 @@ export function createRiderNavigation(options = {}) {
         pathPoints = parseStoredTrail(parsed.pathPoints)
       }
       reviewTrail = restoredReview
+      rebuildTrailCaches()
     } catch {
       // ignore malformed storage
     }
@@ -253,14 +267,20 @@ export function createRiderNavigation(options = {}) {
     const color = computeNavigationArrowColor({ approachScore, arrived })
     const fixAgeMs =
       model.lastTimestampMs !== null ? Math.max(0, currentNowMs - model.lastTimestampMs) : Infinity
-    const motionHeadingDeg =
+    const rawMotionHeadingDeg =
       fixAgeMs <= MOTION_STALE_MS
         ? computeMotionHeadingDeg(model, MOTION_HEADING_EXIT_MPS)
         : null
-    if (motionHeadingDeg === null) {
+    let motionHeadingDeg = null
+    if (rawMotionHeadingDeg === null) {
       motionHeadingActive = false
-    } else if (model.speedMps >= MOTION_HEADING_ENTER_MPS) {
-      motionHeadingActive = true
+      smoothedMotionHeadingDeg = null
+    } else {
+      motionHeadingDeg =
+        smoothedMotionHeadingDeg !== null ? smoothedMotionHeadingDeg : rawMotionHeadingDeg
+      if (model.speedMps >= MOTION_HEADING_ENTER_MPS) {
+        motionHeadingActive = true
+      }
     }
     const hasMotionHeading = Boolean(motionHeadingActive && motionHeadingDeg !== null)
     const canUseHeading = Boolean(hasCompass || hasMotionHeading)
@@ -297,9 +317,9 @@ export function createRiderNavigation(options = {}) {
       arrivedAtWaypoint,
       hasNextWaypoint,
       waypoints: waypoints.map((wp) => ({ ...wp })),
-      pathPoints: pathPoints.map((pt) => ({ ...pt })),
-      pathGeohashes: pathPoints.map((pt) => pt.geohash),
-      reviewTrail: reviewTrail.map((pt) => ({ ...pt })),
+      pathPoints: cachedPathPoints,
+      pathGeohashes: cachedPathGeohashes,
+      reviewTrail: cachedReviewTrail,
       hasReviewTrail: reviewTrail.length > 0,
       activeIndex,
       activeWaypoint: activeWaypoint ? { ...activeWaypoint } : null,
@@ -373,7 +393,12 @@ export function createRiderNavigation(options = {}) {
 
   function onVisibilityChange() {
     const win = getWindow()
-    if (win?.document?.visibilityState === 'visible' && active && isRiderAllowed()) {
+    const visibility = win?.document?.visibilityState
+    if (visibility === 'hidden' && active) {
+      persistRoute()
+      return
+    }
+    if (visibility === 'visible' && active && isRiderAllowed()) {
       if (overlayVisible) requestWakeLock()
       stopGpsWatch()
       startGpsWatch()
@@ -391,7 +416,8 @@ export function createRiderNavigation(options = {}) {
     if (heading === null || heading === undefined || !Number.isFinite(heading)) {
       return false
     }
-    if (!hasCompass || compassHeadingDeg === null) {
+    const wasFirstCompass = !hasCompass || compassHeadingDeg === null
+    if (wasFirstCompass) {
       compassHeadingDeg = heading
     } else {
       compassHeadingDeg = normalizeAngle360(
@@ -399,7 +425,11 @@ export function createRiderNavigation(options = {}) {
       )
     }
     hasCompass = true
-    emit()
+    const currentMs = now()
+    if (wasFirstCompass || currentMs - lastCompassEmitMs >= COMPASS_EMIT_MIN_MS) {
+      lastCompassEmitMs = currentMs
+      emit()
+    }
     return true
   }
 
@@ -677,6 +707,7 @@ export function createRiderNavigation(options = {}) {
       lastSpokenWaypointId = ''
       legStartDistanceM = null
       pathPoints = []
+      rebuildTrailCaches()
     }
 
     const wp = {
@@ -735,6 +766,7 @@ export function createRiderNavigation(options = {}) {
     active = true
     overlayVisible = true
     reviewTrail = []
+    rebuildTrailCaches()
     if (legStartDistanceM === null) {
       initLegStartDistanceIfNeeded()
     }
@@ -763,6 +795,7 @@ export function createRiderNavigation(options = {}) {
       lastSpokenWaypointId = ''
       legStartDistanceM = null
       pathPoints = []
+      rebuildTrailCaches()
     }
 
     const lastUnreached = [...waypoints].reverse().find((wp) => !wp.reached)
@@ -817,6 +850,7 @@ export function createRiderNavigation(options = {}) {
     lastSpokenWaypointId = ''
     legStartDistanceM = null
     pathPoints = []
+    rebuildTrailCaches()
     initLegStartDistanceIfNeeded()
     persistRoute()
     if (start) {
@@ -831,6 +865,7 @@ export function createRiderNavigation(options = {}) {
     active = true
     overlayVisible = true
     reviewTrail = []
+    rebuildTrailCaches()
     if (legStartDistanceM === null) {
       initLegStartDistanceIfNeeded()
     }
@@ -867,11 +902,14 @@ export function createRiderNavigation(options = {}) {
     lastSpokenWaypointId = ''
     legStartDistanceM = null
     pathPoints = []
+    rebuildTrailCaches()
     compassHeadingDeg = null
     hasCompass = false
     motionHeadingActive = false
+    smoothedMotionHeadingDeg = null
     preferNorthUp = false
     receivedAbsoluteEvent = false
+    lastCompassEmitMs = 0
     continuousArrowAngleDeg = 0
     gpsError = ''
     persistRoute()
@@ -882,6 +920,7 @@ export function createRiderNavigation(options = {}) {
     hydrateIfNeeded()
     if (reviewTrail.length === 0) return computeSnapshot()
     reviewTrail = []
+    rebuildTrailCaches()
     persistRoute()
     return emit()
   }
@@ -910,6 +949,18 @@ export function createRiderNavigation(options = {}) {
       speedMps: speed !== null && speed !== undefined ? Number(speed) : null,
       headingDeg: heading !== null && heading !== undefined ? Number(heading) : null
     })
+
+    const rawMotionHeading = computeMotionHeadingDeg(model, MOTION_HEADING_EXIT_MPS)
+    if (rawMotionHeading === null) {
+      smoothedMotionHeadingDeg = null
+    } else if (smoothedMotionHeadingDeg === null) {
+      smoothedMotionHeadingDeg = rawMotionHeading
+    } else {
+      smoothedMotionHeadingDeg = normalizeAngle360(
+        smoothedMotionHeadingDeg +
+          MOTION_HEADING_EMA_ALPHA * shortestAngleDeltaDeg(smoothedMotionHeadingDeg, rawMotionHeading)
+      )
+    }
 
     const activeWp = waypoints[activeIndex]
     const remaining = activeWp
@@ -951,6 +1002,7 @@ export function createRiderNavigation(options = {}) {
         if (pathPoints.length > MAX_PATH_POINTS) {
           pathPoints.splice(0, pathPoints.length - MAX_PATH_POINTS)
         }
+        rebuildTrailCaches()
         persistRoute()
       }
     }
@@ -1058,12 +1110,15 @@ export function createRiderNavigation(options = {}) {
     legStartDistanceM = null
     pathPoints = []
     reviewTrail = []
+    rebuildTrailCaches()
     compassHeadingDeg = null
     hasCompass = false
     motionHeadingActive = false
+    smoothedMotionHeadingDeg = null
     preferNorthUp = false
     compassPermissionState = null
     receivedAbsoluteEvent = false
+    lastCompassEmitMs = 0
     continuousArrowAngleDeg = 0
     gpsError = ''
     hydrated = false

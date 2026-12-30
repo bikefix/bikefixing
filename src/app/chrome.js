@@ -67,10 +67,48 @@ export function mountAppChrome(root, app) {
     const navArrowIconSvgEl = navArrowBtnEl?.querySelector('.nav-arrow-icon-svg')
     const addJobNavEl = root.querySelector('[data-testid="btn-new-job"]')
     const syncNavOverlay = mountRiderNavOverlay(root, riderNavigation)
+    let navIsolated = false
+    const setNavigationIsolationMode = (enabled) => {
+      const next = Boolean(enabled)
+      if (next === navIsolated) return
+      navIsolated = next
+      if (app) app._navIsolated = next
+
+      if (next) {
+        app?.router?.suspendView?.()
+        localFirst.SyncTargets?.Firestore?.stopLiveSync?.()
+        localFirst.SyncTargets?.LocalLAN?.stopLiveSync?.()
+        localFirst.SyncTargets?.Firestore?.stopAllSharedJobLiveSyncs?.()
+        localFirst.stopShopBookingInboxListener?.()
+        return
+      }
+
+      app?.router?.resumeView?.()
+      if (
+        localFirst.SyncManager &&
+        !localFirst.SyncManager._pairingInFlight &&
+        typeof localFirst.SyncManager.isTargetEnabled === 'function' &&
+        localFirst.SyncManager.settings?.passphrase
+      ) {
+        if (localFirst.SyncManager.isTargetEnabled('firestore')) {
+          localFirst.SyncTargets?.Firestore?.startLiveSync?.()
+        }
+        if (localFirst.SyncManager.isTargetEnabled('localLan')) {
+          localFirst.SyncTargets?.LocalLAN?.startLiveSync?.()
+        }
+      }
+      localFirst.SyncTargets?.Firestore?.startAllSharedJobLiveSyncs?.()
+      if (typeof localFirst.canManageCustomers === 'function' && localFirst.canManageCustomers()) {
+        localFirst.startShopBookingInboxListener?.().catch?.(() => {})
+      }
+      syncChrome()
+    }
     const syncNavChrome = (stateOverride) => {
       if (!root.isConnected) return
       const navState = stateOverride || riderNavigation.getState()
+      const showOverlay = Boolean(navState.active && navState.overlayVisible)
       const showIcon = navState.active && !navState.overlayVisible
+      setNavigationIsolationMode(showOverlay)
       if (navArrowBtnEl) {
         navArrowBtnEl.hidden = !showIcon
         const colorHex = navState.color?.hex || '#2582f6'
@@ -352,6 +390,7 @@ export function mountAppChrome(root, app) {
       window.addEventListener('bikefix-locale-change', syncChrome)
     }
     localFirst.subscribe((detail) => {
+      if (navIsolated) return
       if (
         !detail ||
         detail.type === 'save' ||

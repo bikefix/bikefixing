@@ -4,12 +4,14 @@ import { getIntlLocale, t } from '../i18n/index.js'
 import {
   DEFAULT_ARRIVAL_RADIUS_M,
   GeoKalmanFilter,
+  MOTION_MIN_SPEED_MPS,
   NAV_GEOHASH_PRECISION,
   bearingBetweenGeohashesDeg,
   blendAnglesDeg,
   computeApproachScore,
   computeArrowAngleDeg,
   computeLegProgress,
+  computeMotionHeadingDeg,
   computeNavigationArrowColor,
   computeTiltCompensatedHeadingDeg,
   decodeNavGeohash,
@@ -20,8 +22,10 @@ import {
 } from './navigationMath.js'
 
 const COMPASS_EMA_ALPHA = 0.25
-const MOTION_HEADING_MIN_MPS = 1.8
-const MOTION_HEADING_FULL_MPS = 3.5
+const MOTION_HEADING_ENTER_MPS = 0.45
+const MOTION_HEADING_EXIT_MPS = MOTION_MIN_SPEED_MPS
+const MOTION_HEADING_FULL_MPS = 1.5
+const MOTION_STALE_MS = 10000
 const PATH_MIN_STEP_M = 8
 const MIN_REVIEW_TRAIL_METERS = 50
 const MAX_PATH_POINTS = 2000
@@ -102,6 +106,7 @@ export function createRiderNavigation(options = {}) {
   let reviewTrail = []
   let compassHeadingDeg = null
   let hasCompass = false
+  let motionHeadingActive = false
   let preferNorthUp = false
   let compassPermissionState = null
   let receivedAbsoluteEvent = false
@@ -216,7 +221,8 @@ export function createRiderNavigation(options = {}) {
 
   function computeSnapshot() {
     hydrateIfNeeded()
-    const model = kalman.predict(now())
+    const currentNowMs = now()
+    const model = kalman.predict(currentNowMs)
     const fallbackGh = String(getFallbackGeohash() || '').trim()
     const currentGeohash = model.initialized ? model.geohash : fallbackGh
     const activeWaypoint = waypoints[activeIndex] || null
@@ -245,12 +251,18 @@ export function createRiderNavigation(options = {}) {
 
     const approachScore = arrived ? 0 : computeApproachScore(model, targetBearingDeg)
     const color = computeNavigationArrowColor({ approachScore, arrived })
-    const hasMotionHeading = Boolean(
-      model.initialized &&
-        model.speedMps >= MOTION_HEADING_MIN_MPS &&
-        model.courseDeg !== null &&
-        Number.isFinite(model.courseDeg)
-    )
+    const fixAgeMs =
+      model.lastTimestampMs !== null ? Math.max(0, currentNowMs - model.lastTimestampMs) : Infinity
+    const motionHeadingDeg =
+      fixAgeMs <= MOTION_STALE_MS
+        ? computeMotionHeadingDeg(model, MOTION_HEADING_EXIT_MPS)
+        : null
+    if (motionHeadingDeg === null) {
+      motionHeadingActive = false
+    } else if (model.speedMps >= MOTION_HEADING_ENTER_MPS) {
+      motionHeadingActive = true
+    }
+    const hasMotionHeading = Boolean(motionHeadingActive && motionHeadingDeg !== null)
     const canUseHeading = Boolean(hasCompass || hasMotionHeading)
     const permissionState = ensureCompassPermissionState()
 
@@ -258,15 +270,15 @@ export function createRiderNavigation(options = {}) {
     let headingSource = 'north-up'
     if (!preferNorthUp && canUseHeading) {
       if (hasCompass && hasMotionHeading) {
-        const span = MOTION_HEADING_FULL_MPS - MOTION_HEADING_MIN_MPS
-        const weight = Math.max(0, Math.min(1, (model.speedMps - MOTION_HEADING_MIN_MPS) / span))
-        effectiveHeadingDeg = blendAnglesDeg(compassHeadingDeg, model.courseDeg, weight)
+        const span = MOTION_HEADING_FULL_MPS - MOTION_HEADING_EXIT_MPS
+        const weight = Math.max(0, Math.min(1, (model.speedMps - MOTION_HEADING_EXIT_MPS) / span))
+        effectiveHeadingDeg = blendAnglesDeg(compassHeadingDeg, motionHeadingDeg, weight)
         headingSource = 'compass'
       } else if (hasCompass) {
         effectiveHeadingDeg = compassHeadingDeg
         headingSource = 'compass'
       } else {
-        effectiveHeadingDeg = model.courseDeg
+        effectiveHeadingDeg = motionHeadingDeg
         headingSource = 'motion'
       }
     }
@@ -857,6 +869,7 @@ export function createRiderNavigation(options = {}) {
     pathPoints = []
     compassHeadingDeg = null
     hasCompass = false
+    motionHeadingActive = false
     preferNorthUp = false
     receivedAbsoluteEvent = false
     continuousArrowAngleDeg = 0
@@ -1047,6 +1060,7 @@ export function createRiderNavigation(options = {}) {
     reviewTrail = []
     compassHeadingDeg = null
     hasCompass = false
+    motionHeadingActive = false
     preferNorthUp = false
     compassPermissionState = null
     receivedAbsoluteEvent = false

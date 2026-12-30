@@ -54,7 +54,6 @@ export function renderOptionsView(container, app) {
       opts.shopAutoAcceptBookings = true
     }
     const syncScopes = localFirst.getFeatureOptionSyncScopes()
-    const enabledCount = Object.values(opts).filter(Boolean).length
     const backHref = preserveEmulatorQuery('/jobs')
     const notifHref = preserveEmulatorQuery('/notifications')
     const orderedSections = getOrderedRoleSections(activeRole)
@@ -64,9 +63,6 @@ export function renderOptionsView(container, app) {
         <div class="card-title job-card-header">
           <div>
             <h2>&#9881;&#65039; ${escapeHtml(t('options.title'))}</h2>
-            <div class="panel-hint" style="margin: 4px 0 0;">
-              ${escapeHtml(t('options.subtitle', { enabled: enabledCount, total: FEATURE_OPTION_DEFS.length }))}
-            </div>
           </div>
         </div>
 

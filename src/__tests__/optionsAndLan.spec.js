@@ -56,6 +56,8 @@ describe('Jobs, Bikes, Roles & Routing — options & LAN front-desk', () => {
     const optEl = document.createElement('div')
     const cleanupOpts = renderOptionsView(optEl, {})
     expect(optEl.querySelector('[data-testid="options-view"]')).not.toBeNull()
+    expect(optEl.querySelector('h2')?.textContent).toContain('Extras')
+    expect(optEl.querySelector('.card-title .panel-hint')).toBeNull()
     optEl.querySelector('[data-testid="btn-options-enable-role"]').click()
     expect(localFirst.isFeatureEnabled('custReminders')).toBe(true)
     expect(localFirst.isFeatureEnabled('custPassport')).toBe(true)

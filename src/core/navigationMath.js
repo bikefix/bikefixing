@@ -213,6 +213,8 @@ export function computeLegProgress(
   return clamp((start - rem) / (start - radius), 0, 1)
 }
 
+export const MOTION_MIN_SPEED_MPS = 0.25
+
 /**
  * Computes movement alignment toward the target in [-1, 1]:
  * -1 = moving directly away, 0 = stationary or perpendicular, +1 = moving directly towards.
@@ -229,12 +231,25 @@ export function computeApproachScore(model, targetBearingDeg) {
   const vx = Number(model.vx) || 0
   const vy = Number(model.vy) || 0
   const speedMps = Math.hypot(vx, vy)
-  if (speedMps < 0.25) return 0
+  if (speedMps < MOTION_MIN_SPEED_MPS) return 0
   const targetRad = Number(targetBearingDeg) * DEG_TO_RAD
   const closingMps = vx * Math.sin(targetRad) + vy * Math.cos(targetRad)
   const cosAlign = clamp(closingMps / speedMps, -1, 1)
-  const speedConfidence = clamp((speedMps - 0.25) / 1.0, 0, 1)
+  const speedConfidence = clamp((speedMps - MOTION_MIN_SPEED_MPS) / 1.0, 0, 1)
   return clamp(cosAlign * speedConfidence, -1, 1)
+}
+
+/**
+ * Computes travel heading in [0, 360) degrees from the same Kalman velocity vector
+ * (vx, vy) used by computeApproachScore(). Returns null when speed < minSpeedMps.
+ */
+export function computeMotionHeadingDeg(model, minSpeedMps = MOTION_MIN_SPEED_MPS) {
+  if (!model?.initialized) return null
+  const vx = Number(model.vx) || 0
+  const vy = Number(model.vy) || 0
+  const speedMps = Math.hypot(vx, vy)
+  if (speedMps < minSpeedMps) return null
+  return normalizeAngle360(Math.atan2(vx, vy) * RAD_TO_DEG)
 }
 
 /**
@@ -422,7 +437,7 @@ export class GeoKalmanFilter {
     const speedMps = Math.hypot(vx, vy)
     const speedKmh = speedMps * 3.6
     let courseDeg = this.lastCourseDeg
-    if (speedMps >= 0.4) {
+    if (speedMps >= MOTION_MIN_SPEED_MPS) {
       courseDeg = normalizeAngle360(Math.atan2(vx, vy) * RAD_TO_DEG)
     }
     return {
@@ -524,7 +539,7 @@ export class GeoKalmanFilter {
     this.py = pyUpd.P
     this.lastTimestampMs = ts
 
-    if (Math.hypot(vx, vy) >= 0.4) {
+    if (Math.hypot(vx, vy) >= MOTION_MIN_SPEED_MPS) {
       this.lastCourseDeg = normalizeAngle360(Math.atan2(vx, vy) * RAD_TO_DEG)
     }
 

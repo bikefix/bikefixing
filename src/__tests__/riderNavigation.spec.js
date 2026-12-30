@@ -12,6 +12,7 @@ import {
   computeApproachScore,
   computeArrowAngleDeg,
   computeLegProgress,
+  computeMotionHeadingDeg,
   computeNavigationArrowColor,
   computeTiltCompensatedHeadingDeg,
   decodeNavGeohash,
@@ -135,6 +136,14 @@ describe('Rider Navigation Math & Kalman Filter', () => {
     expect(computeApproachScore({ initialized: true, vx: 0, vy: -3 }, 0)).toBeCloseTo(-1, 3)
     // Stationary -> 0
     expect(computeApproachScore({ initialized: true, vx: 0.05, vy: 0.05 }, 0)).toBe(0)
+
+    // computeMotionHeadingDeg shares the same velocity vector & floor
+    expect(computeMotionHeadingDeg({ initialized: true, vx: 0, vy: 1 })).toBeCloseTo(0, 1)
+    expect(computeMotionHeadingDeg({ initialized: true, vx: 1, vy: 0 })).toBeCloseTo(90, 1)
+    expect(computeMotionHeadingDeg({ initialized: true, vx: 0, vy: -1 })).toBeCloseTo(180, 1)
+    expect(computeMotionHeadingDeg({ initialized: true, vx: -1, vy: 0 })).toBeCloseTo(270, 1)
+    expect(computeMotionHeadingDeg({ initialized: true, vx: 0.1, vy: 0.1 })).toBeNull()
+    expect(computeMotionHeadingDeg({ initialized: false, vx: 2, vy: 0 })).toBeNull()
 
     const away = computeNavigationArrowColor({ approachScore: -1, arrived: false })
     const towards = computeNavigationArrowColor({ approachScore: 1, arrived: false })
@@ -444,6 +453,105 @@ describe('Rider Navigation Controller', () => {
     expect(state.hasCompass).toBe(true)
     expect(state.headingSource).toBe('compass')
     expect(Math.abs(shortestAngleDeltaDeg(state.effectiveHeadingDeg, state.model.courseDeg))).toBeLessThan(15)
+
+    nav.reset({ clearSubscribers: true })
+  })
+
+  it('points relative to handlebar travel vector from position-only fixes at slow speed and falls back to N/S/E/W when stationary', () => {
+    let clock = 1_700_000_000_000
+    const nav = createRiderNavigation({
+      isRiderAllowed: () => true,
+      getFallbackGeohash: () => '',
+      storage: null,
+      window: null,
+      navigator: null,
+      now: () => clock
+    })
+
+    const baseLat = 52.47
+    const baseLng = 1.75
+    const metersPerDegLng = 111320 * Math.cos((baseLat * Math.PI) / 180)
+    const metersPerDegLat = 111320
+
+    // Target is ~2 km due East
+    nav.startNavigationWithPoint({
+      lat: baseLat,
+      lng: baseLng + 2000 / metersPerDegLng,
+      label: 'East Target'
+    })
+
+    // Position-only fixes (no speed/heading, no compass) moving East at ~1.0 m/s
+    for (let i = 0; i < 8; i++) {
+      nav.handlePositionFix({
+        lat: baseLat,
+        lng: baseLng + i / metersPerDegLng,
+        accuracy: 5,
+        timestamp: clock
+      })
+      clock += 1000
+    }
+    clock -= 1000
+    let state = nav.getState()
+    expect(state.hasCompass).toBe(false)
+    expect(state.model.speedMps).toBeLessThan(1.8)
+    expect(state.headingSource).toBe('motion')
+    expect(state.approachScore).toBeGreaterThan(0.5)
+    // Heading East toward target due East -> arrow points straight up (~0°)
+    expect(Math.abs(shortestAngleDeltaDeg(state.arrowAngleDeg, 0))).toBeLessThan(15)
+
+    // Turn North at ~1.0 m/s while target is still due East -> arrow points right (~90°)
+    const turnLng = baseLng + 7 / metersPerDegLng
+    for (let i = 1; i <= 12; i++) {
+      clock += 1000
+      nav.handlePositionFix({
+        lat: baseLat + i / metersPerDegLat,
+        lng: turnLng,
+        accuracy: 5,
+        timestamp: clock
+      })
+    }
+    state = nav.getState()
+    expect(state.headingSource).toBe('motion')
+    expect(Math.abs(shortestAngleDeltaDeg(state.arrowAngleDeg, 90))).toBeLessThan(20)
+
+    // Turn West (away from East target) at ~1.0 m/s -> arrow points behind (~180°) & blue
+    const westLat = baseLat + 12 / metersPerDegLat
+    for (let i = 1; i <= 12; i++) {
+      clock += 1000
+      nav.handlePositionFix({
+        lat: westLat,
+        lng: turnLng - i / metersPerDegLng,
+        accuracy: 5,
+        timestamp: clock
+      })
+    }
+    state = nav.getState()
+    expect(state.headingSource).toBe('motion')
+    expect(state.approachScore).toBeLessThan(-0.4)
+    expect(Math.abs(shortestAngleDeltaDeg(state.arrowAngleDeg, 180))).toBeLessThan(25)
+
+    // Advance clock > 10s without new GPS fix -> falls back to north-up (East = 90°)
+    clock += 12000
+    state = nav.getState()
+    expect(state.headingSource).toBe('north-up')
+    expect(state.effectiveHeadingDeg).toBeNull()
+    expect(Math.abs(shortestAngleDeltaDeg(state.arrowAngleDeg, 90))).toBeLessThan(5)
+
+    // Resume moving West, then stop with stationary fixes -> falls back to north-up
+    const stoppedLng = turnLng - 12 / metersPerDegLng
+    for (let i = 1; i <= 10; i++) {
+      clock += 1000
+      nav.handlePositionFix({
+        lat: westLat,
+        lng: stoppedLng,
+        accuracy: 5,
+        timestamp: clock
+      })
+    }
+    state = nav.getState()
+    expect(state.model.speedMps).toBeLessThan(0.25)
+    expect(state.headingSource).toBe('north-up')
+    expect(state.effectiveHeadingDeg).toBeNull()
 
     nav.reset({ clearSubscribers: true })
   })

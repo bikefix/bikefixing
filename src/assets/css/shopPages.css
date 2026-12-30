@@ -73,32 +73,17 @@
 .map-view {
   max-width: 1120px;
   margin: 0 auto;
-  padding: 8px 16px 32px;
-}
-
-.map-view-header {
-  margin-bottom: 10px;
-}
-
-.map-view-title {
-  margin: 0 0 4px;
-  font-size: 1.35rem;
-}
-
-.map-view-subtitle {
-  margin: 0;
-  font-size: 0.9rem;
-  opacity: 0.78;
+  padding: 4px 12px 32px;
 }
 
 .map-view-toolbar {
-  margin: 10px auto 12px;
+  margin: 0 auto 10px;
 }
 
 .rider-map-canvas {
   width: 100%;
-  height: min(60vh, 540px);
-  min-height: 340px;
+  height: min(68vh, 620px);
+  min-height: 360px;
   border-radius: 8px;
   background: #e2e8f0;
 }

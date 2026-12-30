@@ -44,6 +44,12 @@ export function mountRiderNavOverlay(root, nav = riderNavigation) {
   directionLabelEl.hidden = true
   overlayEl.appendChild(directionLabelEl)
 
+  const arrivalNoteEl = document.createElement('div')
+  arrivalNoteEl.className = 'rider-nav-arrival-note'
+  arrivalNoteEl.setAttribute('data-testid', 'rider-nav-arrival-note')
+  arrivalNoteEl.hidden = true
+  overlayEl.appendChild(arrivalNoteEl)
+
   const arrivalActionsEl = document.createElement('div')
   arrivalActionsEl.className = 'rider-nav-arrival-actions'
   arrivalActionsEl.setAttribute('data-testid', 'rider-nav-arrival-actions')
@@ -231,6 +237,26 @@ export function mountRiderNavOverlay(root, nav = riderNavigation) {
     directionLabelEl.setAttribute('data-cardinal', cardinalKey)
 
     arrivalActionsEl.hidden = !arrived
+    const wpLabel = arrived ? String(state.activeWaypoint?.label || '').trim() : ''
+    const wpText = arrived ? String(state.activeWaypoint?.arrivalText || '').trim() : ''
+    arrivalNoteEl.innerHTML = ''
+    if (arrived && (wpLabel || wpText)) {
+      if (wpLabel) {
+        const headingEl = document.createElement('div')
+        headingEl.className = 'rider-nav-arrival-title'
+        headingEl.textContent = wpLabel
+        arrivalNoteEl.appendChild(headingEl)
+      }
+      if (wpText) {
+        const msgEl = document.createElement('div')
+        msgEl.className = 'rider-nav-arrival-text'
+        msgEl.textContent = wpText
+        arrivalNoteEl.appendChild(msgEl)
+      }
+      arrivalNoteEl.hidden = false
+    } else {
+      arrivalNoteEl.hidden = true
+    }
     nextWaypointBtnEl.textContent = t('map.nav_next_waypoint')
     nextWaypointBtnEl.hidden = !(arrived && state.hasNextWaypoint)
     closeBtnEl.textContent = t('common.close')

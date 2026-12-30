@@ -20,6 +20,7 @@ import {
   mergeDirectoryShopLists
 } from './utils/directoryMapHelpers.js'
 import riderNavigation from '../core/riderNavigation.js'
+import riderPlacesStore from '../core/riderPlacesStore.js'
 import { decodeNavGeohash, toNavGeohash } from '../core/navigationMath.js'
 
 const MAX_DIRECTORY_LIST_ITEMS = 30
@@ -31,25 +32,6 @@ export function renderMapView(container, app) {
   viewEl.className = 'map-view'
   viewEl.setAttribute('data-testid', 'map-view')
 
-  const headerEl = document.createElement('div')
-  headerEl.className = 'map-view-header'
-  headerEl.innerHTML = `
-    <h1 class="map-view-title">${escapeHtml(t('map.title'))}</h1>
-    <p class="map-view-subtitle">${escapeHtml(t('map.subtitle'))}</p>
-  `
-  viewEl.appendChild(headerEl)
-
-  const toolbarEl = document.createElement('div')
-  toolbarEl.className = 'customer-shop-bar map-view-toolbar'
-  toolbarEl.setAttribute('data-testid', 'map-view-toolbar')
-  viewEl.appendChild(toolbarEl)
-
-  const locPanelEl = document.createElement('div')
-  locPanelEl.className = 'customer-shop-map-wrap'
-  locPanelEl.setAttribute('data-testid', 'map-location-panel')
-  locPanelEl.style.display = 'none'
-  viewEl.appendChild(locPanelEl)
-
   const mapWrapEl = document.createElement('div')
   mapWrapEl.className = 'customer-shop-map-wrap map-view-canvas-wrap'
   viewEl.appendChild(mapWrapEl)
@@ -59,12 +41,6 @@ export function renderMapView(container, app) {
   mapCanvasEl.className = 'rider-map-canvas'
   mapCanvasEl.setAttribute('data-testid', 'rider-shop-map-canvas')
   mapWrapEl.appendChild(mapCanvasEl)
-
-  const summaryEl = document.createElement('p')
-  summaryEl.className = 'panel-hint'
-  summaryEl.setAttribute('data-testid', 'map-directory-summary')
-  summaryEl.style.margin = '6px 0 0'
-  mapWrapEl.appendChild(summaryEl)
 
   const waypointsBarEl = document.createElement('div')
   waypointsBarEl.className = 'map-nav-waypoints-bar'
@@ -76,9 +52,37 @@ export function renderMapView(container, app) {
   testNavPopupHostEl.className = 'map-nav-popup-host'
   mapWrapEl.appendChild(testNavPopupHostEl)
 
+  const placesRoutesPanelEl = document.createElement('section')
+  placesRoutesPanelEl.className = 'map-places-routes-panel'
+  placesRoutesPanelEl.setAttribute('data-testid', 'map-places-routes-panel')
+  placesRoutesPanelEl.hidden = true
+  viewEl.appendChild(placesRoutesPanelEl)
+
+  const shopsSectionEl = document.createElement('section')
+  shopsSectionEl.className = 'map-shops-section'
+  shopsSectionEl.setAttribute('data-testid', 'map-shops-section')
+  viewEl.appendChild(shopsSectionEl)
+
+  const toolbarEl = document.createElement('div')
+  toolbarEl.className = 'customer-shop-bar map-view-toolbar'
+  toolbarEl.setAttribute('data-testid', 'map-view-toolbar')
+  shopsSectionEl.appendChild(toolbarEl)
+
+  const locPanelEl = document.createElement('div')
+  locPanelEl.className = 'customer-shop-map-wrap'
+  locPanelEl.setAttribute('data-testid', 'map-location-panel')
+  locPanelEl.style.display = 'none'
+  shopsSectionEl.appendChild(locPanelEl)
+
+  const summaryEl = document.createElement('p')
+  summaryEl.className = 'panel-hint'
+  summaryEl.setAttribute('data-testid', 'map-directory-summary')
+  summaryEl.style.margin = '6px 0 0'
+  shopsSectionEl.appendChild(summaryEl)
+
   const resultsEl = document.createElement('div')
   resultsEl.className = 'map-view-results'
-  viewEl.appendChild(resultsEl)
+  shopsSectionEl.appendChild(resultsEl)
 
   container.appendChild(viewEl)
 
@@ -95,8 +99,11 @@ export function renderMapView(container, app) {
   let leafletMap = null
   let markersLayer = null
   let directoryPinsLayer = null
+  let savedPlacesLayer = null
   let waypointsLayer = null
   let decodedDirPinsForClick = []
+  let placeEditorDraft = null
+  let routeNameDraft = ''
   let destroyed = false
 
   function getAnchorGeohash() {
@@ -644,7 +651,14 @@ export function renderMapView(container, app) {
       })
   }
 
-  function buildMapNavPopupEl({ geohash, label = '', directoryShop = null, onClose = null } = {}) {
+  function buildMapNavPopupEl({
+    geohash,
+    label = '',
+    arrivalText = '',
+    placeId = '',
+    directoryShop = null,
+    onClose = null
+  } = {}) {
     const popupEl = document.createElement('div')
     popupEl.className = 'map-nav-popup'
     popupEl.setAttribute('data-testid', 'map-nav-popup')
@@ -657,6 +671,9 @@ export function renderMapView(container, app) {
       const hint = formatGeohashAreaHint(geohash)
       const heading = label || hint || geohash
       infoEl.innerHTML = `<strong>${escapeHtml(heading)}</strong><br/><span class="map-nav-popup-geohash">${escapeHtml(geohash)}</span>`
+      if (arrivalText) {
+        infoEl.innerHTML += `<br/><span style="font-size:0.8em;">🔊 ${escapeHtml(arrivalText)}</span>`
+      }
     }
     popupEl.appendChild(infoEl)
 
@@ -674,7 +691,7 @@ export function renderMapView(container, app) {
     startBtn.addEventListener('click', () => {
       onClose?.()
       riderNavigation.requestCompassPermissionIfNeeded()
-      riderNavigation.startNavigationWithPoint({ geohash, label })
+      riderNavigation.startNavigationWithPoint({ geohash, label, arrivalText, placeId })
     })
     actionsEl.appendChild(startBtn)
 
@@ -684,13 +701,347 @@ export function renderMapView(container, app) {
     addBtn.setAttribute('data-testid', 'map-nav-add-waypoint')
     addBtn.textContent = t('map.nav_add_waypoint')
     addBtn.addEventListener('click', () => {
-      riderNavigation.addWaypoint({ geohash, label })
+      riderNavigation.addWaypoint({ geohash, label, arrivalText, placeId })
       onClose?.()
     })
     actionsEl.appendChild(addBtn)
 
+    const savePlaceBtn = document.createElement('button')
+    savePlaceBtn.type = 'button'
+    savePlaceBtn.className = 'map-nav-popup-btn map-nav-popup-btn-save'
+    savePlaceBtn.setAttribute('data-testid', 'map-nav-save-place')
+    savePlaceBtn.textContent = placeId ? t('map.nav_edit_place') : t('map.nav_save_place')
+    savePlaceBtn.addEventListener('click', () => {
+      onClose?.()
+      openPlaceEditor({ id: placeId, name: label, geohash, arrivalText })
+    })
+    actionsEl.appendChild(savePlaceBtn)
+
     popupEl.appendChild(actionsEl)
     return popupEl
+  }
+
+  function openPlaceEditor({ id = '', name = '', geohash = '', arrivalText = '' } = {}) {
+    if (localFirst.isWorkshopStaffRole() || !geohash) return
+    placeEditorDraft = {
+      id: String(id || '').trim(),
+      name: String(name || '').trim(),
+      geohash: String(geohash || '').trim(),
+      arrivalText: String(arrivalText || '').trim()
+    }
+    renderPlacesRoutesPanel()
+    const nameInput = placesRoutesPanelEl.querySelector('[data-testid="map-place-name-input"]')
+    nameInput?.focus?.()
+    placesRoutesPanelEl.scrollIntoView?.({ behavior: 'smooth', block: 'nearest' })
+  }
+
+  function renderPlacesRoutesPanel() {
+    if (localFirst.isWorkshopStaffRole()) {
+      placesRoutesPanelEl.hidden = true
+      placesRoutesPanelEl.innerHTML = ''
+      return
+    }
+    const places = riderPlacesStore.getPlaces()
+    const routes = riderPlacesStore.getRoutes()
+    placesRoutesPanelEl.hidden = false
+    placesRoutesPanelEl.innerHTML = ''
+
+    if (placeEditorDraft) {
+      const editorEl = document.createElement('div')
+      editorEl.className = 'map-place-editor'
+      editorEl.setAttribute('data-testid', 'map-place-editor')
+
+      const isEdit = Boolean(placeEditorDraft.id)
+      editorEl.innerHTML = `
+        <div class="map-place-editor-header">
+          <strong>${escapeHtml(isEdit ? t('map.nav_update_place_btn') : t('map.nav_save_place'))}</strong>
+          <span class="map-nav-popup-geohash" style="color:var(--text-secondary);">${escapeHtml(placeEditorDraft.geohash)}</span>
+        </div>
+        <div class="form-row-2">
+          <label class="form-field">
+            <span>${escapeHtml(t('map.nav_place_name_label'))}</span>
+            <input
+              type="text"
+              data-testid="map-place-name-input"
+              placeholder="${escapeHtml(t('map.nav_place_name_placeholder'))}"
+              value="${escapeHtml(placeEditorDraft.name)}"
+            />
+          </label>
+          <label class="form-field">
+            <span>${escapeHtml(t('map.nav_arrival_tts_label'))}</span>
+            <input
+              type="text"
+              data-testid="map-place-arrival-text-input"
+              placeholder="${escapeHtml(t('map.nav_arrival_tts_placeholder'))}"
+              value="${escapeHtml(placeEditorDraft.arrivalText)}"
+            />
+          </label>
+        </div>
+        <div class="map-place-editor-actions">
+          <button type="button" class="btn btn-primary btn-sm" data-testid="map-place-save-btn">
+            ${escapeHtml(isEdit ? t('map.nav_update_place_btn') : t('map.nav_save_place_btn'))}
+          </button>
+          <button type="button" class="btn btn-secondary btn-sm" data-testid="map-place-cancel-btn">
+            ${escapeHtml(t('common.cancel'))}
+          </button>
+        </div>
+      `
+
+      const nameInput = editorEl.querySelector('[data-testid="map-place-name-input"]')
+      const ttsInput = editorEl.querySelector('[data-testid="map-place-arrival-text-input"]')
+      nameInput?.addEventListener('input', (e) => {
+        if (placeEditorDraft) placeEditorDraft.name = e.target.value
+      })
+      ttsInput?.addEventListener('input', (e) => {
+        if (placeEditorDraft) placeEditorDraft.arrivalText = e.target.value
+      })
+      editorEl.querySelector('[data-testid="map-place-save-btn"]')?.addEventListener('click', () => {
+        const draft = placeEditorDraft
+        if (!draft) return
+        const saved = riderPlacesStore.savePlace({
+          id: draft.id,
+          name: nameInput ? nameInput.value : draft.name,
+          geohash: draft.geohash,
+          arrivalText: ttsInput ? ttsInput.value : draft.arrivalText
+        })
+        if (saved) {
+          placeEditorDraft = null
+          renderPlacesRoutesPanel()
+          syncSavedPlaceMarkers()
+        }
+      })
+      editorEl.querySelector('[data-testid="map-place-cancel-btn"]')?.addEventListener('click', () => {
+        placeEditorDraft = null
+        renderPlacesRoutesPanel()
+      })
+
+      placesRoutesPanelEl.appendChild(editorEl)
+    }
+
+    const gridEl = document.createElement('div')
+    gridEl.className = 'map-places-routes-grid'
+
+    // Saved Places section
+    const placesSection = document.createElement('div')
+    placesSection.className = 'map-saved-section'
+    placesSection.setAttribute('data-testid', 'map-saved-places-list')
+
+    const placesHeading = document.createElement('h2')
+    placesHeading.className = 'map-saved-heading'
+    placesHeading.textContent = t('map.nav_places_heading', { count: places.length })
+    placesSection.appendChild(placesHeading)
+
+    if (places.length === 0) {
+      const empty = document.createElement('p')
+      empty.className = 'panel-hint'
+      empty.style.margin = '0'
+      empty.textContent = t('map.nav_places_empty_hint')
+      placesSection.appendChild(empty)
+    } else {
+      const list = document.createElement('div')
+      list.className = 'map-saved-list'
+      places.forEach((place, idx) => {
+        const card = document.createElement('div')
+        card.className = 'map-saved-card'
+        card.setAttribute('data-testid', 'map-saved-place-card')
+
+        const title = document.createElement('div')
+        title.className = 'map-saved-card-title'
+        title.textContent = place.name
+        card.appendChild(title)
+
+        const meta = document.createElement('div')
+        meta.className = 'map-saved-card-meta'
+        meta.textContent = place.arrivalText
+          ? `${place.geohash} · 🔊 ${place.arrivalText}`
+          : place.geohash
+        card.appendChild(meta)
+
+        const actions = document.createElement('div')
+        actions.className = 'map-saved-card-actions'
+
+        const goBtn = document.createElement('button')
+        goBtn.type = 'button'
+        goBtn.className = 'btn btn-primary btn-sm'
+        goBtn.setAttribute('data-testid', `map-place-go-${idx}`)
+        goBtn.textContent = t('map.nav_go')
+        goBtn.addEventListener('click', () => {
+          riderNavigation.requestCompassPermissionIfNeeded()
+          riderNavigation.loadRouteWaypoints([place], { start: true })
+        })
+        actions.appendChild(goBtn)
+
+        const addToRouteBtn = document.createElement('button')
+        addToRouteBtn.type = 'button'
+        addToRouteBtn.className = 'btn btn-secondary btn-sm'
+        addToRouteBtn.setAttribute('data-testid', `map-place-add-to-route-${idx}`)
+        addToRouteBtn.textContent = t('map.nav_add_to_route')
+        addToRouteBtn.addEventListener('click', () => {
+          riderNavigation.addWaypoint({
+            placeId: place.id,
+            geohash: place.geohash,
+            label: place.name,
+            arrivalText: place.arrivalText
+          })
+        })
+        actions.appendChild(addToRouteBtn)
+
+        if (place.arrivalText) {
+          const testTtsBtn = document.createElement('button')
+          testTtsBtn.type = 'button'
+          testTtsBtn.className = 'btn btn-text btn-sm'
+          testTtsBtn.setAttribute('data-testid', `map-place-test-tts-${idx}`)
+          testTtsBtn.textContent = `🔊 ${t('map.nav_test_tts')}`
+          testTtsBtn.addEventListener('click', () => {
+            riderNavigation.speakArrivalPreview(place.arrivalText)
+          })
+          actions.appendChild(testTtsBtn)
+        }
+
+        const editBtn = document.createElement('button')
+        editBtn.type = 'button'
+        editBtn.className = 'btn btn-text btn-sm'
+        editBtn.setAttribute('data-testid', `map-place-edit-${idx}`)
+        editBtn.textContent = t('map.nav_edit_place')
+        editBtn.addEventListener('click', () => {
+          openPlaceEditor({
+            id: place.id,
+            name: place.name,
+            geohash: place.geohash,
+            arrivalText: place.arrivalText
+          })
+        })
+        actions.appendChild(editBtn)
+
+        const delBtn = document.createElement('button')
+        delBtn.type = 'button'
+        delBtn.className = 'btn btn-text btn-sm'
+        delBtn.setAttribute('data-testid', `map-place-delete-${idx}`)
+        delBtn.textContent = t('common.delete')
+        delBtn.addEventListener('click', () => {
+          riderPlacesStore.deletePlace(place.id)
+          syncSavedPlaceMarkers()
+        })
+        actions.appendChild(delBtn)
+
+        card.appendChild(actions)
+        list.appendChild(card)
+      })
+      placesSection.appendChild(list)
+    }
+    gridEl.appendChild(placesSection)
+
+    // Saved Routes section
+    const routesSection = document.createElement('div')
+    routesSection.className = 'map-saved-section'
+    routesSection.setAttribute('data-testid', 'map-saved-routes-list')
+
+    const routesHeading = document.createElement('h2')
+    routesHeading.className = 'map-saved-heading'
+    routesHeading.textContent = t('map.nav_routes_heading', { count: routes.length })
+    routesSection.appendChild(routesHeading)
+
+    if (routes.length === 0) {
+      const empty = document.createElement('p')
+      empty.className = 'panel-hint'
+      empty.style.margin = '0'
+      empty.textContent = t('map.nav_routes_empty_hint')
+      routesSection.appendChild(empty)
+    } else {
+      const list = document.createElement('div')
+      list.className = 'map-saved-list'
+      routes.forEach((route, idx) => {
+        const card = document.createElement('div')
+        card.className = 'map-saved-card'
+        card.setAttribute('data-testid', 'map-saved-route-card')
+
+        const title = document.createElement('div')
+        title.className = 'map-saved-card-title'
+        title.textContent = route.name
+        card.appendChild(title)
+
+        const meta = document.createElement('div')
+        meta.className = 'map-saved-card-meta'
+        meta.textContent = route.stops.map((s) => s.name).join(' → ')
+        card.appendChild(meta)
+
+        const actions = document.createElement('div')
+        actions.className = 'map-saved-card-actions'
+
+        const rideBtn = document.createElement('button')
+        rideBtn.type = 'button'
+        rideBtn.className = 'btn btn-primary btn-sm'
+        rideBtn.setAttribute('data-testid', `map-route-start-${idx}`)
+        rideBtn.textContent = t('map.nav_ride_route')
+        rideBtn.addEventListener('click', () => {
+          riderNavigation.requestCompassPermissionIfNeeded()
+          riderNavigation.loadRouteWaypoints(route.stops, { start: true })
+        })
+        actions.appendChild(rideBtn)
+
+        const loadBtn = document.createElement('button')
+        loadBtn.type = 'button'
+        loadBtn.className = 'btn btn-secondary btn-sm'
+        loadBtn.setAttribute('data-testid', `map-route-load-${idx}`)
+        loadBtn.textContent = t('map.nav_load_route')
+        loadBtn.addEventListener('click', () => {
+          riderNavigation.loadRouteWaypoints(route.stops, { start: false })
+        })
+        actions.appendChild(loadBtn)
+
+        const delBtn = document.createElement('button')
+        delBtn.type = 'button'
+        delBtn.className = 'btn btn-text btn-sm'
+        delBtn.setAttribute('data-testid', `map-route-delete-${idx}`)
+        delBtn.textContent = t('common.delete')
+        delBtn.addEventListener('click', () => {
+          riderPlacesStore.deleteRoute(route.id)
+        })
+        actions.appendChild(delBtn)
+
+        card.appendChild(actions)
+        list.appendChild(card)
+      })
+      routesSection.appendChild(list)
+    }
+    gridEl.appendChild(routesSection)
+
+    placesRoutesPanelEl.appendChild(gridEl)
+  }
+
+  function syncSavedPlaceMarkers() {
+    if (!leafletMap || !leafletModRef || !savedPlacesLayer) return
+    const L = leafletModRef
+    savedPlacesLayer.clearLayers()
+    if (localFirst.isWorkshopStaffRole()) return
+
+    const places = riderPlacesStore.getPlaces()
+    places.forEach((place) => {
+      const b = decodeNavGeohash(place.geohash)
+      if (!b) return
+      const initial = escapeHtml((place.name || '★').charAt(0).toUpperCase())
+      const icon = L.divIcon({
+        className: 'map-saved-place-pin-wrap',
+        html: `<div class="map-saved-place-pin">${initial}</div>`,
+        iconSize: [24, 24],
+        iconAnchor: [12, 12]
+      })
+      const marker = L.marker([b.lat, b.lng], { icon }).addTo(savedPlacesLayer)
+      marker.bindTooltip(place.name)
+      marker.on('click', (e) => {
+        if (e && L.DomEvent && typeof L.DomEvent.stopPropagation === 'function') {
+          L.DomEvent.stopPropagation(e)
+        }
+        const popupEl = buildMapNavPopupEl({
+          geohash: place.geohash,
+          label: place.name,
+          arrivalText: place.arrivalText,
+          placeId: place.id,
+          onClose: () => leafletMap?.closePopup?.()
+        })
+        L.popup().setLatLng([b.lat, b.lng]).setContent(popupEl).openOn(leafletMap)
+      })
+    })
   }
 
   function renderWaypointsBar(navStateOverride) {
@@ -778,6 +1129,44 @@ export function renderMapView(container, app) {
     })
 
     waypointsBarEl.appendChild(chipsEl)
+
+    const saveRow = document.createElement('div')
+    saveRow.className = 'map-route-save-row'
+
+    const routeNameInput = document.createElement('input')
+    routeNameInput.type = 'text'
+    routeNameInput.setAttribute('data-testid', 'map-route-name-input')
+    routeNameInput.placeholder = t('map.nav_route_name_placeholder')
+    routeNameInput.value = routeNameDraft
+    routeNameInput.addEventListener('input', (e) => {
+      routeNameDraft = e.target.value
+    })
+    saveRow.appendChild(routeNameInput)
+
+    const saveRouteBtn = document.createElement('button')
+    saveRouteBtn.type = 'button'
+    saveRouteBtn.className = 'btn btn-secondary btn-sm'
+    saveRouteBtn.setAttribute('data-testid', 'map-route-save-btn')
+    saveRouteBtn.textContent = t('map.nav_save_route')
+    saveRouteBtn.addEventListener('click', () => {
+      const stops = waypoints.map((wp) => ({
+        placeId: wp.placeId || '',
+        name: wp.label || wp.geohash,
+        geohash: wp.geohash,
+        arrivalText: wp.arrivalText || ''
+      }))
+      const saved = riderPlacesStore.saveRoute({
+        name: routeNameInput.value.trim() || routeNameDraft.trim(),
+        stops
+      })
+      if (saved) {
+        routeNameDraft = ''
+        routeNameInput.value = ''
+      }
+    })
+    saveRow.appendChild(saveRouteBtn)
+
+    waypointsBarEl.appendChild(saveRow)
   }
 
   function syncWaypointMarkers(navStateOverride) {
@@ -1065,6 +1454,7 @@ export function renderMapView(container, app) {
 
         directoryPinsLayer = L.layerGroup().addTo(leafletMap)
         markersLayer = L.layerGroup().addTo(leafletMap)
+        savedPlacesLayer = L.layerGroup().addTo(leafletMap)
         waypointsLayer = L.layerGroup().addTo(leafletMap)
 
         leafletMap.on('click', (e) => {
@@ -1111,6 +1501,7 @@ export function renderMapView(container, app) {
         })
 
         syncMapMarkers()
+        syncSavedPlaceMarkers()
         syncWaypointMarkers()
       })
       .catch(() => {})
@@ -1120,6 +1511,7 @@ export function renderMapView(container, app) {
   renderLocationPanel()
   syncMapMarkers()
   renderWaypointsBar()
+  renderPlacesRoutesPanel()
   renderResultsLists()
   loadDirectoryAround(getAnchorGeohash())
   initLeafletMap()
@@ -1127,6 +1519,11 @@ export function renderMapView(container, app) {
   const unsubNav = riderNavigation.subscribe((navState) => {
     renderWaypointsBar(navState)
     syncWaypointMarkers(navState)
+  })
+
+  const unsubPlaces = riderPlacesStore.subscribe(() => {
+    renderPlacesRoutesPanel()
+    syncSavedPlaceMarkers()
   })
 
   const unsubPublicShops =
@@ -1155,8 +1552,11 @@ export function renderMapView(container, app) {
     renderToolbar()
     syncMapMarkers()
     renderWaypointsBar()
+    renderPlacesRoutesPanel()
+    syncSavedPlaceMarkers()
     syncWaypointMarkers()
     if (localFirst.isWorkshopStaffRole()) {
+      placeEditorDraft = null
       testNavPopupHostEl.innerHTML = ''
     }
     renderResultsLists()
@@ -1173,6 +1573,7 @@ export function renderMapView(container, app) {
       leafletMap = null
     }
     unsubNav()
+    unsubPlaces()
     unsubLocal()
     if (typeof unsubPublicShops === 'function') unsubPublicShops()
   }

@@ -13,11 +13,11 @@ const DEG_TO_RAD = Math.PI / 180
 const RAD_TO_DEG = 180 / Math.PI
 
 const APPROACH_COLOR_STOPS = [
-  { t: 0.0, r: 37, g: 130, b: 246 }, // #2582f6 moving away (vivid blue)
+  { t: 0.0, r: 37, g: 130, b: 246 },  // #2582f6 moving away (vivid blue)
   { t: 0.25, r: 96, g: 165, b: 250 }, // #60a5fa sky blue
   { t: 0.5, r: 203, g: 213, b: 225 }, // #cbd5e1 neutral / stationary silver
   { t: 0.75, r: 245, g: 158, b: 11 }, // #f59e0b warm amber
-  { t: 1.0, r: 237, g: 104, b: 3 } // #ed6803 moving towards (vivid orange)
+  { t: 1.0, r: 237, g: 104, b: 3 }    // #ed6803 moving towards (vivid orange)
 ]
 
 export const ARRIVED_GREEN_COLOR = Object.freeze({

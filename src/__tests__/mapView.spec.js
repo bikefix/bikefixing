@@ -86,7 +86,19 @@ describe('Rider Map Page (/map) & Top Nav Map Icon', () => {
     const cleanup = renderMapView(container, app)
 
     expect(container.querySelector('[data-testid="map-view"]')).toBeTruthy()
-    expect(container.querySelector('[data-testid="rider-shop-map-canvas"]')).toBeTruthy()
+    expect(container.querySelector('.map-view-header')).toBeNull()
+    const mapCanvas = container.querySelector('[data-testid="rider-shop-map-canvas"]')
+    const toolbar = container.querySelector('[data-testid="map-view-toolbar"]')
+    const activeList = container.querySelector('[data-testid="map-active-shops-list"]')
+    const dirList = container.querySelector('[data-testid="map-directory-shops-list"]')
+    expect(mapCanvas).toBeTruthy()
+    expect(toolbar).toBeTruthy()
+    expect(activeList).toBeTruthy()
+    expect(dirList).toBeTruthy()
+    // Map appears before shop search toolbar and results lists
+    expect(mapCanvas.compareDocumentPosition(toolbar) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(toolbar.compareDocumentPosition(activeList) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(activeList.compareDocumentPosition(dirList) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     expect(container.querySelector('[data-testid="map-active-shop-bikefix-coastal"]')).toBeTruthy()
 
     const dirCards = container.querySelectorAll('[data-testid="map-directory-shop-card"]')

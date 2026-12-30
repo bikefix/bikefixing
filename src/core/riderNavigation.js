@@ -1,5 +1,6 @@
 import localFirst from '../localFirst.js'
 import { STORAGE_KEYS } from './constants.js'
+import { getIntlLocale, t } from '../i18n/index.js'
 import {
   DEFAULT_ARRIVAL_RADIUS_M,
   GeoKalmanFilter,
@@ -46,8 +47,10 @@ function sanitizeWaypoint(raw, index = 0) {
   const label = String(raw.label || '').trim()
   return {
     id,
+    placeId: String(raw.placeId || '').trim(),
     geohash: decoded.geohash,
     label,
+    arrivalText: String(raw.arrivalText || '').trim(),
     reached: Boolean(raw.reached),
     reachedAt: Number.isFinite(Number(raw.reachedAt)) ? Number(raw.reachedAt) : null
   }
@@ -92,6 +95,7 @@ export function createRiderNavigation(options = {}) {
   let overlayVisible = false
   let completed = false
   let arrivedAtWaypoint = false
+  let lastSpokenWaypointId = ''
   let legStartDistanceM = null
   let compassHeadingDeg = null
   let hasCompass = false
@@ -502,7 +506,66 @@ export function createRiderNavigation(options = {}) {
     return ''
   }
 
-  function addWaypoint({ geohash, lat, lng, label } = {}) {
+  function getSpeechSynthesisApi() {
+    if (options.speechSynthesis !== undefined) return options.speechSynthesis
+    return getWindow()?.speechSynthesis || null
+  }
+
+  function getUtteranceCtor() {
+    if (options.SpeechSynthesisUtterance !== undefined) return options.SpeechSynthesisUtterance
+    return getWindow()?.SpeechSynthesisUtterance || null
+  }
+
+  function cancelSpeech() {
+    const synth = getSpeechSynthesisApi()
+    if (!synth || typeof synth.cancel !== 'function') return
+    try {
+      synth.cancel()
+    } catch {
+      // ignore
+    }
+  }
+
+  function primeSpeech() {
+    const synth = getSpeechSynthesisApi()
+    if (!synth || typeof synth.resume !== 'function') return
+    try {
+      synth.resume()
+    } catch {
+      // ignore
+    }
+  }
+
+  function speakText(text) {
+    const clean = String(text || '').trim()
+    if (!clean) return false
+    const synth = getSpeechSynthesisApi()
+    const UtteranceCtor = getUtteranceCtor()
+    if (!synth || typeof synth.speak !== 'function' || typeof UtteranceCtor !== 'function') {
+      return false
+    }
+    try {
+      synth.cancel?.()
+      const utterance = new UtteranceCtor(clean)
+      utterance.lang = getIntlLocale()
+      synth.speak(utterance)
+      return true
+    } catch {
+      return false
+    }
+  }
+
+  function announceWaypointArrival(wp) {
+    if (!wp || lastSpokenWaypointId === wp.id) return false
+    const message =
+      String(wp.arrivalText || '').trim() ||
+      (wp.label ? t('map.nav_arrived_at_place', { name: wp.label }) : '')
+    if (!message) return false
+    lastSpokenWaypointId = wp.id
+    return speakText(message)
+  }
+
+  function addWaypoint({ geohash, lat, lng, label, arrivalText, placeId } = {}) {
     hydrateIfNeeded()
     if (!isRiderAllowed()) return null
     const cleanGh = resolveInputGeohash({ geohash, lat, lng })
@@ -513,13 +576,16 @@ export function createRiderNavigation(options = {}) {
       activeIndex = 0
       completed = false
       arrivedAtWaypoint = false
+      lastSpokenWaypointId = ''
       legStartDistanceM = null
     }
 
     const wp = {
       id: `wp_${now()}_${nextWpSeq++}`,
+      placeId: String(placeId || '').trim(),
       geohash: cleanGh,
       label: String(label || '').trim(),
+      arrivalText: String(arrivalText || '').trim(),
       reached: false,
       reachedAt: null
     }
@@ -572,13 +638,18 @@ export function createRiderNavigation(options = {}) {
     if (legStartDistanceM === null) {
       initLegStartDistanceIfNeeded()
     }
+    primeSpeech()
     startSensors()
     requestWakeLock()
     persistRoute()
-    return emit()
+    const snapshot = emit()
+    if (snapshot.arrived && snapshot.activeWaypoint) {
+      announceWaypointArrival(snapshot.activeWaypoint)
+    }
+    return snapshot
   }
 
-  function startNavigationWithPoint({ geohash, lat, lng, label } = {}) {
+  function startNavigationWithPoint({ geohash, lat, lng, label, arrivalText, placeId } = {}) {
     hydrateIfNeeded()
     if (!isRiderAllowed()) return computeSnapshot()
     const cleanGh = resolveInputGeohash({ geohash, lat, lng })
@@ -589,6 +660,7 @@ export function createRiderNavigation(options = {}) {
       activeIndex = 0
       completed = false
       arrivedAtWaypoint = false
+      lastSpokenWaypointId = ''
       legStartDistanceM = null
     }
 
@@ -596,8 +668,10 @@ export function createRiderNavigation(options = {}) {
     if (!lastUnreached || lastUnreached.geohash !== cleanGh) {
       waypoints.push({
         id: `wp_${now()}_${nextWpSeq++}`,
+        placeId: String(placeId || '').trim(),
         geohash: cleanGh,
         label: String(label || '').trim(),
+        arrivalText: String(arrivalText || '').trim(),
         reached: false,
         reachedAt: null
       })
@@ -609,6 +683,46 @@ export function createRiderNavigation(options = {}) {
     return startNavigation()
   }
 
+  function loadRouteWaypoints(stops = [], { start = true } = {}) {
+    hydrateIfNeeded()
+    if (!isRiderAllowed()) return computeSnapshot()
+    const rawStops = Array.isArray(stops) ? stops : []
+    const nextWaypoints = []
+    for (const stop of rawStops) {
+      if (!stop || typeof stop !== 'object') continue
+      const cleanGh = resolveInputGeohash({
+        geohash: stop.geohash,
+        lat: stop.lat,
+        lng: stop.lng
+      })
+      if (!cleanGh) continue
+      nextWaypoints.push({
+        id: `wp_${now()}_${nextWpSeq++}`,
+        placeId: String(stop.placeId || '').trim(),
+        geohash: cleanGh,
+        label: String(stop.name || stop.label || '').trim(),
+        arrivalText: String(stop.arrivalText || '').trim(),
+        reached: false,
+        reachedAt: null
+      })
+    }
+    if (nextWaypoints.length === 0) return computeSnapshot()
+
+    cancelSpeech()
+    waypoints = nextWaypoints
+    activeIndex = 0
+    completed = false
+    arrivedAtWaypoint = false
+    lastSpokenWaypointId = ''
+    legStartDistanceM = null
+    initLegStartDistanceIfNeeded()
+    persistRoute()
+    if (start) {
+      return startNavigation()
+    }
+    return emit()
+  }
+
   function openOverlay() {
     hydrateIfNeeded()
     if (!isRiderAllowed() || waypoints.length === 0) return computeSnapshot()
@@ -617,6 +731,7 @@ export function createRiderNavigation(options = {}) {
     if (legStartDistanceM === null) {
       initLegStartDistanceIfNeeded()
     }
+    primeSpeech()
     startSensors()
     requestWakeLock()
     persistRoute()
@@ -634,6 +749,7 @@ export function createRiderNavigation(options = {}) {
 
   function clear() {
     hydrated = true
+    cancelSpeech()
     stopSensors()
     kalman.reset()
     waypoints = []
@@ -642,6 +758,7 @@ export function createRiderNavigation(options = {}) {
     overlayVisible = false
     completed = false
     arrivedAtWaypoint = false
+    lastSpokenWaypointId = ''
     legStartDistanceM = null
     compassHeadingDeg = null
     hasCompass = false
@@ -657,6 +774,7 @@ export function createRiderNavigation(options = {}) {
     if (isRiderAllowed()) return computeSnapshot()
     const wasVisible = overlayVisible || watchId !== null || compassListenersAttached || predictIntervalId !== null
     overlayVisible = false
+    cancelSpeech()
     stopSensors()
     if (wasVisible) return emit()
     return computeSnapshot()
@@ -695,6 +813,7 @@ export function createRiderNavigation(options = {}) {
           completed = true
         }
         persistRoute()
+        announceWaypointArrival(activeWp)
         return emit()
       }
     }
@@ -704,6 +823,7 @@ export function createRiderNavigation(options = {}) {
 
   function advanceToNextWaypoint() {
     hydrateIfNeeded()
+    cancelSpeech()
     const currentWp = waypoints[activeIndex]
     if (!currentWp) return computeSnapshot()
     if (!currentWp.reached) {
@@ -713,6 +833,7 @@ export function createRiderNavigation(options = {}) {
     if (activeIndex + 1 < waypoints.length) {
       activeIndex += 1
       arrivedAtWaypoint = false
+      lastSpokenWaypointId = ''
       completed = false
       legStartDistanceM = null
       initLegStartDistanceIfNeeded()
@@ -783,6 +904,7 @@ export function createRiderNavigation(options = {}) {
   }
 
   function reset({ clearSubscribers = false } = {}) {
+    cancelSpeech()
     stopSensors()
     kalman.reset()
     waypoints = []
@@ -791,6 +913,7 @@ export function createRiderNavigation(options = {}) {
     overlayVisible = false
     completed = false
     arrivedAtWaypoint = false
+    lastSpokenWaypointId = ''
     legStartDistanceM = null
     compassHeadingDeg = null
     hasCompass = false
@@ -821,7 +944,9 @@ export function createRiderNavigation(options = {}) {
     removeWaypoint,
     startNavigation,
     startNavigationWithPoint,
+    loadRouteWaypoints,
     advanceToNextWaypoint,
+    speakArrivalPreview: speakText,
     openOverlay,
     minimizeOverlay,
     clear,

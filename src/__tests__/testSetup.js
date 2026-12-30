@@ -1,6 +1,7 @@
 import localFirst from '../localFirst.js'
 import { CryptoKeys } from '../crypto.js'
 import riderNavigation from '../core/riderNavigation.js'
+import riderPlacesStore from '../core/riderPlacesStore.js'
 import {
   buildContextNavigationSections,
   getContextNavigationSignature,
@@ -73,4 +74,5 @@ export function resetTestEnv() {
   }
   localFirst.resetState()
   riderNavigation.reset({ clearSubscribers: true })
+  riderPlacesStore.reset({ clearSubscribers: true })
 }

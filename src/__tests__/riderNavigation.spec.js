@@ -21,6 +21,7 @@ import {
   unwrapAngleDeg
 } from '../core/navigationMath.js'
 import { createRiderNavigation, riderNavigation } from '../core/riderNavigation.js'
+import { createRiderPlacesStore, riderPlacesStore } from '../core/riderPlacesStore.js'
 import { renderAppShellHtml } from '../app/appShellHtml.js'
 import { mountAppChrome } from '../app/chrome.js'
 import { renderMapView } from '../views/MapView.js'
@@ -256,17 +257,17 @@ describe('Rider Navigation Controller', () => {
     expect(state.approachScore).toBeLessThan(-0.5)
     expect(state.color.hex).toBe('#2582f6')
 
-    // 20m south of wp1 is NOT arrived yet (threshold is 15m)
+    // 60m south of wp1 is NOT arrived yet (default threshold is 45m)
     clock += 60000
     state = nav.handlePositionFix({
-      lat: wp1Lat - 20 / 111320,
+      lat: wp1Lat - 60 / 111320,
       lng: wp1Lng,
       timestamp: clock,
       accuracy: 5
     })
     expect(state.arrived).toBe(false)
 
-    // Within 15m of wp1 -> turns green and waits for manual advance (does NOT auto-advance)
+    // Within 45m of wp1 -> turns green and waits for manual advance (does NOT auto-advance)
     clock += 10000
     state = nav.handlePositionFix({ lat: wp1Lat, lng: wp1Lng, timestamp: clock, accuracy: 5 })
     expect(state.arrived).toBe(true)
@@ -706,5 +707,227 @@ describe('Rider Navigation Map, Fullscreen Overlay & Top Bar Integration', () =>
     expect(riderNavigation.getState().waypoints.length).toBe(0)
 
     root.remove()
+  })
+
+  it('stores saved places and routes with live enrichment and enforces rider-only access', () => {
+    const storageMap = new Map()
+    const mockStorage = {
+      getItem: (k) => (storageMap.has(k) ? storageMap.get(k) : null),
+      setItem: (k, v) => storageMap.set(k, String(v)),
+      removeItem: (k) => storageMap.delete(k)
+    }
+    let allowed = true
+    const store = createRiderPlacesStore({
+      isRiderAllowed: () => allowed,
+      storage: mockStorage
+    })
+
+    const p1 = store.savePlace({
+      lat: 52.475,
+      lng: 1.75,
+      name: 'Harbour Cafe',
+      arrivalText: 'Lock up by the patio'
+    })
+    const p2 = store.savePlace({
+      lat: 52.48,
+      lng: 1.76,
+      name: 'Bike Stand',
+      arrivalText: 'Take the side alley'
+    })
+    expect(store.getPlaces()).toHaveLength(2)
+
+    const route = store.saveRoute({
+      name: 'Morning Loop',
+      stops: [p1.id, p2.id]
+    })
+    expect(route.stops.map((s) => s.name)).toEqual(['Harbour Cafe', 'Bike Stand'])
+
+    // Editing a place live-enriches the saved route
+    store.savePlace({
+      id: p1.id,
+      geohash: p1.geohash,
+      name: 'Seafront Cafe',
+      arrivalText: 'Ring the bell on arrival'
+    })
+    const enrichedRoute = store.getRoutes()[0]
+    expect(enrichedRoute.stops[0].name).toBe('Seafront Cafe')
+    expect(enrichedRoute.stops[0].arrivalText).toBe('Ring the bell on arrival')
+
+    // Staff role cannot create/delete places or routes
+    allowed = false
+    expect(store.savePlace({ lat: 52.49, lng: 1.77, name: 'Blocked' })).toBeNull()
+    expect(store.deletePlace(p1.id)).toBe(false)
+    expect(store.saveRoute({ name: 'Blocked Route', stops: [p1.id] })).toBeNull()
+    expect(store.deleteRoute(route.id)).toBe(false)
+
+    // Delete works for riders
+    allowed = true
+    expect(store.deleteRoute(route.id)).toBe(true)
+    expect(store.getRoutes()).toHaveLength(0)
+    expect(store.deletePlace(p2.id)).toBe(true)
+    expect(store.getPlaces()).toHaveLength(1)
+
+    store.reset({ clearSubscribers: true })
+  })
+
+  it('announces arrival text once via speechSynthesis and cancels on advance/close', () => {
+    const speak = vi.fn()
+    const cancel = vi.fn()
+    const resume = vi.fn()
+    class MockUtterance {
+      constructor(text) {
+        this.text = text
+        this.lang = ''
+      }
+    }
+
+    let clock = 1_700_000_000_000
+    const nav = createRiderNavigation({
+      isRiderAllowed: () => true,
+      getFallbackGeohash: () => '',
+      storage: null,
+      window: null,
+      navigator: null,
+      speechSynthesis: { speak, cancel, resume },
+      SpeechSynthesisUtterance: MockUtterance,
+      now: () => clock
+    })
+
+    const wp1 = { lat: 52.475, lng: 1.75 }
+    const wp2 = { lat: 52.48, lng: 1.76 }
+    const wp3 = { lat: 52.485, lng: 1.77 }
+    nav.loadRouteWaypoints(
+      [
+        { ...wp1, name: 'Cafe', arrivalText: 'Park next to the blue door' },
+        { ...wp2, name: 'Pier', arrivalText: '' },
+        { ...wp3, name: '', arrivalText: '' }
+      ],
+      { start: true }
+    )
+    expect(resume).toHaveBeenCalled()
+
+    // Arrive at wp1 -> speaks custom arrivalText once
+    nav.handlePositionFix({ ...wp1, accuracy: 5, timestamp: clock })
+    expect(speak).toHaveBeenCalledTimes(1)
+    expect(speak.mock.calls[0][0].text).toBe('Park next to the blue door')
+
+    // Subsequent fix inside 15m does not re-speak
+    clock += 2000
+    nav.handlePositionFix({ ...wp1, accuracy: 5, timestamp: clock })
+    expect(speak).toHaveBeenCalledTimes(1)
+
+    // Advance cancels speech
+    cancel.mockClear()
+    nav.advanceToNextWaypoint()
+    expect(cancel).toHaveBeenCalled()
+
+    // Arrive at wp2 (label only, no custom text) -> speaks fallback "Arrived at Pier"
+    clock += 60000
+    nav.handlePositionFix({ ...wp2, accuracy: 5, timestamp: clock })
+    expect(speak).toHaveBeenCalledTimes(2)
+    expect(speak.mock.calls[1][0].text).toBe('Arrived at Pier')
+
+    // Arrive at wp3 (no label, no custom text) -> silent
+    nav.advanceToNextWaypoint()
+    clock += 60000
+    nav.handlePositionFix({ ...wp3, accuracy: 5, timestamp: clock })
+    expect(speak).toHaveBeenCalledTimes(2)
+
+    // Close cancels speech
+    cancel.mockClear()
+    nav.clear()
+    expect(cancel).toHaveBeenCalled()
+
+    nav.reset({ clearSubscribers: true })
+  })
+
+  it('saves named places, joins them into a named route, rides with arrival note & TTS, and hides panel for staff', () => {
+    const origSynth = window.speechSynthesis
+    const origUtt = window.SpeechSynthesisUtterance
+    const speak = vi.fn()
+    const cancel = vi.fn()
+    class MockUtterance {
+      constructor(text) {
+        this.text = text
+        this.lang = ''
+      }
+    }
+    window.speechSynthesis = { speak, cancel, resume: vi.fn() }
+    window.SpeechSynthesisUtterance = MockUtterance
+
+    try {
+      localFirst.setRole('customer', { displayName: 'Alex Rider' })
+      localFirst.setCustomerLocation({ geohash: toNavGeohash(52.47, 1.75), radiusKm: 15 })
+
+      const root = document.createElement('div')
+      root.innerHTML = renderAppShellHtml()
+      document.body.appendChild(root)
+
+      const app = { route: { name: 'map', path: '/map' }, ukDirectoryShops: [] }
+      mountAppChrome(root, app)
+      const outlet = root.querySelector('#router-outlet')
+      const cleanupMap = renderMapView(outlet, app)
+
+      const mapCanvas = root.querySelector('[data-testid="rider-shop-map-canvas"]')
+      const panel = root.querySelector('[data-testid="map-places-routes-panel"]')
+      const overlay = root.querySelector('[data-testid="rider-nav-overlay"]')
+      const arrivalNote = root.querySelector('[data-testid="rider-nav-arrival-note"]')
+      expect(panel.hidden).toBe(false)
+
+      // Click map -> Save place #1
+      const p1Popup = mapCanvas._openNavPopupAt(52.475, 1.75, '')
+      p1Popup.querySelector('[data-testid="map-nav-save-place"]').click()
+      root.querySelector('[data-testid="map-place-name-input"]').value = 'Harbour Cafe'
+      root.querySelector('[data-testid="map-place-arrival-text-input"]').value = 'Coffee time!'
+      root.querySelector('[data-testid="map-place-save-btn"]').click()
+
+      // Click map -> Save place #2
+      const p2Popup = mapCanvas._openNavPopupAt(52.48, 1.76, '')
+      p2Popup.querySelector('[data-testid="map-nav-save-place"]').click()
+      root.querySelector('[data-testid="map-place-name-input"]').value = 'Bike Shed'
+      root.querySelector('[data-testid="map-place-arrival-text-input"]').value = 'Lock inside'
+      root.querySelector('[data-testid="map-place-save-btn"]').click()
+
+      expect(root.querySelectorAll('[data-testid="map-saved-place-card"]').length).toBe(2)
+
+      // Join both saved places into a route & save it
+      root.querySelector('[data-testid="map-place-add-to-route-0"]').click()
+      root.querySelector('[data-testid="map-place-add-to-route-1"]').click()
+      const routeNameInput = root.querySelector('[data-testid="map-route-name-input"]')
+      routeNameInput.value = 'Coffee Run'
+      routeNameInput.dispatchEvent(new Event('input', { bubbles: true }))
+      root.querySelector('[data-testid="map-route-save-btn"]').click()
+
+      const routeCards = root.querySelectorAll('[data-testid="map-saved-route-card"]')
+      expect(routeCards.length).toBe(1)
+      expect(routeCards[0].textContent).toContain('Coffee Run')
+      expect(routeCards[0].textContent).toContain('Harbour Cafe → Bike Shed')
+
+      // Ride the saved route -> arrive at Stop 1 -> shows arrival note + speaks TTS
+      root.querySelector('[data-testid="map-route-start-0"]').click()
+      expect(overlay.hidden).toBe(false)
+      const firstStop = riderPlacesStore.getRoutes()[0].stops[0]
+      riderNavigation.handlePositionFix({
+        geohash: firstStop.geohash,
+        accuracy: 5,
+        timestamp: Date.now()
+      })
+      expect(arrivalNote.hidden).toBe(false)
+      expect(arrivalNote.textContent).toContain('Harbour Cafe')
+      expect(arrivalNote.textContent).toContain('Coffee time!')
+      expect(speak).toHaveBeenCalledTimes(1)
+      expect(speak.mock.calls[0][0].text).toBe('Coffee time!')
+
+      // Close overlay and switch to staff -> panel hides
+      root.querySelector('[data-testid="rider-nav-close"]').click()
+      localFirst.setRole('shop', { displayName: 'Workshop Owner' })
+      expect(panel.hidden).toBe(true)
+
+      cleanupMap()
+      root.remove()
+    } finally {
+      window.speechSynthesis = origSynth
+      window.SpeechSynthesisUtterance = origUtt
+    }
   })
 })

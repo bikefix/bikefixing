@@ -22,8 +22,47 @@ import {
 import riderNavigation from '../core/riderNavigation.js'
 import riderPlacesStore from '../core/riderPlacesStore.js'
 import { decodeNavGeohash, toNavGeohash } from '../core/navigationMath.js'
+import {
+  buildPlaceShareUrl,
+  buildRouteShareUrl,
+  parseMapShareHash
+} from '../core/riderShareLinks.js'
 
 const MAX_DIRECTORY_LIST_ITEMS = 30
+
+const ICON_LINK_SVG =
+  '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"></path><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"></path></svg>'
+
+const ICON_CHECK_SVG =
+  '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"></polyline></svg>'
+
+const ICON_EDIT_SVG =
+  '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"></path><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"></path></svg>'
+
+const ICON_DELETE_SVG =
+  '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"></path><path d="M10 11v6"></path><path d="M14 11v6"></path><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"></path></svg>'
+
+function copyTextToClipboard(text) {
+  if (!text) return
+  if (typeof navigator !== 'undefined' && navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+    navigator.clipboard.writeText(text).catch(() => {})
+    return
+  }
+  if (typeof document === 'undefined' || !document.body) return
+  try {
+    const ta = document.createElement('textarea')
+    ta.value = text
+    ta.setAttribute('readonly', '')
+    ta.style.position = 'fixed'
+    ta.style.opacity = '0'
+    document.body.appendChild(ta)
+    ta.select()
+    document.execCommand?.('copy')
+    ta.remove()
+  } catch {
+    // ignore clipboard errors
+  }
+}
 
 export function renderMapView(container, app) {
   localFirst.loadState()
@@ -103,12 +142,15 @@ export function renderMapView(container, app) {
   let waypointsLayer = null
   let decodedDirPinsForClick = []
   let placeEditorDraft = null
+  let sharedImport = null
   let routeNameDraft = ''
   let destroyed = false
 
   function getAnchorGeohash() {
     const custLoc = localFirst.getCustomerLocation()
     if (custLoc.geohash) return custLoc.geohash
+    const profileGh = String(localFirst.state?.profile?.geohash || '').trim()
+    if (profileGh) return profileGh
     const fallback = getDefaultMapCenter(getLocale())
     return encodeGeohash(fallback.lat, fallback.lng, 8)
   }
@@ -722,7 +764,7 @@ export function renderMapView(container, app) {
   }
 
   function openPlaceEditor({ id = '', name = '', geohash = '', arrivalText = '' } = {}) {
-    if (localFirst.isWorkshopStaffRole() || !geohash) return
+    if (!geohash) return
     placeEditorDraft = {
       id: String(id || '').trim(),
       name: String(name || '').trim(),
@@ -736,15 +778,93 @@ export function renderMapView(container, app) {
   }
 
   function renderPlacesRoutesPanel() {
-    if (localFirst.isWorkshopStaffRole()) {
-      placesRoutesPanelEl.hidden = true
-      placesRoutesPanelEl.innerHTML = ''
-      return
-    }
     const places = riderPlacesStore.getPlaces()
     const routes = riderPlacesStore.getRoutes()
     placesRoutesPanelEl.hidden = false
     placesRoutesPanelEl.innerHTML = ''
+
+    if (sharedImport) {
+      const bannerEl = document.createElement('div')
+      bannerEl.className = 'map-shared-import-banner'
+      bannerEl.setAttribute('data-testid', 'map-shared-import-banner')
+
+      const isPlace = sharedImport.type === 'place'
+      const item = isPlace ? sharedImport.place : sharedImport.route
+      const heading = isPlace
+        ? t('map.nav_shared_place_heading')
+        : t('map.nav_shared_route_heading')
+      const detailText = isPlace
+        ? item.arrivalText
+          ? `${item.geohash} · 🔊 ${item.arrivalText}`
+          : item.geohash
+        : item.stops.map((s) => s.name).join(' → ')
+
+      const infoEl = document.createElement('div')
+      infoEl.className = 'map-shared-import-info'
+      infoEl.innerHTML = `
+        <strong>${escapeHtml(heading)}: ${escapeHtml(item.name)}</strong>
+        <div class="map-saved-card-meta">${escapeHtml(detailText)}</div>
+      `
+      bannerEl.appendChild(infoEl)
+
+      const bannerActions = document.createElement('div')
+      bannerActions.className = 'map-saved-card-actions'
+
+      const startBtn = document.createElement('button')
+      startBtn.type = 'button'
+      startBtn.className = 'btn btn-primary btn-sm'
+      startBtn.setAttribute('data-testid', 'map-shared-start-btn')
+      startBtn.textContent = isPlace ? t('map.nav_go') : t('map.nav_ride_route')
+      startBtn.addEventListener('click', () => {
+        riderNavigation.requestCompassPermissionIfNeeded()
+        if (isPlace) {
+          riderNavigation.loadRouteWaypoints([item], { start: true })
+        } else {
+          riderNavigation.loadRouteWaypoints(item.stops, { start: true })
+        }
+      })
+      bannerActions.appendChild(startBtn)
+
+      const saveBtn = document.createElement('button')
+      saveBtn.type = 'button'
+      saveBtn.className = 'btn btn-secondary btn-sm'
+      saveBtn.setAttribute('data-testid', 'map-shared-save-btn')
+      saveBtn.textContent = isPlace ? t('map.nav_save_place_btn') : t('map.nav_save_route')
+      saveBtn.addEventListener('click', () => {
+        if (isPlace) {
+          riderPlacesStore.savePlace({
+            name: item.name,
+            geohash: item.geohash,
+            arrivalText: item.arrivalText
+          })
+        } else {
+          riderPlacesStore.saveRoute({
+            name: item.name,
+            stops: item.stops
+          })
+        }
+        sharedImport = null
+        clearShareHashFromUrl()
+        renderPlacesRoutesPanel()
+        syncSavedPlaceMarkers()
+      })
+      bannerActions.appendChild(saveBtn)
+
+      const dismissBtn = document.createElement('button')
+      dismissBtn.type = 'button'
+      dismissBtn.className = 'btn btn-text btn-sm'
+      dismissBtn.setAttribute('data-testid', 'map-shared-dismiss-btn')
+      dismissBtn.textContent = t('common.close')
+      dismissBtn.addEventListener('click', () => {
+        sharedImport = null
+        clearShareHashFromUrl()
+        renderPlacesRoutesPanel()
+      })
+      bannerActions.appendChild(dismissBtn)
+
+      bannerEl.appendChild(bannerActions)
+      placesRoutesPanelEl.appendChild(bannerEl)
+    }
 
     if (placeEditorDraft) {
       const editorEl = document.createElement('div')
@@ -898,11 +1018,40 @@ export function renderMapView(container, app) {
           actions.appendChild(testTtsBtn)
         }
 
+        const copyPlaceBtn = document.createElement('button')
+        copyPlaceBtn.type = 'button'
+        copyPlaceBtn.className = 'btn btn-text btn-sm map-saved-icon-btn'
+        copyPlaceBtn.setAttribute('data-testid', `map-place-copy-link-${idx}`)
+        copyPlaceBtn.setAttribute('aria-label', t('map.nav_copy_link'))
+        copyPlaceBtn.title = t('map.nav_copy_link')
+        copyPlaceBtn.innerHTML = ICON_LINK_SVG
+        copyPlaceBtn.addEventListener('click', () => {
+          const url = buildPlaceShareUrl(place)
+          if (!url) return
+          copyTextToClipboard(url)
+          copyPlaceBtn.setAttribute('data-copied-url', url)
+          copyPlaceBtn.classList.add('is-copied')
+          copyPlaceBtn.setAttribute('aria-label', t('map.nav_link_copied'))
+          copyPlaceBtn.title = t('map.nav_link_copied')
+          copyPlaceBtn.innerHTML = ICON_CHECK_SVG
+          setTimeout(() => {
+            if (!destroyed && copyPlaceBtn.isConnected) {
+              copyPlaceBtn.classList.remove('is-copied')
+              copyPlaceBtn.setAttribute('aria-label', t('map.nav_copy_link'))
+              copyPlaceBtn.title = t('map.nav_copy_link')
+              copyPlaceBtn.innerHTML = ICON_LINK_SVG
+            }
+          }, 2000)
+        })
+        actions.appendChild(copyPlaceBtn)
+
         const editBtn = document.createElement('button')
         editBtn.type = 'button'
-        editBtn.className = 'btn btn-text btn-sm'
+        editBtn.className = 'btn btn-text btn-sm map-saved-icon-btn'
         editBtn.setAttribute('data-testid', `map-place-edit-${idx}`)
-        editBtn.textContent = t('map.nav_edit_place')
+        editBtn.setAttribute('aria-label', t('map.nav_edit_place'))
+        editBtn.title = t('map.nav_edit_place')
+        editBtn.innerHTML = ICON_EDIT_SVG
         editBtn.addEventListener('click', () => {
           openPlaceEditor({
             id: place.id,
@@ -915,9 +1064,11 @@ export function renderMapView(container, app) {
 
         const delBtn = document.createElement('button')
         delBtn.type = 'button'
-        delBtn.className = 'btn btn-text btn-sm'
+        delBtn.className = 'btn btn-text btn-sm map-saved-icon-btn map-saved-icon-btn-danger'
         delBtn.setAttribute('data-testid', `map-place-delete-${idx}`)
-        delBtn.textContent = t('common.delete')
+        delBtn.setAttribute('aria-label', t('common.delete'))
+        delBtn.title = t('common.delete')
+        delBtn.innerHTML = ICON_DELETE_SVG
         delBtn.addEventListener('click', () => {
           riderPlacesStore.deletePlace(place.id)
           syncSavedPlaceMarkers()
@@ -989,11 +1140,40 @@ export function renderMapView(container, app) {
         })
         actions.appendChild(loadBtn)
 
+        const copyRouteBtn = document.createElement('button')
+        copyRouteBtn.type = 'button'
+        copyRouteBtn.className = 'btn btn-text btn-sm map-saved-icon-btn'
+        copyRouteBtn.setAttribute('data-testid', `map-route-copy-link-${idx}`)
+        copyRouteBtn.setAttribute('aria-label', t('map.nav_copy_link'))
+        copyRouteBtn.title = t('map.nav_copy_link')
+        copyRouteBtn.innerHTML = ICON_LINK_SVG
+        copyRouteBtn.addEventListener('click', () => {
+          const url = buildRouteShareUrl(route)
+          if (!url) return
+          copyTextToClipboard(url)
+          copyRouteBtn.setAttribute('data-copied-url', url)
+          copyRouteBtn.classList.add('is-copied')
+          copyRouteBtn.setAttribute('aria-label', t('map.nav_link_copied'))
+          copyRouteBtn.title = t('map.nav_link_copied')
+          copyRouteBtn.innerHTML = ICON_CHECK_SVG
+          setTimeout(() => {
+            if (!destroyed && copyRouteBtn.isConnected) {
+              copyRouteBtn.classList.remove('is-copied')
+              copyRouteBtn.setAttribute('aria-label', t('map.nav_copy_link'))
+              copyRouteBtn.title = t('map.nav_copy_link')
+              copyRouteBtn.innerHTML = ICON_LINK_SVG
+            }
+          }, 2000)
+        })
+        actions.appendChild(copyRouteBtn)
+
         const delBtn = document.createElement('button')
         delBtn.type = 'button'
-        delBtn.className = 'btn btn-text btn-sm'
+        delBtn.className = 'btn btn-text btn-sm map-saved-icon-btn map-saved-icon-btn-danger'
         delBtn.setAttribute('data-testid', `map-route-delete-${idx}`)
-        delBtn.textContent = t('common.delete')
+        delBtn.setAttribute('aria-label', t('common.delete'))
+        delBtn.title = t('common.delete')
+        delBtn.innerHTML = ICON_DELETE_SVG
         delBtn.addEventListener('click', () => {
           riderPlacesStore.deleteRoute(route.id)
         })
@@ -1013,7 +1193,6 @@ export function renderMapView(container, app) {
     if (!leafletMap || !leafletModRef || !savedPlacesLayer) return
     const L = leafletModRef
     savedPlacesLayer.clearLayers()
-    if (localFirst.isWorkshopStaffRole()) return
 
     const places = riderPlacesStore.getPlaces()
     places.forEach((place) => {
@@ -1045,10 +1224,17 @@ export function renderMapView(container, app) {
   }
 
   function renderWaypointsBar(navStateOverride) {
-    const isStaff = localFirst.isWorkshopStaffRole()
     const navState = navStateOverride || riderNavigation.getState()
+    const pathCount = navState.active && Array.isArray(navState.pathGeohashes)
+      ? navState.pathGeohashes.length
+      : 0
+    if (pathCount > 0) {
+      mapCanvasEl.setAttribute('data-nav-path-count', String(pathCount))
+    } else {
+      mapCanvasEl.removeAttribute('data-nav-path-count')
+    }
     const waypoints = navState.waypoints || []
-    if (isStaff || waypoints.length === 0) {
+    if (waypoints.length === 0) {
       waypointsBarEl.hidden = true
       waypointsBarEl.innerHTML = ''
       return
@@ -1173,11 +1359,74 @@ export function renderMapView(container, app) {
     if (!leafletMap || !leafletModRef || !waypointsLayer) return
     const L = leafletModRef
     waypointsLayer.clearLayers()
-    if (localFirst.isWorkshopStaffRole()) return
 
     const navState = navStateOverride || riderNavigation.getState()
     const waypoints = navState.waypoints || []
     if (waypoints.length === 0) return
+
+    if (navState.active && Array.isArray(navState.pathPoints) && navState.pathPoints.length > 0) {
+      const decodedTrail = navState.pathPoints
+        .map((pt) => {
+          const b = decodeNavGeohash(pt.geohash)
+          return b ? { lat: b.lat, lng: b.lng, color: pt.color || '#ed6803' } : null
+        })
+        .filter(Boolean)
+
+      if (decodedTrail.length >= 2) {
+        let runColor = decodedTrail[1].color
+        let runCoords = [
+          [decodedTrail[0].lat, decodedTrail[0].lng],
+          [decodedTrail[1].lat, decodedTrail[1].lng]
+        ]
+        for (let i = 2; i < decodedTrail.length; i++) {
+          const curr = decodedTrail[i]
+          if (curr.color === runColor) {
+            runCoords.push([curr.lat, curr.lng])
+          } else {
+            L.polyline(runCoords, {
+              color: runColor,
+              weight: 4,
+              opacity: 0.92
+            }).addTo(waypointsLayer)
+            const prev = decodedTrail[i - 1]
+            runColor = curr.color
+            runCoords = [
+              [prev.lat, prev.lng],
+              [curr.lat, curr.lng]
+            ]
+          }
+        }
+        L.polyline(runCoords, {
+          color: runColor,
+          weight: 4,
+          opacity: 0.92
+        }).addTo(waypointsLayer)
+      }
+
+      if (decodedTrail.length >= 1) {
+        const startPt = decodedTrail[0]
+        L.circleMarker([startPt.lat, startPt.lng], {
+          interactive: false,
+          radius: 5,
+          weight: 2,
+          color: '#ffffff',
+          fillColor: startPt.color,
+          fillOpacity: 1
+        }).addTo(waypointsLayer)
+        const liveBounds = navState.currentGeohash ? decodeNavGeohash(navState.currentGeohash) : null
+        const lastPt = decodedTrail[decodedTrail.length - 1]
+        const liveCoord = liveBounds ? [liveBounds.lat, liveBounds.lng] : [lastPt.lat, lastPt.lng]
+        const liveColor = navState.color?.hex || lastPt.color
+        L.circleMarker(liveCoord, {
+          interactive: false,
+          radius: 7,
+          weight: 2,
+          color: '#ffffff',
+          fillColor: liveColor,
+          fillOpacity: 1
+        }).addTo(waypointsLayer)
+      }
+    }
 
     const lineCoords = []
     if (navState.currentGeohash) {
@@ -1218,7 +1467,6 @@ export function renderMapView(container, app) {
   // Expose synchronous helper for headless/jsdom unit tests to simulate map clicks
   mapCanvasEl._openNavPopupAt = (lat, lng, label = '') => {
     testNavPopupHostEl.innerHTML = ''
-    if (localFirst.isWorkshopStaffRole()) return null
     const gh = toNavGeohash(lat, lng)
     if (!gh) return null
     const popupEl = buildMapNavPopupEl({
@@ -1441,11 +1689,13 @@ export function renderMapView(container, app) {
         leafletModRef = L
 
         const custLoc = localFirst.getCustomerLocation()
+        const initialGeohash =
+          custLoc.geohash || String(localFirst.state?.profile?.geohash || '').trim()
         const fallbackCenter = getDefaultMapCenter(getLocale())
-        const centerBounds = custLoc.geohash
-          ? decodeGeohashBounds(custLoc.geohash)
+        const centerBounds = initialGeohash
+          ? decodeGeohashBounds(initialGeohash)
           : fallbackCenter
-        const initialZoom = custLoc.geohash ? 12 : fallbackCenter.zoom || 6
+        const initialZoom = initialGeohash ? 12 : fallbackCenter.zoom || 6
 
         leafletMap = L.map(mapCanvasEl).setView([centerBounds.lat, centerBounds.lng], initialZoom)
         L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
@@ -1469,15 +1719,6 @@ export function renderMapView(container, app) {
               bestDist = pxDist
               nearest = d
             }
-          }
-          if (localFirst.isWorkshopStaffRole()) {
-            if (nearest) {
-              L.popup()
-                .setLatLng([nearest.lat, nearest.lng])
-                .setContent(buildDirectoryShopPopupHtml(nearest))
-                .openOn(leafletMap)
-            }
-            return
           }
           const targetLat = nearest ? nearest.lat : e.latlng.lat
           const targetLng = nearest ? nearest.lng : e.latlng.lng
@@ -1503,10 +1744,63 @@ export function renderMapView(container, app) {
         syncMapMarkers()
         syncSavedPlaceMarkers()
         syncWaypointMarkers()
+        focusMapOnSharedImport()
       })
       .catch(() => {})
   }
 
+  function clearShareHashFromUrl() {
+    if (typeof window === 'undefined' || !window.history?.replaceState) return
+    if (!parseMapShareHash(window.location.hash)) return
+    window.history.replaceState(
+      window.history.state,
+      '',
+      `${window.location.pathname}${window.location.search}`
+    )
+  }
+
+  function focusMapOnSharedImport() {
+    if (!leafletMap || !sharedImport) return
+    if (sharedImport.type === 'place') {
+      const b = decodeNavGeohash(sharedImport.place.geohash)
+      if (b) {
+        leafletMap.setView([b.lat, b.lng], Math.max(leafletMap.getZoom(), 14))
+      }
+      return
+    }
+    if (sharedImport.type === 'route') {
+      const coords = sharedImport.route.stops
+        .map((s) => decodeNavGeohash(s.geohash))
+        .filter(Boolean)
+        .map((b) => [b.lat, b.lng])
+      if (coords.length === 1) {
+        leafletMap.setView(coords[0], Math.max(leafletMap.getZoom(), 14))
+      } else if (coords.length >= 2 && typeof leafletMap.fitBounds === 'function') {
+        leafletMap.fitBounds(coords, { padding: [36, 36] })
+      }
+    }
+  }
+
+  function applyIncomingShareHash() {
+    if (typeof window === 'undefined') return
+    const parsed = parseMapShareHash(window.location.hash)
+    if (!parsed) return
+    sharedImport = parsed
+    if (parsed.type === 'route') {
+      riderNavigation.loadRouteWaypoints(parsed.route.stops, { start: false })
+    }
+    renderPlacesRoutesPanel()
+    focusMapOnSharedImport()
+  }
+
+  const onHashChange = () => {
+    applyIncomingShareHash()
+  }
+  if (typeof window !== 'undefined') {
+    window.addEventListener('hashchange', onHashChange)
+  }
+
+  applyIncomingShareHash()
   renderToolbar()
   renderLocationPanel()
   syncMapMarkers()
@@ -1555,15 +1849,14 @@ export function renderMapView(container, app) {
     renderPlacesRoutesPanel()
     syncSavedPlaceMarkers()
     syncWaypointMarkers()
-    if (localFirst.isWorkshopStaffRole()) {
-      placeEditorDraft = null
-      testNavPopupHostEl.innerHTML = ''
-    }
     renderResultsLists()
   })
 
   return () => {
     destroyed = true
+    if (typeof window !== 'undefined') {
+      window.removeEventListener('hashchange', onHashChange)
+    }
     if (leafletMap) {
       try {
         leafletMap.remove()

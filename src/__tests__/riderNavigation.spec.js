@@ -22,6 +22,14 @@ import {
 } from '../core/navigationMath.js'
 import { createRiderNavigation, riderNavigation } from '../core/riderNavigation.js'
 import { createRiderPlacesStore, riderPlacesStore } from '../core/riderPlacesStore.js'
+import { parseJsurl, stringifyJsurl } from '../core/jsurl.js'
+import {
+  buildPlaceShareUrl,
+  buildRouteShareUrl,
+  encodePlaceShareHash,
+  encodeRouteShareHash,
+  parseMapShareHash
+} from '../core/riderShareLinks.js'
 import { renderAppShellHtml } from '../app/appShellHtml.js'
 import { mountAppChrome } from '../app/chrome.js'
 import { renderMapView } from '../views/MapView.js'
@@ -539,15 +547,18 @@ describe('Rider Navigation Map, Fullscreen Overlay & Top Bar Integration', () =>
     expect(overlay.hidden).toBe(true)
     expect(topArrowIcon.hidden).toBe(false)
 
-    // Switching to workshop staff hides overlay, top arrow icon, waypoint bar, and disables map nav popup
+    // Switching to workshop role keeps the map, overlay, top arrow icon, waypoint bar, and map nav popup available on /map
     topArrowIcon.click()
     expect(overlay.hidden).toBe(false)
     localFirst.setRole('shop', { displayName: 'Workshop Owner' })
+    expect(overlay.hidden).toBe(false)
+    expect(wpBar.hidden).toBe(false)
+    expect(mapCanvas._openNavPopupAt(52.48, 1.75, 'Workshop Stop')).toBeTruthy()
+    expect(riderNavigation.getState().overlayVisible).toBe(true)
+    overlay.dispatchEvent(makeTouchUp())
+    overlay.dispatchEvent(makeTouchUp())
     expect(overlay.hidden).toBe(true)
-    expect(topArrowIcon.hidden).toBe(true)
-    expect(wpBar.hidden).toBe(true)
-    expect(mapCanvas._openNavPopupAt(52.48, 1.75, 'Blocked')).toBeNull()
-    expect(riderNavigation.getState().overlayVisible).toBe(false)
+    expect(topArrowIcon.hidden).toBe(false)
 
     cleanupMap()
     root.remove()
@@ -918,16 +929,356 @@ describe('Rider Navigation Map, Fullscreen Overlay & Top Bar Integration', () =>
       expect(speak).toHaveBeenCalledTimes(1)
       expect(speak.mock.calls[0][0].text).toBe('Coffee time!')
 
-      // Close overlay and switch to staff -> panel hides
+      // Close overlay and switch to workshop role -> map places/routes panel stays visible on /map
       root.querySelector('[data-testid="rider-nav-close"]').click()
       localFirst.setRole('shop', { displayName: 'Workshop Owner' })
-      expect(panel.hidden).toBe(true)
+      expect(panel.hidden).toBe(false)
 
       cleanupMap()
       root.remove()
     } finally {
       window.speechSynthesis = origSynth
       window.SpeechSynthesisUtterance = origUtt
+    }
+  })
+
+  it('persists color-coded path across reloads, resumes GPS on wake, and deletes trail when stopped', () => {
+    const storageMap = new Map()
+    const mockStorage = {
+      getItem: (k) => (storageMap.has(k) ? storageMap.get(k) : null),
+      setItem: (k, v) => storageMap.set(k, String(v)),
+      removeItem: (k) => storageMap.delete(k)
+    }
+    const docListeners = new Map()
+    const mockWin = {
+      document: {
+        visibilityState: 'visible',
+        addEventListener: vi.fn((type, fn) => docListeners.set(type, fn)),
+        removeEventListener: vi.fn((type) => docListeners.delete(type))
+      },
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn()
+    }
+    const watchPosition = vi.fn().mockReturnValue(1)
+    const clearWatch = vi.fn()
+    const getCurrentPosition = vi.fn()
+    const mockNav = { geolocation: { watchPosition, clearWatch, getCurrentPosition } }
+
+    let clock = 1_700_000_000_000
+    const nav = createRiderNavigation({
+      isRiderAllowed: () => true,
+      getFallbackGeohash: () => '',
+      storage: mockStorage,
+      window: mockWin,
+      navigator: mockNav,
+      now: () => clock
+    })
+
+    // Before navigation is active, fixes do not record a trail
+    nav.handlePositionFix({ lat: 52.47, lng: 1.75, accuracy: 5, timestamp: clock })
+    expect(nav.getState().pathGeohashes).toEqual([])
+
+    nav.addWaypoint({ lat: 52.48, lng: 1.75, label: 'Finish' })
+    nav.startNavigation()
+
+    // First active fix records point #1
+    clock += 1000
+    nav.handlePositionFix({ lat: 52.47, lng: 1.75, accuracy: 5, timestamp: clock })
+    expect(nav.getState().pathGeohashes).toHaveLength(1)
+
+    // Sub-8m jitter is ignored
+    clock += 1000
+    nav.handlePositionFix({ lat: 52.47 + 2 / 111320, lng: 1.75, accuracy: 5, timestamp: clock })
+    expect(nav.getState().pathGeohashes).toHaveLength(1)
+
+    // Moving >= 8m towards wp1 (North) records orange point #2
+    clock += 2000
+    nav.handlePositionFix({
+      lat: 52.4702,
+      lng: 1.75,
+      speed: 4,
+      heading: 0,
+      accuracy: 5,
+      timestamp: clock
+    })
+    expect(nav.getState().pathGeohashes).toHaveLength(2)
+    expect(nav.getState().pathPoints[1].color).toBe('#ed6803')
+
+    // Moving >= 8m away from wp1 (South) records blue point #3
+    for (let i = 0; i < 4; i++) {
+      clock += 1000
+      nav.handlePositionFix({
+        lat: 52.47015 - i * 0.00008,
+        lng: 1.75,
+        speed: 4,
+        heading: 180,
+        accuracy: 5,
+        timestamp: clock
+      })
+    }
+    const afterAway = nav.getState().pathPoints
+    expect(afterAway.length).toBeGreaterThanOrEqual(3)
+    expect(afterAway[afterAway.length - 1].color).toBe('#2582f6')
+
+    // Arriving at wp1 records green point
+    clock += 60000
+    nav.handlePositionFix({ lat: 52.48, lng: 1.75, accuracy: 5, timestamp: clock })
+    const afterArrive = nav.getState().pathPoints
+    expect(afterArrive[afterArrive.length - 1].color).toBe('#22c55e')
+
+    // Persists across reload and resumes GPS watch when resumeIfActive() is called
+    const reloadedWatch = vi.fn().mockReturnValue(2)
+    const reloadedGetCurrent = vi.fn()
+    const reloadedDocListeners = new Map()
+    const reloadedWin = {
+      document: {
+        visibilityState: 'visible',
+        addEventListener: vi.fn((type, fn) => reloadedDocListeners.set(type, fn)),
+        removeEventListener: vi.fn((type) => reloadedDocListeners.delete(type))
+      },
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn()
+    }
+    const restoredNav = createRiderNavigation({
+      isRiderAllowed: () => true,
+      getFallbackGeohash: () => '',
+      storage: mockStorage,
+      window: reloadedWin,
+      navigator: {
+        geolocation: {
+          watchPosition: reloadedWatch,
+          clearWatch: vi.fn(),
+          getCurrentPosition: reloadedGetCurrent
+        }
+      },
+      now: () => clock
+    })
+    expect(restoredNav.getState().pathPoints).toEqual(nav.getState().pathPoints)
+    restoredNav.resumeIfActive()
+    expect(reloadedWatch).toHaveBeenCalledTimes(1)
+
+    // Waking phone from lock triggers a catch-up getCurrentPosition fix
+    reloadedDocListeners.get('visibilitychange')?.()
+    expect(reloadedGetCurrent).toHaveBeenCalledTimes(1)
+
+    // Stopping travel deletes trail from both memory and storage
+    restoredNav.clear()
+    expect(restoredNav.getState().pathPoints).toEqual([])
+    expect(storageMap.size).toBe(0)
+    restoredNav.reset({ clearSubscribers: true })
+
+    // Loading a new route clears the previous trail
+    nav.loadRouteWaypoints([{ lat: 52.485, lng: 1.76, name: 'New Stop' }], { start: true })
+    expect(nav.getState().pathGeohashes).toEqual([])
+
+    // Clear resets trail
+    clock += 1000
+    nav.handlePositionFix({ lat: 52.472, lng: 1.752, accuracy: 5, timestamp: clock })
+    expect(nav.getState().pathGeohashes).toHaveLength(1)
+    nav.clear()
+    expect(nav.getState().pathGeohashes).toEqual([])
+    expect(storageMap.size).toBe(0)
+    nav.reset({ clearSubscribers: true })
+
+    // Map canvas reflects active trail point count via data-nav-path-count
+    localFirst.setRole('customer', { displayName: 'Alex Rider' })
+    const root = document.createElement('div')
+    root.innerHTML = renderAppShellHtml()
+    document.body.appendChild(root)
+    const app = { route: { name: 'map', path: '/map' }, ukDirectoryShops: [] }
+    mountAppChrome(root, app)
+    const outlet = root.querySelector('#router-outlet')
+    const cleanupMap = renderMapView(outlet, app)
+    const mapCanvas = outlet.querySelector('[data-testid="rider-shop-map-canvas"]')
+
+    expect(mapCanvas.getAttribute('data-nav-path-count')).toBeNull()
+    riderNavigation.startNavigationWithPoint({ lat: 52.48, lng: 1.75, label: 'North' })
+    const t0 = Date.now()
+    riderNavigation.handlePositionFix({ lat: 52.47, lng: 1.75, accuracy: 5, timestamp: t0 })
+    riderNavigation.handlePositionFix({ lat: 52.4705, lng: 1.75, accuracy: 5, timestamp: t0 + 10000 })
+    expect(mapCanvas.getAttribute('data-nav-path-count')).toBe('2')
+
+    riderNavigation.clear()
+    expect(mapCanvas.getAttribute('data-nav-path-count')).toBeNull()
+    cleanupMap()
+    root.remove()
+  })
+
+  it('encodes and decodes JSURL share links cleanly and rejects malformed/unsafe inputs', () => {
+    const sample = {
+      t: 'r',
+      n: "Café 'Port' (~north) #1 *test* = Łódź",
+      s: [
+        { g: 'u134xbf31', n: 'Harbour Café', a: 'Stop & lock!' },
+        { g: 'u134xc000', n: 'Pier', a: '' }
+      ],
+      ok: true,
+      no: false,
+      nil: null,
+      num: 42.5,
+      emptyArr: [],
+      emptyObj: {}
+    }
+    const encoded = stringifyJsurl(sample)
+    expect(encoded.startsWith('~(')).toBe(true)
+    expect(parseJsurl(encoded)).toEqual(sample)
+    expect(parseJsurl(`#${encoded}`)).toEqual(sample)
+    expect(parseJsurl(encodeURIComponent(encoded))).toEqual(sample)
+
+    // Malformed inputs return null (never throw)
+    expect(parseJsurl('')).toBeNull()
+    expect(parseJsurl('not-jsurl')).toBeNull()
+    expect(parseJsurl('~(unclosed')).toBeNull()
+    expect(parseJsurl('~')).toBeNull()
+
+    // Prototype pollution keys are stripped
+    const polluted = parseJsurl("~(__proto__~(polluted~true)~safe~'ok)")
+    expect(polluted).toEqual({ safe: 'ok' })
+    expect(({}).polluted).toBeUndefined()
+
+    // Place & route share link helpers
+    const place = { geohash: 'u134xbf31', name: 'Harbour Cafe', arrivalText: 'Coffee time!' }
+    const placeUrl = buildPlaceShareUrl(place, 'https://bikefix.example')
+    expect(placeUrl.startsWith('https://bikefix.example/map#~(')).toBe(true)
+    expect(parseMapShareHash(encodePlaceShareHash(place))).toEqual({
+      type: 'place',
+      place
+    })
+
+    const route = {
+      name: 'Morning Loop',
+      stops: [place, { geohash: 'u134xc000', name: 'Bike Shed', arrivalText: '' }]
+    }
+    const routeUrl = buildRouteShareUrl(route, 'https://bikefix.example')
+    expect(routeUrl.startsWith('https://bikefix.example/map#~(')).toBe(true)
+    expect(parseMapShareHash(encodeRouteShareHash(route))).toEqual({
+      type: 'route',
+      route
+    })
+
+    // Unrelated hashes are ignored
+    expect(parseMapShareHash('#sync?code=ABC&pass=XYZ')).toBeNull()
+    expect(parseMapShareHash('#chat?id=123')).toBeNull()
+    expect(parseMapShareHash('#draft?make=Trek')).toBeNull()
+  })
+
+  it('copies JSURL share links for places and routes and imports them from #~(...) hash', () => {
+    const origClipboard = navigator.clipboard
+    const writeText = vi.fn().mockResolvedValue(undefined)
+    Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText },
+      configurable: true
+    })
+
+    try {
+      localFirst.setRole('customer', { displayName: 'Alex Rider' })
+      localFirst.setCustomerLocation({ geohash: toNavGeohash(52.47, 1.75), radiusKm: 15 })
+
+      const p1 = riderPlacesStore.savePlace({
+        lat: 52.475,
+        lng: 1.75,
+        name: 'Harbour Cafe',
+        arrivalText: 'Coffee time!'
+      })
+      const p2 = riderPlacesStore.savePlace({
+        lat: 52.48,
+        lng: 1.76,
+        name: 'Bike Shed',
+        arrivalText: 'Lock inside'
+      })
+      riderPlacesStore.saveRoute({ name: 'Coffee Run', stops: [p1.id, p2.id] })
+
+      const root = document.createElement('div')
+      root.innerHTML = renderAppShellHtml()
+      document.body.appendChild(root)
+      const app = { route: { name: 'map', path: '/map' }, ukDirectoryShops: [] }
+      mountAppChrome(root, app)
+      const outlet = root.querySelector('#router-outlet')
+      const cleanupMap = renderMapView(outlet, app)
+
+      // Copy place link
+      const copyPlaceBtn = root.querySelector('[data-testid="map-place-copy-link-0"]')
+      const editPlaceBtn = root.querySelector('[data-testid="map-place-edit-0"]')
+      const deletePlaceBtn = root.querySelector('[data-testid="map-place-delete-0"]')
+      expect(copyPlaceBtn.querySelector('svg')).toBeTruthy()
+      expect(editPlaceBtn.querySelector('svg')).toBeTruthy()
+      expect(editPlaceBtn.getAttribute('aria-label')).toBe('Edit')
+      expect(deletePlaceBtn.querySelector('svg')).toBeTruthy()
+      expect(deletePlaceBtn.getAttribute('aria-label')).toBe('Delete')
+      copyPlaceBtn.click()
+      expect(writeText).toHaveBeenCalledTimes(1)
+      const copiedPlaceUrl = writeText.mock.calls[0][0]
+      expect(copiedPlaceUrl).toContain('/map#~(')
+      expect(copyPlaceBtn.classList.contains('is-copied')).toBe(true)
+      expect(copyPlaceBtn.getAttribute('aria-label')).toBe('Copied!')
+      const placeHash = copiedPlaceUrl.slice(copiedPlaceUrl.indexOf('#'))
+      expect(parseMapShareHash(placeHash)).toEqual({
+        type: 'place',
+        place: { name: 'Harbour Cafe', geohash: p1.geohash, arrivalText: 'Coffee time!' }
+      })
+
+      // Copy route link
+      const copyRouteBtn = root.querySelector('[data-testid="map-route-copy-link-0"]')
+      const deleteRouteBtn = root.querySelector('[data-testid="map-route-delete-0"]')
+      expect(copyRouteBtn.querySelector('svg')).toBeTruthy()
+      expect(deleteRouteBtn.querySelector('svg')).toBeTruthy()
+      expect(deleteRouteBtn.getAttribute('aria-label')).toBe('Delete')
+      copyRouteBtn.click()
+      expect(writeText).toHaveBeenCalledTimes(2)
+      const copiedRouteUrl = writeText.mock.calls[1][0]
+      expect(copiedRouteUrl).toContain('/map#~(')
+      expect(copyRouteBtn.classList.contains('is-copied')).toBe(true)
+      expect(copyRouteBtn.getAttribute('aria-label')).toBe('Copied!')
+      const routeHash = copiedRouteUrl.slice(copiedRouteUrl.indexOf('#'))
+
+      cleanupMap()
+      outlet.innerHTML = ''
+      riderPlacesStore.reset({ clearSubscribers: false })
+
+      // Mount /map with shared route hash -> imports into banner & waypoints bar
+      window.history.replaceState({}, '', `/map${routeHash}`)
+      const cleanupRouteImport = renderMapView(outlet, app)
+      const banner = outlet.querySelector('[data-testid="map-shared-import-banner"]')
+      expect(banner).toBeTruthy()
+      expect(banner.textContent).toContain('Coffee Run')
+      expect(outlet.querySelectorAll('.map-nav-waypoint-chip').length).toBe(2)
+
+      // Save imported route -> persists and clears URL hash
+      outlet.querySelector('[data-testid="map-shared-save-btn"]').click()
+      expect(riderPlacesStore.getRoutes()).toHaveLength(1)
+      expect(window.location.hash).toBe('')
+      expect(outlet.querySelector('[data-testid="map-shared-import-banner"]')).toBeNull()
+      cleanupRouteImport()
+      outlet.innerHTML = ''
+
+      // Mount /map with shared place hash -> banner appears & saves into Saved Places
+      window.history.replaceState({}, '', `/map${placeHash}`)
+      const cleanupPlaceImport = renderMapView(outlet, app)
+      const placeBanner = outlet.querySelector('[data-testid="map-shared-import-banner"]')
+      expect(placeBanner).toBeTruthy()
+      expect(placeBanner.textContent).toContain('Harbour Cafe')
+      expect(placeBanner.textContent).toContain('Coffee time!')
+      outlet.querySelector('[data-testid="map-shared-save-btn"]').click()
+      expect(riderPlacesStore.getPlaces()).toHaveLength(1)
+      expect(window.location.hash).toBe('')
+      cleanupPlaceImport()
+      outlet.innerHTML = ''
+
+      // Workshop role opening a shared /map link still sees the map and import banner
+      localFirst.setRole('shop', { displayName: 'Workshop Owner' })
+      window.history.replaceState({}, '', `/map${placeHash}`)
+      const cleanupStaff = renderMapView(outlet, app)
+      expect(outlet.querySelector('[data-testid="rider-shop-map-canvas"]')).toBeTruthy()
+      expect(outlet.querySelector('[data-testid="map-places-routes-panel"]').hidden).toBe(false)
+      expect(outlet.querySelector('[data-testid="map-shared-import-banner"]')).toBeTruthy()
+      cleanupStaff()
+
+      root.remove()
+    } finally {
+      Object.defineProperty(navigator, 'clipboard', {
+        value: origClipboard,
+        configurable: true
+      })
     }
   })
 })

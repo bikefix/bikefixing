@@ -1,4 +1,3 @@
-import localFirst from '../localFirst.js'
 import riderNavigation from '../core/riderNavigation.js'
 import { bearingToCardinalKey } from '../core/navigationMath.js'
 import { t } from '../i18n/index.js'
@@ -186,7 +185,7 @@ export function mountRiderNavOverlay(root, nav = riderNavigation) {
 
   function syncOverlay(stateOverride) {
     const state = stateOverride || nav.getState()
-    const visible = !localFirst.isWorkshopStaffRole() && state.active && state.overlayVisible
+    const visible = state.active && state.overlayVisible
     if (!visible) clearSingleTapTimer()
     overlayEl.hidden = !visible
     if (typeof document !== 'undefined' && document.body) {

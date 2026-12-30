@@ -22,6 +22,8 @@ import {
 const COMPASS_EMA_ALPHA = 0.25
 const MOTION_HEADING_MIN_MPS = 1.8
 const MOTION_HEADING_FULL_MPS = 3.5
+const PATH_MIN_STEP_M = 8
+const MAX_PATH_POINTS = 2000
 const PREDICT_INTERVAL_MS = 500
 
 function normalizeAngle360(deg) {
@@ -58,13 +60,11 @@ function sanitizeWaypoint(raw, index = 0) {
 
 export function createRiderNavigation(options = {}) {
   const isRiderAllowed =
-    typeof options.isRiderAllowed === 'function'
-      ? options.isRiderAllowed
-      : () => !localFirst.isWorkshopStaffRole()
+    typeof options.isRiderAllowed === 'function' ? options.isRiderAllowed : () => true
   const getFallbackGeohash =
     typeof options.getFallbackGeohash === 'function'
       ? options.getFallbackGeohash
-      : () => localFirst.getCustomerLocation()?.geohash || ''
+      : () => localFirst.getCustomerLocation()?.geohash || localFirst.state?.profile?.geohash || ''
   const getStorage = () => {
     if (options.storage !== undefined) return options.storage
     try {
@@ -97,6 +97,7 @@ export function createRiderNavigation(options = {}) {
   let arrivedAtWaypoint = false
   let lastSpokenWaypointId = ''
   let legStartDistanceM = null
+  let pathPoints = []
   let compassHeadingDeg = null
   let hasCompass = false
   let preferNorthUp = false
@@ -126,6 +127,7 @@ export function createRiderNavigation(options = {}) {
   let predictIntervalId = null
   let wakeLockSentinel = null
   let visibilityListenerAttached = false
+  let pageHideListenerAttached = false
 
   function persistRoute() {
     const storage = getStorage()
@@ -142,7 +144,8 @@ export function createRiderNavigation(options = {}) {
           activeIndex,
           active,
           completed,
-          arrivedAtWaypoint
+          arrivedAtWaypoint,
+          pathPoints: pathPoints.map((pt) => [pt.geohash, pt.color])
         })
       )
     } catch {
@@ -169,6 +172,19 @@ export function createRiderNavigation(options = {}) {
       overlayVisible = false
       completed = Boolean(parsed.completed)
       arrivedAtWaypoint = Boolean(parsed.arrivedAtWaypoint)
+      pathPoints = Array.isArray(parsed.pathPoints)
+        ? parsed.pathPoints
+            .map((entry) => {
+              const rawGh = Array.isArray(entry) ? entry[0] : entry?.geohash
+              const rawColor = Array.isArray(entry) ? entry[1] : entry?.color
+              const decoded = decodeNavGeohash(rawGh)
+              if (!decoded) return null
+              const color = typeof rawColor === 'string' && rawColor ? rawColor : '#cbd5e1'
+              return { geohash: decoded.geohash, color }
+            })
+            .filter(Boolean)
+            .slice(-MAX_PATH_POINTS)
+        : []
     } catch {
       // ignore malformed storage
     }
@@ -245,6 +261,8 @@ export function createRiderNavigation(options = {}) {
       arrivedAtWaypoint,
       hasNextWaypoint,
       waypoints: waypoints.map((wp) => ({ ...wp })),
+      pathPoints: pathPoints.map((pt) => ({ ...pt })),
+      pathGeohashes: pathPoints.map((pt) => pt.geohash),
       activeIndex,
       activeWaypoint: activeWaypoint ? { ...activeWaypoint } : null,
       model,
@@ -317,8 +335,17 @@ export function createRiderNavigation(options = {}) {
 
   function onVisibilityChange() {
     const win = getWindow()
-    if (win?.document?.visibilityState === 'visible' && active && overlayVisible && isRiderAllowed()) {
-      requestWakeLock()
+    if (win?.document?.visibilityState === 'visible' && active && isRiderAllowed()) {
+      if (overlayVisible) requestWakeLock()
+      stopGpsWatch()
+      startGpsWatch()
+      requestSingleGpsFix()
+    }
+  }
+
+  function onPageHide() {
+    if (active) {
+      persistRoute()
     }
   }
 
@@ -457,6 +484,31 @@ export function createRiderNavigation(options = {}) {
     watchId = null
   }
 
+  function requestSingleGpsFix() {
+    const nav = getNavigator()
+    if (!nav?.geolocation || typeof nav.geolocation.getCurrentPosition !== 'function') return
+    try {
+      nav.geolocation.getCurrentPosition(
+        (pos) => {
+          if (!pos?.coords || !active || !isRiderAllowed()) return
+          gpsError = ''
+          handlePositionFix({
+            lat: pos.coords.latitude,
+            lng: pos.coords.longitude,
+            accuracy: pos.coords.accuracy,
+            speed: pos.coords.speed,
+            heading: pos.coords.heading,
+            timestamp: pos.timestamp || now()
+          })
+        },
+        () => {},
+        { enableHighAccuracy: true, maximumAge: 0, timeout: 10000 }
+      )
+    } catch {
+      // ignore
+    }
+  }
+
   function startSensors() {
     startGpsWatch()
     attachCompassListeners()
@@ -465,6 +517,10 @@ export function createRiderNavigation(options = {}) {
     if (!visibilityListenerAttached && win?.document?.addEventListener) {
       win.document.addEventListener('visibilitychange', onVisibilityChange)
       visibilityListenerAttached = true
+    }
+    if (!pageHideListenerAttached && win?.addEventListener) {
+      win.addEventListener('pagehide', onPageHide)
+      pageHideListenerAttached = true
     }
   }
 
@@ -477,6 +533,10 @@ export function createRiderNavigation(options = {}) {
     if (visibilityListenerAttached && win?.document?.removeEventListener) {
       win.document.removeEventListener('visibilitychange', onVisibilityChange)
       visibilityListenerAttached = false
+    }
+    if (pageHideListenerAttached && win?.removeEventListener) {
+      win.removeEventListener('pagehide', onPageHide)
+      pageHideListenerAttached = false
     }
   }
 
@@ -578,6 +638,7 @@ export function createRiderNavigation(options = {}) {
       arrivedAtWaypoint = false
       lastSpokenWaypointId = ''
       legStartDistanceM = null
+      pathPoints = []
     }
 
     const wp = {
@@ -662,6 +723,7 @@ export function createRiderNavigation(options = {}) {
       arrivedAtWaypoint = false
       lastSpokenWaypointId = ''
       legStartDistanceM = null
+      pathPoints = []
     }
 
     const lastUnreached = [...waypoints].reverse().find((wp) => !wp.reached)
@@ -715,6 +777,7 @@ export function createRiderNavigation(options = {}) {
     arrivedAtWaypoint = false
     lastSpokenWaypointId = ''
     legStartDistanceM = null
+    pathPoints = []
     initLegStartDistanceIfNeeded()
     persistRoute()
     if (start) {
@@ -760,6 +823,7 @@ export function createRiderNavigation(options = {}) {
     arrivedAtWaypoint = false
     lastSpokenWaypointId = ''
     legStartDistanceM = null
+    pathPoints = []
     compassHeadingDeg = null
     hasCompass = false
     preferNorthUp = false
@@ -796,12 +860,12 @@ export function createRiderNavigation(options = {}) {
     })
 
     const activeWp = waypoints[activeIndex]
-    if (!activeWp || completed || arrivedAtWaypoint) {
-      return emit()
-    }
+    const remaining = activeWp
+      ? distanceBetweenGeohashesMeters(model.geohash, activeWp.geohash)
+      : Infinity
+    let justArrived = false
 
-    const remaining = distanceBetweenGeohashesMeters(model.geohash, activeWp.geohash)
-    if (Number.isFinite(remaining)) {
+    if (activeWp && !completed && !arrivedAtWaypoint && Number.isFinite(remaining)) {
       if (legStartDistanceM === null) {
         legStartDistanceM = Math.max(remaining, arrivalRadiusM)
       }
@@ -809,13 +873,38 @@ export function createRiderNavigation(options = {}) {
         activeWp.reached = true
         activeWp.reachedAt = ts
         arrivedAtWaypoint = true
+        justArrived = true
         if (activeIndex >= waypoints.length - 1) {
           completed = true
         }
         persistRoute()
-        announceWaypointArrival(activeWp)
-        return emit()
       }
+    }
+
+    if (active && model.geohash) {
+      const lastPt = pathPoints[pathPoints.length - 1]
+      if (!lastPt || distanceBetweenGeohashesMeters(lastPt.geohash, model.geohash) >= PATH_MIN_STEP_M) {
+        const arrivedNow = Boolean(
+          arrivedAtWaypoint || completed || (Number.isFinite(remaining) && remaining <= arrivalRadiusM)
+        )
+        const targetBearing = activeWp
+          ? bearingBetweenGeohashesDeg(model.geohash, activeWp.geohash)
+          : null
+        const score = arrivedNow ? 0 : computeApproachScore(model, targetBearing)
+        const pointColor = computeNavigationArrowColor({
+          approachScore: score,
+          arrived: arrivedNow
+        }).hex
+        pathPoints.push({ geohash: model.geohash, color: pointColor })
+        if (pathPoints.length > MAX_PATH_POINTS) {
+          pathPoints.splice(0, pathPoints.length - MAX_PATH_POINTS)
+        }
+        persistRoute()
+      }
+    }
+
+    if (justArrived && activeWp) {
+      announceWaypointArrival(activeWp)
     }
 
     return emit()
@@ -915,6 +1004,7 @@ export function createRiderNavigation(options = {}) {
     arrivedAtWaypoint = false
     lastSpokenWaypointId = ''
     legStartDistanceM = null
+    pathPoints = []
     compassHeadingDeg = null
     hasCompass = false
     preferNorthUp = false
@@ -937,6 +1027,14 @@ export function createRiderNavigation(options = {}) {
     }
   }
 
+  function resumeIfActive() {
+    hydrateIfNeeded()
+    if (active && waypoints.length > 0 && isRiderAllowed()) {
+      startSensors()
+    }
+    return computeSnapshot()
+  }
+
   return {
     getState: computeSnapshot,
     subscribe,
@@ -949,6 +1047,7 @@ export function createRiderNavigation(options = {}) {
     speakArrivalPreview: speakText,
     openOverlay,
     minimizeOverlay,
+    resumeIfActive,
     clear,
     stop: clear,
     enforceRoleAccess,

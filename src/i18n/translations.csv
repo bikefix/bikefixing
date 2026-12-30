@@ -1059,3 +1059,7 @@ map.nav_routes_empty_hint,Add places to a route above to save it.,Dodaj miejsca 
 map.nav_arrived_at_place,Arrived at {{name}},Dotarto do {{name}},,
 map.nav_edit_place,Edit,Edytuj,,
 map.nav_go,Go,Jedź,,
+map.nav_copy_link,Copy link,Kopiuj link,,
+map.nav_link_copied,Copied!,Skopiowano!,,
+map.nav_shared_place_heading,Shared place,Udostępnione miejsce,,
+map.nav_shared_route_heading,Shared route,Udostępniona trasa,,

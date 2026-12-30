@@ -1,4 +1,3 @@
-import localFirst from '../localFirst.js'
 import { STORAGE_KEYS } from './constants.js'
 import { NAV_GEOHASH_PRECISION, decodeNavGeohash, toNavGeohash } from './navigationMath.js'
 
@@ -57,9 +56,7 @@ function sanitizeRoute(raw, index = 0) {
 
 export function createRiderPlacesStore(options = {}) {
   const isRiderAllowed =
-    typeof options.isRiderAllowed === 'function'
-      ? options.isRiderAllowed
-      : () => !localFirst.isWorkshopStaffRole()
+    typeof options.isRiderAllowed === 'function' ? options.isRiderAllowed : () => true
   const getStorage = () => {
     if (options.storage !== undefined) return options.storage
     try {

@@ -70,8 +70,7 @@ export function mountAppChrome(root, app) {
     const syncNavChrome = (stateOverride) => {
       if (!root.isConnected) return
       const navState = stateOverride || riderNavigation.getState()
-      const showIcon =
-        !localFirst.isWorkshopStaffRole() && navState.active && !navState.overlayVisible
+      const showIcon = navState.active && !navState.overlayVisible
       if (navArrowBtnEl) {
         navArrowBtnEl.hidden = !showIcon
         const colorHex = navState.color?.hex || '#2582f6'
@@ -268,6 +267,7 @@ export function mountAppChrome(root, app) {
     }
     app._syncChrome = syncChrome
     syncChrome()
+    riderNavigation.resumeIfActive()
     const onContextMenuPointerDown = () => {
       contextMenuPointerActive = true
     }

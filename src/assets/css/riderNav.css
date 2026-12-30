@@ -491,6 +491,33 @@ body.rider-nav-fullscreen-open {
   gap: 6px;
 }
 
+.map-saved-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border-radius: 6px;
+  color: var(--text-secondary);
+}
+
+.map-saved-icon-btn:hover,
+.map-saved-icon-btn:focus-visible {
+  background: rgba(255, 255, 255, 0.1);
+  color: var(--text-primary);
+}
+
+.map-saved-icon-btn.is-copied {
+  color: #22c55e;
+}
+
+.map-saved-icon-btn-danger:hover,
+.map-saved-icon-btn-danger:focus-visible {
+  color: #ef5350;
+  background: rgba(239, 83, 80, 0.14);
+}
+
 .map-route-save-row {
   display: flex;
   flex-wrap: wrap;
@@ -547,4 +574,20 @@ body.rider-nav-fullscreen-open {
 .map-nav-popup-btn-save:focus-visible {
   background: #059669;
   color: #ffffff;
+}
+
+.map-shared-import-banner {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 14px;
+  border: 1px solid rgba(59, 130, 246, 0.55);
+  border-radius: 10px;
+  background: rgba(37, 99, 235, 0.14);
+}
+
+.map-shared-import-info {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
 }

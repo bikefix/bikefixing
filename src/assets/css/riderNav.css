@@ -591,3 +591,131 @@ body.rider-nav-fullscreen-open {
   flex-direction: column;
   gap: 2px;
 }
+
+.map-saved-icon-btn.is-active {
+  color: #60a5fa;
+  background: rgba(59, 130, 246, 0.16);
+}
+
+.map-saved-card.is-editing {
+  border-color: rgba(59, 130, 246, 0.55);
+}
+
+.map-route-concertina {
+  margin-top: 8px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border-dark);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.map-route-stop-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.map-route-stop-editor {
+  padding: 8px 10px;
+  border: 1px solid var(--border-dark);
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.03);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.map-route-stop-editor.is-picking-pin {
+  border-color: #f59e0b;
+  background: rgba(245, 158, 11, 0.08);
+}
+
+.map-route-stop-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.map-route-stop-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 999px;
+  background: rgba(245, 158, 11, 0.22);
+  border: 1px solid rgba(245, 158, 11, 0.65);
+  color: #fbbf24;
+  font-size: 0.72rem;
+  font-weight: 700;
+}
+
+.map-route-stop-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: 6px 8px;
+}
+
+.map-route-stop-tts-field {
+  grid-column: 1 / -1;
+}
+
+.map-geohash-input {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}
+
+.map-geohash-input.is-picking-pin {
+  border-color: #f59e0b;
+  box-shadow: 0 0 0 2px rgba(245, 158, 11, 0.25);
+}
+
+.map-geohash-input.is-invalid {
+  border-color: #ef5350;
+}
+
+.map-geohash-pick-hint {
+  font-size: 0.74rem;
+  color: #fbbf24;
+}
+
+.map-route-edit-error {
+  font-size: 0.78rem;
+  color: #ef5350;
+}
+
+.rider-map-canvas.is-picking-pin {
+  cursor: crosshair;
+  outline: 2px solid #f59e0b;
+  outline-offset: -2px;
+}
+
+.rider-map-canvas.is-picking-pin .leaflet-grab {
+  cursor: crosshair;
+}
+
+.map-route-edit-pin-wrap {
+  background: transparent;
+  border: none;
+}
+
+.map-route-edit-pin {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 999px;
+  background: #f59e0b;
+  color: #1c1917;
+  border: 2px solid #ffffff;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.5);
+  font-size: 0.76rem;
+  font-weight: 800;
+}
+
+.map-route-edit-pin.is-picking-pin {
+  background: #fbbf24;
+  box-shadow: 0 0 0 4px rgba(245, 158, 11, 0.45), 0 2px 8px rgba(0, 0, 0, 0.6);
+}

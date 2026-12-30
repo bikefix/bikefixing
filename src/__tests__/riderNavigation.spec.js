@@ -1281,4 +1281,198 @@ describe('Rider Navigation Map, Fullscreen Overlay & Top Bar Integration', () =>
       })
     }
   })
+
+  it('keeps route name input focused across rapid compass and GPS navigation updates', () => {
+    localFirst.setRole('customer', { displayName: 'Alex Rider' })
+
+    const root = document.createElement('div')
+    root.innerHTML = renderAppShellHtml()
+    document.body.appendChild(root)
+
+    const app = { route: { name: 'map', path: '/map' }, ukDirectoryShops: [] }
+    mountAppChrome(root, app)
+    const outlet = root.querySelector('#router-outlet')
+    const cleanupMap = renderMapView(outlet, app)
+
+    riderNavigation.addWaypoint({ lat: 52.475, lng: 1.75, label: 'Stop 1' })
+    riderNavigation.addWaypoint({ lat: 52.48, lng: 1.76, label: 'Stop 2' })
+    riderNavigation.startNavigation()
+    riderNavigation.minimizeOverlay()
+
+    const routeNameInput = outlet.querySelector('[data-testid="map-route-name-input"]')
+    expect(routeNameInput).toBeTruthy()
+    routeNameInput.focus()
+    expect(document.activeElement).toBe(routeNameInput)
+
+    routeNameInput.value = 'Seafront'
+    routeNameInput.dispatchEvent(new Event('input', { bubbles: true }))
+
+    // Simulate rapid Firefox deviceorientationabsolute stream + GPS fix ticks
+    const t0 = Date.now()
+    for (let i = 0; i < 10; i++) {
+      riderNavigation.handleCompassEvent({
+        type: 'deviceorientationabsolute',
+        alpha: (i * 15) % 360,
+        beta: 45,
+        gamma: 0
+      })
+    }
+    riderNavigation.handlePositionFix({ lat: 52.471, lng: 1.75, accuracy: 5, timestamp: t0 })
+    riderNavigation.handlePositionFix({ lat: 52.472, lng: 1.75, accuracy: 5, timestamp: t0 + 2000 })
+
+    // Exact same input element stays focused with typed text intact
+    expect(outlet.querySelector('[data-testid="map-route-name-input"]')).toBe(routeNameInput)
+    expect(document.activeElement).toBe(routeNameInput)
+    expect(routeNameInput.value).toBe('Seafront')
+
+    // Finish typing and save -> uses live waypoints and clears input
+    routeNameInput.value = 'Seafront Loop'
+    routeNameInput.dispatchEvent(new Event('input', { bubbles: true }))
+    outlet.querySelector('[data-testid="map-route-save-btn"]').click()
+
+    const saved = riderPlacesStore.getRoutes()
+    expect(saved).toHaveLength(1)
+    expect(saved[0].name).toBe('Seafront Loop')
+    expect(saved[0].stops.map((s) => s.name)).toEqual(['Stop 1', 'Stop 2'])
+    expect(routeNameInput.value).toBe('')
+
+    cleanupMap()
+    root.remove()
+  })
+
+  it('edits saved routes inline via concertina with click-geohash map pin picking and per-stop TTS text', () => {
+    localFirst.setRole('customer', { displayName: 'Alex Rider' })
+    localFirst.setCustomerLocation({ geohash: toNavGeohash(52.47, 1.75), radiusKm: 15 })
+
+    const p1 = riderPlacesStore.savePlace({
+      lat: 52.475,
+      lng: 1.75,
+      name: 'Harbour Cafe',
+      arrivalText: 'Lock outside'
+    })
+    const p2 = riderPlacesStore.savePlace({
+      lat: 52.48,
+      lng: 1.76,
+      name: 'Pier Gate',
+      arrivalText: 'Stop for photos'
+    })
+    riderPlacesStore.saveRoute({ name: 'Coastal Ride', stops: [p1.id, p2.id] })
+    riderPlacesStore.saveRoute({ name: 'Quick Return', stops: [p2.id, p1.id] })
+
+    const root = document.createElement('div')
+    root.innerHTML = renderAppShellHtml()
+    document.body.appendChild(root)
+
+    const app = { route: { name: 'map', path: '/map' }, ukDirectoryShops: [] }
+    mountAppChrome(root, app)
+    const outlet = root.querySelector('#router-outlet')
+    const cleanupMap = renderMapView(outlet, app)
+
+    const mapCanvas = outlet.querySelector('[data-testid="rider-shop-map-canvas"]')
+    const routeCards = () => outlet.querySelectorAll('[data-testid="map-saved-route-card"]')
+
+    // Edit icon buttons exist with aria-expanded="false"
+    const editBtn0 = outlet.querySelector('[data-testid="map-route-edit-0"]')
+    const editBtn1 = outlet.querySelector('[data-testid="map-route-edit-1"]')
+    expect(editBtn0.querySelector('svg')).toBeTruthy()
+    expect(editBtn0.getAttribute('aria-expanded')).toBe('false')
+    expect(editBtn1.getAttribute('aria-expanded')).toBe('false')
+
+    // Expand route 0 concertina
+    editBtn0.click()
+    expect(outlet.querySelectorAll('[data-testid="map-route-editor"]')).toHaveLength(1)
+    expect(routeCards()[0].querySelector('[data-testid="map-route-editor"]')).toBeTruthy()
+    expect(outlet.querySelector('[data-testid="map-route-edit-0"]').getAttribute('aria-expanded')).toBe('true')
+    expect(outlet.querySelector('[data-testid="map-route-edit-name-input"]').value).toBe('Coastal Ride')
+    expect(outlet.querySelector('[data-testid="map-route-stop-name-0"]').value).toBe('Harbour Cafe')
+    expect(outlet.querySelector('[data-testid="map-route-stop-geohash-0"]').value).toBe(p1.geohash)
+    expect(outlet.querySelector('[data-testid="map-route-stop-tts-0"]').value).toBe('Lock outside')
+    expect(outlet.querySelector('[data-testid="map-route-stop-tts-1"]').value).toBe('Stop for photos')
+
+    // Clicking edit on route 1 collapses route 0 and expands route 1 (concertina)
+    outlet.querySelector('[data-testid="map-route-edit-1"]').click()
+    expect(outlet.querySelectorAll('[data-testid="map-route-editor"]')).toHaveLength(1)
+    expect(routeCards()[0].querySelector('[data-testid="map-route-editor"]')).toBeNull()
+    expect(routeCards()[1].querySelector('[data-testid="map-route-editor"]')).toBeTruthy()
+    expect(outlet.querySelector('[data-testid="map-route-edit-0"]').getAttribute('aria-expanded')).toBe('false')
+    expect(outlet.querySelector('[data-testid="map-route-edit-1"]').getAttribute('aria-expanded')).toBe('true')
+
+    // Clicking edit on route 1 again collapses it
+    outlet.querySelector('[data-testid="map-route-edit-1"]').click()
+    expect(outlet.querySelector('[data-testid="map-route-editor"]')).toBeNull()
+
+    // Re-open route 0 and click geohash input -> map enters pin-pick mode
+    outlet.querySelector('[data-testid="map-route-edit-0"]').click()
+    const ghInput0 = outlet.querySelector('[data-testid="map-route-stop-geohash-0"]')
+    const pickHint0 = outlet.querySelector('[data-testid="map-route-stop-pick-hint-0"]')
+    expect(pickHint0.hidden).toBe(true)
+    ghInput0.click()
+    expect(mapCanvas.classList.contains('is-picking-pin')).toBe(true)
+    expect(ghInput0.classList.contains('is-picking-pin')).toBe(true)
+    expect(pickHint0.hidden).toBe(false)
+
+    // Click map to update stop 0 geohash without opening normal nav popup
+    const expectedNewGh = toNavGeohash(52.49, 1.78)
+    const popupResult = mapCanvas._openNavPopupAt(52.49, 1.78, '')
+    expect(popupResult).toBeNull()
+    expect(outlet.querySelector('[data-testid="map-nav-popup"]')).toBeNull()
+    expect(ghInput0.value).toBe(expectedNewGh)
+    expect(mapCanvas.classList.contains('is-picking-pin')).toBe(false)
+    expect(pickHint0.hidden).toBe(true)
+
+    // Edit route name, stop 0 TTS, stop 1 name & TTS, then save
+    const routeNameInput = outlet.querySelector('[data-testid="map-route-edit-name-input"]')
+    routeNameInput.value = 'Sunset Coastal'
+    routeNameInput.dispatchEvent(new Event('input', { bubbles: true }))
+
+    const tts0 = outlet.querySelector('[data-testid="map-route-stop-tts-0"]')
+    tts0.value = 'Grab espresso by the quay'
+    tts0.dispatchEvent(new Event('input', { bubbles: true }))
+
+    const name1 = outlet.querySelector('[data-testid="map-route-stop-name-1"]')
+    name1.value = 'North Pier'
+    name1.dispatchEvent(new Event('input', { bubbles: true }))
+
+    const tts1 = outlet.querySelector('[data-testid="map-route-stop-tts-1"]')
+    tts1.value = 'Turn around at the lighthouse'
+    tts1.dispatchEvent(new Event('input', { bubbles: true }))
+
+    outlet.querySelector('[data-testid="map-route-edit-save-btn"]').click()
+    expect(outlet.querySelector('[data-testid="map-route-editor"]')).toBeNull()
+
+    // Saved route retains edits instead of being overwritten by original saved place
+    const updatedRoute = riderPlacesStore.getRoutes()[0]
+    expect(updatedRoute.name).toBe('Sunset Coastal')
+    expect(updatedRoute.stops[0].geohash).toBe(expectedNewGh)
+    expect(updatedRoute.stops[0].arrivalText).toBe('Grab espresso by the quay')
+    expect(updatedRoute.stops[1].name).toBe('North Pier')
+    expect(updatedRoute.stops[1].arrivalText).toBe('Turn around at the lighthouse')
+
+    // Original saved place remains intact
+    expect(riderPlacesStore.getPlaceById(p1.id).geohash).toBe(p1.geohash)
+    expect(riderPlacesStore.getPlaceById(p1.id).arrivalText).toBe('Lock outside')
+
+    // Clicking Ride loads updated waypoints & TTS texts
+    outlet.querySelector('[data-testid="map-route-start-0"]').click()
+    const navState = riderNavigation.getState()
+    expect(navState.waypoints[0].geohash).toBe(expectedNewGh)
+    expect(navState.waypoints[0].arrivalText).toBe('Grab espresso by the quay')
+    expect(navState.waypoints[1].label).toBe('North Pier')
+    expect(navState.waypoints[1].arrivalText).toBe('Turn around at the lighthouse')
+    riderNavigation.clear()
+
+    // Place editor geohash input also supports click-geohash-then-click-map
+    outlet.querySelector('[data-testid="map-place-edit-0"]').click()
+    const placeGhInput = outlet.querySelector('[data-testid="map-place-geohash-input"]')
+    placeGhInput.click()
+    expect(mapCanvas.classList.contains('is-picking-pin')).toBe(true)
+    const expectedPlaceGh = toNavGeohash(52.477, 1.755)
+    expect(mapCanvas._openNavPopupAt(52.477, 1.755, '')).toBeNull()
+    expect(placeGhInput.value).toBe(expectedPlaceGh)
+    outlet.querySelector('[data-testid="map-place-save-btn"]').click()
+    expect(riderPlacesStore.getPlaceById(p1.id).geohash).toBe(expectedPlaceGh)
+
+    cleanupMap()
+    root.remove()
+  })
 })

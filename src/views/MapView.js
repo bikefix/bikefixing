@@ -140,10 +140,16 @@ export function renderMapView(container, app) {
   let directoryPinsLayer = null
   let savedPlacesLayer = null
   let waypointsLayer = null
+  let routeEditLayer = null
   let decodedDirPinsForClick = []
   let placeEditorDraft = null
+  let routeEditorDraft = null
+  let activeGeohashPickTarget = null
   let sharedImport = null
   let routeNameDraft = ''
+  let waypointsBarRefs = null
+  let lastWaypointsSignature = ''
+  let lastWaypointMapSignature = ''
   let destroyed = false
 
   function getAnchorGeohash() {
@@ -763,6 +769,127 @@ export function renderMapView(container, app) {
     return popupEl
   }
 
+  function updateGeohashPickUiState() {
+    mapCanvasEl.classList.toggle('is-picking-pin', Boolean(activeGeohashPickTarget))
+    const inputs = placesRoutesPanelEl.querySelectorAll('[data-geohash-pick-kind]')
+    inputs.forEach((input) => {
+      const kind = input.getAttribute('data-geohash-pick-kind')
+      const rawIdx = input.getAttribute('data-geohash-pick-index')
+      const isMatch = Boolean(
+        activeGeohashPickTarget &&
+          activeGeohashPickTarget.kind === kind &&
+          (kind !== 'route-stop' || Number(rawIdx) === activeGeohashPickTarget.stopIndex)
+      )
+      input.classList.toggle('is-picking-pin', isMatch)
+      const stopRow = input.closest?.('.map-route-stop-editor')
+      if (stopRow) {
+        stopRow.classList.toggle('is-picking-pin', isMatch)
+      }
+    })
+    const hints = placesRoutesPanelEl.querySelectorAll('[data-geohash-pick-hint]')
+    hints.forEach((hint) => {
+      const kind = hint.getAttribute('data-geohash-pick-hint')
+      const rawIdx = hint.getAttribute('data-geohash-pick-index')
+      const isMatch = Boolean(
+        activeGeohashPickTarget &&
+          activeGeohashPickTarget.kind === kind &&
+          (kind !== 'route-stop' || Number(rawIdx) === activeGeohashPickTarget.stopIndex)
+      )
+      hint.hidden = !isMatch
+    })
+  }
+
+  function setGeohashPickTarget(target) {
+    activeGeohashPickTarget = target || null
+    updateGeohashPickUiState()
+    syncRouteEditPreviewMarkers()
+  }
+
+  function applyPickedMapGeohash(geohash) {
+    if (!activeGeohashPickTarget) return false
+    const decoded = decodeNavGeohash(geohash)
+    if (!decoded) return false
+    const cleanGh = decoded.geohash
+
+    if (activeGeohashPickTarget.kind === 'route-stop') {
+      const idx = activeGeohashPickTarget.stopIndex
+      if (!routeEditorDraft || !routeEditorDraft.stops[idx]) {
+        setGeohashPickTarget(null)
+        return false
+      }
+      routeEditorDraft.stops[idx].geohash = cleanGh
+      const input = placesRoutesPanelEl.querySelector(
+        `[data-testid="map-route-stop-geohash-${idx}"]`
+      )
+      if (input) {
+        input.value = cleanGh
+        input.classList.remove('is-invalid')
+      }
+      const errEl = placesRoutesPanelEl.querySelector('[data-testid="map-route-edit-error"]')
+      if (errEl) {
+        errEl.hidden = true
+        errEl.textContent = ''
+      }
+      setGeohashPickTarget(null)
+      return true
+    }
+
+    if (activeGeohashPickTarget.kind === 'place-editor') {
+      if (!placeEditorDraft) {
+        setGeohashPickTarget(null)
+        return false
+      }
+      placeEditorDraft.geohash = cleanGh
+      const input = placesRoutesPanelEl.querySelector('[data-testid="map-place-geohash-input"]')
+      if (input) {
+        input.value = cleanGh
+        input.classList.remove('is-invalid')
+      }
+      setGeohashPickTarget(null)
+      return true
+    }
+
+    return false
+  }
+
+  function syncRouteEditPreviewMarkers() {
+    if (!leafletMap || !leafletModRef || !routeEditLayer) return
+    const L = leafletModRef
+    routeEditLayer.clearLayers()
+    if (!routeEditorDraft || !Array.isArray(routeEditorDraft.stops)) return
+
+    const coords = []
+    routeEditorDraft.stops.forEach((stop, sIdx) => {
+      const b = decodeNavGeohash(stop.geohash)
+      if (!b) return
+      coords.push([b.lat, b.lng])
+      const isPicking = Boolean(
+        activeGeohashPickTarget &&
+          activeGeohashPickTarget.kind === 'route-stop' &&
+          activeGeohashPickTarget.stopIndex === sIdx
+      )
+      const pinClasses = ['map-route-edit-pin']
+      if (isPicking) pinClasses.push('is-picking-pin')
+      const icon = L.divIcon({
+        className: 'map-route-edit-pin-wrap',
+        html: `<div class="${pinClasses.join(' ')}">${sIdx + 1}</div>`,
+        iconSize: [26, 26],
+        iconAnchor: [13, 13]
+      })
+      const marker = L.marker([b.lat, b.lng], { icon }).addTo(routeEditLayer)
+      marker.bindTooltip(stop.name || t('map.nav_waypoint_label', { index: sIdx + 1 }))
+    })
+
+    if (coords.length >= 2) {
+      L.polyline(coords, {
+        color: '#f59e0b',
+        weight: 3,
+        opacity: 0.9,
+        dashArray: '6 6'
+      }).addTo(routeEditLayer)
+    }
+  }
+
   function openPlaceEditor({ id = '', name = '', geohash = '', arrivalText = '' } = {}) {
     if (!geohash) return
     placeEditorDraft = {
@@ -770,6 +897,9 @@ export function renderMapView(container, app) {
       name: String(name || '').trim(),
       geohash: String(geohash || '').trim(),
       arrivalText: String(arrivalText || '').trim()
+    }
+    if (activeGeohashPickTarget?.kind === 'place-editor') {
+      activeGeohashPickTarget = null
     }
     renderPlacesRoutesPanel()
     const nameInput = placesRoutesPanelEl.querySelector('[data-testid="map-place-name-input"]')
@@ -780,6 +910,13 @@ export function renderMapView(container, app) {
   function renderPlacesRoutesPanel() {
     const places = riderPlacesStore.getPlaces()
     const routes = riderPlacesStore.getRoutes()
+    if (routeEditorDraft && !routes.some((r) => r.id === routeEditorDraft.id)) {
+      routeEditorDraft = null
+      if (activeGeohashPickTarget?.kind === 'route-stop') {
+        activeGeohashPickTarget = null
+      }
+      syncRouteEditPreviewMarkers()
+    }
     placesRoutesPanelEl.hidden = false
     placesRoutesPanelEl.innerHTML = ''
 
@@ -875,7 +1012,6 @@ export function renderMapView(container, app) {
       editorEl.innerHTML = `
         <div class="map-place-editor-header">
           <strong>${escapeHtml(isEdit ? t('map.nav_update_place_btn') : t('map.nav_save_place'))}</strong>
-          <span class="map-nav-popup-geohash" style="color:var(--text-secondary);">${escapeHtml(placeEditorDraft.geohash)}</span>
         </div>
         <div class="form-row-2">
           <label class="form-field">
@@ -888,15 +1024,28 @@ export function renderMapView(container, app) {
             />
           </label>
           <label class="form-field">
-            <span>${escapeHtml(t('map.nav_arrival_tts_label'))}</span>
+            <span>${escapeHtml(t('map.nav_geohash_label'))}</span>
             <input
               type="text"
-              data-testid="map-place-arrival-text-input"
-              placeholder="${escapeHtml(t('map.nav_arrival_tts_placeholder'))}"
-              value="${escapeHtml(placeEditorDraft.arrivalText)}"
+              class="map-geohash-input"
+              data-testid="map-place-geohash-input"
+              data-geohash-pick-kind="place-editor"
+              value="${escapeHtml(placeEditorDraft.geohash)}"
             />
+            <span class="map-geohash-pick-hint" data-testid="map-place-pick-hint" data-geohash-pick-hint="place-editor" hidden>
+              ${escapeHtml(t('map.nav_click_map_to_set_pin'))}
+            </span>
           </label>
         </div>
+        <label class="form-field">
+          <span>${escapeHtml(t('map.nav_arrival_tts_label'))}</span>
+          <input
+            type="text"
+            data-testid="map-place-arrival-text-input"
+            placeholder="${escapeHtml(t('map.nav_arrival_tts_placeholder'))}"
+            value="${escapeHtml(placeEditorDraft.arrivalText)}"
+          />
+        </label>
         <div class="map-place-editor-actions">
           <button type="button" class="btn btn-primary btn-sm" data-testid="map-place-save-btn">
             ${escapeHtml(isEdit ? t('map.nav_update_place_btn') : t('map.nav_save_place_btn'))}
@@ -908,9 +1057,20 @@ export function renderMapView(container, app) {
       `
 
       const nameInput = editorEl.querySelector('[data-testid="map-place-name-input"]')
+      const geohashInput = editorEl.querySelector('[data-testid="map-place-geohash-input"]')
       const ttsInput = editorEl.querySelector('[data-testid="map-place-arrival-text-input"]')
       nameInput?.addEventListener('input', (e) => {
         if (placeEditorDraft) placeEditorDraft.name = e.target.value
+      })
+      geohashInput?.addEventListener('focus', () => {
+        setGeohashPickTarget({ kind: 'place-editor' })
+      })
+      geohashInput?.addEventListener('click', () => {
+        setGeohashPickTarget({ kind: 'place-editor' })
+      })
+      geohashInput?.addEventListener('input', (e) => {
+        if (placeEditorDraft) placeEditorDraft.geohash = e.target.value.trim()
+        geohashInput.classList.remove('is-invalid')
       })
       ttsInput?.addEventListener('input', (e) => {
         if (placeEditorDraft) placeEditorDraft.arrivalText = e.target.value
@@ -918,20 +1078,30 @@ export function renderMapView(container, app) {
       editorEl.querySelector('[data-testid="map-place-save-btn"]')?.addEventListener('click', () => {
         const draft = placeEditorDraft
         if (!draft) return
+        const nextGeohash = geohashInput ? geohashInput.value.trim() : draft.geohash
         const saved = riderPlacesStore.savePlace({
           id: draft.id,
           name: nameInput ? nameInput.value : draft.name,
-          geohash: draft.geohash,
+          geohash: nextGeohash,
           arrivalText: ttsInput ? ttsInput.value : draft.arrivalText
         })
         if (saved) {
           placeEditorDraft = null
+          if (activeGeohashPickTarget?.kind === 'place-editor') {
+            activeGeohashPickTarget = null
+          }
           renderPlacesRoutesPanel()
           syncSavedPlaceMarkers()
+        } else if (geohashInput) {
+          geohashInput.classList.add('is-invalid')
+          geohashInput.focus?.()
         }
       })
       editorEl.querySelector('[data-testid="map-place-cancel-btn"]')?.addEventListener('click', () => {
         placeEditorDraft = null
+        if (activeGeohashPickTarget?.kind === 'place-editor') {
+          activeGeohashPickTarget = null
+        }
         renderPlacesRoutesPanel()
       })
 
@@ -1102,8 +1272,9 @@ export function renderMapView(container, app) {
       const list = document.createElement('div')
       list.className = 'map-saved-list'
       routes.forEach((route, idx) => {
+        const isEditing = Boolean(routeEditorDraft && routeEditorDraft.id === route.id)
         const card = document.createElement('div')
-        card.className = 'map-saved-card'
+        card.className = isEditing ? 'map-saved-card is-editing' : 'map-saved-card'
         card.setAttribute('data-testid', 'map-saved-route-card')
 
         const title = document.createElement('div')
@@ -1167,6 +1338,40 @@ export function renderMapView(container, app) {
         })
         actions.appendChild(copyRouteBtn)
 
+        const editRouteBtn = document.createElement('button')
+        editRouteBtn.type = 'button'
+        editRouteBtn.className = isEditing
+          ? 'btn btn-text btn-sm map-saved-icon-btn is-active'
+          : 'btn btn-text btn-sm map-saved-icon-btn'
+        editRouteBtn.setAttribute('data-testid', `map-route-edit-${idx}`)
+        editRouteBtn.setAttribute('aria-label', t('map.nav_edit_route'))
+        editRouteBtn.title = t('map.nav_edit_route')
+        editRouteBtn.setAttribute('aria-expanded', isEditing ? 'true' : 'false')
+        editRouteBtn.innerHTML = ICON_EDIT_SVG
+        editRouteBtn.addEventListener('click', () => {
+          if (isEditing) {
+            routeEditorDraft = null
+            if (activeGeohashPickTarget?.kind === 'route-stop') {
+              activeGeohashPickTarget = null
+            }
+          } else {
+            routeEditorDraft = {
+              id: route.id,
+              name: route.name,
+              stops: route.stops.map((s) => ({
+                placeId: s.placeId || '',
+                name: s.name || '',
+                geohash: s.geohash || '',
+                arrivalText: s.arrivalText || ''
+              }))
+            }
+            activeGeohashPickTarget = null
+          }
+          renderPlacesRoutesPanel()
+          syncRouteEditPreviewMarkers()
+        })
+        actions.appendChild(editRouteBtn)
+
         const delBtn = document.createElement('button')
         delBtn.type = 'button'
         delBtn.className = 'btn btn-text btn-sm map-saved-icon-btn map-saved-icon-btn-danger'
@@ -1175,11 +1380,246 @@ export function renderMapView(container, app) {
         delBtn.title = t('common.delete')
         delBtn.innerHTML = ICON_DELETE_SVG
         delBtn.addEventListener('click', () => {
+          if (routeEditorDraft && routeEditorDraft.id === route.id) {
+            routeEditorDraft = null
+            setGeohashPickTarget(null)
+          }
           riderPlacesStore.deleteRoute(route.id)
         })
         actions.appendChild(delBtn)
 
         card.appendChild(actions)
+
+        if (isEditing && routeEditorDraft) {
+          const concertinaEl = document.createElement('div')
+          concertinaEl.className = 'map-route-concertina'
+          concertinaEl.setAttribute('data-testid', 'map-route-editor')
+
+          const routeNameField = document.createElement('label')
+          routeNameField.className = 'form-field'
+          const routeNameSpan = document.createElement('span')
+          routeNameSpan.textContent = t('map.nav_route_name_label')
+          const routeNameInput = document.createElement('input')
+          routeNameInput.type = 'text'
+          routeNameInput.setAttribute('data-testid', 'map-route-edit-name-input')
+          routeNameInput.placeholder = t('map.nav_route_name_placeholder')
+          routeNameInput.value = routeEditorDraft.name
+          routeNameInput.addEventListener('input', (e) => {
+            if (routeEditorDraft) routeEditorDraft.name = e.target.value
+          })
+          routeNameField.appendChild(routeNameSpan)
+          routeNameField.appendChild(routeNameInput)
+          concertinaEl.appendChild(routeNameField)
+
+          const stopListEl = document.createElement('div')
+          stopListEl.className = 'map-route-stop-list'
+
+          routeEditorDraft.stops.forEach((stop, sIdx) => {
+            const stopRow = document.createElement('div')
+            stopRow.className = 'map-route-stop-editor'
+            stopRow.setAttribute('data-testid', `map-route-stop-row-${sIdx}`)
+
+            const stopHeader = document.createElement('div')
+            stopHeader.className = 'map-route-stop-header'
+
+            const badge = document.createElement('span')
+            badge.className = 'map-route-stop-badge'
+            badge.textContent = String(sIdx + 1)
+            stopHeader.appendChild(badge)
+
+            if (routeEditorDraft.stops.length > 1) {
+              const removeStopBtn = document.createElement('button')
+              removeStopBtn.type = 'button'
+              removeStopBtn.className = 'btn btn-text btn-sm map-saved-icon-btn map-saved-icon-btn-danger'
+              removeStopBtn.setAttribute('data-testid', `map-route-stop-remove-${sIdx}`)
+              removeStopBtn.setAttribute('aria-label', t('map.nav_remove_waypoint'))
+              removeStopBtn.title = t('map.nav_remove_waypoint')
+              removeStopBtn.textContent = '×'
+              removeStopBtn.addEventListener('click', () => {
+                if (!routeEditorDraft || routeEditorDraft.stops.length <= 1) return
+                routeEditorDraft.stops.splice(sIdx, 1)
+                if (activeGeohashPickTarget?.kind === 'route-stop') {
+                  activeGeohashPickTarget = null
+                }
+                renderPlacesRoutesPanel()
+                syncRouteEditPreviewMarkers()
+              })
+              stopHeader.appendChild(removeStopBtn)
+            }
+            stopRow.appendChild(stopHeader)
+
+            const fieldsGrid = document.createElement('div')
+            fieldsGrid.className = 'map-route-stop-fields'
+
+            // Stop name
+            const stopNameField = document.createElement('label')
+            stopNameField.className = 'form-field'
+            const stopNameSpan = document.createElement('span')
+            stopNameSpan.textContent = t('map.nav_place_name_label')
+            const stopNameInput = document.createElement('input')
+            stopNameInput.type = 'text'
+            stopNameInput.setAttribute('data-testid', `map-route-stop-name-${sIdx}`)
+            stopNameInput.placeholder = t('map.nav_place_name_placeholder')
+            stopNameInput.value = stop.name
+            stopNameInput.addEventListener('input', (e) => {
+              stop.name = e.target.value
+            })
+            stopNameField.appendChild(stopNameSpan)
+            stopNameField.appendChild(stopNameInput)
+            fieldsGrid.appendChild(stopNameField)
+
+            // Stop geohash (click/focus enables map-pick mode)
+            const stopGhField = document.createElement('label')
+            stopGhField.className = 'form-field'
+            const stopGhSpan = document.createElement('span')
+            stopGhSpan.textContent = t('map.nav_geohash_label')
+            const stopGhInput = document.createElement('input')
+            stopGhInput.type = 'text'
+            stopGhInput.className = 'map-geohash-input'
+            stopGhInput.setAttribute('data-testid', `map-route-stop-geohash-${sIdx}`)
+            stopGhInput.setAttribute('data-geohash-pick-kind', 'route-stop')
+            stopGhInput.setAttribute('data-geohash-pick-index', String(sIdx))
+            stopGhInput.value = stop.geohash
+            stopGhInput.addEventListener('focus', () => {
+              setGeohashPickTarget({ kind: 'route-stop', stopIndex: sIdx })
+            })
+            stopGhInput.addEventListener('click', () => {
+              setGeohashPickTarget({ kind: 'route-stop', stopIndex: sIdx })
+            })
+            stopGhInput.addEventListener('input', (e) => {
+              stop.geohash = e.target.value.trim()
+              stopGhInput.classList.remove('is-invalid')
+              const errEl = concertinaEl.querySelector('[data-testid="map-route-edit-error"]')
+              if (errEl) {
+                errEl.hidden = true
+                errEl.textContent = ''
+              }
+              if (decodeNavGeohash(stop.geohash)) {
+                syncRouteEditPreviewMarkers()
+              }
+            })
+            const pickHint = document.createElement('span')
+            pickHint.className = 'map-geohash-pick-hint'
+            pickHint.setAttribute('data-testid', `map-route-stop-pick-hint-${sIdx}`)
+            pickHint.setAttribute('data-geohash-pick-hint', 'route-stop')
+            pickHint.setAttribute('data-geohash-pick-index', String(sIdx))
+            pickHint.hidden = true
+            pickHint.textContent = t('map.nav_click_map_to_set_pin')
+            stopGhField.appendChild(stopGhSpan)
+            stopGhField.appendChild(stopGhInput)
+            stopGhField.appendChild(pickHint)
+            fieldsGrid.appendChild(stopGhField)
+
+            // Stop arrival TTS text
+            const stopTtsField = document.createElement('label')
+            stopTtsField.className = 'form-field map-route-stop-tts-field'
+            const stopTtsSpan = document.createElement('span')
+            stopTtsSpan.textContent = t('map.nav_arrival_tts_label')
+            const stopTtsInput = document.createElement('input')
+            stopTtsInput.type = 'text'
+            stopTtsInput.setAttribute('data-testid', `map-route-stop-tts-${sIdx}`)
+            stopTtsInput.placeholder = t('map.nav_arrival_tts_placeholder')
+            stopTtsInput.value = stop.arrivalText
+            stopTtsInput.addEventListener('input', (e) => {
+              stop.arrivalText = e.target.value
+            })
+            stopTtsField.appendChild(stopTtsSpan)
+            stopTtsField.appendChild(stopTtsInput)
+            fieldsGrid.appendChild(stopTtsField)
+
+            stopRow.appendChild(fieldsGrid)
+            stopListEl.appendChild(stopRow)
+          })
+
+          concertinaEl.appendChild(stopListEl)
+
+          const errorEl = document.createElement('div')
+          errorEl.className = 'map-route-edit-error'
+          errorEl.setAttribute('data-testid', 'map-route-edit-error')
+          errorEl.hidden = true
+          concertinaEl.appendChild(errorEl)
+
+          const editorActions = document.createElement('div')
+          editorActions.className = 'map-place-editor-actions'
+
+          const saveChangesBtn = document.createElement('button')
+          saveChangesBtn.type = 'button'
+          saveChangesBtn.className = 'btn btn-primary btn-sm'
+          saveChangesBtn.setAttribute('data-testid', 'map-route-edit-save-btn')
+          saveChangesBtn.textContent = t('map.nav_save_changes')
+          saveChangesBtn.addEventListener('click', () => {
+            if (!routeEditorDraft) return
+            const liveNameInput = concertinaEl.querySelector(
+              '[data-testid="map-route-edit-name-input"]'
+            )
+            const nameToSave = String(
+              liveNameInput ? liveNameInput.value : routeEditorDraft.name
+            ).trim()
+
+            const stopsToSave = []
+            for (let i = 0; i < routeEditorDraft.stops.length; i++) {
+              const s = routeEditorDraft.stops[i]
+              const sNameEl = concertinaEl.querySelector(`[data-testid="map-route-stop-name-${i}"]`)
+              const sGhEl = concertinaEl.querySelector(
+                `[data-testid="map-route-stop-geohash-${i}"]`
+              )
+              const sTtsEl = concertinaEl.querySelector(`[data-testid="map-route-stop-tts-${i}"]`)
+              const rawGh = String(sGhEl ? sGhEl.value : s.geohash).trim()
+              const decoded = decodeNavGeohash(rawGh)
+              if (!decoded) {
+                errorEl.textContent = t('map.nav_invalid_geohash')
+                errorEl.hidden = false
+                if (sGhEl) {
+                  sGhEl.classList.add('is-invalid')
+                  sGhEl.focus?.()
+                }
+                return
+              }
+              const cleanGh = decoded.geohash
+              const cleanName = String(sNameEl ? sNameEl.value : s.name).trim() || cleanGh
+              const cleanArrivalText = String(sTtsEl ? sTtsEl.value : s.arrivalText).trim()
+              const linked = s.placeId ? riderPlacesStore.getPlaceById(s.placeId) : null
+              const matchesLinked =
+                Boolean(linked) &&
+                linked.name === cleanName &&
+                linked.geohash === cleanGh &&
+                linked.arrivalText === cleanArrivalText
+              stopsToSave.push({
+                placeId: matchesLinked ? linked.id : '',
+                name: cleanName,
+                geohash: cleanGh,
+                arrivalText: cleanArrivalText
+              })
+            }
+
+            const idToSave = routeEditorDraft.id
+            routeEditorDraft = null
+            setGeohashPickTarget(null)
+            riderPlacesStore.saveRoute({
+              id: idToSave,
+              name: nameToSave,
+              stops: stopsToSave
+            })
+          })
+          editorActions.appendChild(saveChangesBtn)
+
+          const cancelEditBtn = document.createElement('button')
+          cancelEditBtn.type = 'button'
+          cancelEditBtn.className = 'btn btn-secondary btn-sm'
+          cancelEditBtn.setAttribute('data-testid', 'map-route-edit-cancel-btn')
+          cancelEditBtn.textContent = t('common.cancel')
+          cancelEditBtn.addEventListener('click', () => {
+            routeEditorDraft = null
+            setGeohashPickTarget(null)
+            renderPlacesRoutesPanel()
+            syncRouteEditPreviewMarkers()
+          })
+          editorActions.appendChild(cancelEditBtn)
+
+          concertinaEl.appendChild(editorActions)
+          card.appendChild(concertinaEl)
+        }
+
         list.appendChild(card)
       })
       routesSection.appendChild(list)
@@ -1187,6 +1627,7 @@ export function renderMapView(container, app) {
     gridEl.appendChild(routesSection)
 
     placesRoutesPanelEl.appendChild(gridEl)
+    updateGeohashPickUiState()
   }
 
   function syncSavedPlaceMarkers() {
@@ -1211,6 +1652,7 @@ export function renderMapView(container, app) {
         if (e && L.DomEvent && typeof L.DomEvent.stopPropagation === 'function') {
           L.DomEvent.stopPropagation(e)
         }
+        if (applyPickedMapGeohash(place.geohash)) return
         const popupEl = buildMapNavPopupEl({
           geohash: place.geohash,
           label: place.name,
@@ -1221,6 +1663,94 @@ export function renderMapView(container, app) {
         L.popup().setLatLng([b.lat, b.lng]).setContent(popupEl).openOn(leafletMap)
       })
     })
+  }
+
+  function ensureWaypointsBarShell() {
+    if (waypointsBarRefs) return waypointsBarRefs
+    waypointsBarEl.innerHTML = ''
+
+    const headerRow = document.createElement('div')
+    headerRow.className = 'map-nav-waypoints-header'
+
+    const titleEl = document.createElement('strong')
+    titleEl.className = 'map-nav-waypoints-title'
+    headerRow.appendChild(titleEl)
+
+    const headerActions = document.createElement('div')
+    headerActions.className = 'map-nav-waypoints-actions'
+
+    const showArrowBtn = document.createElement('button')
+    showArrowBtn.type = 'button'
+    showArrowBtn.className = 'btn btn-primary btn-sm'
+    showArrowBtn.setAttribute('data-testid', 'map-nav-bar-show-arrow')
+    showArrowBtn.addEventListener('click', () => {
+      riderNavigation.requestCompassPermissionIfNeeded()
+      riderNavigation.openOverlay()
+    })
+    headerActions.appendChild(showArrowBtn)
+
+    const clearBtn = document.createElement('button')
+    clearBtn.type = 'button'
+    clearBtn.className = 'btn btn-secondary btn-sm'
+    clearBtn.setAttribute('data-testid', 'map-nav-clear')
+    clearBtn.addEventListener('click', () => {
+      riderNavigation.clear()
+    })
+    headerActions.appendChild(clearBtn)
+
+    headerRow.appendChild(headerActions)
+    waypointsBarEl.appendChild(headerRow)
+
+    const chipsEl = document.createElement('div')
+    chipsEl.className = 'map-nav-waypoints-chips'
+    waypointsBarEl.appendChild(chipsEl)
+
+    const saveRow = document.createElement('div')
+    saveRow.className = 'map-route-save-row'
+
+    const routeNameInput = document.createElement('input')
+    routeNameInput.type = 'text'
+    routeNameInput.setAttribute('data-testid', 'map-route-name-input')
+    routeNameInput.value = routeNameDraft
+    routeNameInput.addEventListener('input', (e) => {
+      routeNameDraft = e.target.value
+    })
+    saveRow.appendChild(routeNameInput)
+
+    const saveRouteBtn = document.createElement('button')
+    saveRouteBtn.type = 'button'
+    saveRouteBtn.className = 'btn btn-secondary btn-sm'
+    saveRouteBtn.setAttribute('data-testid', 'map-route-save-btn')
+    saveRouteBtn.addEventListener('click', () => {
+      const liveWaypoints = riderNavigation.getState().waypoints || []
+      const stops = liveWaypoints.map((wp) => ({
+        placeId: wp.placeId || '',
+        name: wp.label || wp.geohash,
+        geohash: wp.geohash,
+        arrivalText: wp.arrivalText || ''
+      }))
+      const saved = riderPlacesStore.saveRoute({
+        name: routeNameInput.value.trim() || routeNameDraft.trim(),
+        stops
+      })
+      if (saved) {
+        routeNameDraft = ''
+        routeNameInput.value = ''
+      }
+    })
+    saveRow.appendChild(saveRouteBtn)
+
+    waypointsBarEl.appendChild(saveRow)
+
+    waypointsBarRefs = {
+      titleEl,
+      showArrowBtn,
+      clearBtn,
+      chipsEl,
+      routeNameInput,
+      saveRouteBtn
+    }
+    return waypointsBarRefs
   }
 
   function renderWaypointsBar(navStateOverride) {
@@ -1236,51 +1766,30 @@ export function renderMapView(container, app) {
     const waypoints = navState.waypoints || []
     if (waypoints.length === 0) {
       waypointsBarEl.hidden = true
-      waypointsBarEl.innerHTML = ''
       return
     }
 
+    const refs = ensureWaypointsBarShell()
     waypointsBarEl.hidden = false
-    waypointsBarEl.innerHTML = ''
 
-    const headerRow = document.createElement('div')
-    headerRow.className = 'map-nav-waypoints-header'
+    const sig = `${getLocale()}|${waypoints
+      .map(
+        (wp, idx) =>
+          `${wp.id}|${wp.label}|${wp.geohash}|${wp.reached}|${
+            idx === navState.activeIndex && !navState.completed
+          }`
+      )
+      .join(';')}`
+    if (sig === lastWaypointsSignature) return
+    lastWaypointsSignature = sig
 
-    const titleEl = document.createElement('strong')
-    titleEl.className = 'map-nav-waypoints-title'
-    titleEl.textContent = t('map.nav_waypoints_heading', { count: waypoints.length })
-    headerRow.appendChild(titleEl)
+    refs.titleEl.textContent = t('map.nav_waypoints_heading', { count: waypoints.length })
+    refs.showArrowBtn.textContent = t('map.nav_show_arrow')
+    refs.clearBtn.textContent = t('map.nav_clear_route')
+    refs.routeNameInput.placeholder = t('map.nav_route_name_placeholder')
+    refs.saveRouteBtn.textContent = t('map.nav_save_route')
 
-    const headerActions = document.createElement('div')
-    headerActions.className = 'map-nav-waypoints-actions'
-
-    const showArrowBtn = document.createElement('button')
-    showArrowBtn.type = 'button'
-    showArrowBtn.className = 'btn btn-primary btn-sm'
-    showArrowBtn.setAttribute('data-testid', 'map-nav-bar-show-arrow')
-    showArrowBtn.textContent = t('map.nav_show_arrow')
-    showArrowBtn.addEventListener('click', () => {
-      riderNavigation.requestCompassPermissionIfNeeded()
-      riderNavigation.openOverlay()
-    })
-    headerActions.appendChild(showArrowBtn)
-
-    const clearBtn = document.createElement('button')
-    clearBtn.type = 'button'
-    clearBtn.className = 'btn btn-secondary btn-sm'
-    clearBtn.setAttribute('data-testid', 'map-nav-clear')
-    clearBtn.textContent = t('map.nav_clear_route')
-    clearBtn.addEventListener('click', () => {
-      riderNavigation.clear()
-    })
-    headerActions.appendChild(clearBtn)
-
-    headerRow.appendChild(headerActions)
-    waypointsBarEl.appendChild(headerRow)
-
-    const chipsEl = document.createElement('div')
-    chipsEl.className = 'map-nav-waypoints-chips'
-
+    refs.chipsEl.innerHTML = ''
     waypoints.forEach((wp, idx) => {
       const chip = document.createElement('span')
       const isActive = idx === navState.activeIndex && !navState.completed
@@ -1311,57 +1820,26 @@ export function renderMapView(container, app) {
       })
       chip.appendChild(removeBtn)
 
-      chipsEl.appendChild(chip)
+      refs.chipsEl.appendChild(chip)
     })
-
-    waypointsBarEl.appendChild(chipsEl)
-
-    const saveRow = document.createElement('div')
-    saveRow.className = 'map-route-save-row'
-
-    const routeNameInput = document.createElement('input')
-    routeNameInput.type = 'text'
-    routeNameInput.setAttribute('data-testid', 'map-route-name-input')
-    routeNameInput.placeholder = t('map.nav_route_name_placeholder')
-    routeNameInput.value = routeNameDraft
-    routeNameInput.addEventListener('input', (e) => {
-      routeNameDraft = e.target.value
-    })
-    saveRow.appendChild(routeNameInput)
-
-    const saveRouteBtn = document.createElement('button')
-    saveRouteBtn.type = 'button'
-    saveRouteBtn.className = 'btn btn-secondary btn-sm'
-    saveRouteBtn.setAttribute('data-testid', 'map-route-save-btn')
-    saveRouteBtn.textContent = t('map.nav_save_route')
-    saveRouteBtn.addEventListener('click', () => {
-      const stops = waypoints.map((wp) => ({
-        placeId: wp.placeId || '',
-        name: wp.label || wp.geohash,
-        geohash: wp.geohash,
-        arrivalText: wp.arrivalText || ''
-      }))
-      const saved = riderPlacesStore.saveRoute({
-        name: routeNameInput.value.trim() || routeNameDraft.trim(),
-        stops
-      })
-      if (saved) {
-        routeNameDraft = ''
-        routeNameInput.value = ''
-      }
-    })
-    saveRow.appendChild(saveRouteBtn)
-
-    waypointsBarEl.appendChild(saveRow)
   }
 
   function syncWaypointMarkers(navStateOverride) {
     if (!leafletMap || !leafletModRef || !waypointsLayer) return
     const L = leafletModRef
-    waypointsLayer.clearLayers()
 
     const navState = navStateOverride || riderNavigation.getState()
     const waypoints = navState.waypoints || []
+    const pathLen = Array.isArray(navState.pathPoints) ? navState.pathPoints.length : 0
+    const mapSig = `${navState.active}|${navState.completed}|${navState.activeIndex}|${
+      navState.currentGeohash || ''
+    }|${navState.color?.hex || ''}|${pathLen}|${waypoints
+      .map((wp) => `${wp.id}:${wp.geohash}:${wp.reached}`)
+      .join(';')}`
+    if (mapSig === lastWaypointMapSignature) return
+    lastWaypointMapSignature = mapSig
+
+    waypointsLayer.clearLayers()
     if (waypoints.length === 0) return
 
     if (navState.active && Array.isArray(navState.pathPoints) && navState.pathPoints.length > 0) {
@@ -1469,6 +1947,10 @@ export function renderMapView(container, app) {
     testNavPopupHostEl.innerHTML = ''
     const gh = toNavGeohash(lat, lng)
     if (!gh) return null
+    if (applyPickedMapGeohash(gh)) {
+      testNavPopupHostEl.innerHTML = ''
+      return null
+    }
     const popupEl = buildMapNavPopupEl({
       geohash: gh,
       label,
@@ -1706,6 +2188,7 @@ export function renderMapView(container, app) {
         markersLayer = L.layerGroup().addTo(leafletMap)
         savedPlacesLayer = L.layerGroup().addTo(leafletMap)
         waypointsLayer = L.layerGroup().addTo(leafletMap)
+        routeEditLayer = L.layerGroup().addTo(leafletMap)
 
         leafletMap.on('click', (e) => {
           if (!e?.latlng) return
@@ -1724,6 +2207,7 @@ export function renderMapView(container, app) {
           const targetLng = nearest ? nearest.lng : e.latlng.lng
           const targetGh = nearest ? nearest.geohash : toNavGeohash(targetLat, targetLng)
           const targetLabel = nearest ? nearest.name : ''
+          if (applyPickedMapGeohash(targetGh)) return
           const popupEl = buildMapNavPopupEl({
             geohash: targetGh,
             label: targetLabel,
@@ -1744,6 +2228,7 @@ export function renderMapView(container, app) {
         syncMapMarkers()
         syncSavedPlaceMarkers()
         syncWaypointMarkers()
+        syncRouteEditPreviewMarkers()
         focusMapOnSharedImport()
       })
       .catch(() => {})
@@ -1846,7 +2331,13 @@ export function renderMapView(container, app) {
     renderToolbar()
     syncMapMarkers()
     renderWaypointsBar()
-    renderPlacesRoutesPanel()
+    if (
+      !routeEditorDraft &&
+      !placeEditorDraft &&
+      (typeof document === 'undefined' || !placesRoutesPanelEl.contains(document.activeElement))
+    ) {
+      renderPlacesRoutesPanel()
+    }
     syncSavedPlaceMarkers()
     syncWaypointMarkers()
     renderResultsLists()

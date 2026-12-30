@@ -154,6 +154,7 @@ async function run() {
     // ------------------------------------------------------------------
     await custPage.goto(`${server.baseUrl}/jobs/new?emulator=1`, { waitUntil: 'domcontentloaded' })
     await custPage.waitForSelector('[data-testid="create-job-panel"]')
+    await selectBookingShop(custPage, 'shop_camden_notify_cycles')
     await custPage.fill('#new-bike-make', 'Brompton')
     await custPage.fill('#new-bike-model', 'M6L')
     await custPage.click('[data-action="stage-new-job-part"]')

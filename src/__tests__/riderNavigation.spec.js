@@ -1102,15 +1102,26 @@ describe('Rider Navigation Map, Fullscreen Overlay & Top Bar Integration', () =>
     expect(nav.getState().pathGeohashes).toEqual([])
     expect(nav.getState().reviewTrail).toEqual([])
 
-    // Clear moves active trail into reviewTrail; dismissReviewTrail clears storage
+    // Trails shorter than 50m (1 point or ~25m) are discarded immediately without review
     clock += 1000
     nav.handlePositionFix({ lat: 52.472, lng: 1.752, accuracy: 5, timestamp: clock })
     expect(nav.getState().pathGeohashes).toHaveLength(1)
     nav.clear()
     expect(nav.getState().pathGeohashes).toEqual([])
-    expect(nav.getState().reviewTrail).toHaveLength(1)
-    nav.dismissReviewTrail()
     expect(nav.getState().reviewTrail).toEqual([])
+    expect(nav.getState().hasReviewTrail).toBe(false)
+    expect(storageMap.size).toBe(0)
+
+    nav.loadRouteWaypoints([{ lat: 52.485, lng: 1.76, name: 'Nearby Stop' }], { start: true })
+    clock += 1000
+    nav.handlePositionFix({ lat: 52.472, lng: 1.752, accuracy: 5, timestamp: clock })
+    clock += 5000
+    nav.handlePositionFix({ lat: 52.472 + 25 / 111320, lng: 1.752, accuracy: 5, timestamp: clock })
+    expect(nav.getState().pathGeohashes).toHaveLength(2)
+    nav.clear()
+    expect(nav.getState().pathGeohashes).toEqual([])
+    expect(nav.getState().reviewTrail).toEqual([])
+    expect(nav.getState().hasReviewTrail).toBe(false)
     expect(storageMap.size).toBe(0)
     nav.reset({ clearSubscribers: true })
 
@@ -1527,6 +1538,116 @@ describe('Rider Navigation Map, Fullscreen Overlay & Top Bar Integration', () =>
     expect(riderPlacesStore.getPlaceById(p1.id).geohash).toBe(expectedPlaceGh)
 
     cleanupMap()
+    root.remove()
+  })
+
+  it('centers and zooms map to fit when loading, riding, editing, or importing a place or route', () => {
+    localFirst.setRole('customer', { displayName: 'Alex Rider' })
+    localFirst.setCustomerLocation({ geohash: toNavGeohash(52.47, 1.75), radiusKm: 15 })
+
+    const p1 = riderPlacesStore.savePlace({
+      lat: 52.475,
+      lng: 1.75,
+      name: 'Harbour Cafe'
+    })
+    const p2 = riderPlacesStore.savePlace({
+      lat: 52.495,
+      lng: 1.79,
+      name: 'North Pier'
+    })
+    const route = riderPlacesStore.saveRoute({ name: 'Pier Run', stops: [p1.id, p2.id] })
+    const b1 = decodeNavGeohash(p1.geohash)
+    const b2 = decodeNavGeohash(p2.geohash)
+    const c1 = `${b1.lat.toFixed(5)},${b1.lng.toFixed(5)}`
+    const c2 = `${b2.lat.toFixed(5)},${b2.lng.toFixed(5)}`
+
+    const root = document.createElement('div')
+    root.innerHTML = renderAppShellHtml()
+    document.body.appendChild(root)
+    const app = { route: { name: 'map', path: '/map' }, ukDirectoryShops: [] }
+    mountAppChrome(root, app)
+    const outlet = root.querySelector('#router-outlet')
+    const cleanupMap = renderMapView(outlet, app)
+    const mapCanvas = outlet.querySelector('[data-testid="rider-shop-map-canvas"]')
+
+    // Load 2-stop route -> fits bounds containing both stops
+    outlet.querySelector('[data-testid="map-route-load-0"]').click()
+    expect(mapCanvas.getAttribute('data-focused-mode')).toBe('bounds')
+    expect(mapCanvas.getAttribute('data-focused-bounds')).toBe(`${c1};${c2}`)
+
+    // Ride route -> fits bounds
+    outlet.querySelector('[data-testid="map-route-start-0"]').click()
+    expect(mapCanvas.getAttribute('data-focused-mode')).toBe('bounds')
+    riderNavigation.clear()
+
+    // Edit route -> fits bounds
+    outlet.querySelector('[data-testid="map-route-edit-0"]').click()
+    expect(mapCanvas.getAttribute('data-focused-mode')).toBe('bounds')
+    outlet.querySelector('[data-testid="map-route-edit-0"]').click()
+
+    // Go to single place -> centers on point
+    outlet.querySelector('[data-testid="map-place-go-0"]').click()
+    expect(mapCanvas.getAttribute('data-focused-mode')).toBe('point')
+    expect(mapCanvas.getAttribute('data-focused-bounds')).toBe(c1)
+    riderNavigation.clear()
+
+    // Add place 1 (+ Route) -> point; add place 2 -> expands to bounds
+    outlet.querySelector('[data-testid="map-place-add-to-route-0"]').click()
+    expect(mapCanvas.getAttribute('data-focused-mode')).toBe('point')
+    outlet.querySelector('[data-testid="map-place-add-to-route-1"]').click()
+    expect(mapCanvas.getAttribute('data-focused-mode')).toBe('bounds')
+    expect(mapCanvas.getAttribute('data-focused-bounds')).toBe(`${c1};${c2}`)
+    riderNavigation.clear()
+
+    // Tapping a saved place card centers on that place without starting/editing
+    outlet.querySelector('[data-testid="map-saved-place-card"]').click()
+    expect(mapCanvas.getAttribute('data-focused-mode')).toBe('point')
+    expect(mapCanvas.getAttribute('data-focused-bounds')).toBe(c1)
+    expect(riderNavigation.getState().waypoints).toHaveLength(0)
+
+    // Tapping a stop inside a saved route centers on that stop; tapping route title frames whole route
+    outlet.querySelector('[data-testid="map-route-0-stop-1"]').click()
+    expect(mapCanvas.getAttribute('data-focused-mode')).toBe('point')
+    expect(mapCanvas.getAttribute('data-focused-bounds')).toBe(c2)
+    outlet.querySelector('[data-testid="map-route-title-0"]').click()
+    expect(mapCanvas.getAttribute('data-focused-mode')).toBe('bounds')
+    expect(mapCanvas.getAttribute('data-focused-bounds')).toBe(`${c1};${c2}`)
+
+    // Tapping waypoint chips in the active route bar centers on each waypoint; remove does not recenter
+    outlet.querySelector('[data-testid="map-route-load-0"]').click()
+    outlet.querySelector('[data-testid="map-nav-wp-chip-0"]').click()
+    expect(mapCanvas.getAttribute('data-focused-mode')).toBe('point')
+    expect(mapCanvas.getAttribute('data-focused-bounds')).toBe(c1)
+    outlet.querySelector('[data-testid="map-nav-wp-chip-1"]').click()
+    expect(mapCanvas.getAttribute('data-focused-mode')).toBe('point')
+    expect(mapCanvas.getAttribute('data-focused-bounds')).toBe(c2)
+    outlet.querySelector('[data-testid="map-nav-remove-wp-0"]').click()
+    expect(riderNavigation.getState().waypoints).toHaveLength(1)
+    expect(mapCanvas.getAttribute('data-focused-bounds')).toBe(c2)
+    riderNavigation.clear()
+
+    // Shared place and route hashes also focus the map
+    cleanupMap()
+    outlet.innerHTML = ''
+    window.history.replaceState({}, '', `/map${encodePlaceShareHash(p1)}`)
+    const cleanupPlaceImport = renderMapView(outlet, app)
+    expect(
+      outlet.querySelector('[data-testid="rider-shop-map-canvas"]').getAttribute('data-focused-mode')
+    ).toBe('point')
+    cleanupPlaceImport()
+    outlet.innerHTML = ''
+
+    window.history.replaceState({}, '', `/map${encodeRouteShareHash(route)}`)
+    const cleanupRouteImport = renderMapView(outlet, app)
+    expect(
+      outlet.querySelector('[data-testid="rider-shop-map-canvas"]').getAttribute('data-focused-mode')
+    ).toBe('bounds')
+    expect(
+      outlet
+        .querySelector('[data-testid="rider-shop-map-canvas"]')
+        .getAttribute('data-focused-bounds')
+    ).toBe(`${c1};${c2}`)
+    cleanupRouteImport()
     root.remove()
   })
 })

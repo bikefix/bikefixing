@@ -157,6 +157,7 @@ export function renderMapView(container, app) {
   let autoDownloadedThisVisit = false
   let leafletModRef = null
   let leafletMap = null
+  let pendingFocusRequest = null
   let markersLayer = null
   let directoryPinsLayer = null
   let savedPlacesLayer = null
@@ -912,6 +913,47 @@ export function renderMapView(container, app) {
     }
   }
 
+  function focusMapOnGeohashes(items = [], { scrollIntoView = false, singleZoom = 15 } = {}) {
+    const list = Array.isArray(items) ? items : [items]
+    const coords = list
+      .map((item) => {
+        const gh = typeof item === 'string' ? item : item?.geohash
+        return gh ? decodeNavGeohash(gh) : null
+      })
+      .filter(Boolean)
+      .map((b) => [b.lat, b.lng])
+    if (coords.length === 0) return false
+
+    const first = coords[0]
+    const allSame =
+      coords.length === 1 ||
+      coords.every(
+        ([lat, lng]) => Math.abs(lat - first[0]) < 1e-6 && Math.abs(lng - first[1]) < 1e-6
+      )
+
+    mapCanvasEl.setAttribute('data-focused-mode', allSame ? 'point' : 'bounds')
+    mapCanvasEl.setAttribute(
+      'data-focused-bounds',
+      coords.map(([lat, lng]) => `${lat.toFixed(5)},${lng.toFixed(5)}`).join(';')
+    )
+
+    if (leafletMap) {
+      if (allSame) {
+        leafletMap.setView?.(first, Math.max(leafletMap.getZoom?.() || 0, singleZoom))
+      } else if (typeof leafletMap.fitBounds === 'function') {
+        leafletMap.fitBounds(coords, { padding: [36, 36], maxZoom: 16 })
+      }
+      pendingFocusRequest = null
+    } else {
+      pendingFocusRequest = { items: list, scrollIntoView, singleZoom }
+    }
+
+    if (scrollIntoView) {
+      mapCanvasEl.scrollIntoView?.({ behavior: 'smooth', block: 'nearest' })
+    }
+    return true
+  }
+
   function openPlaceEditor({ id = '', name = '', geohash = '', arrivalText = '' } = {}) {
     if (!geohash) return
     placeEditorDraft = {
@@ -923,6 +965,7 @@ export function renderMapView(container, app) {
     if (activeGeohashPickTarget?.kind === 'place-editor') {
       activeGeohashPickTarget = null
     }
+    focusMapOnGeohashes([placeEditorDraft.geohash])
     renderPlacesRoutesPanel()
     const nameInput = placesRoutesPanelEl.querySelector('[data-testid="map-place-name-input"]')
     nameInput?.focus?.()
@@ -978,8 +1021,10 @@ export function renderMapView(container, app) {
         riderNavigation.requestCompassPermissionIfNeeded()
         if (isPlace) {
           riderNavigation.loadRouteWaypoints([item], { start: true })
+          focusMapOnGeohashes([item])
         } else {
           riderNavigation.loadRouteWaypoints(item.stops, { start: true })
+          focusMapOnGeohashes(item.stops)
         }
       })
       bannerActions.appendChild(startBtn)
@@ -1154,8 +1199,12 @@ export function renderMapView(container, app) {
       list.className = 'map-saved-list'
       places.forEach((place, idx) => {
         const card = document.createElement('div')
-        card.className = 'map-saved-card'
+        card.className = 'map-saved-card is-clickable'
         card.setAttribute('data-testid', 'map-saved-place-card')
+        card.addEventListener('click', (e) => {
+          if (e.target?.closest?.('button, a, input')) return
+          focusMapOnGeohashes([place], { scrollIntoView: true })
+        })
 
         const title = document.createElement('div')
         title.className = 'map-saved-card-title'
@@ -1180,6 +1229,7 @@ export function renderMapView(container, app) {
         goBtn.addEventListener('click', () => {
           riderNavigation.requestCompassPermissionIfNeeded()
           riderNavigation.loadRouteWaypoints([place], { start: true })
+          focusMapOnGeohashes([place])
         })
         actions.appendChild(goBtn)
 
@@ -1195,6 +1245,7 @@ export function renderMapView(container, app) {
             label: place.name,
             arrivalText: place.arrivalText
           })
+          focusMapOnGeohashes(riderNavigation.getState().waypoints, { scrollIntoView: true })
         })
         actions.appendChild(addToRouteBtn)
 
@@ -1300,13 +1351,31 @@ export function renderMapView(container, app) {
         card.setAttribute('data-testid', 'map-saved-route-card')
 
         const title = document.createElement('div')
-        title.className = 'map-saved-card-title'
+        title.className = 'map-saved-card-title is-clickable'
+        title.setAttribute('data-testid', `map-route-title-${idx}`)
         title.textContent = route.name
+        title.addEventListener('click', () => {
+          focusMapOnGeohashes(route.stops, { scrollIntoView: true })
+        })
         card.appendChild(title)
 
         const meta = document.createElement('div')
         meta.className = 'map-saved-card-meta'
-        meta.textContent = route.stops.map((s) => s.name).join(' → ')
+        route.stops.forEach((stop, sIdx) => {
+          if (sIdx > 0) {
+            meta.appendChild(document.createTextNode(' → '))
+          }
+          const stopBtn = document.createElement('button')
+          stopBtn.type = 'button'
+          stopBtn.className = 'map-route-stop-link'
+          stopBtn.setAttribute('data-testid', `map-route-${idx}-stop-${sIdx}`)
+          stopBtn.textContent = stop.name
+          stopBtn.addEventListener('click', (e) => {
+            e.stopPropagation()
+            focusMapOnGeohashes([stop], { scrollIntoView: true })
+          })
+          meta.appendChild(stopBtn)
+        })
         card.appendChild(meta)
 
         const actions = document.createElement('div')
@@ -1320,6 +1389,7 @@ export function renderMapView(container, app) {
         rideBtn.addEventListener('click', () => {
           riderNavigation.requestCompassPermissionIfNeeded()
           riderNavigation.loadRouteWaypoints(route.stops, { start: true })
+          focusMapOnGeohashes(route.stops)
         })
         actions.appendChild(rideBtn)
 
@@ -1330,6 +1400,7 @@ export function renderMapView(container, app) {
         loadBtn.textContent = t('map.nav_load_route')
         loadBtn.addEventListener('click', () => {
           riderNavigation.loadRouteWaypoints(route.stops, { start: false })
+          focusMapOnGeohashes(route.stops, { scrollIntoView: true })
         })
         actions.appendChild(loadBtn)
 
@@ -1388,6 +1459,7 @@ export function renderMapView(container, app) {
               }))
             }
             activeGeohashPickTarget = null
+            focusMapOnGeohashes(route.stops)
           }
           renderPlacesRoutesPanel()
           syncRouteEditPreviewMarkers()
@@ -1444,9 +1516,15 @@ export function renderMapView(container, app) {
             const stopHeader = document.createElement('div')
             stopHeader.className = 'map-route-stop-header'
 
-            const badge = document.createElement('span')
+            const badge = document.createElement('button')
+            badge.type = 'button'
             badge.className = 'map-route-stop-badge'
+            badge.setAttribute('data-testid', `map-route-stop-center-${sIdx}`)
+            badge.title = stop.name || stop.geohash
             badge.textContent = String(sIdx + 1)
+            badge.addEventListener('click', () => {
+              focusMapOnGeohashes([stop.geohash], { scrollIntoView: true })
+            })
             stopHeader.appendChild(badge)
 
             if (routeEditorDraft.stops.length > 1) {
@@ -1832,6 +1910,10 @@ export function renderMapView(container, app) {
       if (wp.reached) chip.classList.add('is-reached')
       if (isActive) chip.classList.add('is-active')
       chip.setAttribute('data-testid', `map-nav-wp-chip-${idx}`)
+      chip.addEventListener('click', (e) => {
+        if (e.target?.closest?.('.map-nav-waypoint-remove')) return
+        focusMapOnGeohashes([wp], { scrollIntoView: true })
+      })
 
       const num = document.createElement('span')
       num.className = 'map-nav-waypoint-num'
@@ -1850,7 +1932,8 @@ export function renderMapView(container, app) {
       removeBtn.setAttribute('data-testid', `map-nav-remove-wp-${idx}`)
       removeBtn.setAttribute('aria-label', t('map.nav_remove_waypoint'))
       removeBtn.textContent = '×'
-      removeBtn.addEventListener('click', () => {
+      removeBtn.addEventListener('click', (e) => {
+        e.stopPropagation()
         riderNavigation.removeWaypoint(wp.id)
       })
       chip.appendChild(removeBtn)
@@ -2297,7 +2380,16 @@ export function renderMapView(container, app) {
         syncSavedPlaceMarkers()
         syncWaypointMarkers()
         syncRouteEditPreviewMarkers()
-        focusMapOnSharedImport()
+        if (sharedImport) {
+          focusMapOnSharedImport()
+        } else if (pendingFocusRequest) {
+          focusMapOnGeohashes(pendingFocusRequest.items, pendingFocusRequest)
+        } else {
+          const initialWaypoints = riderNavigation.getState().waypoints || []
+          if (initialWaypoints.length > 0) {
+            focusMapOnGeohashes(initialWaypoints)
+          }
+        }
       })
       .catch(() => {})
   }
@@ -2313,24 +2405,13 @@ export function renderMapView(container, app) {
   }
 
   function focusMapOnSharedImport() {
-    if (!leafletMap || !sharedImport) return
+    if (!sharedImport) return
     if (sharedImport.type === 'place') {
-      const b = decodeNavGeohash(sharedImport.place.geohash)
-      if (b) {
-        leafletMap.setView([b.lat, b.lng], Math.max(leafletMap.getZoom(), 14))
-      }
+      focusMapOnGeohashes([sharedImport.place], { singleZoom: 15 })
       return
     }
     if (sharedImport.type === 'route') {
-      const coords = sharedImport.route.stops
-        .map((s) => decodeNavGeohash(s.geohash))
-        .filter(Boolean)
-        .map((b) => [b.lat, b.lng])
-      if (coords.length === 1) {
-        leafletMap.setView(coords[0], Math.max(leafletMap.getZoom(), 14))
-      } else if (coords.length >= 2 && typeof leafletMap.fitBounds === 'function') {
-        leafletMap.fitBounds(coords, { padding: [36, 36] })
-      }
+      focusMapOnGeohashes(sharedImport.route.stops, { singleZoom: 15 })
     }
   }
 

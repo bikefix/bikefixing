@@ -23,6 +23,7 @@ const COMPASS_EMA_ALPHA = 0.25
 const MOTION_HEADING_MIN_MPS = 1.8
 const MOTION_HEADING_FULL_MPS = 3.5
 const PATH_MIN_STEP_M = 8
+const MIN_REVIEW_TRAIL_METERS = 50
 const MAX_PATH_POINTS = 2000
 const PREDICT_INTERVAL_MS = 500
 
@@ -145,6 +146,16 @@ export function createRiderNavigation(options = {}) {
       .slice(-MAX_PATH_POINTS)
   }
 
+  function computeTrailLengthMeters(points) {
+    if (!Array.isArray(points) || points.length < 2) return 0
+    let total = 0
+    for (let i = 1; i < points.length; i++) {
+      const seg = distanceBetweenGeohashesMeters(points[i - 1].geohash, points[i].geohash)
+      if (Number.isFinite(seg) && seg > 0) total += seg
+    }
+    return total
+  }
+
   function persistRoute() {
     const storage = getStorage()
     if (!storage) return
@@ -183,7 +194,9 @@ export function createRiderNavigation(options = {}) {
       const restored = Array.isArray(parsed.waypoints)
         ? parsed.waypoints.map((wp, idx) => sanitizeWaypoint(wp, idx)).filter(Boolean)
         : []
-      const restoredReview = parseStoredTrail(parsed.reviewTrail)
+      const parsedReview = parseStoredTrail(parsed.reviewTrail)
+      const restoredReview =
+        computeTrailLengthMeters(parsedReview) >= MIN_REVIEW_TRAIL_METERS ? parsedReview : []
       if (restored.length === 0 && restoredReview.length === 0) return
       if (restored.length > 0) {
         waypoints = restored
@@ -830,7 +843,7 @@ export function createRiderNavigation(options = {}) {
     cancelSpeech()
     stopSensors()
     kalman.reset()
-    if (pathPoints.length > 0) {
+    if (computeTrailLengthMeters(pathPoints) >= MIN_REVIEW_TRAIL_METERS) {
       reviewTrail = pathPoints.map((pt) => ({ ...pt }))
     }
     waypoints = []

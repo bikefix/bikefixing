@@ -305,6 +305,11 @@ body.rider-nav-fullscreen-open {
   background: var(--surface-dark);
   color: var(--text-primary);
   font-size: 0.8rem;
+  cursor: pointer;
+}
+
+.map-nav-waypoint-chip:hover {
+  border-color: rgba(255, 255, 255, 0.35);
 }
 
 .map-nav-waypoint-chip.is-active {
@@ -732,8 +737,50 @@ body.rider-nav-fullscreen-open {
   background: rgba(34, 197, 94, 0.1);
 }
 
+.map-review-trail-bar[hidden] {
+  display: none;
+}
+
 .map-review-trail-label {
   font-size: 0.88rem;
   font-weight: 600;
   color: var(--text-primary);
+}
+
+.map-saved-card.is-clickable {
+  cursor: pointer;
+}
+
+.map-saved-card.is-clickable:hover {
+  border-color: rgba(59, 130, 246, 0.45);
+}
+
+.map-saved-card-title.is-clickable {
+  cursor: pointer;
+}
+
+.map-saved-card-title.is-clickable:hover {
+  text-decoration: underline;
+}
+
+.map-route-stop-link {
+  display: inline;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.map-route-stop-link:hover,
+.map-route-stop-link:focus-visible {
+  color: var(--text-primary);
+  text-decoration: underline;
+}
+
+button.map-route-stop-badge {
+  cursor: pointer;
+  padding: 0;
 }

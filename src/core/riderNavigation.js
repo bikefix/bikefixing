@@ -98,6 +98,7 @@ export function createRiderNavigation(options = {}) {
   let lastSpokenWaypointId = ''
   let legStartDistanceM = null
   let pathPoints = []
+  let reviewTrail = []
   let compassHeadingDeg = null
   let hasCompass = false
   let preferNorthUp = false
@@ -129,11 +130,26 @@ export function createRiderNavigation(options = {}) {
   let visibilityListenerAttached = false
   let pageHideListenerAttached = false
 
+  function parseStoredTrail(rawList) {
+    if (!Array.isArray(rawList)) return []
+    return rawList
+      .map((entry) => {
+        const rawGh = Array.isArray(entry) ? entry[0] : entry?.geohash
+        const rawColor = Array.isArray(entry) ? entry[1] : entry?.color
+        const decoded = decodeNavGeohash(rawGh)
+        if (!decoded) return null
+        const color = typeof rawColor === 'string' && rawColor ? rawColor : '#cbd5e1'
+        return { geohash: decoded.geohash, color }
+      })
+      .filter(Boolean)
+      .slice(-MAX_PATH_POINTS)
+  }
+
   function persistRoute() {
     const storage = getStorage()
     if (!storage) return
     try {
-      if (waypoints.length === 0) {
+      if (waypoints.length === 0 && reviewTrail.length === 0) {
         storage.removeItem(STORAGE_KEYS.RIDER_NAV_ROUTE)
         return
       }
@@ -145,7 +161,8 @@ export function createRiderNavigation(options = {}) {
           active,
           completed,
           arrivedAtWaypoint,
-          pathPoints: pathPoints.map((pt) => [pt.geohash, pt.color])
+          pathPoints: pathPoints.map((pt) => [pt.geohash, pt.color]),
+          reviewTrail: reviewTrail.map((pt) => [pt.geohash, pt.color])
         })
       )
     } catch {
@@ -162,29 +179,23 @@ export function createRiderNavigation(options = {}) {
       const raw = storage.getItem(STORAGE_KEYS.RIDER_NAV_ROUTE)
       if (!raw) return
       const parsed = JSON.parse(raw)
-      if (!parsed || !Array.isArray(parsed.waypoints)) return
-      const restored = parsed.waypoints.map((wp, idx) => sanitizeWaypoint(wp, idx)).filter(Boolean)
-      if (restored.length === 0) return
-      waypoints = restored
-      activeIndex = Math.max(0, Math.min(Number(parsed.activeIndex) || 0, restored.length - 1))
-      active = Boolean(parsed.active) && isRiderAllowed()
-      // Never auto-open fullscreen overlay on reload
-      overlayVisible = false
-      completed = Boolean(parsed.completed)
-      arrivedAtWaypoint = Boolean(parsed.arrivedAtWaypoint)
-      pathPoints = Array.isArray(parsed.pathPoints)
-        ? parsed.pathPoints
-            .map((entry) => {
-              const rawGh = Array.isArray(entry) ? entry[0] : entry?.geohash
-              const rawColor = Array.isArray(entry) ? entry[1] : entry?.color
-              const decoded = decodeNavGeohash(rawGh)
-              if (!decoded) return null
-              const color = typeof rawColor === 'string' && rawColor ? rawColor : '#cbd5e1'
-              return { geohash: decoded.geohash, color }
-            })
-            .filter(Boolean)
-            .slice(-MAX_PATH_POINTS)
+      if (!parsed || typeof parsed !== 'object') return
+      const restored = Array.isArray(parsed.waypoints)
+        ? parsed.waypoints.map((wp, idx) => sanitizeWaypoint(wp, idx)).filter(Boolean)
         : []
+      const restoredReview = parseStoredTrail(parsed.reviewTrail)
+      if (restored.length === 0 && restoredReview.length === 0) return
+      if (restored.length > 0) {
+        waypoints = restored
+        activeIndex = Math.max(0, Math.min(Number(parsed.activeIndex) || 0, restored.length - 1))
+        active = Boolean(parsed.active) && isRiderAllowed()
+        // Never auto-open fullscreen overlay on reload
+        overlayVisible = false
+        completed = Boolean(parsed.completed)
+        arrivedAtWaypoint = Boolean(parsed.arrivedAtWaypoint)
+        pathPoints = parseStoredTrail(parsed.pathPoints)
+      }
+      reviewTrail = restoredReview
     } catch {
       // ignore malformed storage
     }
@@ -263,6 +274,8 @@ export function createRiderNavigation(options = {}) {
       waypoints: waypoints.map((wp) => ({ ...wp })),
       pathPoints: pathPoints.map((pt) => ({ ...pt })),
       pathGeohashes: pathPoints.map((pt) => pt.geohash),
+      reviewTrail: reviewTrail.map((pt) => ({ ...pt })),
+      hasReviewTrail: reviewTrail.length > 0,
       activeIndex,
       activeWaypoint: activeWaypoint ? { ...activeWaypoint } : null,
       model,
@@ -696,6 +709,7 @@ export function createRiderNavigation(options = {}) {
     if (!isRiderAllowed() || waypoints.length === 0) return computeSnapshot()
     active = true
     overlayVisible = true
+    reviewTrail = []
     if (legStartDistanceM === null) {
       initLegStartDistanceIfNeeded()
     }
@@ -791,6 +805,7 @@ export function createRiderNavigation(options = {}) {
     if (!isRiderAllowed() || waypoints.length === 0) return computeSnapshot()
     active = true
     overlayVisible = true
+    reviewTrail = []
     if (legStartDistanceM === null) {
       initLegStartDistanceIfNeeded()
     }
@@ -815,6 +830,9 @@ export function createRiderNavigation(options = {}) {
     cancelSpeech()
     stopSensors()
     kalman.reset()
+    if (pathPoints.length > 0) {
+      reviewTrail = pathPoints.map((pt) => ({ ...pt }))
+    }
     waypoints = []
     activeIndex = 0
     active = false
@@ -830,6 +848,14 @@ export function createRiderNavigation(options = {}) {
     receivedAbsoluteEvent = false
     continuousArrowAngleDeg = 0
     gpsError = ''
+    persistRoute()
+    return emit()
+  }
+
+  function dismissReviewTrail() {
+    hydrateIfNeeded()
+    if (reviewTrail.length === 0) return computeSnapshot()
+    reviewTrail = []
     persistRoute()
     return emit()
   }
@@ -1005,6 +1031,7 @@ export function createRiderNavigation(options = {}) {
     lastSpokenWaypointId = ''
     legStartDistanceM = null
     pathPoints = []
+    reviewTrail = []
     compassHeadingDeg = null
     hasCompass = false
     preferNorthUp = false
@@ -1049,6 +1076,7 @@ export function createRiderNavigation(options = {}) {
     minimizeOverlay,
     resumeIfActive,
     clear,
+    dismissReviewTrail,
     stop: clear,
     enforceRoleAccess,
     handlePositionFix,

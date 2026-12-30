@@ -81,6 +81,27 @@ export function renderMapView(container, app) {
   mapCanvasEl.setAttribute('data-testid', 'rider-shop-map-canvas')
   mapWrapEl.appendChild(mapCanvasEl)
 
+  const reviewTrailBarEl = document.createElement('div')
+  reviewTrailBarEl.className = 'map-review-trail-bar'
+  reviewTrailBarEl.setAttribute('data-testid', 'map-review-trail-bar')
+  reviewTrailBarEl.hidden = true
+
+  const reviewTrailLabelEl = document.createElement('span')
+  reviewTrailLabelEl.className = 'map-review-trail-label'
+  reviewTrailLabelEl.textContent = t('map.nav_review_trail_label')
+  reviewTrailBarEl.appendChild(reviewTrailLabelEl)
+
+  const reviewTrailBtnEl = document.createElement('button')
+  reviewTrailBtnEl.type = 'button'
+  reviewTrailBtnEl.className = 'btn btn-primary btn-sm'
+  reviewTrailBtnEl.setAttribute('data-testid', 'map-trail-reviewed-btn')
+  reviewTrailBtnEl.textContent = t('map.nav_reviewed_btn')
+  reviewTrailBtnEl.addEventListener('click', () => {
+    riderNavigation.dismissReviewTrail()
+  })
+  reviewTrailBarEl.appendChild(reviewTrailBtnEl)
+  mapWrapEl.appendChild(reviewTrailBarEl)
+
   const waypointsBarEl = document.createElement('div')
   waypointsBarEl.className = 'map-nav-waypoints-bar'
   waypointsBarEl.setAttribute('data-testid', 'map-nav-waypoints-bar')
@@ -150,6 +171,7 @@ export function renderMapView(container, app) {
   let waypointsBarRefs = null
   let lastWaypointsSignature = ''
   let lastWaypointMapSignature = ''
+  let lastFittedReviewTrailSig = ''
   let destroyed = false
 
   function getAnchorGeohash() {
@@ -1755,14 +1777,27 @@ export function renderMapView(container, app) {
 
   function renderWaypointsBar(navStateOverride) {
     const navState = navStateOverride || riderNavigation.getState()
-    const pathCount = navState.active && Array.isArray(navState.pathGeohashes)
-      ? navState.pathGeohashes.length
-      : 0
-    if (pathCount > 0) {
-      mapCanvasEl.setAttribute('data-nav-path-count', String(pathCount))
+    const activePathCount =
+      navState.active && Array.isArray(navState.pathGeohashes) ? navState.pathGeohashes.length : 0
+    const reviewTrailCount =
+      !navState.active && Array.isArray(navState.reviewTrail) ? navState.reviewTrail.length : 0
+    const shownPathCount = activePathCount > 0 ? activePathCount : reviewTrailCount
+
+    if (shownPathCount > 0) {
+      mapCanvasEl.setAttribute('data-nav-path-count', String(shownPathCount))
     } else {
       mapCanvasEl.removeAttribute('data-nav-path-count')
     }
+    if (reviewTrailCount > 0) {
+      mapCanvasEl.setAttribute('data-nav-review-trail-count', String(reviewTrailCount))
+      reviewTrailLabelEl.textContent = t('map.nav_review_trail_label')
+      reviewTrailBtnEl.textContent = t('map.nav_reviewed_btn')
+      reviewTrailBarEl.hidden = false
+    } else {
+      mapCanvasEl.removeAttribute('data-nav-review-trail-count')
+      reviewTrailBarEl.hidden = true
+    }
+
     const waypoints = navState.waypoints || []
     if (waypoints.length === 0) {
       waypointsBarEl.hidden = true
@@ -1830,20 +1865,38 @@ export function renderMapView(container, app) {
 
     const navState = navStateOverride || riderNavigation.getState()
     const waypoints = navState.waypoints || []
-    const pathLen = Array.isArray(navState.pathPoints) ? navState.pathPoints.length : 0
+    const activeTrail =
+      navState.active && Array.isArray(navState.pathPoints) && navState.pathPoints.length > 0
+        ? navState.pathPoints
+        : []
+    const reviewTrail =
+      !navState.active && Array.isArray(navState.reviewTrail) && navState.reviewTrail.length > 0
+        ? navState.reviewTrail
+        : []
+    const trailToDraw = activeTrail.length > 0 ? activeTrail : reviewTrail
+    const isReviewMode = activeTrail.length === 0 && reviewTrail.length > 0
+    const reviewTrailSig =
+      reviewTrail.length > 0
+        ? `${reviewTrail.length}:${reviewTrail[0].geohash}:${reviewTrail[reviewTrail.length - 1].geohash}`
+        : ''
+    const pathLen = activeTrail.length
     const mapSig = `${navState.active}|${navState.completed}|${navState.activeIndex}|${
       navState.currentGeohash || ''
-    }|${navState.color?.hex || ''}|${pathLen}|${waypoints
+    }|${navState.color?.hex || ''}|${pathLen}|${reviewTrailSig}|${waypoints
       .map((wp) => `${wp.id}:${wp.geohash}:${wp.reached}`)
       .join(';')}`
     if (mapSig === lastWaypointMapSignature) return
     lastWaypointMapSignature = mapSig
 
-    waypointsLayer.clearLayers()
-    if (waypoints.length === 0) return
+    if (reviewTrail.length === 0) {
+      lastFittedReviewTrailSig = ''
+    }
 
-    if (navState.active && Array.isArray(navState.pathPoints) && navState.pathPoints.length > 0) {
-      const decodedTrail = navState.pathPoints
+    waypointsLayer.clearLayers()
+    if (waypoints.length === 0 && trailToDraw.length === 0) return
+
+    if (trailToDraw.length > 0) {
+      const decodedTrail = trailToDraw
         .map((pt) => {
           const b = decodeNavGeohash(pt.geohash)
           return b ? { lat: b.lat, lng: b.lng, color: pt.color || '#ed6803' } : null
@@ -1891,10 +1944,11 @@ export function renderMapView(container, app) {
           fillColor: startPt.color,
           fillOpacity: 1
         }).addTo(waypointsLayer)
-        const liveBounds = navState.currentGeohash ? decodeNavGeohash(navState.currentGeohash) : null
         const lastPt = decodedTrail[decodedTrail.length - 1]
+        const liveBounds =
+          !isReviewMode && navState.currentGeohash ? decodeNavGeohash(navState.currentGeohash) : null
         const liveCoord = liveBounds ? [liveBounds.lat, liveBounds.lng] : [lastPt.lat, lastPt.lng]
-        const liveColor = navState.color?.hex || lastPt.color
+        const liveColor = isReviewMode ? lastPt.color : navState.color?.hex || lastPt.color
         L.circleMarker(liveCoord, {
           interactive: false,
           radius: 7,
@@ -1903,6 +1957,20 @@ export function renderMapView(container, app) {
           fillColor: liveColor,
           fillOpacity: 1
         }).addTo(waypointsLayer)
+      }
+
+      if (
+        isReviewMode &&
+        decodedTrail.length >= 2 &&
+        reviewTrailSig &&
+        reviewTrailSig !== lastFittedReviewTrailSig &&
+        typeof leafletMap.fitBounds === 'function'
+      ) {
+        lastFittedReviewTrailSig = reviewTrailSig
+        leafletMap.fitBounds(
+          decodedTrail.map((pt) => [pt.lat, pt.lng]),
+          { padding: [36, 36] }
+        )
       }
     }
 

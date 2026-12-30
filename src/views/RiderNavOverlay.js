@@ -258,7 +258,8 @@ export function mountRiderNavOverlay(root, nav = riderNavigation) {
     }
     nextWaypointBtnEl.textContent = t('map.nav_next_waypoint')
     nextWaypointBtnEl.hidden = !(arrived && state.hasNextWaypoint)
-    closeBtnEl.textContent = t('common.close')
+    closeBtnEl.textContent =
+      arrived && !state.hasNextWaypoint ? t('map.nav_done') : t('common.close')
 
     compassBtnEl.textContent = t('map.nav_enable_compass')
     compassBtnEl.hidden = !(state.compassPermissionState === 'prompt' && !state.hasCompass && !arrived)

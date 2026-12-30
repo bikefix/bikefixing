@@ -1061,26 +1061,60 @@ describe('Rider Navigation Map, Fullscreen Overlay & Top Bar Integration', () =>
     reloadedDocListeners.get('visibilitychange')?.()
     expect(reloadedGetCurrent).toHaveBeenCalledTimes(1)
 
-    // Stopping travel deletes trail from both memory and storage
+    // Stopping travel preserves the trail for review (including across reloads) until dismissed
+    const recordedBeforeClear = restoredNav.getState().pathPoints
     restoredNav.clear()
+    expect(restoredNav.getState().active).toBe(false)
     expect(restoredNav.getState().pathPoints).toEqual([])
+    expect(restoredNav.getState().reviewTrail).toEqual(recordedBeforeClear)
+    expect(restoredNav.getState().hasReviewTrail).toBe(true)
+    expect(storageMap.size).toBeGreaterThan(0)
+
+    const reviewReloadedNav = createRiderNavigation({
+      isRiderAllowed: () => true,
+      getFallbackGeohash: () => '',
+      storage: mockStorage,
+      window: reloadedWin,
+      navigator: {
+        geolocation: {
+          watchPosition: vi.fn(),
+          clearWatch: vi.fn(),
+          getCurrentPosition: vi.fn()
+        }
+      },
+      now: () => clock
+    })
+    expect(reviewReloadedNav.getState().active).toBe(false)
+    expect(reviewReloadedNav.getState().waypoints).toEqual([])
+    expect(reviewReloadedNav.getState().reviewTrail).toEqual(recordedBeforeClear)
+    expect(reviewReloadedNav.getState().hasReviewTrail).toBe(true)
+
+    // Clicking Reviewed removes the trail from memory and storage
+    reviewReloadedNav.dismissReviewTrail()
+    expect(reviewReloadedNav.getState().reviewTrail).toEqual([])
+    expect(reviewReloadedNav.getState().hasReviewTrail).toBe(false)
     expect(storageMap.size).toBe(0)
     restoredNav.reset({ clearSubscribers: true })
+    reviewReloadedNav.reset({ clearSubscribers: true })
 
-    // Loading a new route clears the previous trail
+    // Starting a new route clears any lingering review trail
     nav.loadRouteWaypoints([{ lat: 52.485, lng: 1.76, name: 'New Stop' }], { start: true })
     expect(nav.getState().pathGeohashes).toEqual([])
+    expect(nav.getState().reviewTrail).toEqual([])
 
-    // Clear resets trail
+    // Clear moves active trail into reviewTrail; dismissReviewTrail clears storage
     clock += 1000
     nav.handlePositionFix({ lat: 52.472, lng: 1.752, accuracy: 5, timestamp: clock })
     expect(nav.getState().pathGeohashes).toHaveLength(1)
     nav.clear()
     expect(nav.getState().pathGeohashes).toEqual([])
+    expect(nav.getState().reviewTrail).toHaveLength(1)
+    nav.dismissReviewTrail()
+    expect(nav.getState().reviewTrail).toEqual([])
     expect(storageMap.size).toBe(0)
     nav.reset({ clearSubscribers: true })
 
-    // Map canvas reflects active trail point count via data-nav-path-count
+    // Map canvas shows active trail, keeps it for review on Done, and removes on Reviewed
     localFirst.setRole('customer', { displayName: 'Alex Rider' })
     const root = document.createElement('div')
     root.innerHTML = renderAppShellHtml()
@@ -1090,16 +1124,36 @@ describe('Rider Navigation Map, Fullscreen Overlay & Top Bar Integration', () =>
     const outlet = root.querySelector('#router-outlet')
     const cleanupMap = renderMapView(outlet, app)
     const mapCanvas = outlet.querySelector('[data-testid="rider-shop-map-canvas"]')
+    const reviewBar = outlet.querySelector('[data-testid="map-review-trail-bar"]')
+    const reviewedBtn = outlet.querySelector('[data-testid="map-trail-reviewed-btn"]')
+    const closeBtn = root.querySelector('[data-testid="rider-nav-close"]')
 
     expect(mapCanvas.getAttribute('data-nav-path-count')).toBeNull()
+    expect(reviewBar.hidden).toBe(true)
+
     riderNavigation.startNavigationWithPoint({ lat: 52.48, lng: 1.75, label: 'North' })
     const t0 = Date.now()
     riderNavigation.handlePositionFix({ lat: 52.47, lng: 1.75, accuracy: 5, timestamp: t0 })
     riderNavigation.handlePositionFix({ lat: 52.4705, lng: 1.75, accuracy: 5, timestamp: t0 + 10000 })
     expect(mapCanvas.getAttribute('data-nav-path-count')).toBe('2')
 
-    riderNavigation.clear()
+    // Arrive at final waypoint -> action button says "Done"
+    riderNavigation.handlePositionFix({ lat: 52.48, lng: 1.75, accuracy: 5, timestamp: t0 + 120000 })
+    expect(closeBtn.textContent).toBe('Done')
+
+    // Click Done -> overlay closes, trail stays visible with "Reviewed" button
+    closeBtn.click()
+    expect(mapCanvas.getAttribute('data-nav-path-count')).toBe('3')
+    expect(mapCanvas.getAttribute('data-nav-review-trail-count')).toBe('3')
+    expect(reviewBar.hidden).toBe(false)
+    expect(reviewedBtn.textContent).toBe('Reviewed')
+
+    // Click Reviewed -> removes review trail and hides bar
+    reviewedBtn.click()
     expect(mapCanvas.getAttribute('data-nav-path-count')).toBeNull()
+    expect(mapCanvas.getAttribute('data-nav-review-trail-count')).toBeNull()
+    expect(reviewBar.hidden).toBe(true)
+    expect(riderNavigation.getState().reviewTrail).toEqual([])
     cleanupMap()
     root.remove()
   })

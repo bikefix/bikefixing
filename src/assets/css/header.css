@@ -107,6 +107,23 @@
   flex: 0 0 auto;
 }
 
+.context-nav-badge {
+  margin-left: auto;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--surface-raised);
+  border-radius: 1em;
+  background: var(--accent-color, #ed6803);
+  color: #ffffff;
+  font-size: 0.68rem;
+  font-weight: 800;
+  line-height: 1;
+}
+
 .context-nav-item:hover,
 .context-nav-item:focus-visible {
   background: rgba(255, 255, 255, 0.1);

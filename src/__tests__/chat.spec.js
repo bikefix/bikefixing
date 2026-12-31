@@ -2,7 +2,7 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { createTestContextMenuApp, resetTestEnv } from './testSetup.js'
 import { CryptoKeys } from '../crypto.js'
-import localFirst, { STORAGE_KEYS, COLLECTIONS, SIGNING_CONTRACTS } from '../localFirst.js'
+import localFirst, { COLLECTIONS, SIGNING_CONTRACTS } from '../localFirst.js'
 import { normalizeVoiceNote, canonicalizeAudioMime, MAX_VOICE_NOTE_DATA_URL_CHARS } from '../core/constants.js'
 import { renderJobsView } from '../views/JobsView.js'
 import { renderJobView } from '../views/JobView.js'
@@ -1155,7 +1155,7 @@ describe('Jobs, Bikes, Roles & Routing — chat & voice notes', () => {
 
       // Drafts live in the persisted local chat data...
       localFirst.saveState(true)
-      const persisted = JSON.parse(localStorage.getItem(STORAGE_KEYS.STATE))
+      const persisted = JSON.parse(localStorage.getItem(localFirst.STORAGE_KEY))
       expect(persisted.jobs.find((j) => j.id === 'job_draft_1').chatDraft).toBe(
         'Draft for bike one'
       )
@@ -1185,7 +1185,7 @@ describe('Jobs, Bikes, Roles & Routing — chat & voice notes', () => {
       })
       localFirst.setConversationDraft(directConversation, 'Direct draft text')
       localFirst.saveState(true)
-      const directPersisted = JSON.parse(localStorage.getItem(STORAGE_KEYS.STATE))
+      const directPersisted = JSON.parse(localStorage.getItem(localFirst.STORAGE_KEY))
       expect(
         directPersisted.directChats.find((dc) => dc.id === directConversation.id).chatDraft
       ).toBe('Direct draft text')

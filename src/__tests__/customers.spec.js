@@ -480,16 +480,9 @@ describe('Jobs, Bikes, Roles & Routing — customers, booking, invoice & CSV', (
     selfCustEl.querySelector('#btn-save-job').click()
     cleanupSelfCust()
 
-    const selfOwnShopJob = localFirst.state.jobs.find((j) => j.name === 'Surly Straggler')
-    expect(selfOwnShopJob.booking?.status).toBe('accepted')
-    expect(selfOwnShopJob.booking?.selfBooked).toBe(true)
-
-    localFirst.setRole('shop', { displayName: 'Marcus' })
-    const selfDetailEl = document.createElement('div')
-    const cleanupSelfDetail = renderJobView(selfDetailEl, {}, { id: selfOwnShopJob.id })
-    expect(selfDetailEl.querySelector('[data-testid="shop-booking-decision-panel"]')).toBeNull()
-    expect(selfDetailEl.querySelector('[data-testid="booking-section"]')).toBeNull()
-    cleanupSelfDetail()
+    const selfOwnShopJob = localFirst.riderState.jobs.find((j) => j.name === 'Surly Straggler')
+    expect(selfOwnShopJob.booking?.status).toBe('pending')
+    expect(selfOwnShopJob.jobContext).toBe('personal')
 
     // 3. External customer booking into another shop STILL requires shop Accept/Reject review
     localFirst.resetState()
@@ -512,6 +505,7 @@ describe('Jobs, Bikes, Roles & Routing — customers, booking, invoice & CSV', (
     expect(extJob.booking?.selfBooked).toBeUndefined()
 
     localFirst.setRole('shop', { displayName: 'Other Owner', shopName: 'Other Workshop' })
+    localFirst.workshopState.jobs.push({ ...JSON.parse(JSON.stringify(extJob)), jobContext: 'workshop' })
     const extDetailEl = document.createElement('div')
     const cleanupExtDetail = renderJobView(extDetailEl, {}, { id: extJob.id })
     expect(extDetailEl.querySelector('[data-testid="shop-booking-decision-panel"]')).not.toBeNull()
@@ -935,7 +929,9 @@ describe('Jobs, Bikes, Roles & Routing — customers, booking, invoice & CSV', (
     }
 
     // 3. Customer role DOES subscribe to public shops on /jobs, auto-collapses >12 bikes, and paginates 24 bikes at a time
+    const custBikesSeed = JSON.parse(JSON.stringify(localFirst.workshopState.bikes))
     localFirst.setRole('customer', { displayName: 'Rider' })
+    localFirst.riderState.bikes = custBikesSeed
     const custEl = document.createElement('div')
     const cleanupCust = renderJobsView(custEl, mockApp)
     expect(publicShopCalls).toBe(1)

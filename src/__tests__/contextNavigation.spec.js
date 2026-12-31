@@ -27,6 +27,12 @@ describe('Context navigation menu', () => {
         icon: '&#128295;',
         href: '/jobs?switchRole=1'
       },
+      {
+        id: 'switch-role',
+        label: 'Rider',
+        icon: '&#128690;',
+        targetRole: 'customer'
+      },
       { id: 'customers', label: 'Customers', href: '/customers' },
       { id: 'parts', label: 'Parts', href: '/parts' },
       { id: 'pages', label: 'Pages (0)', href: '/pages' },
@@ -51,6 +57,7 @@ describe('Context navigation menu', () => {
     )
     expect(getContextNavigationItems(localFirst).map((item) => item.id)).toEqual([
       'role',
+      'switch-role',
       'customers',
       'parts',
       'pages',
@@ -65,6 +72,7 @@ describe('Context navigation menu', () => {
     )
     expect(getContextNavigationItems(localFirst).map((item) => item.id)).toEqual([
       'role',
+      'switch-role',
       'customers',
       'parts',
       'pages',
@@ -79,6 +87,7 @@ describe('Context navigation menu', () => {
     )
     expect(getContextNavigationItems(localFirst).map((item) => item.id)).toEqual([
       'role',
+      'switch-role',
       'profile',
       'sync',
       'options'

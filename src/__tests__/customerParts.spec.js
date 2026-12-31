@@ -303,8 +303,10 @@ describe('Parts Catalogue, Pictures & Storefront Pages — customer parts, image
     await new Promise((r) => setTimeout(r, 120))
     expect(localFirst.getPart('p_toggled_on').customerSelectable).toBe(true)
 
-    // 2. Customer opens booking form for Camden Bikefix
+    // 2. Customer opens booking form for Camden Bikefix (receives signed storefront public parts into riderState cache)
+    const shopPublicParts = JSON.parse(JSON.stringify(localFirst.workshopState.parts))
     localFirst.setRole('customer', { displayName: 'Bob' })
+    localFirst.riderState.parts = shopPublicParts
     await localFirst.verifyShopItems('shop_camden_bikefix', '')
 
     const custContainer = document.createElement('div')
@@ -791,7 +793,10 @@ describe('Parts Catalogue, Pictures & Storefront Pages — customer parts, image
     expect(custStagedDesc.querySelector('script')).toBeNull()
     cleanupCust()
 
-    // For cyclists, JobView's services table DOES show the Markdown description safely
+    // For cyclists, JobView's services table DOES show the Markdown description safely (using rider's copy of the job)
+    const custJobCopy = JSON.parse(JSON.stringify(savedJob))
+    custJobCopy.jobContext = 'personal'
+    localFirst.riderState.jobs = [custJobCopy]
     const custJobViewEl = document.createElement('div')
     const cleanupCustJobView = renderJobView(custJobViewEl, {}, { id: savedJob.id })
     const custJobSvcDesc = custJobViewEl.querySelector('[data-testid="job-service-desc-SVC_STD"]')

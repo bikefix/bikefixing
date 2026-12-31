@@ -5,10 +5,9 @@ import { createFirestoreChatMethods } from './firestoreChat.js'
 import { createFirestoreBookingInboxMethods } from './firestoreBookingInbox.js'
 
 export function createFirestoreSyncTarget(core) {
-  return {
+  const target = {
     db: null,
     unsubscribe: null,
-    lastSentCiphertext: null,
     perHabitListeners: {},
     perHabitChatListeners: {},
     perHabitDebounceTimers: {},
@@ -63,4 +62,51 @@ export function createFirestoreSyncTarget(core) {
     return this.sendSharedHabitMessage(docId, text, senderName, sharedPassword, customMsgId, options)
   }
   }
+  Object.defineProperties(target, {
+    lastSentCiphertext: {
+      enumerable: true,
+      configurable: true,
+      get() {
+        return target.getChannel().lastSentCiphertext
+      },
+      set(val) {
+        target.getChannel().lastSentCiphertext = val
+      }
+    },
+    lastSeenRemoteKey: {
+      enumerable: true,
+      configurable: true,
+      get() {
+        return target.getChannel().lastSeenRemoteKey
+      },
+      set(val) {
+        target.getChannel().lastSeenRemoteKey = val
+      }
+    },
+    lastSyncedHashKey: {
+      enumerable: true,
+      configurable: true,
+      get() {
+        return target.getChannel().lastSyncedHashKey
+      },
+      set(val) {
+        target.getChannel().lastSyncedHashKey = val
+      }
+    },
+    _incomingChain: {
+      enumerable: true,
+      configurable: true,
+      get() {
+        return target.getChannel()._incomingChain
+      }
+    },
+    _uploadChain: {
+      enumerable: true,
+      configurable: true,
+      get() {
+        return target.getChannel()._uploadChain
+      }
+    }
+  })
+  return target
 }

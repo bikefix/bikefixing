@@ -1592,7 +1592,7 @@ export function bindNewJobFormEvents(wrapper, ctx) {
         category: 'Repair',
         colorTheme: color,
         createdByRole: localFirst.state.role || 'customer',
-        jobContext: isBookingIntoOwnShop ? 'workshop' : 'personal',
+        jobContext: localFirst.state.role === 'customer' ? 'personal' : isBookingIntoOwnShop ? 'workshop' : 'personal',
         ...(chosenShopIdForJob ? { shopId: chosenShopIdForJob } : {}),
         ...(resolvedShopName ? { shopName: resolvedShopName } : {}),
         ...(targetShopPk ? { shopPublicKey: targetShopPk, ownerPublicKey: targetShopPk } : {}),

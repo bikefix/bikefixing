@@ -430,8 +430,10 @@ describe('Parts Catalogue, Pictures & Storefront Pages — parts UI, pricing & j
     }
 
     // 2. Cyclist (Customer): labeled breakdown omitting any £0.00 component, omitting price line if both £0.00,
-    //    and showing only item name + price in picker tiles
+    //    and showing only item name + price in picker tiles (seeded from shop's published storefront cache)
+    const cachedShopParts = JSON.parse(JSON.stringify(localFirst.workshopState.parts))
     localFirst.setRole('customer', { displayName: 'Ben Cyclist' })
+    localFirst.riderState.parts = cachedShopParts
     await localFirst.verifyShopItems(shopId, '')
     const custEl = document.createElement('div')
     const cleanupCust = renderJobsView(

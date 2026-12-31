@@ -97,7 +97,12 @@ export class ChatMethods {
     const thread =
       threadOrId && typeof threadOrId === 'object'
         ? threadOrId
-        : [...(this.state?.jobs || []), ...(this.state?.directChats || [])].find((entry) => entry.id === String(threadOrId || '').trim())
+        : (typeof this.findThreadAcrossDomains === 'function'
+            ? this.findThreadAcrossDomains(String(threadOrId || '').trim())?.thread
+            : null) ||
+          [...(this.state?.jobs || []), ...(this.state?.directChats || [])].find(
+            (entry) => entry.id === String(threadOrId || '').trim()
+          )
     if (!thread || !thread.chat || typeof thread.chat !== 'object') return 0
     const store = this._readChatReadAtStore()
     const myKey = String(this.CLIENT_ID || '')
@@ -120,7 +125,10 @@ export class ChatMethods {
     const thread =
       threadOrId && typeof threadOrId === 'object'
         ? threadOrId
-        : [...(this.state?.jobs || []), ...(this.state?.directChats || [])].find((entry) => {
+        : (typeof this.findThreadAcrossDomains === 'function'
+            ? this.findThreadAcrossDomains(String(threadOrId || '').trim())?.thread
+            : null) ||
+          [...(this.state?.jobs || []), ...(this.state?.directChats || [])].find((entry) => {
             const cleanId = String(threadOrId || '').trim()
             if (!entry) return false
             return (
@@ -153,12 +161,10 @@ export class ChatMethods {
     return true
   }
 
-  getUnreadChatCount() {
-    if (!this.state) return 0
+  _countUnreadMessagesInThreads(threads) {
     const store = this._readChatReadAtStore()
     const myKey = String(this.CLIENT_ID || '')
     let unread = 0
-
     const countThread = (thread) => {
       if (!thread || !thread.chat || typeof thread.chat !== 'object') return
       const readAt = Number(store[String(thread.id || '').trim()] || 0) || 0
@@ -173,12 +179,33 @@ export class ChatMethods {
         unread += 1
       })
     }
-
-    const role = this.state.role || null
-    const jobs = normalizeRole(role) ? this.getVisibleJobsForRole(role) : []
-    jobs.forEach(countThread)
-    ;(this.state.directChats || []).forEach(countThread)
+    ;(Array.isArray(threads) ? threads : []).forEach(countThread)
     return unread
+  }
+
+  getUnreadChatCountForRole(roleOverride) {
+    const role = normalizeRole(roleOverride)
+    if (!role) return 0
+    const domain = role === 'shop' ? 'workshop' : 'rider'
+    const domainState =
+      typeof this.getDomainState === 'function' ? this.getDomainState(domain) : this.state
+    if (!domainState) return 0
+    const jobs = this.getVisibleJobsForRole(role)
+    const directChats = Array.isArray(domainState.directChats) ? domainState.directChats : []
+    return this._countUnreadMessagesInThreads([...jobs, ...directChats])
+  }
+
+  getOtherRoleUnreadChatCount() {
+    const role = normalizeRole(this.state?.role)
+    if (role === 'shop') return this.getUnreadChatCountForRole('customer')
+    if (role === 'customer') return this.getUnreadChatCountForRole('shop')
+    return 0
+  }
+
+  getUnreadChatCount() {
+    const role = normalizeRole(this.state?.role)
+    if (!role) return 0
+    return this.getUnreadChatCountForRole(role)
   }
 
   getDirectChatShareUrl(chat) {

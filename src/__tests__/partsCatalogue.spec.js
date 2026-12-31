@@ -346,8 +346,10 @@ describe('Parts Catalogue, Pictures & Storefront Pages — parts catalogue', () 
       services: [{ id: 's1', title: 'Brake Tune', price: 20 }]
     })
 
-    // 1. Edit Bike (bikes list is customer/cyclist-only)
+    // 1. Edit Bike (bikes list is customer/cyclist-only; seed bike in riderState)
+    const riderBikeSeed = JSON.parse(JSON.stringify(bike))
     localFirst.setRole('customer', { displayName: 'Chris' })
+    localFirst.riderState.bikes = [{ ...riderBikeSeed, bikeContext: 'personal' }]
     const custBikeContainer = document.createElement('div')
     const cleanupCustBike = renderJobsView(custBikeContainer, {})
     custBikeContainer.querySelector(`[data-testid="btn-edit-bike-${bike.id}"]`).click()

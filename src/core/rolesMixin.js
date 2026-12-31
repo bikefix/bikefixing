@@ -165,26 +165,45 @@ export class RolesMethods {
 
   getNameForRole(rawRole) {
     const role = normalizeRole(rawRole)
-    const profile = this.state?.profile || {}
-    const roleNames = normalizeRoleNames(profile.roleNames)
-    const currentRole = normalizeRole(this.state?.role)
-    const currentDisplay = String(profile.displayName || '').trim()
     if (role === 'shop') {
+      const profile = this.workshopState?.profile || this.state?.profile || {}
+      const roleNames = normalizeRoleNames(profile.roleNames)
+      const currentDisplay = String(profile.displayName || '').trim()
       return (
         roleNames.shop ||
-        (currentRole === 'shop' && !isBlankOrGenericDisplayName(currentDisplay)
-          ? currentDisplay
-          : '') ||
+        (!isBlankOrGenericDisplayName(currentDisplay) ? currentDisplay : '') ||
         String(profile.ownerName || '').trim()
       )
     }
     if (role === 'customer') {
-      if (roleNames.customer) return roleNames.customer
-      if (currentRole === 'customer' && !isBlankOrGenericDisplayName(currentDisplay)) {
-        return currentDisplay
-      }
+      const profile = this.riderState?.profile || this.state?.profile || {}
+      const roleNames = normalizeRoleNames(profile.roleNames)
+      const currentDisplay = String(profile.displayName || '').trim()
+      return (
+        roleNames.customer ||
+        (!isBlankOrGenericDisplayName(currentDisplay) ? currentDisplay : '')
+      )
     }
     return ''
+  }
+
+  hasConfiguredWorkshop() {
+    const ws = this.workshopState
+    if (!ws) return false
+    const p = ws.profile || {}
+    if (String(p.shopName || '').trim() || String(p.shopId || '').trim()) return true
+    if (Array.isArray(ws.jobs) && ws.jobs.length > 0) return true
+    if (Array.isArray(ws.parts) && ws.parts.length > 0) return true
+    if (Array.isArray(ws.customers) && ws.customers.length > 0) return true
+    if (Array.isArray(ws.shopPages) && ws.shopPages.length > 0) return true
+    const wsSync =
+      typeof this.SyncManager?.getChannel === 'function'
+        ? this.SyncManager.getChannel('workshop')
+        : null
+    if (wsSync && (wsSync.isTargetEnabled('firestore') || wsSync.isTargetEnabled('localLan'))) {
+      return true
+    }
+    return false
   }
 
   setRole(rawRole, profileUpdates = {}) {
@@ -192,10 +211,105 @@ export class RolesMethods {
     if (rawRole !== null && !role) {
       throw new Error('Role must be "workshop" ("shop"), "rider" ("customer"), or null')
     }
-    const prevProfile = { ...(this.state.profile || {}) }
+    if (typeof this._ensureDomainStores === 'function') {
+      this._ensureDomainStores()
+    }
+    const prevRole = this._activeRole
+    this._activeRole = role
+    if (typeof localStorage !== 'undefined') {
+      try {
+        if (role) localStorage.setItem(STORAGE_KEYS.ACTIVE_ROLE, role)
+        else localStorage.removeItem(STORAGE_KEYS.ACTIVE_ROLE)
+      } catch {
+        // ignore storage errors
+      }
+    }
+
+    if (role === null) {
+      if (this.state) {
+        this.state.role = null
+      }
+      this.emitChange('role', { role: null, profile: this.state?.profile || {} })
+      return this.state
+    }
+
+    if (role === 'customer') {
+      this.state = this.riderState
+      this.state.role = 'customer'
+      const prevProfile = { ...(this.riderState.profile || {}) }
+      const prevRoleNames = normalizeRoleNames(prevProfile.roleNames)
+      const riderUpdates = {}
+      if (profileUpdates.displayName !== undefined) {
+        riderUpdates.displayName = String(profileUpdates.displayName || '').trim()
+      }
+      if (profileUpdates.phone !== undefined) {
+        riderUpdates.phone = String(profileUpdates.phone || '').trim()
+      }
+      if (profileUpdates.email !== undefined) {
+        riderUpdates.email = String(profileUpdates.email || '').trim()
+      }
+      const nextRoleNames =
+        profileUpdates.roleNames !== undefined
+          ? normalizeRoleNames({ customer: profileUpdates.roleNames?.customer || prevRoleNames.customer })
+          : { customer: prevRoleNames.customer }
+      const nextDisplay =
+        riderUpdates.displayName !== undefined ? riderUpdates.displayName : prevProfile.displayName || ''
+      if (!isBlankOrGenericDisplayName(nextDisplay)) {
+        nextRoleNames.customer = nextDisplay
+      }
+      this.riderState.profile = {
+        ...prevProfile,
+        ...riderUpdates,
+        roleNames: { customer: nextRoleNames.customer || '' }
+      }
+      if (typeof localStorage !== 'undefined') {
+        try {
+          const rsPrefs = this.riderState.allPreferences?.notificationPrefs
+          if (rsPrefs && typeof rsPrefs === 'object') {
+            localStorage.setItem(
+              STORAGE_KEYS.NOTIFICATION_PREFS,
+              JSON.stringify({
+                ready: rsPrefs.ready !== false,
+                awaitingCustomer: rsPrefs.awaitingCustomer !== false,
+                messages: rsPrefs.messages !== false,
+                bookingUpdates: rsPrefs.bookingUpdates !== false
+              })
+            )
+          } else {
+            localStorage.removeItem(STORAGE_KEYS.NOTIFICATION_PREFS)
+          }
+        } catch {
+          // ignore
+        }
+      }
+      const riderProfileChanged =
+        (prevProfile.displayName || '') !== (this.riderState.profile.displayName || '') ||
+        (prevProfile.phone || '') !== (this.riderState.profile.phone || '') ||
+        (prevProfile.email || '') !== (this.riderState.profile.email || '')
+      if (riderProfileChanged) {
+        this.recordUpdateEvent({
+          type: 'role_update',
+          role: 'customer',
+          profile: this.riderState.profile
+        })
+      }
+      if (typeof this.saveDomainState === 'function') {
+        this.saveDomainState('rider', !riderProfileChanged)
+      } else {
+        this.saveState(!riderProfileChanged)
+      }
+      this._visibleJobsCache = null
+      this._visibleBikesCache = null
+      this.emitChange('role', { role: 'customer', prevRole, profile: this.riderState.profile })
+      return this.state
+    }
+
+    // role === 'shop' (Workshop)
+    this.state = this.workshopState
+    this.state.role = 'shop'
+    const prevProfile = { ...(this.workshopState.profile || {}) }
     const prevStaffNames = normalizeStaffNames(prevProfile.staffNames)
     const prevRoleNames = normalizeRoleNames(prevProfile.roleNames)
-    this.state.role = role
     const mergedProfile = {
       ...prevProfile,
       ...profileUpdates
@@ -216,54 +330,63 @@ export class RolesMethods {
       const cleanCur = String(mergedProfile.currency || '').trim().toUpperCase()
       mergedProfile.currency = /^[A-Z]{3}$/.test(cleanCur) ? cleanCur : ''
     }
-    if (role === 'shop') {
-      const explicitShopName = String(profileUpdates.shopName ?? prevProfile.shopName ?? '').trim()
-      if (explicitShopName) {
-        mergedProfile.shopName = explicitShopName
-        mergedProfile.shopId =
-          profileUpdates.shopId ||
-          (profileUpdates.shopName
-            ? slugifyShopId(explicitShopName)
-            : prevProfile.shopId || slugifyShopId(explicitShopName))
-      } else if (profileUpdates.shopId !== undefined) {
-        mergedProfile.shopId = profileUpdates.shopId
-      }
-      if (profileUpdates.ownerName !== undefined) {
-        mergedProfile.ownerName = String(profileUpdates.ownerName || '').trim()
-      } else if (
-        explicitShopName &&
-        !String(prevProfile.ownerName || '').trim() &&
-        !isBlankOrGenericDisplayName(mergedProfile.displayName)
-      ) {
-        mergedProfile.ownerName = String(mergedProfile.displayName).trim()
-      }
-      const cleanShopName = String(mergedProfile.displayName || '').trim()
-      if (!isBlankOrGenericDisplayName(cleanShopName)) {
-        mergedRoleNames.shop = cleanShopName
-      } else if (mergedProfile.ownerName && !mergedRoleNames.shop) {
-        mergedRoleNames.shop = mergedProfile.ownerName
-      }
+    const explicitShopName = String(profileUpdates.shopName ?? prevProfile.shopName ?? '').trim()
+    if (explicitShopName) {
+      mergedProfile.shopName = explicitShopName
+      mergedProfile.shopId =
+        profileUpdates.shopId ||
+        (profileUpdates.shopName
+          ? slugifyShopId(explicitShopName)
+          : prevProfile.shopId || slugifyShopId(explicitShopName))
     } else if (profileUpdates.shopId !== undefined) {
       mergedProfile.shopId = profileUpdates.shopId
+    }
+    if (profileUpdates.ownerName !== undefined) {
+      mergedProfile.ownerName = String(profileUpdates.ownerName || '').trim()
+    } else if (
+      explicitShopName &&
+      !String(prevProfile.ownerName || '').trim() &&
+      !isBlankOrGenericDisplayName(mergedProfile.displayName)
+    ) {
+      mergedProfile.ownerName = String(mergedProfile.displayName).trim()
+    }
+    const cleanShopName = String(mergedProfile.displayName || '').trim()
+    if (!isBlankOrGenericDisplayName(cleanShopName)) {
+      mergedRoleNames.shop = cleanShopName
+    } else if (mergedProfile.ownerName && !mergedRoleNames.shop) {
+      mergedRoleNames.shop = mergedProfile.ownerName
     }
     if (mergedProfile.ownerName === undefined) {
       mergedProfile.ownerName = String(prevProfile.ownerName || '').trim()
     }
-    if (role === 'customer') {
-      const cleanName = String(mergedProfile.displayName || '').trim()
-      if (!isBlankOrGenericDisplayName(cleanName)) {
-        mergedRoleNames.customer = cleanName
-      }
-    }
     mergedProfile.staffNames = mergedStaffNames
     mergedProfile.roleNames = mergedRoleNames
-    this.state.profile = mergedProfile
+    this.workshopState.profile = mergedProfile
+    if (typeof localStorage !== 'undefined') {
+      try {
+        const wsPrefs = this.workshopState.allPreferences?.notificationPrefs
+        if (wsPrefs && typeof wsPrefs === 'object') {
+          localStorage.setItem(
+            STORAGE_KEYS.NOTIFICATION_PREFS,
+            JSON.stringify({
+              ready: wsPrefs.ready !== false,
+              awaitingCustomer: wsPrefs.awaitingCustomer !== false,
+              messages: wsPrefs.messages !== false,
+              bookingUpdates: wsPrefs.bookingUpdates !== false
+            })
+          )
+        } else {
+          localStorage.removeItem(STORAGE_KEYS.NOTIFICATION_PREFS)
+        }
+      } catch {
+        // ignore
+      }
+    }
     this.recordUpdateEvent({
       type: 'role_update',
-      role,
-      profile: this.state.profile
+      role: 'shop',
+      profile: this.workshopState.profile
     })
-    // Role and displayName are strictly device-local; only trigger remote sync if a shared shop profile field or staff directory actually changed
     const syncedProfileFields = [
       'shopName',
       'shopId',
@@ -283,12 +406,29 @@ export class RolesMethods {
     const staffDirectoryChanged =
       JSON.stringify(prevStaffNames) !== JSON.stringify(mergedStaffNames)
     const sharedProfileChanged =
-      role !== null &&
-      (staffDirectoryChanged ||
-        syncedProfileFields.some((k) => (prevProfile[k] || '') !== (mergedProfile[k] || '')))
-    this.saveState(!sharedProfileChanged)
-    this.emitChange('role', { role, profile: this.state.profile })
+      staffDirectoryChanged ||
+      syncedProfileFields.some((k) => (prevProfile[k] || '') !== (mergedProfile[k] || ''))
+    if (typeof this.saveDomainState === 'function') {
+      this.saveDomainState('workshop', !sharedProfileChanged)
+    } else {
+      this.saveState(!sharedProfileChanged)
+    }
+    this._visibleJobsCache = null
+    this._visibleBikesCache = null
+    this.emitChange('role', { role: 'shop', prevRole, profile: this.workshopState.profile })
     return this.state
+  }
+
+  switchRole(rawTargetRole) {
+    const targetRole = normalizeRole(rawTargetRole)
+    if (!targetRole) return this.state
+    const existingName = this.getNameForRole(targetRole)
+    const currentDisplay = String(this.state?.profile?.displayName || '').trim()
+    const profileUpdates = {}
+    if (!existingName && !isBlankOrGenericDisplayName(currentDisplay)) {
+      profileUpdates.displayName = currentDisplay
+    }
+    return this.setRole(targetRole, profileUpdates)
   }
 
   // ---------------------------------------------------------------------------
@@ -316,12 +456,11 @@ export class RolesMethods {
   }
 
   getMyWorkshopShopId() {
-    const profile = this.state?.profile || {}
+    const profile = this.workshopState?.profile || this.state?.profile || {}
     const explicit = String(profile.shopId || '').trim()
     if (explicit) return explicit
-    if (this.isWorkshopStaffRole()) {
-      return slugifyShopId(String(profile.shopName || '').trim())
-    }
+    const shopName = String(profile.shopName || '').trim()
+    if (shopName) return slugifyShopId(shopName)
     return ''
   }
 
@@ -391,36 +530,37 @@ export class RolesMethods {
     return job.jobContext
   }
 
-  getScopedSyncPayload(payload) {
-    const source = payload || this.getPayloadFromState()
-    if (!source || !Array.isArray(source.jobs)) return source
-    const role = normalizeRole(this.state?.role || source.role || null)
-    if (!role) return source
-    const wanted = role === 'shop' ? 'workshop' : 'personal'
-    const jobs = source.jobs.filter((job) => {
-      if (!job) return false
-      if (this.getJobContext(job) === wanted) return true
-      // Legacy jobs with no origin signals at all (pre-context data) travel
-      // with either sync channel rather than being dropped by scoping.
-      return (
-        !this.normalizeJobContext(job.jobContext) &&
-        !normalizeRole(job.createdByRole) &&
-        !String(job.shopId || '').trim() &&
-        !job.booking &&
-        !(job.sharing && job.sharing.enabled)
-      )
-    })
-    if (jobs.length === source.jobs.length) return source
-    return { ...source, jobs }
+  getScopedSyncPayload(payload, domainOverride = null) {
+    if (payload && typeof payload === 'object') {
+      return payload
+    }
+    const domain =
+      domainOverride ||
+      (typeof this.getActiveDomain === 'function'
+        ? this.getActiveDomain()
+        : normalizeRole(this.state?.role) === 'customer'
+          ? 'rider'
+          : 'workshop')
+    if (domain === 'rider' && typeof this.getRiderPayload === 'function') {
+      return this.getRiderPayload()
+    }
+    if (typeof this.getWorkshopPayload === 'function') {
+      return this.getWorkshopPayload()
+    }
+    return this.getPayloadFromState()
   }
 
   // Role-based job filtering for /jobs:
-  // - 'shop' (Workshop): ONLY workshop-context jobs (filtered by status tabs)
-  // - 'customer' (Rider): ONLY personal-context jobs (no shop queues/lists)
+  // - 'shop' (Workshop): ONLY workshopStore jobs
+  // - 'customer' (Rider): ONLY riderStore jobs
 
   getVisibleJobsForRole(roleOverride) {
     const role = normalizeRole(roleOverride || (this.state && this.state.role) || null)
-    const allJobs = (this.state && this.state.jobs) || []
+    if (!role) return []
+    const domain = role === 'shop' ? 'workshop' : 'rider'
+    const domainState =
+      typeof this.getDomainState === 'function' ? this.getDomainState(domain) : this.state
+    const allJobs = (domainState && domainState.jobs) || []
     const rev = this._stateRev || 0
     const myShopId = role === 'shop' ? this.getMyWorkshopShopId() : ''
     let cache = this._visibleJobsCache
@@ -442,9 +582,6 @@ export class RolesMethods {
       result = allJobs.filter((job) => {
         if (!job) return false
         if (this.getJobContext(job) === 'workshop') return true
-        // A job shared into / booked at my workshop is visible to my workshop
-        // even when it was stamped 'personal' on the originating customer
-        // device (device-relative job context).
         if (myShopId && String(job.shopId || '').trim() === myShopId && job.sharing?.enabled) return true
         return false
       })

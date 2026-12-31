@@ -2,8 +2,10 @@ import localFirst from '../../localFirst.js'
 import { formatUserError } from '../../core/errorMessages.js'
 
 export function bindRecoveryEvents(wrapper, ctx) {
+    const syncChan = () => (typeof ctx.getSyncChannel === 'function' ? ctx.getSyncChannel() : localFirst.SyncManager)
+
     wrapper.querySelector('#btn-generate-recovery-code')?.addEventListener('click', () => {
-      localFirst.SyncManager.generateRecoveryCode()
+      syncChan().generateRecoveryCode()
         .then(({ code, syncedTargets }) => {
           ctx.oneTimeRecoveryCode = code
           const syncNote =
@@ -90,10 +92,10 @@ export function bindRecoveryEvents(wrapper, ctx) {
       const targetKey = ctx.pendingRevokeTarget.publicKey
       ctx.revokeInProgress = true
       ctx.render()
-      localFirst.SyncManager.revokeDevice(targetKey, recoveryCode)
+      syncChan().revokeDevice(targetKey, recoveryCode)
         .then(() => {
-          localFirst.SyncManager.markDeviceRevoked(targetKey)
-          return localFirst.SyncManager.generateAndRotateMasterPassphrase().then(() => {
+          syncChan().markDeviceRevoked(targetKey)
+          return syncChan().generateAndRotateMasterPassphrase().then(() => {
             ctx.pendingRevokeTarget = null
             ctx.revokeInProgress = false
             ctx.setFeedback(

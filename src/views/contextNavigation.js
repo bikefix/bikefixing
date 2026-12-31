@@ -1,5 +1,5 @@
 import { getStatus } from '../localFirst.js'
-import { t } from '../i18n/index.js'
+import { t, tn } from '../i18n/index.js'
 import { preserveEmulatorQuery, roleIconFor, roleLabelFor } from './viewUtils.js'
 
 export function getBackNavigationTarget(pathname = '/', localFirst = null, options = {}) {
@@ -55,6 +55,19 @@ export function getContextNavigationItems(localFirst) {
     label: `${roleLabel} (${displayName})`,
     icon: roleIconFor(role),
     href: '/jobs?switchRole=1'
+  })
+
+  const otherRole = role === 'shop' ? 'customer' : 'shop'
+  const otherUnread =
+    typeof localFirst.getOtherRoleUnreadChatCount === 'function'
+      ? localFirst.getOtherRoleUnreadChatCount()
+      : 0
+  items.push({
+    id: 'switch-role',
+    label: roleLabelFor(otherRole),
+    icon: roleIconFor(otherRole),
+    targetRole: otherRole,
+    ...(otherUnread > 0 ? { badge: otherUnread } : {})
   })
 
   if (localFirst.isWorkshopStaffRole?.(role) || role === 'shop') {
@@ -180,6 +193,8 @@ function normalizeMenuItemForRender(item) {
     href: item.href ? preserveEmulatorQuery(item.href) : '',
     primary: Boolean(item.primary),
     danger: Boolean(item.danger),
+    badge: Number(item.badge || 0) > 0 ? Number(item.badge) : 0,
+    targetRole: item.targetRole || '',
     attrs: item.attrs && typeof item.attrs === 'object' ? item.attrs : null
   }
 }
@@ -211,8 +226,19 @@ function createContextNavigationItemEl(item) {
   el.setAttribute('data-menu-item-id', normalized.id)
   el.setAttribute(
     'aria-label',
-    normalized.id === 'role' ? `Switch role: ${normalized.label}` : normalized.label
+    normalized.id === 'role'
+      ? `Switch role: ${normalized.label}`
+      : normalized.id === 'switch-role' && normalized.badge > 0
+        ? t('nav.switch_to_role_unread', {
+            role: normalized.label,
+            unread: tn('nav.unread_messages', normalized.badge)
+          })
+        : normalized.label
   )
+
+  if (normalized.targetRole) {
+    el.setAttribute('data-target-role', normalized.targetRole)
+  }
 
   if (normalized.attrs) {
     Object.entries(normalized.attrs).forEach(([attr, val]) => {
@@ -231,6 +257,15 @@ function createContextNavigationItemEl(item) {
   const label = document.createElement('span')
   label.textContent = normalized.label
   el.appendChild(label)
+
+  if (normalized.badge > 0) {
+    const badge = document.createElement('span')
+    badge.className = 'context-nav-badge'
+    badge.setAttribute('data-testid', `nav-menu-${normalized.id}-badge`)
+    badge.setAttribute('aria-hidden', 'true')
+    badge.textContent = String(normalized.badge)
+    el.appendChild(badge)
+  }
 
   return el
 }

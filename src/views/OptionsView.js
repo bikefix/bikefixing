@@ -36,15 +36,22 @@ export function renderOptionsView(container, app) {
       .catch(() => {})
   }
 
-  function getOrderedRoleSections(activeRole) {
+  function getEffectiveRole() {
+    const raw = localFirst.state?.role || ''
+    if (!raw) return ''
+    if (typeof localFirst.isWorkshopStaffRole === 'function' && localFirst.isWorkshopStaffRole(raw)) {
+      return 'shop'
+    }
+    return raw === 'customer' || raw === 'shop' ? raw : ''
+  }
+
+  function getVisibleRoleSections(activeRole) {
     if (!activeRole) return ROLE_SECTIONS
-    const active = ROLE_SECTIONS.filter((s) => s.role === activeRole)
-    const rest = ROLE_SECTIONS.filter((s) => s.role !== activeRole)
-    return [...active, ...rest]
+    return ROLE_SECTIONS.filter((s) => s.role === activeRole)
   }
 
   function render() {
-    const activeRole = localFirst.state?.role || ''
+    const activeRole = getEffectiveRole()
     const opts = localFirst.getFeatureOptions()
     const instantPolicy =
       typeof localFirst.getInstantBookingPolicy === 'function'
@@ -56,7 +63,10 @@ export function renderOptionsView(container, app) {
     const syncScopes = localFirst.getFeatureOptionSyncScopes()
     const backHref = preserveEmulatorQuery('/jobs')
     const notifHref = preserveEmulatorQuery('/notifications')
-    const orderedSections = getOrderedRoleSections(activeRole)
+    const visibleSections = getVisibleRoleSections(activeRole)
+    const visibleDefs = activeRole
+      ? FEATURE_OPTION_DEFS.filter((d) => d.role === activeRole)
+      : FEATURE_OPTION_DEFS
 
     wrapper.innerHTML = `
       <div class="card edit-card" data-testid="options-view" style="max-width: 760px; margin: 16px auto;">
@@ -107,7 +117,7 @@ export function renderOptionsView(container, app) {
             </a>
           </div>
 
-          ${orderedSections
+          ${visibleSections
             .map((section) => {
               const items = FEATURE_OPTION_DEFS.filter((d) => d.role === section.role)
               const isCurrent = section.role === activeRole
@@ -235,11 +245,14 @@ export function renderOptionsView(container, app) {
 
     wrapper.querySelector('#btn-options-reset-all')?.addEventListener('click', () => {
       const updates = {}
-      FEATURE_OPTION_DEFS.forEach((d) => {
+      visibleDefs.forEach((d) => {
         updates[d.key] = false
       })
       localFirst.setFeatureOptions(updates)
-      if (typeof localFirst.setInstantBooking === 'function') {
+      if (
+        (!activeRole || activeRole === 'shop') &&
+        typeof localFirst.setInstantBooking === 'function'
+      ) {
         localFirst.setInstantBooking(false, { autoAcceptExisting: false })
       }
       feedbackMsg = 'All optional features turned OFF (minimal UI active).'
@@ -256,8 +269,16 @@ export function renderOptionsView(container, app) {
     })
   }
 
+  const unsubRole =
+    typeof localFirst.subscribe === 'function'
+      ? localFirst.subscribe((detail) => {
+          if (!disposed && detail?.type === 'role') render()
+        })
+      : null
+
   render()
   return () => {
     disposed = true
+    if (typeof unsubRole === 'function') unsubRole()
   }
 }

@@ -415,7 +415,10 @@ export class JobsMethods {
   }
 
   getPendingApprovalBookings() {
-    const allJobs = (this.state && Array.isArray(this.state.jobs) && this.state.jobs) || []
+    const allJobs =
+      (this.workshopState && Array.isArray(this.workshopState.jobs) && this.workshopState.jobs) ||
+      (this.state && Array.isArray(this.state.jobs) && this.state.jobs) ||
+      []
     return allJobs
       .filter(
         (j) =>

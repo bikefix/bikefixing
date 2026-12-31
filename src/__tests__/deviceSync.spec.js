@@ -83,10 +83,12 @@ describe('Sync, Encryption, LAN & Conflict Resolution — device sync, roles & c
     renderLoginView(loginContainer, {})
     loginContainer.querySelector('#btn-role-customer').click()
     expect(localFirst.state.role).toBe('customer')
-    expect(localFirst.state.profile.shopName).toBe('Bristol Bikefix')
-    expect(localFirst.state.profile.openingHours).toBe('Mon-Sat 09:00-18:00')
+    expect(localFirst.workshopState.profile.shopName).toBe('Bristol Bikefix')
+    expect(localFirst.state.profile.shopName).toBeUndefined()
+    expect(localFirst.workshopState.profile.openingHours).toBe('Mon-Sat 09:00-18:00')
 
     // When a device has NOT filled out a shop profile yet, Shop Owner setup opens and survives live sync
+    localStorage.clear()
     localFirst.resetState()
     localFirst.setRole('customer', { displayName: 'New User' })
     activeView = mountRoleSwitcher()

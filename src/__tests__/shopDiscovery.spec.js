@@ -193,6 +193,7 @@ describe('Public Shops, Map & Verification — map discovery & directory', () =>
     const camdenBundle = await localFirst.buildPublicShopShareBundle()
     const camdenSavedState = localFirst.getPayloadFromState()
 
+    localStorage.clear()
     localFirst.resetState()
     CryptoKeys._cachedKeyPair = null
     localFirst.setRole('shop', {
@@ -330,6 +331,7 @@ describe('Public Shops, Map & Verification — map discovery & directory', () =>
     })
     const alphaBundle = await localFirst.buildPublicShopShareBundle()
 
+    localStorage.clear()
     localFirst.resetState()
     CryptoKeys._cachedKeyPair = null
     localFirst.setRole('shop', {
@@ -348,6 +350,7 @@ describe('Public Shops, Map & Verification — map discovery & directory', () =>
     })
     const betaBundle = await localFirst.buildPublicShopShareBundle()
 
+    localStorage.clear()
     localFirst.resetState()
     localFirst.setRole('customer', { displayName: 'Casey Rider' })
 

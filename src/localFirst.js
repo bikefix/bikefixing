@@ -22,7 +22,6 @@ import {
   normalizeJobStatus,
   getStatus,
   getJobPricingBreakdown,
-  STORAGE_KEY,
   CURRENT_YEAR,
   slugifyShopId,
   isBlankOrGenericDisplayName,
@@ -48,7 +47,8 @@ import {
   DEFAULT_FEATURE_OPTIONS,
   FEATURE_OPTION_DEFS
 } from './core/constants.js'
-import { createInitialState } from './core/stateSchema.js'
+import { createInitialWorkshopState, createInitialRiderState } from './core/stateSchema.js'
+import { riderPlacesStore } from './core/riderPlacesStore.js'
 import { PartsCatalogueMethods } from './core/partsCatalogueMixin.js'
 import { PublicShopsMethods } from './core/publicShopsMixin.js'
 import { ShopPagesMethods } from './core/shopPagesMixin.js'
@@ -108,7 +108,6 @@ class LocalFirstCore extends EventTarget {
     migrationFailures.forEach(({ legacyKey, error }) => {
       logger.warn(`Could not migrate legacy storage key "${legacyKey}":`, error)
     })
-    this.STORAGE_KEY = STORAGE_KEY
     this.CURRENT_YEAR = CURRENT_YEAR
     this.COLOR_PALETTE = COLOR_PALETTE
     this.CryptoKeys = CryptoKeys
@@ -129,12 +128,109 @@ class LocalFirstCore extends EventTarget {
           localStorage.getItem(LEGACY_STORAGE_KEYS.STORAGE_ENGINE))) ||
       'localStorage'
     this.CLIENT_ID = this._initClientId()
-    this.state = createInitialState()
+    this.workshopState = createInitialWorkshopState()
+    this.workshopState.role = null
+    this.riderState = createInitialRiderState()
+    this._activeRole = null
+    this.state = this.workshopState
     this._saveStateDebounceTimer = null
     this._lastKnownJobServiceIds = new Map()
+    this._lastLoadedWorkshopJson = null
+    this._lastLoadedRiderJson = null
+    this._suppressPlacesSync = false
+    this._ensurePlacesSyncSubscription()
     this._setupNotificationService()
     this._setupSyncTargets()
     this._setupSyncManager()
+  }
+
+  _ensureDomainStores() {
+    if (!this.workshopState) this.workshopState = createInitialWorkshopState()
+    if (!this.riderState) this.riderState = createInitialRiderState()
+  }
+
+  _ensurePlacesSyncSubscription() {
+    if (this._placesUnsub) return
+    this._placesUnsub = riderPlacesStore.subscribe(() => {
+      if (this._suppressPlacesSync) return
+      this._ensureDomainStores()
+      const data = riderPlacesStore.exportSyncData()
+      this.riderState.savedPlaces = data.savedPlaces
+      this.riderState.deletedPlaceIds = data.deletedPlaceIds
+      this.riderState.savedRoutes = data.savedRoutes
+      this.riderState.deletedRouteIds = data.deletedRouteIds
+      this.riderState.savedTrails = data.savedTrails
+      this.riderState.deletedTrailIds = data.deletedTrailIds
+      this.riderState.updatedAt = Date.now()
+      this.saveDomainState('rider', false)
+    })
+  }
+
+  getActiveDomain() {
+    const role = normalizeRole(this._activeRole !== undefined ? this._activeRole : this.state?.role)
+    if (role === 'customer') return 'rider'
+    if (role === 'shop') return 'workshop'
+    return null
+  }
+
+  getDomainState(domain) {
+    this._ensureDomainStores()
+    return domain === 'rider' ? this.riderState : this.workshopState
+  }
+
+  get STORAGE_KEY() {
+    return this.getActiveStorageKey()
+  }
+
+  getActiveStorageKey() {
+    return this.getActiveDomain() === 'rider'
+      ? STORAGE_KEYS.RIDER_STATE
+      : STORAGE_KEYS.WORKSHOP_STATE
+  }
+
+  getAllSharedThreadsAcrossDomains() {
+    this._ensureDomainStores()
+    const out = []
+    const addFrom = (st, domain) => {
+      if (!st) return
+      ;(Array.isArray(st.jobs) ? st.jobs : []).forEach((job) => {
+        if (job && job.sharing && job.sharing.enabled) {
+          out.push({ thread: job, domain, kind: 'job' })
+        }
+      })
+      ;(Array.isArray(st.directChats) ? st.directChats : []).forEach((dc) => {
+        if (dc && dc.sharing && dc.sharing.enabled) {
+          out.push({ thread: dc, domain, kind: 'direct' })
+        }
+      })
+    }
+    addFrom(this.workshopState, 'workshop')
+    addFrom(this.riderState, 'rider')
+    return out
+  }
+
+  findThreadAcrossDomains(idOrDocId) {
+    const clean = String(idOrDocId || '').trim()
+    if (!clean) return null
+    this._ensureDomainStores()
+    const matchThread = (entry) =>
+      entry &&
+      (entry.id === clean ||
+        (entry.sharing &&
+          (entry.sharing.docId === clean || entry.sharing.collection === clean)))
+    const search = (st, domain) => {
+      if (!st) return null
+      const job = (Array.isArray(st.jobs) ? st.jobs : []).find(matchThread)
+      if (job) return { thread: job, domain, kind: 'job' }
+      const dc = (Array.isArray(st.directChats) ? st.directChats : []).find(matchThread)
+      if (dc) return { thread: dc, domain, kind: 'direct' }
+      return null
+    }
+    const active = this.getActiveDomain()
+    if (active === 'rider') {
+      return search(this.riderState, 'rider') || search(this.workshopState, 'workshop')
+    }
+    return search(this.workshopState, 'workshop') || search(this.riderState, 'rider')
   }
 
   _initClientId() {
@@ -228,6 +324,16 @@ class LocalFirstCore extends EventTarget {
     if (
       this.SyncTargets &&
       this.SyncTargets.Firestore &&
+      typeof this.SyncTargets.Firestore.stopAllLiveSyncs === 'function'
+    ) {
+      this.SyncTargets.Firestore.stopAllLiveSyncs()
+      if (typeof this.SyncTargets.Firestore.stopAllPerHabitLiveSyncs === 'function') {
+        this.SyncTargets.Firestore.stopAllPerHabitLiveSyncs()
+      }
+      this.SyncTargets.Firestore.lastSentCiphertext = null
+    } else if (
+      this.SyncTargets &&
+      this.SyncTargets.Firestore &&
       typeof this.SyncTargets.Firestore.stopLiveSync === 'function'
     ) {
       this.SyncTargets.Firestore.stopLiveSync()
@@ -249,9 +355,85 @@ class LocalFirstCore extends EventTarget {
     this._setupSyncManager()
     this._idbHydrated = false
     this._lastLoadedRawJson = null
+    this._lastLoadedWorkshopJson = null
+    this._lastLoadedRiderJson = null
     this._lastKnownJobServiceIds = new Map()
-    this.state = createInitialState()
+    this._suppressPlacesSync = true
+    try {
+      riderPlacesStore.clearAll({ silent: true })
+    } finally {
+      this._suppressPlacesSync = false
+    }
+    this.workshopState = createInitialWorkshopState()
+    this.workshopState.role = null
+    this.riderState = createInitialRiderState()
+    this._activeRole = null
+    this.state = this.workshopState
+    this._visibleJobsCache = null
+    this._visibleBikesCache = null
     this.emitChange('reset')
+  }
+
+  clearWorkshopData({ disconnectSync = true } = {}) {
+    this._ensureDomainStores()
+    if (disconnectSync) {
+      if (this.SyncManager?.getChannel) {
+        const wsChan = this.SyncManager.getChannel('workshop')
+        wsChan.clearWriteDebounce?.()
+        wsChan.settings.enabledTargets = []
+        wsChan.settings.passphrase = ''
+        wsChan.saveSyncSettings?.()
+      }
+      this.SyncTargets?.Firestore?.getChannel?.('workshop')?.stopLiveSync?.()
+      this.SyncTargets?.LocalLAN?.stopLiveSync?.()
+      this.stopShopBookingInboxListener?.()
+      if (typeof localStorage !== 'undefined') {
+        [
+          STORAGE_KEYS.SYNC_CODE,
+          STORAGE_KEYS.SYNC_PASSPHRASE,
+          STORAGE_KEYS.SYNC_TARGETS,
+          STORAGE_KEYS.SYNC_SHARE_MODE,
+          STORAGE_KEYS.LAST_SYNCED_AT,
+          STORAGE_KEYS.DEVICE_REGISTRY,
+          STORAGE_KEYS.RECOVERY_CODE_HASH,
+          STORAGE_KEYS.WRAPPED_OWNER_KEY,
+          STORAGE_KEYS.LAN_SYNC_URL
+        ].forEach((k) => {
+          try {
+            localStorage.removeItem(k)
+          } catch {
+            // ignore
+          }
+        })
+      }
+    }
+    this.workshopState = createInitialWorkshopState()
+    this._lastLoadedWorkshopJson = null
+    if (typeof localStorage !== 'undefined') {
+      try {
+        localStorage.removeItem(STORAGE_KEYS.WORKSHOP_STATE)
+      } catch {
+        // ignore
+      }
+    }
+    if (typeof indexedDB !== 'undefined' && this.IndexedDBDriver?.removeItem) {
+      this.IndexedDBDriver.removeItem(STORAGE_KEYS.WORKSHOP_STATE).catch(() => {})
+    }
+    if (this._activeRole === 'shop') {
+      this._activeRole = 'customer'
+      this.state = this.riderState
+      this.state.role = 'customer'
+      if (typeof localStorage !== 'undefined') {
+        try {
+          localStorage.setItem(STORAGE_KEYS.ACTIVE_ROLE, 'customer')
+        } catch {
+          // ignore
+        }
+      }
+    }
+    this._visibleJobsCache = null
+    this._visibleBikesCache = null
+    this.emitChange('workshop_cleared', { role: this._activeRole })
   }
 
   pruneUpdateLog(maxAgeMs = 24 * 60 * 60 * 1000) {
@@ -599,150 +781,474 @@ class LocalFirstCore extends EventTarget {
     return assembleBucketsIntoPayloadCore(bucketMap, this.CURRENT_YEAR)
   }
 
-  getPayloadFromState() {
-    const deleted =
-      this.state && this.state.deletedJobIds ? this.state.deletedJobIds : []
-    const deletedBikes =
-      this.state && this.state.deletedBikeIds ? this.state.deletedBikeIds : []
-    const deletedCustomers =
-      this.state && this.state.deletedCustomerIds ? this.state.deletedCustomerIds : []
-    const deletedParts =
-      this.state && this.state.deletedPartIds ? this.state.deletedPartIds : []
-    const deletedShopPages =
-      this.state && this.state.deletedShopPageIds ? this.state.deletedShopPageIds : []
-    const jobs = this.state && Array.isArray(this.state.jobs) ? this.state.jobs : []
-    const bikes = this.state && this.state.bikes ? this.state.bikes : []
-    const customers =
-      this.state && Array.isArray(this.state.customers) ? this.state.customers : []
-    const parts = this.state && Array.isArray(this.state.parts) ? this.state.parts : []
-    const shopPages =
-      this.state && Array.isArray(this.state.shopPages) ? this.state.shopPages : []
-    const updateLog = this.pruneUpdateLog()
-    const serializedJobs = jobs.map((h) => this._serializeHabit(h))
-    const serializedBikes = bikes.map((b) => this._serializeBike(b)).filter(Boolean)
-    const serializedCustomers = customers.map((c) => this._serializeCustomer(c)).filter(Boolean)
-    const serializedParts = parts.map((p) => this._serializePart(p)).filter(Boolean)
-    const serializedShopPages = shopPages.map((sp) => this._serializeShopPage(sp)).filter(Boolean)
+  _buildJobsArrayForPayload(jobs) {
+    return (Array.isArray(jobs) ? jobs : []).map((h) => this._serializeHabit(h))
+  }
+
+  _buildAllPreferencesForDomain(domainState, domain) {
+    const basePrefs =
+      domainState && domainState.allPreferences
+        ? { ...domainState.allPreferences }
+        : {
+            sortOrder: 'manual',
+            sortReverse: false,
+            showStreak: false,
+            showCount: true,
+            showDuration: false,
+            description: ''
+          }
+    const syncedFeatureOpts = this._serializeFeatureOptionsForSync(domain)
+    if (syncedFeatureOpts) {
+      basePrefs.featureOptions = syncedFeatureOpts
+    } else {
+      delete basePrefs.featureOptions
+    }
+    return basePrefs
+  }
+
+  getWorkshopPayload() {
+    this._ensureDomainStores()
+    const ws = this.workshopState
+    const deleted = ws.deletedJobIds || []
+    const deletedBikes = ws.deletedBikeIds || []
+    const deletedCustomers = ws.deletedCustomerIds || []
+    const deletedParts = ws.deletedPartIds || []
+    const deletedShopPages = ws.deletedShopPageIds || []
+    const serializedJobs = this._buildJobsArrayForPayload(ws.jobs)
+    const serializedBikes = (ws.bikes || []).map((b) => this._serializeBike(b)).filter(Boolean)
+    const serializedCustomers = (ws.customers || []).map((c) => this._serializeCustomer(c)).filter(Boolean)
+    const serializedParts = (ws.parts || []).map((p) => this._serializePart(p)).filter(Boolean)
+    const serializedShopPages = (ws.shopPages || []).map((sp) => this._serializeShopPage(sp)).filter(Boolean)
+    const cutoff = Date.now() - 24 * 60 * 60 * 1000
+    const updateLog = (Array.isArray(ws.updateLog) ? ws.updateLog : []).filter(
+      (evt) => evt && typeof evt.timestamp === 'number' && evt.timestamp >= cutoff
+    )
     return {
       version: 3,
-      updatedAt:
-        this.state && typeof this.state.updatedAt === 'number'
-          ? this.state.updatedAt
-          : 0,
-      role: this.state ? this.state.role || null : null,
-      profile:
-        this.state && this.state.profile
-          ? { ...this.state.profile }
-          : {
-              displayName: '',
-              ownerName: '',
-              shopName: '',
-              shopId: '',
-              phone: '',
-              email: '',
-              openingHours: ''
-            },
-      customerLocation: this.getCustomerLocation(),
+      domain: 'workshop',
+      updatedAt: typeof ws.updatedAt === 'number' ? ws.updatedAt : 0,
+      role: this._activeRole === 'shop' ? 'shop' : (ws.role || null),
+      profile: ws.profile
+        ? { ...ws.profile }
+        : {
+            displayName: '',
+            ownerName: '',
+            shopName: '',
+            shopId: '',
+            phone: '',
+            email: '',
+            openingHours: ''
+          },
       bikes: serializedBikes,
       deletedBikeIds: deletedBikes.length > 0 ? Array.from(new Set(deletedBikes)) : [],
       customers: serializedCustomers,
-      deletedCustomerIds:
-        deletedCustomers.length > 0 ? Array.from(new Set(deletedCustomers)) : [],
+      deletedCustomerIds: deletedCustomers.length > 0 ? Array.from(new Set(deletedCustomers)) : [],
       parts: serializedParts,
       privateParts:
-        this.state && this.state.privateParts && typeof this.state.privateParts === 'object'
-          ? { ...this.state.privateParts }
-          : {},
+        ws.privateParts && typeof ws.privateParts === 'object' ? { ...ws.privateParts } : {},
       deletedPartIds: deletedParts.length > 0 ? Array.from(new Set(deletedParts)) : [],
       shopPages: serializedShopPages,
-      deletedShopPageIds:
-        deletedShopPages.length > 0 ? Array.from(new Set(deletedShopPages)) : [],
+      deletedShopPageIds: deletedShopPages.length > 0 ? Array.from(new Set(deletedShopPages)) : [],
       jobs: serializedJobs,
       deletedJobIds: deleted.length > 0 ? Array.from(new Set(deleted)) : [],
-      ...(Array.isArray(this.state?.directChats) && this.state.directChats.length > 0
-        ? { directChats: this.state.directChats.map((dc) => this._serializeDirectChat(dc)).filter(Boolean) }
+      ...(Array.isArray(ws.directChats) && ws.directChats.length > 0
+        ? { directChats: ws.directChats.map((dc) => this._serializeDirectChat(dc)).filter(Boolean) }
         : {}),
-      ...(Array.isArray(this.state?.deletedDirectChatIds) && this.state.deletedDirectChatIds.length > 0
-        ? { deletedDirectChatIds: Array.from(new Set(this.state.deletedDirectChatIds)) }
+      ...(Array.isArray(ws.deletedDirectChatIds) && ws.deletedDirectChatIds.length > 0
+        ? { deletedDirectChatIds: Array.from(new Set(ws.deletedDirectChatIds)) }
         : {}),
       updateLog,
-      remoteHashHistory:
-        this.state && this.state.remoteHashHistory
-          ? this.state.remoteHashHistory.slice(0, 30)
-          : [],
-      lanSyncDiscovery: normalizeLanSyncDiscovery(this.state?.lanSyncDiscovery),
-      selectedJobId:
-        this.state && (this.state.selectedJobId || this.state.selectedHabitId)
-          ? this.state.selectedJobId || this.state.selectedHabitId
-          : 'all',
-      selectedYear:
-        this.state && this.state.selectedYear ? this.state.selectedYear : this.CURRENT_YEAR,
-      showQuickLogOnStartup:
-        this.state && this.state.showQuickLogOnStartup
-          ? this.state.showQuickLogOnStartup
-          : false,
-      backgroundSync: Boolean(this.state && this.state.backgroundSync),
-      dayBoundaryMode:
-        this.state && this.state.dayBoundaryMode ? this.state.dayBoundaryMode : 'midnight',
-      allPreferences: (() => {
-        const basePrefs =
-          this.state && this.state.allPreferences
-            ? { ...this.state.allPreferences }
-            : {
-                sortOrder: 'manual',
-                sortReverse: false,
-                showStreak: false,
-                showCount: true,
-                showDuration: false,
-                description: ''
-              }
-        const syncedFeatureOpts = this._serializeFeatureOptionsForSync()
-        if (syncedFeatureOpts) {
-          basePrefs.featureOptions = syncedFeatureOpts
-        } else {
-          delete basePrefs.featureOptions
-        }
-        return basePrefs
-      })()
+      remoteHashHistory: ws.remoteHashHistory ? ws.remoteHashHistory.slice(0, 30) : [],
+      lanSyncDiscovery: normalizeLanSyncDiscovery(ws.lanSyncDiscovery),
+      selectedJobId: ws.selectedJobId || ws.selectedHabitId || 'all',
+      selectedYear: ws.selectedYear || this.CURRENT_YEAR,
+      showQuickLogOnStartup: Boolean(ws.showQuickLogOnStartup),
+      backgroundSync: Boolean(ws.backgroundSync),
+      dayBoundaryMode: ws.dayBoundaryMode || 'midnight',
+      allPreferences: this._buildAllPreferencesForDomain(ws, 'workshop')
     }
   }
 
-  applyPayloadToState(parsed) {
-    if (!parsed) return
-    this._lastLoadedRawJson = null
-    if (!this.state) this.state = createInitialState()
-
-    if (parsed.role !== undefined) {
-      this.state.role = parsed.role === null ? null : normalizeRole(parsed.role)
+  getRiderPayload() {
+    this._ensureDomainStores()
+    const rs = this.riderState
+    const deleted = rs.deletedJobIds || []
+    const deletedBikes = rs.deletedBikeIds || []
+    const serializedJobs = this._buildJobsArrayForPayload(rs.jobs)
+    const serializedBikes = (rs.bikes || []).map((b) => this._serializeBike(b)).filter(Boolean)
+    const cutoff = Date.now() - 24 * 60 * 60 * 1000
+    const updateLog = (Array.isArray(rs.updateLog) ? rs.updateLog : []).filter(
+      (evt) => evt && typeof evt.timestamp === 'number' && evt.timestamp >= cutoff
+    )
+    const placesData = riderPlacesStore.exportSyncData()
+    const savedPlaces = placesData.savedPlaces
+    const deletedPlaceIds = placesData.deletedPlaceIds
+    const savedRoutes = placesData.savedRoutes
+    const deletedRouteIds = placesData.deletedRouteIds
+    const savedTrails = placesData.savedTrails
+    const deletedTrailIds = placesData.deletedTrailIds
+    rs.savedPlaces = savedPlaces
+    rs.deletedPlaceIds = deletedPlaceIds
+    rs.savedRoutes = savedRoutes
+    rs.deletedRouteIds = deletedRouteIds
+    rs.savedTrails = savedTrails
+    rs.deletedTrailIds = deletedTrailIds
+    const rp = rs.profile || {}
+    const loc = rs.customerLocation || {}
+    return {
+      version: 3,
+      domain: 'rider',
+      updatedAt: typeof rs.updatedAt === 'number' ? rs.updatedAt : 0,
+      role: 'customer',
+      profile: {
+        displayName: String(rp.displayName || '').trim(),
+        phone: String(rp.phone || '').trim(),
+        email: String(rp.email || '').trim(),
+        roleNames: {
+          customer: String(rp.roleNames?.customer || '').trim()
+        }
+      },
+      customerLocation: {
+        geohash: normalizeGeohash(loc.geohash || '', 8),
+        autoUpdateOnVisit: Boolean(loc.autoUpdateOnVisit),
+        autoDownloadNearby: Boolean(loc.autoDownloadNearby),
+        radiusKm: Number(loc.radiusKm) > 0 ? Number(loc.radiusKm) : 15,
+        updatedAt: typeof loc.updatedAt === 'number' ? loc.updatedAt : 0
+      },
+      bikes: serializedBikes,
+      deletedBikeIds: deletedBikes.length > 0 ? Array.from(new Set(deletedBikes)) : [],
+      jobs: serializedJobs,
+      deletedJobIds: deleted.length > 0 ? Array.from(new Set(deleted)) : [],
+      ...(Array.isArray(rs.directChats) && rs.directChats.length > 0
+        ? { directChats: rs.directChats.map((dc) => this._serializeDirectChat(dc)).filter(Boolean) }
+        : {}),
+      ...(Array.isArray(rs.deletedDirectChatIds) && rs.deletedDirectChatIds.length > 0
+        ? { deletedDirectChatIds: Array.from(new Set(rs.deletedDirectChatIds)) }
+        : {}),
+      savedPlaces,
+      deletedPlaceIds,
+      savedRoutes,
+      deletedRouteIds,
+      savedTrails,
+      deletedTrailIds,
+      updateLog,
+      remoteHashHistory: rs.remoteHashHistory ? rs.remoteHashHistory.slice(0, 30) : [],
+      selectedJobId: rs.selectedJobId || rs.selectedHabitId || 'all',
+      selectedYear: rs.selectedYear || this.CURRENT_YEAR,
+      showQuickLogOnStartup: Boolean(rs.showQuickLogOnStartup),
+      backgroundSync: Boolean(rs.backgroundSync),
+      dayBoundaryMode: rs.dayBoundaryMode || 'midnight',
+      allPreferences: this._buildAllPreferencesForDomain(rs, 'rider')
     }
+  }
+
+  getPayloadFromState() {
+    if (this.getActiveDomain() === 'rider') {
+      return this.getRiderPayload()
+    }
+    return this.getWorkshopPayload()
+  }
+
+  _restoreJobsIntoTargetState(targetState, parsed) {
+    const incomingDeleted = parsed.deletedJobIds || parsed.deletedHabitIds || []
+    if (incomingDeleted.length > 0) {
+      targetState.deletedJobIds = Array.from(
+        new Set([...(targetState.deletedJobIds || []), ...incomingDeleted])
+      )
+    }
+    const deletedSet =
+      targetState.deletedJobIds && targetState.deletedJobIds.length > 0
+        ? new Set(targetState.deletedJobIds)
+        : null
+    let rawJobs = Array.isArray(parsed.jobs)
+      ? parsed.jobs
+      : Array.isArray(parsed.habits)
+        ? parsed.habits
+        : []
+    if (deletedSet) {
+      rawJobs = rawJobs.filter((h) => h && h.id && !deletedSet.has(h.id))
+    }
+    const prevState = this.state
+    this.state = targetState
+    try {
+      targetState.jobs = rawJobs.map((h) => this._restoreSingleJob(h))
+    } finally {
+      this.state = prevState
+    }
+    if (!this._lastKnownJobServiceIds) this._lastKnownJobServiceIds = new Map()
+    targetState.jobs.forEach((j) => {
+      if (!j || !j.id) return
+      const svcIds = new Set(
+        (Array.isArray(j.services) ? j.services : []).map((s) => s && s.id).filter(Boolean)
+      )
+      this._lastKnownJobServiceIds.set(j.id, svcIds)
+    })
+  }
+
+  _restoreDirectChatsIntoTargetState(targetState, parsed) {
+    const incomingDeletedDirect = parsed.deletedDirectChatIds || []
+    if (incomingDeletedDirect.length > 0) {
+      targetState.deletedDirectChatIds = Array.from(
+        new Set([...(targetState.deletedDirectChatIds || []), ...incomingDeletedDirect])
+      )
+    }
+    const deletedDirectSet =
+      targetState.deletedDirectChatIds && targetState.deletedDirectChatIds.length > 0
+        ? new Set(targetState.deletedDirectChatIds)
+        : null
+    let rawDirectChats = Array.isArray(parsed.directChats) ? parsed.directChats : []
+    if (deletedDirectSet) {
+      rawDirectChats = rawDirectChats.filter(
+        (dc) =>
+          dc &&
+          dc.id &&
+          !deletedDirectSet.has(dc.id) &&
+          !(dc.sharing?.docId && deletedDirectSet.has(dc.sharing.docId)) &&
+          !(dc.sharing?.collection && deletedDirectSet.has(dc.sharing.collection))
+      )
+    }
+    targetState.directChats = rawDirectChats
+      .map((dc) => this._serializeDirectChat(dc))
+      .filter(Boolean)
+  }
+
+  _mergeRemoteHashes(targetState, hashes) {
+    if (!Array.isArray(hashes)) return
+    const mergedHashes = []
+    const seenHashes = new Set()
+    ;[...(targetState.remoteHashHistory || []), ...hashes].forEach((item) => {
+      const hashStr =
+        typeof item === 'string' ? item : item && typeof item.hash === 'string' ? item.hash : ''
+      if (!hashStr || seenHashes.has(hashStr)) return
+      seenHashes.add(hashStr)
+      mergedHashes.push(hashStr)
+    })
+    targetState.remoteHashHistory = mergedHashes.slice(-50)
+  }
+
+  _applyPreferencesIntoTargetState(targetState, parsed, domain) {
+    if (!parsed.allPreferences || typeof parsed.allPreferences !== 'object') return
+    const existingLocalStore = this._readFeatureOptionStore(domain)
+    targetState.allPreferences = {
+      ...(targetState.allPreferences || {
+        sortOrder: 'manual',
+        sortReverse: false,
+        showStreak: false,
+        showCount: true,
+        showDuration: false,
+        description: ''
+      }),
+      ...parsed.allPreferences
+    }
+    const syncedNotif = targetState.allPreferences.notificationPrefs
+    if (
+      syncedNotif &&
+      typeof syncedNotif === 'object' &&
+      typeof localStorage !== 'undefined' &&
+      this.getActiveDomain() === domain
+    ) {
+      try {
+        localStorage.setItem(
+          STORAGE_KEYS.NOTIFICATION_PREFS,
+          JSON.stringify({
+            ready: syncedNotif.ready !== false,
+            awaitingCustomer: syncedNotif.awaitingCustomer !== false,
+            messages: syncedNotif.messages !== false,
+            bookingUpdates: syncedNotif.bookingUpdates !== false
+          })
+        )
+      } catch {
+        // ignore storage errors
+      }
+    }
+    const incomingFeatureOpts = parsed.allPreferences.featureOptions
+    const mergedStore = this._normalizeFeatureOptionStore(existingLocalStore)
+    if (incomingFeatureOpts && typeof incomingFeatureOpts === 'object') {
+      const inScopes =
+        incomingFeatureOpts.syncScopes && typeof incomingFeatureOpts.syncScopes === 'object'
+          ? incomingFeatureOpts.syncScopes
+          : {}
+      const inTs =
+        incomingFeatureOpts.keyUpdatedAt && typeof incomingFeatureOpts.keyUpdatedAt === 'object'
+          ? incomingFeatureOpts.keyUpdatedAt
+          : {}
+      Object.keys(DEFAULT_FEATURE_OPTIONS).forEach((k) => {
+        const isIncomingSynced = inScopes[k] === 'sync' && incomingFeatureOpts[k] !== undefined
+        if (!isIncomingSynced) return
+        const rTs = Number(inTs[k] || incomingFeatureOpts.updatedAt || 0) || 0
+        const lTs = Number(mergedStore.keyUpdatedAt[k] || 0) || 0
+        if (mergedStore.syncScopes[k] === 'sync') {
+          if (rTs >= lTs) {
+            mergedStore.values[k] = Boolean(incomingFeatureOpts[k])
+            mergedStore.keyUpdatedAt[k] = Math.max(lTs, rTs)
+          }
+        } else if (lTs === 0) {
+          mergedStore.values[k] = Boolean(incomingFeatureOpts[k])
+          mergedStore.syncScopes[k] = 'sync'
+          mergedStore.keyUpdatedAt[k] = rTs
+        }
+      })
+      mergedStore.updatedAt = Math.max(
+        Number(mergedStore.updatedAt || 0) || 0,
+        Number(incomingFeatureOpts.updatedAt || 0) || 0
+      )
+    }
+    this._persistFeatureOptionStore(mergedStore, domain)
+  }
+
+  applyRiderPayload(parsed, { emit = true } = {}) {
+    if (!parsed) return
+    this._ensureDomainStores()
+    this._lastLoadedRiderJson = null
+    const rs = this.riderState
+    rs.domain = 'rider'
+    rs.role = 'customer'
+    if (this._activeRole === null && normalizeRole(parsed.role) === 'customer') {
+      this._activeRole = 'customer'
+      this.state = this.riderState
+    }
+
+    if (parsed.profile && typeof parsed.profile === 'object') {
+      const roleNames = normalizeRoleNames(parsed.profile.roleNames)
+      const displayName = String(parsed.profile.displayName || '').trim()
+      if (!isBlankOrGenericDisplayName(displayName) && !roleNames.customer) {
+        roleNames.customer = displayName
+      }
+      rs.profile = {
+        displayName,
+        phone: String(parsed.profile.phone || '').trim(),
+        email: String(parsed.profile.email || '').trim(),
+        roleNames: { customer: roleNames.customer || '' }
+      }
+    }
+
+    if (parsed.customerLocation && typeof parsed.customerLocation === 'object') {
+      rs.customerLocation = {
+        geohash: normalizeGeohash(parsed.customerLocation.geohash || '', 8),
+        autoUpdateOnVisit: Boolean(parsed.customerLocation.autoUpdateOnVisit),
+        autoDownloadNearby: Boolean(parsed.customerLocation.autoDownloadNearby),
+        radiusKm:
+          Number(parsed.customerLocation.radiusKm) > 0
+            ? Number(parsed.customerLocation.radiusKm)
+            : 15,
+        updatedAt:
+          typeof parsed.customerLocation.updatedAt === 'number'
+            ? parsed.customerLocation.updatedAt
+            : 0
+      }
+    }
+
+    this._mergeRemoteHashes(rs, parsed.remoteHashHistory)
+
+    const incomingDeletedBikes = parsed.deletedBikeIds || []
+    if (incomingDeletedBikes.length > 0) {
+      rs.deletedBikeIds = Array.from(
+        new Set([...(rs.deletedBikeIds || []), ...incomingDeletedBikes])
+      )
+    }
+    const deletedBikesSet =
+      rs.deletedBikeIds && rs.deletedBikeIds.length > 0 ? new Set(rs.deletedBikeIds) : null
+    let rawBikes = Array.isArray(parsed.bikes) ? parsed.bikes : []
+    if (deletedBikesSet) {
+      rawBikes = rawBikes.filter((b) => b && b.id && !deletedBikesSet.has(b.id))
+    }
+    rs.bikes = rawBikes
+      .map((b) => this._serializeBike({ ...b, bikeContext: 'personal' }))
+      .filter(Boolean)
+
+    this._restoreJobsIntoTargetState(rs, parsed)
+    this._restoreDirectChatsIntoTargetState(rs, parsed)
+
+    if (
+      Array.isArray(parsed.savedPlaces) ||
+      Array.isArray(parsed.deletedPlaceIds) ||
+      Array.isArray(parsed.savedRoutes) ||
+      Array.isArray(parsed.deletedRouteIds) ||
+      Array.isArray(parsed.savedTrails) ||
+      Array.isArray(parsed.deletedTrailIds)
+    ) {
+      this._suppressPlacesSync = true
+      try {
+        riderPlacesStore.importSyncData(
+          {
+            savedPlaces: parsed.savedPlaces,
+            deletedPlaceIds: parsed.deletedPlaceIds,
+            savedRoutes: parsed.savedRoutes,
+            deletedRouteIds: parsed.deletedRouteIds,
+            savedTrails: parsed.savedTrails,
+            deletedTrailIds: parsed.deletedTrailIds
+          },
+          { silent: false }
+        )
+        const syncedPlaces = riderPlacesStore.exportSyncData()
+        rs.savedPlaces = syncedPlaces.savedPlaces
+        rs.deletedPlaceIds = syncedPlaces.deletedPlaceIds
+        rs.savedRoutes = syncedPlaces.savedRoutes
+        rs.deletedRouteIds = syncedPlaces.deletedRouteIds
+        rs.savedTrails = syncedPlaces.savedTrails
+        rs.deletedTrailIds = syncedPlaces.deletedTrailIds
+      } finally {
+        this._suppressPlacesSync = false
+      }
+    }
+
+    if (Array.isArray(parsed.updateLog)) rs.updateLog = parsed.updateLog
+    const resolvedSelectedJobId = parsed.selectedJobId || parsed.selectedHabitId || 'all'
+    rs.selectedJobId = resolvedSelectedJobId
+    rs.selectedHabitId = resolvedSelectedJobId
+    rs.selectedYear = parsed.selectedYear || this.CURRENT_YEAR
+    rs.showQuickLogOnStartup = Boolean(parsed.showQuickLogOnStartup)
+    if (parsed.backgroundSync !== undefined) rs.backgroundSync = Boolean(parsed.backgroundSync)
+    if (parsed.dayBoundaryMode !== undefined) {
+      rs.dayBoundaryMode = String(parsed.dayBoundaryMode || 'midnight')
+    }
+    this._applyPreferencesIntoTargetState(rs, parsed, 'rider')
+    rs.updatedAt = typeof parsed.updatedAt === 'number' ? parsed.updatedAt : Date.now()
+    this._visibleJobsCache = null
+    this._visibleBikesCache = null
+    if (emit) this.emitChange('apply', { domain: 'rider' })
+  }
+
+  applyWorkshopPayload(parsed, { emit = true } = {}) {
+    if (!parsed) return
+    this._ensureDomainStores()
+    this._lastLoadedWorkshopJson = null
+    const ws = this.workshopState
+    ws.domain = 'workshop'
+    const incomingRole = parsed.role === null ? null : normalizeRole(parsed.role)
+    ws.role =
+      this._activeRole === 'shop'
+        ? 'shop'
+        : incomingRole === 'shop'
+          ? 'shop'
+          : parsed.role === null
+            ? null
+            : ws.role
+    if (this._activeRole === null && incomingRole === 'shop') {
+      this._activeRole = 'shop'
+      this.state = this.workshopState
+    }
+
     if (parsed.profile && typeof parsed.profile === 'object') {
       const shopLabel = String(parsed.profile.shopName || '').trim()
       const inferredOwnerName =
         String(parsed.profile.ownerName || '').trim() ||
-        (this.state.role === 'shop' &&
-        shopLabel &&
-        !isBlankOrGenericDisplayName(parsed.profile.displayName)
+        (shopLabel && !isBlankOrGenericDisplayName(parsed.profile.displayName)
           ? String(parsed.profile.displayName || '').trim()
           : '')
       const restoredRoleNames = normalizeRoleNames(parsed.profile.roleNames)
-      if (
-        this.state.role === 'shop' &&
-        !isBlankOrGenericDisplayName(parsed.profile.displayName) &&
-        !restoredRoleNames.shop
-      ) {
+      if (!isBlankOrGenericDisplayName(parsed.profile.displayName) && !restoredRoleNames.shop) {
         restoredRoleNames.shop = String(parsed.profile.displayName || '').trim()
       } else if (inferredOwnerName && !restoredRoleNames.shop) {
         restoredRoleNames.shop = inferredOwnerName
       }
-      this.state.profile = {
+      ws.profile = {
         displayName: parsed.profile.displayName || '',
         ownerName: inferredOwnerName,
         staffNames: normalizeStaffNames(parsed.profile.staffNames),
         roleNames: restoredRoleNames,
         shopName: shopLabel,
-        shopId:
-          parsed.profile.shopId ||
-          (this.state.role === 'shop' && shopLabel ? slugifyShopId(shopLabel) : ''),
+        shopId: parsed.profile.shopId || (shopLabel ? slugifyShopId(shopLabel) : ''),
         phone: parsed.profile.phone || '',
         email: parsed.profile.email || '',
         openingHours: parsed.profile.openingHours || '',
@@ -765,69 +1271,51 @@ class LocalFirstCore extends EventTarget {
       }
     }
 
-    if (parsed.remoteHashHistory && Array.isArray(parsed.remoteHashHistory)) {
-      const mergedHashes = []
-      const seenHashes = new Set()
-      ;[...(this.state.remoteHashHistory || []), ...parsed.remoteHashHistory].forEach((item) => {
-        const hashStr =
-          typeof item === 'string' ? item : item && typeof item.hash === 'string' ? item.hash : ''
-        if (!hashStr || seenHashes.has(hashStr)) return
-        seenHashes.add(hashStr)
-        mergedHashes.push(hashStr)
-      })
-      this.state.remoteHashHistory = mergedHashes.slice(-50)
-    }
+    this._mergeRemoteHashes(ws, parsed.remoteHashHistory)
 
     const incomingDeletedBikes = parsed.deletedBikeIds || []
     if (incomingDeletedBikes.length > 0) {
-      this.state.deletedBikeIds = Array.from(
-        new Set([...(this.state.deletedBikeIds || []), ...incomingDeletedBikes])
+      ws.deletedBikeIds = Array.from(
+        new Set([...(ws.deletedBikeIds || []), ...incomingDeletedBikes])
       )
     }
     const deletedBikesSet =
-      this.state.deletedBikeIds && this.state.deletedBikeIds.length > 0
-        ? new Set(this.state.deletedBikeIds)
-        : null
-
+      ws.deletedBikeIds && ws.deletedBikeIds.length > 0 ? new Set(ws.deletedBikeIds) : null
     let rawBikes = Array.isArray(parsed.bikes) ? parsed.bikes : []
     if (deletedBikesSet) {
       rawBikes = rawBikes.filter((b) => b && b.id && !deletedBikesSet.has(b.id))
     }
-    this.state.bikes = rawBikes.map((b) => this._serializeBike(b)).filter(Boolean)
+    ws.bikes = rawBikes.map((b) => this._serializeBike(b)).filter(Boolean)
 
     const incomingDeletedCustomers = parsed.deletedCustomerIds || []
     if (incomingDeletedCustomers.length > 0) {
-      this.state.deletedCustomerIds = Array.from(
-        new Set([...(this.state.deletedCustomerIds || []), ...incomingDeletedCustomers])
+      ws.deletedCustomerIds = Array.from(
+        new Set([...(ws.deletedCustomerIds || []), ...incomingDeletedCustomers])
       )
     }
     const deletedCustomersSet =
-      this.state.deletedCustomerIds && this.state.deletedCustomerIds.length > 0
-        ? new Set(this.state.deletedCustomerIds)
+      ws.deletedCustomerIds && ws.deletedCustomerIds.length > 0
+        ? new Set(ws.deletedCustomerIds)
         : null
-
     let rawCustomers = Array.isArray(parsed.customers) ? parsed.customers : []
     if (deletedCustomersSet) {
       rawCustomers = rawCustomers.filter((c) => c && c.id && !deletedCustomersSet.has(c.id))
     }
-    this.state.customers = rawCustomers.map((c) => this._serializeCustomer(c)).filter(Boolean)
+    ws.customers = rawCustomers.map((c) => this._serializeCustomer(c)).filter(Boolean)
 
     const incomingDeletedParts = parsed.deletedPartIds || []
     if (incomingDeletedParts.length > 0) {
-      this.state.deletedPartIds = Array.from(
-        new Set([...(this.state.deletedPartIds || []), ...incomingDeletedParts])
+      ws.deletedPartIds = Array.from(
+        new Set([...(ws.deletedPartIds || []), ...incomingDeletedParts])
       )
     }
     const deletedPartsSet =
-      this.state.deletedPartIds && this.state.deletedPartIds.length > 0
-        ? new Set(this.state.deletedPartIds)
-        : null
-
+      ws.deletedPartIds && ws.deletedPartIds.length > 0 ? new Set(ws.deletedPartIds) : null
     let rawParts = Array.isArray(parsed.parts) ? parsed.parts : []
     if (deletedPartsSet) {
       rawParts = rawParts.filter((p) => p && p.id && !deletedPartsSet.has(p.id))
     }
-    this.state.parts = rawParts.map((p) => this._serializePart(p)).filter(Boolean)
+    ws.parts = rawParts.map((p) => this._serializePart(p)).filter(Boolean)
 
     const restoredPrivateParts = {}
     if (parsed.privateParts && typeof parsed.privateParts === 'object') {
@@ -837,7 +1325,7 @@ class LocalFirstCore extends EventTarget {
         if (s) restoredPrivateParts[pid] = s
       })
     }
-    this.state.parts.forEach((p) => {
+    ws.parts.forEach((p) => {
       if (
         !restoredPrivateParts[p.id] &&
         (p.cost || p.lastOrder || p.orderedBy || p.supplierId || p.supplierPartNo || p.barcode || p.internalNotes)
@@ -846,63 +1334,55 @@ class LocalFirstCore extends EventTarget {
         if (s) restoredPrivateParts[p.id] = s
       }
     })
-    this.state.privateParts = restoredPrivateParts
-
-    if (parsed.customerLocation && typeof parsed.customerLocation === 'object') {
-      this.state.customerLocation = {
-        geohash: normalizeGeohash(parsed.customerLocation.geohash || '', 8),
-        autoUpdateOnVisit: Boolean(parsed.customerLocation.autoUpdateOnVisit),
-        autoDownloadNearby: Boolean(parsed.customerLocation.autoDownloadNearby),
-        radiusKm:
-          Number(parsed.customerLocation.radiusKm) > 0
-            ? Number(parsed.customerLocation.radiusKm)
-            : 15,
-        updatedAt:
-          typeof parsed.customerLocation.updatedAt === 'number'
-            ? parsed.customerLocation.updatedAt
-            : 0
-      }
-    }
+    ws.privateParts = restoredPrivateParts
 
     const incomingDeletedShopPages = parsed.deletedShopPageIds || []
     if (incomingDeletedShopPages.length > 0) {
-      this.state.deletedShopPageIds = Array.from(
-        new Set([...(this.state.deletedShopPageIds || []), ...incomingDeletedShopPages])
+      ws.deletedShopPageIds = Array.from(
+        new Set([...(ws.deletedShopPageIds || []), ...incomingDeletedShopPages])
       )
     }
     const deletedShopPagesSet =
-      this.state.deletedShopPageIds && this.state.deletedShopPageIds.length > 0
-        ? new Set(this.state.deletedShopPageIds)
+      ws.deletedShopPageIds && ws.deletedShopPageIds.length > 0
+        ? new Set(ws.deletedShopPageIds)
         : null
-
     let rawShopPages = Array.isArray(parsed.shopPages) ? parsed.shopPages : []
     if (deletedShopPagesSet) {
       rawShopPages = rawShopPages.filter((sp) => sp && sp.id && !deletedShopPagesSet.has(sp.id))
     }
-    this.state.shopPages = rawShopPages.map((sp) => this._serializeShopPage(sp)).filter(Boolean)
+    ws.shopPages = rawShopPages.map((sp) => this._serializeShopPage(sp)).filter(Boolean)
 
-    const incomingDeleted = parsed.deletedJobIds || parsed.deletedHabitIds || []
-    if (incomingDeleted.length > 0) {
-      this.state.deletedJobIds = Array.from(
-        new Set([...(this.state.deletedJobIds || []), ...incomingDeleted])
-      )
+    this._restoreJobsIntoTargetState(ws, parsed)
+    const prevState = this.state
+    this.state = ws
+    try {
+      this.backfillCustomersFromBikesAndJobs()
+    } finally {
+      this.state = prevState
     }
+    this._restoreDirectChatsIntoTargetState(ws, parsed)
 
-    const deletedSet =
-      this.state.deletedJobIds && this.state.deletedJobIds.length > 0
-        ? new Set(this.state.deletedJobIds)
-        : null
-
-    let rawJobs = Array.isArray(parsed.jobs)
-      ? parsed.jobs
-      : Array.isArray(parsed.habits)
-        ? parsed.habits
-        : []
-    if (deletedSet) {
-      rawJobs = rawJobs.filter((h) => h && h.id && !deletedSet.has(h.id))
+    if (Array.isArray(parsed.updateLog)) ws.updateLog = parsed.updateLog
+    if (parsed.lanSyncDiscovery !== undefined) {
+      ws.lanSyncDiscovery = normalizeLanSyncDiscovery(parsed.lanSyncDiscovery)
     }
+    const resolvedSelectedJobId = parsed.selectedJobId || parsed.selectedHabitId || 'all'
+    ws.selectedJobId = resolvedSelectedJobId
+    ws.selectedHabitId = resolvedSelectedJobId
+    ws.selectedYear = parsed.selectedYear || this.CURRENT_YEAR
+    ws.showQuickLogOnStartup = Boolean(parsed.showQuickLogOnStartup)
+    if (parsed.backgroundSync !== undefined) ws.backgroundSync = Boolean(parsed.backgroundSync)
+    if (parsed.dayBoundaryMode !== undefined) {
+      ws.dayBoundaryMode = String(parsed.dayBoundaryMode || 'midnight')
+    }
+    this._applyPreferencesIntoTargetState(ws, parsed, 'workshop')
+    ws.updatedAt = typeof parsed.updatedAt === 'number' ? parsed.updatedAt : Date.now()
+    this._visibleJobsCache = null
+    this._visibleBikesCache = null
+    if (emit) this.emitChange('apply', { domain: 'workshop' })
+  }
 
-    this.state.jobs = rawJobs.map((h) => {
+  _restoreSingleJob(h) {
       const id = h.id
       const derivedName = this.deriveNameFromId(id)
       const derivedColor = this.getDefaultColorForId(id)
@@ -1054,128 +1534,163 @@ class LocalFirstCore extends EventTarget {
       }
       this._ensureBikeForJob(habitObj)
       return habitObj
+  }
+
+  applyPayloadToState(parsed) {
+    if (!parsed) return
+    this._lastLoadedRawJson = null
+    if (parsed.domain === 'rider') {
+      this.applyRiderPayload(parsed)
+      return
+    }
+    if (parsed.domain === 'workshop') {
+      this.applyWorkshopPayload(parsed)
+      return
+    }
+    const roleHint = normalizeRole(parsed.role)
+    if (roleHint === 'customer') {
+      this.applyRiderPayload(parsed)
+      return
+    }
+    if (roleHint === 'shop' || this.getActiveDomain() === 'workshop') {
+      this.applyWorkshopPayload(parsed)
+      return
+    }
+    if (this.getActiveDomain() === 'rider') {
+      this.applyRiderPayload(parsed)
+      return
+    }
+    this.applyWorkshopPayload(parsed)
+  }
+
+  _migrateLegacyCombinedState(parsed) {
+    if (!parsed || typeof parsed !== 'object') return false
+    this._ensureDomainStores()
+    const legacyRole = parsed.role === null ? null : normalizeRole(parsed.role)
+    const workshopJobs = []
+    const riderJobs = []
+    const legacyShopId = String(parsed.profile?.shopId || '').trim() || slugifyShopId(parsed.profile?.shopName || '')
+    const rawJobs = Array.isArray(parsed.jobs)
+      ? parsed.jobs
+      : Array.isArray(parsed.habits)
+        ? parsed.habits
+        : []
+
+    rawJobs.forEach((j) => {
+      if (!j || typeof j !== 'object') return
+      const ctx = this.normalizeJobContext(j.jobContext)
+      let target = ctx
+      if (!target) {
+        const jShopId = String(j.shopId || '').trim()
+        const jCreated = normalizeRole(j.createdByRole)
+        if (legacyShopId && jShopId && jShopId === legacyShopId) target = 'workshop'
+        else if (jCreated === 'customer' && !j.booking?.receivedAt) target = 'personal'
+        else if (legacyShopId && jShopId && jShopId !== legacyShopId) target = 'personal'
+        else if (jCreated === 'shop') target = 'workshop'
+        else target = legacyRole === 'customer' ? 'personal' : 'workshop'
+      }
+      if (target === 'personal') riderJobs.push({ ...j, jobContext: 'personal' })
+      else workshopJobs.push({ ...j, jobContext: 'workshop' })
     })
 
-    if (!this._lastKnownJobServiceIds) this._lastKnownJobServiceIds = new Map()
-    this._lastKnownJobServiceIds.clear()
-    this.state.jobs.forEach((j) => {
-      if (!j || !j.id) return
-      const svcIds = new Set(
-        (Array.isArray(j.services) ? j.services : []).map((s) => s && s.id).filter(Boolean)
-      )
-      this._lastKnownJobServiceIds.set(j.id, svcIds)
+    const workshopBikeIds = new Set(workshopJobs.map((j) => j.bike || j.theBike?.id).filter(Boolean))
+    const riderBikeIds = new Set(riderJobs.map((j) => j.bike || j.theBike?.id).filter(Boolean))
+    const workshopBikes = []
+    const riderBikes = []
+    ;(Array.isArray(parsed.bikes) ? parsed.bikes : []).forEach((b) => {
+      if (!b || typeof b !== 'object') return
+      const bCtx = this.normalizeJobContext(b.bikeContext)
+      if (bCtx === 'personal' || (!bCtx && riderBikeIds.has(b.id) && !workshopBikeIds.has(b.id))) {
+        riderBikes.push({ ...b, bikeContext: 'personal' })
+      } else if (bCtx === 'workshop' || (!bCtx && workshopBikeIds.has(b.id))) {
+        workshopBikes.push({ ...b, bikeContext: 'workshop' })
+      } else if (legacyRole === 'customer') {
+        riderBikes.push({ ...b, bikeContext: 'personal' })
+      } else {
+        workshopBikes.push({ ...b, bikeContext: 'workshop' })
+      }
     })
 
-    this.backfillCustomersFromBikesAndJobs()
+    const workshopChats = []
+    const riderChats = []
+    ;(Array.isArray(parsed.directChats) ? parsed.directChats : []).forEach((dc) => {
+      if (!dc || typeof dc !== 'object') return
+      const dcShopId = String(dc.shopId || '').trim()
+      if (legacyShopId && dcShopId && dcShopId === legacyShopId && legacyRole !== 'customer') {
+        workshopChats.push(dc)
+      } else if (legacyRole === 'customer') {
+        riderChats.push(dc)
+      } else {
+        workshopChats.push(dc)
+      }
+    })
 
-    const incomingDeletedDirect = parsed.deletedDirectChatIds || []
-    if (incomingDeletedDirect.length > 0) {
-      this.state.deletedDirectChatIds = Array.from(
-        new Set([...(this.state.deletedDirectChatIds || []), ...incomingDeletedDirect])
-      )
-    }
-    const deletedDirectSet =
-      this.state.deletedDirectChatIds && this.state.deletedDirectChatIds.length > 0
-        ? new Set(this.state.deletedDirectChatIds)
-        : null
-    let rawDirectChats = Array.isArray(parsed.directChats) ? parsed.directChats : []
-    if (deletedDirectSet) {
-      rawDirectChats = rawDirectChats.filter(
-        (dc) =>
-          dc &&
-          dc.id &&
-          !deletedDirectSet.has(dc.id) &&
-          !(dc.sharing?.docId && deletedDirectSet.has(dc.sharing.docId)) &&
-          !(dc.sharing?.collection && deletedDirectSet.has(dc.sharing.collection))
-      )
-    }
-    this.state.directChats = rawDirectChats
-      .map((dc) => this._serializeDirectChat(dc))
-      .filter(Boolean)
+    const placesData = riderPlacesStore.exportSyncData()
+    this.applyWorkshopPayload(
+      {
+        ...parsed,
+        domain: 'workshop',
+        role: 'shop',
+        jobs: workshopJobs,
+        bikes: workshopBikes,
+        directChats: workshopChats
+      },
+      { emit: false }
+    )
+    this.applyRiderPayload(
+      {
+        domain: 'rider',
+        role: 'customer',
+        updatedAt: parsed.updatedAt || Date.now(),
+        profile: {
+          displayName: parsed.profile?.roleNames?.customer || (legacyRole === 'customer' ? parsed.profile?.displayName : '') || '',
+          phone: legacyRole === 'customer' ? parsed.profile?.phone || '' : '',
+          email: legacyRole === 'customer' ? parsed.profile?.email || '' : '',
+          roleNames: { customer: parsed.profile?.roleNames?.customer || '' }
+        },
+        ...(parsed.customerLocation ? { customerLocation: parsed.customerLocation } : {}),
+        jobs: riderJobs,
+        deletedJobIds: parsed.deletedJobIds || parsed.deletedHabitIds || [],
+        bikes: riderBikes,
+        deletedBikeIds: parsed.deletedBikeIds || [],
+        directChats: riderChats,
+        deletedDirectChatIds: parsed.deletedDirectChatIds || [],
+        savedPlaces: placesData.savedPlaces,
+        deletedPlaceIds: placesData.deletedPlaceIds,
+        savedRoutes: placesData.savedRoutes,
+        deletedRouteIds: placesData.deletedRouteIds,
+        savedTrails: placesData.savedTrails,
+        deletedTrailIds: placesData.deletedTrailIds,
+        allPreferences: parsed.allPreferences
+      },
+      { emit: false }
+    )
 
-    if (Array.isArray(parsed.updateLog)) {
-      this.state.updateLog = parsed.updateLog
+    this._activeRole = legacyRole
+    if (legacyRole === 'customer') {
+      this.state = this.riderState
+      this.state.role = 'customer'
+    } else if (legacyRole === 'shop') {
+      this.state = this.workshopState
+      this.state.role = 'shop'
+    } else {
+      this.state = this.workshopState
+      this.state.role = null
     }
-    if (parsed.lanSyncDiscovery !== undefined) {
-      this.state.lanSyncDiscovery = normalizeLanSyncDiscovery(parsed.lanSyncDiscovery)
-    }
-    const resolvedSelectedJobId = parsed.selectedJobId || parsed.selectedHabitId || 'all'
-    this.state.selectedJobId = resolvedSelectedJobId
-    this.state.selectedHabitId = resolvedSelectedJobId
-    this.state.selectedYear = parsed.selectedYear || this.CURRENT_YEAR
-    this.state.showQuickLogOnStartup = Boolean(parsed.showQuickLogOnStartup)
-    if (parsed.backgroundSync !== undefined) {
-      this.state.backgroundSync = Boolean(parsed.backgroundSync)
-    }
-    if (parsed.dayBoundaryMode !== undefined) {
-      this.state.dayBoundaryMode = String(parsed.dayBoundaryMode || 'midnight')
-    }
-    if (parsed.allPreferences && typeof parsed.allPreferences === 'object') {
-      const existingLocalStore = this._readFeatureOptionStore()
-      this.state.allPreferences = {
-        ...(this.state.allPreferences || {
-          sortOrder: 'manual',
-          sortReverse: false,
-          showStreak: false,
-          showCount: true,
-          showDuration: false,
-          description: ''
-        }),
-        ...parsed.allPreferences
+
+    if (typeof localStorage !== 'undefined') {
+      try {
+        if (legacyRole) localStorage.setItem(STORAGE_KEYS.ACTIVE_ROLE, legacyRole)
+        else localStorage.removeItem(STORAGE_KEYS.ACTIVE_ROLE)
+        localStorage.setItem(STORAGE_KEYS.WORKSHOP_STATE, JSON.stringify(this.getWorkshopPayload()))
+        localStorage.setItem(STORAGE_KEYS.RIDER_STATE, JSON.stringify(this.getRiderPayload()))
+        localStorage.removeItem(STORAGE_KEYS.STATE)
+        localStorage.removeItem(LEGACY_STORAGE_KEYS.STATE)
+      } catch {
+        // ignore quota errors during migration; normal saveState will spill to IDB
       }
-      const syncedNotif = this.state.allPreferences.notificationPrefs
-      if (syncedNotif && typeof syncedNotif === 'object' && typeof localStorage !== 'undefined') {
-        try {
-          localStorage.setItem(
-            STORAGE_KEYS.NOTIFICATION_PREFS,
-            JSON.stringify({
-              ready: syncedNotif.ready !== false,
-              awaitingCustomer: syncedNotif.awaitingCustomer !== false,
-              messages: syncedNotif.messages !== false,
-              bookingUpdates: syncedNotif.bookingUpdates !== false
-            })
-          )
-        } catch {
-          // ignore storage errors
-        }
-      }
-      const incomingFeatureOpts = parsed.allPreferences.featureOptions
-      const mergedStore = this._normalizeFeatureOptionStore(existingLocalStore)
-      if (incomingFeatureOpts && typeof incomingFeatureOpts === 'object') {
-        const inScopes =
-          incomingFeatureOpts.syncScopes && typeof incomingFeatureOpts.syncScopes === 'object'
-            ? incomingFeatureOpts.syncScopes
-            : {}
-        const inTs =
-          incomingFeatureOpts.keyUpdatedAt && typeof incomingFeatureOpts.keyUpdatedAt === 'object'
-            ? incomingFeatureOpts.keyUpdatedAt
-            : {}
-        Object.keys(DEFAULT_FEATURE_OPTIONS).forEach((k) => {
-          const isIncomingSynced = inScopes[k] === 'sync' && incomingFeatureOpts[k] !== undefined
-          if (!isIncomingSynced) return
-          const rTs = Number(inTs[k] || incomingFeatureOpts.updatedAt || 0) || 0
-          const lTs = Number(mergedStore.keyUpdatedAt[k] || 0) || 0
-          if (mergedStore.syncScopes[k] === 'sync') {
-            if (rTs >= lTs) {
-              mergedStore.values[k] = Boolean(incomingFeatureOpts[k])
-              mergedStore.keyUpdatedAt[k] = Math.max(lTs, rTs)
-            }
-          } else if (lTs === 0) {
-            mergedStore.values[k] = Boolean(incomingFeatureOpts[k])
-            mergedStore.syncScopes[k] = 'sync'
-            mergedStore.keyUpdatedAt[k] = rTs
-          }
-        })
-        mergedStore.updatedAt = Math.max(
-          Number(mergedStore.updatedAt || 0) || 0,
-          Number(incomingFeatureOpts.updatedAt || 0) || 0
-        )
-      }
-      this._persistFeatureOptionStore(mergedStore)
     }
-    this.state.updatedAt =
-      typeof parsed.updatedAt === 'number' ? parsed.updatedAt : Date.now()
-    this.emitChange('apply')
+    return true
   }
 
   needsAsyncHydration() {
@@ -1187,7 +1702,9 @@ class LocalFirstCore extends EventTarget {
         localStorage.getItem(STORAGE_KEYS.STORAGE_ENGINE) ||
         localStorage.getItem(LEGACY_STORAGE_KEYS.STORAGE_ENGINE)
       const hasLocalCopy = Boolean(
-        localStorage.getItem(this.STORAGE_KEY) ||
+        localStorage.getItem(STORAGE_KEYS.WORKSHOP_STATE) ||
+          localStorage.getItem(STORAGE_KEYS.RIDER_STATE) ||
+          localStorage.getItem(STORAGE_KEYS.STATE) ||
           localStorage.getItem(LEGACY_STORAGE_KEYS.STATE)
       )
       return savedEngine === 'indexedDB' && !hasLocalCopy && !this._idbHydrated
@@ -1196,9 +1713,30 @@ class LocalFirstCore extends EventTarget {
     }
   }
 
+  _syncActiveStatePointerFromStorage() {
+    let savedRole = null
+    if (typeof localStorage !== 'undefined') {
+      try {
+        const rawRole = localStorage.getItem(STORAGE_KEYS.ACTIVE_ROLE)
+        if (rawRole) savedRole = normalizeRole(rawRole)
+      } catch {
+        // ignore
+      }
+    }
+    if (savedRole) {
+      this._activeRole = savedRole
+      this.state = savedRole === 'customer' ? this.riderState : this.workshopState
+      this.state.role = savedRole
+    } else if (!this._activeRole) {
+      this.state = this.workshopState
+      this.workshopState.role = this.workshopState.role === 'shop' ? 'shop' : null
+    }
+  }
+
   loadState() {
     try {
       if (typeof localStorage === 'undefined') return this.state
+      this._ensureDomainStores()
       const savedEngine =
         localStorage.getItem(STORAGE_KEYS.ACTIVE_STORAGE_ENGINE) ||
         localStorage.getItem(LEGACY_STORAGE_KEYS.ACTIVE_STORAGE_ENGINE) ||
@@ -1207,30 +1745,59 @@ class LocalFirstCore extends EventTarget {
       if (savedEngine === 'indexedDB' || savedEngine === 'localStorage') {
         this.activeStorageEngine = savedEngine
       }
-      const raw =
-        localStorage.getItem(this.STORAGE_KEY) ||
+
+      const rawWs = localStorage.getItem(STORAGE_KEYS.WORKSHOP_STATE)
+      const rawRs = localStorage.getItem(STORAGE_KEYS.RIDER_STATE)
+      const rawLegacy =
+        localStorage.getItem(STORAGE_KEYS.STATE) ||
         localStorage.getItem(LEGACY_STORAGE_KEYS.STATE)
-      if (raw) {
-        if (raw === this._lastLoadedRawJson) {
-          return this.state
-        }
-        this.applyPayloadToState(JSON.parse(raw))
-        this._lastLoadedRawJson = raw
-      } else if (
-        this.activeStorageEngine === 'indexedDB' &&
-        !this._idbHydrated &&
-        typeof indexedDB !== 'undefined'
-      ) {
-        this.IndexedDBDriver.getItem(this.STORAGE_KEY)
-          .then((idbRaw) => {
+
+      if (!rawWs && !rawRs && rawLegacy) {
+        this._migrateLegacyCombinedState(JSON.parse(rawLegacy))
+        this.emitChange('apply', { migrated: true })
+        return this.state
+      }
+
+      let changed = false
+      if (rawWs && rawWs !== this._lastLoadedWorkshopJson) {
+        this.applyWorkshopPayload(JSON.parse(rawWs), { emit: false })
+        this._lastLoadedWorkshopJson = rawWs
+        changed = true
+      }
+      if (rawRs && rawRs !== this._lastLoadedRiderJson) {
+        this.applyRiderPayload(JSON.parse(rawRs), { emit: false })
+        this._lastLoadedRiderJson = rawRs
+        changed = true
+      }
+      if (!rawWs && !rawRs && this.activeStorageEngine === 'indexedDB' && !this._idbHydrated && typeof indexedDB !== 'undefined') {
+        Promise.all([
+          this.IndexedDBDriver.getItem(STORAGE_KEYS.WORKSHOP_STATE).catch(() => null),
+          this.IndexedDBDriver.getItem(STORAGE_KEYS.RIDER_STATE).catch(() => null),
+          this.IndexedDBDriver.getItem(STORAGE_KEYS.STATE).catch(() => null)
+        ])
+          .then(([idbWs, idbRs, idbLegacy]) => {
             this._idbHydrated = true
-            if (idbRaw) {
-              const parsed = typeof idbRaw === 'string' ? JSON.parse(idbRaw) : idbRaw
-              this.applyPayloadToState(parsed)
+            if (!idbWs && !idbRs && idbLegacy) {
+              const parsed = typeof idbLegacy === 'string' ? JSON.parse(idbLegacy) : idbLegacy
+              this._migrateLegacyCombinedState(parsed)
+            } else {
+              if (idbWs) {
+                this.applyWorkshopPayload(typeof idbWs === 'string' ? JSON.parse(idbWs) : idbWs, { emit: false })
+              }
+              if (idbRs) {
+                this.applyRiderPayload(typeof idbRs === 'string' ? JSON.parse(idbRs) : idbRs, { emit: false })
+              }
+              this._syncActiveStatePointerFromStorage()
             }
+            this.emitChange('apply', { idbHydrated: true })
             this.dispatchEvent(new Event('idb_hydrated'))
           })
           .catch(() => {})
+        return this.state
+      }
+      this._syncActiveStatePointerFromStorage()
+      if (changed) {
+        this.emitChange('apply')
       }
     } catch (e) {
       logger.error('Failed synchronous loadState:', e)
@@ -1239,15 +1806,27 @@ class LocalFirstCore extends EventTarget {
   }
 
   loadStateAsync() {
+    this._ensureDomainStores()
     if (this.activeStorageEngine === 'indexedDB' && this._idbHydrated) {
       return Promise.resolve(this.state)
     }
     if (this.activeStorageEngine === 'localStorage' && typeof localStorage !== 'undefined') {
       try {
-        const rawLocal =
-          localStorage.getItem(this.STORAGE_KEY) ||
+        const rawWs = localStorage.getItem(STORAGE_KEYS.WORKSHOP_STATE)
+        const rawRs = localStorage.getItem(STORAGE_KEYS.RIDER_STATE)
+        const rawLegacy =
+          localStorage.getItem(STORAGE_KEYS.STATE) ||
           localStorage.getItem(LEGACY_STORAGE_KEYS.STATE)
-        if (rawLocal && rawLocal === this._lastLoadedRawJson) {
+        if (!rawWs && !rawRs && rawLegacy) {
+          this.loadState()
+          return Promise.resolve(this.state)
+        }
+        if (
+          (rawWs || rawRs) &&
+          rawWs === this._lastLoadedWorkshopJson &&
+          rawRs === this._lastLoadedRiderJson
+        ) {
+          this._syncActiveStatePointerFromStorage()
           return Promise.resolve(this.state)
         }
       } catch {
@@ -1255,22 +1834,30 @@ class LocalFirstCore extends EventTarget {
       }
     }
     const driver = this.getDriver()
-    return driver
-      .getItem(this.STORAGE_KEY)
-      .then((raw) => {
+    return Promise.all([
+      driver.getItem(STORAGE_KEYS.WORKSHOP_STATE).catch(() => null),
+      driver.getItem(STORAGE_KEYS.RIDER_STATE).catch(() => null),
+      driver.getItem(STORAGE_KEYS.STATE).catch(() => null)
+    ])
+      .then(([rawWs, rawRs, rawLegacy]) => {
         if (this.activeStorageEngine === 'indexedDB') {
           this._idbHydrated = true
           this.dispatchEvent(new Event('idb_hydrated'))
         }
-        if (raw) {
-          if (typeof raw === 'string' && raw === this._lastLoadedRawJson) {
-            return this.state
+        if (!rawWs && !rawRs && rawLegacy) {
+          const parsed = typeof rawLegacy === 'string' ? JSON.parse(rawLegacy) : rawLegacy
+          this._migrateLegacyCombinedState(parsed)
+        } else if (rawWs || rawRs) {
+          if (rawWs && (typeof rawWs !== 'string' || rawWs !== this._lastLoadedWorkshopJson)) {
+            this.applyWorkshopPayload(typeof rawWs === 'string' ? JSON.parse(rawWs) : rawWs, { emit: false })
+            if (typeof rawWs === 'string') this._lastLoadedWorkshopJson = rawWs
           }
-          const parsed = typeof raw === 'string' ? JSON.parse(raw) : raw
-          this.applyPayloadToState(parsed)
-          if (typeof raw === 'string') {
-            this._lastLoadedRawJson = raw
+          if (rawRs && (typeof rawRs !== 'string' || rawRs !== this._lastLoadedRiderJson)) {
+            this.applyRiderPayload(typeof rawRs === 'string' ? JSON.parse(rawRs) : rawRs, { emit: false })
+            if (typeof rawRs === 'string') this._lastLoadedRiderJson = rawRs
           }
+          this._syncActiveStatePointerFromStorage()
+          this.emitChange('apply')
         } else {
           this.loadState()
         }
@@ -1279,80 +1866,77 @@ class LocalFirstCore extends EventTarget {
       .catch(() => this.loadState())
   }
 
-  saveState(skipRemoteSync = false, options = {}) {
-    if (!this.state) return
+  saveDomainState(domain, skipRemoteSync = false, options = {}) {
+    this._ensureDomainStores()
+    const targetDomain = domain === 'rider' ? 'rider' : 'workshop'
+    const targetState = targetDomain === 'rider' ? this.riderState : this.workshopState
+    const storageKey =
+      targetDomain === 'rider' ? STORAGE_KEYS.RIDER_STATE : STORAGE_KEYS.WORKSHOP_STATE
     const silent = Boolean(options?.silent)
+
     if (!skipRemoteSync) {
       const now = Date.now()
-      const prevTs = Number(this.state.updatedAt || 0) || 0
-      this.state.updatedAt = prevTs >= now ? prevTs + 1 : now
+      const prevTs = Number(targetState.updatedAt || 0) || 0
+      targetState.updatedAt = prevTs >= now ? prevTs + 1 : now
     }
-    const payload = this.getPayloadFromState()
+    const payload = targetDomain === 'rider' ? this.getRiderPayload() : this.getWorkshopPayload()
     const payloadStr = JSON.stringify(payload)
 
     const estimatedBytes =
       this.activeStorageEngine === 'indexedDB' &&
       payloadStr.length * 2 >= this.localStorageQuotaThresholdBytes
         ? payloadStr.length * 2
-        : this.getLocalStorageUsageBytes(payloadStr)
+        : this.getLocalStorageUsageBytes(payloadStr, storageKey)
     const isRunningOutOfSpace = estimatedBytes >= this.localStorageQuotaThresholdBytes
 
     if (this.activeStorageEngine === 'localStorage' && isRunningOutOfSpace) {
-      this.autoMigrateToIndexedDB(payloadStr, 'low_space_threshold')
-      if (!skipRemoteSync) {
-        if (this.SyncManager && typeof this.SyncManager.isTargetEnabled === 'function') {
-          if (
-            this.SyncManager.isTargetEnabled('firestore') ||
-            this.SyncManager.isTargetEnabled('localLan')
-          ) {
-            this.SyncManager.broadcastWriteDebounced(null, 300)
+      this.autoMigrateToIndexedDB(payloadStr, 'low_space_threshold', storageKey)
+    } else {
+      let quotaTriggeredMigration = false
+      if (typeof localStorage !== 'undefined') {
+        if (!isRunningOutOfSpace) {
+          try {
+            localStorage.setItem(storageKey, payloadStr)
+            localStorage.setItem(STORAGE_KEYS.ACTIVE_STORAGE_ENGINE, this.activeStorageEngine)
+            if (targetDomain === 'rider') this._lastLoadedRiderJson = payloadStr
+            else this._lastLoadedWorkshopJson = payloadStr
+          } catch (e) {
+            if (this.activeStorageEngine === 'localStorage' || this.isQuotaExceededError(e)) {
+              quotaTriggeredMigration = true
+              this.autoMigrateToIndexedDB(payloadStr, 'quota_exceeded', storageKey)
+            } else {
+              logger.warn('LocalStorage save fallback warning:', e)
+            }
           }
-        }
-        if (
-          this.SyncTargets &&
-          this.SyncTargets.Firestore &&
-          typeof this.SyncTargets.Firestore.syncAllSharedHabits === 'function'
-        ) {
-          this.SyncTargets.Firestore.syncAllSharedHabits()
+        } else {
+          try {
+            localStorage.removeItem(storageKey)
+            localStorage.setItem(STORAGE_KEYS.ACTIVE_STORAGE_ENGINE, 'indexedDB')
+          } catch {
+            // ignore
+          }
         }
       }
-      if (!silent) this.emitChange('save')
-      return
-    }
-
-    let quotaTriggeredMigration = false
-    if (typeof localStorage !== 'undefined') {
-      if (!isRunningOutOfSpace) {
-        try {
-          localStorage.setItem(this.STORAGE_KEY, payloadStr)
-          localStorage.setItem(STORAGE_KEYS.ACTIVE_STORAGE_ENGINE, this.activeStorageEngine)
-          this._lastLoadedRawJson = payloadStr
-        } catch (e) {
-          if (this.activeStorageEngine === 'localStorage' || this.isQuotaExceededError(e)) {
-            quotaTriggeredMigration = true
-            this.autoMigrateToIndexedDB(payloadStr, 'quota_exceeded')
+      if (!quotaTriggeredMigration) {
+        const driver = this.getDriver()
+        driver.setItem(storageKey, payloadStr, payload).catch((err) => {
+          if (this.activeStorageEngine === 'localStorage' && this.isQuotaExceededError(err)) {
+            this.autoMigrateToIndexedDB(payloadStr, 'quota_exceeded', storageKey)
           } else {
-            logger.warn('LocalStorage save fallback warning:', e)
+            logger.error('Failed to save state to driver:', err)
           }
-        }
-      } else {
-        try {
-          localStorage.removeItem(this.STORAGE_KEY)
-          localStorage.setItem(STORAGE_KEYS.ACTIVE_STORAGE_ENGINE, 'indexedDB')
-        } catch {
-          // ignore
-        }
+        })
       }
     }
 
     if (!skipRemoteSync) {
-      if (this.SyncManager && typeof this.SyncManager.isTargetEnabled === 'function') {
-        if (
-          this.SyncManager.isTargetEnabled('firestore') ||
-          this.SyncManager.isTargetEnabled('localLan')
-        ) {
-          // Pass null so the debounced flush always encrypts the freshest post-merge state.
-          this.SyncManager.broadcastWriteDebounced(null, 300)
+      const channel =
+        typeof this.SyncManager?.getChannel === 'function'
+          ? this.SyncManager.getChannel(targetDomain)
+          : this.SyncManager
+      if (channel && typeof channel.isTargetEnabled === 'function') {
+        if (channel.isTargetEnabled('firestore') || channel.isTargetEnabled('localLan')) {
+          channel.broadcastWriteDebounced(null, 300)
         }
       }
       if (
@@ -1363,18 +1947,20 @@ class LocalFirstCore extends EventTarget {
         this.SyncTargets.Firestore.syncAllSharedHabits()
       }
     }
+    if (!silent) this.emitChange('save', { domain: targetDomain })
+  }
 
-    if (!quotaTriggeredMigration) {
-      const driver = this.getDriver()
-      driver.setItem(this.STORAGE_KEY, payloadStr, payload).catch((err) => {
-        if (this.activeStorageEngine === 'localStorage' && this.isQuotaExceededError(err)) {
-          this.autoMigrateToIndexedDB(payloadStr, 'quota_exceeded')
-        } else {
-          logger.error('Failed to save state to driver:', err)
-        }
-      })
+  saveState(skipRemoteSync = false, options = {}) {
+    if (!this.state) return
+    const activeDomain = this.getActiveDomain()
+    if (typeof localStorage !== 'undefined' && this._activeRole) {
+      try {
+        localStorage.setItem(STORAGE_KEYS.ACTIVE_ROLE, this._activeRole)
+      } catch {
+        // ignore
+      }
     }
-    if (!silent) this.emitChange('save')
+    this.saveDomainState(activeDomain || 'workshop', skipRemoteSync, options)
   }
 
   _setupSyncTargets() {

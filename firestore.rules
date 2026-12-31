@@ -294,6 +294,115 @@ service cloud.firestore {
         allow delete: if false;
       }
     }
+    match /rider_sync/{syncCode} {
+      allow read: if true;
+      allow create: if request.resource.data.ciphertext is string
+        && request.resource.data.ciphertext.matches('^ENC:.*')
+        && request.resource.data.writerPublicKey is string
+        && request.resource.data.writerPublicKey.size() > 0
+        && request.resource.data.signature is string
+        && request.resource.data.signature.size() > 0
+        && request.resource.data.ownerPublicKey == request.resource.data.writerPublicKey
+        && request.resource.data.channelAuthHash is string
+        && request.resource.data.channelAuthHash.size() > 0
+        && request.resource.data.get('revokedPublicKeys', []).size() == 0;
+      allow update: if request.resource.data.ciphertext is string
+        && request.resource.data.ciphertext.matches('^ENC:.*')
+        && request.resource.data.writerPublicKey is string
+        && request.resource.data.writerPublicKey.size() > 0
+        && request.resource.data.signature is string
+        && request.resource.data.signature.size() > 0
+        && (
+          (
+            resource.data.get('ownerPublicKey', null) == null
+            && request.resource.data.ownerPublicKey == request.resource.data.writerPublicKey
+            && request.resource.data.channelAuthHash is string
+            && request.resource.data.channelAuthHash.size() > 0
+          )
+          || (
+            request.resource.data.ownerPublicKey == resource.data.ownerPublicKey
+            && !(request.resource.data.writerPublicKey in resource.data.get('revokedPublicKeys', []))
+            && (
+              request.resource.data.writerPublicKey == resource.data.ownerPublicKey
+              || (resource.data.get('allowedPublicKeys', []) is list
+                && request.resource.data.writerPublicKey in resource.data.get('allowedPublicKeys', []))
+            )
+            && (
+              request.resource.data.get('allowedPublicKeys', []) == resource.data.get('allowedPublicKeys', [])
+              || (
+                request.resource.data.writerPublicKey == resource.data.ownerPublicKey
+                && request.resource.data.signature != resource.data.signature
+              )
+            )
+            && (
+              !('channelAuthHash' in resource.data)
+              || request.resource.data.get('channelAuthHash', '') == resource.data.get('channelAuthHash', '')
+              || (
+                request.resource.data.writerPublicKey == resource.data.ownerPublicKey
+                && request.resource.data.signature != resource.data.signature
+              )
+            )
+            && (
+              request.resource.data.get('recoveryKeyHash', '') == resource.data.get('recoveryKeyHash', '')
+              || (
+                request.resource.data.writerPublicKey == resource.data.ownerPublicKey
+                && request.resource.data.signature != resource.data.signature
+              )
+            )
+            && request.resource.data.get('revokedPublicKeys', []) == resource.data.get('revokedPublicKeys', [])
+          )
+        );
+      allow delete: if false;
+
+      match /buckets/{bucket} {
+        allow read: if true;
+        allow create, update: if bucket in ['jobs', 'bikes', 'places']
+          && request.resource.data.ciphertext is string
+          && request.resource.data.ciphertext.matches('^ENC:.*')
+          && request.resource.data.writerPublicKey is string
+          && request.resource.data.writerPublicKey.size() > 0
+          && request.resource.data.signature is string
+          && request.resource.data.signature.size() > 0
+          && (
+            !exists(/databases/$(database)/documents/rider_sync/$(syncCode))
+            || !(request.resource.data.writerPublicKey in get(/databases/$(database)/documents/rider_sync/$(syncCode)).data.get('revokedPublicKeys', []))
+          )
+          && (
+            !exists(/databases/$(database)/documents/rider_sync/$(syncCode))
+            || get(/databases/$(database)/documents/rider_sync/$(syncCode)).data.get('ownerPublicKey', null) == null
+            || request.resource.data.writerPublicKey == get(/databases/$(database)/documents/rider_sync/$(syncCode)).data.ownerPublicKey
+            || (
+              get(/databases/$(database)/documents/rider_sync/$(syncCode)).data.get('allowedPublicKeys', []) is list
+              && request.resource.data.writerPublicKey in get(/databases/$(database)/documents/rider_sync/$(syncCode)).data.get('allowedPublicKeys', [])
+            )
+          );
+        allow delete: if false;
+      }
+
+      match /chunks/{chunkId} {
+        allow read: if true;
+        allow create, update: if request.resource.data.ciphertext is string
+          && request.resource.data.ciphertext.matches('^ENC:.*')
+          && request.resource.data.writerPublicKey is string
+          && request.resource.data.writerPublicKey.size() > 0
+          && request.resource.data.signature is string
+          && request.resource.data.signature.size() > 0
+          && (
+            !exists(/databases/$(database)/documents/rider_sync/$(syncCode))
+            || !(request.resource.data.writerPublicKey in get(/databases/$(database)/documents/rider_sync/$(syncCode)).data.get('revokedPublicKeys', []))
+          )
+          && (
+            !exists(/databases/$(database)/documents/rider_sync/$(syncCode))
+            || get(/databases/$(database)/documents/rider_sync/$(syncCode)).data.get('ownerPublicKey', null) == null
+            || request.resource.data.writerPublicKey == get(/databases/$(database)/documents/rider_sync/$(syncCode)).data.ownerPublicKey
+            || (
+              get(/databases/$(database)/documents/rider_sync/$(syncCode)).data.get('allowedPublicKeys', []) is list
+              && request.resource.data.writerPublicKey in get(/databases/$(database)/documents/rider_sync/$(syncCode)).data.get('allowedPublicKeys', [])
+            )
+          );
+        allow delete: if false;
+      }
+    }
     match /shop_pages/{pageId} {
       allow read: if true;
       allow create: if request.resource.data.shopId is string

@@ -742,6 +742,7 @@
   "nav.print_tag": "Print Tag",
   "nav.profile": "Profile",
   "nav.receipt": "Receipt",
+  "nav.switch_to_role_unread": "Switch to {{role}} ({{unread}})",
   "nav.sync": "Sync",
   "nav.unread_messages.few": "{{count}} unread messages",
   "nav.unread_messages.many": "{{count}} unread messages",
@@ -969,6 +970,10 @@
   "sync.channel_owner": "Channel Owner",
   "sync.choose_import_heading": "Choose what to import",
   "sync.clear_all_cache": "Clear All Cache",
+  "sync.clear_workshop_btn": "Clear Workshop Data",
+  "sync.clear_workshop_confirm": "Confirm Clear Workshop Data",
+  "sync.clear_workshop_heading": "Remove Workshop Data From This Device",
+  "sync.clear_workshop_hint": "Clears workshop jobs, customer records, parts, and disconnects Workshop Sync on this device. Your personal Rider bikes, places, and Rider Sync stay untouched.",
   "sync.cloud_backup_active": "Cloud Backup Active",
   "sync.cloud_heading": "Cloud Sync Across Devices",
   "sync.cloud_hint": "Sync updates across your devices in real time.",
@@ -1062,6 +1067,7 @@
   "sync.revoke_target_title": "Revoke {{label}}",
   "sync.revoked": "Revoked",
   "sync.revoking_btn": "Revoking...",
+  "sync.rider_channel_hint": "Syncs only your personal bikes, service history, personal bookings, chats, saved places & routes, location, and rider options across your personal devices. No workshop data is ever included.",
   "sync.save_identity_device": "Save Role & Name for This Device",
   "sync.save_passphrase": "Save Passphrase",
   "sync.save_passphrase_for_qr": "Save a passphrase to create a pairing link and QR code.",
@@ -1078,5 +1084,8 @@
   "sync.subtitle": "Your data stays on this device. Sync it across your devices when you're ready.",
   "sync.sync_now_btn": "Sync Now (Pull & Merge All Devices)",
   "sync.sync_public_btn": "Sync Customer Menu & Opening Hours to Cloud",
-  "sync.this_device": "This device"
+  "sync.tab_rider": "Rider Sync",
+  "sync.tab_workshop": "Workshop Sync",
+  "sync.this_device": "This device",
+  "sync.workshop_cleared": "Workshop data cleared from this device. Your Rider data is untouched."
 }

@@ -32,28 +32,19 @@ const startAppAndSync = () => {
           if (localFirst.hasRole()) {
             app.user = user
           }
-          if (
-            localFirst.SyncManager &&
-            !localFirst.SyncManager._pairingInFlight &&
-            typeof localFirst.SyncManager.isTargetEnabled === 'function' &&
-            localFirst.SyncManager.settings.passphrase
-          ) {
-            const hasFs = localFirst.SyncManager.isTargetEnabled('firestore')
-            const hasLan = localFirst.SyncManager.isTargetEnabled('localLan')
-            if (hasFs) {
-              localFirst.SyncTargets.Firestore.startLiveSync()
+          if (localFirst.SyncManager && !localFirst.SyncManager._pairingInFlight) {
+            if (typeof localFirst.SyncManager.startAllEnabledLiveSyncs === 'function') {
+              localFirst.SyncManager.startAllEnabledLiveSyncs()
             }
-            if (hasLan && localFirst.SyncTargets.LocalLAN) {
-              localFirst.SyncTargets.LocalLAN.startLiveSync()
-            }
-            if (hasFs || hasLan) {
-              localFirst.SyncManager.pullAndMergeAll().catch(() => {})
+            if (typeof localFirst.SyncManager.pullAndMergeAllEnabledChannels === 'function') {
+              localFirst.SyncManager.pullAndMergeAllEnabledChannels().catch(() => {})
             }
           }
           localFirst.SyncTargets.Firestore.startAllSharedJobLiveSyncs()
           if (
-            typeof localFirst.canManageCustomers === 'function' &&
-            localFirst.canManageCustomers() &&
+            ((typeof localFirst.canManageCustomers === 'function' && localFirst.canManageCustomers()) ||
+              (typeof localFirst.hasConfiguredWorkshop === 'function' &&
+                localFirst.hasConfiguredWorkshop())) &&
             typeof localFirst.startShopBookingInboxListener === 'function'
           ) {
             localFirst.startShopBookingInboxListener().catch(() => {})

@@ -2,19 +2,74 @@ import { STORAGE_KEYS, LEGACY_STORAGE_KEYS } from '../core/constants.js'
 import { normalizeRole, isBlankOrGenericDisplayName, normalizeRoleNames } from '../core/geoPricing.js'
 import { logger } from '../core/logger.js'
 
-export function createSyncManager(core) {
+const CHANNEL_STORAGE = {
+  workshop: {
+    scope: 'workshop',
+    targetsKey: STORAGE_KEYS.SYNC_TARGETS,
+    legacyTargetsKey: LEGACY_STORAGE_KEYS.SYNC_TARGETS,
+    passphraseKey: STORAGE_KEYS.SYNC_PASSPHRASE,
+    legacyPassphraseKey: LEGACY_STORAGE_KEYS.SYNC_PASSPHRASE,
+    lastSyncedAtKey: STORAGE_KEYS.LAST_SYNCED_AT,
+    deviceRegistryKey: STORAGE_KEYS.DEVICE_REGISTRY,
+    recoveryCodeHashKey: STORAGE_KEYS.RECOVERY_CODE_HASH,
+    shareModeKey: STORAGE_KEYS.SYNC_SHARE_MODE,
+    supportsLan: true,
+    defaultRole: 'shop',
+    getPayload: (core) =>
+      typeof core.getWorkshopPayload === 'function'
+        ? core.getWorkshopPayload()
+        : core.getPayloadFromState(),
+    applyPayload: (core, p) =>
+      typeof core.applyWorkshopPayload === 'function'
+        ? core.applyWorkshopPayload(p)
+        : core.applyPayloadToState(p),
+    saveDomain: (core, skip) =>
+      typeof core.saveDomainState === 'function'
+        ? core.saveDomainState('workshop', skip)
+        : core.saveState(skip),
+    getDomainState: (core) => core.workshopState || core.state
+  },
+  rider: {
+    scope: 'rider',
+    targetsKey: STORAGE_KEYS.RIDER_SYNC_TARGETS,
+    legacyTargetsKey: '',
+    passphraseKey: STORAGE_KEYS.RIDER_SYNC_PASSPHRASE,
+    legacyPassphraseKey: '',
+    lastSyncedAtKey: STORAGE_KEYS.RIDER_LAST_SYNCED_AT,
+    deviceRegistryKey: STORAGE_KEYS.RIDER_DEVICE_REGISTRY,
+    recoveryCodeHashKey: STORAGE_KEYS.RIDER_RECOVERY_CODE_HASH,
+    shareModeKey: STORAGE_KEYS.RIDER_SYNC_SHARE_MODE,
+    supportsLan: false,
+    defaultRole: 'customer',
+    getPayload: (core) =>
+      typeof core.getRiderPayload === 'function'
+        ? core.getRiderPayload()
+        : core.getPayloadFromState(),
+    applyPayload: (core, p) =>
+      typeof core.applyRiderPayload === 'function'
+        ? core.applyRiderPayload(p)
+        : core.applyPayloadToState(p),
+    saveDomain: (core, skip) =>
+      typeof core.saveDomainState === 'function'
+        ? core.saveDomainState('rider', skip)
+        : core.saveState(skip),
+    getDomainState: (core) => core.riderState || core.state
+  }
+}
+
+function createSyncChannelController(core, cfg) {
   let initialEnabledTargets = []
   let initialPassphrase = ''
   try {
     if (typeof localStorage !== 'undefined') {
       initialEnabledTargets = JSON.parse(
-        localStorage.getItem(STORAGE_KEYS.SYNC_TARGETS) ||
-          localStorage.getItem(LEGACY_STORAGE_KEYS.SYNC_TARGETS) ||
+        localStorage.getItem(cfg.targetsKey) ||
+          (cfg.legacyTargetsKey ? localStorage.getItem(cfg.legacyTargetsKey) : '') ||
           '[]'
       )
       initialPassphrase =
-        localStorage.getItem(STORAGE_KEYS.SYNC_PASSPHRASE) ||
-        localStorage.getItem(LEGACY_STORAGE_KEYS.SYNC_PASSPHRASE) ||
+        localStorage.getItem(cfg.passphraseKey) ||
+        (cfg.legacyPassphraseKey ? localStorage.getItem(cfg.legacyPassphraseKey) : '') ||
         ''
     }
   } catch {
@@ -22,13 +77,47 @@ export function createSyncManager(core) {
     initialPassphrase = ''
   }
 
+  const getFsChannel = () => {
+    const fs = core.SyncTargets?.Firestore
+    if (!fs) return null
+    const activeScope =
+      typeof core.getActiveDomain === 'function' && core.getActiveDomain() === 'rider'
+        ? 'rider'
+        : 'workshop'
+    if (cfg.scope === activeScope) return fs
+    return typeof fs.getChannel === 'function' ? fs.getChannel(cfg.scope) : fs
+  }
+
+  const getSelfFacade = () => {
+    const activeScope =
+      typeof core.getActiveDomain === 'function' && core.getActiveDomain() === 'rider'
+        ? 'rider'
+        : 'workshop'
+    return cfg.scope === activeScope && core.SyncManager ? core.SyncManager : null
+  }
+
+  const pushRemoteHash = (hash) => {
+    if (!hash) return
+    const st = cfg.getDomainState(core)
+    if (!st) return
+    if (!Array.isArray(st.remoteHashHistory)) st.remoteHashHistory = []
+    if (!st.remoteHashHistory.includes(hash)) {
+      st.remoteHashHistory.push(hash)
+      if (st.remoteHashHistory.length > 50) st.remoteHashHistory.shift()
+    }
+  }
+
   return {
+    scope: cfg.scope,
+    supportsLan: cfg.supportsLan,
     settings: {
       enabledTargets: Array.isArray(initialEnabledTargets) ? initialEnabledTargets : [],
       passphrase: initialPassphrase
     },
     writeDebounceTimer: null,
     _writeDebounceResolve: null,
+    _pairingInFlight: false,
+    _wrappedShopOwnerKeypair: null,
 
     clearWriteDebounce() {
       if (this.writeDebounceTimer) {
@@ -45,11 +134,8 @@ export function createSyncManager(core) {
     saveSyncSettings() {
       if (typeof localStorage !== 'undefined') {
         try {
-          localStorage.setItem(
-            STORAGE_KEYS.SYNC_TARGETS,
-            JSON.stringify(this.settings.enabledTargets)
-          )
-          localStorage.setItem(STORAGE_KEYS.SYNC_PASSPHRASE, this.settings.passphrase || '')
+          localStorage.setItem(cfg.targetsKey, JSON.stringify(this.settings.enabledTargets))
+          localStorage.setItem(cfg.passphraseKey, this.settings.passphrase || '')
         } catch {
           // ignore
         }
@@ -57,6 +143,7 @@ export function createSyncManager(core) {
     },
 
     isTargetEnabled(targetName) {
+      if (targetName === 'localLan' && !cfg.supportsLan) return false
       return Array.isArray(this.settings.enabledTargets)
         ? this.settings.enabledTargets.includes(targetName)
         : false
@@ -76,6 +163,20 @@ export function createSyncManager(core) {
       return 'local'
     },
 
+    setConflictStrategy(strategy) {
+      const normalized =
+        strategy === 'cloud' || strategy === 'ask' || strategy === 'local' ? strategy : 'local'
+      if (typeof localStorage !== 'undefined') {
+        try {
+          localStorage.setItem(STORAGE_KEYS.CONFLICT_STRATEGY, normalized)
+        } catch {
+          // ignore
+        }
+      }
+      core.emitChange('sync_settings', { conflictStrategy: normalized })
+      return normalized
+    },
+
     normalizeRecoveryCode(code) {
       return String(code || '').replace(/\D/g, '')
     },
@@ -83,7 +184,7 @@ export function createSyncManager(core) {
     getRecoveryCodeHash() {
       if (typeof localStorage === 'undefined') return ''
       try {
-        return String(localStorage.getItem(STORAGE_KEYS.RECOVERY_CODE_HASH) || '').trim()
+        return String(localStorage.getItem(cfg.recoveryCodeHashKey) || '').trim()
       } catch {
         return ''
       }
@@ -94,7 +195,7 @@ export function createSyncManager(core) {
       const clean = String(hash || '').trim().toLowerCase()
       if (!clean) return ''
       try {
-        localStorage.setItem(STORAGE_KEYS.RECOVERY_CODE_HASH, clean)
+        localStorage.setItem(cfg.recoveryCodeHashKey, clean)
       } catch {
         return ''
       }
@@ -130,7 +231,7 @@ export function createSyncManager(core) {
         )
       }
       const previousPassphrase = String(self.settings.passphrase || '').trim()
-      const currentPayload = core.getPayloadFromState()
+      const currentPayload = cfg.getPayload(core)
       const beforeHash = core.computeDataHash(currentPayload)
       let generatedCiphertext = null
 
@@ -145,9 +246,7 @@ export function createSyncManager(core) {
         .then((decryptedPayload) => {
           const afterHash = core.computeDataHash(decryptedPayload)
           if (beforeHash !== afterHash) {
-            throw new Error(
-              `Hash mismatch after re-encryption (${beforeHash} !== ${afterHash})`
-            )
+            throw new Error(`Hash mismatch after re-encryption (${beforeHash} !== ${afterHash})`)
           }
           self.settings.passphrase = trimmed
           self.saveSyncSettings()
@@ -163,7 +262,6 @@ export function createSyncManager(core) {
                 forcePassphraseRotation: true
               })
               .catch((err) => {
-                // Roll back local passphrase if cloud/LAN rotation could not commit
                 self.settings.passphrase = previousPassphrase
                 self.saveSyncSettings()
                 if (core.E2EE && core.E2EE._keyCache) {
@@ -195,7 +293,7 @@ export function createSyncManager(core) {
       const syncedTargets = []
       if (this.isTargetEnabled('firestore') && this.settings.passphrase) {
         tasks.push(
-          this.broadcastWrite(core.getPayloadFromState(), {
+          this.broadcastWrite(cfg.getPayload(core), {
             force: true,
             forceMetadataSync: true
           })
@@ -206,6 +304,7 @@ export function createSyncManager(core) {
         )
       }
       if (
+        cfg.supportsLan &&
         this.isTargetEnabled('localLan') &&
         core.SyncTargets?.LocalLAN &&
         typeof core.SyncTargets.LocalLAN.syncRecoveryCodeHash === 'function' &&
@@ -223,6 +322,7 @@ export function createSyncManager(core) {
     },
 
     getWrappedOwnerKeypair() {
+      if (cfg.scope !== 'workshop') return null
       if (
         this._wrappedShopOwnerKeypair &&
         typeof this._wrappedShopOwnerKeypair.encryptedKeypair === 'string' &&
@@ -252,6 +352,7 @@ export function createSyncManager(core) {
     },
 
     setWrappedOwnerKeypair(envelope) {
+      if (cfg.scope !== 'workshop') return null
       if (
         !envelope ||
         typeof envelope.encryptedKeypair !== 'string' ||
@@ -270,20 +371,23 @@ export function createSyncManager(core) {
         try {
           localStorage.setItem(STORAGE_KEYS.WRAPPED_OWNER_KEY, JSON.stringify(clean))
         } catch {
-          // ignore storage quota errors
+          // ignore
         }
       }
       return clean
     },
 
     hasRecoverableOwnerSigningKey() {
-      if (core.state?.role !== 'shop') return false
+      if (cfg.scope !== 'workshop' || core.state?.role !== 'shop') return false
       const wrapped = this.getWrappedOwnerKeypair()
       if (!wrapped || !wrapped.publicKeySpki) return false
       return Boolean(core.CLIENT_ID && wrapped.publicKeySpki !== core.CLIENT_ID)
     },
 
     unlockOwnerSigningKeyWithRecoveryCode(recoveryCode) {
+      if (cfg.scope !== 'workshop') {
+        return Promise.reject(new Error('Owner signing key recovery only applies to Workshop Sync.'))
+      }
       const digits = this.normalizeRecoveryCode(recoveryCode)
       if (!digits) {
         return Promise.reject(new Error('Please enter your offline 24-digit Recovery Code.'))
@@ -327,7 +431,9 @@ export function createSyncManager(core) {
       const digits = this._generateUniformString('0123456789', 24)
       const formatted = digits.match(/.{1,4}/g)?.join('-') || digits
       const wrapOwnerKeyPromise =
-        core.CryptoKeys && typeof core.CryptoKeys.exportStoredKeyPair === 'function'
+        cfg.scope === 'workshop' &&
+        core.CryptoKeys &&
+        typeof core.CryptoKeys.exportStoredKeyPair === 'function'
           ? core.CryptoKeys.exportStoredKeyPair()
               .then((kp) => {
                 if (!kp || !kp.privateKeyJwk || !kp.publicKeySpki) return null
@@ -360,24 +466,26 @@ export function createSyncManager(core) {
       const cleanTarget = String(targetPublicKey || '').trim()
       const hasFs = this.isTargetEnabled('firestore')
       const hasLan =
+        cfg.supportsLan &&
         this.isTargetEnabled('localLan') &&
         core.SyncTargets?.LocalLAN &&
         Boolean(core.SyncTargets.LocalLAN.getServerUrl())
-      if (hasFs && core.SyncTargets?.Firestore?.revokeWorkshopDevice) {
-        return core.SyncTargets.Firestore.revokeWorkshopDevice(cleanTarget, recoveryCode)
+      const fsChan = getFsChannel()
+      if (hasFs && fsChan?.revokeWorkshopDevice) {
+        return fsChan.revokeWorkshopDevice(cleanTarget, recoveryCode)
       }
       if (hasLan && core.SyncTargets?.LocalLAN?.revokeDevice) {
         return core.SyncTargets.LocalLAN.revokeDevice(cleanTarget, recoveryCode)
       }
       return Promise.reject(
-        new Error('Enable Cloud Sync or Local LAN Sync before revoking a paired device.')
+        new Error('Enable Cloud Sync before revoking a paired device.')
       )
     },
 
     getRegisteredDevices() {
       if (typeof localStorage === 'undefined') return []
       try {
-        const parsed = JSON.parse(localStorage.getItem(STORAGE_KEYS.DEVICE_REGISTRY) || '[]')
+        const parsed = JSON.parse(localStorage.getItem(cfg.deviceRegistryKey) || '[]')
         return Array.isArray(parsed) ? parsed : []
       } catch {
         return []
@@ -389,10 +497,11 @@ export function createSyncManager(core) {
         const devices = this.getRegisteredDevices()
         const now = Date.now()
         const publicKey = kp.publicKeyBase64
-        const role = core.state?.role || ''
+        const st = cfg.getDomainState(core)
+        const role = cfg.defaultRole
         const profileName =
-          String(core.state?.profile?.displayName || '').trim() ||
-          String(core.state?.profile?.shopName || '').trim() ||
+          String(st?.profile?.displayName || '').trim() ||
+          String(st?.profile?.shopName || '').trim() ||
           'This device'
         const next = devices.filter((d) => d && d.publicKey !== publicKey)
         next.push({
@@ -405,9 +514,9 @@ export function createSyncManager(core) {
         })
         if (typeof localStorage !== 'undefined') {
           try {
-            localStorage.setItem(STORAGE_KEYS.DEVICE_REGISTRY, JSON.stringify(next))
+            localStorage.setItem(cfg.deviceRegistryKey, JSON.stringify(next))
           } catch {
-            // Device display metadata is best-effort only.
+            // ignore
           }
         }
         return next
@@ -423,9 +532,9 @@ export function createSyncManager(core) {
       )
       if (typeof localStorage !== 'undefined') {
         try {
-          localStorage.setItem(STORAGE_KEYS.DEVICE_REGISTRY, JSON.stringify(devices))
+          localStorage.setItem(cfg.deviceRegistryKey, JSON.stringify(devices))
         } catch {
-          // Registry metadata is local display data only.
+          // ignore
         }
       }
       return devices
@@ -443,25 +552,10 @@ export function createSyncManager(core) {
         .map((device) => device.publicKey)
     },
 
-
-    setConflictStrategy(strategy) {
-      const normalized =
-        strategy === 'cloud' || strategy === 'ask' || strategy === 'local' ? strategy : 'local'
-      if (typeof localStorage !== 'undefined') {
-        try {
-          localStorage.setItem(STORAGE_KEYS.CONFLICT_STRATEGY, normalized)
-        } catch {
-          // ignore
-        }
-      }
-      core.emitChange('sync_settings', { conflictStrategy: normalized })
-      return normalized
-    },
-
     getLastSyncMeta() {
       if (typeof localStorage === 'undefined') return { syncedAt: 0, syncedHash: '' }
       try {
-        const raw = localStorage.getItem(STORAGE_KEYS.LAST_SYNCED_AT)
+        const raw = localStorage.getItem(cfg.lastSyncedAtKey)
         if (!raw) return { syncedAt: 0, syncedHash: '' }
         const parsed = JSON.parse(raw)
         if (parsed && typeof parsed === 'object') {
@@ -479,13 +573,10 @@ export function createSyncManager(core) {
     markSyncedNow(payload = null) {
       if (typeof localStorage === 'undefined') return
       try {
-        const target = payload || core.getPayloadFromState()
+        const target = payload || cfg.getPayload(core)
         const syncedHash = core.computeDataHash(target) || ''
         const syncedAt = Math.max(Date.now(), Number(target?.updatedAt || 0) || 0)
-        localStorage.setItem(
-          STORAGE_KEYS.LAST_SYNCED_AT,
-          JSON.stringify({ syncedAt, syncedHash })
-        )
+        localStorage.setItem(cfg.lastSyncedAtKey, JSON.stringify({ syncedAt, syncedHash }))
       } catch {
         // ignore
       }
@@ -499,30 +590,22 @@ export function createSyncManager(core) {
       return {
         conflictStrategy,
         lastSyncedAt: meta.syncedAt,
-        localDirty
+        localDirty,
+        domain: cfg.scope
       }
     },
 
     postToFirestoreIfReady() {
       const self = this
+      const fsChan = getFsChannel()
       const passphrase = self.settings.passphrase
-      const existingCode = core.SyncTargets.Firestore.getExistingSyncCode()
+      const existingCode = fsChan?.getExistingSyncCode?.() || ''
       if (!passphrase || !existingCode) {
         return Promise.resolve()
       }
-      const currentPayload =
-        typeof core.getScopedSyncPayload === 'function'
-          ? core.getScopedSyncPayload()
-          : core.getPayloadFromState()
+      const currentPayload = cfg.getPayload(core)
       const currentHash = core.computeDataHash(currentPayload)
-      const syncCode =
-        typeof core.SyncTargets?.Firestore?.getExistingSyncCode === 'function'
-          ? core.SyncTargets.Firestore.getExistingSyncCode()
-          : ''
-      if (
-        syncCode &&
-        core.SyncTargets?.Firestore?.lastSyncedHashKey === `${syncCode}:${currentHash}`
-      ) {
+      if (fsChan?.lastSyncedHashKey === `${existingCode}:${currentHash}`) {
         return Promise.resolve()
       }
       return core.E2EE.encrypt(currentPayload, passphrase)
@@ -534,14 +617,15 @@ export function createSyncManager(core) {
               )
             )
           }
-          return core.SyncTargets.Firestore.uploadBackup(encryptedData)
+          return fsChan.uploadBackup(encryptedData, { scope: cfg.scope })
         })
         .catch((err) => {
-          logger.warn('Firestore direct post error:', err)
+          logger.warn(`Firestore direct post (${cfg.scope}) error:`, err)
         })
     },
 
     toggleTarget(targetName, enable, options = {}) {
+      if (targetName === 'localLan' && !cfg.supportsLan) return
       const idx = this.settings.enabledTargets.indexOf(targetName)
       if (enable && idx === -1) {
         this.settings.enabledTargets.push(targetName)
@@ -550,23 +634,22 @@ export function createSyncManager(core) {
       }
       this.saveSyncSettings()
 
+      const fsChan = getFsChannel()
       if (targetName === 'firestore') {
         if (enable) {
           if (!options.skipAutoSync) {
-            // Always pull & merge BEFORE any upload so a new device joining an existing
-            // sync code downloads the shop profile & jobs instead of overwriting them!
-            this.pullAndMergeAll({ detectConflicts: true })
+            this.pullAndMergeAll({ detectConflicts: cfg.scope === 'workshop' })
               .catch(() => {})
               .finally(() => {
-                if (this.isTargetEnabled('firestore')) {
-                  core.SyncTargets.Firestore.startLiveSync()
+                if (this.isTargetEnabled('firestore') && fsChan) {
+                  fsChan.startLiveSync()
                 }
               })
           }
-        } else {
-          core.SyncTargets.Firestore.stopLiveSync()
+        } else if (fsChan) {
+          fsChan.stopLiveSync()
         }
-      } else if (targetName === 'localLan' && core.SyncTargets.LocalLAN) {
+      } else if (targetName === 'localLan' && cfg.supportsLan && core.SyncTargets?.LocalLAN) {
         if (enable) {
           if (!options.skipAutoSync) {
             core.SyncTargets.LocalLAN.startLiveSync()
@@ -587,7 +670,7 @@ export function createSyncManager(core) {
         )
       }
 
-      const currentPayload = core.getPayloadFromState()
+      const currentPayload = cfg.getPayload(core)
       const beforeHash = core.computeDataHash(currentPayload)
       let generatedCiphertext = null
 
@@ -602,9 +685,7 @@ export function createSyncManager(core) {
         .then((decryptedPayload) => {
           const afterHash = core.computeDataHash(decryptedPayload)
           if (beforeHash !== afterHash) {
-            throw new Error(
-              `Hash mismatch after re-encryption (${beforeHash} !== ${afterHash})`
-            )
+            throw new Error(`Hash mismatch after re-encryption (${beforeHash} !== ${afterHash})`)
           }
           self.settings.passphrase = trimmed
           self.saveSyncSettings()
@@ -612,9 +693,7 @@ export function createSyncManager(core) {
             core.E2EE._keyCache.clear()
           }
           if (self.isTargetEnabled('firestore') || self.isTargetEnabled('localLan')) {
-            // Pull & merge first so a new device entering an existing channel's passphrase
-            // inherits the remote shop profile instead of overwriting it with empty local state.
-            return self.pullAndMergeAll({ detectConflicts: true })
+            return self.pullAndMergeAll({ detectConflicts: cfg.scope === 'workshop' })
           }
           return Promise.resolve()
         })
@@ -631,10 +710,8 @@ export function createSyncManager(core) {
     },
 
     setFirestoreSyncCode(code) {
-      if (core.SyncTargets && core.SyncTargets.Firestore) {
-        return core.SyncTargets.Firestore.setSyncCode(code)
-      }
-      return ''
+      const fsChan = getFsChannel()
+      return fsChan ? fsChan.setSyncCode(code) : ''
     },
 
     setFirestoreEnabled(enable, options = {}) {
@@ -642,20 +719,16 @@ export function createSyncManager(core) {
     },
 
     getDevicePairingLink(customCode, customPassphrase) {
-      const code =
-        (customCode || '').trim() ||
-        (core.SyncTargets && core.SyncTargets.Firestore
-          ? core.SyncTargets.Firestore.getSyncCode()
-          : '')
-      const pass =
-        (customPassphrase || '').trim() || (this.settings && this.settings.passphrase) || ''
+      const fsChan = getFsChannel()
+      const code = (customCode || '').trim() || (fsChan ? fsChan.getSyncCode() : '')
+      const pass = (customPassphrase || '').trim() || (this.settings && this.settings.passphrase) || ''
       if (!code || !pass) return ''
       const origin =
         typeof window !== 'undefined' && window.location && window.location.origin
           ? window.location.origin
           : ''
       const lanUrl =
-        this.isTargetEnabled('localLan') && core.SyncTargets?.LocalLAN
+        cfg.supportsLan && this.isTargetEnabled('localLan') && core.SyncTargets?.LocalLAN
           ? core.SyncTargets.LocalLAN.getServerUrl()
           : ''
       const lanProof =
@@ -664,42 +737,39 @@ export function createSyncManager(core) {
           : null
       const lanPart = lanUrl ? `&lan=${encodeURIComponent(lanUrl)}` : ''
       const fsPart = lanUrl && this.isTargetEnabled('firestore') ? '&fs=1' : ''
-      const proofPart = lanProof
-        ? `&lp=${encodeURIComponent(JSON.stringify(lanProof))}`
-        : ''
-      const activeRole = normalizeRole(core.state?.role) || ''
-      const activeName = String(core.state?.profile?.displayName || '')
-        .trim()
-        .slice(0, 60)
-      const rolePart = activeRole ? `&role=${encodeURIComponent(activeRole)}` : ''
+      const proofPart = lanProof ? `&lp=${encodeURIComponent(JSON.stringify(lanProof))}` : ''
+      const st = cfg.getDomainState(core)
+      const activeRole = cfg.defaultRole
+      const activeName = String(st?.profile?.displayName || '').trim().slice(0, 60)
+      const rolePart = `&role=${encodeURIComponent(activeRole)}`
       const namePart =
         activeName && !isBlankOrGenericDisplayName(activeName)
           ? `&name=${encodeURIComponent(activeName)}`
           : ''
-      return `${origin}/sync#sync?code=${encodeURIComponent(code)}&pass=${encodeURIComponent(pass)}${lanPart}${fsPart}${proofPart}${rolePart}${namePart}`
+      const scopePart = `&scope=${encodeURIComponent(cfg.scope)}`
+      return `${origin}/sync#sync?code=${encodeURIComponent(code)}&pass=${encodeURIComponent(pass)}${scopePart}${lanPart}${fsPart}${proofPart}${rolePart}${namePart}`
     },
 
     pairDevice(syncCode, passphrase, lanServerUrl = '', lanPairingProof = null, pairingHints = null) {
       const cleanCode = String(syncCode || '').trim().toUpperCase()
       const cleanPass = String(passphrase || '').trim()
-      const cleanLan = String(lanServerUrl || '').trim()
+      const cleanLan = cfg.supportsLan ? String(lanServerUrl || '').trim() : ''
       if (!cleanCode || !cleanPass) {
         return Promise.reject(new Error('Both Sync Code and Master Passphrase are required'))
       }
       const hadLocalRole = Boolean(core.hasRole())
-      const hadLocalName = !isBlankOrGenericDisplayName(core.state?.profile?.displayName)
+      const st = cfg.getDomainState(core)
+      const hadLocalName = !isBlankOrGenericDisplayName(st?.profile?.displayName)
       const hints = pairingHints && typeof pairingHints === 'object' ? pairingHints : {}
-      const hintRole = normalizeRole(hints.role) || ''
-      const hintName = String(hints.displayName || '')
-        .trim()
-        .slice(0, 60)
+      const hintRole = cfg.defaultRole
+      const hintName = String(hints.displayName || '').trim().slice(0, 60)
 
       this.settings.passphrase = cleanPass
       if (core.E2EE && core.E2EE._keyCache) {
         core.E2EE._keyCache.clear()
       }
       const formattedCode = this.setFirestoreSyncCode(cleanCode)
-      if (cleanLan && core.SyncTargets?.LocalLAN) {
+      if (cleanLan && cfg.supportsLan && core.SyncTargets?.LocalLAN) {
         core.SyncTargets.LocalLAN.setServerUrl(cleanLan)
         if (lanPairingProof) {
           core.SyncTargets.LocalLAN.setPairingProof(lanPairingProof, formattedCode)
@@ -711,7 +781,7 @@ export function createSyncManager(core) {
       } else {
         if (typeof localStorage !== 'undefined') {
           try {
-            localStorage.setItem(STORAGE_KEYS.SYNC_SHARE_MODE, 'true')
+            localStorage.setItem(cfg.shareModeKey, 'true')
           } catch {
             // ignore
           }
@@ -720,59 +790,50 @@ export function createSyncManager(core) {
       }
       this.saveSyncSettings()
       this._pairingInFlight = true
-      return this.pullAndMergeAll({
-        detectConflicts: true,
-        skipEmptyUpload: !hadLocalRole,
-        skipKeyAdoption: Boolean(hintRole && hintRole !== 'shop'),
-        throwOnTargetError: true
-      })
+      const facade = getSelfFacade()
+      const pullPromise =
+        facade && typeof facade.pullAndMergeAll === 'function'
+          ? facade.pullAndMergeAll({
+              detectConflicts: cfg.scope === 'workshop',
+              skipEmptyUpload: !hadLocalRole,
+              skipKeyAdoption: Boolean(hints.role && normalizeRole(hints.role) !== 'shop'),
+              throwOnTargetError: true
+            })
+          : this.pullAndMergeAll({
+              detectConflicts: cfg.scope === 'workshop',
+              skipEmptyUpload: !hadLocalRole,
+              skipKeyAdoption: Boolean(hints.role && normalizeRole(hints.role) !== 'shop'),
+              throwOnTargetError: true
+            })
+      return pullPromise
         .then((res) => {
           this.registerCurrentDevice().catch(() => {})
-          // When a brand-new device scans a QR code, mirror the exact role & name of the device
-          // they were just using (while keeping already-configured devices' local role & name intact).
-          if (!hadLocalRole && (hintRole || hintName)) {
-            let identityUpdated = false
-            const targetRole = hintRole || core.state.role || null
-            if (targetRole && core.state.role !== targetRole) {
-              core.state.role = targetRole
-              identityUpdated = true
-            }
-            if (!hadLocalName && hintName && !isBlankOrGenericDisplayName(hintName)) {
-              if (!core.state.profile || typeof core.state.profile !== 'object') {
-                core.state.profile = {}
-              }
-              if (core.state.profile.displayName !== hintName) {
-                core.state.profile.displayName = hintName
-                identityUpdated = true
-              }
-              const nextRoleNames = normalizeRoleNames(core.state.profile.roleNames)
-              if (targetRole && nextRoleNames[targetRole] !== hintName) {
-                nextRoleNames[targetRole] = hintName
-                core.state.profile.roleNames = nextRoleNames
-                identityUpdated = true
-              }
-              if (targetRole === 'shop' && !String(core.state.profile.ownerName || '').trim()) {
-                core.state.profile.ownerName = hintName
-                identityUpdated = true
-              }
-            }
-            if (identityUpdated) {
-              core.saveState(true)
-              core.emitChange('multi_device_sync', { hasChanges: true, paired: true })
+          if (!hadLocalRole) {
+            core.setRole(hintRole, !hadLocalName && hintName ? { displayName: hintName } : {})
+          } else if (!hadLocalName && hintName && !isBlankOrGenericDisplayName(hintName)) {
+            const targetSt = cfg.getDomainState(core)
+            if (targetSt?.profile) {
+              targetSt.profile.displayName = hintName
+              const nextRoleNames = normalizeRoleNames(targetSt.profile.roleNames)
+              nextRoleNames[hintRole] = hintName
+              targetSt.profile.roleNames = nextRoleNames
+              cfg.saveDomain(core, true)
             }
           }
-          if (this.isTargetEnabled('firestore') && core.SyncTargets?.Firestore?.startLiveSync) {
-            core.SyncTargets.Firestore.startLiveSync()
+          const fsChan = getFsChannel()
+          if (this.isTargetEnabled('firestore') && fsChan?.startLiveSync) {
+            fsChan.startLiveSync()
           }
-          if (this.isTargetEnabled('localLan') && core.SyncTargets?.LocalLAN?.startLiveSync) {
+          if (cfg.supportsLan && this.isTargetEnabled('localLan') && core.SyncTargets?.LocalLAN?.startLiveSync) {
             core.SyncTargets.LocalLAN.startLiveSync()
           }
           return {
             ...res,
+            scope: cfg.scope,
             syncCode: formattedCode,
             hadLocalRole,
-            pairedRole: core.state?.role || null,
-            pairedDisplayName: core.state?.profile?.displayName || ''
+            pairedRole: core.state?.role || hintRole,
+            pairedDisplayName: cfg.getDomainState(core)?.profile?.displayName || ''
           }
         })
         .finally(() => {
@@ -790,17 +851,19 @@ export function createSyncManager(core) {
           if (self._writeDebounceResolve === resolve) {
             self._writeDebounceResolve = null
           }
-          const latestPayload = payload || core.getPayloadFromState()
-          self.broadcastWrite(latestPayload).then(resolve).catch(resolve)
+          const latestPayload = payload || cfg.getPayload(core)
+          const facade = getSelfFacade()
+          const writePromise =
+            facade && typeof facade.broadcastWrite === 'function'
+              ? facade.broadcastWrite(latestPayload)
+              : self.broadcastWrite(latestPayload)
+          writePromise.then(resolve).catch(resolve)
         }, delayMs)
       })
     },
 
     _attachEncryptedOwnerKeyIfShop(payload) {
-      if (!payload) return Promise.resolve(payload)
-      // Strict per-device key isolation: NEVER embed raw privateKeyJwk inside shared workshop_sync.
-      // Only carry the Recovery-Code-wrapped ENC:... owner key envelope so paired Mechanic/Receptionist
-      // devices cannot extract the Owner's signing key while preserving recovery for a replacement Owner device.
+      if (cfg.scope !== 'workshop' || !payload) return Promise.resolve(payload)
       const wrapped = this.getWrappedOwnerKeypair()
       if (wrapped && wrapped.encryptedKeypair && wrapped.publicKeySpki) {
         return Promise.resolve({
@@ -812,6 +875,7 @@ export function createSyncManager(core) {
     },
 
     _captureWrappedOwnerKey(remotePayload) {
+      if (cfg.scope !== 'workshop') return false
       const incomingWrapped = remotePayload?.wrappedShopOwnerKeypair
       if (
         incomingWrapped &&
@@ -829,30 +893,26 @@ export function createSyncManager(core) {
       const self = this
       const targets = self.settings.enabledTargets || []
       const passphrase = self.settings.passphrase
-      const rawTargetPayload = payload || core.getPayloadFromState()
-      const targetPayload =
-        typeof core.getScopedSyncPayload === 'function'
-          ? core.getScopedSyncPayload(rawTargetPayload)
-          : rawTargetPayload
+      const targetPayload = payload || cfg.getPayload(core)
       const currentHash = core.computeDataHash(targetPayload)
 
       if (
-        (targets.includes('firestore') || targets.includes('localLan')) &&
+        (targets.includes('firestore') || (cfg.supportsLan && targets.includes('localLan'))) &&
         (!passphrase || !String(passphrase).trim())
       ) {
         return Promise.resolve()
       }
 
-      const syncCode =
-        typeof core.SyncTargets?.Firestore?.getSyncCode === 'function'
-          ? core.SyncTargets.Firestore.getSyncCode()
-          : ''
+      const fsChan = getFsChannel()
+      const syncCode = fsChan?.getSyncCode?.() || ''
       const isDuplicateFirestore =
         !options.force &&
         Boolean(syncCode) &&
-        core.SyncTargets?.Firestore?.lastSyncedHashKey === `${syncCode}:${currentHash}`
+        fsChan?.lastSyncedHashKey === `${syncCode}:${currentHash}`
       const needsFirestore = targets.includes('firestore') && !isDuplicateFirestore
-      const needsLocalLan = Boolean(targets.includes('localLan') && core.SyncTargets?.LocalLAN)
+      const needsLocalLan = Boolean(
+        cfg.supportsLan && targets.includes('localLan') && core.SyncTargets?.LocalLAN
+      )
 
       if (!needsFirestore && !needsLocalLan) {
         return Promise.resolve([])
@@ -878,17 +938,20 @@ export function createSyncManager(core) {
             )
           }
           promises.push(
-            core.SyncTargets.Firestore.uploadBackup(encryptedOrPlainText, {
-              ...(options.previousPassphrase
-                ? { previousPassphrase: options.previousPassphrase }
-                : {}),
-              ...(options.forcePassphraseRotation ? { forcePassphraseRotation: true } : {}),
-              ...(options.forceMetadataSync ? { forceMetadataSync: true } : {})
-            }).catch((e) => {
-              anyFailed = true
-              if (options.throwOnError) throw e
-              logger.warn('Firestore Sync Write Warning:', e)
-            })
+            fsChan
+              .uploadBackup(encryptedOrPlainText, {
+                scope: cfg.scope,
+                ...(options.previousPassphrase
+                  ? { previousPassphrase: options.previousPassphrase }
+                  : {}),
+                ...(options.forcePassphraseRotation ? { forcePassphraseRotation: true } : {}),
+                ...(options.forceMetadataSync ? { forceMetadataSync: true } : {})
+              })
+              .catch((e) => {
+                anyFailed = true
+                if (options.throwOnError) throw e
+                logger.warn(`Firestore Sync (${cfg.scope}) Write Warning:`, e)
+              })
           )
         }
         if (needsLocalLan) {
@@ -904,13 +967,11 @@ export function createSyncManager(core) {
               targetPayload,
               passphrase,
               Boolean(options.forcePassphraseRotation)
-            ).catch(
-              (e) => {
-                anyFailed = true
-                if (options.throwOnError) throw e
-                logger.warn('Local LAN Sync Write Warning:', e)
-              }
-            )
+            ).catch((e) => {
+              anyFailed = true
+              if (options.throwOnError) throw e
+              logger.warn('Local LAN Sync Write Warning:', e)
+            })
           )
         }
         return Promise.all(promises).then((results) => {
@@ -924,21 +985,24 @@ export function createSyncManager(core) {
 
     pullAndMergeAll(options = {}) {
       const self = this
-      const targets = self.settings.enabledTargets || []
+      const targets = (self.settings.enabledTargets || []).filter(
+        (t) => t === 'firestore' || (cfg.supportsLan && t === 'localLan')
+      )
       const passphrase = self.settings.passphrase
-      if (targets.length === 0) return Promise.resolve({ merged: false })
+      if (targets.length === 0) return Promise.resolve({ merged: false, scope: cfg.scope })
 
+      const fsChan = getFsChannel()
       const pullPromises = []
       const targetErrors = []
-      if (targets.includes('firestore')) {
+      if (targets.includes('firestore') && fsChan) {
         pullPromises.push(
-          core.SyncTargets.Firestore.downloadBackup().catch((err) => {
+          fsChan.downloadBackup().catch((err) => {
             targetErrors.push({ target: 'firestore', error: err })
             return null
           })
         )
       }
-      if (targets.includes('localLan') && core.SyncTargets?.LocalLAN) {
+      if (cfg.supportsLan && targets.includes('localLan') && core.SyncTargets?.LocalLAN) {
         pullPromises.push(
           core.SyncTargets.LocalLAN.downloadShardedBuckets().catch((err) => {
             targetErrors.push({ target: 'localLan', error: err })
@@ -958,17 +1022,19 @@ export function createSyncManager(core) {
           if (options.skipEmptyUpload) {
             return {
               merged: false,
+              scope: cfg.scope,
               uploadedLocal: false,
               ...(targetErrors.length > 0 ? { targetErrors } : {})
             }
           }
           return self
-            .broadcastWrite(core.getPayloadFromState(), {
+            .broadcastWrite(cfg.getPayload(core), {
               force: true,
               throwOnError: Boolean(options.throwOnTargetError)
             })
             .then(() => ({
               merged: false,
+              scope: cfg.scope,
               uploadedLocal: true,
               ...(targetErrors.length > 0 ? { targetErrors } : {})
             }))
@@ -978,18 +1044,14 @@ export function createSyncManager(core) {
           if (raw && typeof raw === 'object' && raw.sharded && raw.buckets) {
             if (!passphrase) {
               return Promise.reject(
-                new Error(
-                  'Sharded backup is encrypted (ENC:), but no Master Passphrase is set.'
-                )
+                new Error('Sharded backup is encrypted (ENC:), but no Master Passphrase is set.')
               )
             }
             const entries = Object.entries(raw.buckets)
             return Promise.all(
               entries.map(([bucketName, ct]) => {
                 if (typeof ct !== 'string' || !ct.startsWith('ENC:')) {
-                  return Promise.reject(
-                    new Error(`Unencrypted bucket "${bucketName}" rejected.`)
-                  )
+                  return Promise.reject(new Error(`Unencrypted bucket "${bucketName}" rejected.`))
                 }
                 return core.E2EE.decrypt(ct, passphrase).then((dec) => [bucketName, dec])
               })
@@ -1002,41 +1064,31 @@ export function createSyncManager(core) {
           if (typeof rawStr === 'string' && rawStr.startsWith('ENC:')) {
             if (!passphrase) {
               return Promise.reject(
-                new Error(
-                  'Cloud backup is encrypted (ENC:), but no Master Passphrase is set.'
-                )
+                new Error('Cloud backup is encrypted (ENC:), but no Master Passphrase is set.')
               )
             }
             return core.E2EE.decrypt(rawStr, passphrase)
           }
           return Promise.reject(
-            new Error(
-              'Unencrypted cloud payload rejected. Zero-knowledge encryption required.'
-            )
+            new Error('Unencrypted cloud payload rejected. Zero-knowledge encryption required.')
           )
         })
 
         return Promise.all(decodePromises).then((decodedPayloads) => {
-          const initialLocal = core.getPayloadFromState()
+          const initialLocal = cfg.getPayload(core)
           let currentMerged = initialLocal
           const initialHash = core.computeDataHash(currentMerged)
           const mergeOpts = self.buildMergeOptions(initialLocal)
           const shouldAskOnConflict =
-            mergeOpts.conflictStrategy === 'ask' && options.detectConflicts !== false
+            cfg.scope === 'workshop' &&
+            mergeOpts.conflictStrategy === 'ask' &&
+            options.detectConflicts !== false
           let detectedConflicts = null
 
           decodedPayloads.forEach((remotePayload) => {
             if (remotePayload) {
               const rHash = core.computeDataHash(remotePayload)
-              if (rHash) {
-                if (!core.state.remoteHashHistory) core.state.remoteHashHistory = []
-                if (!core.state.remoteHashHistory.includes(rHash)) {
-                  core.state.remoteHashHistory.push(rHash)
-                  if (core.state.remoteHashHistory.length > 50) {
-                    core.state.remoteHashHistory.shift()
-                  }
-                }
-              }
+              pushRemoteHash(rHash)
               const nextMerged = core.mergeStatePayloads(currentMerged, remotePayload, mergeOpts)
               if (shouldAskOnConflict && !detectedConflicts) {
                 detectedConflicts = core.detectSyncProfileConflicts(
@@ -1058,12 +1110,12 @@ export function createSyncManager(core) {
           const finalHash = core.computeDataHash(currentMerged)
           const hasChanges = finalHash !== initialHash
           if (hasChanges) {
-            core.applyPayloadToState(currentMerged)
-            core.saveState(true)
-            core.emitChange('multi_device_sync', { hasChanges: true })
+            cfg.applyPayload(core, currentMerged)
+            cfg.saveDomain(core, true)
+            core.emitChange('multi_device_sync', { domain: cfg.scope, hasChanges: true })
           }
           decodedPayloads.forEach((p) => {
-            if (p && p.wrappedShopOwnerKeypair) {
+            if (cfg.scope === 'workshop' && p && p.wrappedShopOwnerKeypair) {
               self._captureWrappedOwnerKey(p)
             }
           })
@@ -1083,16 +1135,22 @@ export function createSyncManager(core) {
             decodedPayloads.length > 0 &&
             decodedPayloads.every((p) => computeShared(p) === finalSharedHash)
 
-          // Defer overwriting remote shop profile / items while the user chooses in "Ask Me" mode;
-          // resolveProfileConflicts() will broadcast the winner!
           if (!allRemotesHaveFinalHash && !detectedConflicts) {
-            return self
-              .broadcastWrite(currentMerged, {
-                force: true,
-                throwOnError: Boolean(options.throwOnTargetError)
-              })
+            const facade = getSelfFacade()
+            const writePromise =
+              facade && typeof facade.broadcastWrite === 'function'
+                ? facade.broadcastWrite(currentMerged, {
+                    force: true,
+                    throwOnError: Boolean(options.throwOnTargetError)
+                  })
+                : self.broadcastWrite(currentMerged, {
+                    force: true,
+                    throwOnError: Boolean(options.throwOnTargetError)
+                  })
+            return writePromise
               .then(() => ({
                 merged: true,
+                scope: cfg.scope,
                 hasChanges,
                 conflicts: null,
                 conflictStrategy: mergeOpts.conflictStrategy
@@ -1100,6 +1158,7 @@ export function createSyncManager(core) {
           }
           return {
             merged: true,
+            scope: cfg.scope,
             hasChanges,
             conflicts: detectedConflicts,
             conflictStrategy: mergeOpts.conflictStrategy
@@ -1108,4 +1167,198 @@ export function createSyncManager(core) {
       })
     }
   }
+}
+
+export function createSyncManager(core) {
+  const channels = {
+    workshop: createSyncChannelController(core, CHANNEL_STORAGE.workshop),
+    rider: createSyncChannelController(core, CHANNEL_STORAGE.rider)
+  }
+
+  const getActiveScope = () =>
+    typeof core.getActiveDomain === 'function' && core.getActiveDomain() === 'rider'
+      ? 'rider'
+      : 'workshop'
+
+  const manager = {
+    getChannel(scope = null) {
+      if (scope === 'rider') return channels.rider
+      if (scope === 'workshop') return channels.workshop
+      return channels[getActiveScope()]
+    },
+    getActiveChannel() {
+      return channels[getActiveScope()]
+    },
+    startAllEnabledLiveSyncs() {
+      if (channels.workshop.settings.passphrase && !channels.workshop._pairingInFlight) {
+        if (channels.workshop.isTargetEnabled('firestore')) {
+          core.SyncTargets?.Firestore?.getChannel?.('workshop')?.startLiveSync?.()
+        }
+        if (channels.workshop.isTargetEnabled('localLan')) {
+          core.SyncTargets?.LocalLAN?.startLiveSync?.()
+        }
+      }
+      if (channels.rider.settings.passphrase && !channels.rider._pairingInFlight) {
+        if (channels.rider.isTargetEnabled('firestore')) {
+          core.SyncTargets?.Firestore?.getChannel?.('rider')?.startLiveSync?.()
+        }
+      }
+    },
+    stopAllLiveSyncs() {
+      core.SyncTargets?.Firestore?.stopAllLiveSyncs?.()
+      core.SyncTargets?.LocalLAN?.stopLiveSync?.()
+    },
+    pullAndMergeAllEnabledChannels(options = {}) {
+      const tasks = []
+      if (
+        channels.workshop.settings.passphrase &&
+        (channels.workshop.isTargetEnabled('firestore') ||
+          channels.workshop.isTargetEnabled('localLan'))
+      ) {
+        tasks.push(channels.workshop.pullAndMergeAll(options).catch(() => null))
+      }
+      if (
+        channels.rider.settings.passphrase &&
+        channels.rider.isTargetEnabled('firestore')
+      ) {
+        tasks.push(channels.rider.pullAndMergeAll({ ...options, detectConflicts: false }).catch(() => null))
+      }
+      return Promise.all(tasks)
+    },
+    get _pairingInFlight() {
+      return channels.workshop._pairingInFlight || channels.rider._pairingInFlight
+    },
+    set _pairingInFlight(val) {
+      this.getActiveChannel()._pairingInFlight = Boolean(val)
+    },
+    get settings() {
+      return this.getActiveChannel().settings
+    },
+    set settings(val) {
+      this.getActiveChannel().settings = val
+    },
+    get writeDebounceTimer() {
+      return this.getActiveChannel().writeDebounceTimer
+    },
+    set writeDebounceTimer(val) {
+      this.getActiveChannel().writeDebounceTimer = val
+    },
+    clearWriteDebounce() {
+      channels.workshop.clearWriteDebounce()
+      channels.rider.clearWriteDebounce()
+    },
+    saveSyncSettings() {
+      return this.getActiveChannel().saveSyncSettings()
+    },
+    isTargetEnabled(t) {
+      return this.getActiveChannel().isTargetEnabled(t)
+    },
+    getConflictStrategy() {
+      return this.getActiveChannel().getConflictStrategy()
+    },
+    setConflictStrategy(s) {
+      return this.getActiveChannel().setConflictStrategy(s)
+    },
+    normalizeRecoveryCode(c) {
+      return this.getActiveChannel().normalizeRecoveryCode(c)
+    },
+    getRecoveryCodeHash() {
+      return this.getActiveChannel().getRecoveryCodeHash()
+    },
+    setRecoveryCodeHash(h) {
+      return this.getActiveChannel().setRecoveryCodeHash(h)
+    },
+    rotateMasterPassphrase(p) {
+      return this.getActiveChannel().rotateMasterPassphrase(p)
+    },
+    generateAndRotateMasterPassphrase() {
+      return this.getActiveChannel().generateAndRotateMasterPassphrase()
+    },
+    syncRecoveryCodeHashToTargets(h) {
+      return this.getActiveChannel().syncRecoveryCodeHashToTargets(h)
+    },
+    getWrappedOwnerKeypair() {
+      return channels.workshop.getWrappedOwnerKeypair()
+    },
+    setWrappedOwnerKeypair(e) {
+      return channels.workshop.setWrappedOwnerKeypair(e)
+    },
+    hasRecoverableOwnerSigningKey() {
+      return channels.workshop.hasRecoverableOwnerSigningKey()
+    },
+    unlockOwnerSigningKeyWithRecoveryCode(c) {
+      return channels.workshop.unlockOwnerSigningKeyWithRecoveryCode(c)
+    },
+    generateRecoveryCode() {
+      return this.getActiveChannel().generateRecoveryCode()
+    },
+    revokeDevice(pk, rc) {
+      return this.getActiveChannel().revokeDevice(pk, rc)
+    },
+    getRegisteredDevices() {
+      return this.getActiveChannel().getRegisteredDevices()
+    },
+    registerCurrentDevice() {
+      return this.getActiveChannel().registerCurrentDevice()
+    },
+    markDeviceRevoked(pk) {
+      return this.getActiveChannel().markDeviceRevoked(pk)
+    },
+    getActiveDevicePublicKeys() {
+      return this.getActiveChannel().getActiveDevicePublicKeys()
+    },
+    getRevokedDevicePublicKeys() {
+      return this.getActiveChannel().getRevokedDevicePublicKeys()
+    },
+    getLastSyncMeta() {
+      return this.getActiveChannel().getLastSyncMeta()
+    },
+    markSyncedNow(p) {
+      return this.getActiveChannel().markSyncedNow(p)
+    },
+    buildMergeOptions(p) {
+      return this.getActiveChannel().buildMergeOptions(p)
+    },
+    postToFirestoreIfReady() {
+      return this.getActiveChannel().postToFirestoreIfReady()
+    },
+    toggleTarget(t, enable, options) {
+      return this.getActiveChannel().toggleTarget(t, enable, options)
+    },
+    updatePassphrase(p) {
+      return this.getActiveChannel().updatePassphrase(p)
+    },
+    setPassphrase(p) {
+      return this.getActiveChannel().setPassphrase(p)
+    },
+    setFirestoreSyncCode(c) {
+      return this.getActiveChannel().setFirestoreSyncCode(c)
+    },
+    setFirestoreEnabled(e, o) {
+      return this.getActiveChannel().setFirestoreEnabled(e, o)
+    },
+    getDevicePairingLink(c, p) {
+      return this.getActiveChannel().getDevicePairingLink(c, p)
+    },
+    pairDevice(c, p, lan, proof, hints) {
+      return this.getActiveChannel().pairDevice(c, p, lan, proof, hints)
+    },
+    broadcastWriteDebounced(p, d) {
+      return this.getActiveChannel().broadcastWriteDebounced(p, d)
+    },
+    _attachEncryptedOwnerKeyIfShop(p) {
+      return channels.workshop._attachEncryptedOwnerKeyIfShop(p)
+    },
+    _captureWrappedOwnerKey(p) {
+      return channels.workshop._captureWrappedOwnerKey(p)
+    },
+    broadcastWrite(p, o) {
+      return this.getActiveChannel().broadcastWrite(p, o)
+    },
+    pullAndMergeAll(o) {
+      return this.getActiveChannel().pullAndMergeAll(o)
+    }
+  }
+
+  return manager
 }

@@ -381,10 +381,13 @@ describe('Jobs, Bikes, Roles & Routing — roles, jobs & bikes', () => {
     expect(localFirst.getLastShopStatusTab()).toBe('Collected')
 
     // 3. Rider does NOT see shop filter lists or other shop jobs — only their own job
+    const riderJobCopy = JSON.parse(
+      JSON.stringify(localFirst.workshopState.jobs.find((j) => j.name === 'Alex Brompton'))
+    )
     localFirst.setRole('rider', { displayName: 'Alex' })
     expect(localFirst.state.role).toBe('customer')
-    // Clear bikes created while in shop mode so rider only owns their job
-    localFirst.state.bikes = []
+    localFirst.riderState.jobs = [{ ...riderJobCopy, jobContext: 'personal' }]
+    localFirst.riderState.bikes = []
     const custContainer = document.createElement('div')
     renderJobsView(custContainer, {})
     expect(custContainer.querySelector('[data-testid="shop-jobs-filter-bar"]')).toBeNull()
@@ -427,10 +430,11 @@ describe('Jobs, Bikes, Roles & Routing — roles, jobs & bikes', () => {
       status: 'Booked'
     })
 
-    // Same person/device, now acting as Rider (shop identity is retained)
+    // Same person/device, now acting as Rider (workshop identity stays isolated in workshopState)
     localFirst.setRole('rider', { displayName: 'Alex' })
     expect(localFirst.state.role).toBe('customer')
-    expect(localFirst.state.profile.shopId).toBe('shop_camden_cycles')
+    expect(localFirst.workshopState.profile.shopId).toBe('shop_camden_cycles')
+    expect(localFirst.riderState.profile.shopId).toBeUndefined()
 
     // Personal booking pending approval at a rival shop
     await localFirst.saveJob({
@@ -452,7 +456,9 @@ describe('Jobs, Bikes, Roles & Routing — roles, jobs & bikes', () => {
       status: 'Ready'
     })
 
-    const byId = (id) => localFirst.state.jobs.find((j) => j.id === id)
+    const byId = (id) =>
+      localFirst.workshopState.jobs.find((j) => j.id === id) ||
+      localFirst.riderState.jobs.find((j) => j.id === id)
     expect(byId('job_ws').jobContext).toBe('workshop')
     expect(byId('job_personal').jobContext).toBe('personal')
 
@@ -802,7 +808,8 @@ describe('Jobs, Bikes, Roles & Routing — roles, jobs & bikes', () => {
     profileEl.querySelector('#btn-role-customer').click()
     expect(localFirst.state.role).toBe('customer')
     expect(localFirst.state.profile.displayName).toBe('Clara Rider')
-    expect(localFirst.state.profile.ownerName).toBe('Marcus')
+    expect(localFirst.workshopState.profile.ownerName).toBe('Marcus')
+    expect(localFirst.riderState.profile.ownerName).toBeUndefined()
 
     // Switching back to Workshop WITHOUT typing restores this device's Workshop name ("Marcus")
     profileEl.querySelector('#btn-role-shop').click()

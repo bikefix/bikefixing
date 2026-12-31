@@ -105,13 +105,17 @@ describe('Jobs, Bikes, Roles & Routing — shared jobs, sign-off & notifications
     soundBtn.click()
     cleanupCustDetail()
 
-    // 2. Shop Owner view: accepted online booking hides redundant Tracking QR button on card,
+    // 2. Shop Owner view: accepted online booking arrives in workshopState via shared_jobs,
     //    while a walk-in reception booking STILL shows Tracking QR & full workshop controls!
+    const sharedCustJob = JSON.parse(
+      JSON.stringify(localFirst.riderState.jobs.find((j) => j.id === 'job_preshared_cust'))
+    )
     localFirst.setRole('shop', {
       displayName: 'Alex',
       shopName: 'Camden Cycles',
       shopId: 'shop_camden_cycles'
     })
+    localFirst.workshopState.jobs.push({ ...sharedCustJob, jobContext: 'workshop' })
     await localFirst.saveJob({
       id: 'job_walkin_shop',
       name: 'Walk-in Trek FX',
@@ -203,11 +207,15 @@ describe('Jobs, Bikes, Roles & Routing — shared jobs, sign-off & notifications
     expect(customerParticipants.querySelectorAll('.shared-with-you').length).toBe(1)
     cleanupCustomer()
 
+    const sharedListJob = JSON.parse(
+      JSON.stringify(localFirst.riderState.jobs.find((j) => j.id === 'job_shared_with_list'))
+    )
     localFirst.setRole('shop', {
       displayName: 'Alex',
       shopName: 'Camden Cycles',
       shopId: 'shop_camden_cycles'
     })
+    localFirst.workshopState.jobs.push({ ...sharedListJob, jobContext: 'workshop' })
     const shopEl = document.createElement('div')
     const shopApp = createTestContextMenuApp()
     const cleanupShop = renderJobView(shopEl, shopApp, { id: 'job_shared_with_list' })
@@ -246,7 +254,15 @@ describe('Jobs, Bikes, Roles & Routing — shared jobs, sign-off & notifications
       ['mechanic', true],
       ['customer', false]
     ]) {
-      localFirst.setRole(role, { displayName: `User ${role}` })
+      if (role === 'customer') {
+        const custCopy = JSON.parse(
+          JSON.stringify(localFirst.workshopState.jobs.find((j) => j.id === 'job_accept_inv_1'))
+        )
+        localFirst.setRole(role, { displayName: `User ${role}` })
+        localFirst.riderState.jobs = [{ ...custCopy, jobContext: 'personal' }]
+      } else {
+        localFirst.setRole(role, { displayName: `User ${role}` })
+      }
       const el = document.createElement('div')
       const roleApp = createTestContextMenuApp()
       const cleanup = renderJobView(el, roleApp, { id: 'job_accept_inv_1' })
@@ -270,7 +286,15 @@ describe('Jobs, Bikes, Roles & Routing — shared jobs, sign-off & notifications
       shopConfirmedTime: '2026-12-12 09:30'
     })
     for (const role of ['shop', 'receptionist', 'mechanic', 'customer']) {
-      localFirst.setRole(role, { displayName: `User ${role}` })
+      if (role === 'customer') {
+        const custCopy = JSON.parse(
+          JSON.stringify(localFirst.workshopState.jobs.find((j) => j.id === 'job_accept_inv_1'))
+        )
+        localFirst.setRole(role, { displayName: `User ${role}` })
+        localFirst.riderState.jobs = [{ ...custCopy, jobContext: 'personal' }]
+      } else {
+        localFirst.setRole(role, { displayName: `User ${role}` })
+      }
       const el = document.createElement('div')
       const cleanup = renderJobView(el, {}, { id: 'job_accept_inv_1' })
       expect(el.querySelector('[data-testid="shop-booking-decision-panel"]')).toBeNull()
@@ -301,7 +325,15 @@ describe('Jobs, Bikes, Roles & Routing — shared jobs, sign-off & notifications
     cleanupJobs()
 
     for (const role of ['shop', 'receptionist', 'customer']) {
-      localFirst.setRole(role, { displayName: `User ${role}` })
+      if (role === 'customer') {
+        const custCopy = JSON.parse(
+          JSON.stringify(localFirst.workshopState.jobs.find((j) => j.id === 'job_accept_inv_1'))
+        )
+        localFirst.setRole(role, { displayName: `User ${role}` })
+        localFirst.riderState.jobs = [{ ...custCopy, jobContext: 'personal' }]
+      } else {
+        localFirst.setRole(role, { displayName: `User ${role}` })
+      }
       const detailEl = document.createElement('div')
       const detailApp = createTestContextMenuApp()
       const cleanupDetail = renderJobView(detailEl, detailApp, { id: 'job_accept_inv_1' })
@@ -468,9 +500,11 @@ describe('Jobs, Bikes, Roles & Routing — shared jobs, sign-off & notifications
       expect(localFirst.state.profile.displayName).toBe('Maya Patel')
       cleanupCheckIn()
 
-      // 4. Receptionist opens the claimed job -> Fill Out Walk-In Job Details form is auto-expanded;
+      // 4. Receptionist opens the claimed job (imported into workshopState via shared booking) -> Fill Out Walk-In Job Details form is auto-expanded;
       //    saving with ZERO parts automatically moves the job straight to ToDo for the Mechanic!
+      const claimedCopy = JSON.parse(JSON.stringify(claimedJob))
       localFirst.setRole('receptionist', { displayName: 'Claire', shopName: 'Camden Cycles' })
+      localFirst.workshopState.jobs.push({ ...claimedCopy, jobContext: 'workshop' })
       const recDetailEl = document.createElement('div')
       const cleanupRecDetail = renderJobView(recDetailEl, {}, { id: claimedJob.id })
       expect(recDetailEl.querySelector('[data-testid="detail-edit-job-form"]')).not.toBeNull()
@@ -541,12 +575,20 @@ describe('Jobs, Bikes, Roles & Routing — shared jobs, sign-off & notifications
     expect(localFirst.canUpdateJobStatusTo(job, 'ToDo', 'customer')).toBe(true)
 
     // 2. Shop accepts the booking -> now customer is fully edit-locked (UI + core + sync), chat stays open!
+    const incomingLockJob = JSON.parse(
+      JSON.stringify(localFirst.riderState.jobs.find((j) => j.id === 'job_lock_signoff_1'))
+    )
     localFirst.setRole('shop', { displayName: 'Alex', shopName: 'Camden Cycles' })
+    localFirst.workshopState.jobs.push({ ...incomingLockJob, jobContext: 'workshop' })
     await localFirst.acceptJobBooking('job_lock_signoff_1', {
       shopConfirmedTime: 'Tomorrow 10:30'
     })
+    const acceptedMirror = JSON.parse(
+      JSON.stringify(localFirst.workshopState.jobs.find((j) => j.id === 'job_lock_signoff_1'))
+    )
 
     localFirst.setRole('customer', { displayName: 'Sam Rider' })
+    localFirst.riderState.jobs = [{ ...acceptedMirror, jobContext: 'personal' }]
     job = localFirst.state.jobs.find((j) => j.id === 'job_lock_signoff_1')
     expect(localFirst.isJobLockedForCustomer(job, 'customer')).toBe(true)
     expect(localFirst.isSharedJobUploadBlockedForCurrentRole(job)).toBe(true)
@@ -946,8 +988,16 @@ describe('Jobs, Bikes, Roles & Routing — shared jobs, sign-off & notifications
       note: 'Hub rebuilt & test ridden'
     })
 
-    // Export bike history bundle as Seller (Customer) and confirm filename & zero seller PII
+    // Export bike history bundle as Seller (Customer) from their synced personal bike copy and confirm zero seller PII
+    const signedBikeMirror = JSON.parse(
+      JSON.stringify(localFirst.workshopState.bikes.find((b) => b.id === 'bike_sell_1'))
+    )
+    const signedJobMirror = JSON.parse(
+      JSON.stringify(localFirst.workshopState.jobs.find((j) => j.id === 'job_sell_signoff_1'))
+    )
     localFirst.setRole('customer', { displayName: 'Maya Seller' })
+    localFirst.riderState.bikes = [{ ...signedBikeMirror, bikeContext: 'personal' }]
+    localFirst.riderState.jobs = [{ ...signedJobMirror, jobContext: 'personal' }]
     const bundle = localFirst.exportBikeHistoryBundle('bike_sell_1')
     const bundleJson = JSON.stringify(bundle, null, 2)
     expect(bundle.format).toBe('bikefix_bike_history_v1')
@@ -1099,7 +1149,11 @@ describe('Jobs, Bikes, Roles & Routing — shared jobs, sign-off & notifications
 
     // Customer finishes CheckInView AFTER Mechanic has saved bike/£20 work:
     // allowWalkInCustomerContactUpdate preserves Mechanic's bike, services (£20), & ToDo while merging contact info!
+    const mechJobMirror = JSON.parse(
+      JSON.stringify(localFirst.workshopState.jobs.find((j) => j.id === 'job_walkin_concurrent_20'))
+    )
     localFirst.setRole('customer', { displayName: 'Maya Patel' })
+    localFirst.riderState.jobs = [{ ...mechJobMirror, jobContext: 'personal' }]
     const currBeforeCustSave = localFirst.state.jobs.find((j) => j.id === 'job_walkin_concurrent_20')
     const custOk = await localFirst.saveJob(
       {

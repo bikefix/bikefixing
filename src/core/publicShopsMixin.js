@@ -794,7 +794,10 @@ export class PublicShopsMethods {
   }
 
   getCustomerLocation() {
-    const loc = (this.state && this.state.customerLocation) || {}
+    const loc =
+      (this.riderState && this.riderState.customerLocation) ||
+      (this.state && this.state.customerLocation) ||
+      {}
     const label = String(loc.locationLabel || '').trim()
     return {
       geohash: normalizeGeohash(loc.geohash || '', 8),
@@ -839,8 +842,15 @@ export class PublicShopsMethods {
           ? Date.now()
           : updates.updatedAt || curr.updatedAt || Date.now()
     }
-    this.state.customerLocation = next
-    this.saveState(true)
+    if (this.riderState) {
+      this.riderState.customerLocation = next
+      if (typeof this.saveDomainState === 'function') {
+        this.saveDomainState('rider', true)
+      }
+    } else {
+      this.state.customerLocation = next
+      this.saveState(true)
+    }
     this.emitChange('customer_location', next)
     return next
   }

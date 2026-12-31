@@ -60,11 +60,13 @@ async function run() {
     assert.equal(await custPage.locator(`[data-testid="bike-reminders-panel-${bikeId}"]`).count(), 0)
     assert.equal(await custPage.locator(`[data-testid="bike-passport-summary-${bikeId}"]`).count(), 0)
 
-    // Go to /options and turn ON all Customer features (Reminders, Passport, Seasonal Care)
+    // Go to /options and verify only Rider options are visible, then turn ON all Rider features
     await clickContextMenuItem(custPage, 'options')
     await custPage.waitForSelector('[data-testid="options-view"]')
+    assert.equal(await custPage.locator('[data-testid="options-group-customer"]').count(), 1)
+    assert.equal(await custPage.locator('[data-testid="options-group-shop"]').count(), 0)
+    assert.equal(await custPage.locator('[data-testid="opt-toggle-shopBookingTriage"]').count(), 0)
     await custPage.click('[data-testid="btn-options-enable-role"]')
-    await custPage.check('[data-testid="opt-toggle-shopBookingTriage"]')
     await custPage.waitForSelector('[data-testid="options-feedback-banner"]')
     await custPage.click('[data-testid="btn-options-done"]')
     await custPage.waitForSelector(`[data-testid="bike-reminders-panel-${bikeId}"]`)
@@ -77,19 +79,6 @@ async function run() {
     await custPage.waitForFunction(() =>
       (window.HabitualCore.getBike(window.HabitualCore.state.bikes[0].id)?.history || []).some((h) =>
         String(h.title || '').includes('Oiled')
-      )
-    )
-
-    // Pre-booking triage questions work cleanly when enabled
-    await custPage.click('#btn-toggle-create')
-    await custPage.waitForSelector('[data-testid="booking-triage-section"]')
-    await custPage.fill('#new-bike-make', 'Canyon')
-    await custPage.fill('#new-bike-model', 'Grail')
-    await custPage.check('[data-testid="chk-triage-tubeless"]')
-    await custPage.click('[data-testid="btn-save-new-job"]')
-    await custPage.waitForFunction(() =>
-      (window.HabitualCore.state.jobs || []).some(
-        (j) => j.name === 'Canyon Grail' && String(j.description || '').includes('Tubeless tyres fitted')
       )
     )
 
@@ -131,6 +120,10 @@ async function run() {
 
     await clickContextMenuItem(shopPage, 'options')
     await shopPage.waitForSelector('[data-testid="options-view"]')
+    // Workshop role sees ONLY Workshop options (no Rider section)
+    assert.equal(await shopPage.locator('[data-testid="options-group-shop"]').count(), 1)
+    assert.equal(await shopPage.locator('[data-testid="options-group-customer"]').count(), 0)
+    assert.equal(await shopPage.locator('[data-testid="opt-toggle-custReminders"]').count(), 0)
     // By default every option is OFF and set to "Just this device" ('local')
     assert.equal(await shopPage.isChecked('[data-testid="opt-toggle-jobActivityLogs"]'), false)
     assert.equal(await shopPage.locator('[data-testid="opt-toggle-shopMargins"]').count(), 0)
@@ -139,6 +132,7 @@ async function run() {
 
     // Keep shop & desk tools local to Chromium, while marking mechanic tools as "All devices (Sync)"!
     await shopPage.check('[data-testid="opt-toggle-shopQueueLoad"]')
+    await shopPage.check('[data-testid="opt-toggle-shopBookingTriage"]')
     await shopPage.check('[data-testid="opt-toggle-recDeskSummary"]')
     await shopPage.check('[data-testid="opt-toggle-recCollectionAlerts"]')
     await shopPage.check('[data-testid="opt-toggle-recCustomerRecall"]')
@@ -202,6 +196,21 @@ async function run() {
     await shopPage.waitForSelector('[data-testid="workshop-queue-load-badge"]')
     await shopPage.waitForSelector('[data-testid="desk-daily-summary"]')
     await shopPage.waitForSelector('[data-testid="collection-followup-banner"]')
+
+    // Pre-booking triage questions work cleanly in Workshop create-job form when enabled
+    await shopPage.click('#btn-toggle-create')
+    await shopPage.waitForSelector('[data-testid="booking-triage-section"]')
+    await shopPage.fill('#new-bike-make', 'Canyon')
+    await shopPage.fill('#new-bike-model', 'Grail')
+    await shopPage.check('[data-testid="chk-triage-tubeless"]')
+    await shopPage.click('[data-testid="btn-save-to-booked-job"]')
+    await shopPage.waitForFunction(() =>
+      (window.HabitualCore.state.jobs || []).some(
+        (j) => j.name === 'Canyon Grail' && String(j.description || '').includes('Tubeless tyres fitted')
+      )
+    )
+    await shopPage.goto(`${server.baseUrl}/jobs?emulator=1`, { waitUntil: 'domcontentloaded' })
+    await shopPage.waitForSelector('[data-testid="workshop-queue-load-badge"]')
 
     // No margin/cost UI in the Parts Catalogue (stored cost stays behind the scenes)
     await clickContextMenuItem(shopPage, 'parts')

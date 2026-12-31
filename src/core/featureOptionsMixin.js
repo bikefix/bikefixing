@@ -1,5 +1,18 @@
-import { STORAGE_KEYS, DEFAULT_FEATURE_OPTIONS } from './constants.js'
+import { STORAGE_KEYS, DEFAULT_FEATURE_OPTIONS, FEATURE_OPTION_DEFS } from './constants.js'
 import { createInitialState } from './stateSchema.js'
+
+const RIDER_FEATURE_KEYS = new Set(
+  FEATURE_OPTION_DEFS.filter((d) => d.role === 'customer').map((d) => d.key)
+)
+const WORKSHOP_FEATURE_KEYS = new Set(
+  FEATURE_OPTION_DEFS.filter((d) => d.role !== 'customer').map((d) => d.key)
+)
+
+function keysForDomain(domain) {
+  if (domain === 'rider') return RIDER_FEATURE_KEYS
+  if (domain === 'workshop') return WORKSHOP_FEATURE_KEYS
+  return new Set(Object.keys(DEFAULT_FEATURE_OPTIONS))
+}
 
 export class FeatureOptionsMethods {
   _defaultFeatureOptionStore() {
@@ -31,29 +44,62 @@ export class FeatureOptionsMethods {
     return base
   }
 
-  _readFeatureOptionStore() {
-    const stateOpts = this.state?.allPreferences?.featureOptions
-    if (stateOpts && typeof stateOpts === 'object') {
-      return this._normalizeFeatureOptionStore(stateOpts)
-    }
+  _readFeatureOptionStore(domainOverride = null) {
+    const base = this._defaultFeatureOptionStore()
+    let foundAny = false
     if (typeof localStorage !== 'undefined') {
       try {
         const raw = localStorage.getItem(STORAGE_KEYS.FEATURE_OPTIONS)
         if (raw) {
-          return this._normalizeFeatureOptionStore(JSON.parse(raw))
+          const parsed = this._normalizeFeatureOptionStore(JSON.parse(raw))
+          Object.keys(DEFAULT_FEATURE_OPTIONS).forEach((k) => {
+            base.values[k] = parsed.values[k]
+            base.syncScopes[k] = parsed.syncScopes[k]
+            if (parsed.keyUpdatedAt[k]) base.keyUpdatedAt[k] = parsed.keyUpdatedAt[k]
+          })
+          base.updatedAt = Math.max(base.updatedAt, parsed.updatedAt)
+          foundAny = true
         }
       } catch {
         // ignore storage parse error
       }
     }
-    return this._defaultFeatureOptionStore()
+    const mergeFromOpts = (opts, allowedKeys) => {
+      if (!opts || typeof opts !== 'object') return
+      const parsed = this._normalizeFeatureOptionStore(opts)
+      allowedKeys.forEach((k) => {
+        if (opts[k] !== undefined || (opts.values && opts.values[k] !== undefined)) {
+          base.values[k] = parsed.values[k]
+          base.syncScopes[k] = parsed.syncScopes[k]
+          if (parsed.keyUpdatedAt[k]) base.keyUpdatedAt[k] = parsed.keyUpdatedAt[k]
+          foundAny = true
+        }
+      })
+      base.updatedAt = Math.max(base.updatedAt, parsed.updatedAt)
+    }
+    if (domainOverride === 'rider') {
+      mergeFromOpts(this.riderState?.allPreferences?.featureOptions, RIDER_FEATURE_KEYS)
+    } else if (domainOverride === 'workshop') {
+      mergeFromOpts(this.workshopState?.allPreferences?.featureOptions, WORKSHOP_FEATURE_KEYS)
+    } else {
+      mergeFromOpts(this.workshopState?.allPreferences?.featureOptions, WORKSHOP_FEATURE_KEYS)
+      mergeFromOpts(this.riderState?.allPreferences?.featureOptions, RIDER_FEATURE_KEYS)
+      if (!foundAny && this.state?.allPreferences?.featureOptions) {
+        mergeFromOpts(
+          this.state.allPreferences.featureOptions,
+          new Set(Object.keys(DEFAULT_FEATURE_OPTIONS))
+        )
+      }
+    }
+    return base
   }
 
-  _serializeFeatureOptionsForSync() {
-    const store = this._readFeatureOptionStore()
+  _serializeFeatureOptionsForSync(domainOverride = null) {
+    const store = this._readFeatureOptionStore(domainOverride)
+    const allowedKeys = keysForDomain(domainOverride)
     const synced = { syncScopes: {}, keyUpdatedAt: {}, updatedAt: 0 }
     let hasAnySynced = false
-    Object.keys(DEFAULT_FEATURE_OPTIONS).forEach((k) => {
+    allowedKeys.forEach((k) => {
       if (store.syncScopes[k] === 'sync') {
         hasAnySynced = true
         synced[k] = Boolean(store.values[k])
@@ -67,7 +113,44 @@ export class FeatureOptionsMethods {
     return hasAnySynced ? synced : undefined
   }
 
-  _persistFeatureOptionStore(store) {
+  _persistDomainFeatureOptions(targetState, normalized, allowedKeys) {
+    if (!targetState) return
+    if (!targetState.allPreferences || typeof targetState.allPreferences !== 'object') {
+      targetState.allPreferences = {
+        sortOrder: 'manual',
+        sortReverse: false,
+        showStreak: false,
+        showCount: true,
+        showDuration: false,
+        description: ''
+      }
+    }
+    const domainObj = { syncScopes: {}, keyUpdatedAt: {}, updatedAt: 0 }
+    let hasCustom = false
+    allowedKeys.forEach((k) => {
+      domainObj[k] = Boolean(normalized.values[k])
+      domainObj.syncScopes[k] = normalized.syncScopes[k]
+      if (normalized.keyUpdatedAt[k]) {
+        domainObj.keyUpdatedAt[k] = normalized.keyUpdatedAt[k]
+        if (normalized.keyUpdatedAt[k] > domainObj.updatedAt) {
+          domainObj.updatedAt = normalized.keyUpdatedAt[k]
+        }
+      }
+      if (normalized.values[k] || normalized.syncScopes[k] === 'sync' || normalized.keyUpdatedAt[k]) {
+        hasCustom = true
+      }
+    })
+    if (hasCustom) {
+      if (domainObj.updatedAt === 0 && normalized.updatedAt > 0) {
+        domainObj.updatedAt = normalized.updatedAt
+      }
+      targetState.allPreferences.featureOptions = domainObj
+    } else if (targetState.allPreferences.featureOptions) {
+      delete targetState.allPreferences.featureOptions
+    }
+  }
+
+  _persistFeatureOptionStore(store, domainOverride = null) {
     const normalized = this._normalizeFeatureOptionStore(store)
     const flatStorage = {
       ...normalized.values,
@@ -83,24 +166,18 @@ export class FeatureOptionsMethods {
       }
     }
     if (!this.state) this.state = createInitialState()
-    if (!this.state.allPreferences || typeof this.state.allPreferences !== 'object') {
-      this.state.allPreferences = {
-        sortOrder: 'manual',
-        sortReverse: false,
-        showStreak: false,
-        showCount: true,
-        showDuration: false,
-        description: ''
-      }
+    if (!domainOverride || domainOverride === 'workshop') {
+      this._persistDomainFeatureOptions(this.workshopState, normalized, WORKSHOP_FEATURE_KEYS)
     }
-    const hasCustomFeatureOpts =
-      normalized.updatedAt > 0 ||
-      Object.values(normalized.syncScopes).includes('sync') ||
-      Object.values(normalized.values).some(Boolean)
-    if (hasCustomFeatureOpts) {
-      this.state.allPreferences.featureOptions = flatStorage
-    } else if (this.state.allPreferences.featureOptions) {
-      delete this.state.allPreferences.featureOptions
+    if (!domainOverride || domainOverride === 'rider') {
+      this._persistDomainFeatureOptions(this.riderState, normalized, RIDER_FEATURE_KEYS)
+    }
+    if (this.state !== this.workshopState && this.state !== this.riderState) {
+      this._persistDomainFeatureOptions(
+        this.state,
+        normalized,
+        new Set(Object.keys(DEFAULT_FEATURE_OPTIONS))
+      )
     }
     return normalized
   }
@@ -126,20 +203,41 @@ export class FeatureOptionsMethods {
   setFeatureOptions(partialValues = {}, partialSyncScopes = {}) {
     const store = this._readFeatureOptionStore()
     const now = Date.now()
+    let touchedWorkshop = false
+    let touchedRider = false
     Object.keys(DEFAULT_FEATURE_OPTIONS).forEach((k) => {
+      let touched = false
       if (partialValues && partialValues[k] !== undefined) {
         store.values[k] = Boolean(partialValues[k])
         store.keyUpdatedAt[k] = now
+        touched = true
       }
       if (partialSyncScopes && partialSyncScopes[k] !== undefined) {
         store.syncScopes[k] = partialSyncScopes[k] === 'sync' ? 'sync' : 'local'
         store.keyUpdatedAt[k] = now
+        touched = true
+      }
+      if (touched) {
+        if (RIDER_FEATURE_KEYS.has(k)) touchedRider = true
+        else touchedWorkshop = true
       }
     })
     store.updatedAt = now
     const saved = this._persistFeatureOptionStore(store)
-    this.state.updatedAt = now
-    this.saveState()
+    if (touchedWorkshop && this.workshopState) {
+      this.workshopState.updatedAt = now
+      if (typeof this.saveDomainState === 'function') this.saveDomainState('workshop')
+      else this.saveState()
+    }
+    if (touchedRider && this.riderState) {
+      this.riderState.updatedAt = now
+      if (typeof this.saveDomainState === 'function') this.saveDomainState('rider')
+      else this.saveState()
+    }
+    if (!touchedWorkshop && !touchedRider) {
+      this.state.updatedAt = now
+      this.saveState()
+    }
     this.emitChange('feature_options', { options: saved.values, syncScopes: saved.syncScopes })
     return { ...saved.values }
   }

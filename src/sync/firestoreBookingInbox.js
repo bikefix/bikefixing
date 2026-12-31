@@ -1082,7 +1082,8 @@ export function createFirestoreBookingInboxMethods(core) {
           }
         }
 
-        const existingAfterAwait = (core.state?.jobs || []).find(
+        const wsJobs = core.workshopState?.jobs || core.state?.jobs || []
+        const existingAfterAwait = wsJobs.find(
           (j) =>
             j &&
             (j.id === decryptedJob.id ||
@@ -1093,7 +1094,8 @@ export function createFirestoreBookingInboxMethods(core) {
         if (existingAfterAwait) {
           if (editorSecret && existingAfterAwait.sharing && !existingAfterAwait.sharing.editorSecret) {
             existingAfterAwait.sharing.editorSecret = editorSecret
-            core.saveState(true)
+            if (typeof core.saveDomainState === 'function') core.saveDomainState('workshop', true)
+            else core.saveState(true)
           }
           if (
             !importedViaLanSnapshot &&
@@ -1119,7 +1121,20 @@ export function createFirestoreBookingInboxMethods(core) {
             }
           })
         }
-        await core.saveJob(decryptedJob, { deterministicCustomerId: true })
+        if (core.workshopState && core.state !== core.workshopState) {
+          const prevState = core.state
+          const prevRole = core._activeRole
+          core.state = core.workshopState
+          core._activeRole = 'shop'
+          try {
+            await core.saveJob(decryptedJob, { deterministicCustomerId: true })
+          } finally {
+            core.state = prevState
+            core._activeRole = prevRole
+          }
+        } else {
+          await core.saveJob(decryptedJob, { deterministicCustomerId: true })
+        }
         if (!importedViaLanSnapshot) {
           this.startPerHabitLiveSync(decryptedJob)
         }
@@ -1159,11 +1174,19 @@ export function createFirestoreBookingInboxMethods(core) {
      * locally, imports them, and plays an audible freewheel alert.
      */
     async startShopBookingInboxListener(shopIdOverride = '') {
-      if (typeof core.canManageCustomers === 'function' && !core.canManageCustomers()) {
+      const canListen =
+        (typeof core.canManageCustomers === 'function' && core.canManageCustomers()) ||
+        (typeof core.hasConfiguredWorkshop === 'function' && core.hasConfiguredWorkshop())
+      if (!canListen) {
         this.stopShopBookingInboxListener()
         return null
       }
-      const shopId = String(shopIdOverride || core.getActiveShopId() || '').trim()
+      const shopId = String(
+        shopIdOverride ||
+          (typeof core.getMyWorkshopShopId === 'function' ? core.getMyWorkshopShopId() : '') ||
+          core.getActiveShopId() ||
+          ''
+      ).trim()
       if (!shopId) return null
 
       let bookingKeyPair
@@ -1174,8 +1197,12 @@ export function createFirestoreBookingInboxMethods(core) {
       }
       if (!bookingKeyPair || !bookingKeyPair.privateKey) return null
 
+      const wsSync =
+        typeof core.SyncManager?.getChannel === 'function'
+          ? core.SyncManager.getChannel('workshop')
+          : core.SyncManager
       const wantsLan = Boolean(
-        core.SyncManager?.isTargetEnabled?.('localLan') &&
+        wsSync?.isTargetEnabled?.('localLan') &&
           core.SyncTargets?.LocalLAN?.getServerUrl?.()
       )
       const lanSatisfied = wantsLan

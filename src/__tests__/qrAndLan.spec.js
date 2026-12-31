@@ -86,7 +86,7 @@ describe('Sync, Encryption, LAN & Conflict Resolution — QR, LAN & device setti
         ])
       })
       expect(target.getServerUrl()).toBe('http://192.168.1.52:8787')
-      expect(JSON.parse(localStorage.getItem(STORAGE_KEYS.STATE)).lanSyncDiscovery.addresses).toEqual([
+      expect(JSON.parse(localStorage.getItem(STORAGE_KEYS.WORKSHOP_STATE)).lanSyncDiscovery.addresses).toEqual([
         '192.168.1.52',
         '192.168.1.53'
       ])
@@ -550,13 +550,8 @@ describe('Sync, Encryption, LAN & Conflict Resolution — QR, LAN & device setti
     expect(restoredB.profile.openingHours).toBe('Mon-Sat 08:30-18:00')
     expect(restoredB.profile.geohash).toBe('gcpvj0du')
     expect(restoredB.profile.lastPublicPublishAt).toBe(4900)
-    expect(restoredB.customerLocation).toEqual({
-      geohash: 'gcpvj0du',
-      autoUpdateOnVisit: true,
-      autoDownloadNearby: true,
-      radiusKm: 25,
-      updatedAt: 4800
-    })
+    // customerLocation is isolated in Rider state / rider_sync (never leaked into Workshop sync)
+    expect(restoredB.customerLocation).toBeUndefined()
     expect(restoredB.selectedJobId).toBe('job_focus_42')
     expect(restoredB.selectedYear).toBe(2026)
     expect(restoredB.showQuickLogOnStartup).toBe(true)
@@ -575,7 +570,7 @@ describe('Sync, Encryption, LAN & Conflict Resolution — QR, LAN & device setti
     // 2. Sharded LAN bucket round-trip preserves every single setting too
     const buckets = localFirst.splitPayloadIntoBuckets(deviceAPayload)
     const assembled = localFirst.assembleBucketsIntoPayload(buckets)
-    const mergedViaLan = localFirst.mergeStatePayloads(deviceBPayload, assembled)
+    const mergedViaLan = localFirst.mergeStatePayloads(deviceBPayload, assembled, { domain: 'workshop' })
     expect(mergedViaLan.role).toBe('shop')
     expect(mergedViaLan.profile.displayName).toBe('Sam Mechanic')
     expect(mergedViaLan.profile.shopName).toBe('Camden Cycle Works')
@@ -583,7 +578,7 @@ describe('Sync, Encryption, LAN & Conflict Resolution — QR, LAN & device setti
     expect(mergedViaLan.profile.phone).toBe('+44 20 7946 0999')
     expect(mergedViaLan.profile.email).toBe('workshop@camdencycles.co.uk')
     expect(mergedViaLan.profile.geohash).toBe('gcpvj0du')
-    expect(mergedViaLan.customerLocation.radiusKm).toBe(25)
+    expect(mergedViaLan.customerLocation).toBeUndefined()
     expect(mergedViaLan.showQuickLogOnStartup).toBe(true)
     expect(mergedViaLan.backgroundSync).toBe(true)
     expect(mergedViaLan.dayBoundaryMode).toBe('4am')
@@ -596,6 +591,7 @@ describe('Sync, Encryption, LAN & Conflict Resolution — QR, LAN & device setti
     //    except the explicitly allowed device-local/internal fields
     const nonSyncedOrCollectionKeys = new Set([
       'version',
+      'domain',
       'updatedAt',
       'role',
       'profile',

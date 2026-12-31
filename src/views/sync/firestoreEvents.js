@@ -7,6 +7,10 @@ import {
 import { STORAGE_KEYS } from '../../core/constants.js'
 
 export function bindFirestoreEvents(wrapper, ctx) {
+    const syncChan = () => (typeof ctx.getSyncChannel === 'function' ? ctx.getSyncChannel() : localFirst.SyncManager)
+    const fsChan = () => (typeof ctx.getFsChannel === 'function' ? ctx.getFsChannel() : localFirst.SyncTargets.Firestore)
+    const isRiderTab = () => ctx.activeSyncTab === 'rider'
+
     wrapper.querySelector('#btn-toggle-show-passphrase')?.addEventListener('click', () => {
       ctx.showMasterPassphrase = !ctx.showMasterPassphrase
       ctx.render()
@@ -15,7 +19,7 @@ export function bindFirestoreEvents(wrapper, ctx) {
     wrapper.querySelector('#btn-gen-passphrase')?.addEventListener('click', () => {
       const generated = localFirst.generateRandomPassword(20)
       ctx.showMasterPassphrase = true
-      localFirst.SyncManager.updatePassphrase(generated)
+      syncChan().updatePassphrase(generated)
         .then(() => {
           ctx.setFeedback('Sync passphrase created and saved.', 'success')
           ctx.render()
@@ -24,7 +28,7 @@ export function bindFirestoreEvents(wrapper, ctx) {
           ctx.setFeedback(
             formatUserError(err, {
               kind: 'channel',
-              syncCode: localFirst.SyncTargets.Firestore.getExistingSyncCode()
+              syncCode: fsChan().getExistingSyncCode()
             }),
             'error'
           )
@@ -39,7 +43,7 @@ export function bindFirestoreEvents(wrapper, ctx) {
         ctx.render()
         return
       }
-      localFirst.SyncManager.updatePassphrase(val)
+      syncChan().updatePassphrase(val)
         .then(() => {
           ctx.setFeedback(
             'Sync passphrase saved.',
@@ -51,7 +55,7 @@ export function bindFirestoreEvents(wrapper, ctx) {
           ctx.setFeedback(
             formatUserError(err, {
               kind: 'channel',
-              syncCode: localFirst.SyncTargets.Firestore.getExistingSyncCode()
+              syncCode: fsChan().getExistingSyncCode()
             }),
             'error'
           )
@@ -64,23 +68,23 @@ export function bindFirestoreEvents(wrapper, ctx) {
       if (wantEnable) {
         const currentPass =
           wrapper.querySelector('#input-sync-passphrase')?.value.trim() ||
-          localFirst.SyncManager.settings.passphrase
+          syncChan().settings.passphrase
         if (!currentPass) {
           e.target.checked = false
           ctx.setFeedback('Enter and save a sync passphrase first.', 'error')
           ctx.render()
           return
         }
-        const code = localFirst.SyncTargets.Firestore.getSyncCode()
+        const code = fsChan().getSyncCode()
         const ensurePass =
-          currentPass !== localFirst.SyncManager.settings.passphrase
-            ? localFirst.SyncManager.updatePassphrase(currentPass)
+          currentPass !== syncChan().settings.passphrase
+            ? syncChan().updatePassphrase(currentPass)
             : Promise.resolve()
 
         ctx.enablingFirestoreInFlight = true
         ensurePass
           .then(() =>
-            localFirst.SyncTargets.Firestore.validateChannelAccess(code, currentPass)
+            fsChan().validateChannelAccess(code, currentPass)
               .catch((err) => {
                 if (isNetworkOrOfflineError(err)) return true
                 throw err
@@ -88,20 +92,19 @@ export function bindFirestoreEvents(wrapper, ctx) {
               .then(() => {
                 ctx.enablingFirestoreInFlight = false
                 if (ctx.destroyed) return
-                const latestCode = localFirst.SyncTargets.Firestore.getExistingSyncCode()
+                const latestCode = fsChan().getExistingSyncCode()
                 if (latestCode && latestCode !== code) {
-                  // User already saved a different sync code while channel validation was in flight
-                  if (!localFirst.SyncManager.isTargetEnabled('firestore')) {
-                    localFirst.SyncManager.toggleTarget('firestore', true, { skipAutoSync: true })
+                  if (!syncChan().isTargetEnabled('firestore')) {
+                    syncChan().toggleTarget('firestore', true, { skipAutoSync: true })
                   }
                   ctx.bgRenderGuard.schedule()
                   return
                 }
-                if (!localFirst.SyncManager.isTargetEnabled('firestore')) {
-                  localFirst.SyncManager.toggleTarget('firestore', true)
+                if (!syncChan().isTargetEnabled('firestore')) {
+                  syncChan().toggleTarget('firestore', true)
                 }
                 ctx.setFeedback(
-                  `Encrypted Multi-Device Cloud Sync enabled on channel ${code}!`,
+                  `Encrypted ${isRiderTab() ? 'Rider' : 'Workshop'} Cloud Sync enabled on channel ${code}!`,
                   'success'
                 )
                 ctx.bgRenderGuard.schedule()
@@ -115,8 +118,8 @@ export function bindFirestoreEvents(wrapper, ctx) {
             ctx.render()
           })
       } else {
-        localFirst.SyncManager.toggleTarget('firestore', false)
-        ctx.setFeedback('Multi-Device Cloud Sync disabled.', 'info')
+        syncChan().toggleTarget('firestore', false)
+        ctx.setFeedback(`${isRiderTab() ? 'Rider' : 'Workshop'} Cloud Sync disabled.`, 'info')
         ctx.render()
       }
     })
@@ -125,18 +128,21 @@ export function bindFirestoreEvents(wrapper, ctx) {
       const checked = Boolean(e.target.checked)
       if (typeof localStorage !== 'undefined') {
         try {
-          localStorage.setItem(STORAGE_KEYS.SYNC_SHARE_MODE, checked ? 'true' : 'false')
+          localStorage.setItem(
+            isRiderTab() ? STORAGE_KEYS.RIDER_SYNC_SHARE_MODE : STORAGE_KEYS.SYNC_SHARE_MODE,
+            checked ? 'true' : 'false'
+          )
         } catch {
           // ignore
         }
       }
-      if (checked && localFirst.SyncManager.settings.passphrase) {
-        const hasFs = localFirst.SyncManager.isTargetEnabled('firestore')
-        const hasLan = localFirst.SyncManager.isTargetEnabled('localLan')
+      if (checked && syncChan().settings.passphrase) {
+        const hasFs = syncChan().isTargetEnabled('firestore')
+        const hasLan = !isRiderTab() && syncChan().isTargetEnabled('localLan')
         if (!hasFs && !hasLan && !ctx.enablingFirestoreInFlight && localFirst.hasRole()) {
-          localFirst.SyncManager.toggleTarget('firestore', true)
+          syncChan().toggleTarget('firestore', true)
         } else if (hasFs || hasLan) {
-          localFirst.SyncManager.broadcastWrite().catch(() => {})
+          syncChan().broadcastWrite().catch(() => {})
         }
       }
       ctx.render()
@@ -149,9 +155,9 @@ export function bindFirestoreEvents(wrapper, ctx) {
         ctx.render()
         return
       }
-      const formatted = localFirst.SyncTargets.Firestore.setSyncCode(rawCode)
+      const formatted = fsChan().setSyncCode(rawCode)
       const typedPass = wrapper.querySelector('#input-sync-passphrase')?.value.trim() || ''
-      const currentPass = typedPass || localFirst.SyncManager.settings.passphrase
+      const currentPass = typedPass || syncChan().settings.passphrase
       if (!currentPass) {
         ctx.setFeedback(
           `Sync code set to ${formatted}. Save a sync passphrase to start syncing.`,
@@ -160,34 +166,32 @@ export function bindFirestoreEvents(wrapper, ctx) {
         ctx.render()
         return
       }
-      if (currentPass !== localFirst.SyncManager.settings.passphrase) {
-        localFirst.SyncManager.settings.passphrase = currentPass
-        localFirst.SyncManager.saveSyncSettings()
+      if (currentPass !== syncChan().settings.passphrase) {
+        syncChan().settings.passphrase = currentPass
+        syncChan().saveSyncSettings()
         if (localFirst.E2EE && localFirst.E2EE._keyCache) {
           localFirst.E2EE._keyCache.clear()
         }
       }
-      const hasFsBefore = localFirst.SyncManager.isTargetEnabled('firestore')
-      const hasLanBefore = localFirst.SyncManager.isTargetEnabled('localLan')
+      const hasFsBefore = syncChan().isTargetEnabled('firestore')
+      const hasLanBefore = !isRiderTab() && syncChan().isTargetEnabled('localLan')
       if (!hasFsBefore && !hasLanBefore) {
-        localFirst.SyncManager.toggleTarget('firestore', true, { skipAutoSync: true })
+        syncChan().toggleTarget('firestore', true, { skipAutoSync: true })
       }
-      const fsActive = localFirst.SyncManager.isTargetEnabled('firestore')
-      const lanActive = localFirst.SyncManager.isTargetEnabled('localLan')
-      // Pull & merge FIRST so joining an existing sync code downloads the shop details
-      // (name, phone, email, opening hours, location, and owner name) before any write-back.
+      const fsActive = syncChan().isTargetEnabled('firestore')
+      const lanActive = !isRiderTab() && syncChan().isTargetEnabled('localLan')
       const actionEpoch = ++ctx.feedbackEpoch
-      localFirst.SyncManager.pullAndMergeAll({ detectConflicts: true, throwOnTargetError: true })
+      syncChan().pullAndMergeAll({ detectConflicts: !isRiderTab(), throwOnTargetError: true })
         .then(() => {
           if (fsActive) {
-            localFirst.SyncTargets.Firestore.startLiveSync()
+            fsChan().startLiveSync()
           }
           if (lanActive && localFirst.SyncTargets.LocalLAN) {
             localFirst.SyncTargets.LocalLAN.startLiveSync()
           }
           ctx.updateAppUser()
           ctx.setFeedback(
-            `Saved & synced with multi-device channel ${formatted}!`,
+            `Saved & synced with ${isRiderTab() ? 'Rider' : 'Workshop'} channel ${formatted}!`,
             'success',
             actionEpoch
           )
@@ -204,7 +208,7 @@ export function bindFirestoreEvents(wrapper, ctx) {
             return
           }
           if (fsActive) {
-            localFirst.SyncTargets.Firestore.startLiveSync()
+            fsChan().startLiveSync()
           }
           if (lanActive && localFirst.SyncTargets.LocalLAN) {
             localFirst.SyncTargets.LocalLAN.startLiveSync()
@@ -227,18 +231,18 @@ export function bindFirestoreEvents(wrapper, ctx) {
     })
 
     wrapper.querySelector('#btn-gen-firestore-code')?.addEventListener('click', () => {
-      const newCode = localFirst.SyncTargets.Firestore.generateNewSyncCode()
-      if (localFirst.SyncManager.settings.passphrase) {
-        const hasFs = localFirst.SyncManager.isTargetEnabled('firestore')
-        const hasLan = localFirst.SyncManager.isTargetEnabled('localLan')
+      const newCode = fsChan().generateNewSyncCode()
+      if (syncChan().settings.passphrase) {
+        const hasFs = syncChan().isTargetEnabled('firestore')
+        const hasLan = !isRiderTab() && syncChan().isTargetEnabled('localLan')
         if (!hasFs && !hasLan) {
-          localFirst.SyncManager.toggleTarget('firestore', true)
+          syncChan().toggleTarget('firestore', true)
         }
-        if (localFirst.SyncManager.isTargetEnabled('firestore')) {
-          localFirst.SyncManager.postToFirestoreIfReady()
+        if (syncChan().isTargetEnabled('firestore')) {
+          syncChan().postToFirestoreIfReady()
         } else if (hasLan) {
           localFirst.SyncTargets.LocalLAN?.startLiveSync?.()
-          localFirst.SyncManager.broadcastWrite(null, { force: true }).catch(() => {})
+          syncChan().broadcastWrite(null, { force: true }).catch(() => {})
         }
       }
       ctx.setFeedback(`Generated new Sync Channel Code: ${newCode}`, 'success')
@@ -246,7 +250,7 @@ export function bindFirestoreEvents(wrapper, ctx) {
     })
 
     wrapper.querySelector('#btn-copy-firestore-code')?.addEventListener('click', () => {
-      const code = localFirst.SyncTargets.Firestore.getSyncCode()
+      const code = fsChan().getSyncCode()
       if (navigator.clipboard && navigator.clipboard.writeText) {
         navigator.clipboard.writeText(code).catch(() => {})
       }
@@ -255,16 +259,16 @@ export function bindFirestoreEvents(wrapper, ctx) {
     })
 
     wrapper.querySelector('#btn-copy-sync-link')?.addEventListener('click', () => {
-      if (localFirst.SyncManager.settings.passphrase) {
-        const hasFs = localFirst.SyncManager.isTargetEnabled('firestore')
-        const hasLan = localFirst.SyncManager.isTargetEnabled('localLan')
+      if (syncChan().settings.passphrase) {
+        const hasFs = syncChan().isTargetEnabled('firestore')
+        const hasLan = !isRiderTab() && syncChan().isTargetEnabled('localLan')
         if (!hasFs && !hasLan && localFirst.hasRole()) {
-          localFirst.SyncManager.toggleTarget('firestore', true)
+          syncChan().toggleTarget('firestore', true)
         } else if (hasFs || hasLan) {
-          localFirst.SyncManager.broadcastWrite().catch(() => {})
+          syncChan().broadcastWrite().catch(() => {})
         }
       }
-      const link = localFirst.SyncManager.getDevicePairingLink()
+      const link = syncChan().getDevicePairingLink()
       if (link && navigator.clipboard && navigator.clipboard.writeText) {
         navigator.clipboard.writeText(link).catch(() => {})
       }

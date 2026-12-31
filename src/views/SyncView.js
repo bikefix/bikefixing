@@ -27,6 +27,8 @@ export function renderSyncView(container, app) {
     normalizeLanSyncDiscovery(localFirst.state?.lanSyncDiscovery)
   )
 
+  let activeSyncTab = localFirst.state?.role === 'customer' ? 'rider' : 'workshop'
+  let pendingClearWorkshop = false
   let publicKeyStr = localFirst.CLIENT_ID || ''
   let feedbackMsg = ''
   let feedbackType = 'info'
@@ -50,6 +52,15 @@ export function renderSyncView(container, app) {
     if (!destroyed) render({ onlyIfChanged: true })
   })
 
+  const getSyncChannel = (scope = activeSyncTab) =>
+    typeof localFirst.SyncManager?.getChannel === 'function'
+      ? localFirst.SyncManager.getChannel(scope)
+      : localFirst.SyncManager
+  const getFsChannel = (scope = activeSyncTab) =>
+    typeof localFirst.SyncTargets?.Firestore?.getChannel === 'function'
+      ? localFirst.SyncTargets.Firestore.getChannel(scope)
+      : localFirst.SyncTargets.Firestore
+
   const ctx = {
     app,
     wrapper,
@@ -61,9 +72,13 @@ export function renderSyncView(container, app) {
     updateAppUser,
     isFirestoreShareMode,
     discoverLanServer,
-    bgRenderGuard
+    bgRenderGuard,
+    getSyncChannel,
+    getFsChannel
   }
   Object.defineProperties(ctx, {
+    activeSyncTab: { get: () => activeSyncTab, set: (value) => { activeSyncTab = value === 'rider' ? 'rider' : 'workshop' } },
+    pendingClearWorkshop: { get: () => pendingClearWorkshop, set: (value) => { pendingClearWorkshop = Boolean(value) } },
     publicKeyStr: { get: () => publicKeyStr, set: (value) => { publicKeyStr = value } },
     feedbackMsg: { get: () => feedbackMsg, set: (value) => { feedbackMsg = value } },
     feedbackType: { get: () => feedbackType, set: (value) => { feedbackType = value } },
@@ -115,23 +130,21 @@ export function renderSyncView(container, app) {
       hasRecoveryCode: false
     }
     const tasks = []
+    const fsChan = getFsChannel()
+    const syncChan = getSyncChannel()
     const hasFs =
-      typeof localFirst.SyncTargets?.Firestore?.getWorkshopDeviceStatus === 'function' &&
-      (localFirst.SyncManager?.isTargetEnabled?.('firestore') ||
-        Boolean(localFirst.SyncTargets.Firestore.getExistingSyncCode()))
+      typeof fsChan?.getWorkshopDeviceStatus === 'function' &&
+      (syncChan?.isTargetEnabled?.('firestore') || Boolean(fsChan.getExistingSyncCode()))
     if (hasFs) {
-      tasks.push(
-        localFirst.SyncTargets.Firestore.getWorkshopDeviceStatus().catch(() => empty)
-      )
+      tasks.push(fsChan.getWorkshopDeviceStatus().catch(() => empty))
     }
     const hasLan =
+      activeSyncTab === 'workshop' &&
       typeof localFirst.SyncTargets?.LocalLAN?.getDeviceStatus === 'function' &&
-      localFirst.SyncManager?.isTargetEnabled?.('localLan') &&
+      syncChan?.isTargetEnabled?.('localLan') &&
       Boolean(localFirst.SyncTargets.LocalLAN.getServerUrl())
     if (hasLan) {
-      tasks.push(
-        localFirst.SyncTargets.LocalLAN.getDeviceStatus().catch(() => empty)
-      )
+      tasks.push(localFirst.SyncTargets.LocalLAN.getDeviceStatus().catch(() => empty))
     }
     if (tasks.length === 0) return Promise.resolve()
     return Promise.all(tasks)
@@ -187,33 +200,45 @@ export function renderSyncView(container, app) {
       .then((res) => {
         pairingInProgress = false
         if (res) {
+          if (res.scope === 'rider' || res.scope === 'workshop') {
+            activeSyncTab = res.scope
+          }
           updateAppUser()
-          const syncedRole = localFirst.state.role || res.pairedRole || 'shop'
+          const syncedRole = localFirst.state.role || res.pairedRole || (activeSyncTab === 'rider' ? 'customer' : 'shop')
           const syncedName =
             localFirst.state.profile?.displayName || res.pairedDisplayName || ''
-          const syncedShopName = localFirst.state.profile?.shopName || ''
-          const syncedHours = localFirst.state.profile?.openingHours || ''
-          const syncedPartsCount = (localFirst.state.parts || []).length
+          const details =
+            activeSyncTab === 'rider'
+              ? [
+                  `Bikes: ${(localFirst.riderState?.bikes || []).length}`,
+                  `Jobs: ${(localFirst.riderState?.jobs || []).length}`,
+                  `Places: ${(localFirst.riderState?.savedPlaces || []).length}`
+                ].join(' • ')
+              : [
+                  localFirst.workshopState?.profile?.shopName
+                    ? `Shop: ${localFirst.workshopState.profile.shopName}`
+                    : '',
+                  localFirst.workshopState?.profile?.openingHours
+                    ? `Hours: ${localFirst.workshopState.profile.openingHours}`
+                    : '',
+                  `Parts: ${(localFirst.workshopState?.parts || []).length}`
+                ]
+                  .filter(Boolean)
+                  .join(' • ')
           pairedSummary = {
             code: res.code,
+            scope: activeSyncTab,
             hadLocalRole: Boolean(res.hadLocalRole),
             editingIdentity: false,
             selectedRole: syncedRole,
             draftName: syncedName
           }
-          const details = [
-            syncedShopName ? `Shop: ${syncedShopName}` : '',
-            syncedHours ? `Hours: ${syncedHours}` : '',
-            `Parts: ${syncedPartsCount}`
-          ]
-            .filter(Boolean)
-            .join(' • ')
           setFeedback(
-            `Device connected. Sync is ready (Channel ${res.code})${details ? ` — ${details}` : ''}.`,
+            `Device connected. ${activeSyncTab === 'rider' ? 'Rider Sync' : 'Workshop Sync'} is ready (Channel ${res.code})${details ? ` — ${details}` : ''}.`,
             'success'
           )
           render()
-          if (localFirst.SyncManager.isTargetEnabled('localLan')) {
+          if (activeSyncTab === 'workshop' && getSyncChannel('workshop').isTargetEnabled('localLan')) {
             discoverLanServer({
               preferredUrl: localFirst.SyncTargets.LocalLAN.getServerUrl()
             }).catch(() => {})
@@ -305,8 +330,11 @@ export function renderSyncView(container, app) {
     syncAppUser(app, localFirst, publicKeyStr)
   }
 
-  function isFirestoreShareMode() {
+  function isFirestoreShareMode(scope = activeSyncTab) {
     if (typeof localStorage === 'undefined') return false
+    if (scope === 'rider') {
+      return localStorage.getItem(STORAGE_KEYS.RIDER_SYNC_SHARE_MODE) === 'true'
+    }
     return (
       localStorage.getItem(STORAGE_KEYS.SYNC_SHARE_MODE) ||
       localStorage.getItem(LEGACY_STORAGE_KEYS.SYNC_SHARE_MODE)
@@ -371,7 +399,11 @@ export function renderSyncView(container, app) {
     const existingBackupPass = wrapper.querySelector('#backup-passphrase')?.value || ''
     const existingRevokeCode = wrapper.querySelector('#input-revoke-recovery-code')?.value || ''
     const existingUnlockCode = wrapper.querySelector('#input-unlock-owner-key-code')?.value || ''
-    const syncCode = localFirst.SyncTargets.Firestore.getSyncCode()
+    const syncChan = getSyncChannel(activeSyncTab)
+    const fsChan = getFsChannel(activeSyncTab)
+    const workshopFsEnabled = getSyncChannel('workshop').isTargetEnabled('firestore') || getSyncChannel('workshop').isTargetEnabled('localLan')
+    const riderFsEnabled = getSyncChannel('rider').isTargetEnabled('firestore')
+    const syncCode = fsChan.getSyncCode()
     const existingSyncCodeEl = wrapper.querySelector('#input-firestore-sync-code')
     const displayedSyncCode =
       !resetSyncCodeInput &&
@@ -385,18 +417,18 @@ export function renderSyncView(container, app) {
       wrapper.contains(document.activeElement)
         ? document.activeElement.id
         : ''
-    const firestoreEnabled = localFirst.SyncManager.isTargetEnabled('firestore')
-    const lanEnabled = localFirst.SyncManager.isTargetEnabled('localLan')
-    const conflictStrategy = localFirst.SyncManager.getConflictStrategy()
+    const firestoreEnabled = syncChan.isTargetEnabled('firestore')
+    const lanEnabled = activeSyncTab === 'workshop' && syncChan.isTargetEnabled('localLan')
+    const conflictStrategy = syncChan.getConflictStrategy()
     const existingLanUrlInput = wrapper.querySelector('#input-lan-sync-url')?.value || ''
     const lanUrl = existingLanUrlInput || localFirst.SyncTargets.LocalLAN?.getServerUrl() || ''
-    const savedPassphrase = localFirst.SyncManager.settings.passphrase || ''
+    const savedPassphrase = syncChan.settings.passphrase || ''
     const existingPassInput = wrapper.querySelector('#input-sync-passphrase')?.value || ''
-    const displayedPassphrase = savedPassphrase || existingPassInput
+    const displayedPassphrase = resetSyncCodeInput ? savedPassphrase : savedPassphrase || existingPassInput
     const hasPassphrase = Boolean(savedPassphrase.trim())
-    const isShareMode = isFirestoreShareMode()
+    const isShareMode = isFirestoreShareMode(activeSyncTab)
     const pairingUrl = hasPassphrase
-      ? localFirst.SyncManager.getDevicePairingLink(syncCode, savedPassphrase)
+      ? syncChan.getDevicePairingLink(syncCode, savedPassphrase)
       : ''
     const qrSvgHtml =
       isShareMode && pairingUrl
@@ -404,12 +436,12 @@ export function renderSyncView(container, app) {
         : ''
 
     const nextHtml = renderSyncPageHtml({
-      cachedIdbPublicShops, conflictStrategy, deviceStatus, displayedPassphrase,
+      activeSyncTab, cachedIdbPublicShops, conflictStrategy, deviceStatus, displayedPassphrase,
       displayedSyncCode, feedbackMsg, feedbackType, firestoreEnabled,
       hasPassphrase, isShareMode, lanDiscoveryStatus, lanEnabled, lanUrl,
-      oneTimeRecoveryCode, pairedSummary, pairingInProgress, pairingUrl, pendingImportBackup,
-      pendingRevokeTarget, publicKeyStr, qrSvgHtml, revokeInProgress,
-      showMasterPassphrase, storageStatus, syncCode
+      oneTimeRecoveryCode, pairedSummary, pairingInProgress, pairingUrl, pendingClearWorkshop,
+      pendingImportBackup, pendingRevokeTarget, publicKeyStr, qrSvgHtml, revokeInProgress,
+      riderFsEnabled, showMasterPassphrase, storageStatus, syncCode, workshopFsEnabled
     })
     if (onlyIfChanged && nextHtml === lastRenderedHtml) return false
     lastRenderedHtml = nextHtml
@@ -437,6 +469,41 @@ export function renderSyncView(container, app) {
   }
 
   function bindEvents() {
+    wrapper.querySelectorAll('[data-sync-tab]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const nextTab = btn.getAttribute('data-sync-tab') === 'rider' ? 'rider' : 'workshop'
+        if (nextTab === activeSyncTab) return
+        activeSyncTab = nextTab
+        pendingClearWorkshop = false
+        pendingRevokeTarget = null
+        oneTimeRecoveryCode = ''
+        deviceStatus = null
+        loadDeviceStatus()
+        render({ resetSyncCodeInput: true })
+      })
+    })
+
+    wrapper.querySelector('#btn-clear-workshop-data')?.addEventListener('click', () => {
+      pendingClearWorkshop = true
+      render()
+    })
+
+    wrapper.querySelector('#btn-cancel-clear-workshop')?.addEventListener('click', () => {
+      pendingClearWorkshop = false
+      render()
+    })
+
+    wrapper.querySelector('#btn-confirm-clear-workshop-data')?.addEventListener('click', () => {
+      pendingClearWorkshop = false
+      localFirst.clearWorkshopData({ disconnectSync: true })
+      updateAppUser()
+      setFeedback(
+        'Workshop data cleared from this device. Your Rider data is untouched.',
+        'success'
+      )
+      render({ resetSyncCodeInput: true })
+    })
+
     bindProfileConflictEvents(wrapper, localFirst, (resolved) => {
       updateAppUser()
       setFeedback(

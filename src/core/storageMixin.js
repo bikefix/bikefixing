@@ -2,15 +2,16 @@ import { STORAGE_KEYS, LEGACY_STORAGE_KEYS } from './constants.js'
 import { logger } from './logger.js'
 
 export class StorageMethods {
-  getLocalStorageUsageBytes(replacementPayloadStr) {
+  getLocalStorageUsageBytes(replacementPayloadStr, targetKey = null) {
     if (typeof localStorage === 'undefined') return 0
+    const keyToReplace = targetKey || this.STORAGE_KEY
     let totalChars = 0
     let seenStorageKey = false
     try {
       for (let i = 0; i < localStorage.length; i++) {
         const k = localStorage.key(i)
         if (!k) continue
-        if (k === this.STORAGE_KEY && replacementPayloadStr !== undefined) {
+        if (k === keyToReplace && replacementPayloadStr !== undefined) {
           totalChars += k.length + String(replacementPayloadStr).length
           seenStorageKey = true
         } else {
@@ -19,7 +20,7 @@ export class StorageMethods {
         }
       }
       if (!seenStorageKey && replacementPayloadStr !== undefined) {
-        totalChars += this.STORAGE_KEY.length + String(replacementPayloadStr).length
+        totalChars += keyToReplace.length + String(replacementPayloadStr).length
       }
     } catch {
       if (replacementPayloadStr !== undefined) {
@@ -44,8 +45,23 @@ export class StorageMethods {
     return msg.includes('quota') || msg.includes('exceeded') || msg.includes('storage')
   }
 
-  autoMigrateToIndexedDB(payloadStr, reason = 'quota') {
-    const dataStr = payloadStr || JSON.stringify(this.getPayloadFromState())
+  autoMigrateToIndexedDB(payloadStr, reason = 'quota', targetKey = null) {
+    const wsPayloadStr =
+      targetKey === STORAGE_KEYS.WORKSHOP_STATE && payloadStr
+        ? payloadStr
+        : JSON.stringify(
+            typeof this.getWorkshopPayload === 'function'
+              ? this.getWorkshopPayload()
+              : this.getPayloadFromState()
+          )
+    const rsPayloadStr =
+      targetKey === STORAGE_KEYS.RIDER_STATE && payloadStr
+        ? payloadStr
+        : JSON.stringify(
+            typeof this.getRiderPayload === 'function'
+              ? this.getRiderPayload()
+              : this.getPayloadFromState()
+          )
     const previousEngine = this.activeStorageEngine
     this.setStorageEngine('indexedDB')
     if (typeof localStorage !== 'undefined') {
@@ -55,10 +71,15 @@ export class StorageMethods {
         // ignore
       }
     }
-    return this.IndexedDBDriver.setItem(this.STORAGE_KEY, dataStr)
+    return Promise.all([
+      this.IndexedDBDriver.setItem(STORAGE_KEYS.WORKSHOP_STATE, wsPayloadStr),
+      this.IndexedDBDriver.setItem(STORAGE_KEYS.RIDER_STATE, rsPayloadStr)
+    ])
       .then(() => {
         if (typeof localStorage !== 'undefined') {
           try {
+            localStorage.removeItem(STORAGE_KEYS.WORKSHOP_STATE)
+            localStorage.removeItem(STORAGE_KEYS.RIDER_STATE)
             localStorage.removeItem(this.STORAGE_KEY)
             localStorage.removeItem(LEGACY_STORAGE_KEYS.STATE)
           } catch (err) {
@@ -187,18 +208,25 @@ export class StorageMethods {
         results.bookingsFlushed = Number(bookingRes?.flushed || 0)
       }
     }
-    if (
-      this.SyncManager &&
-      typeof this.SyncManager.isTargetEnabled === 'function' &&
-      this.SyncManager.settings?.passphrase &&
-      (this.SyncManager.isTargetEnabled('firestore') ||
-        this.SyncManager.isTargetEnabled('localLan'))
-    ) {
-      await this.SyncManager.pullAndMergeAll({ detectConflicts: true })
-        .then(() => {
-          results.workshopSynced = true
-        })
-        .catch(() => {})
+    if (this.SyncManager) {
+      if (typeof this.SyncManager.pullAndMergeAllEnabledChannels === 'function') {
+        await this.SyncManager.pullAndMergeAllEnabledChannels({ detectConflicts: true })
+          .then(() => {
+            results.workshopSynced = true
+          })
+          .catch(() => {})
+      } else if (
+        typeof this.SyncManager.isTargetEnabled === 'function' &&
+        this.SyncManager.settings?.passphrase &&
+        (this.SyncManager.isTargetEnabled('firestore') ||
+          this.SyncManager.isTargetEnabled('localLan'))
+      ) {
+        await this.SyncManager.pullAndMergeAll({ detectConflicts: true })
+          .then(() => {
+            results.workshopSynced = true
+          })
+          .catch(() => {})
+      }
     }
     if (
       results.chatFlushed > 0 ||

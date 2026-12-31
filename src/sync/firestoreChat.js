@@ -102,6 +102,10 @@ function isTransientNetworkError(err) {
 }
 
 function findChatThreadByDocId(core, docId) {
+  if (typeof core.findThreadAcrossDomains === 'function') {
+    const hit = core.findThreadAcrossDomains(docId)
+    if (hit && hit.thread) return hit.thread
+  }
   const candidates = [
     ...(core.state?.jobs || []),
     ...(core.state?.directChats || [])
@@ -112,6 +116,19 @@ function findChatThreadByDocId(core, docId) {
       (h.id === docId ||
         (h.sharing && (h.sharing.docId === docId || h.sharing.collection === docId)))
   )
+}
+
+function saveChatThreadDomain(core, threadId, skipRemote = true) {
+  if (typeof core.findThreadAcrossDomains === 'function' && typeof core.saveDomainState === 'function') {
+    const hit = core.findThreadAcrossDomains(threadId)
+    if (hit && hit.domain) {
+      core.saveDomainState(hit.domain, skipRemote)
+      return
+    }
+  }
+  if (typeof core.saveState === 'function') {
+    core.saveState(skipRemote)
+  }
 }
 
 export function createFirestoreChatMethods(core) {
@@ -251,8 +268,13 @@ export function createFirestoreChatMethods(core) {
           }
         }
         writeOfflineChatOutbox(remaining)
-        if (localChatModified && typeof core.saveState === 'function') {
-          core.saveState(true)
+        if (localChatModified) {
+          if (typeof core.saveDomainState === 'function') {
+            core.saveDomainState('workshop', true)
+            core.saveDomainState('rider', true)
+          } else if (typeof core.saveState === 'function') {
+            core.saveState(true)
+          }
         }
         return { attempted: queued.length, flushed, remaining: remaining.length }
       })
@@ -545,7 +567,7 @@ export function createFirestoreChatMethods(core) {
                 }
 
                 if (localChatModified && targetJob) {
-                  core.saveState(true)
+                  saveChatThreadDomain(core, targetJob.id || docId, true)
                 }
                 if (endedStateChanged && typeof core.emitChange === 'function') {
                   core.emitChange('conversation_ended', {

@@ -114,6 +114,12 @@ export function renderAppShellHtml() {
                       <circle cx="12" cy="12" r="1.8"></circle>
                       <circle cx="12" cy="19" r="1.8"></circle>
                     </svg>
+                    <span
+                      class="status-nav-badge"
+                      data-testid="nav-more-unread-badge"
+                      aria-hidden="true"
+                      hidden
+                    ></span>
                   </button>
                   <div
                     class="context-nav-menu"

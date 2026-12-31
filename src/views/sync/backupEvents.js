@@ -5,7 +5,12 @@ import { triggerFileDownload } from '../viewUtils.js'
 
 export function bindBackupEvents(wrapper, ctx) {
     wrapper.querySelector('#btn-trigger-sync')?.addEventListener('click', () => {
-      const currentPass = localFirst.SyncManager.settings.passphrase
+      const syncChan =
+        typeof ctx.getSyncChannel === 'function' ? ctx.getSyncChannel() : localFirst.SyncManager
+      const fsChan =
+        typeof ctx.getFsChannel === 'function' ? ctx.getFsChannel() : localFirst.SyncTargets.Firestore
+      const isRiderTab = ctx.activeSyncTab === 'rider'
+      const currentPass = syncChan.settings.passphrase
       if (!currentPass) {
         ctx.setFeedback(
           'Enter and save a sync passphrase before syncing.',
@@ -15,22 +20,23 @@ export function bindBackupEvents(wrapper, ctx) {
         return
       }
       if (
-        !localFirst.SyncManager.isTargetEnabled('firestore') &&
-        !localFirst.SyncManager.isTargetEnabled('localLan')
+        !syncChan.isTargetEnabled('firestore') &&
+        (isRiderTab || !syncChan.isTargetEnabled('localLan'))
       ) {
-        localFirst.SyncManager.toggleTarget('firestore', true, { skipAutoSync: true })
+        syncChan.toggleTarget('firestore', true, { skipAutoSync: true })
       }
-      const syncCode = localFirst.SyncTargets.Firestore.getSyncCode()
+      const syncCode = fsChan.getSyncCode()
       const lanOnly =
-        localFirst.SyncManager.isTargetEnabled('localLan') &&
-        !localFirst.SyncManager.isTargetEnabled('firestore')
-      localFirst.SyncManager.pullAndMergeAll({ detectConflicts: true, throwOnTargetError: true })
+        !isRiderTab &&
+        syncChan.isTargetEnabled('localLan') &&
+        !syncChan.isTargetEnabled('firestore')
+      syncChan.pullAndMergeAll({ detectConflicts: !isRiderTab, throwOnTargetError: true })
         .then((res) => {
           ctx.updateAppUser()
           ctx.setFeedback(
             res?.conflicts
               ? `Pages and parts merged on channel ${syncCode}. Please choose your preferred Shop Name / Opening Hours below.`
-              : `Multi-device sync complete on channel ${syncCode}!`,
+              : `${isRiderTab ? 'Rider' : 'Workshop'} sync complete on channel ${syncCode}!`,
             res?.conflicts ? 'info' : 'success'
           )
           ctx.render()

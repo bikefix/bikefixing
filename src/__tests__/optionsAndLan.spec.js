@@ -2,7 +2,7 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { resetTestEnv } from './testSetup.js'
 import { CryptoKeys } from '../crypto.js'
-import localFirst, { STORAGE_KEYS } from '../localFirst.js'
+import localFirst, { FEATURE_OPTION_DEFS, STORAGE_KEYS } from '../localFirst.js'
 import { renderJobsView } from '../views/JobsView.js'
 import { renderJobView } from '../views/JobView.js'
 import { renderCheckInView } from '../views/CheckInView.js'
@@ -58,6 +58,11 @@ describe('Jobs, Bikes, Roles & Routing — options & LAN front-desk', () => {
     expect(optEl.querySelector('[data-testid="options-view"]')).not.toBeNull()
     expect(optEl.querySelector('h2')?.textContent).toContain('Extras')
     expect(optEl.querySelector('.card-title .panel-hint')).toBeNull()
+    expect(optEl.querySelector('[data-testid="options-group-customer"]')).not.toBeNull()
+    expect(optEl.querySelector('[data-testid="options-group-shop"]')).toBeNull()
+    expect(optEl.querySelector('[data-testid="opt-toggle-mechBundles"]')).toBeNull()
+    expect(optEl.querySelector('[data-testid="opt-toggle-shopAutoAcceptBookings"]')).toBeNull()
+    expect(optEl.querySelector('[data-testid="opt-sync-custReminders"]').value).toBe('local')
     optEl.querySelector('[data-testid="btn-options-enable-role"]').click()
     expect(localFirst.isFeatureEnabled('custReminders')).toBe(true)
     expect(localFirst.isFeatureEnabled('custPassport')).toBe(true)
@@ -106,7 +111,9 @@ describe('Jobs, Bikes, Roles & Routing — options & LAN front-desk', () => {
     cleanupEnabledCust()
 
     // 3. Seed an earlier job for consumables recall, then test Mechanic toggles + Sign-Off recommended check
+    const seedBikeCopy = JSON.parse(JSON.stringify(localFirst.riderState.bikes.find((b) => b.id === 'bike_opt_1')))
     localFirst.setRole('shop', { displayName: 'Alex Owner', shopName: 'Camden Cycles' })
+    await localFirst.saveBike({ ...seedBikeCopy, bikeContext: 'workshop' })
     await localFirst.savePart({
       id: 'part_margin_1',
       title: 'KMC X11 Chain',
@@ -210,7 +217,9 @@ describe('Jobs, Bikes, Roles & Routing — options & LAN front-desk', () => {
     //    while syncing ONLY features switched to 'sync' ("All devices")!
     const resetOptEl = document.createElement('div')
     const cleanupResetOpt = renderOptionsView(resetOptEl, {})
-    expect(resetOptEl.querySelector('[data-testid="opt-sync-custReminders"]').value).toBe('local')
+    expect(resetOptEl.querySelector('[data-testid="options-group-shop"]')).not.toBeNull()
+    expect(resetOptEl.querySelector('[data-testid="options-group-customer"]')).toBeNull()
+    expect(resetOptEl.querySelector('[data-testid="opt-sync-custReminders"]')).toBeNull()
     expect(resetOptEl.querySelector('[data-testid="opt-sync-mechBundles"]').value).toBe('local')
     expect(resetOptEl.querySelector('[data-testid="opt-toggle-jobActivityLogs"]')).not.toBeNull()
     expect(resetOptEl.querySelector('[data-testid="opt-sync-jobActivityLogs"]').value).toBe('local')
@@ -230,10 +239,61 @@ describe('Jobs, Bikes, Roles & Routing — options & LAN front-desk', () => {
     localFirst.applyPayloadToState({ ...serializedPayload, allPreferences: { ...serializedPayload.allPreferences } })
     expect(localFirst.isFeatureEnabled('jobActivityLogs')).toBe(true)
 
-    // Turn All Off resets UI back to clean minimal state
+    // Turn All Off in Workshop role resets only Workshop options, leaving Rider options intact
     resetOptEl.querySelector('[data-testid="btn-options-reset-all"]').click()
-    expect(Object.values(localFirst.getFeatureOptions()).every((v) => v === false)).toBe(true)
+    const optsAfterWorkshopReset = localFirst.getFeatureOptions()
+    FEATURE_OPTION_DEFS.filter((d) => d.role === 'shop').forEach((d) => {
+      expect(optsAfterWorkshopReset[d.key]).toBe(false)
+    })
+    expect(optsAfterWorkshopReset.custReminders).toBe(true)
+    expect(optsAfterWorkshopReset.custPassport).toBe(true)
+    expect(optsAfterWorkshopReset.custSeasonalAlerts).toBe(true)
     cleanupResetOpt()
+  })
+
+  it('shows only the active role options on /options and scopes Turn All Off to that role (showing both when no role is selected)', () => {
+    localFirst.setRole(null)
+    const noRoleEl = document.createElement('div')
+    const cleanupNoRole = renderOptionsView(noRoleEl, {})
+    expect(noRoleEl.querySelector('[data-testid="options-group-customer"]')).not.toBeNull()
+    expect(noRoleEl.querySelector('[data-testid="options-group-shop"]')).not.toBeNull()
+    cleanupNoRole()
+
+    localFirst.setFeatureOptions({
+      custReminders: true,
+      custPassport: true,
+      mechBundles: true
+    })
+    localFirst.setRole('shop', { displayName: 'Alex Owner', shopName: 'Camden Cycles' })
+    localFirst.setInstantBooking(true, { republish: false, autoAcceptExisting: false })
+
+    // Rider sees only Rider options; resetting Rider options leaves Workshop options & Instant Booking ON
+    localFirst.setRole('customer', { displayName: 'Maya Rider' })
+    const riderEl = document.createElement('div')
+    const cleanupRider = renderOptionsView(riderEl, {})
+    expect(riderEl.querySelector('[data-testid="options-group-customer"]')).not.toBeNull()
+    expect(riderEl.querySelector('[data-testid="options-group-shop"]')).toBeNull()
+    expect(riderEl.querySelector('[data-testid="opt-toggle-shopAutoAcceptBookings"]')).toBeNull()
+    riderEl.querySelector('[data-testid="btn-options-reset-all"]').click()
+    expect(localFirst.isFeatureEnabled('custReminders')).toBe(false)
+    expect(localFirst.isFeatureEnabled('custPassport')).toBe(false)
+    expect(localFirst.isFeatureEnabled('mechBundles')).toBe(true)
+    expect(localFirst.isFeatureEnabled('shopAutoAcceptBookings')).toBe(true)
+    expect(localFirst.getInstantBookingPolicy().enabled).toBe(true)
+
+    // Switching role live while /options is mounted refreshes visible section to Workshop only
+    localFirst.setRole('shop', { displayName: 'Alex Owner', shopName: 'Camden Cycles' })
+    expect(riderEl.querySelector('[data-testid="options-group-shop"]')).not.toBeNull()
+    expect(riderEl.querySelector('[data-testid="options-group-customer"]')).toBeNull()
+
+    // Re-enable a Rider option, then reset Workshop -> only Workshop options & Instant Booking turn OFF
+    localFirst.setFeatureOptions({ custReminders: true })
+    riderEl.querySelector('[data-testid="btn-options-reset-all"]').click()
+    expect(localFirst.isFeatureEnabled('mechBundles')).toBe(false)
+    expect(localFirst.isFeatureEnabled('shopAutoAcceptBookings')).toBe(false)
+    expect(localFirst.getInstantBookingPolicy().enabled).toBe(false)
+    expect(localFirst.isFeatureEnabled('custReminders')).toBe(true)
+    cleanupRider()
   })
 
   it('exposes optional LAN node in Front-Desk QR hash, delivers offline walk-ins ephemerally over LAN without persisting localLan, and falls back when LAN is unreachable', async () => {

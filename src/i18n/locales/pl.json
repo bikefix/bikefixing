@@ -742,6 +742,7 @@
   "nav.print_tag": "Drukuj zawieszkę",
   "nav.profile": "Profil",
   "nav.receipt": "Paragon",
+  "nav.switch_to_role_unread": "Przełącz na {{role}} ({{unread}})",
   "nav.sync": "Synchronizacja",
   "nav.unread_messages.few": "{{count}} nieprzeczytane wiadomości",
   "nav.unread_messages.many": "{{count}} nieprzeczytanych wiadomości",
@@ -969,6 +970,10 @@
   "sync.channel_owner": "Właściciel kanału",
   "sync.choose_import_heading": "Wybierz co zaimportować",
   "sync.clear_all_cache": "Wyczyść pamięć podręczną",
+  "sync.clear_workshop_btn": "Wyczyść dane warsztatu",
+  "sync.clear_workshop_confirm": "Potwierdź usunięcie danych warsztatu",
+  "sync.clear_workshop_heading": "Usuń dane warsztatu z tego urządzenia",
+  "sync.clear_workshop_hint": "Usuwa zlecenia warsztatu, klientów i części oraz odłącza synchronizację warsztatu na tym urządzeniu. Twoje prywatne rowery, miejsca i synchronizacja rowerzysty pozostają nienaruszone.",
   "sync.cloud_backup_active": "Kopia w chmurze aktywna",
   "sync.cloud_heading": "Synchronizacja w chmurze między urządzeniami",
   "sync.cloud_hint": "Synchronizuj zmiany między urządzeniami w czasie rzeczywistym.",
@@ -1062,6 +1067,7 @@
   "sync.revoke_target_title": "Odwołaj {{label}}",
   "sync.revoked": "Odwołane",
   "sync.revoking_btn": "Odwoływanie…",
+  "sync.rider_channel_hint": "Synchronizuje wyłącznie Twoje rowery, historię serwisu, prywatne rezerwacje, czaty, zapisane miejsca i trasy, lokalizację oraz opcje rowerzysty. Bez żadnych danych warsztatu.",
   "sync.save_identity_device": "Zapisz rolę i imię na tym urządzeniu",
   "sync.save_passphrase": "Zapisz hasło",
   "sync.save_passphrase_for_qr": "Zapisz hasło",
@@ -1078,5 +1084,8 @@
   "sync.subtitle": "Twoje dane zostają na tym urządzeniu. Zsynchronizuj je między urządzeniami",
   "sync.sync_now_btn": "Synchronizuj teraz (Pobierz i scal urządzenia)",
   "sync.sync_public_btn": "Synchronizuj cennik i godziny otwarcia z chmurą",
-  "sync.this_device": "To urządzenie"
+  "sync.tab_rider": "Synchronizacja rowerzysty",
+  "sync.tab_workshop": "Synchronizacja warsztatu",
+  "sync.this_device": "To urządzenie",
+  "sync.workshop_cleared": "Dane warsztatu zostały usunięte z tego urządzenia. Twoje dane rowerzysty pozostały nienaruszone."
 }

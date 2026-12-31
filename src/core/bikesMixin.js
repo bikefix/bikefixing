@@ -63,6 +63,9 @@ export class BikesMethods {
       phone,
       notes: bike.notes || '',
       ...(bike.customerId ? { customerId: bike.customerId } : {}),
+      ...(bike.bikeContext === 'workshop' || bike.bikeContext === 'personal'
+        ? { bikeContext: bike.bikeContext }
+        : {}),
       customer,
       files: Array.isArray(bike.files) ? bike.files : [],
       history: Array.isArray(bike.history)
@@ -334,7 +337,11 @@ export class BikesMethods {
   // - 'customer' (Rider): personal-context bikes (plus legacy bikes with no context)
   getVisibleBikesForRole(roleOverride) {
     const role = normalizeRole(roleOverride || (this.state && this.state.role) || null)
-    const allBikes = (this.state && this.state.bikes) || []
+    if (!role) return []
+    const domain = role === 'shop' ? 'workshop' : 'rider'
+    const domainState =
+      typeof this.getDomainState === 'function' ? this.getDomainState(domain) : this.state
+    const allBikes = (domainState && domainState.bikes) || []
     const rev = this._stateRev || 0
     let cache = this._visibleBikesCache
     if (
@@ -452,7 +459,9 @@ export class BikesMethods {
     } else {
       this.state.bikes.push(serialized)
     }
-    this._ensureCustomerForEntity(serialized)
+    if (this.isWorkshopStaffRole()) {
+      this._ensureCustomerForEntity(serialized)
+    }
 
     const linkedJobs = this.state.jobs || []
     linkedJobs.forEach((job) => {

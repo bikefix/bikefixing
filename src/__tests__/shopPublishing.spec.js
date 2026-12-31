@@ -189,7 +189,7 @@ describe('Public Shops, Map & Verification — publishing & verification', () =>
       expect(mmsDeliveries[0].writerPublicKey).toBe(customerPubKeyBase64)
 
       // The deduplication marker must survive a reload, not just this service instance.
-      const savedState = JSON.parse(localStorage.getItem(STORAGE_KEYS.STATE))
+      const savedState = JSON.parse(localStorage.getItem(localFirst.STORAGE_KEY))
       const savedJob = savedState.jobs.find((job) => job.id === 'job_notify_1')
       expect(savedJob._notifiedChatMessageIds).toContain(remoteMsgId)
 
@@ -677,7 +677,8 @@ describe('Public Shops, Map & Verification — publishing & verification', () =>
       autoDownloadNearby: false
     })
     expect(localFirst.getCustomerLocation().geohash).toBe('gcpvj0du')
-    expect(localFirst.state.profile.geohash).toBe('')
+    expect(localFirst.workshopState.profile.geohash).toBe('')
+    expect(localFirst.state.profile.geohash).toBeUndefined()
 
     // 3. Only London shop is within 15 km; Edinburgh (~530 km away) is excluded
     const nearby = localFirst.findLocalBikeShops([londonBundle, edinburghBundle])
@@ -1030,8 +1031,11 @@ describe('Public Shops, Map & Verification — publishing & verification', () =>
     expect(job.booking.status).toBe('rejected')
     expect(job.booking.rejectionReason).toBe('Fully booked until Tuesday')
 
-    // Customer cannot access private part record
+    // Customer cannot access private part record (and sees their own copy of the job in riderState)
+    const custCopy = JSON.parse(JSON.stringify(job))
+    custCopy.jobContext = 'personal'
     localFirst.setRole('customer', { displayName: 'Jamie' })
+    localFirst.riderState.jobs.push(custCopy)
     expect(localFirst.getPrivatePart('part_brake_tune')).toBeNull()
     const custJobEl = document.createElement('div')
     const cleanupCustView = renderJobView(custJobEl, {}, { id: 'job_booking_1' })

@@ -27,13 +27,13 @@ describe('Parts Catalogue, Pictures & Storefront Pages — backup, routes & draf
       geohash: 'gcpvj0du',
       lastPublicPublishAt: now - 500
     })
-    localFirst.state.customerLocation = {
+    localFirst.setCustomerLocation({
       geohash: 'gcpvj0du',
       autoUpdateOnVisit: true,
       autoDownloadNearby: true,
       radiusKm: 20,
       updatedAt: now - 400
-    }
+    })
     localFirst.state.selectedJobId = 'job_full_1'
     localFirst.state.selectedYear = 2026
     localFirst.state.showQuickLogOnStartup = true
@@ -211,6 +211,13 @@ describe('Parts Catalogue, Pictures & Storefront Pages — backup, routes & draf
     }
 
     // Restore onto a completely wiped empty device via cloud decryption
+    const riderLocationBeforeReset = localFirst.getRiderPayload().customerLocation
+    expect(riderLocationBeforeReset).toMatchObject({
+      geohash: 'gcpvj0du',
+      autoUpdateOnVisit: true,
+      autoDownloadNearby: true,
+      radiusKm: 20
+    })
     const decrypted = await E2EE.decrypt(ciphertext, pass)
     localFirst.resetState()
     const mergedClean = localFirst.mergeStatePayloads(localFirst.getPayloadFromState(), decrypted)
@@ -225,13 +232,8 @@ describe('Parts Catalogue, Pictures & Storefront Pages — backup, routes & draf
     expect(restored.profile.openingHours).toBe('Mon-Sat 08:30-18:00')
     expect(restored.profile.geohash).toBe('gcpvj0du')
     expect(restored.profile.lastPublicPublishAt).toBe(now - 500)
-    expect(restored.customerLocation).toEqual({
-      geohash: 'gcpvj0du',
-      autoUpdateOnVisit: true,
-      autoDownloadNearby: true,
-      radiusKm: 20,
-      updatedAt: now - 400
-    })
+    // customerLocation is isolated in Rider state / rider_sync (never in Workshop sync payload)
+    expect(restored.customerLocation).toBeUndefined()
     expect(restored.selectedJobId).toBe('job_full_1')
     expect(restored.selectedYear).toBe(2026)
     expect(restored.showQuickLogOnStartup).toBe(true)

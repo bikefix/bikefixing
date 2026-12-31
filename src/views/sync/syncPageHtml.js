@@ -116,13 +116,14 @@ function formatApproxSize(bytes) {
 }
 
 export function renderSyncPageHtml({
-  cachedIdbPublicShops, conflictStrategy, deviceStatus, displayedPassphrase,
+  activeSyncTab = 'workshop', cachedIdbPublicShops, conflictStrategy, deviceStatus, displayedPassphrase,
   displayedSyncCode, feedbackMsg, feedbackType, firestoreEnabled,
   hasPassphrase, isShareMode, lanDiscoveryStatus, lanEnabled, lanUrl,
-  oneTimeRecoveryCode, pairedSummary, pairingInProgress, pairingUrl, pendingImportBackup,
-  pendingRevokeTarget, publicKeyStr, qrSvgHtml, revokeInProgress,
-  showMasterPassphrase, storageStatus, syncCode
+  oneTimeRecoveryCode, pairedSummary, pairingInProgress, pairingUrl, pendingClearWorkshop = false,
+  pendingImportBackup, pendingRevokeTarget, publicKeyStr, qrSvgHtml, revokeInProgress,
+  riderFsEnabled = false, showMasterPassphrase, storageStatus, syncCode, workshopFsEnabled = false
 }) {
+  const isRiderTab = activeSyncTab === 'rider'
   return `      <div class="card edit-card" data-testid="sync-page">
         <div class="card-title job-card-header">
           <h2>${escapeHtml(t('sync.heading'))}</h2>
@@ -132,8 +133,28 @@ export function renderSyncPageHtml({
           </div>
         </div>
         <div class="card-text">
+          <div class="role-toggle-row" data-testid="sync-channel-tabs" style="gap: 8px; margin-bottom: 12px;">
+            <button
+              type="button"
+              class="btn ${!isRiderTab ? 'btn-primary' : 'btn-secondary'} btn-sm"
+              data-sync-tab="workshop"
+              data-testid="sync-tab-workshop"
+              aria-pressed="${String(!isRiderTab)}"
+            >
+              &#128295; ${escapeHtml(t('sync.tab_workshop'))}${workshopFsEnabled ? ' &#9679;' : ''}
+            </button>
+            <button
+              type="button"
+              class="btn ${isRiderTab ? 'btn-primary' : 'btn-secondary'} btn-sm"
+              data-sync-tab="rider"
+              data-testid="sync-tab-rider"
+              aria-pressed="${String(isRiderTab)}"
+            >
+              &#128690; ${escapeHtml(t('sync.tab_rider'))}${riderFsEnabled ? ' &#9679;' : ''}
+            </button>
+          </div>
           <p class="panel-hint">
-            ${escapeHtml(t('sync.subtitle'))}
+            ${escapeHtml(isRiderTab ? t('sync.rider_channel_hint') : t('sync.subtitle'))}
           </p>
 
           ${
@@ -278,7 +299,7 @@ export function renderSyncPageHtml({
           }
 
           ${
-            localFirst.state?.role === 'shop'
+            !isRiderTab && localFirst.state?.role === 'shop'
               ? (() => {
                   const readiness = localFirst.getMapListingReadiness()
                   return `
@@ -480,7 +501,9 @@ export function renderSyncPageHtml({
               </div>
             </div>
 
-            <div class="form-field" style="margin-top: 14px; padding: 12px; border-radius: 8px; background: rgba(15, 23, 42, 0.03); border: 1px solid rgba(15, 23, 42, 0.1);" data-testid="lan-sync-section">
+            ${
+              !isRiderTab
+                ? `<div class="form-field" style="margin-top: 14px; padding: 12px; border-radius: 8px; background: rgba(15, 23, 42, 0.03); border: 1px solid rgba(15, 23, 42, 0.1);" data-testid="lan-sync-section">
               <div class="job-card-header" style="margin-bottom: 6px;">
                 <strong>&#128225; ${escapeHtml(t('sync.lan_heading'))}</strong>
                 <label style="display:inline-flex; align-items:center; gap:6px; font-size:0.84rem; cursor:pointer;">
@@ -516,7 +539,34 @@ export function renderSyncPageHtml({
                   ${escapeHtml(t('sync.save_test_lan'))}
                 </button>
               </div>
-            </div>
+            </div>`
+                : ''
+            }
+
+            ${
+              !isRiderTab && localFirst.hasConfiguredWorkshop?.()
+                ? `<div class="form-field" style="margin-top: 14px; padding: 12px; border-radius: 8px; border: 1px solid rgba(248, 81, 73, 0.35); background: rgba(248, 81, 73, 0.06);" data-testid="clear-workshop-section">
+                    <strong>${escapeHtml(t('sync.clear_workshop_heading'))}</strong>
+                    <p class="panel-hint" style="margin: 4px 0 8px 0;">
+                      ${escapeHtml(t('sync.clear_workshop_hint'))}
+                    </p>
+                    ${
+                      pendingClearWorkshop
+                        ? `<div class="role-toggle-row" style="gap: 8px;">
+                            <button type="button" id="btn-confirm-clear-workshop-data" data-testid="btn-confirm-clear-workshop-data" class="btn btn-primary btn-sm" style="background: #d93025; border-color: #d93025;">
+                              ${escapeHtml(t('sync.clear_workshop_confirm'))}
+                            </button>
+                            <button type="button" id="btn-cancel-clear-workshop" class="btn btn-secondary btn-sm">
+                              ${escapeHtml(t('common.cancel'))}
+                            </button>
+                          </div>`
+                        : `<button type="button" id="btn-clear-workshop-data" data-testid="btn-clear-workshop-data" class="btn btn-secondary btn-sm" style="color: #ef5350;">
+                            ${escapeHtml(t('sync.clear_workshop_btn'))}
+                          </button>`
+                    }
+                  </div>`
+                : ''
+            }
 
             <div
               class="form-field"
@@ -670,8 +720,16 @@ export function renderSyncPageHtml({
             const revokedKeys = Array.isArray(deviceStatus?.revokedPublicKeys)
               ? deviceStatus.revokedPublicKeys
               : []
-            const registry = localFirst.SyncManager?.getRegisteredDevices?.() || []
-            const chatNamesByKey = collectChatDeviceNames(localFirst.state)
+            const activeChan =
+              typeof localFirst.SyncManager?.getChannel === 'function'
+                ? localFirst.SyncManager.getChannel(activeSyncTab)
+                : localFirst.SyncManager
+            const registry = activeChan?.getRegisteredDevices?.() || []
+            const domainStateForChats =
+              typeof localFirst.getDomainState === 'function'
+                ? localFirst.getDomainState(activeSyncTab)
+                : localFirst.state
+            const chatNamesByKey = collectChatDeviceNames(domainStateForChats)
             const combinedKeys = Array.from(new Set([
               ownerKey,
               ...allowedKeys,
@@ -680,11 +738,11 @@ export function renderSyncPageHtml({
             ].filter(Boolean)))
             const isOwner = Boolean(ownerKey && publicKeyStr && ownerKey === publicKeyStr)
             const canManageRecovery = !ownerKey || isOwner
-            const recoveryHash = localFirst.SyncManager?.getRecoveryCodeHash?.() || ''
+            const recoveryHash = activeChan?.getRecoveryCodeHash?.() || ''
             const hasRecoveryConfigured = Boolean(recoveryHash || deviceStatus?.hasRecoveryCode)
-            const canUnlockOwnerKey = Boolean(
-              localFirst.SyncManager?.hasRecoverableOwnerSigningKey?.()
-            )
+            const canUnlockOwnerKey =
+              !isRiderTab &&
+              Boolean(localFirst.SyncManager?.hasRecoverableOwnerSigningKey?.())
             const rows = combinedKeys.map((key) => {
               const meta = registry.find((d) => d?.publicKey === key)
               const active =

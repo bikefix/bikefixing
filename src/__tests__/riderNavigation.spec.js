@@ -1909,7 +1909,8 @@ describe('Rider Navigation Map, Fullscreen Overlay & Top Bar Integration', () =>
     store.saveTrail({ id: savedInStore.id, name: 'Renamed Ride' })
     expect(store.getTrailById(savedInStore.id).name).toBe('Renamed Ride')
     expect(store.deleteTrail(savedInStore.id)).toBe(true)
-    expect(storageMap.size).toBe(0)
+    expect(store.getTrails()).toEqual([])
+    expect(storageMap.get('bikefix_rider_saved_trails')).toBeUndefined()
     store.reset({ clearSubscribers: true })
     reloadedStore.reset({ clearSubscribers: true })
 

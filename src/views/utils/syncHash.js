@@ -26,6 +26,15 @@ export function checkURLHashForDeviceSync() {
     const pass = params.get('pass') || params.get('pwd') || params.get('password')
     const lan = (params.get('lan') || '').trim()
     const role = (params.get('role') || '').trim()
+    const rawScope = (params.get('scope') || '').trim().toLowerCase()
+    const scope =
+      rawScope === 'rider' || rawScope === 'customer'
+        ? 'rider'
+        : rawScope === 'workshop' || rawScope === 'shop'
+          ? 'workshop'
+          : role === 'customer' || role === 'rider'
+            ? 'rider'
+            : 'workshop'
     const name = (params.get('name') || '').trim()
     const enableFirestore = params.get('fs') === '1'
     let lanProof = null
@@ -62,6 +71,7 @@ export function checkURLHashForDeviceSync() {
         'lp',
         'fs',
         'role',
+        'scope',
         'name'
       ]
       keysToStrip.forEach((k) => safeSearch.delete(k))
@@ -69,17 +79,24 @@ export function checkURLHashForDeviceSync() {
       window.history.replaceState(null, '', `${window.location.pathname}${qs ? `?${qs}` : ''}`)
     }
 
-    return localFirst.SyncManager.pairDevice(code, pass, lan, lanProof, {
-      role,
-      displayName: name,
-      enableFirestore
-    }).then((res) => ({
-      code: res.syncCode || code,
-      merged: Boolean(res.merged),
-      hadLocalRole: Boolean(res.hadLocalRole),
-      pairedRole: res.pairedRole || null,
-      pairedDisplayName: res.pairedDisplayName || ''
-    }))
+    const syncChannel =
+      typeof localFirst.SyncManager?.getChannel === 'function'
+        ? localFirst.SyncManager.getChannel(scope)
+        : localFirst.SyncManager
+    return syncChannel
+      .pairDevice(code, pass, lan, lanProof, {
+        role,
+        displayName: name,
+        enableFirestore
+      })
+      .then((res) => ({
+        scope: res.scope || scope,
+        code: res.syncCode || code,
+        merged: Boolean(res.merged),
+        hadLocalRole: Boolean(res.hadLocalRole),
+        pairedRole: res.pairedRole || null,
+        pairedDisplayName: res.pairedDisplayName || ''
+      }))
   } catch {
     return null
   }

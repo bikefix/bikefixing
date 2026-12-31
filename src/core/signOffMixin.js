@@ -273,6 +273,36 @@ export class SignOffMethods {
       bikeId: bike.id,
       bikeData: this._serializeBike(bike)
     })
+
+    // Dual-hat own-shop bike: if the signed-off workshop bike matches a personal bike
+    // in riderState (by id or non-empty frame number), mirror the verified proof there
+    // so it syncs to personal devices via rider_sync without leaking workshop data.
+    if (this.riderState && Array.isArray(this.riderState.bikes) && this.state === this.workshopState) {
+      const normFrame = String(bike.frameNumber || s.frameNumber || '').trim().toLowerCase()
+      const personalBike = this.riderState.bikes.find(
+        (rb) =>
+          rb &&
+          (rb.id === bike.id ||
+            (normFrame && String(rb.frameNumber || '').trim().toLowerCase() === normFrame))
+      )
+      if (personalBike) {
+        if (!Array.isArray(personalBike.history)) personalBike.history = []
+        const pIdx = personalBike.history.findIndex(
+          (h) => h && (h.id === entryId || (h.jobId === job.id && h.signedOff))
+        )
+        const personalEntry = { ...stampedEntry, signOff: { ...s } }
+        if (pIdx >= 0) personalBike.history[pIdx] = personalEntry
+        else personalBike.history.unshift(personalEntry)
+        personalBike.updatedAt = Math.max(
+          Number(personalBike.updatedAt || 0),
+          Number(s.signedAt || 0),
+          Date.now()
+        )
+        if (typeof this.saveDomainState === 'function') {
+          this.saveDomainState('rider', false)
+        }
+      }
+    }
     return stampedEntry
   }
 

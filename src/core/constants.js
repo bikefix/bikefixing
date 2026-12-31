@@ -7,6 +7,9 @@
 
 export const STORAGE_KEYS = Object.freeze({
   STATE: 'bikefix_tracker_v1',
+  WORKSHOP_STATE: 'bikefix_workshop_v1',
+  RIDER_STATE: 'bikefix_rider_v1',
+  ACTIVE_ROLE: 'bikefix_active_role',
   STORAGE_ENGINE: 'bikefix_storage_engine',
   ACTIVE_STORAGE_ENGINE: 'bikefix_active_storage_engine',
   EC_KEYPAIR: 'bikefix_ec_keypair',
@@ -17,6 +20,13 @@ export const STORAGE_KEYS = Object.freeze({
   SYNC_PASSPHRASE: 'bikefix_sync_passphrase',
   CONFLICT_STRATEGY: 'bikefix_conflict_strategy',
   LAST_SYNCED_AT: 'bikefix_last_synced_at',
+  RIDER_SYNC_CODE: 'bikefix_rider_firestore_sync_code',
+  RIDER_SYNC_SHARE_MODE: 'bikefix_rider_firestore_share_mode',
+  RIDER_SYNC_TARGETS: 'bikefix_rider_sync_targets',
+  RIDER_SYNC_PASSPHRASE: 'bikefix_rider_sync_passphrase',
+  RIDER_LAST_SYNCED_AT: 'bikefix_rider_last_synced_at',
+  RIDER_DEVICE_REGISTRY: 'bikefix_rider_sync_devices',
+  RIDER_RECOVERY_CODE_HASH: 'bikefix_rider_sync_recovery_code_hash',
   CHAT_SOUND_ENABLED: 'bikefix_chat_sound_enabled',
   CHAT_READ_AT: 'bikefix_chat_read_at',
   NOTIFICATION_PREFS: 'bikefix_notification_prefs',
@@ -37,6 +47,9 @@ export const STORAGE_KEYS = Object.freeze({
   RIDER_SAVED_PLACES: 'bikefix_rider_saved_places',
   RIDER_SAVED_ROUTES: 'bikefix_rider_saved_routes',
   RIDER_SAVED_TRAILS: 'bikefix_rider_saved_trails',
+  RIDER_SAVED_PLACES_DELETED: 'bikefix_rider_deleted_places',
+  RIDER_SAVED_ROUTES_DELETED: 'bikefix_rider_deleted_routes',
+  RIDER_SAVED_TRAILS_DELETED: 'bikefix_rider_deleted_trails',
   LANGUAGE: 'bikefix_language',
   USE_EMULATOR: 'bikefix_use_firestore_emulator'
 })
@@ -210,6 +223,7 @@ export function migrateLegacyStorageKeys(storage) {
 
 export const COLLECTIONS = Object.freeze({
   WORKSHOP_SYNC: 'workshop_sync',
+  RIDER_SYNC: 'rider_sync',
   SHARED_JOBS: 'shared_jobs',
   JOB_CHATS: 'job_chats',
   JOB_CHAT_MESSAGES: 'messages',
@@ -257,6 +271,21 @@ export const SIGNING_CONTRACTS = Object.freeze({
   },
   workshopSyncChunk(syncCode, chunkId, chunkCiphertext) {
     return `workshop_sync:${String(syncCode || '').trim().toUpperCase()}:chunk:${chunkId}:${chunkCiphertext}`
+  },
+  riderSyncAuthInput(syncCode, passphrase) {
+    return `bikefix_rider_sync:${String(syncCode || '').trim().toUpperCase()}:${passphrase}`
+  },
+  authorizeRiderSyncDevice(syncCode, authProof) {
+    return `${String(syncCode || '').trim().toUpperCase()}:authorize_rider_sync:${authProof}`
+  },
+  revokeRiderSyncDevice(syncCode, targetPublicKey, recoveryKeyHash) {
+    return `${String(syncCode || '').trim().toUpperCase()}:revoke_rider_sync:${targetPublicKey}:${recoveryKeyHash}`
+  },
+  riderSyncWrite(syncCode, ciphertext, dataHash = '') {
+    return `rider_sync:${String(syncCode || '').trim().toUpperCase()}:${ciphertext}:${dataHash}`
+  },
+  riderSyncChunk(syncCode, chunkId, chunkCiphertext) {
+    return `rider_sync:${String(syncCode || '').trim().toUpperCase()}:chunk:${chunkId}:${chunkCiphertext}`
   },
   lanBucket(syncCode, bucketName, ciphertext) {
     return `${syncCode}:${bucketName}:${ciphertext}`

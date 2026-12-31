@@ -1266,7 +1266,133 @@ export function mergeStatePayloads(
   if (mergedDeletedDirectChatIds.length > 0) {
     merged.deletedDirectChatIds = mergedDeletedDirectChatIds
   }
+
+  if (options?.domain === 'rider') {
+    return buildStrictRiderMergedPayload(merged, localPayload, remotePayload, shouldPreferRemote)
+  }
+  if (options?.domain === 'workshop') {
+    delete merged.customerLocation
+    delete merged.savedPlaces
+    delete merged.deletedPlaceIds
+    delete merged.savedRoutes
+    delete merged.deletedRouteIds
+    delete merged.savedTrails
+    delete merged.deletedTrailIds
+    merged.domain = 'workshop'
+    merged.role = 'shop'
+  }
   return merged
+}
+
+function mergeRiderEntitiesById(localItems, remoteItems, localDeleted, remoteDeleted, shouldPreferRemote) {
+  const deletedIds = Array.from(
+    new Set([
+      ...(Array.isArray(localDeleted) ? localDeleted : []),
+      ...(Array.isArray(remoteDeleted) ? remoteDeleted : [])
+    ].filter(Boolean).map(String))
+  )
+  const deletedSet = new Set(deletedIds)
+  const map = new Map()
+  const applyList = (list, isRemote) => {
+    if (!Array.isArray(list)) return
+    list.forEach((item) => {
+      if (!item || !item.id || deletedSet.has(String(item.id))) return
+      const id = String(item.id)
+      const existing = map.get(id)
+      if (!existing) {
+        map.set(id, JSON.parse(JSON.stringify(item)))
+      } else {
+        const preferIncoming = isRemote
+          ? shouldPreferRemote(existing.updatedAt, item.updatedAt)
+          : (Number(item.updatedAt || 0) || 0) >= (Number(existing.updatedAt || 0) || 0)
+        if (preferIncoming) {
+          map.set(id, JSON.parse(JSON.stringify(item)))
+        }
+      }
+    })
+  }
+  applyList(localItems, false)
+  applyList(remoteItems, true)
+  return { items: Array.from(map.values()), deletedIds }
+}
+
+function buildStrictRiderMergedPayload(merged, localPayload, remotePayload, shouldPreferRemote) {
+  const placesMerged = mergeRiderEntitiesById(
+    localPayload.savedPlaces,
+    remotePayload.savedPlaces,
+    localPayload.deletedPlaceIds,
+    remotePayload.deletedPlaceIds,
+    shouldPreferRemote
+  )
+  const routesMerged = mergeRiderEntitiesById(
+    localPayload.savedRoutes,
+    remotePayload.savedRoutes,
+    localPayload.deletedRouteIds,
+    remotePayload.deletedRouteIds,
+    shouldPreferRemote
+  )
+  const trailsMerged = mergeRiderEntitiesById(
+    localPayload.savedTrails,
+    remotePayload.savedTrails,
+    localPayload.deletedTrailIds,
+    remotePayload.deletedTrailIds,
+    shouldPreferRemote
+  )
+  const lp = localPayload.profile || {}
+  const rp = remotePayload.profile || {}
+  const riderProfile = {
+    displayName: merged.profile?.displayName || lp.displayName || rp.displayName || '',
+    phone: merged.profile?.phone || lp.phone || rp.phone || '',
+    email: merged.profile?.email || lp.email || rp.email || '',
+    roleNames: {
+      customer:
+        merged.profile?.roleNames?.customer ||
+        lp.roleNames?.customer ||
+        rp.roleNames?.customer ||
+        ''
+    }
+  }
+  const out = {
+    version: 3,
+    domain: 'rider',
+    role: 'customer',
+    updatedAt: merged.updatedAt || Date.now(),
+    profile: riderProfile,
+    ...(merged.customerLocation ? { customerLocation: merged.customerLocation } : {}),
+    bikes: Array.isArray(merged.bikes) ? merged.bikes : [],
+    deletedBikeIds: Array.isArray(merged.deletedBikeIds) ? merged.deletedBikeIds : [],
+    jobs: Array.isArray(merged.jobs) ? merged.jobs : [],
+    deletedJobIds: Array.isArray(merged.deletedJobIds) ? merged.deletedJobIds : [],
+    ...(Array.isArray(merged.directChats) && merged.directChats.length > 0
+      ? { directChats: merged.directChats }
+      : {}),
+    ...(Array.isArray(merged.deletedDirectChatIds) && merged.deletedDirectChatIds.length > 0
+      ? { deletedDirectChatIds: merged.deletedDirectChatIds }
+      : {}),
+    savedPlaces: placesMerged.items,
+    deletedPlaceIds: placesMerged.deletedIds,
+    savedRoutes: routesMerged.items,
+    deletedRouteIds: routesMerged.deletedIds,
+    savedTrails: trailsMerged.items,
+    deletedTrailIds: trailsMerged.deletedIds,
+    updateLog: Array.isArray(merged.updateLog) ? merged.updateLog : [],
+    selectedJobId: merged.selectedJobId || 'all',
+    selectedYear: merged.selectedYear || CURRENT_YEAR,
+    allPreferences: merged.allPreferences ? { ...merged.allPreferences } : undefined
+  }
+  return out
+}
+
+export function mergeRiderPayloads(
+  localPayload,
+  remotePayload,
+  currentYear = CURRENT_YEAR,
+  options = {}
+) {
+  return mergeStatePayloads(localPayload, remotePayload, currentYear, {
+    ...options,
+    domain: 'rider'
+  })
 }
 
 function summarizeConflictItem(kind, item) {
@@ -1540,6 +1666,7 @@ export function computeSharedDataHash(data) {
   const shared = { ...data }
   delete shared.updatedAt
   delete shared.role
+  delete shared.domain
   delete shared.remoteHashHistory
   delete shared.wrappedShopOwnerKeypair
   delete shared.updateLog
@@ -1586,6 +1713,24 @@ export function computeSharedDataHash(data) {
   }
   if (Array.isArray(shared.deletedShopPageIds)) {
     shared.deletedShopPageIds = sortIdList(shared.deletedShopPageIds)
+  }
+  if (Array.isArray(shared.savedPlaces)) {
+    shared.savedPlaces = sortById(shared.savedPlaces)
+  }
+  if (Array.isArray(shared.deletedPlaceIds)) {
+    shared.deletedPlaceIds = sortIdList(shared.deletedPlaceIds)
+  }
+  if (Array.isArray(shared.savedRoutes)) {
+    shared.savedRoutes = sortById(shared.savedRoutes)
+  }
+  if (Array.isArray(shared.deletedRouteIds)) {
+    shared.deletedRouteIds = sortIdList(shared.deletedRouteIds)
+  }
+  if (Array.isArray(shared.savedTrails)) {
+    shared.savedTrails = sortById(shared.savedTrails)
+  }
+  if (Array.isArray(shared.deletedTrailIds)) {
+    shared.deletedTrailIds = sortIdList(shared.deletedTrailIds)
   }
   if (Array.isArray(shared.deletedJobIds)) {
     shared.deletedJobIds = sortIdList(shared.deletedJobIds)

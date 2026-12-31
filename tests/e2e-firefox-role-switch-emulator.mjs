@@ -177,19 +177,25 @@ async function run() {
     await ffPage.waitForSelector('#btn-role-shop')
     const afterReload = await ffPage.evaluate(() => ({
       role: window.HabitualCore.state.role,
-      shopName: window.HabitualCore.state.profile?.shopName,
-      openingHours: window.HabitualCore.state.profile?.openingHours
+      riderShopName: window.HabitualCore.riderState?.profile?.shopName,
+      shopName: window.HabitualCore.workshopState?.profile?.shopName,
+      openingHours: window.HabitualCore.workshopState?.profile?.openingHours
     }))
     assert.equal(afterReload.role, 'customer', 'Customer role should persist across reload in Firefox')
     assert.equal(
+      afterReload.riderShopName,
+      undefined,
+      'Rider profile must stay isolated from workshop shopName'
+    )
+    assert.equal(
       afterReload.shopName,
       'Bristol Bikefix',
-      'Switching to Customer on /login must not wipe shopName'
+      'Switching to Customer on /login must not wipe shopName in workshopState'
     )
     assert.equal(
       afterReload.openingHours,
       'Mon-Sat 09:00-18:00',
-      'Switching to Customer on /login must not wipe openingHours'
+      'Switching to Customer on /login must not wipe openingHours in workshopState'
     )
 
     // Switch Firefox back to Workshop with its own local name on /login and confirm Chromium's identity stayed untouched

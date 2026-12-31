@@ -1006,43 +1006,55 @@ export function createFirestoreSharedJobMethods(core) {
   },
 
   startAllPerHabitLiveSyncs() {
-    if (!core.state) return
-    if (Array.isArray(core.state.jobs)) {
-      core.state.jobs.forEach((h) => {
-        if (h.sharing && h.sharing.enabled) {
-          this.startPerHabitLiveSync(h)
+    const entries =
+      typeof core.getAllSharedThreadsAcrossDomains === 'function'
+        ? core.getAllSharedThreadsAcrossDomains()
+        : [
+            ...(Array.isArray(core.state?.jobs)
+              ? core.state.jobs.filter((h) => h?.sharing?.enabled).map((thread) => ({ thread, kind: 'job' }))
+              : []),
+            ...(Array.isArray(core.state?.directChats)
+              ? core.state.directChats.filter((dc) => dc?.sharing?.enabled).map((thread) => ({ thread, kind: 'direct' }))
+              : [])
+          ]
+    entries.forEach(({ thread, kind }) => {
+      if (kind === 'job') {
+        this.startPerHabitLiveSync(thread)
+      } else {
+        const docId = thread?.sharing?.docId || thread?.sharing?.collection
+        const pwd = thread?.sharing?.password
+        if (docId && pwd && !this.perHabitChatListeners?.[thread.id]) {
+          this.perHabitChatListeners[thread.id] = this.subscribeToSharedHabitMessages(docId, pwd)
         }
-      })
-    }
-    if (Array.isArray(core.state.directChats)) {
-      core.state.directChats.forEach((dc) => {
-        const docId = dc?.sharing?.docId || dc?.sharing?.collection
-        const pwd = dc?.sharing?.password
-        if (dc && dc.sharing?.enabled && docId && pwd && !this.perHabitChatListeners?.[dc.id]) {
-          this.perHabitChatListeners[dc.id] = this.subscribeToSharedHabitMessages(docId, pwd)
-        }
-      })
-    }
+      }
+    })
   },
 
   ensureAllPerHabitLiveSyncs() {
-    if (!core.state) return
-    if (Array.isArray(core.state.jobs)) {
-      core.state.jobs.forEach((h) => {
-        if (h && h.sharing && h.sharing.enabled && !this.perHabitListeners?.[h.id]) {
-          this.startPerHabitLiveSync(h)
+    const entries =
+      typeof core.getAllSharedThreadsAcrossDomains === 'function'
+        ? core.getAllSharedThreadsAcrossDomains()
+        : [
+            ...(Array.isArray(core.state?.jobs)
+              ? core.state.jobs.filter((h) => h?.sharing?.enabled).map((thread) => ({ thread, kind: 'job' }))
+              : []),
+            ...(Array.isArray(core.state?.directChats)
+              ? core.state.directChats.filter((dc) => dc?.sharing?.enabled).map((thread) => ({ thread, kind: 'direct' }))
+              : [])
+          ]
+    entries.forEach(({ thread, kind }) => {
+      if (kind === 'job') {
+        if (!this.perHabitListeners?.[thread.id]) {
+          this.startPerHabitLiveSync(thread)
         }
-      })
-    }
-    if (Array.isArray(core.state.directChats)) {
-      core.state.directChats.forEach((dc) => {
-        const docId = dc?.sharing?.docId || dc?.sharing?.collection
-        const pwd = dc?.sharing?.password
-        if (dc && dc.sharing?.enabled && docId && pwd && !this.perHabitChatListeners?.[dc.id]) {
-          this.perHabitChatListeners[dc.id] = this.subscribeToSharedHabitMessages(docId, pwd)
+      } else {
+        const docId = thread?.sharing?.docId || thread?.sharing?.collection
+        const pwd = thread?.sharing?.password
+        if (docId && pwd && !this.perHabitChatListeners?.[thread.id]) {
+          this.perHabitChatListeners[thread.id] = this.subscribeToSharedHabitMessages(docId, pwd)
         }
-      })
-    }
+      }
+    })
   },
 
   syncAllSharedHabits() {

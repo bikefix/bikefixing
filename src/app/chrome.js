@@ -76,29 +76,21 @@ export function mountAppChrome(root, app) {
 
       if (next) {
         app?.router?.suspendView?.()
-        localFirst.SyncTargets?.Firestore?.stopLiveSync?.()
-        localFirst.SyncTargets?.LocalLAN?.stopLiveSync?.()
+        localFirst.SyncManager?.stopAllLiveSyncs?.()
         localFirst.SyncTargets?.Firestore?.stopAllSharedJobLiveSyncs?.()
         localFirst.stopShopBookingInboxListener?.()
         return
       }
 
       app?.router?.resumeView?.()
-      if (
-        localFirst.SyncManager &&
-        !localFirst.SyncManager._pairingInFlight &&
-        typeof localFirst.SyncManager.isTargetEnabled === 'function' &&
-        localFirst.SyncManager.settings?.passphrase
-      ) {
-        if (localFirst.SyncManager.isTargetEnabled('firestore')) {
-          localFirst.SyncTargets?.Firestore?.startLiveSync?.()
-        }
-        if (localFirst.SyncManager.isTargetEnabled('localLan')) {
-          localFirst.SyncTargets?.LocalLAN?.startLiveSync?.()
-        }
+      if (localFirst.SyncManager && !localFirst.SyncManager._pairingInFlight) {
+        localFirst.SyncManager.startAllEnabledLiveSyncs?.()
       }
       localFirst.SyncTargets?.Firestore?.startAllSharedJobLiveSyncs?.()
-      if (typeof localFirst.canManageCustomers === 'function' && localFirst.canManageCustomers()) {
+      if (
+        (typeof localFirst.canManageCustomers === 'function' && localFirst.canManageCustomers()) ||
+        (typeof localFirst.hasConfiguredWorkshop === 'function' && localFirst.hasConfiguredWorkshop())
+      ) {
         localFirst.startShopBookingInboxListener?.().catch?.(() => {})
       }
       syncChrome()
@@ -274,9 +266,26 @@ export function mountAppChrome(root, app) {
       }
       const enforcedNavState = riderNavigation.enforceRoleAccess()
       syncNavChrome(enforcedNavState)
+      const otherRoleUnread =
+        localFirst.hasRole() && typeof localFirst.getOtherRoleUnreadChatCount === 'function'
+          ? localFirst.getOtherRoleUnreadChatCount()
+          : 0
       if (contextMenuButtonEl) {
-        contextMenuButtonEl.setAttribute('aria-label', t('nav.more_navigation'))
-        contextMenuButtonEl.title = t('common.more')
+        const unreadMoreLabel =
+          otherRoleUnread > 0 ? tn('nav.unread_messages', otherRoleUnread) : ''
+        contextMenuButtonEl.setAttribute(
+          'aria-label',
+          otherRoleUnread > 0
+            ? `${t('nav.more_navigation')} (${unreadMoreLabel})`
+            : t('nav.more_navigation')
+        )
+        contextMenuButtonEl.title =
+          otherRoleUnread > 0 ? `${t('common.more')} (${unreadMoreLabel})` : t('common.more')
+        const moreBadge = contextMenuButtonEl.querySelector('[data-testid="nav-more-unread-badge"]')
+        if (moreBadge) {
+          moreBadge.textContent = String(otherRoleUnread)
+          moreBadge.hidden = otherRoleUnread === 0
+        }
       }
       if (contextNavEl) {
         const hasRole = localFirst.hasRole()
@@ -350,6 +359,37 @@ export function mountAppChrome(root, app) {
       setContextMenuOpen(false)
       if (itemEl.tagName === 'BUTTON') {
         const itemId = itemEl.getAttribute('data-menu-item-id') || ''
+        if (itemId === 'switch-role') {
+          const targetRole = itemEl.getAttribute('data-target-role') || ''
+          const curPath = typeof window !== 'undefined' ? window.location.pathname : '/'
+          const stayOnChat = isRouteWithin(curPath, '/chat')
+          if (targetRole === 'shop' && !localFirst.hasConfiguredWorkshop?.()) {
+            const dest = preserveEmulatorQuery('/jobs?switchRole=1')
+            if (app?.router?.push) app.router.push(dest)
+            else if (typeof window !== 'undefined') window.location.href = dest
+            return
+          }
+          if (targetRole === 'customer' || targetRole === 'shop') {
+            localFirst.switchRole(targetRole)
+            if (app) {
+              app.user = {
+                uid: localFirst.CLIENT_ID,
+                role: localFirst.state.role,
+                displayName:
+                  localFirst.state.profile?.displayName ||
+                  (targetRole === 'shop' ? 'Workshop' : 'Rider')
+              }
+            }
+            const nextDest = preserveEmulatorQuery(stayOnChat ? '/chat' : '/jobs')
+            syncChrome()
+            if (app?.router?.replace) {
+              app.router.replace(nextDest)
+            } else if (typeof window !== 'undefined') {
+              window.location.href = nextDest
+            }
+            return
+          }
+        }
         const handler = activeContextMenuActions.get(itemId)
         if (typeof handler === 'function') handler(event)
       }
@@ -416,7 +456,10 @@ export function mountAppChrome(root, app) {
         ) {
           localFirst.SyncTargets.Firestore.ensureAllSharedJobLiveSyncs()
         }
-        if (typeof localFirst.canManageCustomers === 'function' && localFirst.canManageCustomers()) {
+        if (
+          (typeof localFirst.canManageCustomers === 'function' && localFirst.canManageCustomers()) ||
+          (typeof localFirst.hasConfiguredWorkshop === 'function' && localFirst.hasConfiguredWorkshop())
+        ) {
           if (typeof localFirst.startShopBookingInboxListener === 'function') {
             localFirst.startShopBookingInboxListener().catch(() => {})
           }

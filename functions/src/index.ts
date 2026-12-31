@@ -140,12 +140,16 @@ function isValidSignedShareData(
   return verifySignature(data.writerPublicKey, data.signature, payloadString);
 }
 
-function isValidSignedWorkshopSyncData(
+function isValidSignedSyncData(
+  prefix: "workshop_sync" | "rider_sync",
   syncCode: string,
   data: FirebaseFirestore.DocumentData | null | undefined
 ): boolean {
-  if (!data) return false;
-  if (typeof data.ciphertext !== "string" || !data.ciphertext.startsWith("ENC:")) {
+  if (
+    !data ||
+    typeof data.ciphertext !== "string" ||
+    !data.ciphertext.startsWith("ENC:")
+  ) {
     return false;
   }
   if (
@@ -157,8 +161,22 @@ function isValidSignedWorkshopSyncData(
     return false;
   }
   const normalizedCode = String(syncCode || "").trim().toUpperCase();
-  const payloadString = `workshop_sync:${normalizedCode}:${data.ciphertext}:${data.hashOfdata || ""}`;
+  const payloadString = `${prefix}:${normalizedCode}:${data.ciphertext}:${data.hashOfdata || ""}`;
   return verifySignature(data.writerPublicKey, data.signature, payloadString);
+}
+
+function isValidSignedWorkshopSyncData(
+  syncCode: string,
+  data: FirebaseFirestore.DocumentData | null | undefined
+): boolean {
+  return isValidSignedSyncData("workshop_sync", syncCode, data);
+}
+
+function isValidSignedRiderSyncData(
+  syncCode: string,
+  data: FirebaseFirestore.DocumentData | null | undefined
+): boolean {
+  return isValidSignedSyncData("rider_sync", syncCode, data);
 }
 
 function hasSameShareSecurityFields(
@@ -480,6 +498,81 @@ exports.onWorkshopSyncWrite = functions.region("europe-west2").
         if (ownerChanged || !isAllowed) {
           return performGuardedRollback(
             `ws_${syncCode}`,
+            change.after.ref,
+            beforeData,
+            afterData,
+            context.eventId,
+            validBefore
+          );
+        }
+      }
+
+      await cleanupSupersededChunks(change.after.ref, beforeData, afterData);
+      return null;
+    });
+
+exports.onRiderSyncCreate = functions.region("europe-west2").
+    firestore.document("rider_sync/{syncCode}").
+    onCreate(async (snap, context) => {
+      const syncCode = context.params.syncCode;
+      const afterData = snap.data();
+      if (!afterData) return null;
+
+      if (
+        !isValidSignedRiderSyncData(syncCode, afterData) ||
+        (afterData.ownerPublicKey && afterData.ownerPublicKey !== afterData.writerPublicKey)
+      ) {
+        return performGuardedRollback(
+          `rs_${syncCode}`,
+          snap.ref,
+          null,
+          afterData,
+          context.eventId,
+          false
+        );
+      }
+      return null;
+    });
+
+exports.onRiderSyncWrite = functions.region("europe-west2").
+    firestore.document("rider_sync/{syncCode}").
+    onUpdate(async (change, context) => {
+      const syncCode = context.params.syncCode;
+      const beforeData = change.before.data();
+      const afterData = change.after.data();
+      if (!afterData) return null;
+
+      if (beforeData && hasSameWorkshopSyncSecurityFields(beforeData, afterData)) {
+        return null;
+      }
+
+      const validBefore = Boolean(beforeData && isValidSignedRiderSyncData(syncCode, beforeData));
+      if (!isValidSignedRiderSyncData(syncCode, afterData)) {
+        return performGuardedRollback(
+          `rs_${syncCode}`,
+          change.after.ref,
+          beforeData,
+          afterData,
+          context.eventId,
+          validBefore
+        );
+      }
+
+      if (beforeData && beforeData.ownerPublicKey) {
+        const owner = beforeData.ownerPublicKey;
+        const ownerChanged = afterData.ownerPublicKey !== owner;
+        const allowed = Array.isArray(beforeData.allowedPublicKeys) ?
+          beforeData.allowedPublicKeys : [];
+        const revoked = Array.isArray(beforeData.revokedPublicKeys) ?
+          beforeData.revokedPublicKeys : [];
+        const isRevoked = revoked.includes(afterData.writerPublicKey);
+        const isAllowed = !isRevoked && (
+          allowed.includes(afterData.writerPublicKey) ||
+          owner === afterData.writerPublicKey
+        );
+        if (ownerChanged || !isAllowed) {
+          return performGuardedRollback(
+            `rs_${syncCode}`,
             change.after.ref,
             beforeData,
             afterData,
@@ -1288,6 +1381,180 @@ exports.revokeWorkshopSyncDevice = functions.region("europe-west2").
         const jobAllowed: string[] = Array.isArray(d.allowedPublicKeys) ? d.allowedPublicKeys : [];
         const belongsToShop = jobOwner === owner || jobAllowed.includes(owner);
         if (belongsToShop && jobOwner !== cleanTarget) {
+          affectedJobs.set(doc.id, doc);
+        }
+      };
+      sharedJobSnap.docs.forEach(considerJob);
+      chatJobSnap.docs.forEach(considerJob);
+
+      const jobSnaps = Array.from(affectedJobs.values());
+      for (let i = 0; i < jobSnaps.length; i += CHUNK_DELETE_BATCH_LIMIT) {
+        const jobBatch = db.batch();
+        jobSnaps.slice(i, i + CHUNK_DELETE_BATCH_LIMIT).forEach((snap) => {
+          jobBatch.update(snap.ref, {
+            allowedPublicKeys: FieldValue.arrayRemove(cleanTarget),
+            chatPublicKeys: FieldValue.arrayRemove(cleanTarget),
+            revokedPublicKeys: FieldValue.arrayUnion(cleanTarget),
+            updatedAt: FieldValue.serverTimestamp(),
+          });
+        });
+        await jobBatch.commit();
+      }
+
+      return {
+        success: true,
+        syncCode: cleanCode,
+        revokedPublicKey: cleanTarget,
+        revokedSharedJobsCount: jobSnaps.length,
+      };
+    });
+
+/**
+ * Cryptographically authorize a paired personal device's ECDSA public key to write to a
+ * `/rider_sync/{syncCode}` channel by proving possession of the Rider Master Passphrase.
+ */
+exports.authorizeRiderSyncDevice = functions.region("europe-west2").
+    https.onCall(async (data) => {
+      const {syncCode, authProof, participantPublicKey, signature} = data || {};
+      const cleanCode = String(syncCode || "").trim().toUpperCase();
+      const cleanProof = String(authProof || "").trim().toLowerCase();
+      const cleanPk = String(participantPublicKey || "").trim();
+      const cleanSig = String(signature || "").trim();
+
+      if (!cleanCode || !cleanProof || !cleanPk || !cleanSig) {
+        throw new functions.https.HttpsError(
+          "invalid-argument",
+          "Missing required fields (syncCode, authProof, participantPublicKey, signature)."
+        );
+      }
+
+      const payloadString = `${cleanCode}:authorize_rider_sync:${cleanProof}`;
+      if (!verifySignature(cleanPk, cleanSig, payloadString)) {
+        throw new functions.https.HttpsError(
+          "unauthenticated",
+          "Invalid ECDSA signature for rider sync device authorization."
+        );
+      }
+
+      const rsRef = db.collection("rider_sync").doc(cleanCode);
+      const rsSnap = await rsRef.get();
+      if (!rsSnap.exists) {
+        throw new functions.https.HttpsError("not-found", "Rider sync channel does not exist.");
+      }
+
+      const rsData = rsSnap.data() || {};
+      const revoked: string[] = Array.isArray(rsData.revokedPublicKeys) ?
+        rsData.revokedPublicKeys : [];
+      if (revoked.includes(cleanPk)) {
+        throw new functions.https.HttpsError(
+          "permission-denied",
+          "This device key has been revoked from this rider sync channel."
+        );
+      }
+      if (!timingSafeEqualHex(cleanProof, rsData.channelAuthHash)) {
+        throw new functions.https.HttpsError(
+          "permission-denied",
+          "Invalid Master Passphrase proof for this rider sync channel."
+        );
+      }
+
+      await rsRef.update({
+        allowedPublicKeys: FieldValue.arrayUnion(cleanPk),
+        updatedAt: FieldValue.serverTimestamp(),
+      });
+
+      return {success: true, syncCode: cleanCode};
+    });
+
+/**
+ * Revokes a paired personal device from `/rider_sync/{syncCode}` and any rider-owned shared jobs.
+ */
+exports.revokeRiderSyncDevice = functions.region("europe-west2").
+    https.onCall(async (data) => {
+      const {
+        syncCode,
+        targetPublicKey,
+        recoveryKeyHash,
+        ownerPublicKey,
+        signature,
+      } = data || {};
+      const cleanCode = String(syncCode || "").trim().toUpperCase();
+      const cleanTarget = String(targetPublicKey || "").trim();
+      const cleanRecovery = String(recoveryKeyHash || "").trim().toLowerCase();
+      const cleanOwner = String(ownerPublicKey || "").trim();
+      const cleanSig = String(signature || "").trim();
+
+      if (!cleanCode || !cleanTarget || !cleanRecovery || !cleanOwner || !cleanSig) {
+        throw new functions.https.HttpsError(
+          "invalid-argument",
+          "Missing required revocation fields."
+        );
+      }
+
+      const payloadString =
+        `${cleanCode}:revoke_rider_sync:${cleanTarget}:${cleanRecovery}`;
+      if (!verifySignature(cleanOwner, cleanSig, payloadString)) {
+        throw new functions.https.HttpsError(
+          "unauthenticated",
+          "Invalid owner signature for rider sync revocation."
+        );
+      }
+
+      const rsRef = db.collection("rider_sync").doc(cleanCode);
+      const rsSnap = await rsRef.get();
+      if (!rsSnap.exists) {
+        throw new functions.https.HttpsError(
+          "not-found",
+          "Rider sync channel does not exist."
+        );
+      }
+
+      const rsData = rsSnap.data() || {};
+      const owner = String(
+        rsData.ownerPublicKey || rsData.writerPublicKey || ""
+      ).trim();
+      if (!owner || owner !== cleanOwner) {
+        throw new functions.https.HttpsError(
+          "permission-denied",
+          "Only the rider channel owner can revoke devices."
+        );
+      }
+      if (cleanTarget === owner) {
+        throw new functions.https.HttpsError(
+          "failed-precondition",
+          "The owner device cannot revoke itself."
+        );
+      }
+
+      const storedRecoveryHash = String(
+        rsData.recoveryKeyHash || ""
+      ).trim().toLowerCase();
+      if (!storedRecoveryHash || !timingSafeEqualHex(cleanRecovery, storedRecoveryHash)) {
+        throw new functions.https.HttpsError(
+          "permission-denied",
+          "Invalid Recovery Code."
+        );
+      }
+
+      await rsRef.update({
+        allowedPublicKeys: FieldValue.arrayRemove(cleanTarget),
+        revokedPublicKeys: FieldValue.arrayUnion(cleanTarget),
+        updatedAt: FieldValue.serverTimestamp(),
+      });
+
+      const [sharedJobSnap, chatJobSnap] = await Promise.all([
+        db.collection("shared_jobs")
+          .where("allowedPublicKeys", "array-contains", cleanTarget)
+          .get(),
+        db.collection("shared_jobs")
+          .where("chatPublicKeys", "array-contains", cleanTarget)
+          .get(),
+      ]);
+      const affectedJobs = new Map<string, FirebaseFirestore.DocumentSnapshot>();
+      const considerJob = (doc: FirebaseFirestore.QueryDocumentSnapshot) => {
+        const d = doc.data() || {};
+        const jobOwner = String(d.ownerPublicKey || "").trim();
+        if (jobOwner === owner && jobOwner !== cleanTarget) {
           affectedJobs.set(doc.id, doc);
         }
       };

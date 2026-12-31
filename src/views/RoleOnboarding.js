@@ -158,7 +158,7 @@ export function renderRoleOnboarding(wrapper, onSelected, options = {}) {
   const nameInput = wrapper.querySelector('#onboarding-display-name')
 
   wrapper.querySelector('#btn-choose-shop').addEventListener('click', () => {
-    const existingProfile = localFirst.state.profile || {}
+    const existingProfile = localFirst.workshopState?.profile || localFirst.state.profile || {}
     const hasFilledShopProfile = Boolean(String(existingProfile.shopName || '').trim())
     if (hasFilledShopProfile) {
       const typedName = nameInput.value.trim()
@@ -649,7 +649,7 @@ function renderJoinWorkshopInstructions(wrapper, onSelected, options = {}) {
 function renderShopOwnerSetup(wrapper, initialName, onSelected, options = {}) {
   const { onShopSetupChange = null } = options
   if (typeof onShopSetupChange === 'function') onShopSetupChange(true)
-  const existing = localFirst.state.profile || {}
+  const existing = localFirst.workshopState?.profile || localFirst.state.profile || {}
   const prefillShopName = existing.shopName || initialName || ''
   const prefillOwnerName =
     existing.ownerName ||

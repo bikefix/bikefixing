@@ -102,16 +102,22 @@ export class NotificationsMethods {
       }
     }
 
-    const findTargetJob = (job, jobId, docId) =>
-      job ||
-      (core.state?.jobs || []).find(
-        (h) =>
-          h.id === jobId ||
-          (docId &&
-            h.sharing &&
-            (h.sharing.docId === docId || h.sharing.collection === docId))
-      ) ||
-      null
+    const findTargetJob = (job, jobId, docId) => {
+      if (job) return job
+      if (typeof core.findThreadAcrossDomains === 'function') {
+        const hit = core.findThreadAcrossDomains(jobId || docId)
+        if (hit && hit.kind === 'job') return hit.thread
+      }
+      return (
+        (core.state?.jobs || []).find(
+          (h) =>
+            h.id === jobId ||
+            (docId &&
+              h.sharing &&
+              (h.sharing.docId === docId || h.sharing.collection === docId))
+        ) || null
+      )
+    }
 
     const markEventIdSeen = (targetJob, field, eventId, maxSize = 100) => {
       if (!eventId) return false

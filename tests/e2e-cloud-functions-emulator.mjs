@@ -1877,8 +1877,193 @@ async function run() {
     'Standalone shared chat doc must be deleted off Firestore once all participants sign'
   )
 
+  // 10. RIDER SYNC (`rider_sync/{syncCode}` rules, triggers, chunking, auth & revocation)
+  const riderSyncCode = `RDR-BIG-${Date.now().toString(36).toUpperCase()}`
+  const riderPass = 'rider-sync-secret-2026'
+  const riderAuthHash = sha256Hex(`bikefix_rider_sync:${riderSyncCode}:${riderPass}`)
+  const riderDocRef = makeRestDocRef(`rider_sync/${riderSyncCode}`)
+  const riderChunkPrepared = await prepareFirestoreCiphertext({
+    docRef: riderDocRef,
+    fullCiphertext: `ENC:${'R'.repeat(1_150_000)}`,
+    passphrase: riderPass,
+    dataHash: 'riderhash1',
+    E2EE,
+    serverTs: Date.now(),
+    signChunk: async (chunkId, chunkCipher) => ({
+      writerPublicKey: owner.publicKeyBase64,
+      signature: await signPayload(
+        owner.privateKey,
+        `rider_sync:${riderSyncCode}:chunk:${chunkId}:${chunkCipher}`
+      )
+    })
+  })
+  const riderRecCode = '111122223333444455556666'
+  const riderRecHash = sha256Hex(riderRecCode)
+  const riderCreateSig = await signPayload(
+    owner.privateKey,
+    `rider_sync:${riderSyncCode}:${riderChunkPrepared.parentCiphertext}:riderhash1`
+  )
+  const riderCreateRes = await fetch(`${FIRESTORE_BASE}/rider_sync/${riderSyncCode}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      fields: {
+        ciphertext: { stringValue: riderChunkPrepared.parentCiphertext },
+        chunked: { booleanValue: riderChunkPrepared.chunked },
+        chunkPrefix: { stringValue: riderChunkPrepared.chunkPrefix },
+        chunkCount: { integerValue: String(riderChunkPrepared.chunkCount) },
+        hashOfdata: { stringValue: 'riderhash1' },
+        writerPublicKey: { stringValue: owner.publicKeyBase64 },
+        ownerPublicKey: { stringValue: owner.publicKeyBase64 },
+        channelAuthHash: { stringValue: riderAuthHash },
+        recoveryKeyHash: { stringValue: riderRecHash },
+        allowedPublicKeys: { arrayValue: { values: [{ stringValue: owner.publicKeyBase64 }] } },
+        revokedPublicKeys: { arrayValue: { values: [] } },
+        signature: { stringValue: riderCreateSig }
+      }
+    })
+  })
+  assert.equal(riderCreateRes.ok, true, `Signed rider_sync create failed: ${await riderCreateRes.text()}`)
+  const riderSnap = await riderDocRef.get()
+  assert.equal(riderSnap.exists, true, 'onRiderSyncCreate must accept valid signed rider_sync doc')
+
+  // Plaintext chunk under rider_sync MUST be blocked (403)
+  const plainRiderChunkRes = await fetch(
+    `${FIRESTORE_BASE}/rider_sync/${riderSyncCode}/chunks/forged_plain`,
+    {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        fields: {
+          ciphertext: { stringValue: 'PLAINTEXT_NOT_ENC' },
+          writerPublicKey: { stringValue: owner.publicKeyBase64 },
+          signature: { stringValue: 'sig' }
+        }
+      })
+    }
+  )
+  assert.equal(plainRiderChunkRes.status, 403, 'Plaintext chunk under rider_sync must be blocked (403)')
+
+  // Unauthorized attacker blocked (403) from overwriting rider_sync
+  const atkRiderSig = await signPayload(attacker.privateKey, `rider_sync:${riderSyncCode}:ENC:evil:bad`)
+  const atkRiderRes = await fetch(`${FIRESTORE_BASE}/rider_sync/${riderSyncCode}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      fields: {
+        ciphertext: { stringValue: 'ENC:evil' },
+        hashOfdata: { stringValue: 'bad' },
+        writerPublicKey: { stringValue: attacker.publicKeyBase64 },
+        ownerPublicKey: { stringValue: owner.publicKeyBase64 },
+        signature: { stringValue: atkRiderSig }
+      }
+    })
+  })
+  assert.equal(atkRiderRes.status, 403, 'Unauthorized attacker must be blocked (403) from rider_sync')
+
+  // Wrong passphrase proof rejected by authorizeRiderSyncDevice; valid proof succeeds
+  const wrongRiderProof = sha256Hex(`bikefix_rider_sync:${riderSyncCode}:WRONG_PASS`)
+  const badRiderAuthSig = await signPayload(
+    coEditor.privateKey,
+    `${riderSyncCode}:authorize_rider_sync:${wrongRiderProof}`
+  )
+  const badRiderAuthRes = await callFunction('authorizeRiderSyncDevice', {
+    syncCode: riderSyncCode,
+    authProof: wrongRiderProof,
+    participantPublicKey: coEditor.publicKeyBase64,
+    signature: badRiderAuthSig
+  })
+  assert.equal(badRiderAuthRes.ok, false, 'Wrong passphrase proof must be rejected by authorizeRiderSyncDevice')
+
+  const validRiderAuthSig = await signPayload(
+    coEditor.privateKey,
+    `${riderSyncCode}:authorize_rider_sync:${riderAuthHash}`
+  )
+  const goodRiderAuthRes = await callFunction('authorizeRiderSyncDevice', {
+    syncCode: riderSyncCode,
+    authProof: riderAuthHash,
+    participantPublicKey: coEditor.publicKeyBase64,
+    signature: validRiderAuthSig
+  })
+  assert.equal(goodRiderAuthRes.ok, true, `authorizeRiderSyncDevice failed: ${JSON.stringify(goodRiderAuthRes.json)}`)
+
+  // Co-device updates rider_sync back to inline -> onRiderSyncWrite cleans up superseded chunks
+  const smallRiderCipher = 'ENC:small_rider_inline'
+  const coRiderUpdateSig = await signPayload(
+    coEditor.privateKey,
+    `rider_sync:${riderSyncCode}:${smallRiderCipher}:ridersmall1`
+  )
+  const coRiderPatch = await fetch(
+    `${FIRESTORE_BASE}/rider_sync/${riderSyncCode}?updateMask.fieldPaths=ciphertext&updateMask.fieldPaths=chunked&updateMask.fieldPaths=chunkPrefix&updateMask.fieldPaths=chunkCount&updateMask.fieldPaths=hashOfdata&updateMask.fieldPaths=writerPublicKey&updateMask.fieldPaths=signature`,
+    {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        fields: {
+          ciphertext: { stringValue: smallRiderCipher },
+          chunked: { booleanValue: false },
+          chunkPrefix: { stringValue: '' },
+          chunkCount: { integerValue: '0' },
+          hashOfdata: { stringValue: 'ridersmall1' },
+          writerPublicKey: { stringValue: coEditor.publicKeyBase64 },
+          signature: { stringValue: coRiderUpdateSig }
+        }
+      })
+    }
+  )
+  assert.equal(coRiderPatch.ok, true, `Authorized rider device update failed: ${await coRiderPatch.text()}`)
+  await waitForCondition(async () => {
+    const staleChunk = await getFirestoreDoc(
+      `rider_sync/${riderSyncCode}/chunks/${riderChunkPrepared.chunkPrefix}_0`
+    )
+    return staleChunk === null
+  }, 'onRiderSyncWrite to clean up superseded rider_sync chunks server-side')
+
+  // Owner revokes co-device on rider_sync -> blocked (403) and cannot re-authorize
+  const revRiderSig = await signPayload(
+    owner.privateKey,
+    `${riderSyncCode}:revoke_rider_sync:${coEditor.publicKeyBase64}:${riderRecHash}`
+  )
+  const revRiderRes = await callFunction('revokeRiderSyncDevice', {
+    syncCode: riderSyncCode,
+    targetPublicKey: coEditor.publicKeyBase64,
+    recoveryKeyHash: riderRecHash,
+    ownerPublicKey: owner.publicKeyBase64,
+    signature: revRiderSig
+  })
+  assert.equal(revRiderRes.ok, true, `revokeRiderSyncDevice failed: ${JSON.stringify(revRiderRes.json)}`)
+
+  const revRiderWriteSig = await signPayload(
+    coEditor.privateKey,
+    `rider_sync:${riderSyncCode}:ENC:revoked:rbad`
+  )
+  const revRiderWriteRes = await fetch(
+    `${FIRESTORE_BASE}/rider_sync/${riderSyncCode}?updateMask.fieldPaths=ciphertext&updateMask.fieldPaths=hashOfdata&updateMask.fieldPaths=writerPublicKey&updateMask.fieldPaths=signature`,
+    {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        fields: {
+          ciphertext: { stringValue: 'ENC:revoked' },
+          hashOfdata: { stringValue: 'rbad' },
+          writerPublicKey: { stringValue: coEditor.publicKeyBase64 },
+          signature: { stringValue: revRiderWriteSig }
+        }
+      })
+    }
+  )
+  assert.equal(revRiderWriteRes.status, 403, 'Revoked device must be blocked (403) from rider_sync')
+
+  const reAuthRiderRes = await callFunction('authorizeRiderSyncDevice', {
+    syncCode: riderSyncCode,
+    authProof: riderAuthHash,
+    participantPublicKey: coEditor.publicKeyBase64,
+    signature: validRiderAuthSig
+  })
+  assert.equal(reAuthRiderRes.ok, false, 'Revoked device must NOT re-authorize on rider_sync')
+
   console.log(
-    'PASS: e2e-cloud-functions-emulator (All ECDSA/Zero-Knowledge Cloud Functions + Anti-Loop Guards + 3-Customer Verification + Locked shared_jobs/workshop_sync Rules + Device Revocation + Passphrase Rotation + Server Chunk Cleanup + Private-Key Shop Delete verified locally!)'
+    'PASS: e2e-cloud-functions-emulator (All ECDSA/Zero-Knowledge Cloud Functions + Anti-Loop Guards + 3-Customer Verification + Locked shared_jobs/workshop_sync/rider_sync Rules + Device Revocation + Passphrase Rotation + Server Chunk Cleanup + Private-Key Shop Delete verified locally!)'
   )
 }
 

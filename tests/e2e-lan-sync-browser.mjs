@@ -2,8 +2,8 @@
  * E2E Test (Real Chromium + Live Zero-Dependency Local LAN Sync Server — No Firebase):
  * Verifies:
  * 1. Boots real `scripts/lan-sync-server.js` with a temp JSON storage file.
- * 2. Device A (Bike Shop Owner) configures Passphrase, Sync Code, and LAN URL on /sync,
- *    creates a bike, part (with private cost/lastOrder), job, and shop page, and syncs.
+ * 2. Device A (Bike Shop Owner) keeps a personal Rider bike isolated from a separate
+ *    Workshop bike, then configures LAN Sync and syncs the Workshop bike, part, job, and page.
  * 3. Audits the on-disk `.workshop-sync-data.json` file: verifies all 4 sharded encrypted
  *    buckets (`jobs`, `bikes`, `parts`, `pages`) contain ONLY `ENC:` ciphertext with zero
  *    plaintext leakage of customer/bike/part/cost data.
@@ -85,6 +85,22 @@ async function run() {
     await pageA.fill('#onboarding-display-name', 'Pi Workshop')
     await pageA.click('#btn-choose-shop')
     await waitForActiveRole(pageA, 'Workshop')
+
+    // Rider bikes are domain-isolated, so create a separate workshop customer bike for this job.
+    await pageA.evaluate(async () => {
+      await window.HabitualCore.saveBike({
+        id: 'bike_lan_workshop_kona',
+        make: 'Kona',
+        model: 'Sutra LTD',
+        phone: '+44 7700 900124',
+        customer: { name: 'Workshop Customer Beta', phone: '+44 7700 900124' }
+      })
+    })
+    await pageA.waitForFunction(() =>
+      (window.HabitualCore?.state?.bikes || []).some(
+        (bike) => bike.make === 'Kona' && bike.model === 'Sutra LTD'
+      )
+    )
 
     await pageA.click('[data-testid="btn-new-job"]')
     await pageA.waitForSelector('#new-job-bike-select')
@@ -171,7 +187,15 @@ async function run() {
         `Bucket "${b}" must store AES-256-GCM ENC: ciphertext`
       )
     }
-    for (const secret of ['Private Client Alpha', 'Sutra LTD', 'Chris King T47 BB', '112.50', '+44 7700 900123']) {
+    for (const secret of [
+      'Private Client Alpha',
+      'Sutra LTD',
+      'Workshop Customer Beta',
+      'Chris King T47 BB',
+      '112.50',
+      '+44 7700 900123',
+      '+44 7700 900124'
+    ]) {
       assert.ok(!diskRaw.includes(secret), `LAN disk file must never leak plaintext "${secret}"`)
     }
 
@@ -215,6 +239,12 @@ async function run() {
     await pageB.waitForSelector('[data-testid="sync-feedback-banner"]')
     await pageB.goto(`${preview.baseUrl}/jobs`, { waitUntil: 'domcontentloaded' })
     await waitForActiveRole(pageB)
+    const roleDataB = await pageB.evaluate(() => ({
+      riderBikeCount: window.HabitualCore.riderState.bikes.length,
+      workshopBikeModels: window.HabitualCore.workshopState.bikes.map((bike) => bike.model)
+    }))
+    assert.equal(roleDataB.riderBikeCount, 0, 'Workshop LAN pairing must not sync personal Rider bikes')
+    assert.ok(roleDataB.workshopBikeModels.includes('Sutra LTD'))
 
     // Device B preserves its local Workshop identity ("Workshop Tablet") and sees the ToDo job + synced part
     const badgeB = await getActiveRoleText(pageB)

@@ -1135,8 +1135,18 @@ export function renderMapView(container, app) {
       }
       syncRouteEditPreviewMarkers()
     }
-    placesRoutesPanelEl.hidden = false
+    const hasContent =
+      Boolean(sharedImport) ||
+      Boolean(placeEditorDraft) ||
+      places.length > 0 ||
+      routes.length > 0 ||
+      trails.length > 0
+    placesRoutesPanelEl.hidden = !hasContent
     placesRoutesPanelEl.innerHTML = ''
+    if (!hasContent) {
+      updateGeohashPickUiState()
+      return
+    }
 
     if (sharedImport) {
       const bannerEl = document.createElement('div')
@@ -1332,22 +1342,16 @@ export function renderMapView(container, app) {
     gridEl.className = 'map-places-routes-grid'
 
     // Saved Places section
-    const placesSection = document.createElement('div')
-    placesSection.className = 'map-saved-section'
-    placesSection.setAttribute('data-testid', 'map-saved-places-list')
+    if (places.length > 0) {
+      const placesSection = document.createElement('div')
+      placesSection.className = 'map-saved-section'
+      placesSection.setAttribute('data-testid', 'map-saved-places-list')
 
-    const placesHeading = document.createElement('h2')
-    placesHeading.className = 'map-saved-heading'
-    placesHeading.textContent = t('map.nav_places_heading', { count: places.length })
-    placesSection.appendChild(placesHeading)
+      const placesHeading = document.createElement('h2')
+      placesHeading.className = 'map-saved-heading'
+      placesHeading.textContent = t('map.nav_places_heading', { count: places.length })
+      placesSection.appendChild(placesHeading)
 
-    if (places.length === 0) {
-      const empty = document.createElement('p')
-      empty.className = 'panel-hint'
-      empty.style.margin = '0'
-      empty.textContent = t('map.nav_places_empty_hint')
-      placesSection.appendChild(empty)
-    } else {
       const list = document.createElement('div')
       list.className = 'map-saved-list'
       places.forEach((place, idx) => {
@@ -1475,26 +1479,20 @@ export function renderMapView(container, app) {
         list.appendChild(card)
       })
       placesSection.appendChild(list)
+      gridEl.appendChild(placesSection)
     }
-    gridEl.appendChild(placesSection)
 
     // Saved Routes section
-    const routesSection = document.createElement('div')
-    routesSection.className = 'map-saved-section'
-    routesSection.setAttribute('data-testid', 'map-saved-routes-list')
+    if (routes.length > 0) {
+      const routesSection = document.createElement('div')
+      routesSection.className = 'map-saved-section'
+      routesSection.setAttribute('data-testid', 'map-saved-routes-list')
 
-    const routesHeading = document.createElement('h2')
-    routesHeading.className = 'map-saved-heading'
-    routesHeading.textContent = t('map.nav_routes_heading', { count: routes.length })
-    routesSection.appendChild(routesHeading)
+      const routesHeading = document.createElement('h2')
+      routesHeading.className = 'map-saved-heading'
+      routesHeading.textContent = t('map.nav_routes_heading', { count: routes.length })
+      routesSection.appendChild(routesHeading)
 
-    if (routes.length === 0) {
-      const empty = document.createElement('p')
-      empty.className = 'panel-hint'
-      empty.style.margin = '0'
-      empty.textContent = t('map.nav_routes_empty_hint')
-      routesSection.appendChild(empty)
-    } else {
       const list = document.createElement('div')
       list.className = 'map-saved-list'
       routes.forEach((route, idx) => {
@@ -1876,26 +1874,20 @@ export function renderMapView(container, app) {
         list.appendChild(card)
       })
       routesSection.appendChild(list)
+      gridEl.appendChild(routesSection)
     }
-    gridEl.appendChild(routesSection)
 
     // Saved Trails section
-    const trailsSection = document.createElement('div')
-    trailsSection.className = 'map-saved-section'
-    trailsSection.setAttribute('data-testid', 'map-saved-trails-list')
+    if (trails.length > 0) {
+      const trailsSection = document.createElement('div')
+      trailsSection.className = 'map-saved-section'
+      trailsSection.setAttribute('data-testid', 'map-saved-trails-list')
 
-    const trailsHeading = document.createElement('h2')
-    trailsHeading.className = 'map-saved-heading'
-    trailsHeading.textContent = t('map.nav_trails_heading', { count: trails.length })
-    trailsSection.appendChild(trailsHeading)
+      const trailsHeading = document.createElement('h2')
+      trailsHeading.className = 'map-saved-heading'
+      trailsHeading.textContent = t('map.nav_trails_heading', { count: trails.length })
+      trailsSection.appendChild(trailsHeading)
 
-    if (trails.length === 0) {
-      const empty = document.createElement('p')
-      empty.className = 'panel-hint'
-      empty.style.margin = '0'
-      empty.textContent = t('map.nav_trails_empty_hint')
-      trailsSection.appendChild(empty)
-    } else {
       const list = document.createElement('div')
       list.className = 'map-saved-list'
       trails.forEach((trail, idx) => {
@@ -2044,10 +2036,12 @@ export function renderMapView(container, app) {
         list.appendChild(card)
       })
       trailsSection.appendChild(list)
+      gridEl.appendChild(trailsSection)
     }
-    gridEl.appendChild(trailsSection)
 
-    placesRoutesPanelEl.appendChild(gridEl)
+    if (gridEl.childNodes.length > 0) {
+      placesRoutesPanelEl.appendChild(gridEl)
+    }
     updateGeohashPickUiState()
   }
 

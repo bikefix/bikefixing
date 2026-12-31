@@ -1002,7 +1002,10 @@ describe('Rider Navigation Map, Fullscreen Overlay & Top Bar Integration', () =>
       const panel = root.querySelector('[data-testid="map-places-routes-panel"]')
       const overlay = root.querySelector('[data-testid="rider-nav-overlay"]')
       const arrivalNote = root.querySelector('[data-testid="rider-nav-arrival-note"]')
-      expect(panel.hidden).toBe(false)
+      expect(panel.hidden).toBe(true)
+      expect(root.querySelector('[data-testid="map-saved-places-list"]')).toBeNull()
+      expect(root.querySelector('[data-testid="map-saved-routes-list"]')).toBeNull()
+      expect(root.querySelector('[data-testid="map-saved-trails-list"]')).toBeNull()
 
       // Click map -> Save place #1
       const p1Popup = mapCanvas._openNavPopupAt(52.475, 1.75, '')
@@ -1018,7 +1021,10 @@ describe('Rider Navigation Map, Fullscreen Overlay & Top Bar Integration', () =>
       root.querySelector('[data-testid="map-place-arrival-text-input"]').value = 'Lock inside'
       root.querySelector('[data-testid="map-place-save-btn"]').click()
 
+      expect(panel.hidden).toBe(false)
       expect(root.querySelectorAll('[data-testid="map-saved-place-card"]').length).toBe(2)
+      expect(root.querySelector('[data-testid="map-saved-routes-list"]')).toBeNull()
+      expect(root.querySelector('[data-testid="map-saved-trails-list"]')).toBeNull()
 
       // Join both saved places into a route & save it
       root.querySelector('[data-testid="map-place-add-to-route-0"]').click()
@@ -1030,6 +1036,7 @@ describe('Rider Navigation Map, Fullscreen Overlay & Top Bar Integration', () =>
 
       const routeCards = root.querySelectorAll('[data-testid="map-saved-route-card"]')
       expect(routeCards.length).toBe(1)
+      expect(root.querySelector('[data-testid="map-saved-trails-list"]')).toBeNull()
       expect(routeCards[0].textContent).toContain('Coffee Run')
       expect(routeCards[0].textContent).toContain('Harbour Cafe → Bike Shed')
 
@@ -1975,10 +1982,12 @@ describe('Rider Navigation Map, Fullscreen Overlay & Top Bar Integration', () =>
       'Evening Coast'
     )
 
-    // Delete saved trail clears map layer
+    // Delete saved trail clears map layer and hides empty section & panel
     outlet.querySelector('[data-testid="map-trail-delete-0"]').click()
     expect(riderPlacesStore.getTrails()).toHaveLength(0)
     expect(mapCanvas.getAttribute('data-saved-trail-id')).toBeNull()
+    expect(outlet.querySelector('[data-testid="map-saved-trails-list"]')).toBeNull()
+    expect(outlet.querySelector('[data-testid="map-places-routes-panel"]').hidden).toBe(true)
 
     cleanupMap()
     root.remove()

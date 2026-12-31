@@ -1,9 +1,10 @@
 /**
  * Field-by-Field Cloud Backup Verification E2E Test (Chromium -> Firestore Emulator -> Firefox)
  * ---------------------------------------------------------------------------------------------
- * Verifies that EVERY INDIVIDUAL FIELD across ALL Bikefix entities (Profile, Settings, Bikes +
- * History + Files, Public Parts, Private Shop-Only Parts, Shop Pages + 3-tier Images, Jobs +
- * Booking + Services + Status Timestamps + Logs + Chat + Sharing, and Deletion Tombstones) is:
+ * Verifies that EVERY INDIVIDUAL FIELD across Workshop and Rider backups (Profile, Settings,
+ * Bikes + History + Files, Public Parts, Private Shop-Only Parts, Shop Pages + 3-tier Images,
+ * Jobs + Booking + Services + Status Timestamps + Logs + Chat + Sharing, Rider Location, and
+ * Deletion Tombstones) is:
  *   1. Encrypted client-side (zero plaintext in Firestore Emulator `workshop_sync/{syncCode}`).
  *   2. Backed up to the real local Firestore Emulator.
  *   3. Restored byte-for-byte on a brand-new Firefox browser (zero localStorage pollution).
@@ -51,13 +52,14 @@ async function run() {
         lastPublicPublishAt: now - 500
       })
 
-      core.state.customerLocation = {
+      core.riderState.customerLocation = {
         geohash: 'gcpvj0du',
         autoUpdateOnVisit: true,
         autoDownloadNearby: true,
         radiusKm: 18,
         updatedAt: now - 400
       }
+      core.saveDomainState('rider', true)
       core.state.selectedJobId = 'job_vault_1'
       core.state.selectedYear = 2026
       core.state.showQuickLogOnStartup = true
@@ -246,6 +248,29 @@ async function run() {
     )
     const ffPairUrl = rawLink.replace('/sync#sync?', '/sync?emulator=1#sync?')
 
+    // Configure Rider Sync separately so rider-only location data never enters the Workshop backup.
+    const riderSyncCode = 'RDRB' + Math.random().toString(36).slice(2, 6).toUpperCase()
+    const riderPassphrase = 'rider-cloud-vault-passphrase'
+    await chromePage.click('[data-testid="sync-tab-rider"]')
+    await chromePage.fill('[data-testid="input-sync-passphrase"]', riderPassphrase)
+    await chromePage.click('[data-testid="btn-save-passphrase"]')
+    await chromePage.waitForSelector('[data-testid="passphrase-status-badge"]')
+    const riderChkFs = chromePage.locator('[data-testid="chk-sync-firestore"]')
+    if (!(await riderChkFs.isChecked())) await riderChkFs.check()
+    const riderChkShare = chromePage.locator('[data-testid="chk-firestore-share-mode"]')
+    if (!(await riderChkShare.isChecked())) await riderChkShare.check()
+    await chromePage.fill('[data-testid="input-firestore-sync-code"]', riderSyncCode)
+    await chromePage.click('[data-testid="btn-save-firestore-code"]')
+    await chromePage.click('[data-testid="btn-trigger-sync"]')
+    await waitForEmulatorDoc('rider_sync', riderSyncCode, (json) =>
+      JSON.stringify(json).includes('ENC:')
+    )
+    const riderRawLink = await chromePage.evaluate(() =>
+      window.HabitualCore.SyncManager.getChannel('rider').getDevicePairingLink()
+    )
+    assert.ok(riderRawLink.includes('scope=rider'), 'Rider pairing link must use the Rider channel')
+    const ffRiderPairUrl = riderRawLink.replace('/sync#sync?', '/sync?emulator=1#sync?')
+
     // ------------------------------------------------------------------
     // 2. FIREFOX (Brand-New Empty Browser): Restore from Cloud & verify EVERY field!
     // ------------------------------------------------------------------
@@ -273,13 +298,11 @@ async function run() {
     assert.equal(restored.profile.openingHours, 'Mon-Sat 08:30-18:00')
     assert.equal(restored.profile.geohash, 'gcpvj0du')
     assert.equal(restored.profile.lastPublicPublishAt, seededNow - 500)
-    assert.deepEqual(restored.customerLocation, {
-      geohash: 'gcpvj0du',
-      autoUpdateOnVisit: true,
-      autoDownloadNearby: true,
-      radiusKm: 18,
-      updatedAt: seededNow - 400
-    })
+    assert.equal(
+      restored.customerLocation,
+      undefined,
+      'Rider location data must not be included in the Workshop backup'
+    )
     assert.equal(restored.selectedJobId, 'job_vault_1')
     assert.equal(restored.selectedYear, 2026)
     assert.equal(restored.showQuickLogOnStartup, true)
@@ -405,10 +428,29 @@ async function run() {
     assert.ok(restored.deletedShopPageIds.includes('sp_gone_1'))
     assert.ok(restored.deletedJobIds.includes('job_gone_1'))
 
+    // Pair the same clean browser to Rider Sync and verify its separate rider-only payload.
+    await ffPage.goto(ffRiderPairUrl, { waitUntil: 'domcontentloaded' })
+    await ffPage.waitForSelector('[data-testid="sync-feedback-banner"]', { timeout: 15000 })
+    const restoredRiderLocation = await ffPage.evaluate(
+      () => window.HabitualCore.riderState.customerLocation
+    )
+    assert.deepEqual(restoredRiderLocation, {
+      geohash: 'gcpvj0du',
+      autoUpdateOnVisit: true,
+      autoDownloadNearby: true,
+      radiusKm: 18,
+      updatedAt: seededNow - 400
+    })
+    assert.equal(
+      await ffPage.evaluate(() => window.HabitualCore.workshopState.profile.shopName),
+      'Bikefix Cloud Vault',
+      'Rider restore must not replace the separately restored Workshop data'
+    )
+
     await chromeCtx.close()
     await ffCtx.close()
     console.log(
-      'PASS: e2e-cloud-backup-fields-emulator (Every individual field across Profile, Settings, Bikes, Parts, Private Parts, Shop Pages, Jobs & Tombstones encrypted to Firestore Emulator & restored 100% intact in Firefox!)'
+      'PASS: e2e-cloud-backup-fields-emulator (Workshop fields and Rider-only location backed up through separate encrypted channels and restored intact in Firefox!)'
     )
   } finally {
     if (chromeBrowser) await chromeBrowser.close()

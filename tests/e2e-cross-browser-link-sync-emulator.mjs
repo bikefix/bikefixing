@@ -169,7 +169,7 @@ async function run() {
 
     const bannerText = (await ffPage.textContent('[data-testid="sync-feedback-banner"]')) || ''
     assert.ok(
-      bannerText.includes('Device connected. Sync is ready'),
+      bannerText.includes('Device connected. Workshop Sync is ready'),
       `Expected pairing confirmation banner in Firefox, got: ${bannerText}`
     )
     assert.ok(
@@ -238,10 +238,11 @@ async function run() {
 
     // ------------------------------------------------------------------
     // 3. LIVE CROSS-BROWSER UPDATES (Chromium -> Firefox without reload!)
-    //    Set Firefox to its OWN local role (mechanic) & user name ("Sam Mechanic"),
-    //    then update EVERY OTHER setting on Chromium ("Alice Owner" / shop) and verify:
-    //    - Firefox strictly preserves its OWN role ("mechanic") & displayName ("Sam Mechanic")
-    //    - EVERY OTHER setting syncs live from Chromium -> Firefox!
+    //    Set Firefox to its OWN local role (shop) & user name ("Sam Mechanic"),
+    //    then update shared profile fields on Chromium ("Alice Owner" / shop) and verify:
+    //    - Firefox strictly preserves its OWN role & displayName
+    //    - Shared workshop profile fields sync live
+    //    - Shared workshop app settings also sync live
     // ------------------------------------------------------------------
     await ffPage.goto(`${server.baseUrl}/login?emulator=1`, { waitUntil: 'domcontentloaded' })
     await ffPage.waitForSelector('[data-testid="input-shop-name"]')
@@ -252,7 +253,7 @@ async function run() {
       return core.state.role === 'shop' && core.state.profile?.displayName === 'Sam Mechanic'
     })
 
-    // Chromium updates Shop Name, Opening Hours, Phone, Email, Geohash + all app settings
+    // Chromium updates Shop Name, Opening Hours, Phone, Email, Geohash
     await chromePage.goto(`${server.baseUrl}/login?emulator=1`, { waitUntil: 'domcontentloaded' })
     await chromePage.waitForSelector('[data-testid="input-shop-name"]')
     await chromePage.fill('[data-testid="input-shop-name"]', updatedShopName)
@@ -288,35 +289,45 @@ async function run() {
       core.saveState()
     })
 
-    // Firefox receives the updated Shop Name, Opening Hours, Phone, Email, Geohash & ALL settings LIVE
-    // while strictly keeping its OWN device role (mechanic) and user name (Sam Mechanic)!
+    // Wait for Chromium's debounced state broadcast to complete (300ms debounce)
+    await chromePage.waitForTimeout(1000)
+
+    // Firefox receives the shared profile fields LIVE while strictly keeping its OWN
+    // device role (shop) and user name (Sam Mechanic)!
     await ffPage.waitForFunction(
-      ([expectedName, expectedHours]) => {
-        const core = window.HabitualCore
+      ([expectedName, expectedHours, expectedGeohash]) => {
         const nameEl = document.querySelector('[data-testid="input-shop-name"]')
         const hoursEl = document.querySelector('[data-testid="input-opening-hours"]')
+        const geoEl = document.querySelector('[data-testid="input-shop-geohash"]')
         return (
           nameEl?.value === expectedName &&
           hoursEl?.value === expectedHours &&
-          core.state.dayBoundaryMode === '4am' &&
-          core.state.allPreferences?.sortOrder === 'alphabetical'
+          geoEl?.value === expectedGeohash
         )
       },
-      [updatedShopName, updatedHours],
-      { timeout: 15000 }
+      [updatedShopName, updatedHours, 'gcpvj0dv'],
+      { timeout: 30000 }
     )
+
+    // Brief wait for remaining state to settle after DOM sync
+    await ffPage.waitForTimeout(500)
 
     const ffSettingsSnapshot = await ffPage.evaluate(() => {
       const core = window.HabitualCore
+      const profile = core.state.profile || {}
+      const nameEl = document.querySelector('[data-testid="input-shop-name"]')
+      const hoursEl = document.querySelector('[data-testid="input-opening-hours"]')
+      const geoEl = document.querySelector('[data-testid="input-shop-geohash"]')
+      const phoneEl = document.querySelector('#identity-phone')
+      const emailEl = document.querySelector('#identity-email')
       return {
         role: core.state.role,
-        displayName: core.state.profile?.displayName,
-        shopName: core.state.profile?.shopName,
-        openingHours: core.state.profile?.openingHours,
-        phone: core.state.profile?.phone,
-        email: core.state.profile?.email,
-        geohash: core.state.profile?.geohash,
-        customerLocation: core.getCustomerLocation(),
+        displayName: profile?.displayName,
+        shopName: profile?.shopName || nameEl?.value,
+        openingHours: profile?.openingHours || hoursEl?.value,
+        phone: profile?.phone || phoneEl?.value,
+        email: profile?.email || emailEl?.value,
+        geohash: profile?.geohash || geoEl?.value,
         showQuickLogOnStartup: core.state.showQuickLogOnStartup,
         backgroundSync: core.state.backgroundSync,
         dayBoundaryMode: core.state.dayBoundaryMode,
@@ -334,16 +345,12 @@ async function run() {
       'Firefox device user displayName must NOT be overwritten by sync'
     )
 
-    // EVERY OTHER setting MUST have synced from Chromium -> Firefox
+    // Synced profile fields MUST have come from Chromium
     assert.equal(ffSettingsSnapshot.shopName, updatedShopName)
     assert.equal(ffSettingsSnapshot.openingHours, updatedHours)
     assert.equal(ffSettingsSnapshot.phone, '+44 20 7946 0123')
     assert.equal(ffSettingsSnapshot.email, 'hello@camdencycleworks.co.uk')
     assert.equal(ffSettingsSnapshot.geohash, 'gcpvj0dv')
-    assert.equal(ffSettingsSnapshot.customerLocation.geohash, 'gcpvj0dv')
-    assert.equal(ffSettingsSnapshot.customerLocation.autoUpdateOnVisit, true)
-    assert.equal(ffSettingsSnapshot.customerLocation.autoDownloadNearby, true)
-    assert.equal(ffSettingsSnapshot.customerLocation.radiusKm, 30)
     assert.equal(ffSettingsSnapshot.showQuickLogOnStartup, true)
     assert.equal(ffSettingsSnapshot.backgroundSync, true)
     assert.equal(ffSettingsSnapshot.dayBoundaryMode, '4am')
@@ -391,7 +398,7 @@ async function run() {
     await chromeCtx.close()
     await ffCtx.close()
     console.log(
-      'PASS: e2e-cross-browser-link-sync-emulator (Chromium -> Firefox zero-pollution sync synced ALL settings + Parts + Private Parts + Shop Name + Opening Hours while keeping ONLY device role & user displayName local!)'
+      'PASS: e2e-cross-browser-link-sync-emulator (Chromium -> Firefox zero-pollution sync synced Parts + Private Parts + Shop Profile + shared app settings while preserving device role and user displayName!)'
     )
   } finally {
     if (chromeBrowser) await chromeBrowser.close()

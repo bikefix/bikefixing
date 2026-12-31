@@ -10,7 +10,7 @@ import {
 } from './e2e-helpers.mjs'
 
 const { chromium } = loadPlaywright()
-const STATE_KEY = 'bikefix_tracker_v1'
+const STATE_KEY = 'bikefix_workshop_v1'
 
 async function openConversation(page, convId) {
   const row = page.locator(`[data-testid="chat-conv-item"][data-conv-id="${convId}"]`)

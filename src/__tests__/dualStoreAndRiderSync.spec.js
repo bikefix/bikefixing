@@ -145,7 +145,29 @@ describe('Dual local stores (Option A), rider_sync isolation & context menu swit
         { id: 'pl_del', name: 'Old Cafe', geohash: 'gcpvj0xx', arrivalText: '', createdAt: 1, updatedAt: 50 }
       ],
       deletedPlaceIds: [],
-      savedRoutes: [{ id: 'rt_1', name: 'Commute', stops: [{ placeId: 'pl_1', name: 'Home', geohash: 'gcpvj0du', arrivalText: '' }], createdAt: 1, updatedAt: 100 }],
+      savedRoutes: [
+        {
+          id: 'rt_1',
+          name: 'Commute',
+          stops: [{ placeId: 'pl_1', name: 'Home', geohash: 'gcpvj0du', arrivalText: '' }],
+          createdAt: 1,
+          updatedAt: 100
+        },
+        {
+          id: 'rt_local',
+          name: 'Sunday Loop',
+          stops: [{ placeId: 'pl_1', name: 'Home', geohash: 'gcpvj0du', arrivalText: '' }],
+          createdAt: 2,
+          updatedAt: 100
+        },
+        {
+          id: 'rt_deleted',
+          name: 'Removed Ride',
+          stops: [{ placeId: 'pl_1', name: 'Home', geohash: 'gcpvj0du', arrivalText: '' }],
+          createdAt: 3,
+          updatedAt: 50
+        }
+      ],
       deletedRouteIds: [],
       savedTrails: [],
       deletedTrailIds: [],
@@ -162,6 +184,32 @@ describe('Dual local stores (Option A), rider_sync isolation & context menu swit
         { id: 'pl_2', name: 'Work', geohash: 'gcpvj0zz', arrivalText: 'Rack', createdAt: 2, updatedAt: 200 }
       ],
       deletedPlaceIds: ['pl_del'],
+      savedRoutes: [
+        {
+          id: 'rt_1',
+          name: 'Commute from tablet',
+          stops: [
+            { placeId: 'pl_1', name: 'Home Base', geohash: 'gcpvj0du', arrivalText: 'Back gate' }
+          ],
+          createdAt: 1,
+          updatedAt: 200
+        },
+        {
+          id: 'rt_remote',
+          name: 'Work to Cafe',
+          stops: [{ placeId: 'pl_2', name: 'Work', geohash: 'gcpvj0zz', arrivalText: 'Rack' }],
+          createdAt: 2,
+          updatedAt: 200
+        },
+        {
+          id: 'rt_deleted',
+          name: 'Removed Ride',
+          stops: [{ placeId: 'pl_1', name: 'Home', geohash: 'gcpvj0du', arrivalText: '' }],
+          createdAt: 3,
+          updatedAt: 50
+        }
+      ],
+      deletedRouteIds: ['rt_deleted'],
       customers: [{ id: 'injected_cust', name: 'Should Be Stripped' }],
       parts: [{ id: 'injected_part', title: 'Should Be Stripped' }]
     }
@@ -173,6 +221,19 @@ describe('Dual local stores (Option A), rider_sync isolation & context menu swit
     expect(merged.savedPlaces.map((p) => p.id).sort()).toEqual(['pl_1', 'pl_2'])
     expect(merged.savedPlaces.find((p) => p.id === 'pl_1').name).toBe('Home Base')
     expect(merged.deletedPlaceIds).toEqual(['pl_del'])
+    expect(merged.savedRoutes.map((route) => route.id).sort()).toEqual([
+      'rt_1',
+      'rt_local',
+      'rt_remote'
+    ])
+    expect(merged.savedRoutes.find((route) => route.id === 'rt_1').name).toBe(
+      'Commute from tablet'
+    )
+    expect(merged.savedRoutes.find((route) => route.id === 'rt_1').stops[0]).toMatchObject({
+      name: 'Home Base',
+      geohash: 'gcpvj0du'
+    })
+    expect(merged.deletedRouteIds).toEqual(['rt_deleted'])
   })
 
   it('clearWorkshopData removes workshop data & disconnects workshop sync while keeping rider data intact', async () => {

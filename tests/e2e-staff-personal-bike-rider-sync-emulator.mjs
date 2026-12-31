@@ -95,7 +95,7 @@ async function run() {
     await clickContextMenuItem(staffPage, 'switch-role')
     await staffPage.waitForFunction(() => window.BikefixCore.state.role === 'customer')
 
-    // Add personal bike & saved place in Rider mode (then reload so riderPlacesStore hydrates cleanly)
+    // Add personal bike & saved places in Rider mode, then reload so riderPlacesStore hydrates them.
     await staffPage.evaluate(async () => {
       await window.BikefixCore.saveBike({
         id: 'bike_staff_personal',
@@ -114,10 +114,24 @@ async function run() {
             arrivalText: 'Side gate',
             createdAt: Date.now(),
             updatedAt: Date.now()
+          },
+          {
+            id: 'place_cafe',
+            name: 'Riverside Cafe',
+            geohash: 'gcpvj0dv',
+            arrivalText: 'Bike racks',
+            createdAt: Date.now(),
+            updatedAt: Date.now()
           }
         ])
       )
     })
+    await staffPage.reload({ waitUntil: 'domcontentloaded' })
+    await staffPage.waitForFunction(() => window.BikefixCore?.state?.role === 'customer')
+    await staffPage.goto(`${server.baseUrl}/map?emulator=1`, { waitUntil: 'domcontentloaded' })
+    await staffPage.waitForFunction(
+      () => document.querySelectorAll('[data-testid="map-saved-place-card"]').length === 2
+    )
     await staffPage.goto(`${server.baseUrl}/sync?emulator=1`, { waitUntil: 'domcontentloaded' })
 
     // Enable Rider Sync on /sync Rider tab with a DIFFERENT code & passphrase
@@ -163,6 +177,10 @@ async function run() {
       role: window.BikefixCore.state.role,
       riderBikes: window.BikefixCore.riderState.bikes.map((b) => b.id),
       riderPlacesRaw: localStorage.getItem('bikefix_rider_saved_places') || '',
+      riderRoutes: window.BikefixCore.riderState.savedRoutes.map((route) => ({
+        name: route.name,
+        stops: route.stops.map((stop) => stop.name)
+      })),
       wsCustomers: window.BikefixCore.workshopState.customers.length,
       wsParts: window.BikefixCore.workshopState.parts.length,
       wsJobs: window.BikefixCore.workshopState.jobs.length,
@@ -172,6 +190,42 @@ async function run() {
     assert.equal(tabletCheck.role, 'customer')
     assert.deepEqual(tabletCheck.riderBikes, ['bike_staff_personal'])
     assert.ok(tabletCheck.riderPlacesRaw.includes('Home Bike Shed'), 'Personal tablet should sync saved places')
+    assert.deepEqual(tabletCheck.riderRoutes, [], 'New Rider device should start with no saved routes')
+
+    // Saving a route on an already-paired device should sync it live to the Rider tablet.
+    await staffPage.goto(`${server.baseUrl}/map?emulator=1`, { waitUntil: 'domcontentloaded' })
+    await staffPage.waitForFunction(
+      () => document.querySelectorAll('[data-testid="map-saved-place-card"]').length === 2
+    )
+    await staffPage.click('[data-testid="map-place-add-to-route-0"]')
+    await staffPage.click('[data-testid="map-place-add-to-route-1"]')
+    await staffPage.waitForSelector('[data-testid="map-route-name-input"]')
+    await staffPage.fill('[data-testid="map-route-name-input"]', 'Home to Riverside Cafe')
+    await staffPage.click('[data-testid="map-route-save-btn"]')
+    await staffPage.waitForFunction(() =>
+      (document.querySelector('[data-testid="map-saved-routes-list"]')?.textContent || '').includes(
+        'Home to Riverside Cafe'
+      )
+    )
+    await tabletPage.waitForFunction(
+      () =>
+        window.BikefixCore?.riderState?.savedRoutes?.some(
+          (route) =>
+            route.name === 'Home to Riverside Cafe' &&
+            route.stops.some((stop) => stop.name === 'Home Bike Shed') &&
+            route.stops.some((stop) => stop.name === 'Riverside Cafe')
+        ),
+      { timeout: 20000 }
+    )
+    await tabletPage.goto(`${server.baseUrl}/map?emulator=1`, { waitUntil: 'domcontentloaded' })
+    await tabletPage.waitForFunction(() =>
+      (document.querySelector('[data-testid="map-saved-routes-list"]')?.textContent || '').includes(
+        'Home to Riverside Cafe'
+      )
+    )
+    const tabletRouteText = await tabletPage.textContent('[data-testid="map-saved-routes-list"]')
+    assert.ok(tabletRouteText.includes('Home Bike Shed'))
+    assert.ok(tabletRouteText.includes('Riverside Cafe'))
     assert.equal(tabletCheck.wsCustomers, 0, 'Personal tablet must have ZERO workshop customers')
     assert.equal(tabletCheck.wsParts, 0, 'Personal tablet must have ZERO workshop parts')
     assert.equal(tabletCheck.wsJobs, 0, 'Personal tablet must have ZERO workshop jobs')
@@ -194,6 +248,7 @@ async function run() {
       wsParts: window.BikefixCore.workshopState.parts.map((p) => p.id),
       wsJobs: window.BikefixCore.workshopState.jobs.map((j) => j.id),
       riderBikes: window.BikefixCore.riderState.bikes.length,
+      riderRoutes: window.BikefixCore.riderState.savedRoutes.length,
       riderPlacesRaw: localStorage.getItem('bikefix_rider_saved_places') || ''
     }))
     assert.equal(benchCheck.role, 'shop')
@@ -201,6 +256,7 @@ async function run() {
     assert.ok(benchCheck.wsParts.includes('part_ws_secret'))
     assert.ok(benchCheck.wsJobs.includes('job_ws_only'))
     assert.equal(benchCheck.riderBikes, 0, 'Workshop bench must have ZERO personal bikes')
+    assert.equal(benchCheck.riderRoutes, 0, 'Workshop bench must have ZERO personal saved routes')
     assert.equal(benchCheck.riderPlacesRaw, '', 'Workshop bench must have ZERO personal saved places')
 
     // ------------------------------------------------------------------
@@ -243,7 +299,7 @@ async function run() {
     await staffPage.waitForFunction(() => window.BikefixCore.state.role === 'customer')
 
     console.log(
-      'PASS: e2e-staff-personal-bike-rider-sync-emulator (Option A isolation + separate workshop_sync/rider_sync + saved places + context menu switch-role unread badge verified!)'
+      'PASS: e2e-staff-personal-bike-rider-sync-emulator (Option A isolation + separate workshop_sync/rider_sync + live saved route sync + context menu switch-role unread badge verified!)'
     )
 
     await staffCtx.close()

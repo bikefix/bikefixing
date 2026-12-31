@@ -63,6 +63,7 @@ export const emulatorSuites = [
   'tests/e2e-parts-customers-multi-device-sync-emulator.mjs',
   'tests/e2e-customer-multi-device-sync-backup-emulator.mjs',
   'tests/e2e-staff-personal-bike-rider-sync-emulator.mjs',
+  'tests/e2e-rider-workshop-role-journey-emulator.mjs',
   'tests/e2e-device-key-recovery-emulator.mjs',
   'tests/e2e-sync-merge-conflicts-emulator.mjs',
   'tests/e2e-sync-convergence-race-emulator.mjs',

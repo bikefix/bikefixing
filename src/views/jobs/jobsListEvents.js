@@ -79,7 +79,20 @@ export function bindJobsListCardEvents(scopeEl, ctx) {
     bindAwaitingPartsEvents(scopeEl, { onChanged: () => ctx.render() })
 }
 
+const JOBS_SEARCH_DEBOUNCE_MS = 100
+
 export function bindJobsListEvents(wrapper, ctx) {
+    if (typeof ctx.jobsSearchCleanup === 'function') {
+      ctx.jobsSearchCleanup()
+      ctx.jobsSearchCleanup = null
+    }
+    let searchDebounceTimer = null
+    ctx.jobsSearchCleanup = () => {
+      if (searchDebounceTimer !== null) {
+        clearTimeout(searchDebounceTimer)
+        searchDebounceTimer = null
+      }
+    }
     const searchInput = wrapper.querySelector('#jobs-search-input')
     if (searchInput) {
       searchInput.addEventListener('focus', () => {
@@ -91,15 +104,20 @@ export function bindJobsListEvents(wrapper, ctx) {
         ctx.searchQuery = e.target.value
         ctx.partsCatPath = ''
         ctx.includeFiledInSearch = false
-        if (typeof ctx.updateJobsListInPlace === 'function' && ctx.updateJobsListInPlace()) {
-          return
-        }
-        ctx.render()
-        const refocused = wrapper.querySelector('#jobs-search-input')
-        if (refocused) {
-          refocused.focus()
-          refocused.setSelectionRange(ctx.searchQuery.length, ctx.searchQuery.length)
-        }
+        if (searchDebounceTimer !== null) clearTimeout(searchDebounceTimer)
+        searchDebounceTimer = setTimeout(() => {
+          searchDebounceTimer = null
+          if (ctx.destroyed) return
+          if (typeof ctx.updateJobsListInPlace === 'function' && ctx.updateJobsListInPlace()) {
+            return
+          }
+          ctx.render()
+          const refocused = wrapper.querySelector('#jobs-search-input')
+          if (refocused) {
+            refocused.focus()
+            refocused.setSelectionRange(ctx.searchQuery.length, ctx.searchQuery.length)
+          }
+        }, JOBS_SEARCH_DEBOUNCE_MS)
       })
     }
 

@@ -407,8 +407,14 @@ describe('Customer 12-Set Prefix Drill-Down Picker', () => {
       ).toBe(12)
 
       // Search by bike ("Brompton") recalculates prefix buttons in-place without recreating input
-      searchEl.value = 'Brompton'
-      searchEl.dispatchEvent(new Event('input', { bubbles: true }))
+      vi.useFakeTimers()
+      try {
+        searchEl.value = 'Brompton'
+        searchEl.dispatchEvent(new Event('input', { bubbles: true }))
+        vi.advanceTimersByTime(120)
+      } finally {
+        vi.useRealTimers()
+      }
       expect(custPageEl.querySelector('[data-testid="customers-search-input"]')).toBe(searchEl)
       const dirBromptonBtns = custPageEl.querySelectorAll('[data-testid="customer-picker-group-btn"]')
       expect(dirBromptonBtns.length).toBeLessThanOrEqual(12)

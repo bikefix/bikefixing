@@ -291,8 +291,41 @@ export function subdivideCustomersByPrefix(customers, options = {}) {
   return subdivideSortedEntries(sortedEntries, options)
 }
 
+function resolveSortedEntriesWithIndex(customers, customerIndex) {
+  const entryById = customerIndex?.entryByCustomerId
+  if (!entryById || typeof entryById.get !== 'function' || !Array.isArray(customers)) {
+    return toSortedEntries(customers)
+  }
+  const len = customers.length
+  const out = new Array(len)
+  let prevKey = ''
+  let prevId = ''
+  for (let i = 0; i < len; i++) {
+    const c = customers[i]
+    if (!c) return toSortedEntries(customers)
+    const entry = entryById.get(c.id)
+    if (!entry || typeof entry.sortKey !== 'string') {
+      return toSortedEntries(customers)
+    }
+    const id = String(c.id || '')
+    if (i > 0 && (entry.sortKey < prevKey || (entry.sortKey === prevKey && id < prevId))) {
+      return toSortedEntries(customers)
+    }
+    prevKey = entry.sortKey
+    prevId = id
+    out[i] = {
+      customer: c,
+      displayName: entry.displayName || getCustomerDisplayName(c),
+      sortKey: entry.sortKey
+    }
+  }
+  return out
+}
+
 export function resolveCustomerDrillState(customers, drillPath = [], options = {}) {
-  const sortedEntries = toSortedEntries(customers)
+  const sortedEntries = options?.customerIndex
+    ? resolveSortedEntriesWithIndex(customers, options.customerIndex)
+    : toSortedEntries(customers)
   const safePath = Array.isArray(drillPath) ? drillPath : []
   const effectivePath = []
   let activeEntries = sortedEntries

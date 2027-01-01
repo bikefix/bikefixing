@@ -279,11 +279,15 @@ export function renderChatMarkdownPreviewHtml({
  * The preview bubble stays hidden for plain text and reveals with a green outline
  * whenever Markdown syntax is detected in the unsent draft.
  */
-const QUICK_MARKDOWN_HINT_RE = /[#*`[\]>-]|\d\./
+const QUICK_MARKDOWN_HINT_RE =
+  /(?:^|\n)\s*(?:#{1,6}\s|[-*+]\s|\d+\.\s|>\s|---+\s*$)|[*_`[\]]/
 const MARKDOWN_TAG_RE = /<(?:strong|em|code|a|img|h[1-6]|ul|ol|li|blockquote|hr)\b/i
 
 export function bindChatMarkdownPreview(inputEl, previewEl, listEl = null) {
   let resizeRafId = null
+  let lastHeightPx = 0
+  let lastValLen = 0
+  let lastHasNewline = false
   const scheduleResize = (val) => {
     if (!inputEl || inputEl.tagName !== 'TEXTAREA') return
     if (!val) {
@@ -291,16 +295,31 @@ export function bindChatMarkdownPreview(inputEl, previewEl, listEl = null) {
         cancelAnimationFrame(resizeRafId)
         resizeRafId = null
       }
-      inputEl.style.height = 'auto'
+      if (inputEl.style.height) {
+        inputEl.style.height = ''
+      }
+      lastHeightPx = 0
+      lastValLen = 0
+      lastHasNewline = false
       return
     }
     const applyHeight = () => {
       resizeRafId = null
       if (!inputEl.isConnected) return
-      inputEl.style.height = 'auto'
-      if (inputEl.scrollHeight > 0) {
-        inputEl.style.height = `${Math.min(120, Math.max(40, inputEl.scrollHeight))}px`
+      const hasNewline = val.includes('\n')
+      const mayShrink =
+        lastHeightPx > 40 && (val.length < lastValLen || (lastHasNewline && !hasNewline))
+      if (mayShrink) {
+        inputEl.style.height = 'auto'
       }
+      const sh = inputEl.scrollHeight
+      const nextPx = sh > 0 ? Math.min(120, Math.max(40, sh)) : 0
+      if (nextPx > 0 && nextPx !== lastHeightPx) {
+        inputEl.style.height = `${nextPx}px`
+        lastHeightPx = nextPx
+      }
+      lastValLen = val.length
+      lastHasNewline = hasNewline
     }
     if (typeof requestAnimationFrame === 'function') {
       if (resizeRafId) cancelAnimationFrame(resizeRafId)

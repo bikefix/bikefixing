@@ -2,25 +2,43 @@ import { STORAGE_KEYS, LEGACY_STORAGE_KEYS } from './constants.js'
 import { logger } from './logger.js'
 
 export class StorageMethods {
-  getLocalStorageUsageBytes(replacementPayloadStr, targetKey = null) {
-    if (typeof localStorage === 'undefined') return 0
+  measureLocalStorageUsage(replacementPayloadStr, targetKey = null) {
+    if (typeof localStorage === 'undefined') {
+      return { totalBytes: 0, nonStateChars: 0, keyCount: 0 }
+    }
     const keyToReplace = targetKey || this.STORAGE_KEY
     let totalChars = 0
+    let nonStateChars = 0
     let seenStorageKey = false
+    let keyCount = 0
     try {
-      for (let i = 0; i < localStorage.length; i++) {
+      keyCount = localStorage.length
+      for (let i = 0; i < keyCount; i++) {
         const k = localStorage.key(i)
         if (!k) continue
+        const isDomainStateKey =
+          k === STORAGE_KEYS.WORKSHOP_STATE || k === STORAGE_KEYS.RIDER_STATE
         if (k === keyToReplace && replacementPayloadStr !== undefined) {
-          totalChars += k.length + String(replacementPayloadStr).length
+          const entryChars = k.length + String(replacementPayloadStr).length
+          totalChars += entryChars
+          if (!isDomainStateKey) nonStateChars += entryChars
           seenStorageKey = true
         } else {
           const val = localStorage.getItem(k) || ''
-          totalChars += k.length + val.length
+          const entryChars = k.length + val.length
+          totalChars += entryChars
+          if (!isDomainStateKey) nonStateChars += entryChars
         }
       }
       if (!seenStorageKey && replacementPayloadStr !== undefined) {
-        totalChars += keyToReplace.length + String(replacementPayloadStr).length
+        const entryChars = keyToReplace.length + String(replacementPayloadStr).length
+        totalChars += entryChars
+        if (
+          keyToReplace !== STORAGE_KEYS.WORKSHOP_STATE &&
+          keyToReplace !== STORAGE_KEYS.RIDER_STATE
+        ) {
+          nonStateChars += entryChars
+        }
       }
     } catch {
       if (replacementPayloadStr !== undefined) {
@@ -28,7 +46,11 @@ export class StorageMethods {
       }
     }
     // JavaScript strings in localStorage are UTF-16 (2 bytes per code unit)
-    return totalChars * 2
+    return { totalBytes: totalChars * 2, nonStateChars, keyCount }
+  }
+
+  getLocalStorageUsageBytes(replacementPayloadStr, targetKey = null) {
+    return this.measureLocalStorageUsage(replacementPayloadStr, targetKey).totalBytes
   }
 
   isQuotaExceededError(err) {

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { describe, it, expect, beforeEach } from 'vitest'
+import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { createTestContextMenuApp, resetTestEnv } from './testSetup.js'
 import localFirst, { getStatus, getJobPricingBreakdown, formatDateKey } from '../localFirst.js'
 import { E2EE } from '../crypto.js'
@@ -452,20 +452,29 @@ describe('Parts Catalogue, Pictures & Storefront Pages — parts catalogue', () 
     expect(searchInput).not.toBeNull()
     expect(container.querySelectorAll('[data-catalogue-part-id]').length).toBe(2)
 
-    // Filter by make
-    searchInput.value = 'Schwalbe'
-    searchInput.dispatchEvent(new Event('input'))
-    let rows = container.querySelectorAll('[data-catalogue-part-id]')
-    expect(rows.length).toBe(1)
-    expect(rows[0].getAttribute('data-catalogue-part-id')).toBe('part_s2')
+    vi.useFakeTimers()
+    try {
+      // Filter by make (updates table in-place without recreating #parts-search-input)
+      searchInput.value = 'Schwalbe'
+      searchInput.dispatchEvent(new Event('input'))
+      vi.advanceTimersByTime(120)
+      expect(container.querySelector('[data-testid="parts-search-input"]')).toBe(searchInput)
+      let rows = container.querySelectorAll('[data-catalogue-part-id]')
+      expect(rows.length).toBe(1)
+      expect(rows[0].getAttribute('data-catalogue-part-id')).toBe('part_s2')
 
-    // Filter by supplier part no
-    const searchInput2 = container.querySelector('[data-testid="parts-search-input"]')
-    searchInput2.value = 'RDM970SGS'
-    searchInput2.dispatchEvent(new Event('input'))
-    rows = container.querySelectorAll('[data-catalogue-part-id]')
-    expect(rows.length).toBe(1)
-    expect(rows[0].getAttribute('data-catalogue-part-id')).toBe('part_s1')
+      // Filter by supplier part no
+      const searchInput2 = container.querySelector('[data-testid="parts-search-input"]')
+      expect(searchInput2).toBe(searchInput)
+      searchInput2.value = 'RDM970SGS'
+      searchInput2.dispatchEvent(new Event('input'))
+      vi.advanceTimersByTime(120)
+      rows = container.querySelectorAll('[data-catalogue-part-id]')
+      expect(rows.length).toBe(1)
+      expect(rows[0].getAttribute('data-catalogue-part-id')).toBe('part_s1')
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('syncs parts across devices even when devices have different display names or roles (shopId unification + live Parts panel refresh)', async () => {
@@ -665,20 +674,27 @@ describe('Parts Catalogue, Pictures & Storefront Pages — parts catalogue', () 
     jobsContainer.querySelector('#new-bike-model').value = 'Long Haul Trucker'
 
     const searchInp = jobsContainer.querySelector('[data-testid="new-job-part-search"]')
-    searchInp.value = 'schwalbe 700'
-    searchInp.dispatchEvent(new Event('input', { bubbles: true }))
-    const resultsText1 = jobsContainer.querySelector('[data-testid="new-job-part-results"]').textContent
-    expect(resultsText1).toContain('Schwalbe Marathon Plus 700x35')
-    expect(resultsText1).not.toContain('KMC X10 10-Speed Chain')
+    vi.useFakeTimers()
+    try {
+      searchInp.value = 'schwalbe 700'
+      searchInp.dispatchEvent(new Event('input', { bubbles: true }))
+      vi.advanceTimersByTime(120)
+      const resultsText1 = jobsContainer.querySelector('[data-testid="new-job-part-results"]').textContent
+      expect(resultsText1).toContain('Schwalbe Marathon Plus 700x35')
+      expect(resultsText1).not.toContain('KMC X10 10-Speed Chain')
 
-    // Click each item itself to stage it; repeated clicks increment quantity.
-    jobsContainer.querySelector('[data-action="stage-new-job-part"][data-part-id="p_tyre_1"]').click()
-    jobsContainer.querySelector('[data-action="stage-new-job-part"][data-part-id="p_tyre_1"]').click()
+      // Click each item itself to stage it; repeated clicks increment quantity.
+      jobsContainer.querySelector('[data-action="stage-new-job-part"][data-part-id="p_tyre_1"]').click()
+      jobsContainer.querySelector('[data-action="stage-new-job-part"][data-part-id="p_tyre_1"]').click()
 
-    // Now search for tube and click its tile.
-    searchInp.value = 'CON-TUBE'
-    searchInp.dispatchEvent(new Event('input', { bubbles: true }))
-    jobsContainer.querySelector('[data-action="stage-new-job-part"][data-part-id="p_tube_1"]').click()
+      // Now search for tube and click its tile.
+      searchInp.value = 'CON-TUBE'
+      searchInp.dispatchEvent(new Event('input', { bubbles: true }))
+      vi.advanceTimersByTime(120)
+      jobsContainer.querySelector('[data-action="stage-new-job-part"][data-part-id="p_tube_1"]').click()
+    } finally {
+      vi.useRealTimers()
+    }
 
     jobsContainer.querySelector('[data-action="open-other-part"]').click()
     const otherForm = jobsContainer.querySelector('[data-testid="new-job-other-form"]')
@@ -734,8 +750,14 @@ describe('Parts Catalogue, Pictures & Storefront Pages — parts catalogue', () 
     expect(detailContainer.querySelector('#add-labour-title')).toBeNull()
 
     const detailSearch = detailContainer.querySelector('[data-testid="detail-part-search"]')
-    detailSearch.value = 'kmc'
-    detailSearch.dispatchEvent(new Event('input', { bubbles: true }))
+    vi.useFakeTimers()
+    try {
+      detailSearch.value = 'kmc'
+      detailSearch.dispatchEvent(new Event('input', { bubbles: true }))
+      vi.advanceTimersByTime(120)
+    } finally {
+      vi.useRealTimers()
+    }
     const detailResultsText = detailContainer.querySelector('[data-testid="detail-part-results"]').textContent
     expect(detailResultsText).toContain('KMC X10 10-Speed Chain')
     expect(detailResultsText).not.toContain('Schwalbe Marathon Plus 700x35')

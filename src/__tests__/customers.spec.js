@@ -91,8 +91,14 @@ describe('Jobs, Bikes, Roles & Routing — customers, booking, invoice & CSV', (
 
       // Search filters by phone (ignoring hyphens/spaces)
       const searchEl = el.querySelector('[data-testid="customers-search-input"]')
-      searchEl.value = '900222'
-      searchEl.dispatchEvent(new Event('input', { bubbles: true }))
+      vi.useFakeTimers()
+      try {
+        searchEl.value = '900222'
+        searchEl.dispatchEvent(new Event('input', { bubbles: true }))
+        vi.advanceTimersByTime(120)
+      } finally {
+        vi.useRealTimers()
+      }
       expect(el.querySelectorAll('.customer-item-card').length).toBe(1)
 
       // Booking from a customer navigates with the selected customer and bike.
@@ -1055,22 +1061,29 @@ describe('Jobs, Bikes, Roles & Routing — customers, booking, invoice & CSV', (
       expect(level1GroupBtns.length).toBeLessThanOrEqual(12)
 
       // Searching narrows in-place without recreating the search input element
-      searchInputBefore.value = '07700100157'
-      searchInputBefore.dispatchEvent(new Event('input', { bubbles: true }))
-      expect(pageEl.querySelector('[data-testid="customers-search-input"]')).toBe(searchInputBefore)
-      expect(pageEl.querySelectorAll('.customer-item-card').length).toBe(1)
-      expect(pageEl.querySelector('[data-testid="customer-card-cust_scale_157"]')).not.toBeNull()
+      vi.useFakeTimers()
+      try {
+        searchInputBefore.value = '07700100157'
+        searchInputBefore.dispatchEvent(new Event('input', { bubbles: true }))
+        vi.advanceTimersByTime(120)
+        expect(pageEl.querySelector('[data-testid="customers-search-input"]')).toBe(searchInputBefore)
+        expect(pageEl.querySelectorAll('.customer-item-card').length).toBe(1)
+        expect(pageEl.querySelector('[data-testid="customer-card-cust_scale_157"]')).not.toBeNull()
 
-      // Expanding Bikes & Jobs details works via delegated handler in-place
-      pageEl.querySelector('[data-testid="btn-customer-details-cust_scale_157"]').click()
-      expect(pageEl.querySelector('[data-testid="customer-details-cust_scale_157"]')).not.toBeNull()
-      expect(pageEl.querySelector('[data-testid="customers-search-input"]')).toBe(searchInputBefore)
+        // Expanding Bikes & Jobs details works via delegated handler in-place
+        pageEl.querySelector('[data-testid="btn-customer-details-cust_scale_157"]').click()
+        expect(pageEl.querySelector('[data-testid="customer-details-cust_scale_157"]')).not.toBeNull()
+        expect(pageEl.querySelector('[data-testid="customers-search-input"]')).toBe(searchInputBefore)
 
-      // Clearing search resets back to the 12 top-level prefix buttons in-place
-      searchInputBefore.value = ''
-      searchInputBefore.dispatchEvent(new Event('input', { bubbles: true }))
-      expect(pageEl.querySelectorAll('[data-testid="customer-picker-group-btn"]').length).toBe(12)
-      expect(pageEl.querySelector('[data-testid="customers-search-input"]')).toBe(searchInputBefore)
+        // Clearing search resets back to the 12 top-level prefix buttons in-place
+        searchInputBefore.value = ''
+        searchInputBefore.dispatchEvent(new Event('input', { bubbles: true }))
+        vi.advanceTimersByTime(120)
+        expect(pageEl.querySelectorAll('[data-testid="customer-picker-group-btn"]').length).toBe(12)
+        expect(pageEl.querySelector('[data-testid="customers-search-input"]')).toBe(searchInputBefore)
+      } finally {
+        vi.useRealTimers()
+      }
     } finally {
       cleanupPage()
       pageEl.remove()

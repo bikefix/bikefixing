@@ -57,6 +57,19 @@ export function renderChatView(container, app, params = {}) {
   let renderedConv = null
   let lastRenderedShellHtml = null
   let draftSaveTimer = null
+  let draftIdleId = null
+  const cancelScheduledDraftSave = () => {
+    if (draftSaveTimer) {
+      clearTimeout(draftSaveTimer)
+      draftSaveTimer = null
+    }
+    if (draftIdleId !== null) {
+      if (typeof window !== 'undefined' && typeof window.cancelIdleCallback === 'function') {
+        window.cancelIdleCallback(draftIdleId)
+      }
+      draftIdleId = null
+    }
+  }
   const chatContextMenu = createLongPressContextMenu(wrapper)
   const getMappablePublicShops = () => {
     if (localFirst.isWorkshopStaffRole()) return []
@@ -125,10 +138,7 @@ export function renderChatView(container, app, params = {}) {
       const currentConv = getSelectedConversation(convs)
       if (!currentConv || currentConv.conversationEnded) return
       if (!requireChatNameFromDom()) return
-      if (draftSaveTimer) {
-        clearTimeout(draftSaveTimer)
-        draftSaveTimer = null
-      }
+      cancelScheduledDraftSave()
       const captionEl = wrapper.querySelector('#chat-page-msg-input')
       const caption = captionEl?.value.trim() || ''
       if (captionEl) captionEl.value = ''
@@ -227,19 +237,24 @@ export function renderChatView(container, app, params = {}) {
   }
 
   function scheduleDraftSave() {
-    if (draftSaveTimer) clearTimeout(draftSaveTimer)
+    cancelScheduledDraftSave()
     draftSaveTimer = setTimeout(() => {
       draftSaveTimer = null
-      localFirst.saveState(true, { silent: true })
+      const persist = () => {
+        draftIdleId = null
+        localFirst.saveState(true, { silent: true })
+      }
+      if (typeof window !== 'undefined' && typeof window.requestIdleCallback === 'function') {
+        draftIdleId = window.requestIdleCallback(persist, { timeout: 2000 })
+      } else {
+        persist()
+      }
     }, 1500)
   }
 
   function flushDraftSave() {
-    const hadPendingSave = Boolean(draftSaveTimer)
-    if (draftSaveTimer) {
-      clearTimeout(draftSaveTimer)
-      draftSaveTimer = null
-    }
+    const hadPendingSave = Boolean(draftSaveTimer || draftIdleId !== null)
+    cancelScheduledDraftSave()
     if (!renderedConv) {
       if (hadPendingSave) localFirst.saveState(true, { silent: true })
       return
@@ -791,10 +806,7 @@ export function renderChatView(container, app, params = {}) {
       const txt = inp?.value.trim() || ''
       if (!txt) return
       if (!requireChatNameFromDom()) return
-      if (draftSaveTimer) {
-        clearTimeout(draftSaveTimer)
-        draftSaveTimer = null
-      }
+      cancelScheduledDraftSave()
       inp.value = ''
       localFirst.setConversationDraft(liveThread, '')
       if (activeConv.thread && activeConv.thread !== liveThread) {
@@ -843,11 +855,8 @@ export function renderChatView(container, app, params = {}) {
     })
     chatInputEl?.addEventListener('blur', (e) => {
       if (e?.relatedTarget?.id === 'btn-send-chat-page') return
-      const hadPending = Boolean(draftSaveTimer)
-      if (draftSaveTimer) {
-        clearTimeout(draftSaveTimer)
-        draftSaveTimer = null
-      }
+      const hadPending = Boolean(draftSaveTimer || draftIdleId !== null)
+      cancelScheduledDraftSave()
       const currentConv = renderedConv ? findConversationById(renderedConv.id) : null
       const thread = currentConv?.thread || renderedConv?.thread
       const changed = thread ? localFirst.setConversationDraft(thread, chatInputEl.value) : false

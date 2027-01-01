@@ -31,7 +31,20 @@ import { MECH_REPAIR_BUNDLES, BENCH_CHECK_ITEMS } from '../jobs/RoleExtrasPanel.
 import { bindAwaitingPartsEvents } from '../jobs/AwaitingPartsPanel.js'
 import { derivePartStates } from '../../core/partEvents.js'
 
+const DETAIL_PART_SEARCH_DEBOUNCE_MS = 100
+
 export function bindJobDetailEvents(wrapper, job, ctx) {
+    if (typeof ctx.detailPartSearchCleanup === 'function') {
+      ctx.detailPartSearchCleanup()
+      ctx.detailPartSearchCleanup = null
+    }
+    let detailPartSearchTimer = null
+    ctx.detailPartSearchCleanup = () => {
+      if (detailPartSearchTimer !== null) {
+        clearTimeout(detailPartSearchTimer)
+        detailPartSearchTimer = null
+      }
+    }
     wrapper.querySelectorAll('[data-action="dismiss-notification"]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const notifId = btn.getAttribute('data-notification-id')
@@ -411,8 +424,10 @@ export function bindJobDetailEvents(wrapper, job, ctx) {
         resultsEl.addEventListener('click', resultsEl._detailOtherHandler)
       }
 
-      resultsEl.querySelectorAll('[data-detail-quick-add-part]').forEach((btn) => {
-        btn.addEventListener('click', () => {
+      if (!resultsEl._detailQuickAddHandler) {
+        resultsEl._detailQuickAddHandler = (event) => {
+          const btn = event.target?.closest?.('[data-detail-quick-add-part]')
+          if (!btn || !resultsEl.contains(btn)) return
           const partId = btn.getAttribute('data-detail-quick-add-part') || ''
           if (!partId) return
           if (ctx.detailOtherFormOpen && ctx.detailOtherDraft.copyMode) {
@@ -423,11 +438,13 @@ export function bindJobDetailEvents(wrapper, job, ctx) {
             }
             return
           }
-          localFirst.addJobPart(job.id, { partId, num: 1 }).then(() => {
+          const liveJob = ctx.findJob() || job
+          localFirst.addJobPart(liveJob.id, { partId, num: 1 }).then(() => {
             ctx.render()
           })
-        })
-      })
+        }
+        resultsEl.addEventListener('click', resultsEl._detailQuickAddHandler)
+      }
     }
 
     const detailPartSearchInput = wrapper.querySelector('#detail-part-search')
@@ -435,7 +452,12 @@ export function bindJobDetailEvents(wrapper, job, ctx) {
       renderDetailPartResults(detailPartSearchInput.value || '')
       renderDetailOtherForm()
       detailPartSearchInput.addEventListener('input', (e) => {
-        renderDetailPartResults(e.target.value)
+        const nextQuery = e.target.value
+        if (detailPartSearchTimer !== null) clearTimeout(detailPartSearchTimer)
+        detailPartSearchTimer = setTimeout(() => {
+          detailPartSearchTimer = null
+          renderDetailPartResults(nextQuery)
+        }, DETAIL_PART_SEARCH_DEBOUNCE_MS)
       })
     }
 
@@ -685,7 +707,9 @@ export function bindJobDetailEvents(wrapper, job, ctx) {
           ctx.statusBanner = ''
         }
       }
-      if (ctx.jobDraftSaveTimer) {
+      if (typeof ctx.cancelScheduledJobDraftSave === 'function') {
+        ctx.cancelScheduledJobDraftSave()
+      } else if (ctx.jobDraftSaveTimer) {
         clearTimeout(ctx.jobDraftSaveTimer)
         ctx.jobDraftSaveTimer = null
       }
@@ -743,8 +767,13 @@ export function bindJobDetailEvents(wrapper, job, ctx) {
       })
       chatInputEl.addEventListener('blur', (e) => {
         if (e?.relatedTarget?.id === 'btn-send-chat') return
-        const hadPending = Boolean(ctx.jobDraftSaveTimer)
-        if (ctx.jobDraftSaveTimer) {
+        const hadPending =
+          typeof ctx.hasPendingJobDraftSave === 'function'
+            ? ctx.hasPendingJobDraftSave()
+            : Boolean(ctx.jobDraftSaveTimer)
+        if (typeof ctx.cancelScheduledJobDraftSave === 'function') {
+          ctx.cancelScheduledJobDraftSave()
+        } else if (ctx.jobDraftSaveTimer) {
           clearTimeout(ctx.jobDraftSaveTimer)
           ctx.jobDraftSaveTimer = null
         }

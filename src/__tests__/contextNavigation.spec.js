@@ -304,30 +304,37 @@ describe('Context navigation menu', () => {
     const cleanup = renderJobsView(container, { route: { query: { status: 'ToDo' } } })
 
     const searchInput = container.querySelector('#jobs-search-input')
-    searchInput.value = 'Trek Domane'
-    searchInput.dispatchEvent(new Event('input', { bubbles: true }))
+    vi.useFakeTimers()
+    try {
+      searchInput.value = 'Trek Domane'
+      searchInput.dispatchEvent(new Event('input', { bubbles: true }))
+      vi.advanceTimersByTime(120)
 
-    let cards = Array.from(container.querySelectorAll('.job-card'))
-    expect(cards.map((c) => c.getAttribute('data-job-id'))).toEqual(['job_active_trek'])
+      let cards = Array.from(container.querySelectorAll('.job-card'))
+      expect(cards.map((c) => c.getAttribute('data-job-id'))).toEqual(['job_active_trek'])
 
-    const moreBtn = container.querySelector('[data-testid="btn-include-filed-search"]')
-    expect(moreBtn).not.toBeNull()
-    expect(moreBtn.textContent).toContain('1 archived')
+      const moreBtn = container.querySelector('[data-testid="btn-include-filed-search"]')
+      expect(moreBtn).not.toBeNull()
+      expect(moreBtn.textContent).toContain('1 archived')
 
-    moreBtn.click()
-    cards = Array.from(container.querySelectorAll('.job-card'))
-    expect(cards.map((c) => c.getAttribute('data-job-id'))).toEqual([
-      'job_active_trek',
-      'job_filed_trek'
-    ])
-    expect(container.querySelector('[data-testid="btn-include-filed-search"]')).toBeNull()
+      moreBtn.click()
+      cards = Array.from(container.querySelectorAll('.job-card'))
+      expect(cards.map((c) => c.getAttribute('data-job-id'))).toEqual([
+        'job_active_trek',
+        'job_filed_trek'
+      ])
+      expect(container.querySelector('[data-testid="btn-include-filed-search"]')).toBeNull()
 
-    // Changing search resets includeFiledInSearch
-    searchInput.value = 'Trek'
-    searchInput.dispatchEvent(new Event('input', { bubbles: true }))
-    cards = Array.from(container.querySelectorAll('.job-card'))
-    expect(cards.map((c) => c.getAttribute('data-job-id'))).toEqual(['job_active_trek'])
-    expect(container.querySelector('[data-testid="btn-include-filed-search"]')).not.toBeNull()
+      // Changing search resets includeFiledInSearch
+      searchInput.value = 'Trek'
+      searchInput.dispatchEvent(new Event('input', { bubbles: true }))
+      vi.advanceTimersByTime(120)
+      cards = Array.from(container.querySelectorAll('.job-card'))
+      expect(cards.map((c) => c.getAttribute('data-job-id'))).toEqual(['job_active_trek'])
+      expect(container.querySelector('[data-testid="btn-include-filed-search"]')).not.toBeNull()
+    } finally {
+      vi.useRealTimers()
+    }
 
     cleanup()
     container.remove()

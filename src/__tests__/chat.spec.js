@@ -1710,4 +1710,83 @@ describe('Jobs, Bikes, Roles & Routing — chat & voice notes', () => {
     ])
     expect(bubbleHtml).toContain('2 days ago')
   })
+
+  it('writes localStorage only once per saveState and skips markdown preview for plain hyphenated text', async () => {
+    localFirst.setRole('shop', { displayName: 'Alex Owner', shopName: 'Perf Cycles' })
+    const setItemSpy = vi.spyOn(Storage.prototype, 'setItem')
+    try {
+      setItemSpy.mockClear()
+      localFirst.saveState(true)
+      const stateKeyWrites = setItemSpy.mock.calls.filter(
+        ([key]) => key === localFirst.STORAGE_KEY
+      )
+      expect(stateKeyWrites).toHaveLength(1)
+    } finally {
+      setItemSpy.mockRestore()
+    }
+
+    await localFirst.saveJob({
+      id: 'job_hyphen_preview',
+      name: 'Hybrid Commuter',
+      status: 'ToDo',
+      customer: { name: 'Jo Rider' }
+    })
+    const jobWrap = document.createElement('div')
+    document.body.appendChild(jobWrap)
+    const cleanupJob = renderJobView(jobWrap, {}, { id: 'job_hyphen_preview' })
+    try {
+      const inp = jobWrap.querySelector('#chat-msg-input')
+      const preview = jobWrap.querySelector('[data-testid="chat-markdown-preview"]')
+      inp.value = '26-inch e-bike drop-off ready at 4-5pm'
+      inp.dispatchEvent(new Event('input'))
+      expect(preview.hidden).toBe(true)
+
+      inp.value = '- 26-inch e-bike ready'
+      inp.dispatchEvent(new Event('input'))
+      expect(preview.hidden).toBe(false)
+      expect(jobWrap.querySelector('[data-testid="chat-markdown-preview-body"]').innerHTML).toContain(
+        '<li>26-inch e-bike ready</li>'
+      )
+    } finally {
+      cleanupJob()
+      jobWrap.remove()
+    }
+  })
+
+  it('defers background renders while actively typing in a focused input and flushes on focusout', async () => {
+    const host = document.createElement('div')
+    const input = document.createElement('input')
+    input.type = 'text'
+    host.appendChild(input)
+    document.body.appendChild(host)
+
+    let renders = 0
+    const guard = createBackgroundRenderGuard(host, () => {
+      renders += 1
+    })
+
+    vi.useFakeTimers()
+    try {
+      input.focus()
+      input.value = 'typing'
+      input.dispatchEvent(new Event('input', { bubbles: true }))
+      expect(guard.schedule()).toBe(false)
+      expect(renders).toBe(0)
+
+      input.dispatchEvent(new FocusEvent('focusout', { bubbles: true }))
+      vi.advanceTimersByTime(10)
+      expect(renders).toBe(1)
+
+      // Also flushes after typing idle timeout if input stays focused
+      input.dispatchEvent(new Event('input', { bubbles: true }))
+      expect(guard.schedule()).toBe(false)
+      expect(renders).toBe(1)
+      vi.advanceTimersByTime(850)
+      expect(renders).toBe(2)
+    } finally {
+      guard.destroy()
+      vi.useRealTimers()
+      host.remove()
+    }
+  })
 })

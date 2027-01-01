@@ -57,7 +57,6 @@
   border-radius: 8px;
   background: rgba(30, 30, 30, 0.96);
   box-shadow: 0 6px 18px rgba(0, 0, 0, 0.4);
-  backdrop-filter: blur(8px);
 }
 
 .context-nav-menu[hidden] {
@@ -140,8 +139,7 @@
 .app-nav .btn {
   position: relative;
   padding: 8px 10px;
-  background: rgba(30, 30, 30, 0.9);
-  backdrop-filter: blur(8px);
+  background: rgba(30, 30, 30, 0.96);
   border: 1px solid var(--border-dark);
   box-shadow: 0 2px 10px rgba(0, 0, 0, 0.35);
 }
@@ -209,7 +207,6 @@
   border-radius: 1em;
   background: var(--accent-color);
   color: #ffffff;
-  backdrop-filter: none;
 }
 
 .status-nav-icon-link[aria-current='page'] {

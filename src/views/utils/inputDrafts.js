@@ -48,22 +48,50 @@ export function hasActiveAudioPlayback(rootEl) {
   return false
 }
 
+const NON_TEXT_INPUT_TYPES = new Set([
+  'button',
+  'submit',
+  'reset',
+  'checkbox',
+  'radio',
+  'file',
+  'range',
+  'color',
+  'hidden'
+])
+
+function isTextInputEl(el) {
+  if (!el || typeof el !== 'object') return false
+  if (el.tagName === 'TEXTAREA') return true
+  if (el.isContentEditable) return true
+  if (el.getAttribute && el.getAttribute('contenteditable') === 'true') return true
+  if (el.tagName === 'INPUT') {
+    const type = String(el.type || 'text').toLowerCase()
+    return !NON_TEXT_INPUT_TYPES.has(type)
+  }
+  return false
+}
+
 /**
- * Defers background DOM re-renders while a pointer press or voice note playback is active
- * inside `wrapper` so live sync events never detach buttons or interrupt playing `<audio>`.
+ * Defers background DOM re-renders while a pointer press, active text typing, or voice note
+ * playback is active inside `wrapper` so live sync events never detach buttons, disrupt typing,
+ * or interrupt playing `<audio>`.
  */
 export function createBackgroundRenderGuard(wrapper, renderFn) {
   if (typeof wrapper === 'function' && renderFn === undefined) {
     renderFn = wrapper
     wrapper = null
   }
+  const TYPING_IDLE_MS = 800
   let isPointerActive = false
+  let isTypingActive = false
   let pendingRender = false
   let resetTimer = null
+  let typingIdleTimer = null
   const watchedAudio = new WeakSet()
 
   const flushPendingIfIdle = () => {
-    if (!pendingRender || isPointerActive) return
+    if (!pendingRender || isPointerActive || isTypingActive) return
     if (wrapper && hasActiveAudioPlayback(wrapper)) return
     if (wrapper && wrapper.isConnected === false) return
     pendingRender = false
@@ -103,9 +131,39 @@ export function createBackgroundRenderGuard(wrapper, renderFn) {
     }, 0)
   }
 
+  const onInput = (e) => {
+    const target = e?.target
+    if (
+      !isTextInputEl(target) ||
+      typeof document === 'undefined' ||
+      document.activeElement !== target
+    ) {
+      return
+    }
+    isTypingActive = true
+    if (typingIdleTimer) clearTimeout(typingIdleTimer)
+    typingIdleTimer = setTimeout(() => {
+      typingIdleTimer = null
+      isTypingActive = false
+      flushPendingIfIdle()
+    }, TYPING_IDLE_MS)
+  }
+
+  const onFocusOut = (e) => {
+    if (!isTypingActive || !isTextInputEl(e?.target)) return
+    if (typingIdleTimer) {
+      clearTimeout(typingIdleTimer)
+      typingIdleTimer = null
+    }
+    isTypingActive = false
+    setTimeout(flushPendingIfIdle, 0)
+  }
+
   if (wrapper && typeof wrapper.addEventListener === 'function') {
     wrapper.addEventListener('pointerdown', onPointerDown, true)
     wrapper.addEventListener('mousedown', onPointerDown, true)
+    wrapper.addEventListener('input', onInput, true)
+    wrapper.addEventListener('focusout', onFocusOut, true)
   }
   if (typeof window !== 'undefined') {
     window.addEventListener('pointerup', onPointerRelease, true)
@@ -115,7 +173,7 @@ export function createBackgroundRenderGuard(wrapper, renderFn) {
 
   return {
     schedule() {
-      if (isPointerActive || (wrapper && hasActiveAudioPlayback(wrapper))) {
+      if (isPointerActive || isTypingActive || (wrapper && hasActiveAudioPlayback(wrapper))) {
         pendingRender = true
         if (wrapper && hasActiveAudioPlayback(wrapper)) {
           watchActiveAudio()
@@ -133,13 +191,20 @@ export function createBackgroundRenderGuard(wrapper, renderFn) {
     destroy() {
       pendingRender = false
       isPointerActive = false
+      isTypingActive = false
       if (resetTimer) {
         clearTimeout(resetTimer)
         resetTimer = null
       }
+      if (typingIdleTimer) {
+        clearTimeout(typingIdleTimer)
+        typingIdleTimer = null
+      }
       if (wrapper && typeof wrapper.removeEventListener === 'function') {
         wrapper.removeEventListener('pointerdown', onPointerDown, true)
         wrapper.removeEventListener('mousedown', onPointerDown, true)
+        wrapper.removeEventListener('input', onInput, true)
+        wrapper.removeEventListener('focusout', onFocusOut, true)
       }
       if (typeof window !== 'undefined') {
         window.removeEventListener('pointerup', onPointerRelease, true)

@@ -46,7 +46,9 @@ const validAwaitingStatus = (value) => (AWAITING_PART_STATUSES.includes(value) ?
 const NEW_JOB_CUSTOMER_SEARCH_MIN_CHARS = 2
 const NEW_JOB_CUSTOMER_RESULTS_PAGE_SIZE = 50
 const NEW_JOB_CUSTOMER_SEARCH_DEBOUNCE_MS = 100
-const NEW_JOB_DRAFT_DEBOUNCE_MS = 150
+const NEW_JOB_PART_SEARCH_DEBOUNCE_MS = 100
+const NEW_JOB_SHOP_SEARCH_DEBOUNCE_MS = 120
+const NEW_JOB_DRAFT_DEBOUNCE_MS = 300
 
 export function bindNewJobFormEvents(wrapper, ctx) {
     if (typeof ctx.newJobFormCleanup === 'function') {
@@ -62,6 +64,9 @@ export function bindNewJobFormEvents(wrapper, ctx) {
     let njShopSelectorFallbackFetched = false
 
     let customerSearchDebounceTimer = null
+    let partSearchDebounceTimer = null
+    let shopSearchDebounceTimer = null
+    let latestSelectorShops = []
     let draftHashTimer = null
     let draftHashPending = false
 
@@ -69,6 +74,20 @@ export function bindNewJobFormEvents(wrapper, ctx) {
       if (customerSearchDebounceTimer !== null) {
         clearTimeout(customerSearchDebounceTimer)
         customerSearchDebounceTimer = null
+      }
+    }
+
+    const cancelPartSearchDebounce = () => {
+      if (partSearchDebounceTimer !== null) {
+        clearTimeout(partSearchDebounceTimer)
+        partSearchDebounceTimer = null
+      }
+    }
+
+    const cancelShopSearchDebounce = () => {
+      if (shopSearchDebounceTimer !== null) {
+        clearTimeout(shopSearchDebounceTimer)
+        shopSearchDebounceTimer = null
       }
     }
 
@@ -82,6 +101,8 @@ export function bindNewJobFormEvents(wrapper, ctx) {
 
     ctx.newJobFormCleanup = () => {
       cancelCustomerSearchDebounce()
+      cancelPartSearchDebounce()
+      cancelShopSearchDebounce()
       cancelScheduledDraftHash()
       destroyNjShopMap()
       if (njShopSelectorPublicShopsUnsub) {
@@ -286,20 +307,18 @@ export function bindNewJobFormEvents(wrapper, ctx) {
     }
 
     const schedulePersistNewJobDraftToUrlHash = () => {
-      if (draftHashTimer === null) {
-        const draft = readCreateFormFieldsIntoDraft()
-        if (draft) writeNewJobDraftToUrlHash(draft)
-        draftHashTimer = setTimeout(() => {
-          draftHashTimer = null
-          if (!draftHashPending) return
-          draftHashPending = false
-          if (ctx.destroyed || !wrapper.isConnected || !ctx.showCreateForm) return
-          const latestDraft = readCreateFormFieldsIntoDraft()
-          if (latestDraft) writeNewJobDraftToUrlHash(latestDraft)
-        }, NEW_JOB_DRAFT_DEBOUNCE_MS)
-      } else {
-        draftHashPending = true
+      if (draftHashTimer !== null) {
+        clearTimeout(draftHashTimer)
       }
+      draftHashPending = true
+      draftHashTimer = setTimeout(() => {
+        draftHashTimer = null
+        if (!draftHashPending) return
+        draftHashPending = false
+        if (ctx.destroyed || !ctx.showCreateForm) return
+        const latestDraft = readCreateFormFieldsIntoDraft()
+        if (latestDraft) writeNewJobDraftToUrlHash(latestDraft)
+      }, NEW_JOB_DRAFT_DEBOUNCE_MS)
     }
 
     const applySelectedBikeToCreateForm = (nextBikeId, { focusNewBikeInput = false } = {}) => {
@@ -805,8 +824,10 @@ export function bindNewJobFormEvents(wrapper, ctx) {
         resultsEl.addEventListener('click', resultsEl._newJobOtherHandler)
       }
 
-      resultsEl.querySelectorAll('[data-action="stage-new-job-part"]').forEach((btn) => {
-        btn.addEventListener('click', () => {
+      if (!resultsEl._newJobStagePartHandler) {
+        resultsEl._newJobStagePartHandler = (event) => {
+          const btn = event.target?.closest?.('[data-action="stage-new-job-part"]')
+          if (!btn || !resultsEl.contains(btn)) return
           const partId = btn.getAttribute('data-part-id') || ''
           const catPart = localFirst.getPart(partId)
           if (!catPart) return
@@ -836,8 +857,9 @@ export function bindNewJobFormEvents(wrapper, ctx) {
           }
           renderNewJobStagedParts()
           persistNewJobDraftToUrlHash()
-        })
-      })
+        }
+        resultsEl.addEventListener('click', resultsEl._newJobStagePartHandler)
+      }
     }
 
     const createJobPanelEl = wrapper.querySelector('[data-testid="create-job-panel"]')
@@ -858,6 +880,9 @@ export function bindNewJobFormEvents(wrapper, ctx) {
         if (!el) return
         el.addEventListener('input', schedulePersistNewJobDraftToUrlHash)
         el.addEventListener('change', persistNewJobDraftToUrlHash)
+        el.addEventListener('blur', () => {
+          if (draftHashPending) persistNewJobDraftToUrlHash()
+        })
       })
       createJobPanelEl.querySelectorAll('[data-booking-triage-id]').forEach((chk) => {
         chk.addEventListener('change', persistNewJobDraftToUrlHash)
@@ -871,7 +896,13 @@ export function bindNewJobFormEvents(wrapper, ctx) {
       renderNewJobOtherForm()
       newJobPartSearchInput.addEventListener('input', (e) => {
         ctx.newJobPartSearchQuery = e.target.value
-        renderNewJobPartResults()
+        cancelPartSearchDebounce()
+        partSearchDebounceTimer = setTimeout(() => {
+          partSearchDebounceTimer = null
+          if (!ctx.destroyed && ctx.showCreateForm) {
+            renderNewJobPartResults()
+          }
+        }, NEW_JOB_PART_SEARCH_DEBOUNCE_MS)
       })
     }
 
@@ -1059,8 +1090,7 @@ export function bindNewJobFormEvents(wrapper, ctx) {
       }
     }
 
-    function renderNewJobShopSelectorPageWithShops(el, publicShops) {
-      const activeSelectedShopId = ctx.bookingShopId || ''
+    function filterAndSortSelectorShops(publicShops) {
       const custLoc = localFirst.getCustomerLocation()
       let shops = getAllPublicShopsForSelection(publicShops)
       const q = njShopSelectorSearchQuery.toLowerCase().trim()
@@ -1088,6 +1118,69 @@ export function bindNewJobFormEvents(wrapper, ctx) {
           : Infinity
         return da - db || a.shopName.localeCompare(b.shopName)
       })
+      return { shops, custLoc, q }
+    }
+
+    function renderShopSelectorListHtml(shops, custLoc, activeSelectedShopId, q) {
+      if (shops.length === 0) {
+        return `<div class="panel-hint" style="margin:0;">${q ? `No shops match "${escapeAttr(njShopSelectorSearchQuery)}".` : 'No shops available.'}</div>`
+      }
+      return shops.map((shop) => {
+        const distText = custLoc.geohash && shop.geohash
+          ? ` · ${getDistanceBetweenGeohashesKm(custLoc.geohash, shop.geohash).toFixed(1)} km`
+          : ''
+        const partsText = shop.publicPartCount > 0 ? ` · ${shop.publicPartCount} menu items` : ''
+        const isVerified = Boolean(shop.verifiedShop) || Number(shop.verifiedCustomerCount || 0) >= 3
+        const verifiedText = isVerified ? ' · ✓ Verified' : ''
+        const instantText = shop.instantBookingEnabled ? ' · ⚡ Instant Booking' : ''
+        const isSelected = shop.shopId === activeSelectedShopId
+        return `
+                    <div class="part-picker-row part-picker-row-catalogue" style="padding: 10px 12px; cursor: pointer; border: 1px solid var(--border-dark); border-radius: 6px; margin-bottom: 8px; background:${isSelected ? 'rgba(237, 104, 3, 0.08)' : 'transparent'};">
+                      <div class="part-picker-item-body">
+                        <div class="part-picker-catalogue-head">
+                          <div class="part-picker-title"><strong>${escapeHtml(shop.shopName)}</strong>${verifiedText}${instantText}</div>
+                          <div style="font-size: 0.8rem; color: var(--text-secondary);">${shop.openingHours || ''}${distText}${partsText}</div>
+                        </div>
+                      </div>
+                      <div class="part-picker-catalogue-footer" style="justify-content: space-between; align-items: center;">
+                        <button type="button" class="btn btn-${isSelected ? 'primary' : 'secondary'} btn-sm"
+                          data-testid="btn-select-shop-${escapeAttr(shop.shopId)}"
+                          data-shop-id="${escapeAttr(shop.shopId)}">
+                          ${isSelected ? 'Selected' : 'Select Shop'}
+                        </button>
+                        ${shop._bundle && shop.bookingEncryptionPublicKey
+                          ? `<button type="button" class="btn btn-text btn-sm map-shop-chat-btn" data-testid="btn-new-job-chat-${escapeAttr(shop.shopId)}">💬 Chat</button>`
+                          : ''}
+                      </div>
+                    </div>
+                    `
+      }).join('')
+    }
+
+    function updateShopSelectorListInPlace(el, publicShops = getPublicShopsForNewJob()) {
+      const listEl = el.querySelector('#new-job-shop-selector-list')
+      if (!listEl) return false
+      const activeSelectedShopId = ctx.bookingShopId || ''
+      const { shops, custLoc, q } = filterAndSortSelectorShops(publicShops)
+      latestSelectorShops = shops
+      listEl.innerHTML = renderShopSelectorListHtml(shops, custLoc, activeSelectedShopId, q)
+      if (njShopSelectorShowMap) {
+        const mapWrap = el.querySelector('#new-job-shop-selector-map-wrap')
+        if (mapWrap) {
+          destroyNjShopMap()
+          renderNewJobShopMap(mapWrap, shops)
+        }
+      }
+      return true
+    }
+
+    function renderNewJobShopSelectorPageWithShops(el, publicShops, { forceShell = false } = {}) {
+      if (!forceShell && updateShopSelectorListInPlace(el, publicShops)) {
+        return
+      }
+      const activeSelectedShopId = ctx.bookingShopId || ''
+      const { shops, custLoc, q } = filterAndSortSelectorShops(publicShops)
+      latestSelectorShops = shops
 
       el.innerHTML = `
         <div class="card edit-card jobs-panel booking-page-card" data-testid="new-job-shop-selector">
@@ -1123,38 +1216,7 @@ export function bindNewJobFormEvents(wrapper, ctx) {
             <div id="new-job-shop-selector-map-wrap" class="customer-shop-map-wrap"
               style="display:${njShopSelectorShowMap ? '' : 'none'}; max-height: 420px;"></div>
             <div id="new-job-shop-selector-list" style="max-height: 400px; overflow-y: auto;">
-              ${shops.length === 0
-                ? `<div class="panel-hint" style="margin:0;">${q ? `No shops match "${escapeAttr(njShopSelectorSearchQuery)}".` : 'No shops available.'}</div>`
-                : shops.map((shop) => {
-                    const distText = custLoc.geohash && shop.geohash
-                      ? ` · ${getDistanceBetweenGeohashesKm(custLoc.geohash, shop.geohash).toFixed(1)} km`
-                      : ''
-                    const partsText = shop.publicPartCount > 0 ? ` · ${shop.publicPartCount} menu items` : ''
-                    const isVerified = Boolean(shop.verifiedShop) || Number(shop.verifiedCustomerCount || 0) >= 3
-                    const verifiedText = isVerified ? ' · ✓ Verified' : ''
-                    const instantText = shop.instantBookingEnabled ? ' · ⚡ Instant Booking' : ''
-                    const isSelected = shop.shopId === activeSelectedShopId
-                    return `
-                    <div class="part-picker-row part-picker-row-catalogue" style="padding: 10px 12px; cursor: pointer; border: 1px solid var(--border-dark); border-radius: 6px; margin-bottom: 8px; background:${isSelected ? 'rgba(237, 104, 3, 0.08)' : 'transparent'};">
-                      <div class="part-picker-item-body">
-                        <div class="part-picker-catalogue-head">
-                          <div class="part-picker-title"><strong>${escapeHtml(shop.shopName)}</strong>${verifiedText}${instantText}</div>
-                          <div style="font-size: 0.8rem; color: var(--text-secondary);">${shop.openingHours || ''}${distText}${partsText}</div>
-                        </div>
-                      </div>
-                      <div class="part-picker-catalogue-footer" style="justify-content: space-between; align-items: center;">
-                        <button type="button" class="btn btn-${isSelected ? 'primary' : 'secondary'} btn-sm"
-                          data-testid="btn-select-shop-${escapeAttr(shop.shopId)}"
-                          data-shop-id="${escapeAttr(shop.shopId)}">
-                          ${isSelected ? 'Selected' : 'Select Shop'}
-                        </button>
-                        ${shop._bundle && shop.bookingEncryptionPublicKey
-                          ? `<button type="button" class="btn btn-text btn-sm map-shop-chat-btn" data-testid="btn-new-job-chat-${escapeAttr(shop.shopId)}">💬 Chat</button>`
-                          : ''}
-                      </div>
-                    </div>
-                    `
-                  }).join('')}
+              ${renderShopSelectorListHtml(shops, custLoc, activeSelectedShopId, q)}
             </div>
           </div>
         </div>
@@ -1167,7 +1229,7 @@ export function bindNewJobFormEvents(wrapper, ctx) {
       el.querySelector('#btn-new-job-shop-selector-map')?.addEventListener('click', () => {
         njShopSelectorShowMap = !njShopSelectorShowMap
         destroyNjShopMap()
-        renderNewJobShopSelectorPageWithShops(el, getPublicShopsForNewJob())
+        renderNewJobShopSelectorPageWithShops(el, getPublicShopsForNewJob(), { forceShell: true })
       })
 
       el.querySelector('#btn-new-job-shop-selector-loc')?.addEventListener('click', () => {
@@ -1182,45 +1244,40 @@ export function bindNewJobFormEvents(wrapper, ctx) {
         el.appendChild(locPanel)
       })
 
-      el.querySelectorAll('[data-testid^="btn-select-shop-"]').forEach((btn) => {
-        btn.addEventListener('click', () => {
-          const shopId = btn.getAttribute('data-shop-id')
-          const shop = shops.find((s) => s.shopId === shopId)
-          if (shop) {
-            selectBookingShop(shop)
+      const listEl = el.querySelector('#new-job-shop-selector-list')
+      if (listEl) {
+        listEl.addEventListener('click', (e) => {
+          const selectBtn = e.target?.closest?.('[data-testid^="btn-select-shop-"]')
+          if (selectBtn && listEl.contains(selectBtn)) {
+            const shopId = selectBtn.getAttribute('data-shop-id')
+            const shop = latestSelectorShops.find((s) => s.shopId === shopId)
+            if (shop) {
+              selectBookingShop(shop)
+            }
+            return
+          }
+          const chatBtn = e.target?.closest?.('[data-testid^="btn-new-job-chat-"]')
+          if (chatBtn && listEl.contains(chatBtn)) {
+            const shopId = chatBtn.getAttribute('data-testid').replace('btn-new-job-chat-', '')
+            const shop = latestSelectorShops.find((s) => s.shopId === shopId)
+            if (shop) {
+              chatBtn.disabled = true
+              startDirectChatWithShopInline(shop).finally(() => { chatBtn.disabled = false })
+            }
           }
         })
-      })
-
-      el.querySelectorAll('[data-testid^="btn-new-job-chat-"]').forEach((btn) => {
-        btn.addEventListener('click', () => {
-          const shopId = btn.getAttribute('data-testid').replace('btn-new-job-chat-', '')
-          const shop = shops.find((s) => s.shopId === shopId)
-          if (shop) {
-            const btnEl = btn
-            btnEl.disabled = true
-            startDirectChatWithShopInline(shop).finally(() => { btnEl.disabled = false })
-          }
-        })
-      })
+      }
 
       const searchInput = el.querySelector('#new-job-shop-selector-search')
       if (searchInput) {
         searchInput.addEventListener('input', (e) => {
-          const nextValue = e.target.value
-          const cursor = e.target.selectionStart
-          njShopSelectorSearchQuery = nextValue
-          renderNewJobShopSelectorPageWithShops(el, getPublicShopsForNewJob())
-          const refocused = el.querySelector('#new-job-shop-selector-search')
-          if (refocused) {
-            refocused.focus({ preventScroll: true })
-            const pos = typeof cursor === 'number' ? cursor : refocused.value.length
-            try {
-              refocused.setSelectionRange(pos, pos)
-            } catch {
-              // ignore
-            }
-          }
+          njShopSelectorSearchQuery = e.target.value
+          cancelShopSearchDebounce()
+          shopSearchDebounceTimer = setTimeout(() => {
+            shopSearchDebounceTimer = null
+            if (ctx.destroyed) return
+            updateShopSelectorListInPlace(el)
+          }, NEW_JOB_SHOP_SEARCH_DEBOUNCE_MS)
         })
       }
 

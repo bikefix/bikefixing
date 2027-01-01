@@ -1,5 +1,6 @@
 import localFirst, { getStatus } from '../../localFirst.js'
 import {
+  getCustomerDisplayName,
   getCustomerSortKey,
   renderGroupedCustomerResultsHtml,
   bindCustomerPickerNavigation
@@ -8,6 +9,7 @@ import { escapeAttr, escapeHtml } from '../viewUtils.js'
 import { t } from '../../i18n/index.js'
 
 export const DEFAULT_VISIBLE_CUSTOMERS_LIMIT = 40
+const CUSTOMERS_SEARCH_DEBOUNCE_MS = 100
 
 const HEX_COLOR_RE = /^#[0-9a-f]{3,8}$/i
 const PHONE_QUERY_RE = /^[\d\s\-().+]+$/
@@ -201,6 +203,7 @@ export function buildCustomerIndex(
     }
     const entry = {
       customer: c,
+      displayName: getCustomerDisplayName(c),
       sortKey: getCustomerSortKey(c),
       phoneCompact,
       landlineCompact,
@@ -518,6 +521,7 @@ export function renderCustomersListHtml({
 
   const groupedHtml = renderGroupedCustomerResultsHtml(filtered, renderCustomerCard, {
     drillPath: customerDrillPath,
+    customerIndex: index,
     itemsWrapperClass: 'bikes-grid',
     itemsWrapperAttrs: 'data-testid="customers-list"'
   })
@@ -696,13 +700,28 @@ export function bindCustomersPanelEvents(
     })
   }
 
+  if (typeof wrapper._customersSearchCleanup === 'function') {
+    wrapper._customersSearchCleanup()
+  }
+  let searchDebounceTimer = null
+  wrapper._customersSearchCleanup = () => {
+    if (searchDebounceTimer !== null) {
+      clearTimeout(searchDebounceTimer)
+      searchDebounceTimer = null
+    }
+  }
+
   const searchInput = wrapper.querySelector('#customers-search-input')
   if (searchInput) {
     searchInput.addEventListener('input', (e) => {
       const nextQ = e.target.value
       setCustomerSearchQuery(nextQ)
       writeDrillPath([])
-      updateListInPlace()
+      if (searchDebounceTimer !== null) clearTimeout(searchDebounceTimer)
+      searchDebounceTimer = setTimeout(() => {
+        searchDebounceTimer = null
+        updateListInPlace()
+      }, CUSTOMERS_SEARCH_DEBOUNCE_MS)
     })
   }
 

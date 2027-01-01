@@ -22,7 +22,7 @@ import { bindNewJobFormEvents } from './jobs/newJobFormEvents.js'
 import { createJobsViewHelpers } from './jobs/jobsViewHelpers.js'
 import { bindJobsListEvents, bindJobsListCardEvents } from './jobs/jobsListEvents.js'
 import { bindJobsViewSubscriptions } from './jobs/jobsSubscriptions.js'
-import { buildCustomerIndex } from './jobs/CustomersPanel.js'
+import { buildCustomerIndex, filterCustomersList } from './jobs/CustomersPanel.js'
 import { renderReadyMessageModalHtml } from './job/jobDetailHtml.js'
 
 export { renderRoleOnboarding }
@@ -333,10 +333,19 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
     return cachedJobBikeMaps
   }
 
-  function computeDashboardSearchData(role, isShop, roleVisibleJobs, allCustomers, partsCatalogue) {
+  function computeDashboardSearchData(
+    role,
+    isShop,
+    roleVisibleJobs,
+    allCustomers,
+    partsCatalogue,
+    customerIndex = null
+  ) {
+    const chatMatchCache = new Map()
     const getMatchingChatEntries = (job, q) => {
       if (!q || !job || !job.chat || typeof job.chat !== 'object') return []
-      return Object.values(job.chat)
+      if (chatMatchCache.has(job)) return chatMatchCache.get(job)
+      const entries = Object.values(job.chat)
         .filter((entry) => {
           if (!entry || typeof entry !== 'object') return false
           if (entry.type === 'conversation_ended') return false
@@ -346,6 +355,8 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
           return msgText.toLowerCase().includes(q) || sender.toLowerCase().includes(q)
         })
         .sort((a, b) => (Number(b.timestamp || 0) || 0) - (Number(a.timestamp || 0) || 0))
+      chatMatchCache.set(job, entries)
+      return entries
     }
 
     const isPendingApprovalJob = (job) =>
@@ -378,20 +389,6 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
         }
       }
       return true
-    }
-
-    const matchesCustomerSearch = (cust) => {
-      if (!qLower) return false
-      const haystack = [
-        cust.name,
-        cust.phone,
-        cust.email,
-        ...((cust.bikes || []).map((b) => `${b.make || ''} ${b.model || ''}`).filter(Boolean))
-      ]
-        .filter(Boolean)
-        .join(' ')
-        .toLowerCase()
-      return haystack.includes(qLower)
     }
 
     const allPendingApprovalJobs = isShop
@@ -502,7 +499,7 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
     const filteredJobs = isShop && !trimmed ? sortJobsForStatus(rawFilteredJobs, statusFilter) : rawFilteredJobs
 
     const filteredCustomers =
-      isShop && trimmed ? (allCustomers || []).filter(matchesCustomerSearch) : []
+      isShop && trimmed ? filterCustomersList(allCustomers, searchQuery, customerIndex) : []
 
     const filteredParts =
       isShop && trimmed ? filterPartsList(partsCatalogue, searchQuery) : []
@@ -554,6 +551,9 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
     const allBikes = localFirst.getVisibleBikesForRole(role)
     const { bikeById } = getOrBuildJobBikeMaps(role, allBikes, roleVisibleJobs)
     const allCustomers = searchQuery.trim() ? localFirst.getCustomers() : []
+    const customerIndex = searchQuery.trim()
+      ? getOrBuildCustomerIndex(role, allCustomers, allBikes, roleVisibleJobs)
+      : null
     const partsCatalogue = localFirst.getPartsCatalogue()
     const {
       filteredPendingJobs,
@@ -563,7 +563,14 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
       filteredCustomers,
       filteredParts,
       filteredChatMatches
-    } = computeDashboardSearchData(role, isShop, roleVisibleJobs, allCustomers, partsCatalogue)
+    } = computeDashboardSearchData(
+      role,
+      isShop,
+      roleVisibleJobs,
+      allCustomers,
+      partsCatalogue,
+      customerIndex
+    )
     const richSearchCards = searchQuery.trim()
       ? ensureRichSearchCards(() => {
           if (!destroyed && wrapper.isConnected) updateJobsListInPlace()
@@ -572,6 +579,7 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
     listEl.innerHTML = renderJobsListInnerHtml({
       app,
       bikeById,
+      customerIndex,
       filedSearchMatchesCount,
       filteredChatMatches,
       filteredCustomers,
@@ -866,7 +874,7 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
       bikesSectionCollapsed !== null ? bikesSectionCollapsed : allBikes.length > 12
     const allCustomers = showCustomersPanel || showCreateForm || searchQuery.trim() ? localFirst.getCustomers() : []
     const customerIndex =
-      showCustomersPanel || showCreateForm
+      showCustomersPanel || showCreateForm || searchQuery.trim()
         ? getOrBuildCustomerIndex(role, allCustomers, allBikes, allJobsAll)
         : null
     cachedCustomers = allCustomers
@@ -897,7 +905,14 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
       filteredCustomers,
       filteredParts,
       filteredChatMatches
-    } = computeDashboardSearchData(role, isShop, roleVisibleJobs, allCustomers, partsCatalogue)
+    } = computeDashboardSearchData(
+      role,
+      isShop,
+      roleVisibleJobs,
+      allCustomers,
+      partsCatalogue,
+      customerIndex
+    )
 
     wrapper.classList.toggle('jobs-view-booking-page', Boolean(showCreateForm))
 

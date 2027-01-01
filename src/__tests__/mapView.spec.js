@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { describe, it, expect, beforeEach } from 'vitest'
+import { describe, it, expect, beforeEach, vi } from 'vitest'
 import localFirst from '../localFirst.js'
 import { resetTestEnv } from './testSetup.js'
 import { matchRoute } from '../router/index.js'
@@ -117,8 +117,14 @@ describe('Rider Map Page (/map) & Top Nav Map Icon', () => {
 
     // Filter by shop name or phone number
     const searchInput = container.querySelector('[data-testid="map-search-input"]')
-    searchInput.value = '01502515641'
-    searchInput.dispatchEvent(new Event('input', { bubbles: true }))
+    vi.useFakeTimers()
+    try {
+      searchInput.value = '01502515641'
+      searchInput.dispatchEvent(new Event('input', { bubbles: true }))
+      vi.advanceTimersByTime(180)
+    } finally {
+      vi.useRealTimers()
+    }
     expect(container.querySelectorAll('[data-testid="map-directory-shop-card"]').length).toBe(1)
     expect(container.textContent).toContain('Mandarin Cycles Lowestoft')
 

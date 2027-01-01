@@ -642,13 +642,20 @@ describe('Parts Catalogue, Pictures & Storefront Pages — parts UI, pricing & j
       cleanup2()
       el2.remove()
 
-      // 5. Cancelling clears the #draft fragment too
+      // 5. Cancelling clears the #draft fragment too; URL hash writes on trailing-edge debounce
       window.history.replaceState(null, '', '/jobs/new')
       const el3 = document.createElement('div')
       document.body.appendChild(el3)
       const cleanup3 = renderJobsView(el3, {}, {}, { section: 'new-job' })
-      setInput(el3, '#new-bike-make', 'Canyon')
-      expect(window.location.hash).toBe('#draft?make=Canyon')
+      vi.useFakeTimers()
+      try {
+        setInput(el3, '#new-bike-make', 'Canyon')
+        expect(window.location.hash).toBe('')
+        vi.advanceTimersByTime(350)
+        expect(window.location.hash).toBe('#draft?make=Canyon')
+      } finally {
+        vi.useRealTimers()
+      }
       el3.querySelector('#btn-cancel-create').click()
       expect(window.location.hash).toBe('')
       cleanup3()
@@ -1022,6 +1029,76 @@ describe('Parts Catalogue, Pictures & Storefront Pages — parts UI, pricing & j
     } finally {
       cleanup()
       container.remove()
+    }
+  })
+
+  it('updates new-job shop selector search results in-place without recreating the input', async () => {
+    localFirst.setRole('shop', {
+      displayName: 'Alpha Owner',
+      shopName: 'Alpha Cycles',
+      currency: 'GBP',
+      geohash: 'gcpvj0du',
+      openingHours: 'Mon-Fri 09:00-17:00'
+    })
+    await localFirst.savePart({
+      id: 'p_sel_alpha',
+      title: 'Alpha Tune',
+      itemPrice: 0,
+      labourPrice: 25,
+      customerSelectable: true
+    })
+    const alphaBundle = await localFirst.buildPublicShopShareBundle()
+
+    localStorage.clear()
+    localFirst.resetState()
+    localFirst.setRole('shop', {
+      displayName: 'Beta Owner',
+      shopName: 'Beta Bikes',
+      currency: 'GBP',
+      geohash: 'gcpvj0du',
+      openingHours: 'Mon-Fri 09:00-17:00'
+    })
+    await localFirst.savePart({
+      id: 'p_sel_beta',
+      title: 'Beta Tune',
+      itemPrice: 0,
+      labourPrice: 30,
+      customerSelectable: true
+    })
+    const betaBundle = await localFirst.buildPublicShopShareBundle()
+
+    localStorage.clear()
+    localFirst.resetState()
+    localFirst.setRole('customer', { displayName: 'Rider' })
+
+    const el = document.createElement('div')
+    document.body.appendChild(el)
+    const cleanup = renderJobsView(
+      el,
+      {
+        getPublicShops(cb) {
+          cb([alphaBundle, betaBundle])
+          return () => {}
+        }
+      },
+      {},
+      { section: 'new-job' }
+    )
+    vi.useFakeTimers()
+    try {
+      const searchEl = el.querySelector('#new-job-shop-selector-search')
+      expect(searchEl).not.toBeNull()
+      searchEl.value = 'Beta'
+      searchEl.dispatchEvent(new Event('input', { bubbles: true }))
+      vi.advanceTimersByTime(150)
+      expect(el.querySelector('#new-job-shop-selector-search')).toBe(searchEl)
+      const listText = el.querySelector('#new-job-shop-selector-list').textContent
+      expect(listText).toContain('Beta Bikes')
+      expect(listText).not.toContain('Alpha Cycles')
+    } finally {
+      vi.useRealTimers()
+      cleanup()
+      el.remove()
     }
   })
 })

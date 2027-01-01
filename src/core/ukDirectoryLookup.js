@@ -270,6 +270,8 @@ export function attachShopDirectoryAssist({
   let lastAutoFilledGeohash = ''
   let lastAutoGuessedName = ''
   let blurTimer = null
+  let nameSearchTimer = null
+  const DIRECTORY_SEARCH_DEBOUNCE_MS = 100
   let destroyed = false
 
   const getShops = async () => {
@@ -444,10 +446,25 @@ export function attachShopDirectoryAssist({
     if (shopNameInput.value.trim() !== lastAutoGuessedName) {
       lastAutoGuessedName = ''
     }
-    renderNameSuggestions()
+    if (nameSearchTimer) {
+      clearTimeout(nameSearchTimer)
+      nameSearchTimer = null
+    }
+    if (shopNameInput.value.trim().length < 2) {
+      renderNameSuggestions()
+      return
+    }
+    nameSearchTimer = setTimeout(() => {
+      nameSearchTimer = null
+      if (!destroyed) renderNameSuggestions()
+    }, DIRECTORY_SEARCH_DEBOUNCE_MS)
   }
 
   const onNameBlur = async () => {
+    if (nameSearchTimer) {
+      clearTimeout(nameSearchTimer)
+      nameSearchTimer = null
+    }
     const query = shopNameInput.value.trim()
     if (query.length >= 2 && canAutoFillLocation()) {
       const list = await getShops()
@@ -499,6 +516,7 @@ export function attachShopDirectoryAssist({
     destroy: () => {
       destroyed = true
       if (blurTimer) clearTimeout(blurTimer)
+      if (nameSearchTimer) clearTimeout(nameSearchTimer)
       shopNameInput.removeEventListener('input', onNameInput)
       shopNameInput.removeEventListener('blur', onNameBlur)
       geohashInput?.removeEventListener('input', onGeohashInput)

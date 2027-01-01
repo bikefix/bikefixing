@@ -412,10 +412,26 @@ export function bindShopPagesEvents(
         })
     })
 
+    let imgProcessTimer = null
+    const scheduleReprocessShopImg = () => {
+      if (imgProcessTimer !== null) clearTimeout(imgProcessTimer)
+      imgProcessTimer = setTimeout(() => {
+        imgProcessTimer = null
+        reprocessShopImg()
+      }, 150)
+    }
+    const flushReprocessShopImg = () => {
+      if (imgProcessTimer !== null) {
+        clearTimeout(imgProcessTimer)
+        imgProcessTimer = null
+      }
+      reprocessShopImg()
+    }
+
     ;[aspectEl, grayEl, customWEl, customHEl, focusXEl, focusYEl].forEach((ctrl) => {
       if (ctrl) {
-        ctrl.addEventListener('input', reprocessShopImg)
-        ctrl.addEventListener('change', reprocessShopImg)
+        ctrl.addEventListener('input', scheduleReprocessShopImg)
+        ctrl.addEventListener('change', flushReprocessShopImg)
       }
     })
   }

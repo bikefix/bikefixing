@@ -220,13 +220,16 @@ export function bindJobsDashboardEvents(wrapper, ctx) {
     }
 
     bindPartsCatalogueEvents(wrapper, {
+      app: ctx.app,
       getEditingPartId: () => ctx.editingPartId,
       setEditingPartId: (id) => {
         ctx.editingPartId = id
       },
+      getPartsSearchQuery: () => ctx.partsSearchQuery,
       setPartsSearchQuery: (q) => {
         ctx.partsSearchQuery = q
       },
+      getPartsCatPath: () => ctx.partsCatPath,
       setPartsCatPath: (p) => {
         ctx.partsCatPath = p
       },

@@ -185,6 +185,18 @@ export function bindJobsViewSubscriptions(wrapper, ctx, helpers) {
       ctx.newJobFormCleanup()
       ctx.newJobFormCleanup = null
     }
+    if (typeof wrapper._partsCatalogueCleanup === 'function') {
+      wrapper._partsCatalogueCleanup()
+      wrapper._partsCatalogueCleanup = null
+    }
+    if (typeof wrapper._customersSearchCleanup === 'function') {
+      wrapper._customersSearchCleanup()
+      wrapper._customersSearchCleanup = null
+    }
+    if (typeof ctx.jobsSearchCleanup === 'function') {
+      ctx.jobsSearchCleanup()
+      ctx.jobsSearchCleanup = null
+    }
     unsub()
     if (typeof ctx.unsubPublicShops === 'function') ctx.unsubPublicShops()
     if (ctx.pointerResetTimer) {

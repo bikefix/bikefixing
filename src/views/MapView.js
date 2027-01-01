@@ -33,6 +33,7 @@ import {
 } from '../core/riderShareLinks.js'
 
 const MAX_DIRECTORY_LIST_ITEMS = 30
+const MAP_SEARCH_DEBOUNCE_MS = 150
 
 const ICON_LINK_SVG =
   '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"></path><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"></path></svg>'
@@ -248,6 +249,8 @@ export function renderMapView(container, app) {
     Array.isArray(app?.ukDirectoryShops) ? ['__preloaded__'] : []
   )
   let searchQuery = ''
+  let searchDebounceTimer = null
+  let dirPinsCanvasRenderer = null
   let showLocationPanel = false
   let locationStatusMsg = ''
   let autoDownloadedThisVisit = false
@@ -524,8 +527,14 @@ export function renderMapView(container, app) {
       searchInput.setAttribute('data-testid', 'map-search-input')
       searchInput.addEventListener('input', (e) => {
         searchQuery = e.target.value
-        syncMapMarkers()
-        renderResultsLists()
+        if (searchDebounceTimer !== null) clearTimeout(searchDebounceTimer)
+        searchDebounceTimer = setTimeout(() => {
+          searchDebounceTimer = null
+          if (destroyed) return
+          const filtered = getFilteredData()
+          syncMapMarkers(filtered)
+          renderResultsLists(filtered)
+        }, MAP_SEARCH_DEBOUNCE_MS)
       })
       toolbarEl.appendChild(searchInput)
     }
@@ -733,7 +742,7 @@ export function renderMapView(container, app) {
     })
   }
 
-  function syncMapMarkers() {
+  function syncMapMarkers(precomputedData = null) {
     const custLoc = localFirst.getCustomerLocation()
     if (custLoc.geohash) {
       mapCanvasEl.setAttribute('data-center-geohash', custLoc.geohash)
@@ -741,7 +750,7 @@ export function renderMapView(container, app) {
       mapCanvasEl.removeAttribute('data-center-geohash')
     }
 
-    const { activeShops, directoryPins } = getFilteredData()
+    const { activeShops, directoryPins } = precomputedData || getFilteredData()
     summaryEl.textContent = t('home.map_directory_summary', {
       activeCount: activeShops.length,
       dirCount: directoryPins.length
@@ -766,7 +775,10 @@ export function renderMapView(container, app) {
       }
     }
 
-    const canvasRenderer = L.canvas({ padding: 0.5 })
+    if (!dirPinsCanvasRenderer) {
+      dirPinsCanvasRenderer = L.canvas({ padding: 0.5 })
+    }
+    const canvasRenderer = dirPinsCanvasRenderer
     decodedDirPinsForClick = directoryPins.map((d) => {
       const b = decodeGeohashBounds(d.geohash)
       return {
@@ -2447,8 +2459,8 @@ export function renderMapView(container, app) {
     return popupEl
   }
 
-  function renderResultsLists() {
-    const { activeShops, directoryPins } = getFilteredData()
+  function renderResultsLists(precomputedData = null) {
+    const { activeShops, directoryPins } = precomputedData || getFilteredData()
     resultsEl.innerHTML = ''
 
     if (activeShops.length === 0 && directoryPins.length === 0) {
@@ -2838,6 +2850,11 @@ export function renderMapView(container, app) {
 
   return () => {
     destroyed = true
+    if (searchDebounceTimer !== null) {
+      clearTimeout(searchDebounceTimer)
+      searchDebounceTimer = null
+    }
+    dirPinsCanvasRenderer = null
     if (typeof window !== 'undefined') {
       window.removeEventListener('hashchange', onHashChange)
     }

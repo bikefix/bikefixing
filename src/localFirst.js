@@ -137,6 +137,9 @@ class LocalFirstCore extends EventTarget {
     this._lastKnownJobServiceIds = new Map()
     this._lastLoadedWorkshopJson = null
     this._lastLoadedRiderJson = null
+    this._cachedNonStateLsChars = null
+    this._cachedNonStateLsLen = null
+    this._cachedNonStateLsAt = 0
     this._suppressPlacesSync = false
     this._ensurePlacesSyncSubscription()
     this._setupNotificationService()
@@ -357,6 +360,9 @@ class LocalFirstCore extends EventTarget {
     this._lastLoadedRawJson = null
     this._lastLoadedWorkshopJson = null
     this._lastLoadedRiderJson = null
+    this._cachedNonStateLsChars = null
+    this._cachedNonStateLsLen = null
+    this._cachedNonStateLsAt = 0
     this._lastKnownJobServiceIds = new Map()
     this._suppressPlacesSync = true
     try {
@@ -1882,24 +1888,65 @@ class LocalFirstCore extends EventTarget {
     const payload = targetDomain === 'rider' ? this.getRiderPayload() : this.getWorkshopPayload()
     const payloadStr = JSON.stringify(payload)
 
-    const estimatedBytes =
-      this.activeStorageEngine === 'indexedDB' &&
-      payloadStr.length * 2 >= this.localStorageQuotaThresholdBytes
-        ? payloadStr.length * 2
-        : this.getLocalStorageUsageBytes(payloadStr, storageKey)
+    const payloadBytes = payloadStr.length * 2
+    let estimatedBytes
+    if (payloadBytes >= this.localStorageQuotaThresholdBytes) {
+      estimatedBytes = payloadBytes
+    } else if (
+      typeof localStorage !== 'undefined' &&
+      this.localStorageQuotaThresholdBytes >= 1024 * 1024 &&
+      this._cachedNonStateLsChars !== null &&
+      this._cachedNonStateLsLen === localStorage.length &&
+      Date.now() - this._cachedNonStateLsAt < 30000
+    ) {
+      const otherKey =
+        storageKey === STORAGE_KEYS.RIDER_STATE
+          ? STORAGE_KEYS.WORKSHOP_STATE
+          : STORAGE_KEYS.RIDER_STATE
+      const otherJson =
+        storageKey === STORAGE_KEYS.RIDER_STATE
+          ? this._lastLoadedWorkshopJson
+          : this._lastLoadedRiderJson
+      const fastBytes =
+        (storageKey.length +
+          payloadStr.length +
+          (otherJson ? otherKey.length + otherJson.length : 0) +
+          this._cachedNonStateLsChars) *
+        2
+      if (fastBytes < this.localStorageQuotaThresholdBytes * 0.85) {
+        estimatedBytes = fastBytes
+      } else {
+        const usage = this.measureLocalStorageUsage(payloadStr, storageKey)
+        estimatedBytes = usage.totalBytes
+        this._cachedNonStateLsChars = usage.nonStateChars
+        this._cachedNonStateLsLen = usage.keyCount
+        this._cachedNonStateLsAt = Date.now()
+      }
+    } else if (typeof this.measureLocalStorageUsage === 'function') {
+      const usage = this.measureLocalStorageUsage(payloadStr, storageKey)
+      estimatedBytes = usage.totalBytes
+      this._cachedNonStateLsChars = usage.nonStateChars
+      this._cachedNonStateLsLen = usage.keyCount
+      this._cachedNonStateLsAt = Date.now()
+    } else {
+      estimatedBytes = this.getLocalStorageUsageBytes(payloadStr, storageKey)
+    }
     const isRunningOutOfSpace = estimatedBytes >= this.localStorageQuotaThresholdBytes
 
     if (this.activeStorageEngine === 'localStorage' && isRunningOutOfSpace) {
       this.autoMigrateToIndexedDB(payloadStr, 'low_space_threshold', storageKey)
     } else {
       let quotaTriggeredMigration = false
+      let wroteToLocalStorage = false
       if (typeof localStorage !== 'undefined') {
         if (!isRunningOutOfSpace) {
           try {
             localStorage.setItem(storageKey, payloadStr)
             localStorage.setItem(STORAGE_KEYS.ACTIVE_STORAGE_ENGINE, this.activeStorageEngine)
+            wroteToLocalStorage = true
             if (targetDomain === 'rider') this._lastLoadedRiderJson = payloadStr
             else this._lastLoadedWorkshopJson = payloadStr
+            this._cachedNonStateLsLen = localStorage.length
           } catch (e) {
             if (this.activeStorageEngine === 'localStorage' || this.isQuotaExceededError(e)) {
               quotaTriggeredMigration = true
@@ -1912,6 +1959,7 @@ class LocalFirstCore extends EventTarget {
           try {
             localStorage.removeItem(storageKey)
             localStorage.setItem(STORAGE_KEYS.ACTIVE_STORAGE_ENGINE, 'indexedDB')
+            this._cachedNonStateLsLen = localStorage.length
           } catch {
             // ignore
           }
@@ -1919,13 +1967,15 @@ class LocalFirstCore extends EventTarget {
       }
       if (!quotaTriggeredMigration) {
         const driver = this.getDriver()
-        driver.setItem(storageKey, payloadStr, payload).catch((err) => {
-          if (this.activeStorageEngine === 'localStorage' && this.isQuotaExceededError(err)) {
-            this.autoMigrateToIndexedDB(payloadStr, 'quota_exceeded', storageKey)
-          } else {
-            logger.error('Failed to save state to driver:', err)
-          }
-        })
+        if (!(driver === this.LocalStorageDriver && wroteToLocalStorage)) {
+          driver.setItem(storageKey, payloadStr, payload).catch((err) => {
+            if (this.activeStorageEngine === 'localStorage' && this.isQuotaExceededError(err)) {
+              this.autoMigrateToIndexedDB(payloadStr, 'quota_exceeded', storageKey)
+            } else {
+              logger.error('Failed to save state to driver:', err)
+            }
+          })
+        }
       }
     }
 

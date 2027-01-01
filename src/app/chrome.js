@@ -8,7 +8,7 @@ import {
   renderContextNavigationMenu
 } from '../views/contextNavigation.js'
 import { renderStatusIconSvg } from './appHelpers.js'
-import { t, tn } from '../i18n/index.js'
+import { getLocale, t, tn } from '../i18n/index.js'
 import riderNavigation from '../core/riderNavigation.js'
 import { mountRiderNavOverlay } from '../views/RiderNavOverlay.js'
 
@@ -134,6 +134,7 @@ export function mountAppChrome(root, app) {
     const contextMenuEl = root.querySelector('[data-testid="nav-more-menu"]')
     let contextMenuOpen = false
     let contextMenuSignature = ''
+    let lastStatusIconsSignature = ''
     let contextMenuPointerActive = false
     let pendingContextMenuSync = false
     const activeContextMenuActions = new Map()
@@ -224,33 +225,37 @@ export function mountAppChrome(root, app) {
           getJobPageStatus(pathname) ||
           localFirst.getLastShopStatusTab?.() ||
           'Booked'
-        statusIconsEl.replaceChildren(
-          ...staffNavigation.items.map((item) => {
-            const link = document.createElement('a')
-            const slug = item.status
-              .replace(/([a-z])([A-Z])/g, '$1-$2')
-              .toLowerCase()
-            link.className = 'btn btn-secondary btn-sm status-nav-icon-link'
-            link.href = preserveEmulatorQuery(
-              `/jobs?status=${encodeURIComponent(item.status)}`
-            )
-            link.setAttribute('data-testid', `nav-status-${slug}`)
-            link.setAttribute(
-              'aria-label',
-              `${item.label}: ${tn('status.jobs_count', item.count)}`
-            )
-            link.title = `${item.label} (${item.count})`
-            if (item.status === activeStatus) link.setAttribute('aria-current', 'page')
-            link.insertAdjacentHTML('afterbegin', renderStatusIconSvg(item.status))
-            const badge = document.createElement('span')
-            badge.className = 'status-nav-badge'
-            badge.setAttribute('aria-hidden', 'true')
-            badge.textContent = String(item.count)
-            badge.hidden = item.count === 0
-            link.appendChild(badge)
-            return link
-          })
-        )
+        const nextStatusIconsSignature = `${getLocale()}|${activeStatus}|${staffNavigation.items.map((i) => `${i.status}:${i.count}:${i.label}`).join(',')}`
+        if (nextStatusIconsSignature !== lastStatusIconsSignature) {
+          lastStatusIconsSignature = nextStatusIconsSignature
+          statusIconsEl.replaceChildren(
+            ...staffNavigation.items.map((item) => {
+              const link = document.createElement('a')
+              const slug = item.status
+                .replace(/([a-z])([A-Z])/g, '$1-$2')
+                .toLowerCase()
+              link.className = 'btn btn-secondary btn-sm status-nav-icon-link'
+              link.href = preserveEmulatorQuery(
+                `/jobs?status=${encodeURIComponent(item.status)}`
+              )
+              link.setAttribute('data-testid', `nav-status-${slug}`)
+              link.setAttribute(
+                'aria-label',
+                `${item.label}: ${tn('status.jobs_count', item.count)}`
+              )
+              link.title = `${item.label} (${item.count})`
+              if (item.status === activeStatus) link.setAttribute('aria-current', 'page')
+              link.insertAdjacentHTML('afterbegin', renderStatusIconSvg(item.status))
+              const badge = document.createElement('span')
+              badge.className = 'status-nav-badge'
+              badge.setAttribute('aria-hidden', 'true')
+              badge.textContent = String(item.count)
+              badge.hidden = item.count === 0
+              link.appendChild(badge)
+              return link
+            })
+          )
+        }
       }
       if (jobsNavEl) {
         jobsNavEl.setAttribute('aria-label', t('nav.open_bikefix_jobs'))

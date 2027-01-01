@@ -15,6 +15,106 @@ import {
 } from '../viewUtils.js'
 import { t } from '../../i18n/index.js'
 
+const PARTS_SEARCH_DEBOUNCE_MS = 100
+const PARTS_MD_PREVIEW_DEBOUNCE_MS = 100
+
+function renderPartsCatalogueTableInnerHtml({
+  filteredParts,
+  q,
+  partsSearchQuery,
+  partsCatPath = '',
+  app
+}) {
+  return filteredParts.length === 0
+    ? `<div class="panel-hint" style="margin:0;">${escapeHtml(
+        q ? t('parts.no_match', { query: partsSearchQuery }) : t('parts.empty_list')
+      )}</div>`
+    : renderGroupedPartResultsHtml(
+        filteredParts,
+        (p) => {
+          const weightLabel =
+            p.weight !== undefined && p.weight !== '' ? `Weight ${p.weight}` : ''
+          const priv = localFirst.getPrivatePart(p.id)
+          const privBits = priv
+            ? [
+                priv.lastOrder ? `Last ordered: ${priv.lastOrder}` : '',
+                priv.orderedBy ? `By: ${priv.orderedBy}` : '',
+                priv.internalNotes ? priv.internalNotes : ''
+              ]
+                .filter(Boolean)
+                .join(' · ')
+            : ''
+          const safePartImg = sanitizePartImageSrc(p.image)
+          const priceHtml = formatPartPriceHtml(p, app, { includeTotal: true })
+          return `
+                    <div class="part-picker-row part-picker-row-catalogue" data-catalogue-part-id="${escapeAttr(p.id)}">
+                      <div class="part-picker-item-body">
+                        ${
+                          safePartImg
+                            ? `<img
+                                src="${escapeAttr(safePartImg)}"
+                                alt="${escapeAttr(p.title || 'Part photo')}"
+                                data-testid="catalogue-part-thumb-${escapeAttr(p.id)}"
+                                class="part-picker-thumb"
+                                loading="lazy"
+                                decoding="async"
+                                onerror="this.style.display='none'"
+                              />`
+                            : ''
+                        }
+                        <div class="part-picker-info">
+                          <div class="part-picker-catalogue-head">
+                            <div class="part-picker-title"><strong>${escapeAttr(p.title)}</strong></div>
+                            <div class="part-picker-catalogue-actions">
+                              <button
+                                type="button"
+                                class="btn btn-text btn-sm part-picker-icon-btn"
+                                data-edit-catalogue-part="${escapeAttr(p.id)}"
+                                data-testid="btn-edit-part-${escapeAttr(p.id)}"
+                                aria-label="Edit ${escapeAttr(p.title)}"
+                                title="Edit part"
+                              >
+                                <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="display:block;">
+                                  <path d="M12 20h9"></path>
+                                  <path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"></path>
+                                </svg>
+                              </button>
+                              <button
+                                type="button"
+                                class="btn btn-text btn-sm part-picker-icon-btn"
+                                data-delete-catalogue-part="${escapeAttr(p.id)}"
+                                aria-label="Delete ${escapeAttr(p.title)}"
+                                title="Delete part"
+                              >&times;</button>
+                            </div>
+                          </div>
+                          ${weightLabel ? `<span class="part-picker-meta">${escapeAttr(weightLabel)}</span>` : ''}
+                          ${
+                            privBits
+                              ? `<span class="part-picker-meta" data-testid="catalogue-private-part-${escapeAttr(p.id)}">Private: ${escapeAttr(privBits)}</span>`
+                              : ''
+                          }
+                        </div>
+                      </div>
+                      <div class="part-picker-catalogue-footer">
+                        ${priceHtml ? `<span class="part-picker-price">${priceHtml}</span>` : '<span></span>'}
+                        <label class="part-picker-menu-toggle" title="${escapeAttr(t('parts.show_on_menu'))}">
+                          <input
+                            type="checkbox"
+                            data-toggle-customer-part="${escapeAttr(p.id)}"
+                            data-testid="toggle-customer-part-${escapeAttr(p.id)}"
+                            ${p.customerSelectable ? 'checked' : ''}
+                          />
+                          <span>${escapeHtml(p.customerSelectable ? t('parts.menu_badge') : t('parts.shop_badge'))}</span>
+                        </label>
+                      </div>
+                    </div>
+                  `
+        },
+        { catPath: partsCatPath }
+      )
+}
+
 export function renderPartsCatalogueHtml({
   partsCatalogue,
   shopOwnerName,
@@ -33,7 +133,7 @@ export function renderPartsCatalogueHtml({
     <div class="card edit-card jobs-panel" data-testid="parts-catalogue-panel">
       <div class="card-title job-card-header">
         <div>
-          <h2>${escapeHtml(t('nav.parts'))} (${q ? `${filteredParts.length} / ${partsCatalogue.length}` : partsCatalogue.length})</h2>
+          <h2>${escapeHtml(t('nav.parts'))} (<span data-testid="parts-catalogue-count">${q ? `${filteredParts.length} / ${partsCatalogue.length}` : partsCatalogue.length}</span>)</h2>
           <span class="local-badge">${escapeHtml(t('parts.staff_only'))} &bull; ${escapeHtml(shopLabel)}</span>
         </div>
         <button type="button" id="btn-close-parts-catalogue" class="btn btn-text btn-sm">${escapeHtml(t('common.close'))}</button>
@@ -234,96 +334,13 @@ export function renderPartsCatalogueHtml({
           />
         </div>
         <div class="part-picker-results" data-testid="parts-catalogue-table" style="max-height: 440px;">
-          ${
-            filteredParts.length === 0
-              ? `<div class="panel-hint" style="margin:0;">${escapeHtml(
-                  q ? t('parts.no_match', { query: partsSearchQuery }) : t('parts.empty_list')
-                )}</div>`
-              : renderGroupedPartResultsHtml(
-                  filteredParts,
-                  (p) => {
-                    const weightLabel =
-                      p.weight !== undefined && p.weight !== '' ? `Weight ${p.weight}` : ''
-                    const priv = localFirst.getPrivatePart(p.id)
-                    const privBits = priv
-                      ? [
-                          priv.lastOrder ? `Last ordered: ${priv.lastOrder}` : '',
-                          priv.orderedBy ? `By: ${priv.orderedBy}` : '',
-                          priv.internalNotes ? priv.internalNotes : ''
-                        ]
-                          .filter(Boolean)
-                          .join(' · ')
-                      : ''
-                    const safePartImg = sanitizePartImageSrc(p.image)
-                    const priceHtml = formatPartPriceHtml(p, app, { includeTotal: true })
-                    return `
-                    <div class="part-picker-row part-picker-row-catalogue" data-catalogue-part-id="${escapeAttr(p.id)}">
-                      <div class="part-picker-item-body">
-                        ${
-                          safePartImg
-                            ? `<img
-                                src="${escapeAttr(safePartImg)}"
-                                alt="${escapeAttr(p.title || 'Part photo')}"
-                                data-testid="catalogue-part-thumb-${escapeAttr(p.id)}"
-                                class="part-picker-thumb"
-                                loading="lazy"
-                                decoding="async"
-                                onerror="this.style.display='none'"
-                              />`
-                            : ''
-                        }
-                        <div class="part-picker-info">
-                          <div class="part-picker-catalogue-head">
-                            <div class="part-picker-title"><strong>${escapeAttr(p.title)}</strong></div>
-                            <div class="part-picker-catalogue-actions">
-                              <button
-                                type="button"
-                                class="btn btn-text btn-sm part-picker-icon-btn"
-                                data-edit-catalogue-part="${escapeAttr(p.id)}"
-                                data-testid="btn-edit-part-${escapeAttr(p.id)}"
-                                aria-label="Edit ${escapeAttr(p.title)}"
-                                title="Edit part"
-                              >
-                                <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="display:block;">
-                                  <path d="M12 20h9"></path>
-                                  <path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"></path>
-                                </svg>
-                              </button>
-                              <button
-                                type="button"
-                                class="btn btn-text btn-sm part-picker-icon-btn"
-                                data-delete-catalogue-part="${escapeAttr(p.id)}"
-                                aria-label="Delete ${escapeAttr(p.title)}"
-                                title="Delete part"
-                              >&times;</button>
-                            </div>
-                          </div>
-                          ${weightLabel ? `<span class="part-picker-meta">${escapeAttr(weightLabel)}</span>` : ''}
-                          ${
-                            privBits
-                              ? `<span class="part-picker-meta" data-testid="catalogue-private-part-${escapeAttr(p.id)}">Private: ${escapeAttr(privBits)}</span>`
-                              : ''
-                          }
-                        </div>
-                      </div>
-                      <div class="part-picker-catalogue-footer">
-                        ${priceHtml ? `<span class="part-picker-price">${priceHtml}</span>` : '<span></span>'}
-                        <label class="part-picker-menu-toggle" title="${escapeAttr(t('parts.show_on_menu'))}">
-                          <input
-                            type="checkbox"
-                            data-toggle-customer-part="${escapeAttr(p.id)}"
-                            data-testid="toggle-customer-part-${escapeAttr(p.id)}"
-                            ${p.customerSelectable ? 'checked' : ''}
-                          />
-                          <span>${escapeHtml(p.customerSelectable ? t('parts.menu_badge') : t('parts.shop_badge'))}</span>
-                        </label>
-                      </div>
-                    </div>
-                  `
-                  },
-                  { catPath: partsCatPath }
-                )
-          }
+          ${renderPartsCatalogueTableInnerHtml({
+            filteredParts,
+            q,
+            partsSearchQuery,
+            partsCatPath,
+            app
+          })}
         </div>
       </div>
     </div>
@@ -333,21 +350,101 @@ export function renderPartsCatalogueHtml({
 export function bindPartsCatalogueEvents(
   wrapper,
   {
+    app = null,
     getEditingPartId,
     setEditingPartId,
+    getPartsSearchQuery = null,
     setPartsSearchQuery,
+    getPartsCatPath = null,
     setPartsCatPath,
     onClose,
     setBanner,
     render
   }
 ) {
+  if (typeof wrapper._partsCatalogueCleanup === 'function') {
+    wrapper._partsCatalogueCleanup()
+  }
+  let searchDebounceTimer = null
+  let mdPreviewDebounceTimer = null
+  let fallbackSearchQuery = ''
+  let fallbackCatPath = ''
+  wrapper._partsCatalogueCleanup = () => {
+    if (searchDebounceTimer !== null) {
+      clearTimeout(searchDebounceTimer)
+      searchDebounceTimer = null
+    }
+    if (mdPreviewDebounceTimer !== null) {
+      clearTimeout(mdPreviewDebounceTimer)
+      mdPreviewDebounceTimer = null
+    }
+  }
+  const readSearchQuery = () =>
+    typeof getPartsSearchQuery === 'function' ? String(getPartsSearchQuery() ?? '') : fallbackSearchQuery
+  const readCatPath = () =>
+    typeof getPartsCatPath === 'function' ? String(getPartsCatPath() ?? '') : fallbackCatPath
+
   const partsTableEl = wrapper.querySelector('[data-testid="parts-catalogue-table"]')
+  const updatePartsTableInPlace = () => {
+    if (!partsTableEl) return
+    const partsCatalogue = localFirst.getPartsCatalogue()
+    const partsSearchQuery = readSearchQuery()
+    const q = partsSearchQuery.trim()
+    const filteredParts = filterPartsList(partsCatalogue, q)
+    const countEl = wrapper.querySelector('[data-testid="parts-catalogue-count"]')
+    if (countEl) {
+      countEl.textContent = q
+        ? `${filteredParts.length} / ${partsCatalogue.length}`
+        : String(partsCatalogue.length)
+    }
+    partsTableEl.innerHTML = renderPartsCatalogueTableInnerHtml({
+      filteredParts,
+      q,
+      partsSearchQuery,
+      partsCatPath: readCatPath(),
+      app
+    })
+  }
   if (partsTableEl) {
     bindPartPickerNavigation(partsTableEl, (nextPath) => {
+      fallbackCatPath = nextPath || ''
       if (typeof setPartsCatPath === 'function') setPartsCatPath(nextPath)
-      render()
+      updatePartsTableInPlace()
     })
+    if (partsTableEl._partsTableChangeHandler) {
+      partsTableEl.removeEventListener('change', partsTableEl._partsTableChangeHandler)
+    }
+    partsTableEl._partsTableChangeHandler = (e) => {
+      const cb = e.target?.closest?.('[data-toggle-customer-part]')
+      if (!cb || !partsTableEl.contains(cb)) return
+      const partId = cb.getAttribute('data-toggle-customer-part') || ''
+      if (!partId) return
+      localFirst.togglePartCustomerSelectable(partId).then(() => {
+        render()
+      })
+    }
+    partsTableEl.addEventListener('change', partsTableEl._partsTableChangeHandler)
+
+    if (partsTableEl._partsTableClickHandler) {
+      partsTableEl.removeEventListener('click', partsTableEl._partsTableClickHandler)
+    }
+    partsTableEl._partsTableClickHandler = (e) => {
+      const editBtn = e.target?.closest?.('[data-edit-catalogue-part]')
+      if (editBtn && partsTableEl.contains(editBtn)) {
+        const partId = editBtn.getAttribute('data-edit-catalogue-part')
+        setEditingPartId(getEditingPartId() === partId ? null : partId)
+        render()
+        return
+      }
+      const delBtn = e.target?.closest?.('[data-delete-catalogue-part]')
+      if (delBtn && partsTableEl.contains(delBtn)) {
+        const partId = delBtn.getAttribute('data-delete-catalogue-part')
+        if (getEditingPartId() === partId) setEditingPartId(null)
+        localFirst.deletePart(partId)
+        render()
+      }
+    }
+    partsTableEl.addEventListener('click', partsTableEl._partsTableClickHandler)
   }
   const closePartsBtn = wrapper.querySelector('#btn-close-parts-catalogue')
   if (closePartsBtn) {
@@ -559,10 +656,14 @@ export function bindPartsCatalogueEvents(
   }
   if (catMdTextarea && catMdPreview) {
     catMdTextarea.addEventListener('input', () => {
-      const mdVal = catMdTextarea.value.trim()
-      catMdPreview.innerHTML = mdVal
-        ? renderSafeMarkdown(mdVal)
-        : '<span class="panel-hint" style="margin:0;">Preview will appear here as you type Markdown above.</span>'
+      if (mdPreviewDebounceTimer !== null) clearTimeout(mdPreviewDebounceTimer)
+      mdPreviewDebounceTimer = setTimeout(() => {
+        mdPreviewDebounceTimer = null
+        const mdVal = catMdTextarea.value.trim()
+        catMdPreview.innerHTML = mdVal
+          ? renderSafeMarkdown(mdVal)
+          : '<span class="panel-hint" style="margin:0;">Preview will appear here as you type Markdown above.</span>'
+      }, PARTS_MD_PREVIEW_DEBOUNCE_MS)
     })
   }
 
@@ -570,25 +671,17 @@ export function bindPartsCatalogueEvents(
   if (partsSearchInput) {
     partsSearchInput.addEventListener('input', (e) => {
       const q = e.target.value
+      fallbackSearchQuery = q
+      fallbackCatPath = ''
       setPartsSearchQuery(q)
-      render()
-      const refocused = wrapper.querySelector('#parts-search-input')
-      if (refocused) {
-        refocused.focus()
-        refocused.setSelectionRange(q.length, q.length)
-      }
+      if (typeof setPartsCatPath === 'function') setPartsCatPath('')
+      if (searchDebounceTimer !== null) clearTimeout(searchDebounceTimer)
+      searchDebounceTimer = setTimeout(() => {
+        searchDebounceTimer = null
+        updatePartsTableInPlace()
+      }, PARTS_SEARCH_DEBOUNCE_MS)
     })
   }
-
-  wrapper.querySelectorAll('[data-toggle-customer-part]').forEach((cb) => {
-    cb.addEventListener('change', () => {
-      const partId = cb.getAttribute('data-toggle-customer-part') || ''
-      if (!partId) return
-      localFirst.togglePartCustomerSelectable(partId).then(() => {
-        render()
-      })
-    })
-  })
 
   const cancelEditPartBtn = wrapper.querySelector('#btn-cancel-edit-part')
   if (cancelEditPartBtn) {
@@ -597,14 +690,6 @@ export function bindPartsCatalogueEvents(
       render()
     })
   }
-
-  wrapper.querySelectorAll('[data-edit-catalogue-part]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      const partId = btn.getAttribute('data-edit-catalogue-part')
-      setEditingPartId(getEditingPartId() === partId ? null : partId)
-      render()
-    })
-  })
 
   const seedShopPartsBtn = wrapper.querySelector('#btn-seed-shop-parts')
   if (seedShopPartsBtn) {
@@ -745,13 +830,4 @@ export function bindPartsCatalogueEvents(
       runCsvImport(csvText, { replaceExisting: false })
     })
   }
-
-  wrapper.querySelectorAll('[data-delete-catalogue-part]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      const partId = btn.getAttribute('data-delete-catalogue-part')
-      if (getEditingPartId() === partId) setEditingPartId(null)
-      localFirst.deletePart(partId)
-      render()
-    })
-  })
 }

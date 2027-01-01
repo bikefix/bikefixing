@@ -158,8 +158,14 @@ describe('Parts Catalogue, Pictures & Storefront Pages — customer parts, image
       labourPrice: 10
     })
     const detailSearch = detailContainer.querySelector('[data-testid="detail-part-search"]')
-    detailSearch.value = ''
-    detailSearch.dispatchEvent(new Event('input', { bubbles: true }))
+    vi.useFakeTimers()
+    try {
+      detailSearch.value = ''
+      detailSearch.dispatchEvent(new Event('input', { bubbles: true }))
+      vi.advanceTimersByTime(120)
+    } finally {
+      vi.useRealTimers()
+    }
 
     // Multi-item category (Tyres) renders as a compact category button in the grid
     const tyresBtn = detailContainer.querySelector(
@@ -220,8 +226,14 @@ describe('Parts Catalogue, Pictures & Storefront Pages — customer parts, image
       itemPrice: 49,
       labourPrice: 15
     })
-    detailSearch.value = 'Drivetrain'
-    detailSearch.dispatchEvent(new Event('input', { bubbles: true }))
+    vi.useFakeTimers()
+    try {
+      detailSearch.value = 'Drivetrain'
+      detailSearch.dispatchEvent(new Event('input', { bubbles: true }))
+      vi.advanceTimersByTime(120)
+    } finally {
+      vi.useRealTimers()
+    }
 
     const drivetrainBtn = detailContainer.querySelector(
       '[data-testid="detail-part-results"] button.part-picker-cat-btn[data-part-category="Drivetrain"]'
@@ -828,8 +840,14 @@ describe('Parts Catalogue, Pictures & Storefront Pages — customer parts, image
     expect(mdWrap.style.display).toBe('block')
 
     // Typing Markdown updates the live preview underneath and strips raw <script>
-    mdInput.value = '## Full Tune-Up\n\n- **Brake adjustment**\n- Gear indexing\n<script>window.__MD_XSS__=1</script>'
-    mdInput.dispatchEvent(new Event('input', { bubbles: true }))
+    vi.useFakeTimers()
+    try {
+      mdInput.value = '## Full Tune-Up\n\n- **Brake adjustment**\n- Gear indexing\n<script>window.__MD_XSS__=1</script>'
+      mdInput.dispatchEvent(new Event('input', { bubbles: true }))
+      vi.advanceTimersByTime(120)
+    } finally {
+      vi.useRealTimers()
+    }
     expect(mdPreview.innerHTML).toContain('Full Tune-Up')
     expect(mdPreview.innerHTML).toContain('<strong>Brake adjustment</strong>')
     expect(mdPreview.querySelector('script')).toBeNull()

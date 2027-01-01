@@ -276,6 +276,10 @@ export function renderCustomersView(container, app) {
   })
 
   return () => {
+    if (typeof wrapper._customersSearchCleanup === 'function') {
+      wrapper._customersSearchCleanup()
+      wrapper._customersSearchCleanup = null
+    }
     unsub()
     bgRenderGuard.destroy()
   }

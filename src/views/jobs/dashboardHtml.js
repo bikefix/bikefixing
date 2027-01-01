@@ -36,6 +36,7 @@ function formatTodoDate(hash) {
 export function renderJobsListInnerHtml({
   app,
   bikeById,
+  customerIndex = null,
   filedSearchMatchesCount = 0,
   filteredChatMatches = [],
   filteredCustomers = [],
@@ -194,7 +195,9 @@ export function renderJobsListInnerHtml({
               ? [
                   richSearchCards.renderRichCustomerSearchResultsHtml({
                     filteredCustomers,
-                    searchQuery
+                    searchQuery,
+                    bikesByCustomerId: customerIndex?.bikesByCustomerId || null,
+                    jobsByCustomerId: customerIndex?.jobsByCustomerId || null
                   }),
                   richSearchCards.renderRichPartsSearchResultsHtml({
                     filteredParts,

@@ -54,6 +54,20 @@ export function renderJobView(container, app, params = {}) {
   let showReadyMessageModal = false
   let pendingReadyJobId = ''
   let jobDraftSaveTimer = null
+  let jobDraftIdleId = null
+  let detailPartSearchCleanup = null
+  const cancelScheduledJobDraftSave = () => {
+    if (jobDraftSaveTimer) {
+      clearTimeout(jobDraftSaveTimer)
+      jobDraftSaveTimer = null
+    }
+    if (jobDraftIdleId !== null) {
+      if (typeof window !== 'undefined' && typeof window.cancelIdleCallback === 'function') {
+        window.cancelIdleCallback(jobDraftIdleId)
+      }
+      jobDraftIdleId = null
+    }
+  }
   let isDestroyed = false
   const serviceContextMenu = createLongPressContextMenu(wrapper)
   const closeServiceContextMenu = () => serviceContextMenu.close()
@@ -79,10 +93,7 @@ export function renderJobView(container, app, params = {}) {
           statusBanner = ''
         }
       }
-      if (jobDraftSaveTimer) {
-        clearTimeout(jobDraftSaveTimer)
-        jobDraftSaveTimer = null
-      }
+      cancelScheduledJobDraftSave()
       const captionEl = wrapper.querySelector('#chat-msg-input')
       const caption = captionEl?.value.trim() || ''
       if (captionEl) {
@@ -194,19 +205,24 @@ export function renderJobView(container, app, params = {}) {
   }
 
   function scheduleJobDraftSave() {
-    if (jobDraftSaveTimer) clearTimeout(jobDraftSaveTimer)
+    cancelScheduledJobDraftSave()
     jobDraftSaveTimer = setTimeout(() => {
       jobDraftSaveTimer = null
-      localFirst.saveState(true, { silent: true })
+      const persist = () => {
+        jobDraftIdleId = null
+        localFirst.saveState(true, { silent: true })
+      }
+      if (typeof window !== 'undefined' && typeof window.requestIdleCallback === 'function') {
+        jobDraftIdleId = window.requestIdleCallback(persist, { timeout: 2000 })
+      } else {
+        persist()
+      }
     }, 1500)
   }
 
   function flushJobDraftSave() {
-    const hadPending = Boolean(jobDraftSaveTimer)
-    if (jobDraftSaveTimer) {
-      clearTimeout(jobDraftSaveTimer)
-      jobDraftSaveTimer = null
-    }
+    const hadPending = Boolean(jobDraftSaveTimer || jobDraftIdleId !== null)
+    cancelScheduledJobDraftSave()
     const changed = persistJobChatDraft({ save: false })
     if (changed || hadPending) {
       localFirst.saveState(true, { silent: true })
@@ -552,6 +568,8 @@ export function renderJobView(container, app, params = {}) {
     findJob,
     persistJobChatDraft,
     scheduleJobDraftSave,
+    cancelScheduledJobDraftSave,
+    hasPendingJobDraftSave: () => Boolean(jobDraftSaveTimer || jobDraftIdleId !== null),
     renderChatList,
     setupChatSubscription,
     syncJobContextMenu,
@@ -563,6 +581,7 @@ export function renderJobView(container, app, params = {}) {
     detailOtherFormOpen: { get: () => detailOtherFormOpen, set: (value) => { detailOtherFormOpen = value } },
     detailPartCatPath: { get: () => detailPartCatPath, set: (value) => { detailPartCatPath = value } },
     jobDraftSaveTimer: { get: () => jobDraftSaveTimer, set: (value) => { jobDraftSaveTimer = value } },
+    detailPartSearchCleanup: { get: () => detailPartSearchCleanup, set: (value) => { detailPartSearchCleanup = value } },
     myPublicKey: { get: () => myPublicKey, set: (value) => { myPublicKey = value } },
     showDetailEditForm: { get: () => showDetailEditForm, set: (value) => { showDetailEditForm = value } },
     statusBanner: { get: () => statusBanner, set: (value) => { statusBanner = value } },
@@ -710,6 +729,10 @@ export function renderJobView(container, app, params = {}) {
     unsubState()
     if (unsubChat) unsubChat()
     bgRenderGuard.destroy()
+    if (typeof detailPartSearchCleanup === 'function') {
+      detailPartSearchCleanup()
+      detailPartSearchCleanup = null
+    }
     flushJobDraftSave()
     voiceRecorder.destroy()
     closeServiceContextMenu()

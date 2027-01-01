@@ -802,6 +802,7 @@
   "onboarding.options_title": "Open role options",
   "onboarding.rider_desc": "Manage your bikes, book repairs, and track live updates from your workshop.",
   "onboarding.role_with_name": "{{role}} ({{name}})",
+  "onboarding.setup_workshop_title": "Set up your workshop",
   "onboarding.switch_role": "Switch Role",
   "onboarding.welcome": "Welcome to Bikefix",
   "onboarding.workshop_desc": "Manage workshop jobs, customers, parts catalogue, and public shop pages.",

@@ -802,6 +802,7 @@
   "onboarding.options_title": "Otwórz opcje roli",
   "onboarding.rider_desc": "Zarządzaj rowerami, rezerwuj naprawy i śledź postęp prac na żywo.",
   "onboarding.role_with_name": "{{role}} ({{name}})",
+  "onboarding.setup_workshop_title": "Skonfiguruj warsztat",
   "onboarding.switch_role": "Zmień rolę",
   "onboarding.welcome": "Witamy w Bikefix",
   "onboarding.workshop_desc": "Zarządzaj zleceniami warsztatu, klientami, katalogiem części i stroną warsztatu.",

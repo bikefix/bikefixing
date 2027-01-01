@@ -30,9 +30,12 @@ export function renderRoleOnboarding(wrapper, onSelected, options = {}) {
   const riderTitle = savedRiderName
     ? t('onboarding.role_with_name', { role: t('common.rider'), name: savedRiderName })
     : t('common.rider')
-  const workshopTitle = savedWorkshopName
-    ? t('onboarding.role_with_name', { role: t('common.workshop'), name: savedWorkshopName })
-    : t('common.workshop')
+  const hasConfiguredWorkshop = localFirst.hasConfiguredWorkshop?.() ?? false
+  const workshopTitle = hasConfiguredWorkshop
+    ? (savedWorkshopName
+      ? t('onboarding.role_with_name', { role: t('common.workshop'), name: savedWorkshopName })
+      : t('common.workshop'))
+    : t('onboarding.setup_workshop_title')
   wrapper.innerHTML = `
     <div class="card edit-card role-onboarding-card" data-testid="role-onboarding">
       <div class="card-title" style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">

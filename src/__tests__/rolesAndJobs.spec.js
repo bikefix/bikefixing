@@ -23,7 +23,7 @@ describe('Jobs, Bikes, Roles & Routing — roles, jobs & bikes', () => {
 
     const onboarding = container.querySelector('[data-testid="role-onboarding"]')
     expect(onboarding).not.toBeNull()
-    expect(onboarding.textContent).toContain('Workshop')
+    expect(onboarding.textContent).toContain('Set up your workshop')
     expect(onboarding.textContent).toContain('Rider')
     expect(onboarding.textContent).toContain(
       'Manage your bikes, book repairs, and track live updates from your workshop.'

@@ -807,3 +807,47 @@ button.map-route-stop-badge {
   cursor: pointer;
   padding: 0;
 }
+
+.map-canvas-stage {
+  position: relative;
+}
+
+.map-locate-fab {
+  position: absolute;
+  bottom: 14px;
+  right: 12px;
+  z-index: 500;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  background: rgba(15, 23, 42, 0.92);
+  color: #ffffff;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.45);
+  cursor: pointer;
+}
+
+.map-locate-fab:hover,
+.map-locate-fab:focus-visible {
+  background: #1e293b;
+  border-color: rgba(59, 130, 246, 0.75);
+}
+
+.map-locate-fab.is-locating {
+  opacity: 0.7;
+  animation: map-locate-pulse 0.9s ease-in-out infinite;
+}
+
+@keyframes map-locate-pulse {
+  0%,
+  100% {
+    opacity: 0.95;
+  }
+  50% {
+    opacity: 0.55;
+  }
+}

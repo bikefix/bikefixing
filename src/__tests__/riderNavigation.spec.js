@@ -1995,4 +1995,93 @@ describe('Rider Navigation Map, Fullscreen Overlay & Top Bar Integration', () =>
     cleanupMap()
     root.remove()
   })
+
+  it('centers on my location via floating button and zooms to fit the whole route on completion', async () => {
+    localFirst.setRole('customer', { displayName: 'Alex Rider' })
+    const fallbackGh = toNavGeohash(52.47, 1.75)
+    localFirst.setCustomerLocation({ geohash: fallbackGh, radiusKm: 15 })
+
+    const gpsLat = 52.482
+    const gpsLng = 1.765
+    const gpsGh = toNavGeohash(gpsLat, gpsLng)
+    const gpsSpy = vi.spyOn(localFirst, 'requestBrowserCustomerLocation').mockResolvedValue({
+      lat: gpsLat,
+      lng: gpsLng,
+      geohash: gpsGh
+    })
+
+    try {
+      const root = document.createElement('div')
+      root.innerHTML = renderAppShellHtml()
+      document.body.appendChild(root)
+      const app = { route: { name: 'map', path: '/map' }, ukDirectoryShops: [] }
+      mountAppChrome(root, app)
+      const outlet = root.querySelector('#router-outlet')
+      const cleanupMap = renderMapView(outlet, app)
+      const mapCanvas = outlet.querySelector('[data-testid="rider-shop-map-canvas"]')
+      const locateBtn = outlet.querySelector('[data-testid="map-center-my-location-btn"]')
+      expect(locateBtn).toBeTruthy()
+      expect(locateBtn.getAttribute('aria-label')).toBe('Center on my location')
+
+      locateBtn.click()
+      await new Promise((resolve) => setTimeout(resolve, 0))
+      expect(gpsSpy).toHaveBeenCalledTimes(1)
+      const gpsDec = decodeNavGeohash(gpsGh)
+      expect(mapCanvas.getAttribute('data-focused-mode')).toBe('point')
+      expect(mapCanvas.getAttribute('data-focused-bounds')).toBe(
+        `${gpsDec.lat.toFixed(5)},${gpsDec.lng.toFixed(5)}`
+      )
+
+      // Graceful fallback when GPS rejects
+      gpsSpy.mockRejectedValueOnce(new Error('Permission denied'))
+      locateBtn.click()
+      await new Promise((resolve) => setTimeout(resolve, 0))
+      expect(mapCanvas.getAttribute('data-focused-mode')).toBe('point')
+      const fbDec = decodeNavGeohash(localFirst.getCustomerLocation().geohash)
+      expect(mapCanvas.getAttribute('data-focused-bounds')).toBe(
+        `${fbDec.lat.toFixed(5)},${fbDec.lng.toFixed(5)}`
+      )
+
+      // Complete a 2-stop route -> frames the whole route (trail + stops)
+      const wp1 = { lat: 52.47, lng: 1.75 }
+      const wp2 = { lat: 52.49, lng: 1.78 }
+      riderNavigation.loadRouteWaypoints([wp1, wp2], { start: true })
+      const t0 = Date.now()
+      riderNavigation.handlePositionFix({ lat: wp1.lat, lng: wp1.lng, accuracy: 5, timestamp: t0 })
+      riderNavigation.advanceToNextWaypoint()
+      riderNavigation.handlePositionFix({
+        lat: wp2.lat,
+        lng: wp2.lng,
+        accuracy: 5,
+        timestamp: t0 + 120000
+      })
+      expect(riderNavigation.getState().completed).toBe(true)
+      root.querySelector('[data-testid="rider-nav-close"]').click()
+
+      expect(mapCanvas.getAttribute('data-focused-mode')).toBe('bounds')
+      const focusedBounds = mapCanvas.getAttribute('data-focused-bounds')
+      const wp1Dec = decodeNavGeohash(toNavGeohash(wp1.lat, wp1.lng))
+      const wp2Dec = decodeNavGeohash(toNavGeohash(wp2.lat, wp2.lng))
+      expect(focusedBounds).toContain(`${wp1Dec.lat.toFixed(5)},${wp1Dec.lng.toFixed(5)}`)
+      expect(focusedBounds).toContain(`${wp2Dec.lat.toFixed(5)},${wp2Dec.lng.toFixed(5)}`)
+
+      // Completing a 2-stop route without recording a >= 50m trail still frames both stops
+      riderNavigation.dismissReviewTrail()
+      riderNavigation.loadRouteWaypoints([wp1, wp2], { start: true })
+      riderNavigation.advanceToNextWaypoint()
+      riderNavigation.advanceToNextWaypoint()
+      expect(riderNavigation.getState().completed).toBe(true)
+      root.querySelector('[data-testid="rider-nav-close"]').click()
+      expect(outlet.querySelector('[data-testid="map-review-trail-bar"]').hidden).toBe(true)
+      expect(mapCanvas.getAttribute('data-focused-mode')).toBe('bounds')
+      expect(mapCanvas.getAttribute('data-focused-bounds')).toBe(
+        `${wp1Dec.lat.toFixed(5)},${wp1Dec.lng.toFixed(5)};${wp2Dec.lat.toFixed(5)},${wp2Dec.lng.toFixed(5)}`
+      )
+
+      cleanupMap()
+      root.remove()
+    } finally {
+      gpsSpy.mockRestore()
+    }
+  })
 })

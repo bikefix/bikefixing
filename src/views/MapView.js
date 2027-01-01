@@ -46,6 +46,9 @@ const ICON_EDIT_SVG =
 const ICON_DELETE_SVG =
   '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"></path><path d="M10 11v6"></path><path d="M14 11v6"></path><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"></path></svg>'
 
+const ICON_LOCATE_SVG =
+  '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="7"></circle><circle cx="12" cy="12" r="2.2" fill="currentColor" stroke="none"></circle><line x1="12" y1="2" x2="12" y2="5"></line><line x1="12" y1="19" x2="12" y2="22"></line><line x1="2" y1="12" x2="5" y2="12"></line><line x1="19" y1="12" x2="22" y2="12"></line></svg>'
+
 function copyTextToClipboard(text) {
   if (!text) return
   if (typeof navigator !== 'undefined' && navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
@@ -79,11 +82,63 @@ export function renderMapView(container, app) {
   mapWrapEl.className = 'customer-shop-map-wrap map-view-canvas-wrap'
   viewEl.appendChild(mapWrapEl)
 
+  const mapCanvasStageEl = document.createElement('div')
+  mapCanvasStageEl.className = 'map-canvas-stage'
+
   const mapCanvasEl = document.createElement('div')
   mapCanvasEl.id = 'rider-shop-map-canvas'
   mapCanvasEl.className = 'rider-map-canvas'
   mapCanvasEl.setAttribute('data-testid', 'rider-shop-map-canvas')
-  mapWrapEl.appendChild(mapCanvasEl)
+  mapCanvasStageEl.appendChild(mapCanvasEl)
+
+  const locateBtnEl = document.createElement('button')
+  locateBtnEl.type = 'button'
+  locateBtnEl.className = 'map-locate-fab'
+  locateBtnEl.setAttribute('data-testid', 'map-center-my-location-btn')
+  locateBtnEl.setAttribute('aria-label', t('map.center_my_location'))
+  locateBtnEl.title = t('map.center_my_location')
+  locateBtnEl.innerHTML = ICON_LOCATE_SVG
+  locateBtnEl.addEventListener('click', (e) => {
+    e.stopPropagation()
+    const getFallbackLocGh = () => {
+      const navSnap = riderNavigation.getState()
+      if (navSnap.model?.initialized && navSnap.currentGeohash) return navSnap.currentGeohash
+      const custLoc = localFirst.getCustomerLocation()
+      if (custLoc.geohash) return custLoc.geohash
+      return String(localFirst.state?.profile?.geohash || '').trim()
+    }
+    const fallbackGh = getFallbackLocGh()
+    if (fallbackGh) {
+      focusMapOnGeohashes([fallbackGh], { singleZoom: 15 })
+    }
+    if (typeof localFirst.requestBrowserCustomerLocation !== 'function') return
+    locateBtnEl.classList.add('is-locating')
+    localFirst
+      .requestBrowserCustomerLocation()
+      .then((res) => {
+        if (destroyed || !res?.geohash) return
+        const preciseGh =
+          Number.isFinite(Number(res.lat)) && Number.isFinite(Number(res.lng))
+            ? toNavGeohash(Number(res.lat), Number(res.lng)) || res.geohash
+            : res.geohash
+        loadDirectoryAround(res.geohash)
+        focusMapOnGeohashes([preciseGh], { singleZoom: 15 })
+        renderToolbar()
+        syncMapMarkers()
+        renderResultsLists()
+      })
+      .catch(() => {
+        if (!fallbackGh) {
+          const retryGh = getFallbackLocGh()
+          if (retryGh) focusMapOnGeohashes([retryGh], { singleZoom: 15 })
+        }
+      })
+      .finally(() => {
+        locateBtnEl.classList.remove('is-locating')
+      })
+  })
+  mapCanvasStageEl.appendChild(locateBtnEl)
+  mapWrapEl.appendChild(mapCanvasStageEl)
 
   const reviewTrailBarEl = document.createElement('div')
   reviewTrailBarEl.className = 'map-review-trail-bar'
@@ -2168,8 +2223,26 @@ export function renderMapView(container, app) {
     return waypointsBarRefs
   }
 
+  function getCompletedRouteFocusGeohashes(navState) {
+    if (!navState || navState.active) return []
+    const ghList = []
+    if (Array.isArray(navState.reviewTrail)) {
+      navState.reviewTrail.forEach((pt) => {
+        if (pt?.geohash) ghList.push(pt.geohash)
+      })
+    }
+    if (Array.isArray(navState.reviewWaypoints)) {
+      navState.reviewWaypoints.forEach((gh) => {
+        if (gh) ghList.push(gh)
+      })
+    }
+    return ghList
+  }
+
   function renderWaypointsBar(navStateOverride) {
     const navState = navStateOverride || riderNavigation.getState()
+    locateBtnEl.setAttribute('aria-label', t('map.center_my_location'))
+    locateBtnEl.title = t('map.center_my_location')
     const activePathCount =
       navState.active && Array.isArray(navState.pathGeohashes) ? navState.pathGeohashes.length : 0
     const reviewTrailCount =
@@ -2191,6 +2264,20 @@ export function renderMapView(container, app) {
     } else {
       mapCanvasEl.removeAttribute('data-nav-review-trail-count')
       reviewTrailBarEl.hidden = true
+    }
+
+    const completedGeohashes = getCompletedRouteFocusGeohashes(navState)
+    const completedSig =
+      completedGeohashes.length > 0
+        ? `${completedGeohashes.length}:${completedGeohashes[0]}:${
+            completedGeohashes[completedGeohashes.length - 1]
+          }`
+        : ''
+    if (completedSig && completedSig !== lastFittedReviewTrailSig) {
+      lastFittedReviewTrailSig = completedSig
+      focusMapOnGeohashes(completedGeohashes)
+    } else if (!completedSig) {
+      lastFittedReviewTrailSig = ''
     }
 
     const waypoints = navState.waypoints || []
@@ -2298,24 +2385,10 @@ export function renderMapView(container, app) {
     if (trailToDraw.length > 0) {
       const liveBounds =
         !isReviewMode && navState.currentGeohash ? decodeNavGeohash(navState.currentGeohash) : null
-      const decodedTrail = drawColorCodedTrailOnLayer(L, waypointsLayer, trailToDraw, {
+      drawColorCodedTrailOnLayer(L, waypointsLayer, trailToDraw, {
         liveCoord: liveBounds ? [liveBounds.lat, liveBounds.lng] : null,
         liveColor: isReviewMode ? null : navState.color?.hex || null
       })
-
-      if (
-        isReviewMode &&
-        decodedTrail.length >= 2 &&
-        reviewTrailSig &&
-        reviewTrailSig !== lastFittedReviewTrailSig &&
-        typeof leafletMap.fitBounds === 'function'
-      ) {
-        lastFittedReviewTrailSig = reviewTrailSig
-        leafletMap.fitBounds(
-          decodedTrail.map((pt) => [pt.lat, pt.lng]),
-          { padding: [36, 36] }
-        )
-      }
     }
 
     const lineCoords = []
@@ -2643,14 +2716,19 @@ export function renderMapView(container, app) {
         syncSavedTrailLayer()
         syncWaypointMarkers()
         syncRouteEditPreviewMarkers()
+        leafletMap.invalidateSize?.()
         if (sharedImport) {
           focusMapOnSharedImport()
         } else if (pendingFocusRequest) {
           focusMapOnGeohashes(pendingFocusRequest.items, pendingFocusRequest)
         } else {
-          const initialWaypoints = riderNavigation.getState().waypoints || []
+          const initialNav = riderNavigation.getState()
+          const initialWaypoints = initialNav.waypoints || []
+          const completedGeohashes = getCompletedRouteFocusGeohashes(initialNav)
           if (initialWaypoints.length > 0) {
             focusMapOnGeohashes(initialWaypoints)
+          } else if (completedGeohashes.length > 0) {
+            focusMapOnGeohashes(completedGeohashes)
           }
         }
       })

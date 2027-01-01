@@ -654,6 +654,7 @@
   "map.active_shops_heading": "Bikefix Workshops ({{count}})",
   "map.book": "Book",
   "map.call_shop": "Call {{phone}}",
+  "map.center_my_location": "Center on my location",
   "map.directory_shops_heading": "Local Bike Shops ({{count}})",
   "map.directory_showing_cap": "Showing nearest {{shown}} of {{total}} — search or pan the map to narrow down.",
   "map.nav_add_and_show_arrow": "Add & show arrow",

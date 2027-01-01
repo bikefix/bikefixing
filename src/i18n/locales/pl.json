@@ -654,6 +654,7 @@
   "map.active_shops_heading": "Warsztaty Bikefix ({{count}})",
   "map.book": "Rezerwuj",
   "map.call_shop": "Zadzwoń {{phone}}",
+  "map.center_my_location": "Wyśrodkuj na mojej lokalizacji",
   "map.directory_shops_heading": "Lokalne warsztaty rowerowe ({{count}})",
   "map.directory_showing_cap": "Wyświetlono {{shown}} najbliższych z {{total}} — wyszukaj lub przesuń mapę",
   "map.nav_add_and_show_arrow": "Dodaj i pokaż strzałkę",

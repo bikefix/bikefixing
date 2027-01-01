@@ -106,9 +106,11 @@ export function createRiderNavigation(options = {}) {
   let legStartDistanceM = null
   let pathPoints = []
   let reviewTrail = []
+  let reviewWaypoints = []
   let cachedPathPoints = Object.freeze([])
   let cachedPathGeohashes = Object.freeze([])
   let cachedReviewTrail = Object.freeze([])
+  let cachedReviewWaypoints = Object.freeze([])
   let lastCompassEmitMs = 0
   let compassHeadingDeg = null
   let hasCompass = false
@@ -147,6 +149,7 @@ export function createRiderNavigation(options = {}) {
     cachedPathPoints = Object.freeze(pathPoints.map((pt) => Object.freeze({ ...pt })))
     cachedPathGeohashes = Object.freeze(pathPoints.map((pt) => pt.geohash))
     cachedReviewTrail = Object.freeze(reviewTrail.map((pt) => Object.freeze({ ...pt })))
+    cachedReviewWaypoints = Object.freeze([...reviewWaypoints])
   }
 
   function parseStoredTrail(rawList) {
@@ -191,7 +194,8 @@ export function createRiderNavigation(options = {}) {
           completed,
           arrivedAtWaypoint,
           pathPoints: pathPoints.map((pt) => [pt.geohash, pt.color]),
-          reviewTrail: reviewTrail.map((pt) => [pt.geohash, pt.color])
+          reviewTrail: reviewTrail.map((pt) => [pt.geohash, pt.color]),
+          reviewWaypoints: [...reviewWaypoints]
         })
       )
     } catch {
@@ -227,6 +231,12 @@ export function createRiderNavigation(options = {}) {
         pathPoints = parseStoredTrail(parsed.pathPoints)
       }
       reviewTrail = restoredReview
+      reviewWaypoints =
+        restoredReview.length > 0 && Array.isArray(parsed.reviewWaypoints)
+          ? parsed.reviewWaypoints
+              .map((gh) => decodeNavGeohash(gh)?.geohash || '')
+              .filter(Boolean)
+          : []
       rebuildTrailCaches()
     } catch {
       // ignore malformed storage
@@ -320,6 +330,7 @@ export function createRiderNavigation(options = {}) {
       pathPoints: cachedPathPoints,
       pathGeohashes: cachedPathGeohashes,
       reviewTrail: cachedReviewTrail,
+      reviewWaypoints: cachedReviewWaypoints,
       hasReviewTrail: reviewTrail.length > 0,
       activeIndex,
       activeWaypoint: activeWaypoint ? { ...activeWaypoint } : null,
@@ -766,6 +777,7 @@ export function createRiderNavigation(options = {}) {
     active = true
     overlayVisible = true
     reviewTrail = []
+    reviewWaypoints = []
     rebuildTrailCaches()
     if (legStartDistanceM === null) {
       initLegStartDistanceIfNeeded()
@@ -865,6 +877,7 @@ export function createRiderNavigation(options = {}) {
     active = true
     overlayVisible = true
     reviewTrail = []
+    reviewWaypoints = []
     rebuildTrailCaches()
     if (legStartDistanceM === null) {
       initLegStartDistanceIfNeeded()
@@ -890,8 +903,14 @@ export function createRiderNavigation(options = {}) {
     cancelSpeech()
     stopSensors()
     kalman.reset()
-    if (computeTrailLengthMeters(pathPoints) >= MIN_REVIEW_TRAIL_METERS) {
+    const keepTrail = computeTrailLengthMeters(pathPoints) >= MIN_REVIEW_TRAIL_METERS
+    if (keepTrail) {
       reviewTrail = pathPoints.map((pt) => ({ ...pt }))
+    }
+    if (completed || keepTrail) {
+      reviewWaypoints = waypoints.map((wp) => wp.geohash).filter(Boolean)
+    } else {
+      reviewWaypoints = []
     }
     waypoints = []
     activeIndex = 0
@@ -918,8 +937,9 @@ export function createRiderNavigation(options = {}) {
 
   function dismissReviewTrail() {
     hydrateIfNeeded()
-    if (reviewTrail.length === 0) return computeSnapshot()
+    if (reviewTrail.length === 0 && reviewWaypoints.length === 0) return computeSnapshot()
     reviewTrail = []
+    reviewWaypoints = []
     rebuildTrailCaches()
     persistRoute()
     return emit()
@@ -1110,6 +1130,7 @@ export function createRiderNavigation(options = {}) {
     legStartDistanceM = null
     pathPoints = []
     reviewTrail = []
+    reviewWaypoints = []
     rebuildTrailCaches()
     compassHeadingDeg = null
     hasCompass = false

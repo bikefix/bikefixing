@@ -27,11 +27,12 @@ export function mountRiderNavOverlay(root, nav = riderNavigation) {
       aria-hidden="false"
     >
       <path
-        d="M60 8 L104 104 L60 82 L16 104 Z"
-        fill="currentColor"
-        stroke="rgba(255,255,255,0.22)"
-        stroke-width="2"
+        d="M60 10 L102 102 L60 80 L18 102 Z"
+        fill="none"
+        stroke="currentColor"
+        stroke-width="5.5"
         stroke-linejoin="round"
+        stroke-linecap="round"
       ></path>
     </svg>
   `
@@ -111,6 +112,34 @@ export function mountRiderNavOverlay(root, nav = riderNavigation) {
   let suppressClickUntil = 0
   let suppressMouseUntil = 0
   let singleTapTimerId = null
+  let savedThemeColor = null
+  let themeMetaCreated = false
+
+  const syncThemeColor = (oledBlack) => {
+    if (typeof document === 'undefined' || !document.head) return
+    let meta = document.querySelector('meta[name="theme-color"]')
+    if (oledBlack) {
+      if (!meta) {
+        meta = document.createElement('meta')
+        meta.setAttribute('name', 'theme-color')
+        document.head.appendChild(meta)
+        themeMetaCreated = true
+      } else if (savedThemeColor === null) {
+        savedThemeColor = meta.getAttribute('content')
+      }
+      meta.setAttribute('content', '#000000')
+      return
+    }
+    if (!meta) return
+    if (themeMetaCreated) {
+      meta.remove()
+      themeMetaCreated = false
+      savedThemeColor = null
+    } else if (savedThemeColor !== null) {
+      meta.setAttribute('content', savedThemeColor)
+      savedThemeColor = null
+    }
+  }
 
   const clearSingleTapTimer = () => {
     if (singleTapTimerId !== null) {
@@ -191,9 +220,9 @@ export function mountRiderNavOverlay(root, nav = riderNavigation) {
     if (typeof document !== 'undefined' && document.body) {
       document.body.classList.toggle('rider-nav-fullscreen-open', visible)
     }
+    syncThemeColor(visible)
 
     const colorHex = state.color?.hex || '#2582f6'
-    const glowRgba = state.color?.glowRgba || 'rgba(37, 130, 246, 0.55)'
     const angle = Number.isFinite(state.continuousArrowAngleDeg)
       ? state.continuousArrowAngleDeg
       : 0
@@ -206,7 +235,6 @@ export function mountRiderNavOverlay(root, nav = riderNavigation) {
     stageEl.style.transform = `rotate(${angle}deg)`
     if (arrowEl) {
       arrowEl.style.color = colorHex
-      arrowEl.style.setProperty('--nav-arrow-glow', glowRgba)
       arrowEl.classList.toggle('is-arrived', arrived)
       arrowEl.setAttribute('data-progress', String(progressPct))
       arrowEl.setAttribute('data-approach', String(approachPct))

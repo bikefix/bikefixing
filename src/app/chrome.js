@@ -162,6 +162,14 @@ export function mountAppChrome(root, app) {
         shellEl.classList.toggle('is-checkin-page', onCheckInPage)
         shellEl.classList.toggle('hide-app-logo', hideLogo)
       }
+      if (root) {
+        root.classList.toggle('is-booking-page', onBookingPage)
+        root.classList.toggle('is-checkin-page', onCheckInPage)
+        root.classList.toggle('hide-app-logo', hideLogo)
+      }
+      if (typeof document !== 'undefined' && document.body) {
+        document.body.classList.toggle('is-checkin-page', onCheckInPage)
+      }
       if (backNavEl) {
         backNavEl.setAttribute('aria-label', t('common.back'))
         backNavEl.title = t('common.back')

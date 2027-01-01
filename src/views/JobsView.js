@@ -737,6 +737,7 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
   })
 
   function render(options = {}) {
+    pendingBackgroundRender = false
     const onlyIfChanged = Boolean(options?.onlyIfChanged)
     if (isImportingCustomerQr) {
       const nextHtml = `
@@ -1061,5 +1062,48 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
   }
   localFirst.addEventListener('idb_hydrated', onIdbHydrated)
 
-  return bindJobsViewSubscriptions(wrapper, ctx, helpers)
+  const subCleanup = bindJobsViewSubscriptions(wrapper, ctx, helpers)
+  const cleanup = () => {
+    localFirst.removeEventListener('idb_hydrated', onIdbHydrated)
+    if (typeof subCleanup === 'function') subCleanup()
+  }
+  cleanup.onRouteUpdate = (nextRoute) => {
+    if (
+      nextRoute?.meta?.section !== 'jobs' ||
+      nextRoute?.query?.switchRole ||
+      parseNewJobDraftFromHash() ||
+      showRoleSwitcher ||
+      isInShopOwnerSetup ||
+      showCreateForm ||
+      showPartsCatalogue ||
+      showShopPages ||
+      showCustomersPanel ||
+      showImportForm ||
+      showDeskCheckInModal ||
+      activeShareModalJobId ||
+      showReadyMessageModal
+    ) {
+      return false
+    }
+    const rawNext = nextRoute?.query?.status
+    const nextSt =
+      rawNext && rawNext !== 'PendingApproval'
+        ? localFirst.normalizeJobStatus?.(rawNext) || rawNext
+        : rawNext
+    const isValid = nextSt === 'PendingApproval' || initialStatuses.includes(nextSt)
+    statusFilter = isValid ? nextSt : localFirst.getLastShopStatusTab?.() || statusFilter
+    localFirst.setLastShopStatusTab?.(statusFilter)
+    visibleJobsLimit = 40
+    searchQuery = ''
+    includeFiledInSearch = false
+    partsCatPath = ''
+    bikeFilterId = ''
+    const searchEl = wrapper.querySelector('#jobs-search-input')
+    if (searchEl && searchEl.value) searchEl.value = ''
+    if (!updateJobsListInPlace()) {
+      render()
+    }
+    return true
+  }
+  return cleanup
 }

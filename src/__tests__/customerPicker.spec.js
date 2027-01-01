@@ -706,12 +706,14 @@ describe('Customer 12-Set Prefix Drill-Down Picker', () => {
       Object.defineProperty(resultsEl, 'scrollHeight', { value: 1000, configurable: true })
       resultsEl.scrollTop = 750
       resultsEl.dispatchEvent(new Event('scroll'))
+      vi.advanceTimersByTime(32)
       expect(getRows().length).toBe(100)
       expect(getRows()[99].textContent).toContain('Cyclist 099')
       expect(resultsEl.querySelector('[data-testid="new-job-customer-more-hint"]').textContent).toContain('100 of 130')
 
       resultsEl.scrollTop = 800
       resultsEl.dispatchEvent(new Event('scroll'))
+      vi.advanceTimersByTime(32)
       expect(getRows().length).toBe(130)
       expect(getRows()[129].textContent).toContain('Cyclist 129')
       expect(resultsEl.querySelector('[data-testid="new-job-customer-more-hint"]')).toBeNull()

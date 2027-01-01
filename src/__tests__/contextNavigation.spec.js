@@ -11,6 +11,9 @@ import {
 import { renderJobView } from '../views/JobView.js'
 import { renderJobsView } from '../views/JobsView.js'
 import { getStatus } from '../core/geoPricing.js'
+import { createRouter, matchRoute } from '../router/index.js'
+import { renderAppShellHtml } from '../app/appShellHtml.js'
+import { mountAppChrome } from '../app/chrome.js'
 import { createTestContextMenuApp, resetTestEnv } from './testSetup.js'
 
 describe('Context navigation menu', () => {
@@ -365,5 +368,61 @@ describe('Context navigation menu', () => {
     expect(getStatus(localFirst.state.jobs.find((j) => j.id === 'job_collected_89d'))).toBe(
       'Collected'
     )
+  })
+
+  it('switches /jobs?status tabs in-place and toggles root route classes without :has()', async () => {
+    localFirst.setRole('shop', { displayName: 'Alex Owner', shopName: 'Fast Tabs Cycles' })
+    await localFirst.saveJob({ id: 'job_tab_booked', name: 'Booked Bike', status: 'Booked' })
+    await localFirst.saveJob({ id: 'job_tab_todo', name: 'Todo Bike', status: 'ToDo' })
+
+    const origHref = window.location.href
+    const root = document.createElement('div')
+    root.innerHTML = renderAppShellHtml()
+    document.body.appendChild(root)
+    const outlet = root.querySelector('#router-outlet')
+    const jobsRoute = matchRoute('/jobs').route
+    const origLoad = jobsRoute.load
+    const loadSpy = vi.fn(async () => renderJobsView)
+    jobsRoute.load = loadSpy
+
+    const app = { route: { name: 'jobs', path: '/jobs', query: { status: 'Booked' } } }
+    mountAppChrome(root, app)
+    window.history.replaceState({}, '', '/jobs?status=Booked')
+    const router = createRouter(outlet, app)
+    app.router = router
+    try {
+      await router.resolve()
+      expect(loadSpy).toHaveBeenCalledTimes(1)
+      const initialJobsWrapper = outlet.querySelector('.jobs-view')
+      expect(initialJobsWrapper).not.toBeNull()
+      expect(outlet.textContent).toContain('Booked Bike')
+      expect(root.classList.contains('hide-app-logo')).toBe(true)
+
+      router.push('/jobs?status=ToDo')
+      expect(outlet.querySelector('.jobs-view')).toBe(initialJobsWrapper)
+      expect(outlet.textContent).toContain('Todo Bike')
+      expect(outlet.textContent).not.toContain('Booked Bike')
+      expect(loadSpy).toHaveBeenCalledTimes(1)
+
+      window.history.replaceState({}, '', '/jobs/new')
+      window.dispatchEvent(new CustomEvent('bikefix-route-change'))
+      expect(root.classList.contains('is-booking-page')).toBe(true)
+      expect(document.body.classList.contains('is-checkin-page')).toBe(false)
+
+      window.history.replaceState({}, '', '/checkin')
+      window.dispatchEvent(new CustomEvent('bikefix-route-change'))
+      expect(root.classList.contains('is-checkin-page')).toBe(true)
+      expect(document.body.classList.contains('is-checkin-page')).toBe(true)
+
+      window.history.replaceState({}, '', '/jobs')
+      window.dispatchEvent(new CustomEvent('bikefix-route-change'))
+      expect(document.body.classList.contains('is-checkin-page')).toBe(false)
+    } finally {
+      jobsRoute.load = origLoad
+      router.destroy()
+      root.remove()
+      document.body.classList.remove('is-checkin-page')
+      window.history.replaceState(null, '', origHref)
+    }
   })
 })

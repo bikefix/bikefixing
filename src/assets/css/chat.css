@@ -161,6 +161,7 @@ summary::-webkit-details-marker {
   min-height: 260px;
   max-height: 60vh;
   overflow-y: auto;
+  overscroll-behavior: contain;
 }
 
 .chat-conv-unread-badge {
@@ -357,6 +358,7 @@ summary::-webkit-details-marker {
   max-height: none;
   min-height: 220px;
   overflow-y: auto;
+  overscroll-behavior: contain;
 }
 
 .chat-page-composer {

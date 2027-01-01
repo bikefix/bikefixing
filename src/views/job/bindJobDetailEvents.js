@@ -287,8 +287,11 @@ export function bindJobDetailEvents(wrapper, job, ctx) {
         if (!k) return
         const order = ['Pass', 'Watch', 'Fix']
         const cur = ctx.benchChecks[k] || 'Pass'
-        ctx.benchChecks[k] = order[(order.indexOf(cur) + 1) % order.length]
-        ctx.render()
+        const nextVal = order[(order.indexOf(cur) + 1) % order.length]
+        ctx.benchChecks[k] = nextVal
+        const item = BENCH_CHECK_ITEMS.find((entry) => entry.key === k)
+        const label = item ? item.label : String(btn.textContent || '').split(':')[0]
+        btn.textContent = `${label}: ${nextVal}`
       })
     })
 

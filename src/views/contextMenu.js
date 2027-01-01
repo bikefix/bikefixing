@@ -11,6 +11,8 @@ const LONG_PRESS_MOVE_TOLERANCE = 10
 export function createLongPressContextMenu(wrapper, { longPressMs = LONG_PRESS_MS } = {}) {
   let activeMenuEl = null
   let activeRowEl = null
+  let pressingRowEl = null
+  let cleanupActivePressListeners = null
   let activeKey = null
   let activeOpenedAt = 0
   let activeLongPressTimer = null
@@ -24,10 +26,13 @@ export function createLongPressContextMenu(wrapper, { longPressMs = LONG_PRESS_M
       clearTimeout(activeLongPressTimer)
       activeLongPressTimer = null
     }
-    if (wrapper) {
-      wrapper.querySelectorAll(`.${activePressClass}, .service-row-pressing, .is-pressing`).forEach((el) => {
-        el.classList.remove(activePressClass, 'service-row-pressing', 'is-pressing')
-      })
+    if (cleanupActivePressListeners) {
+      cleanupActivePressListeners()
+      cleanupActivePressListeners = null
+    }
+    if (pressingRowEl) {
+      pressingRowEl.classList.remove(activePressClass, 'service-row-pressing', 'is-pressing')
+      pressingRowEl = null
     }
   }
 
@@ -175,13 +180,13 @@ export function createLongPressContextMenu(wrapper, { longPressMs = LONG_PRESS_M
 
     document.addEventListener('pointerdown', onOutsidePointer, true)
     document.addEventListener('mousedown', onOutsidePointer, true)
-    document.addEventListener('touchstart', onOutsidePointer, true)
+    document.addEventListener('touchstart', onOutsidePointer, { capture: true, passive: true })
     document.addEventListener('keydown', onKeyDown, true)
     const detachedWrapper = !wrapper.isConnected
     if (detachedWrapper) {
       wrapper.addEventListener('pointerdown', onOutsidePointer, true)
       wrapper.addEventListener('mousedown', onOutsidePointer, true)
-      wrapper.addEventListener('touchstart', onOutsidePointer, true)
+      wrapper.addEventListener('touchstart', onOutsidePointer, { capture: true, passive: true })
     }
     if (typeof window !== 'undefined') {
       window.addEventListener('resize', onResize)
@@ -189,12 +194,12 @@ export function createLongPressContextMenu(wrapper, { longPressMs = LONG_PRESS_M
     cleanupListeners = () => {
       document.removeEventListener('pointerdown', onOutsidePointer, true)
       document.removeEventListener('mousedown', onOutsidePointer, true)
-      document.removeEventListener('touchstart', onOutsidePointer, true)
+      document.removeEventListener('touchstart', onOutsidePointer, { capture: true, passive: true })
       document.removeEventListener('keydown', onKeyDown, true)
       if (detachedWrapper) {
         wrapper.removeEventListener('pointerdown', onOutsidePointer, true)
         wrapper.removeEventListener('mousedown', onOutsidePointer, true)
-        wrapper.removeEventListener('touchstart', onOutsidePointer, true)
+        wrapper.removeEventListener('touchstart', onOutsidePointer, { capture: true, passive: true })
       }
       if (typeof window !== 'undefined') {
         window.removeEventListener('resize', onResize)
@@ -222,31 +227,6 @@ export function createLongPressContextMenu(wrapper, { longPressMs = LONG_PRESS_M
       }
     }
 
-    const startLongPress = (e) => {
-      if (typeof e.button === 'number' && e.button !== 0) return
-      if (activeLongPressTimer) return
-      const { x, y } = getEventCoords(e)
-      pressStart = { x, y }
-      activePressClass = pressingClass
-      rowEl.classList.add(pressingClass)
-      activeLongPressTimer = setTimeout(() => {
-        activeLongPressTimer = null
-        pressStart = null
-        rowEl.classList.remove(pressingClass)
-        const cfg = getMenuConfig()
-        if (!cfg) return
-        suppressNextClickUntil = Date.now() + 600
-        open({
-          rowEl,
-          key,
-          menuOpenClass,
-          clientX: x,
-          clientY: y,
-          ...cfg
-        })
-      }, longPressMs)
-    }
-
     const moveLongPress = (e) => {
       if (!pressStart || !activeLongPressTimer) return
       const { x, y } = getEventCoords(e)
@@ -260,6 +240,54 @@ export function createLongPressContextMenu(wrapper, { longPressMs = LONG_PRESS_M
       if (!pressStart && !activeLongPressTimer) return
       pressStart = null
       clearLongPress()
+    }
+
+    const startLongPress = (e) => {
+      if (typeof e.button === 'number' && e.button !== 0) return
+      if (activeLongPressTimer) return
+      const { x, y } = getEventCoords(e)
+      pressStart = { x, y }
+      activePressClass = pressingClass
+      pressingRowEl = rowEl
+      rowEl.classList.add(pressingClass)
+
+      rowEl.addEventListener('pointermove', moveLongPress)
+      rowEl.addEventListener('pointerup', endLongPress)
+      rowEl.addEventListener('pointercancel', endLongPress)
+      rowEl.addEventListener('mousemove', moveLongPress)
+      rowEl.addEventListener('mouseup', endLongPress)
+      rowEl.addEventListener('mouseleave', endLongPress)
+      rowEl.addEventListener('touchmove', moveLongPress, { passive: true })
+      rowEl.addEventListener('touchend', endLongPress)
+      rowEl.addEventListener('touchcancel', endLongPress)
+      cleanupActivePressListeners = () => {
+        rowEl.removeEventListener('pointermove', moveLongPress)
+        rowEl.removeEventListener('pointerup', endLongPress)
+        rowEl.removeEventListener('pointercancel', endLongPress)
+        rowEl.removeEventListener('mousemove', moveLongPress)
+        rowEl.removeEventListener('mouseup', endLongPress)
+        rowEl.removeEventListener('mouseleave', endLongPress)
+        rowEl.removeEventListener('touchmove', moveLongPress, { passive: true })
+        rowEl.removeEventListener('touchend', endLongPress)
+        rowEl.removeEventListener('touchcancel', endLongPress)
+      }
+
+      activeLongPressTimer = setTimeout(() => {
+        activeLongPressTimer = null
+        pressStart = null
+        clearLongPress()
+        const cfg = getMenuConfig()
+        if (!cfg) return
+        suppressNextClickUntil = Date.now() + 600
+        open({
+          rowEl,
+          key,
+          menuOpenClass,
+          clientX: x,
+          clientY: y,
+          ...cfg
+        })
+      }, longPressMs)
     }
 
     rowEl.addEventListener('contextmenu', (e) => {
@@ -282,17 +310,8 @@ export function createLongPressContextMenu(wrapper, { longPressMs = LONG_PRESS_M
     })
 
     rowEl.addEventListener('pointerdown', startLongPress)
-    rowEl.addEventListener('pointermove', moveLongPress)
-    rowEl.addEventListener('pointerup', endLongPress)
-    rowEl.addEventListener('pointercancel', endLongPress)
     rowEl.addEventListener('mousedown', startLongPress)
-    rowEl.addEventListener('mousemove', moveLongPress)
-    rowEl.addEventListener('mouseup', endLongPress)
-    rowEl.addEventListener('mouseleave', endLongPress)
     rowEl.addEventListener('touchstart', startLongPress, { passive: true })
-    rowEl.addEventListener('touchmove', moveLongPress, { passive: true })
-    rowEl.addEventListener('touchend', endLongPress)
-    rowEl.addEventListener('touchcancel', endLongPress)
   }
 
   return {

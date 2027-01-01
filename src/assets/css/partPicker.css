@@ -10,6 +10,7 @@
 .part-picker-results {
   max-height: 340px;
   overflow-y: auto;
+  overscroll-behavior: contain;
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -36,6 +37,8 @@
   background: var(--surface-raised);
   border: 1px solid var(--border-dark);
   border-radius: 8px;
+  content-visibility: auto;
+  contain-intrinsic-size: auto 84px;
   transition: border-color 0.15s ease, background 0.15s ease;
 }
 

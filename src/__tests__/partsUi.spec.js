@@ -1101,4 +1101,34 @@ describe('Parts Catalogue, Pictures & Storefront Pages — parts UI, pricing & j
       el.remove()
     }
   })
+
+  it('toggles JobView bench checklist buttons in-place without rebuilding the DOM', async () => {
+    localFirst.setRole('mechanic', { displayName: 'Ben Mechanic', shopName: 'Bench Cycles' })
+    localFirst.setFeatureOptions({ mechBenchChecklist: true })
+    await localFirst.saveJob({
+      id: 'job_bench_inplace',
+      name: 'Bench Test Bike',
+      status: 'ToDo'
+    })
+
+    const el = document.createElement('div')
+    document.body.appendChild(el)
+    const cleanup = renderJobView(el, {}, { id: 'job_bench_inplace' })
+    try {
+      const btn = el.querySelector('[data-testid="bench-check-frontBrake"]')
+      expect(btn).not.toBeNull()
+      expect(btn.textContent).toBe('Front Brake: Pass')
+
+      btn.click()
+      expect(el.querySelector('[data-testid="bench-check-frontBrake"]')).toBe(btn)
+      expect(btn.textContent).toBe('Front Brake: Watch')
+
+      btn.click()
+      expect(el.querySelector('[data-testid="bench-check-frontBrake"]')).toBe(btn)
+      expect(btn.textContent).toBe('Front Brake: Fix')
+    } finally {
+      cleanup()
+      el.remove()
+    }
+  })
 })

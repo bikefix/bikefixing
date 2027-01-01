@@ -308,7 +308,13 @@
 
 .job-card[data-job-href] {
   cursor: pointer;
+  touch-action: manipulation;
   transition: border-color 0.15s ease, transform 0.12s ease;
+}
+
+.job-card-minimal {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 72px;
 }
 
 .job-card[data-job-href]:hover {

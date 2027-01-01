@@ -677,7 +677,8 @@ export function renderChatView(container, app, params = {}) {
         if (chatContextMenu.shouldSuppressClick()) return
         if (!convId) return
         if (e.target.closest('.chat-conv-body') || e.target.closest('.chat-conv-menu-btn')) return
-        persistRenderedDraft({ save: true })
+        cancelScheduledDraftSave()
+        persistRenderedDraft({ save: true, silent: true })
         if (activeConv?.id === convId && isConversationOpen) {
           isConversationOpen = false
         } else {

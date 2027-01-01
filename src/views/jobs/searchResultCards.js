@@ -85,7 +85,7 @@ export function renderRichPartsSearchResultsHtml({
           <div class="part-picker-item-body">
             ${
               safePartImg
-                ? `<img src="${escapeAttr(safePartImg)}" alt="${escapeAttr(p.title || p.displayName || '')}" class="thumb-56" />`
+                ? `<img src="${escapeAttr(safePartImg)}" alt="${escapeAttr(p.title || p.displayName || '')}" class="thumb-56" loading="lazy" decoding="async" />`
                 : ''
             }
             <div class="part-picker-item-info">

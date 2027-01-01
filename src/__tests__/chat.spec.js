@@ -20,6 +20,7 @@ import {
 import { hasMarkdownFormatting } from '../markdown.js'
 import { mergeStatePayloads } from '../core/syncMerge.js'
 import { createBackgroundRenderGuard } from '../views/viewUtils.js'
+import { createLongPressContextMenu } from '../views/contextMenu.js'
 
 describe('Jobs, Bikes, Roles & Routing — chat & voice notes', () => {
   beforeEach(() => {
@@ -1785,6 +1786,49 @@ describe('Jobs, Bikes, Roles & Routing — chat & voice notes', () => {
       expect(renders).toBe(2)
     } finally {
       guard.destroy()
+      vi.useRealTimers()
+      host.remove()
+    }
+  })
+
+  it('clears long-press state without scanning the wrapper and opens via contextmenu or hold', () => {
+    const host = document.createElement('div')
+    const row = document.createElement('div')
+    host.appendChild(row)
+    document.body.appendChild(host)
+
+    const qsaSpy = vi.spyOn(host, 'querySelectorAll')
+    const menu = createLongPressContextMenu(host)
+    menu.bindRow(row, {
+      key: 'row_1',
+      getMenuConfig: () => ({
+        title: 'Row 1',
+        menuTestId: 'test-ctx-menu',
+        deleteTestId: 'test-ctx-del',
+        onDelete: () => {}
+      })
+    })
+
+    vi.useFakeTimers()
+    try {
+      row.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0, clientX: 20, clientY: 20 }))
+      expect(row.classList.contains('is-pressing')).toBe(true)
+      row.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }))
+      expect(row.classList.contains('is-pressing')).toBe(false)
+      expect(qsaSpy).not.toHaveBeenCalled()
+
+      row.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0, clientX: 20, clientY: 20 }))
+      vi.advanceTimersByTime(520)
+      expect(host.querySelector('[data-testid="test-ctx-menu"]')).not.toBeNull()
+      expect(menu.shouldSuppressClick()).toBe(true)
+      menu.close()
+      expect(host.querySelector('[data-testid="test-ctx-menu"]')).toBeNull()
+
+      row.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 30, clientY: 40 }))
+      expect(host.querySelector('[data-testid="test-ctx-menu"]')).not.toBeNull()
+      menu.close()
+    } finally {
+      qsaSpy.mockRestore()
       vi.useRealTimers()
       host.remove()
     }

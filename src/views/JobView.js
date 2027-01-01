@@ -622,7 +622,14 @@ export function renderJobView(container, app, params = {}) {
       { onlyDirty: true }
     )
     const repainted = render({ onlyIfChanged: true })
-    if (repainted === false) return
+    if (repainted === false) {
+      const curr = findJob()
+      if (curr) {
+        renderChatList(curr)
+        syncJobContextMenu(curr, Boolean(wrapper.querySelector('[data-testid="detail-edit-job-form"]')))
+      }
+      return
+    }
     restoreInputDrafts(wrapper, draftState, { onlyIfChanged: true })
   }
 
@@ -674,7 +681,9 @@ export function renderJobView(container, app, params = {}) {
               })
       }
     }
+    const ran = bgRenderGuard.schedule()
     if (
+      !ran &&
       detail &&
       (detail.type === 'apply' ||
         detail.type === 'multi_device_sync' ||
@@ -682,12 +691,8 @@ export function renderJobView(container, app, params = {}) {
         detail.type === 'reset')
     ) {
       const curr = findJob()
-      if (curr) {
-        renderChatList(curr)
-        syncJobContextMenu(curr, Boolean(wrapper.querySelector('[data-testid="detail-edit-job-form"]')))
-      }
+      if (curr) renderChatList(curr)
     }
-    bgRenderGuard.schedule()
   })
 
   const closeStatusDropdownIfOpen = () => {

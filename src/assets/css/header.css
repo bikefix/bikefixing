@@ -52,6 +52,7 @@
   min-width: 150px;
   max-height: calc(100vh - 64px);
   overflow-y: auto;
+  overscroll-behavior: contain;
   padding: 5px;
   border: 1px solid var(--border-dark);
   border-radius: 8px;
@@ -290,8 +291,8 @@
   margin-left: auto;
 }
 
-#app:has(.app-shell.is-booking-page),
-#app:has(.app-shell.hide-app-logo) {
+#app.is-booking-page,
+#app.hide-app-logo {
   padding-top: 12px;
 }
 

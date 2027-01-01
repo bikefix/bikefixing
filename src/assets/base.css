@@ -30,7 +30,15 @@ body {
     'Helvetica Neue',
     sans-serif;
   font-size: 15px;
-  text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
+}
+
+a,
+button,
+select,
+summary,
+input[type='checkbox'],
+input[type='radio'] {
+  touch-action: manipulation;
 }

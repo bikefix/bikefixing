@@ -1,9 +1,9 @@
 /* Front-Desk Walk-In Check-In Page & Counter Placard */
-body:has(.app-shell.is-checkin-page) {
+body.is-checkin-page {
   padding-bottom: 0;
 }
 
-#app:has(.app-shell.is-checkin-page) {
+#app.is-checkin-page {
   max-width: none;
   margin: 0;
   padding: 0;

@@ -64,6 +64,7 @@ export function bindNewJobFormEvents(wrapper, ctx) {
     let njShopSelectorFallbackFetched = false
 
     let customerSearchDebounceTimer = null
+    let customerScrollRafId = null
     let partSearchDebounceTimer = null
     let shopSearchDebounceTimer = null
     let latestSelectorShops = []
@@ -101,6 +102,10 @@ export function bindNewJobFormEvents(wrapper, ctx) {
 
     ctx.newJobFormCleanup = () => {
       cancelCustomerSearchDebounce()
+      if (customerScrollRafId !== null && typeof cancelAnimationFrame === 'function') {
+        cancelAnimationFrame(customerScrollRafId)
+        customerScrollRafId = null
+      }
       cancelPartSearchDebounce()
       cancelShopSearchDebounce()
       cancelScheduledDraftHash()
@@ -530,15 +535,29 @@ export function bindNewJobFormEvents(wrapper, ctx) {
         selectExistingCustomer(row.dataset.customerId || '')
       }
     })
-    newJobCustomerResults?.addEventListener('scroll', () => {
-      if (
-        renderedCustomerCount < currentCustomerMatches.length &&
-        newJobCustomerResults.scrollTop + newJobCustomerResults.clientHeight >=
-          newJobCustomerResults.scrollHeight - 60
-      ) {
-        appendNextCustomerBatch(newJobCustomerResults)
-      }
-    })
+    newJobCustomerResults?.addEventListener(
+      'scroll',
+      () => {
+        if (renderedCustomerCount >= currentCustomerMatches.length) return
+        const checkLoadMore = () => {
+          customerScrollRafId = null
+          if (
+            renderedCustomerCount < currentCustomerMatches.length &&
+            newJobCustomerResults.scrollTop + newJobCustomerResults.clientHeight >=
+              newJobCustomerResults.scrollHeight - 60
+          ) {
+            appendNextCustomerBatch(newJobCustomerResults)
+          }
+        }
+        if (typeof requestAnimationFrame === 'function') {
+          if (customerScrollRafId !== null) return
+          customerScrollRafId = requestAnimationFrame(checkLoadMore)
+        } else {
+          checkLoadMore()
+        }
+      },
+      { passive: true }
+    )
 
     const newJobCustomerSearchInput = wrapper.querySelector('#new-job-customer-search')
     if (newJobCustomerSearchInput) {
@@ -1215,7 +1234,7 @@ export function bindNewJobFormEvents(wrapper, ctx) {
             </div>
             <div id="new-job-shop-selector-map-wrap" class="customer-shop-map-wrap"
               style="display:${njShopSelectorShowMap ? '' : 'none'}; max-height: 420px;"></div>
-            <div id="new-job-shop-selector-list" style="max-height: 400px; overflow-y: auto;">
+            <div id="new-job-shop-selector-list" style="max-height: 400px; overflow-y: auto; overscroll-behavior: contain;">
               ${renderShopSelectorListHtml(shops, custLoc, activeSelectedShopId, q)}
             </div>
           </div>

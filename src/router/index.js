@@ -219,6 +219,7 @@ export function createRouter(outlet, app) {
   let navId = 0
   let suspended = false
   let lastMountedRoute = null
+  const loadedRouteRenders = new WeakMap()
 
   const HISTORY_DEPTH_KEY = '__bikefixHistoryDepth'
 
@@ -266,11 +267,6 @@ export function createRouter(outlet, app) {
   async function resolve() {
     suspended = false
     const thisNav = ++navId
-    if (typeof currentCleanup === 'function') {
-      currentCleanup()
-      currentCleanup = null
-    }
-    outlet.innerHTML = ''
     const cleanPath = normalizePath(window.location.pathname)
     const curHash = String(window.location.hash || '')
     if (curHash.startsWith('#chat?') && cleanPath !== '/chat') {
@@ -278,54 +274,88 @@ export function createRouter(outlet, app) {
       window.history.replaceState(window.history.state, '', `/chat${qs}${curHash}`)
     }
     const { route, params } = matchRoute(normalizePath(window.location.pathname))
-    app.route = {
+    const nextRoute = {
       name: route.name,
       path: cleanPath,
       params,
       query: Object.fromEntries(new URLSearchParams(window.location.search)),
       meta: route.meta || {}
     }
+
+    if (
+      typeof currentCleanup?.onRouteUpdate === 'function' &&
+      lastMountedRoute?.route === route &&
+      currentCleanup.onRouteUpdate(nextRoute, params) === true
+    ) {
+      app.route = nextRoute
+      lastMountedRoute.path = cleanPath
+      lastMountedRoute.params = params
+      if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
+        window.dispatchEvent(new CustomEvent('bikefix-route-change', { detail: app.route }))
+      }
+      return
+    }
+
+    let renderFn = route.render || loadedRouteRenders.get(route) || null
+    if (!renderFn) {
+      try {
+        renderFn = await route.load()
+        if (typeof renderFn === 'function') {
+          loadedRouteRenders.set(route, renderFn)
+        }
+      } catch (err) {
+        if (thisNav !== navId) return
+        logger.error(`Failed to load route "${cleanPath}":`, err)
+        if (typeof currentCleanup === 'function') {
+          currentCleanup()
+          currentCleanup = null
+        }
+        app.route = nextRoute
+        if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
+          window.dispatchEvent(new CustomEvent('bikefix-route-change', { detail: app.route }))
+        }
+        if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+          // Offline: retry this route automatically once connectivity returns
+          // instead of leaving the user on the unavailable card.
+          const retryOnOnline = () => resolve()
+          window.addEventListener('online', retryOnOnline, { once: true })
+        } else {
+          // Online chunk-load failures are usually a stale deploy (old index
+          // referencing hashed chunks that no longer exist). Reload once to
+          // pick up the current index/service worker, guarded against loops.
+          try {
+            const reloadKey = 'bikefix-chunk-reload-at'
+            const lastReload = Number(window.sessionStorage.getItem(reloadKey) || 0)
+            if (Date.now() - lastReload > 60000) {
+              window.sessionStorage.setItem(reloadKey, String(Date.now()))
+              window.location.reload()
+              return
+            }
+          } catch {
+            // sessionStorage unavailable; fall through to the error card
+          }
+        }
+        outlet.innerHTML = `
+          <div class="card edit-card" data-testid="route-offline-error">
+            <div class="card-title"><h2>Page Unavailable Offline</h2></div>
+            <div class="card-text">
+              <p>This view could not be loaded while offline. Return to <a href="/jobs">Jobs</a> or <a href="/">Home</a>.</p>
+            </div>
+          </div>
+        `
+        return
+      }
+    }
+    if (thisNav !== navId) return
+    if (typeof currentCleanup === 'function') {
+      currentCleanup()
+      currentCleanup = null
+    }
+    outlet.innerHTML = ''
+    app.route = nextRoute
     if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
       window.dispatchEvent(new CustomEvent('bikefix-route-change', { detail: app.route }))
     }
-
-    let renderFn
-    try {
-      renderFn = route.render || (await route.load())
-    } catch (err) {
-      logger.error(`Failed to load route "${cleanPath}":`, err)
-      if (typeof navigator !== 'undefined' && navigator.onLine === false) {
-        // Offline: retry this route automatically once connectivity returns
-        // instead of leaving the user on the unavailable card.
-        const retryOnOnline = () => resolve()
-        window.addEventListener('online', retryOnOnline, { once: true })
-      } else {
-        // Online chunk-load failures are usually a stale deploy (old index
-        // referencing hashed chunks that no longer exist). Reload once to
-        // pick up the current index/service worker, guarded against loops.
-        try {
-          const reloadKey = 'bikefix-chunk-reload-at'
-          const lastReload = Number(window.sessionStorage.getItem(reloadKey) || 0)
-          if (Date.now() - lastReload > 60000) {
-            window.sessionStorage.setItem(reloadKey, String(Date.now()))
-            window.location.reload()
-            return
-          }
-        } catch {
-          // sessionStorage unavailable; fall through to the error card
-        }
-      }
-      outlet.innerHTML = `
-        <div class="card edit-card" data-testid="route-offline-error">
-          <div class="card-title"><h2>Page Unavailable Offline</h2></div>
-          <div class="card-text">
-            <p>This view could not be loaded while offline. Return to <a href="/jobs">Jobs</a> or <a href="/">Home</a>.</p>
-          </div>
-        </div>
-      `
-      return
-    }
-    if (thisNav !== navId) return
     lastMountedRoute = { path: cleanPath, route, params, renderFn }
     currentCleanup = renderFn(outlet, app, params, route.meta || {})
   }

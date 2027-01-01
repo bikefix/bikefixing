@@ -34,6 +34,7 @@ import {
 
 const MAX_DIRECTORY_LIST_ITEMS = 30
 const MAP_SEARCH_DEBOUNCE_MS = 150
+const MAP_MOVEEND_DEBOUNCE_MS = 200
 
 const ICON_LINK_SVG =
   '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"></path><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"></path></svg>'
@@ -250,6 +251,7 @@ export function renderMapView(container, app) {
   )
   let searchQuery = ''
   let searchDebounceTimer = null
+  let moveEndDebounceTimer = null
   let dirPinsCanvasRenderer = null
   let showLocationPanel = false
   let locationStatusMsg = ''
@@ -2691,9 +2693,24 @@ export function renderMapView(container, app) {
         leafletMap.on('click', (e) => {
           if (!e?.latlng) return
           const clickPt = leafletMap.latLngToContainerPoint(e.latlng)
+          let latMargin = Infinity
+          let lngMargin = Infinity
+          const bounds = typeof leafletMap.getBounds === 'function' ? leafletMap.getBounds() : null
+          const size = typeof leafletMap.getSize === 'function' ? leafletMap.getSize() : null
+          if (bounds && size && size.x > 0 && size.y > 0) {
+            const padPx = 24
+            latMargin = ((bounds.getNorth() - bounds.getSouth()) / size.y) * padPx
+            lngMargin = ((bounds.getEast() - bounds.getWest()) / size.x) * padPx
+          }
           let nearest = null
           let bestDist = 14
           for (const d of decodedDirPinsForClick) {
+            if (
+              Math.abs(d.lat - e.latlng.lat) > latMargin ||
+              Math.abs(d.lng - e.latlng.lng) > lngMargin
+            ) {
+              continue
+            }
             const pt = leafletMap.latLngToContainerPoint([d.lat, d.lng])
             const pxDist = Math.hypot(pt.x - clickPt.x, pt.y - clickPt.y)
             if (pxDist < bestDist) {
@@ -2717,10 +2734,15 @@ export function renderMapView(container, app) {
 
         leafletMap.on('moveend', () => {
           if (destroyed || !leafletMap) return
-          const center = leafletMap.getCenter()
-          if (!center) return
-          const centerHash = encodeGeohash(center.lat, center.lng, 8)
-          if (centerHash) loadDirectoryAround(centerHash)
+          if (moveEndDebounceTimer !== null) clearTimeout(moveEndDebounceTimer)
+          moveEndDebounceTimer = setTimeout(() => {
+            moveEndDebounceTimer = null
+            if (destroyed || !leafletMap) return
+            const center = leafletMap.getCenter()
+            if (!center) return
+            const centerHash = encodeGeohash(center.lat, center.lng, 8)
+            if (centerHash) loadDirectoryAround(centerHash)
+          }, MAP_MOVEEND_DEBOUNCE_MS)
         })
 
         syncMapMarkers()
@@ -2853,6 +2875,10 @@ export function renderMapView(container, app) {
     if (searchDebounceTimer !== null) {
       clearTimeout(searchDebounceTimer)
       searchDebounceTimer = null
+    }
+    if (moveEndDebounceTimer !== null) {
+      clearTimeout(moveEndDebounceTimer)
+      moveEndDebounceTimer = null
     }
     dirPinsCanvasRenderer = null
     if (typeof window !== 'undefined') {

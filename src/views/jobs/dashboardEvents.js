@@ -273,7 +273,9 @@ export function bindJobsDashboardEvents(wrapper, ctx) {
 
     wrapper.querySelector('#btn-show-more-jobs')?.addEventListener('click', () => {
       ctx.visibleJobsLimit += 40
-      ctx.render()
+      if (typeof ctx.updateJobsListInPlace !== 'function' || !ctx.updateJobsListInPlace()) {
+        ctx.render()
+      }
     })
 
     wrapper.querySelectorAll('.job-card[data-job-href]').forEach((card) => {

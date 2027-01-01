@@ -1,5 +1,6 @@
 import localFirst, { getStatus } from '../../localFirst.js'
 import {
+  getCustomerSortKey,
   renderGroupedCustomerResultsHtml,
   bindCustomerPickerNavigation
 } from '../../customerPicker.js'
@@ -200,6 +201,7 @@ export function buildCustomerIndex(
     }
     const entry = {
       customer: c,
+      sortKey: getCustomerSortKey(c),
       phoneCompact,
       landlineCompact,
       haystack: haystack.toLowerCase()
@@ -208,6 +210,13 @@ export function buildCustomerIndex(
     if (c.id) entryByCustomerId.set(c.id, entry)
   }
   searchEntries.length = entryCount
+  searchEntries.sort((a, b) => {
+    if (a.sortKey < b.sortKey) return -1
+    if (a.sortKey > b.sortKey) return 1
+    const aId = String(a.customer?.id || '')
+    const bId = String(b.customer?.id || '')
+    return aId < bId ? -1 : aId > bId ? 1 : 0
+  })
 
   return {
     customers: safeCustomers,

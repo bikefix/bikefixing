@@ -244,6 +244,33 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
   let pendingBackgroundRender = false
   let pointerResetTimer = null
   let cachedJobBikeMaps = null
+  let cachedCustomerIndexState = null
+
+  function getOrBuildCustomerIndex(role, allCustomers, allBikes, allJobsAll) {
+    const rev = localFirst._stateRev || 0
+    if (
+      cachedCustomerIndexState &&
+      cachedCustomerIndexState.rev === rev &&
+      cachedCustomerIndexState.role === role &&
+      cachedCustomerIndexState.customersRef === allCustomers &&
+      cachedCustomerIndexState.customersLen === allCustomers.length &&
+      cachedCustomerIndexState.bikesLen === allBikes.length &&
+      cachedCustomerIndexState.jobsLen === allJobsAll.length
+    ) {
+      return cachedCustomerIndexState.index
+    }
+    const index = buildCustomerIndex(allCustomers, allBikes, allJobsAll)
+    cachedCustomerIndexState = {
+      rev,
+      role,
+      customersRef: allCustomers,
+      customersLen: allCustomers.length,
+      bikesLen: allBikes.length,
+      jobsLen: allJobsAll.length,
+      index
+    }
+    return index
+  }
 
   function getOrBuildJobBikeMaps(role, allBikes, allJobsAll) {
     const rev = localFirst._stateRev || 0
@@ -840,7 +867,7 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
     const allCustomers = showCustomersPanel || showCreateForm || searchQuery.trim() ? localFirst.getCustomers() : []
     const customerIndex =
       showCustomersPanel || showCreateForm
-        ? buildCustomerIndex(allCustomers, allBikes, allJobsAll)
+        ? getOrBuildCustomerIndex(role, allCustomers, allBikes, allJobsAll)
         : null
     cachedCustomers = allCustomers
     cachedCustomerIndex = customerIndex

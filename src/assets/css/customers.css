@@ -54,6 +54,17 @@
   background: rgba(51, 182, 121, 0.12);
 }
 
+.customer-picker-results:empty {
+  display: none;
+}
+
+.customer-picker-more-hint {
+  margin: 4px 0 0;
+  padding: 4px 8px;
+  text-align: center;
+  font-size: 0.82rem;
+}
+
 .customer-card-summary {
   display: flex;
   flex-wrap: wrap;

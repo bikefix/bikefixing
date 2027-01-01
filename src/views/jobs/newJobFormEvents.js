@@ -5,7 +5,6 @@ import localFirst, {
 import { isBlankOrGenericDisplayName } from '../../core/geoPricing.js'
 import { getDefaultMapCenter, getLocale, t } from '../../i18n/index.js'
 import { getFirestoreDbAsync } from '../../sync/firebaseClient.js'
-import { getCustomerSortKey } from '../../customerPicker.js'
 import {
   filterPartsList,
   renderGroupedPartResultsHtml,
@@ -44,6 +43,10 @@ import {
 } from '../../postcodeLookup.js'
 
 const validAwaitingStatus = (value) => (AWAITING_PART_STATUSES.includes(value) ? value : '')
+const NEW_JOB_CUSTOMER_SEARCH_MIN_CHARS = 2
+const NEW_JOB_CUSTOMER_RESULTS_PAGE_SIZE = 50
+const NEW_JOB_CUSTOMER_SEARCH_DEBOUNCE_MS = 100
+const NEW_JOB_DRAFT_DEBOUNCE_MS = 150
 
 export function bindNewJobFormEvents(wrapper, ctx) {
     if (typeof ctx.newJobFormCleanup === 'function') {
@@ -58,7 +61,28 @@ export function bindNewJobFormEvents(wrapper, ctx) {
     let njShopSelectorPublicShopsCache = null
     let njShopSelectorFallbackFetched = false
 
+    let customerSearchDebounceTimer = null
+    let draftHashTimer = null
+    let draftHashPending = false
+
+    const cancelCustomerSearchDebounce = () => {
+      if (customerSearchDebounceTimer !== null) {
+        clearTimeout(customerSearchDebounceTimer)
+        customerSearchDebounceTimer = null
+      }
+    }
+
+    const cancelScheduledDraftHash = () => {
+      if (draftHashTimer !== null) {
+        clearTimeout(draftHashTimer)
+        draftHashTimer = null
+      }
+      draftHashPending = false
+    }
+
     ctx.newJobFormCleanup = () => {
+      cancelCustomerSearchDebounce()
+      cancelScheduledDraftHash()
       destroyNjShopMap()
       if (njShopSelectorPublicShopsUnsub) {
         njShopSelectorPublicShopsUnsub()
@@ -255,9 +279,27 @@ export function bindNewJobFormEvents(wrapper, ctx) {
     }
 
     const persistNewJobDraftToUrlHash = () => {
+      cancelScheduledDraftHash()
       const draft = readCreateFormFieldsIntoDraft()
       if (!draft) return
       writeNewJobDraftToUrlHash(draft)
+    }
+
+    const schedulePersistNewJobDraftToUrlHash = () => {
+      if (draftHashTimer === null) {
+        const draft = readCreateFormFieldsIntoDraft()
+        if (draft) writeNewJobDraftToUrlHash(draft)
+        draftHashTimer = setTimeout(() => {
+          draftHashTimer = null
+          if (!draftHashPending) return
+          draftHashPending = false
+          if (ctx.destroyed || !wrapper.isConnected || !ctx.showCreateForm) return
+          const latestDraft = readCreateFormFieldsIntoDraft()
+          if (latestDraft) writeNewJobDraftToUrlHash(latestDraft)
+        }, NEW_JOB_DRAFT_DEBOUNCE_MS)
+      } else {
+        draftHashPending = true
+      }
     }
 
     const applySelectedBikeToCreateForm = (nextBikeId, { focusNewBikeInput = false } = {}) => {
@@ -317,6 +359,7 @@ export function bindNewJobFormEvents(wrapper, ctx) {
 
     const selectExistingCustomer = (custId) => {
       if (!custId) return
+      cancelCustomerSearchDebounce()
       readCreateFormFieldsIntoDraft()
       ctx.preselectedCustomerId = custId
       ctx.newJobCustomerSearchQuery = ''
@@ -342,62 +385,123 @@ export function bindNewJobFormEvents(wrapper, ctx) {
       persistNewJobDraftToUrlHash()
     }
 
+    let currentCustomerMatches = []
+    let renderedCustomerCount = 0
+
+    const renderCustomerOptionHtml = (customer) => {
+      const bikes =
+        ctx.cachedCustomerIndex?.bikesByCustomerId.get(customer.id) ||
+        localFirst.getBikesForCustomer(customer.id)
+      const bikesHint =
+        bikes.length > 0
+          ? bikes
+              .slice(0, 2)
+              .map(formatBikeShortLabel)
+              .filter(Boolean)
+              .join(', ')
+          : ''
+      return `
+        <button
+          type="button"
+          class="customer-picker-option new-job-customer-option ${ctx.preselectedCustomerId === customer.id ? 'active' : ''}"
+          data-action="pick-existing-customer"
+          data-customer-id="${escapeAttr(customer.id)}"
+          data-testid="pick-customer-${escapeAttr(customer.id)}"
+        >
+          <span>
+            <strong>${escapeHtml(customer.name || customer.phone || customer.email || 'Customer')}</strong>
+            ${customer.phone ? ` &middot; ${escapeHtml(customer.phone)}` : ''}
+            ${customer.email ? ` &middot; ${escapeHtml(customer.email)}` : ''}
+          </span>
+          <span class="panel-hint" style="margin:0;">
+            ${bikes.length} bike${bikes.length === 1 ? '' : 's'}${bikesHint ? ` (${escapeHtml(bikesHint)})` : ''}
+          </span>
+        </button>
+      `
+    }
+
+    const renderMoreHintHtml = (shown, total) =>
+      `<div class="panel-hint customer-picker-more-hint" data-testid="new-job-customer-more-hint">Showing ${shown} of ${total} matches &mdash; scroll for more or keep typing to narrow</div>`
+
+    const appendNextCustomerBatch = (resultsEl, { fresh = false } = {}) => {
+      const slice = currentCustomerMatches.slice(
+        renderedCustomerCount,
+        renderedCustomerCount + NEW_JOB_CUSTOMER_RESULTS_PAGE_SIZE
+      )
+      if (slice.length === 0) return
+      renderedCustomerCount += slice.length
+      const rowsHtml = slice.map(renderCustomerOptionHtml).join('')
+      const total = currentCustomerMatches.length
+      const hasMore = renderedCustomerCount < total
+      if (fresh) {
+        resultsEl.innerHTML = rowsHtml + (hasMore ? renderMoreHintHtml(renderedCustomerCount, total) : '')
+        resultsEl.scrollTop = 0
+        return
+      }
+      const existingHint = resultsEl.querySelector('[data-testid="new-job-customer-more-hint"]')
+      if (existingHint) {
+        existingHint.insertAdjacentHTML('beforebegin', rowsHtml)
+        if (hasMore) {
+          existingHint.innerHTML = `Showing ${renderedCustomerCount} of ${total} matches &mdash; scroll for more or keep typing to narrow`
+        } else {
+          existingHint.remove()
+        }
+      } else {
+        resultsEl.insertAdjacentHTML('beforeend', rowsHtml)
+        if (hasMore) {
+          resultsEl.insertAdjacentHTML('beforeend', renderMoreHintHtml(renderedCustomerCount, total))
+        }
+      }
+    }
+
     const renderNewJobCustomerResults = () => {
+      if (ctx.destroyed || !wrapper.isConnected) return
       const resultsEl = wrapper.querySelector('#new-job-customer-results')
       if (!resultsEl) return
       const q = (ctx.newJobCustomerSearchQuery || '').trim()
       if (!q && ctx.preselectedCustomerId) {
+        currentCustomerMatches = []
+        renderedCustomerCount = 0
         resultsEl.innerHTML = ''
+        return
+      }
+      if (q.length === 0) {
+        currentCustomerMatches = []
+        renderedCustomerCount = 0
+        resultsEl.innerHTML = ''
+        return
+      }
+      if (q.length < NEW_JOB_CUSTOMER_SEARCH_MIN_CHARS) {
+        currentCustomerMatches = []
+        renderedCustomerCount = 0
+        resultsEl.innerHTML =
+          '<div class="panel-hint customer-picker-more-hint" data-testid="new-job-customer-min-chars-hint">Type at least 2 characters to search customers.</div>'
         return
       }
       const matches = filterCustomersList(ctx.cachedCustomers, q, ctx.cachedCustomerIndex)
       if (matches.length === 0) {
-        resultsEl.innerHTML = q
-          ? `<div class="panel-hint" style="margin:4px 0 0;">No match for "${escapeHtml(q)}". Enter their details below to add them.</div>`
-          : ''
+        currentCustomerMatches = []
+        renderedCustomerCount = 0
+        resultsEl.innerHTML = `<div class="panel-hint" style="margin:4px 0 0;">No match for "${escapeHtml(q)}". Enter their details below to add them.</div>`
         return
       }
-      const sortedMatches = matches
-        .map((customer) => ({ customer, sortKey: getCustomerSortKey(customer) }))
-        .sort((a, b) => {
-          const nameOrder = a.sortKey.localeCompare(b.sortKey)
-          return nameOrder || String(a.customer.id || '').localeCompare(String(b.customer.id || ''))
-        })
-        .map(({ customer }) => customer)
+      currentCustomerMatches = matches
+      renderedCustomerCount = 0
+      appendNextCustomerBatch(resultsEl, { fresh: true })
+    }
 
-      resultsEl.innerHTML = sortedMatches
-        .map((customer) => {
-          const bikes =
-            ctx.cachedCustomerIndex?.bikesByCustomerId.get(customer.id) ||
-            localFirst.getBikesForCustomer(customer.id)
-          const bikesHint =
-            bikes.length > 0
-              ? bikes
-                  .slice(0, 2)
-                  .map(formatBikeShortLabel)
-                  .filter(Boolean)
-                  .join(', ')
-              : ''
-          return `
-            <button
-              type="button"
-              class="customer-picker-option new-job-customer-option ${ctx.preselectedCustomerId === customer.id ? 'active' : ''}"
-              data-action="pick-existing-customer"
-              data-customer-id="${escapeAttr(customer.id)}"
-              data-testid="pick-customer-${escapeAttr(customer.id)}"
-            >
-              <span>
-                <strong>${escapeHtml(customer.name || customer.phone || customer.email || 'Customer')}</strong>
-                ${customer.phone ? ` &middot; ${escapeHtml(customer.phone)}` : ''}
-                ${customer.email ? ` &middot; ${escapeHtml(customer.email)}` : ''}
-              </span>
-              <span class="panel-hint" style="margin:0;">
-                ${bikes.length} bike${bikes.length === 1 ? '' : 's'}${bikesHint ? ` (${escapeHtml(bikesHint)})` : ''}
-              </span>
-            </button>
-          `
-        })
-        .join('')
+    const scheduleRenderNewJobCustomerResults = () => {
+      cancelCustomerSearchDebounce()
+      if ((ctx.newJobCustomerSearchQuery || '').trim().length < NEW_JOB_CUSTOMER_SEARCH_MIN_CHARS) {
+        renderNewJobCustomerResults()
+        return
+      }
+      customerSearchDebounceTimer = setTimeout(() => {
+        customerSearchDebounceTimer = null
+        if (!ctx.destroyed && wrapper.isConnected && ctx.showCreateForm) {
+          renderNewJobCustomerResults()
+        }
+      }, NEW_JOB_CUSTOMER_SEARCH_DEBOUNCE_MS)
     }
 
     const newJobCustomerResults = wrapper.querySelector('#new-job-customer-results')
@@ -407,14 +511,22 @@ export function bindNewJobFormEvents(wrapper, ctx) {
         selectExistingCustomer(row.dataset.customerId || '')
       }
     })
+    newJobCustomerResults?.addEventListener('scroll', () => {
+      if (
+        renderedCustomerCount < currentCustomerMatches.length &&
+        newJobCustomerResults.scrollTop + newJobCustomerResults.clientHeight >=
+          newJobCustomerResults.scrollHeight - 60
+      ) {
+        appendNextCustomerBatch(newJobCustomerResults)
+      }
+    })
 
     const newJobCustomerSearchInput = wrapper.querySelector('#new-job-customer-search')
     if (newJobCustomerSearchInput) {
       renderNewJobCustomerResults()
       newJobCustomerSearchInput.addEventListener('input', (e) => {
         ctx.newJobCustomerSearchQuery = e.target.value
-        newJobCustomerResults.scrollTop = 0
-        renderNewJobCustomerResults()
+        scheduleRenderNewJobCustomerResults()
       })
     }
 
@@ -428,8 +540,7 @@ export function bindNewJobFormEvents(wrapper, ctx) {
         wrapper.querySelector(selector)?.addEventListener('input', (event) => {
           ctx.newJobCustomerSearchQuery = event.target.value
           newJobCustomerSearchInput.value = event.target.value
-          newJobCustomerResults.scrollTop = 0
-          renderNewJobCustomerResults()
+          scheduleRenderNewJobCustomerResults()
         })
       })
     }
@@ -437,6 +548,7 @@ export function bindNewJobFormEvents(wrapper, ctx) {
     const clearSelectedCustomerBtn = wrapper.querySelector('#btn-clear-selected-customer')
     if (clearSelectedCustomerBtn) {
       clearSelectedCustomerBtn.addEventListener('click', () => {
+        cancelCustomerSearchDebounce()
         readCreateFormFieldsIntoDraft()
         ctx.preselectedCustomerId = ''
         ctx.preselectedBikeId = ''
@@ -744,7 +856,7 @@ export function bindNewJobFormEvents(wrapper, ctx) {
       draftFieldIds.forEach((sel) => {
         const el = createJobPanelEl.querySelector(sel)
         if (!el) return
-        el.addEventListener('input', persistNewJobDraftToUrlHash)
+        el.addEventListener('input', schedulePersistNewJobDraftToUrlHash)
         el.addEventListener('change', persistNewJobDraftToUrlHash)
       })
       createJobPanelEl.querySelectorAll('[data-booking-triage-id]').forEach((chk) => {
@@ -1304,6 +1416,8 @@ export function bindNewJobFormEvents(wrapper, ctx) {
       toggleImportBtn.addEventListener('click', () => {
         ctx.showImportForm = !ctx.showImportForm
         if (ctx.showCreateForm) {
+          cancelCustomerSearchDebounce()
+          cancelScheduledDraftHash()
           ctx.resetNewJobFormState({ clearHash: true })
         }
         ctx.showCreateForm = false
@@ -1321,6 +1435,8 @@ export function bindNewJobFormEvents(wrapper, ctx) {
     const cancelCreateBtn = wrapper.querySelector('#btn-cancel-create')
     if (cancelCreateBtn) {
       cancelCreateBtn.addEventListener('click', () => {
+        cancelCustomerSearchDebounce()
+        cancelScheduledDraftHash()
         ctx.showCreateForm = false
         ctx.resetNewJobFormState({ clearHash: true })
         ctx.syncRouteUrl('/jobs')
@@ -1647,6 +1763,8 @@ export function bindNewJobFormEvents(wrapper, ctx) {
           }
         )
       }
+      cancelCustomerSearchDebounce()
+      cancelScheduledDraftHash()
       ctx.showCreateForm = false
       ctx.resetNewJobFormState({ clearHash: true })
 

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { describe, it, expect, beforeEach } from 'vitest'
+import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { resetTestEnv } from './testSetup.js'
 import localFirst from '../localFirst.js'
 import {
@@ -311,6 +311,7 @@ describe('Customer 12-Set Prefix Drill-Down Picker', () => {
     ])
 
     // 1. New Job customer picker (/jobs/new)
+    vi.useFakeTimers()
     const newJobEl = document.createElement('div')
     document.body.appendChild(newJobEl)
     const cleanupNewJob = renderJobsView(
@@ -320,17 +321,18 @@ describe('Customer 12-Set Prefix Drill-Down Picker', () => {
       { section: 'new-job' }
     )
     try {
-      // New-job picker shows a flat, normally scrolling customer list instead of categories.
+      // New-job picker starts empty until the user types at least 2 characters.
       const resultsEl = newJobEl.querySelector('[data-testid="new-job-customer-results"]')
       expect(
         resultsEl.querySelectorAll('[data-testid="customer-picker-group-btn"]').length
       ).toBe(0)
-      expect(resultsEl.querySelectorAll('[data-action="pick-existing-customer"]').length).toBe(24)
+      expect(resultsEl.querySelectorAll('[data-action="pick-existing-customer"]').length).toBe(0)
 
       const searchInput = newJobEl.querySelector('[data-testid="new-job-customer-search"]')
       const nameInput = newJobEl.querySelector('#new-customer-name')
       nameInput.value = 'Rowan Rider'
       nameInput.dispatchEvent(new Event('input', { bubbles: true }))
+      vi.advanceTimersByTime(150)
       expect(searchInput.value).toBe('Rowan Rider')
       expect(
         resultsEl.querySelector('[data-testid="pick-customer-cust_bike_17"]')
@@ -340,18 +342,21 @@ describe('Customer 12-Set Prefix Drill-Down Picker', () => {
       const phoneInput = newJobEl.querySelector('#new-customer-phone')
       phoneInput.value = '07700 200017'
       phoneInput.dispatchEvent(new Event('input', { bubbles: true }))
+      vi.advanceTimersByTime(150)
       expect(searchInput.value).toBe('07700 200017')
       expect(resultsEl.querySelectorAll('[data-action="pick-existing-customer"]').length).toBe(1)
 
       const emailInput = newJobEl.querySelector('#new-customer-email')
       emailInput.value = 'rowan@example.com'
       emailInput.dispatchEvent(new Event('input', { bubbles: true }))
+      vi.advanceTimersByTime(150)
       expect(searchInput.value).toBe('rowan@example.com')
       expect(resultsEl.querySelectorAll('[data-action="pick-existing-customer"]').length).toBe(1)
 
       // Search "Brompton" displays all 18 matching customers directly.
       searchInput.value = 'Brompton'
       searchInput.dispatchEvent(new Event('input', { bubbles: true }))
+      vi.advanceTimersByTime(150)
       const bromptonRows = newJobEl.querySelectorAll(
         '[data-testid="new-job-customer-results"] [data-action="pick-existing-customer"]'
       )
@@ -367,6 +372,7 @@ describe('Customer 12-Set Prefix Drill-Down Picker', () => {
       // Search "Trek" (6 matches) -> shows all 6 directly.
       searchInput.value = 'Trek'
       searchInput.dispatchEvent(new Event('input', { bubbles: true }))
+      vi.advanceTimersByTime(150)
       expect(
         newJobEl.querySelectorAll(
           '[data-testid="new-job-customer-results"] [data-testid="customer-picker-group-btn"]'
@@ -387,6 +393,7 @@ describe('Customer 12-Set Prefix Drill-Down Picker', () => {
     } finally {
       cleanupNewJob()
       newJobEl.remove()
+      vi.useRealTimers()
     }
 
     // 2. Customers Directory (/customers)
@@ -472,6 +479,7 @@ describe('Customer 12-Set Prefix Drill-Down Picker', () => {
     })
 
     // 1. Selecting from the customer picker in Create New Job
+    vi.useFakeTimers()
     const newJobEl = document.createElement('div')
     document.body.appendChild(newJobEl)
     const cleanupNewJob = renderJobsView(
@@ -486,6 +494,7 @@ describe('Customer 12-Set Prefix Drill-Down Picker', () => {
       expect(searchInput).not.toBeNull()
       searchInput.value = 'Alice Solo'
       searchInput.dispatchEvent(new Event('input', { bubbles: true }))
+      vi.advanceTimersByTime(150)
       expect(newJobEl.querySelector(`[data-testid="pick-customer-${cSingle.id}"]`)).not.toBeNull()
       newJobEl.querySelector(`[data-testid="pick-customer-${cSingle.id}"]`).click()
       expect(newJobEl.querySelector('#new-customer-name').value).toBe('Alice Solo')
@@ -501,6 +510,7 @@ describe('Customer 12-Set Prefix Drill-Down Picker', () => {
       expect(searchInput2).not.toBeNull()
       searchInput2.value = 'Ben'
       searchInput2.dispatchEvent(new Event('input', { bubbles: true }))
+      vi.advanceTimersByTime(150)
       newJobEl.querySelector(`[data-testid="pick-customer-${cMulti.id}"]`).click()
 
       expect(newJobEl.querySelector('#new-customer-name').value).toBe('Ben Fleet')
@@ -554,6 +564,7 @@ describe('Customer 12-Set Prefix Drill-Down Picker', () => {
       expect(searchInput3).not.toBeNull()
       searchInput3.value = 'Cara'
       searchInput3.dispatchEvent(new Event('input', { bubbles: true }))
+      vi.advanceTimersByTime(150)
       newJobEl.querySelector(`[data-testid="pick-customer-${cNone.id}"]`).click()
       expect(newJobEl.querySelector('#new-customer-name').value).toBe('Cara Walkin')
       expect(newJobEl.querySelector('[data-testid="customer-bike-options"]')).toBeNull()
@@ -562,6 +573,7 @@ describe('Customer 12-Set Prefix Drill-Down Picker', () => {
     } finally {
       cleanupNewJob()
       newJobEl.remove()
+      vi.useRealTimers()
     }
 
     // 2. Booking in from /customers only appends &bike= when the customer has a single bike
@@ -603,6 +615,110 @@ describe('Customer 12-Set Prefix Drill-Down Picker', () => {
       expect(savedJob.name).toBe('Trek Domane SL')
     } finally {
       cleanupDirect()
+    }
+  })
+
+  it('requires 2+ characters, debounces rapid typing, and progressively renders 50 matches at a time on /jobs/new', () => {
+    const customers = Array.from({ length: 130 }, (_, i) => ({
+      id: `cust_win_${String(i).padStart(3, '0')}`,
+      // Intentionally reverse order so we verify pre-sorting in buildCustomerIndex()
+      name: `Cyclist ${String(129 - i).padStart(3, '0')}`,
+      phone: `07700 300${String(i).padStart(3, '0')}`,
+      email: `cyclist${129 - i}@example.com`,
+      notes: ''
+    }))
+    // Add one distinct customer to test debounce cancellation
+    customers.push({
+      id: 'cust_win_special',
+      name: 'Unique Rider',
+      phone: '07700 999888',
+      email: 'unique@example.com',
+      notes: ''
+    })
+
+    localFirst.applyPayloadToState({
+      version: 3,
+      role: 'receptionist',
+      profile: { displayName: 'Jo Desk', shopName: 'Window Cycles', shopId: 'window_cycles' },
+      customers,
+      bikes: [],
+      jobs: []
+    })
+    localFirst.saveState(true)
+
+    vi.useFakeTimers()
+    const el = document.createElement('div')
+    document.body.appendChild(el)
+    const cleanup = renderJobsView(
+      el,
+      { router: { push: () => {} } },
+      {},
+      { section: 'new-job' }
+    )
+    try {
+      const searchInput = el.querySelector('[data-testid="new-job-customer-search"]')
+      const resultsEl = el.querySelector('[data-testid="new-job-customer-results"]')
+      const getRows = () => resultsEl.querySelectorAll('[data-action="pick-existing-customer"]')
+
+      // 1. Empty query renders 0 rows and no hint
+      expect(getRows().length).toBe(0)
+      expect(resultsEl.querySelector('[data-testid="new-job-customer-min-chars-hint"]')).toBeNull()
+
+      // 1-character query immediately renders 0 rows and shows the minimum-characters hint
+      searchInput.value = 'C'
+      searchInput.dispatchEvent(new Event('input', { bubbles: true }))
+      expect(getRows().length).toBe(0)
+      expect(resultsEl.querySelector('[data-testid="new-job-customer-min-chars-hint"]')).not.toBeNull()
+
+      // 2. Rapid keystrokes within < 100ms are debounced; only the latest query renders
+      searchInput.value = 'Cyclist'
+      searchInput.dispatchEvent(new Event('input', { bubbles: true }))
+      vi.advanceTimersByTime(50)
+      expect(getRows().length).toBe(0)
+      searchInput.value = 'Unique'
+      searchInput.dispatchEvent(new Event('input', { bubbles: true }))
+      vi.advanceTimersByTime(99)
+      expect(getRows().length).toBe(0)
+      vi.advanceTimersByTime(2)
+      expect(getRows().length).toBe(1)
+      expect(resultsEl.querySelector('[data-testid="pick-customer-cust_win_special"]')).not.toBeNull()
+
+      // 3. Matching 130 customers renders first 50 in sorted order with a "50 of 130" footer hint
+      searchInput.value = 'Cyclist'
+      searchInput.dispatchEvent(new Event('input', { bubbles: true }))
+      vi.advanceTimersByTime(150)
+      const firstBatch = getRows()
+      expect(firstBatch.length).toBe(50)
+      expect(firstBatch[0].textContent).toContain('Cyclist 000')
+      expect(firstBatch[49].textContent).toContain('Cyclist 049')
+      const hint1 = resultsEl.querySelector('[data-testid="new-job-customer-more-hint"]')
+      expect(hint1).not.toBeNull()
+      expect(hint1.textContent).toContain('50 of 130')
+
+      // 4. Scrolling near bottom appends the next 50 rows, then the final 30 and removes the hint
+      Object.defineProperty(resultsEl, 'clientHeight', { value: 260, configurable: true })
+      Object.defineProperty(resultsEl, 'scrollHeight', { value: 1000, configurable: true })
+      resultsEl.scrollTop = 750
+      resultsEl.dispatchEvent(new Event('scroll'))
+      expect(getRows().length).toBe(100)
+      expect(getRows()[99].textContent).toContain('Cyclist 099')
+      expect(resultsEl.querySelector('[data-testid="new-job-customer-more-hint"]').textContent).toContain('100 of 130')
+
+      resultsEl.scrollTop = 800
+      resultsEl.dispatchEvent(new Event('scroll'))
+      expect(getRows().length).toBe(130)
+      expect(getRows()[129].textContent).toContain('Cyclist 129')
+      expect(resultsEl.querySelector('[data-testid="new-job-customer-more-hint"]')).toBeNull()
+
+      // 5. Clearing back below 2 chars immediately clears results without waiting for debounce
+      searchInput.value = ''
+      searchInput.dispatchEvent(new Event('input', { bubbles: true }))
+      expect(getRows().length).toBe(0)
+      expect(resultsEl.innerHTML).toBe('')
+    } finally {
+      cleanup()
+      el.remove()
+      vi.useRealTimers()
     }
   })
 })

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { describe, it, expect, beforeEach } from 'vitest'
+import { describe, it, expect, beforeEach, vi } from 'vitest'
 import jsQR from 'jsqr'
 import { resetTestEnv } from './testSetup.js'
 import localFirst from '../localFirst.js'
@@ -1077,6 +1077,7 @@ describe('Jobs, Bikes, Roles & Routing — customers, booking, invoice & CSV', (
     }
 
     // 4. /jobs/new returning customer picker finds exact match among 200 customers using cached index
+    vi.useFakeTimers()
     const newJobEl = document.createElement('div')
     document.body.appendChild(newJobEl)
     const cleanupNewJob = renderJobsView(
@@ -1090,6 +1091,7 @@ describe('Jobs, Bikes, Roles & Routing — customers, booking, invoice & CSV', (
       expect(pickerInput).not.toBeNull()
       pickerInput.value = '07700100157'
       pickerInput.dispatchEvent(new Event('input', { bubbles: true }))
+      vi.advanceTimersByTime(150)
       const pickBtn = newJobEl.querySelector('[data-testid="pick-customer-cust_scale_157"]')
       expect(pickBtn).not.toBeNull()
       expect(pickBtn.textContent).toContain('Zara Patel')
@@ -1097,6 +1099,7 @@ describe('Jobs, Bikes, Roles & Routing — customers, booking, invoice & CSV', (
     } finally {
       cleanupNewJob()
       newJobEl.remove()
+      vi.useRealTimers()
     }
   })
 

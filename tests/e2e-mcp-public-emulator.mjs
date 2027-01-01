@@ -31,7 +31,8 @@ import {
   createEmulatorPage,
   waitForEmulatorDoc,
   waitForActiveRole,
-  clickContextMenuItem
+  clickContextMenuItem,
+  openSyncMore
 } from './e2e-helpers.mjs'
 
 const { chromium } = loadPlaywright()
@@ -197,6 +198,7 @@ async function run() {
 
     // Publish Customer Menu & Pages to Firestore Emulator
     await shopPage.goto(`${server.baseUrl}/sync?emulator=1`, { waitUntil: 'domcontentloaded' })
+    await openSyncMore(shopPage)
     await shopPage.waitForSelector('[data-testid="btn-sync-publish-public"]')
     await shopPage.click('[data-testid="btn-sync-publish-public"]')
 

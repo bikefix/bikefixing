@@ -22,7 +22,8 @@ import {
   loadPlaywright,
   startPreviewServer,
   createEmulatorPage,
-  onboardRole
+  onboardRole,
+  openSyncMore
 } from './e2e-helpers.mjs'
 
 const { chromium, firefox } = loadPlaywright()
@@ -83,6 +84,7 @@ async function run() {
       syncCode
     )
 
+    await openSyncMore(ownerPage)
     await ownerPage.click('#btn-generate-recovery-code')
     await ownerPage.waitForSelector('[data-testid="one-time-recovery-code-box"] code')
     const recoveryCode = (
@@ -140,6 +142,7 @@ async function run() {
     })
     assert.notEqual(freshKeyA, ownerKeys.ecPublicKey, 'Replacement device must start with distinct key')
 
+    await openSyncMore(restorePage)
     await restorePage.fill('#backup-passphrase', backupPass)
     await restorePage.setInputFiles('#input-import-backup', {
       name: filename,
@@ -184,6 +187,7 @@ async function run() {
     assert.notEqual(tempKeyB, ownerKeys.ecPublicKey)
 
     await recPage.goto(pairingUrl, { waitUntil: 'domcontentloaded' })
+    await openSyncMore(recPage)
     await recPage.waitForSelector('[data-testid="unlock-owner-key-box"]', { timeout: 15000 })
 
     // Must NOT auto-adopt the owner key without the Recovery Code

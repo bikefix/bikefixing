@@ -1,4 +1,3 @@
-import localFirst, { normalizeRole } from '../../localFirst.js'
 import { escapeAttr, escapeHtml, formatMoney, getActiveCurrencySymbol } from './textFormat.js'
 import { t } from '../../i18n/index.js'
 
@@ -14,36 +13,22 @@ export function sanitizePartImageSrc(raw) {
 export function formatPartPriceHtml(
   part,
   app = null,
-  { includeTotal = false, role = localFirst.state?.role, currency = '' } = {}
+  { includeTotal = false, currency = '' } = {}
 ) {
   const itemPrice = +(part?.itemPrice || 0)
   const labourPrice = +(part?.labourPrice || 0)
   const hasItem = Number.isFinite(itemPrice) && Math.round(itemPrice * 100) > 0
   const hasLabour = Number.isFinite(labourPrice) && Math.round(labourPrice * 100) > 0
   if (!hasItem && !hasLabour) return ''
-  if (normalizeRole(role) === 'shop') {
-    const total = (hasItem ? itemPrice : 0) + (hasLabour ? labourPrice : 0)
-    const val = formatMoney(total, app, currency)
-    return includeTotal ? `<strong>${val}</strong>` : val
-  }
-  if (hasItem && hasLabour) {
-    const base = `Part ${formatMoney(itemPrice, app, currency)} + Labour ${formatMoney(labourPrice, app, currency)}`
-    return includeTotal
-      ? `${base} = <strong>${formatMoney(itemPrice + labourPrice, app, currency)}</strong>`
-      : base
-  }
-  if (hasItem) {
-    const val = formatMoney(itemPrice, app, currency)
-    return includeTotal ? `Part <strong>${val}</strong>` : `Part ${val}`
-  }
-  const val = formatMoney(labourPrice, app, currency)
-  return includeTotal ? `Labour <strong>${val}</strong>` : `Labour ${val}`
+  const total = (hasItem ? itemPrice : 0) + (hasLabour ? labourPrice : 0)
+  const val = formatMoney(total, app, currency)
+  return includeTotal ? `<strong>${val}</strong>` : val
 }
 
 export function renderPartPickerRowHtml(part, options = {}) {
-  const { app = null, buttonAttrs = '', role = localFirst.state?.role, currency = '' } = options
+  const { app = null, buttonAttrs = '', currency = '' } = options
   const safeImg = sanitizePartImageSrc(part.image)
-  const priceHtml = formatPartPriceHtml(part, app, { role, currency })
+  const priceHtml = formatPartPriceHtml(part, app, { currency })
 
   return `
     <button type="button" class="part-picker-row part-picker-row-clickable" ${buttonAttrs}>

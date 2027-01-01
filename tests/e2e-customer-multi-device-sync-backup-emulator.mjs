@@ -20,7 +20,8 @@ import {
   loadPlaywright,
   startPreviewServer,
   createEmulatorPage,
-  onboardRole
+  onboardRole,
+  openSyncMore
 } from './e2e-helpers.mjs'
 
 const { chromium, firefox } = loadPlaywright()
@@ -88,6 +89,7 @@ async function run() {
     assert.ok(rawPairingLink.includes('#sync?'), 'Expected customer pairing link')
     const ffPairingUrl = rawPairingLink.replace('/sync#sync?', '/sync?emulator=1#sync?')
 
+    await openSyncMore(laptopPage)
     await laptopPage.fill('#backup-passphrase', 'backup-file-secret-2026')
     const [backupDownload] = await Promise.all([
       laptopPage.waitForEvent('download'),
@@ -145,6 +147,7 @@ async function run() {
     const { context: restoreCtx, page: restorePage } = await createEmulatorPage(firefoxBrowser)
     await onboardRole(restorePage, server.baseUrl, 'customer', 'Maya New Phone')
     await restorePage.goto(`${server.baseUrl}/sync?emulator=1`, { waitUntil: 'domcontentloaded' })
+    await openSyncMore(restorePage)
     await restorePage.fill('#backup-passphrase', 'backup-file-secret-2026')
     await restorePage.setInputFiles('#input-import-backup', {
       name: backupDownload.suggestedFilename() || 'bikefix-backup.json',

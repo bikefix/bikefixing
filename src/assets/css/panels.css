@@ -108,3 +108,21 @@
   background: rgba(255, 255, 255, 0.02);
   border-color: rgba(15, 23, 42, 0.1);
 }
+
+/* Sync page layout & "More" accordion */
+.sync-page-shell {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.sync-more-summary {
+  cursor: pointer;
+  font-weight: 600;
+  font-size: 1.05rem;
+  list-style-position: inside;
+}
+
+.sync-more-content {
+  margin-top: 12px;
+}

@@ -906,16 +906,13 @@ describe('Sync, Encryption, LAN & Conflict Resolution — device sync, roles & c
       const syncEl = document.createElement('div')
       document.body.appendChild(syncEl)
       const cleanupSync = renderSyncView(syncEl, {})
-      expect(syncEl.querySelector('[data-testid="conflict-strategy-local"]').checked).toBe(true)
-      expect(syncEl.querySelector('[data-testid="conflict-strategy-cloud"]').checked).toBe(false)
-      expect(syncEl.querySelector('[data-testid="conflict-strategy-ask"]').checked).toBe(false)
+      expect(syncEl.querySelector('[data-testid="conflict-strategy-section"]')).toBeNull()
 
-      // Changing via UI persists to localStorage and never enters synced payload
-      const cloudRadio = syncEl.querySelector('[data-testid="conflict-strategy-cloud"]')
-      cloudRadio.checked = true
-      cloudRadio.dispatchEvent(new Event('change'))
+      // Changing programmatically persists to localStorage and never enters synced payload
+      localFirst.SyncManager.setConflictStrategy('cloud')
       expect(localFirst.SyncManager.getConflictStrategy()).toBe('cloud')
       expect(localFirst.getPayloadFromState().conflictStrategy).toBeUndefined()
+      localFirst.SyncManager.setConflictStrategy('local')
 
       cleanupSync()
       syncEl.remove()
@@ -1067,6 +1064,106 @@ describe('Sync, Encryption, LAN & Conflict Resolution — device sync, roles & c
       localFirst.SyncTargets.Firestore.stopLiveSync()
       localFirst.SyncTargets.Firestore.init = origInit
       localFirst.SyncTargets.Firestore.db = origDb
+    }
+  })
+
+  it('simplifies SyncView by moving advanced sections into More, hiding merge strategy UI, and offering Copy Workshop Link only when a workshop is configured', async () => {
+    const origClipboard = navigator.clipboard
+    const writeTextSpy = vi.fn().mockResolvedValue(undefined)
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: { writeText: writeTextSpy }
+    })
+
+    try {
+      // 1. Pure Rider without a configured workshop: no Copy Workshop Link section
+      localFirst.setRole('customer', { displayName: 'Alex Rider' })
+      expect(localFirst.hasConfiguredWorkshop()).toBe(false)
+
+      const riderEl = document.createElement('div')
+      document.body.appendChild(riderEl)
+      const cleanupRider = renderSyncView(riderEl, {})
+
+      expect(riderEl.querySelector('[data-testid="conflict-strategy-section"]')).toBeNull()
+      expect(riderEl.querySelector('[data-testid="copy-workshop-link-section"]')).toBeNull()
+      expect(riderEl.querySelector('[data-testid="btn-copy-workshop-link"]')).toBeNull()
+
+      const riderMore = riderEl.querySelector('[data-testid="sync-more-details"]')
+      expect(riderMore).not.toBeNull()
+      expect(riderMore.open).toBe(false)
+
+      cleanupRider()
+      riderEl.remove()
+
+      // 2. Configured Workshop: basic settings & Copy Workshop Link stay outside More,
+      //    advanced sections live inside collapsible More, and More open state persists across re-renders
+      localFirst.setRole('shop', { displayName: 'Sam Owner', shopName: 'Canal Cycles' })
+      expect(localFirst.hasConfiguredWorkshop()).toBe(true)
+
+      const shopEl = document.createElement('div')
+      document.body.appendChild(shopEl)
+      const cleanupShop = renderSyncView(shopEl, {})
+
+      expect(shopEl.querySelector('[data-testid="conflict-strategy-section"]')).toBeNull()
+
+      const moreDetails = shopEl.querySelector('[data-testid="sync-more-details"]')
+      expect(moreDetails).not.toBeNull()
+      expect(moreDetails.open).toBe(false)
+
+      const outsideMore = (sel) => {
+        const el = shopEl.querySelector(sel)
+        expect(el).not.toBeNull()
+        expect(moreDetails.contains(el)).toBe(false)
+      }
+      outsideMore('[data-testid="copy-workshop-link-section"]')
+      outsideMore('[data-testid="btn-copy-workshop-link"]')
+      outsideMore('[data-testid="input-sync-passphrase"]')
+      outsideMore('[data-testid="chk-sync-firestore"]')
+      outsideMore('[data-testid="chk-firestore-share-mode"]')
+      outsideMore('[data-testid="btn-trigger-sync"]')
+
+      const insideMore = (sel) => {
+        const el = shopEl.querySelector(sel)
+        expect(el).not.toBeNull()
+        expect(moreDetails.contains(el)).toBe(true)
+      }
+      insideMore('[data-testid="sync-public-map-section"]')
+      insideMore('[data-testid="lan-sync-section"]')
+      insideMore('[data-testid="cached-shops-section"]')
+      insideMore('[data-testid="sync-device-management"]')
+      insideMore('[data-testid="storage-persistence-status"]')
+      insideMore('.backup-section')
+      insideMore('[data-testid="clear-workshop-section"]')
+
+      // Open More, trigger a re-render via clicking Copy Workshop Link (auto-generates passphrase first time)
+      moreDetails.open = true
+      moreDetails.dispatchEvent(new Event('toggle'))
+
+      shopEl.querySelector('[data-testid="btn-copy-workshop-link"]').click()
+      await vi.waitFor(() => {
+        expect(writeTextSpy).toHaveBeenCalledTimes(1)
+      })
+      const firstLink = writeTextSpy.mock.calls[0][0]
+      expect(firstLink).toContain('#sync?')
+      expect(firstLink).toContain('scope=workshop')
+      expect(shopEl.querySelector('[data-testid="sync-more-details"]').open).toBe(true)
+      expect(localFirst.SyncManager.getChannel('workshop').settings.passphrase).toBeTruthy()
+
+      // Clicking again with saved passphrase copies synchronously
+      writeTextSpy.mockClear()
+      shopEl.querySelector('[data-testid="btn-copy-workshop-link"]').click()
+      expect(writeTextSpy).toHaveBeenCalledTimes(1)
+      const secondLink = writeTextSpy.mock.calls[0][0]
+      expect(secondLink).toBe(firstLink)
+      expect(shopEl.querySelector('[data-testid="sync-more-details"]').open).toBe(true)
+
+      cleanupShop()
+      shopEl.remove()
+    } finally {
+      Object.defineProperty(navigator, 'clipboard', {
+        configurable: true,
+        value: origClipboard
+      })
     }
   })
 

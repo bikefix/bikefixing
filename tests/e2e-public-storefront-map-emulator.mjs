@@ -24,7 +24,8 @@ import {
   selectBookingShop,
   waitForEmulatorDoc,
   waitForActiveRole,
-  clickContextMenuItem
+  clickContextMenuItem,
+  openSyncMore
 } from './e2e-helpers.mjs'
 
 const { chromium } = loadPlaywright()
@@ -119,6 +120,7 @@ async function run() {
     await shopPage.click('#btn-save-profile')
 
     await shopPage.goto(`${server.baseUrl}/sync?emulator=1`, { waitUntil: 'domcontentloaded' })
+    await openSyncMore(shopPage)
     await shopPage.waitForSelector('[data-testid="btn-sync-publish-public"]')
     await shopPage.click('[data-testid="btn-sync-publish-public"]')
 
@@ -199,6 +201,7 @@ async function run() {
 
     // Navigate to /sync -> Cached Bike Shops panel lists Regents Bikeworks without Selected/Select
     await custPage.goto(`${server.baseUrl}/sync?emulator=1`, { waitUntil: 'domcontentloaded' })
+    await openSyncMore(custPage)
     await custPage.waitForSelector('[data-cached-shop-row="shop_regents_bikeworks"]')
     const cachedSectionText =
       (await custPage.textContent('[data-testid="cached-shops-section"]')) || ''
@@ -405,6 +408,7 @@ async function run() {
     //    Bikefix Owner clicks "Remove Public Data" on /sync -> signs delete challenge with private key,
     //    Cloud Function verifies & deletes `shop_public/shop_bikefix` while keeping local data intact!
     await bfxPage.goto(`${server.baseUrl}/sync?emulator=1`, { waitUntil: 'domcontentloaded' })
+    await openSyncMore(bfxPage)
     await bfxPage.waitForSelector('[data-testid="btn-sync-remove-public"]')
     bfxPage.once('dialog', (dialog) => dialog.accept())
     await bfxPage.click('[data-testid="btn-sync-remove-public"]')

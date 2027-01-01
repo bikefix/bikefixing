@@ -44,6 +44,7 @@ export function renderSyncView(container, app) {
   let revokeInProgress = false
   let enablingFirestoreInFlight = false
   let lanDiscoveryStatus = ''
+  let syncMoreOpen = false
   let destroyed = false
   let lastRenderedHtml = null
   let feedbackEpoch = 0
@@ -396,6 +397,10 @@ export function renderSyncView(container, app) {
 
   function render({ resetSyncCodeInput = false, onlyIfChanged = false } = {}) {
     bgRenderGuard.clearPending()
+    const existingMoreDetails = wrapper.querySelector('[data-testid="sync-more-details"]')
+    if (existingMoreDetails) {
+      syncMoreOpen = Boolean(existingMoreDetails.open)
+    }
     const existingBackupPass = wrapper.querySelector('#backup-passphrase')?.value || ''
     const existingRevokeCode = wrapper.querySelector('#input-revoke-recovery-code')?.value || ''
     const existingUnlockCode = wrapper.querySelector('#input-unlock-owner-key-code')?.value || ''
@@ -419,7 +424,7 @@ export function renderSyncView(container, app) {
         : ''
     const firestoreEnabled = syncChan.isTargetEnabled('firestore')
     const lanEnabled = activeSyncTab === 'workshop' && syncChan.isTargetEnabled('localLan')
-    const conflictStrategy = syncChan.getConflictStrategy()
+    const hasConfiguredWorkshop = Boolean(localFirst.hasConfiguredWorkshop?.())
     const existingLanUrlInput = wrapper.querySelector('#input-lan-sync-url')?.value || ''
     const lanUrl = existingLanUrlInput || localFirst.SyncTargets.LocalLAN?.getServerUrl() || ''
     const savedPassphrase = syncChan.settings.passphrase || ''
@@ -436,12 +441,12 @@ export function renderSyncView(container, app) {
         : ''
 
     const nextHtml = renderSyncPageHtml({
-      activeSyncTab, cachedIdbPublicShops, conflictStrategy, deviceStatus, displayedPassphrase,
+      activeSyncTab, cachedIdbPublicShops, deviceStatus, displayedPassphrase,
       displayedSyncCode, feedbackMsg, feedbackType, firestoreEnabled,
-      hasPassphrase, isShareMode, lanDiscoveryStatus, lanEnabled, lanUrl,
+      hasConfiguredWorkshop, hasPassphrase, isShareMode, lanDiscoveryStatus, lanEnabled, lanUrl,
       oneTimeRecoveryCode, pairedSummary, pairingInProgress, pairingUrl, pendingClearWorkshop,
       pendingImportBackup, pendingRevokeTarget, publicKeyStr, qrSvgHtml, revokeInProgress,
-      riderFsEnabled, showMasterPassphrase, storageStatus, syncCode, workshopFsEnabled
+      riderFsEnabled, showMasterPassphrase, storageStatus, syncCode, syncMoreOpen, workshopFsEnabled
     })
     if (onlyIfChanged && nextHtml === lastRenderedHtml) return false
     lastRenderedHtml = nextHtml
@@ -469,6 +474,11 @@ export function renderSyncView(container, app) {
   }
 
   function bindEvents() {
+    const moreDetails = wrapper.querySelector('[data-testid="sync-more-details"]')
+    moreDetails?.addEventListener('toggle', () => {
+      syncMoreOpen = moreDetails.open
+    })
+
     wrapper.querySelectorAll('[data-sync-tab]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const nextTab = btn.getAttribute('data-sync-tab') === 'rider' ? 'rider' : 'workshop'

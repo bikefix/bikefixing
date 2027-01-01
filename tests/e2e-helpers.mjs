@@ -335,6 +335,37 @@ export async function openJobMore(page) {
   )
 }
 
+// Secondary/advanced sync sections (public map listing, LAN sync, cached shops,
+// connected devices/recovery, storage status, JSON backup, clear workshop) live
+// in the collapsed "More" accordion on /sync.
+export async function openSyncMore(page) {
+  const detailsSel = '[data-testid="sync-more-details"]'
+  const summarySel = '[data-testid="sync-more-summary"]'
+  await page.waitForSelector(summarySel, { state: 'visible' })
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const isOpen = await page.evaluate(
+      (sel) => document.querySelector(sel)?.open === true,
+      detailsSel
+    )
+    if (isOpen) return
+    await page.click(summarySel)
+    const stayedOpen = await page
+      .waitForFunction(
+        (sel) => document.querySelector(sel)?.open === true,
+        detailsSel,
+        { timeout: 1500 }
+      )
+      .then(() => true)
+      .catch(() => false)
+    if (stayedOpen) return
+  }
+  await page.waitForFunction(
+    (sel) => document.querySelector(sel)?.open === true,
+    detailsSel,
+    { timeout: 5000 }
+  )
+}
+
 export async function clickStatusNav(page, status) {
   const slug = String(status || '')
     .replace(/([a-z])([A-Z])/g, '$1-$2')

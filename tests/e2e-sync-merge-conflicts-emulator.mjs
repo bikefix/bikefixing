@@ -163,21 +163,18 @@ async function run() {
     await ffPage.click('#btn-close-shop-pages')
 
     // ------------------------------------------------------------------
-    // 3. FIREFOX switches its per-device Merge Conflict setting from default
-    //    "Prefer Local" -> "Ask Me", then scans Chromium's QR Pairing Link ->
-    //    Conflict Prompt appears!
+    // 3. FIREFOX verifies merge strategy options are no longer shown on /sync,
+    //    switches its per-device strategy programmatically to "ask", then scans
+    //    Chromium's QR Pairing Link -> Conflict Prompt appears!
     // ------------------------------------------------------------------
     await ffPage.goto(`${server.baseUrl}/sync?emulator=1`, { waitUntil: 'domcontentloaded' })
-    await ffPage.waitForSelector('[data-testid="conflict-strategy-section"]')
+    await ffPage.waitForSelector('[data-testid="sync-page"]')
     assert.equal(
-      await ffPage.locator('[data-testid="conflict-strategy-local"]').isChecked(),
-      true,
-      'Per-device merge conflict strategy must default to Prefer Local'
+      await ffPage.locator('[data-testid="conflict-strategy-section"]').count(),
+      0,
+      'Merge conflict strategy options must be removed from /sync'
     )
-    await ffPage.check('[data-testid="conflict-strategy-ask"]')
-    await ffPage.waitForFunction(
-      () => document.querySelector('[data-testid="conflict-strategy-ask"]')?.checked === true
-    )
+    await ffPage.evaluate(() => window.HabitualCore.SyncManager.setConflictStrategy('ask'))
 
     await ffPage.goto(firefoxPairingUrl, { waitUntil: 'domcontentloaded' })
     await ffPage.waitForSelector('[data-testid="profile-conflict-card"]', { timeout: 15000 })

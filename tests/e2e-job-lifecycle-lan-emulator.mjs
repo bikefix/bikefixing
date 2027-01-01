@@ -49,6 +49,7 @@ import {
   clickContextMenuItem,
   clickStatusNav,
   openJobMore,
+  openSyncMore,
   waitForBookingDelivery
 } from './e2e-helpers.mjs'
 
@@ -232,6 +233,7 @@ async function run() {
 
     const chkFs = ownerPage.locator('[data-testid="chk-sync-firestore"]')
     if (await chkFs.isChecked()) await chkFs.uncheck()
+    await openSyncMore(ownerPage)
     await ownerPage.fill('[data-testid="input-lan-sync-url"]', lanUrl)
     await ownerPage.click('[data-testid="btn-save-lan-sync"]')
     await ownerPage.waitForFunction(() => {

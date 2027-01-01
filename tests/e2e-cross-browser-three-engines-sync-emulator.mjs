@@ -33,6 +33,7 @@ import {
   clickContextMenuItem,
   clickStatusNav,
   openJobMore,
+  openSyncMore,
   waitForBookingDelivery
 } from './e2e-helpers.mjs'
 
@@ -113,6 +114,7 @@ async function run() {
       syncCode
     )
 
+    await openSyncMore(shopPage)
     await shopPage.click('#btn-generate-recovery-code')
     await shopPage.waitForSelector('[data-testid="one-time-recovery-code-box"] code')
     const recoveryCode = (
@@ -351,6 +353,7 @@ async function run() {
     // 5. CHROMIUM OWNER REVOKES FIREFOX MECHANIC DEVICE IN /sync UI
     // ------------------------------------------------------------------
     await shopPage.goto(`${server.baseUrl}/sync?emulator=1`, { waitUntil: 'domcontentloaded' })
+    await openSyncMore(shopPage)
     const revokeBtn = shopPage.locator(`[data-action="revoke-sync-device"][data-public-key="${firefoxPublicKey}"]`)
     await revokeBtn.waitFor({ timeout: 15000 })
     await revokeBtn.click()

@@ -340,7 +340,7 @@ describe('Parts Catalogue, Pictures & Storefront Pages — parts UI, pricing & j
     cleanupJobsList()
   })
 
-  it('shows compact total-only prices for shop owner and receptionist, labeled non-zero breakdown for cyclists/mechanics, and omits £0.00', async () => {
+  it('shows compact total-only prices across workshop, cyclist/customer, and legacy mechanic roles, and omits £0.00', async () => {
     localFirst.setRole('shop', { displayName: 'Alice Owner', shopName: 'Camden Cycles' })
 
     await localFirst.savePart({
@@ -429,8 +429,9 @@ describe('Parts Catalogue, Pictures & Storefront Pages — parts UI, pricing & j
       cleanupJob()
     }
 
-    // 2. Cyclist (Customer): labeled breakdown omitting any £0.00 component, omitting price line if both £0.00,
-    //    and showing only item name + price in picker tiles (seeded from shop's published storefront cache)
+    // 2. Cyclist (Customer): compact total-only pricing on the booking page without Part/Labour labels,
+    //    omitting price line if both £0.00, and showing only item name + price in picker tiles
+    //    (seeded from shop's published storefront cache)
     const cachedShopParts = JSON.parse(JSON.stringify(localFirst.workshopState.parts))
     localFirst.setRole('customer', { displayName: 'Ben Cyclist' })
     localFirst.riderState.parts = cachedShopParts
@@ -450,10 +451,14 @@ describe('Parts Catalogue, Pictures & Storefront Pages — parts UI, pricing & j
 
     expect(custBothTile?.querySelector('.part-picker-meta')).toBeNull()
     expect(custBothTile?.textContent).not.toContain('KMC-X11')
-    expect(custBoth.textContent.trim()).toBe('Part £28.00 + Labour £12.00')
-    expect(custLabour.textContent.trim()).toBe('Labour £25.00')
+    expect(custBoth.textContent.trim()).toBe('£40.00')
+    expect(custBoth.textContent).not.toContain('Part')
+    expect(custBoth.textContent).not.toContain('Labour')
+    expect(custLabour.textContent.trim()).toBe('£25.00')
+    expect(custLabour.textContent).not.toContain('Labour')
     expect(custLabour.textContent).not.toContain('£0.00')
-    expect(custPart.textContent.trim()).toBe('Part £7.50')
+    expect(custPart.textContent.trim()).toBe('£7.50')
+    expect(custPart.textContent).not.toContain('Part')
     expect(custPart.textContent).not.toContain('£0.00')
     expect(custFree).toBeNull()
     cleanupCust()

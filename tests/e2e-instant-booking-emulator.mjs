@@ -24,7 +24,8 @@ import {
   waitForEmulatorDoc,
   waitForActiveRole,
   clickContextMenuItem,
-  openJobMore
+  openJobMore,
+  openSyncMore
 } from './e2e-helpers.mjs'
 
 const { chromium } = await loadPlaywright()
@@ -67,6 +68,7 @@ async function run() {
 
     // Publish shop first so enabling Instant Booking tests auto-republish
     await shopPage.goto(`${server.baseUrl}/sync?emulator=1`, { waitUntil: 'domcontentloaded' })
+    await openSyncMore(shopPage)
     await shopPage.waitForSelector('[data-testid="btn-sync-publish-public"]')
     await shopPage.click('[data-testid="btn-sync-publish-public"]')
     await waitForEmulatorDoc('shop_public', 'shop_instant_cycles', (json) =>

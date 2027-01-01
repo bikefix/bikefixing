@@ -276,21 +276,52 @@ export function bindFirestoreEvents(wrapper, ctx) {
       ctx.render()
     })
 
-    wrapper.querySelectorAll('[data-conflict-strategy]').forEach((radio) => {
-      radio.addEventListener('change', (e) => {
-        if (!e.target.checked) return
-        const nextStrategy = localFirst.SyncManager.setConflictStrategy(e.target.value)
-        const labels = {
-          local: 'Prefer Local',
-          cloud: 'Prefer Cloud',
-          ask: 'Ask Me'
+    wrapper.querySelector('#btn-copy-workshop-link')?.addEventListener('click', () => {
+      const wsSyncChan =
+        typeof ctx.getSyncChannel === 'function'
+          ? ctx.getSyncChannel('workshop')
+          : localFirst.SyncManager
+      const wsFsChan =
+        typeof ctx.getFsChannel === 'function'
+          ? ctx.getFsChannel('workshop')
+          : localFirst.SyncTargets.Firestore
+      const copyWorkshopPairingLink = (chan) => {
+        const hasFs = chan.isTargetEnabled('firestore')
+        const hasLan = chan.isTargetEnabled('localLan')
+        if (!hasFs && !hasLan && localFirst.hasRole()) {
+          chan.toggleTarget('firestore', true)
+        } else if (hasFs || hasLan) {
+          chan.broadcastWrite().catch(() => {})
         }
-        ctx.setFeedback(
-          `Saved per-device conflict preference: ${labels[nextStrategy] || nextStrategy} (only applies to this device).`,
-          'success'
-        )
+        const link = chan.getDevicePairingLink()
+        if (link && navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(link).catch(() => {})
+        }
+        ctx.setFeedback('Workshop pairing link copied to clipboard!', 'success')
         ctx.render()
-      })
+      }
+      const savedPass = String(wsSyncChan.settings?.passphrase || '').trim()
+      const typedPass = !isRiderTab()
+        ? (wrapper.querySelector('#input-sync-passphrase')?.value.trim() || '')
+        : ''
+      if (savedPass && (!typedPass || typedPass === savedPass)) {
+        copyWorkshopPairingLink(wsSyncChan)
+        return
+      }
+      const nextPass = typedPass || localFirst.generateRandomPassword(20)
+      wsSyncChan
+        .updatePassphrase(nextPass)
+        .then(() => copyWorkshopPairingLink(wsSyncChan))
+        .catch((err) => {
+          ctx.setFeedback(
+            formatUserError(err, {
+              kind: 'channel',
+              syncCode: wsFsChan.getExistingSyncCode()
+            }),
+            'error'
+          )
+          ctx.render()
+        })
     })
 
     wrapper.querySelector('#toggle-lan-sync')?.addEventListener('change', (e) => {

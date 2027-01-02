@@ -1,4 +1,4 @@
-const CACHE_NAME = 'bikefix-v3.19.2'
+const CACHE_NAME = 'bikefix-v3.19.3'
 const PRECACHE_URLS = [
   '/',
   '/index.html',

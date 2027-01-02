@@ -12,6 +12,12 @@ function bikefixPrecacheManifestPlugin() {
           // Exclude heavy optional map assets from eager first-visit precache;
           // the service worker caches them on demand when a map is opened.
           if (/leaflet-/i.test(fileName)) return false
+          // Exclude optional locale JSON chunks from eager precache; they are
+          // fetched and cached on demand when the user selects that language.
+          const entry = bundle[fileName]
+          if (entry?.facadeModuleId && /[/\\]src[/\\]i18n[/\\]locales[/\\]/.test(entry.facadeModuleId)) {
+            return false
+          }
           return true
         })
         .map((fileName) => `/${fileName.replace(/^\/+/, '')}`)

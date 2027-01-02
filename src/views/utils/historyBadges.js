@@ -45,11 +45,27 @@ export function triggerFileDownload(contentStr, filename, mimeType = 'applicatio
   URL.revokeObjectURL(url)
 }
 
+const signOffVerifyCacheByFn = new WeakMap()
+const SIGNOFF_VERIFY_CACHE_MAX = 200
+
 /**
  * Verifies signed-off records asynchronously and updates matching `[data-signoff-verify-badge]` pills.
+ * Caches verification results per `core.verifyJobSignOff` function keyed by signature and canonical payload.
  */
 export function verifySignOffBadges(wrapper, items = [], core = localFirst) {
-  if (!wrapper || !Array.isArray(items) || items.length === 0) return
+  if (
+    !wrapper ||
+    !Array.isArray(items) ||
+    items.length === 0 ||
+    typeof core?.verifyJobSignOff !== 'function'
+  ) {
+    return
+  }
+  let cache = signOffVerifyCacheByFn.get(core.verifyJobSignOff)
+  if (!cache) {
+    cache = new Map()
+    signOffVerifyCacheByFn.set(core.verifyJobSignOff, cache)
+  }
   const updateVerifyBadge = (badgeKey, check) => {
     const badgeEl = wrapper.querySelector(
       `[data-signoff-verify-badge="${String(badgeKey).replace(/"/g, '\\"')}"]`
@@ -69,9 +85,32 @@ export function verifySignOffBadges(wrapper, items = [], core = localFirst) {
   }
   items.forEach(({ badgeKey, signOff, verifyOpts }) => {
     if (!badgeKey || !signOff) return
+    const canonical =
+      typeof core.buildCanonicalSignOffPayload === 'function'
+        ? core.buildCanonicalSignOffPayload(signOff)
+        : JSON.stringify(signOff)
+    const expectedShopKey = String(verifyOpts?.shopPublicKey || signOff.shopOwnerPublicKey || '').trim()
+    const allowedKeys = Array.isArray(verifyOpts?.allowedPublicKeys)
+      ? [...verifyOpts.allowedPublicKeys].sort().join(',')
+      : ''
+    const cacheKey = `${signOff.signedByPublicKey || ''}|${signOff.signature || ''}|${canonical}|${expectedShopKey}|${allowedKeys}`
+    if (cache.has(cacheKey)) {
+      const cached = cache.get(cacheKey)
+      cache.delete(cacheKey)
+      cache.set(cacheKey, cached)
+      updateVerifyBadge(badgeKey, cached)
+      return
+    }
     core
       .verifyJobSignOff(signOff, verifyOpts)
-      .then((res) => updateVerifyBadge(badgeKey, res))
+      .then((res) => {
+        if (cache.size >= SIGNOFF_VERIFY_CACHE_MAX) {
+          const oldestKey = cache.keys().next().value
+          if (oldestKey !== undefined) cache.delete(oldestKey)
+        }
+        cache.set(cacheKey, res)
+        updateVerifyBadge(badgeKey, res)
+      })
       .catch(() => updateVerifyBadge(badgeKey, { valid: false }))
   })
 }

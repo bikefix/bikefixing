@@ -26,7 +26,7 @@ import { renderJobDetailHtml } from './job/jobDetailHtml.js'
 import { t } from '../i18n/index.js'
 import { translateDefaultReason } from '../i18n/automatedMessages.js'
 import { bindJobDetailEvents } from './job/bindJobDetailEvents.js'
-import { renderReadyMessageModalHtml } from './job/jobDetailHtml.js'
+import { renderReadyMessageModalHtml } from './job/readyMessageModalHtml.js'
 
 export function renderJobView(container, app, params = {}) {
   const jobId = params.id || ''

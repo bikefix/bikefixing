@@ -30,8 +30,16 @@ async function precacheManifestAssets(cache) {
     if (!manifestRes || !manifestRes.ok) return
     const manifest = await manifestRes.json()
     const extraAssets = Array.isArray(manifest?.assets) ? manifest.assets : []
+    const PRECACHE_CONCURRENCY = 3
+    let cursor = 0
+    const worker = async () => {
+      while (cursor < extraAssets.length) {
+        const assetUrl = extraAssets[cursor++]
+        await addSafe(cache, assetUrl, { skipIfCached: true })
+      }
+    }
     await Promise.all(
-      extraAssets.map((assetUrl) => addSafe(cache, assetUrl, { skipIfCached: true }))
+      Array.from({ length: Math.min(PRECACHE_CONCURRENCY, extraAssets.length) }, worker)
     )
   } catch {
     // precache-manifest.json is generated on production build; optional in dev

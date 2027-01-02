@@ -425,4 +425,46 @@ describe('Context navigation menu', () => {
       window.history.replaceState(null, '', origHref)
     }
   })
+
+  it('prefetches lazy route chunks on hover and pointerdown and deduplicates concurrent loads', async () => {
+    const { routes, createRouter } = await import('../router/index.js')
+    const optionsRoute = routes.find((r) => r.name === 'options')
+    const origLoad = optionsRoute.load
+    let resolveLoad
+    const loadSpy = vi.fn(
+      () =>
+        new Promise((resolve) => {
+          resolveLoad = resolve
+        })
+    )
+    optionsRoute.load = loadSpy
+
+    const outlet = document.createElement('div')
+    const link = document.createElement('a')
+    link.href = '/options'
+    link.textContent = 'Options'
+    document.body.appendChild(outlet)
+    document.body.appendChild(link)
+
+    const router = createRouter(outlet, {})
+    try {
+      link.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }))
+      link.dispatchEvent(new Event('pointerdown', { bubbles: true }))
+      await Promise.resolve()
+      expect(loadSpy).toHaveBeenCalledTimes(1)
+
+      resolveLoad(() => () => {})
+      await Promise.resolve()
+      await Promise.resolve()
+
+      link.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }))
+      await Promise.resolve()
+      expect(loadSpy).toHaveBeenCalledTimes(1)
+    } finally {
+      optionsRoute.load = origLoad
+      router.destroy()
+      outlet.remove()
+      link.remove()
+    }
+  })
 })

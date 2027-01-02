@@ -696,4 +696,25 @@ describe('Sync, Encryption, LAN & Conflict Resolution — QR, LAN & device setti
     expect(svg).not.toContain('width="0.')
   })
 
+  it('memoizes repeated generateQRCodeSVG calls and differentiates by text, size, and options', () => {
+    const urlA = 'https://bikefix.co.uk/job/cache-test-a'
+    const urlB = 'https://bikefix.co.uk/job/cache-test-b'
+    const svgA1 = generateQRCodeSVG(urlA, 200, { fgColor: '#000000', bgColor: '#ffffff' })
+    const svgA2 = generateQRCodeSVG(urlA, 200, { fgColor: '#000000', bgColor: '#ffffff' })
+    const svgASize = generateQRCodeSVG(urlA, 240, { fgColor: '#000000', bgColor: '#ffffff' })
+    const svgAColor = generateQRCodeSVG(urlA, 200, { fgColor: '#111827', bgColor: '#ffffff' })
+    const svgAEcH = generateQRCodeSVG(urlA, 200, {
+      fgColor: '#000000',
+      bgColor: '#ffffff',
+      ecLevel: 'H'
+    })
+    const svgB = generateQRCodeSVG(urlB, 200, { fgColor: '#000000', bgColor: '#ffffff' })
+
+    expect(svgA2).toBe(svgA1)
+    expect(svgASize).not.toBe(svgA1)
+    expect(svgAColor).not.toBe(svgA1)
+    expect(svgAEcH).not.toBe(svgA1)
+    expect(svgB).not.toBe(svgA1)
+  })
+
 })

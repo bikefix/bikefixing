@@ -1245,8 +1245,13 @@ describe('Sync, Encryption, LAN & Conflict Resolution — encrypted backup, chun
     const swSource = fs.readFileSync(path.resolve(process.cwd(), 'public/sw.js'), 'utf8')
     expect(swSource).toContain('skipIfCached')
     expect(swSource).toContain('await cache.match(url)')
+    expect(swSource).toContain('PRECACHE_CONCURRENCY')
     expect(swSource).toContain('isImmutableHashedAsset')
     expect(swSource).toContain('if (isImmutableHashedAsset && cached)')
+
+    const viteSource = fs.readFileSync(path.resolve(process.cwd(), 'vite.config.js'), 'utf8')
+    expect(viteSource).toContain('i18n')
+    expect(viteSource).toContain('locales')
   })
 
 })

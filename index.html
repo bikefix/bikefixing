@@ -11,9 +11,22 @@
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Bikefix</title>
+    <style>
+      html, body { margin: 0; background-color: #121212; color: #ffffff; font-family: Arial, Helvetica, sans-serif; }
+      #app-boot-shell { min-height: 100vh; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; }
+      #app-boot-shell .boot-mark { font-size: 1.5rem; font-weight: 700; letter-spacing: 0.02em; color: #ffffff; }
+      #app-boot-shell .boot-spinner { width: 28px; height: 28px; border: 3px solid rgba(255, 255, 255, 0.16); border-top-color: #ed6803; border-radius: 50%; animation: bikefix-boot-spin 0.8s linear infinite; }
+      @keyframes bikefix-boot-spin { to { transform: rotate(360deg); } }
+      @media (prefers-reduced-motion: reduce) { #app-boot-shell .boot-spinner { animation: none; border-top-color: #ed6803; } }
+    </style>
   </head>
   <body>
-    <div id="app"></div>
+    <div id="app">
+      <div id="app-boot-shell" aria-busy="true" aria-label="Loading Bikefix">
+        <div class="boot-mark">Bikefix</div>
+        <div class="boot-spinner" aria-hidden="true"></div>
+      </div>
+    </div>
     <script type="module" src="/src/main.js"></script>
   </body>
 </html>

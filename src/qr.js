@@ -477,6 +477,9 @@ export function encodeQRMatrix(text, options = {}) {
   return { version: ver, size, ecLevel: ecKey, mask: bestMask, modules }
 }
 
+const QR_SVG_CACHE = new Map()
+const QR_SVG_CACHE_MAX = 32
+
 /**
  * Generates a high-contrast, crisp integer-coordinate SVG QR code with a 4-module quiet zone.
  */
@@ -491,6 +494,15 @@ export function generateQRCodeSVG(text, size = 240, options = {}) {
 
   if (!text) {
     return `<svg width="${size}" height="${size}" viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg" style="background-color: ${bgColor}; border-radius: 8px; border: 1px solid #d0d7de;"><rect width="100" height="100" fill="${bgColor}"/><text x="50" y="55" fill="${fgColor}" font-size="10" text-anchor="middle">No Link Data</text></svg>`
+  }
+
+  const ecLevel = String(opts.ecLevel || '').toUpperCase()
+  const cacheKey = `${size}|${fgColor}|${bgColor}|${quietZone}|${ecLevel}|${text}`
+  if (QR_SVG_CACHE.has(cacheKey)) {
+    const cached = QR_SVG_CACHE.get(cacheKey)
+    QR_SVG_CACHE.delete(cacheKey)
+    QR_SVG_CACHE.set(cacheKey, cached)
+    return cached
   }
 
   const qr = encodeQRMatrix(text, opts)
@@ -513,5 +525,11 @@ export function generateQRCodeSVG(text, size = 240, options = {}) {
     }
   }
 
-  return `<svg width="${size}" height="${size}" viewBox="0 0 ${total} ${total}" xmlns="http://www.w3.org/2000/svg" shape-rendering="crispEdges" role="img" aria-label="QR Code" style="display: block; max-width: 100%; height: auto; background-color: ${bgColor}; border-radius: 8px; box-shadow: 0 4px 12px rgba(0, 0, 0, 0.14);"><rect width="${total}" height="${total}" fill="${bgColor}"/><path d="${pathParts.join('')}" fill="${fgColor}"/></svg>`
+  const svg = `<svg width="${size}" height="${size}" viewBox="0 0 ${total} ${total}" xmlns="http://www.w3.org/2000/svg" shape-rendering="crispEdges" role="img" aria-label="QR Code" style="display: block; max-width: 100%; height: auto; background-color: ${bgColor}; border-radius: 8px; box-shadow: 0 4px 12px rgba(0, 0, 0, 0.14);"><rect width="${total}" height="${total}" fill="${bgColor}"/><path d="${pathParts.join('')}" fill="${fgColor}"/></svg>`
+  if (QR_SVG_CACHE.size >= QR_SVG_CACHE_MAX) {
+    const oldestKey = QR_SVG_CACHE.keys().next().value
+    if (oldestKey !== undefined) QR_SVG_CACHE.delete(oldestKey)
+  }
+  QR_SVG_CACHE.set(cacheKey, svg)
+  return svg
 }

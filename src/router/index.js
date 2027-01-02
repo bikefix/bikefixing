@@ -220,6 +220,57 @@ export function createRouter(outlet, app) {
   let suspended = false
   let lastMountedRoute = null
   const loadedRouteRenders = new WeakMap()
+  const pendingRouteLoads = new WeakMap()
+
+  function loadRouteRender(route) {
+    if (route.render) return Promise.resolve(route.render)
+    if (loadedRouteRenders.has(route)) return Promise.resolve(loadedRouteRenders.get(route))
+    if (pendingRouteLoads.has(route)) return pendingRouteLoads.get(route)
+    const promise = Promise.resolve()
+      .then(() => route.load())
+      .then(
+        (fn) => {
+          if (typeof fn === 'function') {
+            loadedRouteRenders.set(route, fn)
+          }
+          pendingRouteLoads.delete(route)
+          return fn
+        },
+        (err) => {
+          pendingRouteLoads.delete(route)
+          throw err
+        }
+      )
+    pendingRouteLoads.set(route, promise)
+    return promise
+  }
+
+  function prefetchHref(href) {
+    if (
+      !href ||
+      href.startsWith('http://') ||
+      href.startsWith('https://') ||
+      href.startsWith('mailto:') ||
+      href.startsWith('tel:') ||
+      href.startsWith('#')
+    ) {
+      return
+    }
+    if (typeof navigator !== 'undefined') {
+      if (navigator.onLine === false) return
+      if (navigator.connection?.saveData === true) return
+    }
+    const pathname = href.split(/[?#]/, 1)[0] || '/'
+    const { route } = matchRoute(pathname)
+    if (
+      route &&
+      !route.render &&
+      !loadedRouteRenders.has(route) &&
+      !pendingRouteLoads.has(route)
+    ) {
+      loadRouteRender(route).catch(() => {})
+    }
+  }
 
   const HISTORY_DEPTH_KEY = '__bikefixHistoryDepth'
 
@@ -299,10 +350,7 @@ export function createRouter(outlet, app) {
     let renderFn = route.render || loadedRouteRenders.get(route) || null
     if (!renderFn) {
       try {
-        renderFn = await route.load()
-        if (typeof renderFn === 'function') {
-          loadedRouteRenders.set(route, renderFn)
-        }
+        renderFn = await loadRouteRender(route)
       } catch (err) {
         if (thisNav !== navId) return
         logger.error(`Failed to load route "${cleanPath}":`, err)
@@ -440,9 +488,19 @@ export function createRouter(outlet, app) {
     push(href)
   }
 
+  function onDocumentPrefetch(e) {
+    const target = e.target
+    if (!target || typeof target.closest !== 'function') return
+    const anchor = target.closest('a')
+    if (!anchor || anchor.target === '_blank' || anchor.hasAttribute('download')) return
+    prefetchHref(anchor.getAttribute('href'))
+  }
+
   initHistory()
   window.addEventListener('popstate', onPopState)
   document.addEventListener('click', onDocumentClick)
+  document.addEventListener('pointerdown', onDocumentPrefetch, { passive: true })
+  document.addEventListener('mouseover', onDocumentPrefetch, { passive: true })
 
   return {
     push,
@@ -457,6 +515,8 @@ export function createRouter(outlet, app) {
     destroy() {
       window.removeEventListener('popstate', onPopState)
       document.removeEventListener('click', onDocumentClick)
+      document.removeEventListener('pointerdown', onDocumentPrefetch)
+      document.removeEventListener('mouseover', onDocumentPrefetch)
       if (typeof currentCleanup === 'function') {
         currentCleanup()
         currentCleanup = null

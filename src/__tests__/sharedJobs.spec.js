@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { describe, it, expect, beforeEach } from 'vitest'
+import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { createTestContextMenuApp, resetTestEnv } from './testSetup.js'
 import { CryptoKeys } from '../crypto.js'
 import localFirst, { getStatus } from '../localFirst.js'
@@ -1175,6 +1175,51 @@ describe('Jobs, Bikes, Roles & Routing — shared jobs, sign-off & notifications
     expect(getStatus(mergedJob)).toBe('ToDo')
     expect(mergedJob.services.length).toBe(1)
     expect(mergedJob.services[0].price).toBe(20)
+  })
+
+  it('caches verified sign-off badge results across repeated renders and invalidates on tampered payload', async () => {
+    const { verifySignOffBadges } = await import('../views/utils/historyBadges.js')
+    const buildWrapper = (badgeKey) => {
+      const el = document.createElement('div')
+      el.innerHTML = `<span class="signoff-verify-pill" data-signoff-verify-badge="${badgeKey}">Verifying…</span>`
+      return el
+    }
+    const baseSignOff = {
+      jobId: 'job_cache_1',
+      signedByPublicKey: 'pk_shop_1',
+      signature: 'sig_valid_1',
+      signedAt: 1700000000000,
+      summary: 'Tune Up'
+    }
+    const mockCore = {
+      buildCanonicalSignOffPayload: (s) => JSON.stringify(s),
+      verifyJobSignOff: vi.fn(async (s) => ({ valid: s.summary === 'Tune Up' }))
+    }
+
+    const w1 = buildWrapper('entry_1')
+    verifySignOffBadges(w1, [{ badgeKey: 'entry_1', signOff: baseSignOff }], mockCore)
+    await vi.waitFor(() => {
+      expect(w1.querySelector('[data-signoff-verify-badge="entry_1"]').getAttribute('data-verified')).toBe('true')
+    })
+    expect(mockCore.verifyJobSignOff).toHaveBeenCalledTimes(1)
+
+    // Identical payload hits cache synchronously without calling verifyJobSignOff again
+    const w2 = buildWrapper('entry_1')
+    verifySignOffBadges(w2, [{ badgeKey: 'entry_1', signOff: { ...baseSignOff } }], mockCore)
+    expect(w2.querySelector('[data-signoff-verify-badge="entry_1"]').getAttribute('data-verified')).toBe('true')
+    expect(mockCore.verifyJobSignOff).toHaveBeenCalledTimes(1)
+
+    // Tampered payload misses cache and re-verifies
+    const w3 = buildWrapper('entry_1')
+    verifySignOffBadges(
+      w3,
+      [{ badgeKey: 'entry_1', signOff: { ...baseSignOff, summary: 'Tampered' } }],
+      mockCore
+    )
+    await vi.waitFor(() => {
+      expect(w3.querySelector('[data-signoff-verify-badge="entry_1"]').getAttribute('data-verified')).toBe('false')
+    })
+    expect(mockCore.verifyJobSignOff).toHaveBeenCalledTimes(2)
   })
 
 })

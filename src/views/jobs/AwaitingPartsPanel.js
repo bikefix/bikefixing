@@ -6,6 +6,7 @@ import {
   AWAITING_PART_STATUS_LABELS
 } from '../../core/awaitingParts.js'
 import { getIntlLocale, t } from '../../i18n/index.js'
+import { formatShortDayMonth } from '../utils/dateFormat.js'
 
 function awaitingStatusLabel(status) {
   return t(`awaiting_parts.status_${status}`, {}, AWAITING_PART_STATUS_LABELS[status] || status)
@@ -14,11 +15,7 @@ function awaitingStatusLabel(status) {
 function formatPartEventDate(at) {
   const timestamp = Number(at)
   if (!Number.isFinite(timestamp) || timestamp <= 0) return ''
-  return new Date(timestamp).toLocaleDateString(getIntlLocale(), {
-    day: 'numeric',
-    month: 'short',
-    year: 'numeric'
-  })
+  return formatShortDayMonth(new Date(timestamp), getIntlLocale(), true)
 }
 
 export function getAwaitingPartKey(entry = {}) {

@@ -15,6 +15,7 @@ import { renderPendingBookingsSectionHtml } from './PendingBookingsPanel.js'
 import { renderShareModalHtml } from './ShareModal.js'
 import { renderShopPagesPanelHtml } from './PagesManagerPanel.js'
 import { getIntlLocale, t } from '../../i18n/index.js'
+import { formatShortDayMonth } from '../utils/dateFormat.js'
 
 function formatTodoDate(hash) {
   const ms = statusHashToMs(hash)
@@ -23,11 +24,7 @@ function formatTodoDate(hash) {
   if (Number.isNaN(d.getTime())) return ''
   const sameYear = d.getFullYear() === new Date().getFullYear()
   try {
-    return new Intl.DateTimeFormat(getIntlLocale(), {
-      day: 'numeric',
-      month: 'short',
-      ...(sameYear ? {} : { year: 'numeric' })
-    }).format(d)
+    return formatShortDayMonth(d, getIntlLocale(), !sameYear)
   } catch {
     return d.toISOString().slice(0, 10)
   }

@@ -2,6 +2,7 @@ import { escapeHtml, escapeAttr, hasActiveAudioPlayback, preserveEmulatorQuery }
 import { normalizeVoiceNote, formatVoiceNoteLabel } from '../../core/constants.js'
 import { renderSafeMarkdown, hasMarkdownFormatting } from '../../markdown.js'
 import { DEFAULT_LOCALE, getIntlLocale, getLocale, t, tn } from '../../i18n/index.js'
+import { formatShortTime } from '../utils/dateFormat.js'
 
 const MAX_VOICE_BLOB_CACHE = 60
 const voiceBlobUrlCache = new Map()
@@ -170,7 +171,7 @@ export function formatChatTimestamp(timestamp, now = Date.now()) {
     return tn('chat.days_ago', diffDays)
   }
   const timeLocale = getLocale() === DEFAULT_LOCALE ? [] : getIntlLocale()
-  return msgDate.toLocaleTimeString(timeLocale, { hour: '2-digit', minute: '2-digit' })
+  return formatShortTime(msgDate, timeLocale)
 }
 
 function formatVoiceClock(sec = 0) {

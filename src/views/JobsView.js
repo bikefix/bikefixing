@@ -23,7 +23,7 @@ import { createJobsViewHelpers } from './jobs/jobsViewHelpers.js'
 import { bindJobsListEvents, bindJobsListCardEvents } from './jobs/jobsListEvents.js'
 import { bindJobsViewSubscriptions } from './jobs/jobsSubscriptions.js'
 import { buildCustomerIndex, filterCustomersList } from './jobs/CustomersPanel.js'
-import { renderReadyMessageModalHtml } from './job/jobDetailHtml.js'
+import { renderReadyMessageModalHtml } from './job/readyMessageModalHtml.js'
 
 export { renderRoleOnboarding }
 

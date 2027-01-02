@@ -8,6 +8,7 @@ import {
   sanitizePartImageSrc
 } from '../viewUtils.js'
 import { DEFAULT_LOCALE, getIntlLocale, getLocale } from '../../i18n/index.js'
+import { formatShortTime } from '../utils/dateFormat.js'
 
 export function renderRichCustomerSearchResultsHtml({
   filteredCustomers = [],
@@ -146,10 +147,7 @@ export function renderRichChatSearchResultsHtml({
               const snippet = m.text.length > 140 ? `${m.text.slice(0, 140)}…` : m.text
               const timeLocale = getLocale() === DEFAULT_LOCALE ? [] : getIntlLocale()
               const timeStr = m.timestamp
-                ? new Date(m.timestamp).toLocaleTimeString(timeLocale, {
-                    hour: '2-digit',
-                    minute: '2-digit'
-                  })
+                ? formatShortTime(new Date(m.timestamp), timeLocale)
                 : ''
               const unreadCount = localFirst.getConversationUnreadCount?.(job) || 0
               const chatHref = preserveEmulatorQuery(`/chat/${encodeURIComponent(job.id)}?open=1`)

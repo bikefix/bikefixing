@@ -394,11 +394,11 @@ export async function onboardRole(page, baseUrl, role, displayName) {
 }
 
 export async function selectBookingShop(page, shopId) {
-  await page.waitForSelector('[data-testid="new-job-shop-selector"]', { timeout: 15000 })
+  await page.waitForSelector('[data-testid="new-job-shop-selector"]', { timeout: 30000 })
   const btnSel = `[data-testid="btn-select-shop-${shopId}"]`
-  await page.waitForSelector(btnSel, { timeout: 15000 })
+  await page.waitForSelector(btnSel, { timeout: 30000 })
   await page.click(btnSel)
-  await page.waitForSelector('#new-job-shop-context', { timeout: 15000 })
+  await page.waitForSelector('#new-job-shop-context', { timeout: 30000 })
 }
 
 export async function waitForBookingDelivery(

@@ -262,11 +262,26 @@ async function run() {
     await shopPage.goto(shopJobDetailUrl, { waitUntil: 'domcontentloaded' })
     await shopPage.waitForSelector('[data-testid="detail-part-search"]')
     await shopPage.fill('#detail-part-search', 'HG500')
-    await shopPage.click('[data-testid="detail-part-results"] [data-detail-quick-add-part]')
-    await shopPage.waitForFunction(() =>
-      (document.querySelector('[data-testid="job-overall-total"]')?.textContent || '').includes(
-        '113.00'
-      )
+    const cassetteResult =
+      '[data-testid="detail-part-results"] [data-detail-quick-add-part]'
+    await shopPage.waitForFunction(
+      (selector) =>
+        Array.from(document.querySelectorAll(selector)).some((button) =>
+          (button.textContent || '').includes('Shimano HG500 11-34T Cassette & Chain')
+        ),
+      cassetteResult
+    )
+    await shopPage
+      .locator(cassetteResult)
+      .filter({ hasText: 'Shimano HG500 11-34T Cassette & Chain' })
+      .click()
+    await shopPage.waitForFunction(
+      () =>
+        (document.querySelector('[data-testid="job-overall-total"]')?.textContent || '').includes(
+          '113.00'
+        ),
+      null,
+      { timeout: 15000 }
     )
 
     await selectJobDetailStatus(shopPage, 'AwaitingCustomer')

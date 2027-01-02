@@ -914,9 +914,9 @@ describe('Jobs, Bikes, Roles & Routing — roles, jobs & bikes', () => {
     Object.defineProperty(fileInput, 'files', { value: [file], configurable: true })
     fileInput.dispatchEvent(new Event('change'))
 
-    await new Promise((r) => setTimeout(r, 30))
-
-    expect(el.querySelector('[data-testid="join-import-backup-options"]')).not.toBeNull()
+    await vi.waitFor(() => {
+      expect(el.querySelector('[data-testid="join-import-backup-options"]')).not.toBeNull()
+    })
     expect(el.querySelector('[data-testid="chk-join-import-profile"]').checked).toBe(true)
 
     el.querySelector('[data-testid="btn-join-confirm-import-backup"]').click()

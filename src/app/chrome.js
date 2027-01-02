@@ -117,6 +117,7 @@ export function mountAppChrome(root, app) {
       const navState = stateOverride || activeRiderNav.getState()
       const showOverlay = Boolean(navState.active && navState.overlayVisible)
       const showIcon = Boolean(navState.active && !navState.overlayVisible)
+      if (typeof syncNavOverlay === 'function') syncNavOverlay(navState)
       setNavigationIsolationMode(showOverlay)
       if (navArrowBtnEl) {
         if (!showIcon) {
@@ -158,7 +159,6 @@ export function mountAppChrome(root, app) {
           }
         }
       }
-      if (typeof syncNavOverlay === 'function') syncNavOverlay(navState)
     }
     const attachRiderNav = (runtime) => {
       if (riderNavAttached || !runtime?.riderNavigation || !runtime?.mountRiderNavOverlay) return

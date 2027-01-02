@@ -90,7 +90,7 @@ export default defineConfig({
           if (id.includes('@firebase/') || id.includes('/firebase/')) {
             return 'firebase-core'
           }
-          if (id.includes('leaflet')) {
+          if (id.includes('leaflet') && !id.endsWith('.css')) {
             return 'leaflet'
           }
         }

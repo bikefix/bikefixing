@@ -81,6 +81,9 @@
 }
 
 .rider-map-canvas {
+  position: relative;
+  overflow: hidden;
+  contain: layout paint;
   width: 100%;
   height: min(68vh, 620px);
   min-height: 360px;

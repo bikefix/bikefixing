@@ -252,6 +252,9 @@ export function renderMapView(container, app) {
   let autoDownloadedThisVisit = false
   let leafletModRef = null
   let leafletMap = null
+  let resizeObserver = null
+  let postLayoutRafId = null
+  let userInteractedWithMap = false
   let pendingFocusRequest = null
   let markersLayer = null
   let directoryPinsLayer = null
@@ -2579,8 +2582,8 @@ export function renderMapView(container, app) {
 
   function initLeafletMap() {
     if (typeof window === 'undefined' || window.__VITEST__) return
-    Promise.all([import('leaflet'), import('leaflet/dist/leaflet.css')])
-      .then(([leafletMod]) => {
+    import('leaflet')
+      .then((leafletMod) => {
         const L = leafletMod.default || leafletMod
         if (!L || destroyed || !mapCanvasEl.isConnected) return
         leafletModRef = L
@@ -2594,7 +2597,11 @@ export function renderMapView(container, app) {
           : fallbackCenter
         const initialZoom = initialGeohash ? 12 : fallbackCenter.zoom || 6
 
+        userInteractedWithMap = false
         leafletMap = L.map(mapCanvasEl).setView([centerBounds.lat, centerBounds.lng], initialZoom)
+        leafletMap.on('dragstart zoomstart', () => {
+          userInteractedWithMap = true
+        })
         L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
           attribution: '&copy; OpenStreetMap contributors'
         }).addTo(leafletMap)
@@ -2666,20 +2673,38 @@ export function renderMapView(container, app) {
         syncSavedTrailLayer()
         syncWaypointMarkers()
         syncRouteEditPreviewMarkers()
-        leafletMap.invalidateSize?.()
-        if (sharedImport) {
-          focusMapOnSharedImport()
-        } else if (pendingFocusRequest) {
-          focusMapOnGeohashes(pendingFocusRequest.items, pendingFocusRequest)
-        } else {
-          const initialNav = riderNavigation.getState()
-          const initialWaypoints = initialNav.waypoints || []
-          const completedGeohashes = getCompletedRouteFocusGeohashes(initialNav)
-          if (initialWaypoints.length > 0) {
-            focusMapOnGeohashes(initialWaypoints)
-          } else if (completedGeohashes.length > 0) {
-            focusMapOnGeohashes(completedGeohashes)
+        const applyInitialMapFocus = () => {
+          if (sharedImport) {
+            focusMapOnSharedImport()
+          } else if (pendingFocusRequest) {
+            focusMapOnGeohashes(pendingFocusRequest.items, pendingFocusRequest)
+          } else {
+            const initialNav = riderNavigation.getState()
+            const initialWaypoints = initialNav.waypoints || []
+            const completedGeohashes = getCompletedRouteFocusGeohashes(initialNav)
+            if (initialWaypoints.length > 0) {
+              focusMapOnGeohashes(initialWaypoints)
+            } else if (completedGeohashes.length > 0) {
+              focusMapOnGeohashes(completedGeohashes)
+            }
           }
+        }
+        leafletMap.invalidateSize?.({ animate: false })
+        applyInitialMapFocus()
+        if (typeof window.requestAnimationFrame === 'function') {
+          postLayoutRafId = window.requestAnimationFrame(() => {
+            postLayoutRafId = null
+            if (destroyed || !leafletMap) return
+            leafletMap.invalidateSize?.({ animate: false })
+            if (!userInteractedWithMap) applyInitialMapFocus()
+          })
+        }
+        if (typeof window.ResizeObserver === 'function') {
+          resizeObserver = new window.ResizeObserver(() => {
+            if (destroyed || !leafletMap) return
+            leafletMap.invalidateSize?.({ animate: false })
+          })
+          resizeObserver.observe(mapCanvasEl)
         }
       })
       .catch(() => {})
@@ -2798,6 +2823,18 @@ export function renderMapView(container, app) {
     if (moveEndDebounceTimer !== null) {
       clearTimeout(moveEndDebounceTimer)
       moveEndDebounceTimer = null
+    }
+    if (postLayoutRafId !== null && typeof window !== 'undefined' && typeof window.cancelAnimationFrame === 'function') {
+      window.cancelAnimationFrame(postLayoutRafId)
+      postLayoutRafId = null
+    }
+    if (resizeObserver) {
+      try {
+        resizeObserver.disconnect()
+      } catch {
+        // ignore
+      }
+      resizeObserver = null
     }
     dirPinsCanvasRenderer = null
     if (typeof window !== 'undefined') {

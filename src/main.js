@@ -1,4 +1,5 @@
 import './assets/main.css'
+import 'leaflet/dist/leaflet.css'
 
 import SimpleIDB from './simpleIDB.js'
 import { createRouter } from './router/index.js'

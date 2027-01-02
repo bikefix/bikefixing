@@ -1319,6 +1319,8 @@ describe('Rider Navigation Map, Fullscreen Overlay & Top Bar Integration', () =>
     expect(parseJsurl(encoded)).toEqual(sample)
     expect(parseJsurl(`#${encoded}`)).toEqual(sample)
     expect(parseJsurl(encodeURIComponent(encoded))).toEqual(sample)
+    const nested = { t: 'r', s: [{ g: 'u134xbf31' }] }
+    expect(parseJsurl(stringifyJsurl(nested).slice(0, -3))).toEqual(nested)
 
     // Malformed inputs return null (never throw)
     expect(parseJsurl('')).toBeNull()
@@ -1347,6 +1349,10 @@ describe('Rider Navigation Map, Fullscreen Overlay & Top Bar Integration', () =>
     const routeUrl = buildRouteShareUrl(route, 'https://bikefix.example')
     expect(routeUrl.startsWith('https://bikefix.example/map#~(')).toBe(true)
     expect(parseMapShareHash(encodeRouteShareHash(route))).toEqual({
+      type: 'route',
+      route
+    })
+    expect(parseMapShareHash(encodeRouteShareHash(route).slice(0, -3))).toEqual({
       type: 'route',
       route
     })

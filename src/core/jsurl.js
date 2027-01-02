@@ -21,6 +21,18 @@ function encodeJsurlToken(str) {
   return out
 }
 
+function countMissingClosingParens(str) {
+  let balance = 0
+  for (const ch of str) {
+    if (ch === '(') balance += 1
+    if (ch === ')') {
+      balance -= 1
+      if (balance < 0) return 0
+    }
+  }
+  return balance
+}
+
 /**
  * Serializes a JSON-compatible value into a compact, URL-hash-safe JSURL string
  * compatible with https://github.com/Sage/jsurl.
@@ -175,7 +187,13 @@ export function parseJsurl(input) {
 
   try {
     const res = parseValue(0)
-    if (!res.ok || pos !== str.length) return null
+    if (!res.ok || pos !== str.length) {
+      const missingClosingParens = countMissingClosingParens(str)
+      if (missingClosingParens > 0) {
+        return parseJsurl(`${str}${')'.repeat(missingClosingParens)}`)
+      }
+      return null
+    }
     return res.value
   } catch {
     return null

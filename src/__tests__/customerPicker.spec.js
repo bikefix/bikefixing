@@ -9,6 +9,10 @@ import {
   bindCustomerPickerNavigation
 } from '../customerPicker.js'
 import { buildCustomerIndex, filterCustomersList } from '../views/jobs/CustomersPanel.js'
+import {
+  collectBikeMakeSuggestions,
+  filterBikeMakeSuggestions
+} from '../views/jobs/customerIndex.js'
 import { renderCustomersView } from '../views/CustomersView.js'
 import { renderJobsView } from '../views/JobsView.js'
 
@@ -564,7 +568,7 @@ describe('Customer 12-Set Prefix Drill-Down Picker', () => {
         newJobEl.querySelector('[data-testid="pick-customer-bike-new"]').getAttribute('aria-pressed')
       ).toBe('true')
 
-      // Switching to customer with 0 bikes hides multi-bike chooser
+      // Switching to customer with 0 bikes hides multi-bike chooser and saved-bike dropdown
       newJobEl.querySelector('[data-testid="btn-new-customer-inline"]').click()
       const searchInput3 = newJobEl.querySelector('[data-testid="new-job-customer-search"]')
       expect(searchInput3).not.toBeNull()
@@ -575,7 +579,7 @@ describe('Customer 12-Set Prefix Drill-Down Picker', () => {
       expect(newJobEl.querySelector('#new-customer-name').value).toBe('Cara Walkin')
       expect(newJobEl.querySelector('[data-testid="customer-bike-options"]')).toBeNull()
       expect(newJobEl.querySelector('[data-testid="new-job-customer-search"]')).toBeNull()
-      expect(newJobEl.querySelector('#new-job-bike-select').value).toBe('')
+      expect(newJobEl.querySelector('#new-job-bike-select')).toBeNull()
     } finally {
       cleanupNewJob()
       newJobEl.remove()
@@ -727,6 +731,205 @@ describe('Customer 12-Set Prefix Drill-Down Picker', () => {
       cleanup()
       el.remove()
       vi.useRealTimers()
+    }
+  })
+
+  it('scopes #new-job-bike-select to the selected customer in workshop mode and own bikes in rider mode', async () => {
+    localFirst.setRole('shop', { displayName: 'Alex Owner' })
+
+    const c1 = await localFirst.saveCustomer({ id: 'cust_scope_1', name: 'Sam Rider', phone: '07700 100001' })
+    const c2 = await localFirst.saveCustomer({ id: 'cust_scope_2', name: 'Pat Commuter', phone: '07700 100002' })
+    const b1 = await localFirst.saveBike({
+      id: 'bike_scope_1',
+      customerId: c1.id,
+      make: 'Brompton',
+      model: 'P Line',
+      customer: { name: c1.name, phone: c1.phone }
+    })
+    const b2 = await localFirst.saveBike({
+      id: 'bike_scope_2',
+      customerId: c2.id,
+      make: 'Trek',
+      model: 'FX 3',
+      customer: { name: c2.name, phone: c2.phone }
+    })
+
+    // Workshop mode: before selecting a customer, #new-job-bike-select is NOT rendered
+    vi.useFakeTimers()
+    const shopEl = document.createElement('div')
+    document.body.appendChild(shopEl)
+    const cleanupShop = renderJobsView(
+      shopEl,
+      { router: { push: () => {} } },
+      {},
+      { section: 'new-job' }
+    )
+    try {
+      expect(shopEl.querySelector('#new-job-bike-select')).toBeNull()
+
+      // Selecting Sam Rider shows ONLY Sam's bike (never Pat's bike)
+      const search = shopEl.querySelector('[data-testid="new-job-customer-search"]')
+      search.value = 'Sam Rider'
+      search.dispatchEvent(new Event('input', { bubbles: true }))
+      vi.advanceTimersByTime(150)
+      shopEl.querySelector(`[data-testid="pick-customer-${c1.id}"]`).click()
+
+      const select = shopEl.querySelector('#new-job-bike-select')
+      expect(select).not.toBeNull()
+      const optionValues = Array.from(select.querySelectorAll('option')).map((o) => o.value)
+      expect(optionValues).toEqual(['', b1.id])
+      expect(optionValues).not.toContain(b2.id)
+    } finally {
+      cleanupShop()
+      shopEl.remove()
+      vi.useRealTimers()
+    }
+
+    // Rider mode with 0 bikes: #new-job-bike-select is null
+    localFirst.setRole('customer', { displayName: 'Jordan Rider' })
+    const riderEmptyEl = document.createElement('div')
+    document.body.appendChild(riderEmptyEl)
+    const cleanupRiderEmpty = renderJobsView(
+      riderEmptyEl,
+      { router: { push: () => {} } },
+      {},
+      { section: 'new-job' }
+    )
+    try {
+      expect(riderEmptyEl.querySelector('#new-job-bike-select')).toBeNull()
+    } finally {
+      cleanupRiderEmpty()
+      riderEmptyEl.remove()
+    }
+
+    // Rider mode with own bikes: shows ONLY rider's own bikes
+    const own1 = await localFirst.saveBike({ id: 'bike_own_1', make: 'Canyon', model: 'Endurace' })
+    const own2 = await localFirst.saveBike({ id: 'bike_own_2', make: 'Orbea', model: 'Terra' })
+    const riderEl = document.createElement('div')
+    document.body.appendChild(riderEl)
+    const cleanupRider = renderJobsView(
+      riderEl,
+      { router: { push: () => {} } },
+      {},
+      { section: 'new-job' }
+    )
+    try {
+      const select = riderEl.querySelector('#new-job-bike-select')
+      expect(select).not.toBeNull()
+      const optionValues = Array.from(select.querySelectorAll('option')).map((o) => o.value)
+      expect(optionValues).toEqual(['', own1.id, own2.id])
+    } finally {
+      cleanupRider()
+      riderEl.remove()
+    }
+  })
+
+  it('deduplicates, excludes Walk-in, sorts, and filters bike make suggestions', () => {
+    const makes = collectBikeMakeSuggestions([
+      { make: 'trek' },
+      { make: 'Trek' },
+      { make: 'TREK' },
+      { make: 'Walk-in' },
+      { make: '  walk-in  ' },
+      { make: '' },
+      { make: 'specialized' },
+      { make: 'Specialized' },
+      { make: 'Cannondale' },
+      { make: 'brompton' },
+      { make: 'Brompton' },
+      { make: 'Giant' },
+      { make: 'Orbea' }
+    ])
+    // Case-insensitive tie-breaking prefers uppercase start & most frequent casing; sorted by freq desc then alpha
+    expect(makes).toEqual(['Trek', 'Brompton', 'Specialized', 'Cannondale', 'Giant', 'Orbea'])
+
+    // Prefix tie when casing counts match: uppercase start wins
+    const tieMakes = collectBikeMakeSuggestions([{ make: 'specialized' }, { make: 'Specialized' }])
+    expect(tieMakes).toEqual(['Specialized'])
+
+    // Filter ranks prefix matches before substring matches
+    const filtered = filterBikeMakeSuggestions(
+      ['Cannondale', 'Orbea', 'Scott', 'Specialized', 'Kona', 'Bianchi'],
+      'an'
+    )
+    expect(filtered).toEqual(['Cannondale', 'Bianchi'])
+
+    // Prefix beats substring
+    const prefixFirst = filterBikeMakeSuggestions(['Orbea', 'Cannondale', 'Norco', 'Orbit'], 'or')
+    expect(prefixFirst).toEqual(['Orbea', 'Orbit', 'Norco'])
+
+    // Hides dropdown when exact single match is typed
+    expect(filterBikeMakeSuggestions(['Brompton', 'Trek'], 'brompton')).toEqual([])
+    expect(filterBikeMakeSuggestions(['Brompton', 'Trek'], '')).toEqual(['Brompton', 'Trek'])
+  })
+
+  it('provides dropdown autocomplete on #new-bike-make from customer bikes with click and keyboard support', async () => {
+    localFirst.setRole('shop', { displayName: 'Alex Owner' })
+    await localFirst.saveBike({ id: 'mk_1', make: 'Brompton', model: 'C Line' })
+    await localFirst.saveBike({ id: 'mk_2', make: 'Brompton', model: 'T Line' })
+    await localFirst.saveBike({ id: 'mk_3', make: 'Trek', model: 'Domane' })
+    await localFirst.saveBike({ id: 'mk_4', make: 'Bianchi', model: 'Aria' })
+    await localFirst.saveBike({ id: 'mk_5', make: 'Walk-in', model: 'Bike' })
+
+    const el = document.createElement('div')
+    document.body.appendChild(el)
+    const cleanup = renderJobsView(
+      el,
+      { router: { push: () => {} } },
+      {},
+      { section: 'new-job' }
+    )
+    try {
+      const makeInput = el.querySelector('#new-bike-make')
+      const listEl = el.querySelector('[data-testid="new-bike-make-suggestions"]')
+      expect(makeInput).not.toBeNull()
+      expect(listEl).not.toBeNull()
+      expect(listEl.hidden).toBe(true)
+
+      // Opens on focus with deduplicated customer bike makes (excluding Walk-in)
+      makeInput.dispatchEvent(new Event('focus'))
+      expect(listEl.hidden).toBe(false)
+      expect(makeInput.getAttribute('aria-expanded')).toBe('true')
+      const allLabels = Array.from(listEl.querySelectorAll('.bike-make-option')).map(
+        (b) => b.textContent
+      )
+      expect(allLabels).toEqual(['Brompton', 'Bianchi', 'Trek'])
+
+      // Filters as user types
+      makeInput.value = 'br'
+      makeInput.dispatchEvent(new Event('input', { bubbles: true }))
+      const filteredLabels = Array.from(listEl.querySelectorAll('.bike-make-option')).map(
+        (b) => b.textContent
+      )
+      expect(filteredLabels).toEqual(['Brompton'])
+
+      // Picks option on click and closes dropdown
+      listEl.querySelector('[data-testid="bike-make-option-0"]').click()
+      expect(makeInput.value).toBe('Brompton')
+      expect(listEl.hidden).toBe(true)
+      expect(makeInput.getAttribute('aria-expanded')).toBe('false')
+
+      // Keyboard navigation: ArrowDown + Enter selects option
+      makeInput.value = ''
+      makeInput.dispatchEvent(new Event('focus'))
+      makeInput.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }))
+      makeInput.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }))
+      expect(
+        listEl.querySelector('[data-testid="bike-make-option-1"]').getAttribute('aria-selected')
+      ).toBe('true')
+      makeInput.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
+      expect(makeInput.value).toBe('Bianchi')
+      expect(listEl.hidden).toBe(true)
+
+      // Escape closes open dropdown
+      makeInput.value = ''
+      makeInput.dispatchEvent(new Event('focus'))
+      expect(listEl.hidden).toBe(false)
+      makeInput.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+      expect(listEl.hidden).toBe(true)
+    } finally {
+      cleanup()
+      el.remove()
     }
   })
 })

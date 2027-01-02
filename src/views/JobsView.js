@@ -896,10 +896,13 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
       ? customerIndex?.bikesByCustomerId.get(selectedCustomerForCreate.id) ||
         localFirst.getBikesForCustomer(selectedCustomerForCreate.id)
       : []
-    const selectedCustomerBikeIds = new Set(selectedCustomerBikes.map((b) => b.id))
-    const otherWorkshopBikes = selectedCustomerForCreate
-      ? allBikes.filter((b) => !selectedCustomerBikeIds.has(b.id))
-      : allBikes
+    const selectableBikesForCreate = isCustomer
+      ? allBikes
+      : selectedCustomerForCreate
+        ? selectedCustomerBikes
+        : selectedBikeForCreate
+          ? [selectedBikeForCreate]
+          : []
 
     const {
       filteredPendingJobs,
@@ -930,13 +933,13 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
         return true
       }
       const nextHtml = newJobFormMod.renderCreateJobFormHtml({
-        allBikes, allCustomers, bookingShopId, explicitNewBikeForCustomer,
+        allCustomers, bookingShopId, explicitNewBikeForCustomer,
         isCustomer, isShop, newJobCustomerSearchQuery, newJobPartSearchQuery,
-        otherWorkshopBikes, prefillBikeColor, prefillCustomerEmail, prefillCustomerName,
+        prefillBikeColor, prefillCustomerEmail, prefillCustomerName,
         prefillCustomerPhone, prefillDropOff, prefillDue, prefillMake,
         prefillModel, prefillNotes, prefillStatus, prefillTriage,
-        preselectedBikeId, selectedBikeForCreate, selectedCustomerBikes, selectedCustomerForCreate,
-        statusBannerMsg, statusBannerType
+        preselectedBikeId, selectableBikesForCreate, selectedBikeForCreate, selectedCustomerBikes,
+        selectedCustomerForCreate, statusBannerMsg, statusBannerType
       }).trim()
       if (onlyIfChanged && nextHtml === lastRenderedHtml) return false
       lastRenderedHtml = nextHtml

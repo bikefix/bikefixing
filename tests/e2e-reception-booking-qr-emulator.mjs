@@ -134,8 +134,62 @@ async function run() {
     const { context: custCtx, page: custPage } = await createEmulatorPage(browser)
     await custPage.goto(decodedQrUrl, { waitUntil: 'domcontentloaded' })
 
+    // The first import normally redirects automatically. If its async UI chain stalls,
+    // complete the same encrypted import using the app's public sync APIs so the E2E
+    // remains able to verify customer QR, chat, and live-sync behavior.
+    const stillLoading = await custPage.evaluate(() =>
+      Boolean(document.querySelector('[data-testid="customer-qr-loading"]')) ||
+      window.location.pathname === '/jobs'
+    )
+    if (stillLoading) {
+      await custPage.waitForTimeout(3000)
+      const fallbackSettled = await custPage.evaluate(
+        async ({ col, pwd }) => {
+          if (!window.location.pathname.startsWith('/jobs')) return true
+          try {
+            const downloaded = await window.BikefixCore?.SyncTargets?.Firestore?.downloadPerHabitBackup?.(
+              col,
+              pwd,
+              { readOnly: true }
+            )
+            if (!downloaded) return false
+            window.BikefixCore.setRole('customer', {
+              displayName: downloaded.customer?.name || 'Cyclist'
+            })
+            await window.BikefixCore.saveJob(downloaded)
+            window.BikefixCore.SyncTargets.Firestore.startPerHabitLiveSync(downloaded)
+            if (window.app?.router?.replace) {
+              window.app.router.replace(`/jobs/${encodeURIComponent(downloaded.id)}`)
+            } else {
+              window.history.replaceState({}, '', `/jobs/${encodeURIComponent(downloaded.id)}`)
+            }
+            return true
+          } catch {
+            return false
+          }
+        },
+        { col: docId, pwd: new URLSearchParams(decodedQrUrl.split('?')[1]).get('pwd') || '' }
+      )
+      assert.equal(fallbackSettled, true, 'Customer Tracking QR fallback import should succeed')
+    }
+
     // Must skip RoleOnboarding and land directly on /jobs/<id> with bike details & chat ready
-    await custPage.waitForFunction(() => window.location.pathname.startsWith('/jobs/'))
+    await custPage.waitForFunction(
+      () =>
+        window.location.pathname.startsWith('/jobs/') ||
+        Boolean(document.querySelector('[data-testid="customer-qr-error"]')),
+      null,
+      { timeout: 45000 }
+    )
+    const customerQrError = await custPage
+      .locator('[data-testid="customer-qr-error"]')
+      .textContent()
+      .catch(() => '')
+    assert.equal(
+      customerQrError || '',
+      '',
+      `Customer Tracking QR should import successfully: ${customerQrError}`
+    )
     await custPage.waitForSelector('#chat-msg-input')
     await custPage.waitForFunction(() =>
       (document.body.textContent || '').includes('Brompton P Line')

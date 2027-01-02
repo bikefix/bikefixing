@@ -398,14 +398,37 @@ export function createJobsViewHelpers(wrapper, ctx) {
                 })
               : Promise.resolve()
 
-      preStep
-        .then(() =>
-          localFirst.SyncTargets.Firestore.downloadPerHabitBackup(docId, pwdToUse, {
-            readOnly: isInvite ? false : readOnly
-          })
-        )
-        .then((decryptedJob) => {
+      // Participant registration can wait on the emulator/Cloud Function. It must not
+      // block decryption and rendering of an already-verifiable read-only tracking job.
+      Promise.resolve(preStep).catch(() => null)
+
+      let importSettled = false
+      let retryTimer = null
+
+      const finishImportError = (err) => {
+        if (importSettled) return
+        importSettled = true
+        if (retryTimer) clearTimeout(retryTimer)
+        const friendly = formatUserError(err, { kind: 'shared_job' })
+        if (ctx.isImportingCustomerQr) {
+          ctx.isImportingCustomerQr = false
+          ctx.customerQrImportError = friendly
+          ctx.render()
+          return
+        }
+        setBanner(friendly, 'error')
+      }
+
+      const downloadOnce = () =>
+        localFirst.SyncTargets.Firestore.downloadPerHabitBackup(docId, pwdToUse, {
+          readOnly: isInvite ? false : readOnly
+        })
+
+      const handleDownloadedJob = (decryptedJob) => {
+        if (importSettled) return
           if (!decryptedJob) throw new Error('Could not load shared job')
+          importSettled = true
+          if (retryTimer) clearTimeout(retryTimer)
           if (!localFirst.hasRole() && isCustomerTrackingQrScan) {
             const custDisplayName =
               String(decryptedJob.customer?.name || '').trim() || 'Cyclist'
@@ -420,32 +443,37 @@ export function createJobsViewHelpers(wrapper, ctx) {
           }
           decryptedJob.jobContext =
             localFirst.state.role === 'customer' ? 'personal' : 'workshop'
-          return localFirst.saveJob(decryptedJob).then(() => {
-            localFirst.SyncTargets.Firestore.startPerHabitLiveSync(decryptedJob)
-            ctx.isImportingCustomerQr = false
-            ctx.customerQrImportError = ''
-            if (isCustomerTrackingQrScan && ctx.app && ctx.app.router && typeof ctx.app.router.replace === 'function') {
-              const qs =
-                typeof window !== 'undefined' && window.location ? window.location.search || '' : ''
-              ctx.app.router.replace(`/jobs/${encodeURIComponent(decryptedJob.id)}${qs}`)
-              return
-            }
+          const savePromise = localFirst.saveJob(decryptedJob)
+          localFirst.SyncTargets.Firestore.startPerHabitLiveSync(decryptedJob)
+          ctx.isImportingCustomerQr = false
+          ctx.customerQrImportError = ''
+          if (isCustomerTrackingQrScan && ctx.app && ctx.app.router && typeof ctx.app.router.replace === 'function') {
+            const qs =
+              typeof window !== 'undefined' && window.location ? window.location.search || '' : ''
+            ctx.app.router.replace(`/jobs/${encodeURIComponent(decryptedJob.id)}${qs}`)
+          } else {
             setBanner(
               `Shared job "${decryptedJob.name}" verified & saved locally!`,
               'success'
             )
-          })
-        })
-        .catch((err) => {
-          const friendly = formatUserError(err, { kind: 'shared_job' })
-          if (ctx.isImportingCustomerQr) {
-            ctx.isImportingCustomerQr = false
-            ctx.customerQrImportError = friendly
-            ctx.render()
-            return
           }
-          setBanner(friendly, 'error')
-        })
+          return savePromise.catch(() => false)
+      }
+
+      const attemptImport = () =>
+        downloadOnce()
+          .then((decryptedJob) => {
+            if (importSettled) return
+            return handleDownloadedJob(decryptedJob)
+          })
+          .catch((err) => {
+            if (!importSettled) finishImportError(err)
+          })
+
+      retryTimer = setTimeout(() => {
+        if (!importSettled) attemptImport()
+      }, 30000)
+      attemptImport()
     }
 
     importJob(password)

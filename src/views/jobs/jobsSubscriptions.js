@@ -30,7 +30,9 @@ export function bindJobsViewSubscriptions(wrapper, ctx, helpers) {
     const repainted = ctx.render({ onlyIfChanged: true })
     if (repainted === false) return
     draftValues.forEach((val, id) => {
-      const nextEl = wrapper.querySelector(`#${CSS.escape ? CSS.escape(id) : id}`)
+      const escapedId =
+        typeof CSS !== 'undefined' && typeof CSS.escape === 'function' ? CSS.escape(id) : id
+      const nextEl = wrapper.querySelector(`#${escapedId}`)
       if (nextEl && 'value' in nextEl && nextEl.value !== val) {
         nextEl.value = val
       }
@@ -160,6 +162,22 @@ export function bindJobsViewSubscriptions(wrapper, ctx, helpers) {
     const isTypingInCustomersForm =
       ctx.showCustomersPanel &&
       (ctx.showAddCustomerForm || Boolean(ctx.editingCustomerId) || Boolean(ctx.customerSearchQuery.trim()))
+    if (ctx.showCreateForm && isSyncEvent && localFirst.isWorkshopStaffRole()) {
+      const nextCustomers = localFirst.getCustomers()
+      const hadPickerInput = Boolean(wrapper.querySelector('#new-job-customer-search'))
+      if (!ctx.preselectedCustomerId && !hadPickerInput && nextCustomers.length > 0) {
+        safeBackgroundRender()
+        return
+      }
+      if (hadPickerInput && nextCustomers.length !== (ctx.cachedCustomers?.length || 0)) {
+        ctx.cachedCustomers = nextCustomers
+        ctx.cachedCustomerIndex = null
+        if ((ctx.newJobCustomerSearchQuery || '').trim().length >= 2) {
+          safeBackgroundRender()
+          return
+        }
+      }
+    }
     if (
       !ctx.showRoleSwitcher &&
       !ctx.isInShopOwnerSetup &&

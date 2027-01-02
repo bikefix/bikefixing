@@ -932,4 +932,36 @@ describe('Customer 12-Set Prefix Drill-Down Picker', () => {
       el.remove()
     }
   })
+
+  it('mounts the customer picker on /jobs/new when customers arrive asynchronously via sync without losing typed fields', () => {
+    localFirst.setRole('shop', { displayName: 'Alex', shopName: 'Async Cycles' })
+    const el = document.createElement('div')
+    document.body.appendChild(el)
+    const cleanup = renderJobsView(
+      el,
+      { router: { push: () => {} } },
+      {},
+      { section: 'new-job' }
+    )
+    try {
+      expect(el.querySelector('[data-testid="reception-customer-picker"]')).toBeNull()
+      expect(el.querySelector('#new-job-customer-search')).toBeNull()
+
+      const bikeMake = el.querySelector('#new-bike-make')
+      bikeMake.value = 'Brompton'
+
+      // Simulate sync delivering customers after /jobs/new already mounted
+      const payload = localFirst.getWorkshopPayload()
+      payload.customers = [{ id: 'c_async_1', name: 'Synced Rider', phone: '07700900999' }]
+      localFirst.applyWorkshopPayload(payload, { emit: false })
+      localFirst.emitChange('multi_device_sync', { domain: 'workshop' })
+
+      expect(el.querySelector('[data-testid="reception-customer-picker"]')).not.toBeNull()
+      expect(el.querySelector('#new-job-customer-search')).not.toBeNull()
+      expect(el.querySelector('#new-bike-make').value).toBe('Brompton')
+    } finally {
+      cleanup()
+      el.remove()
+    }
+  })
 })

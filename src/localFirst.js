@@ -1389,6 +1389,7 @@ class LocalFirstCore extends EventTarget {
     ws.updatedAt = typeof parsed.updatedAt === 'number' ? parsed.updatedAt : Date.now()
     this._visibleJobsCache = null
     this._visibleBikesCache = null
+    this._customersSortedCache = null
     this._mutationRev = (this._mutationRev || 0) + 1
     if (emit) this.emitChange('apply', { domain: 'workshop' })
   }
@@ -1851,10 +1852,6 @@ class LocalFirstCore extends EventTarget {
       driver.getItem(STORAGE_KEYS.STATE).catch(() => null)
     ])
       .then(([rawWs, rawRs, rawLegacy]) => {
-        if (this.activeStorageEngine === 'indexedDB') {
-          this._idbHydrated = true
-          this.dispatchEvent(new Event('idb_hydrated'))
-        }
         if (!rawWs && !rawRs && rawLegacy) {
           const parsed = typeof rawLegacy === 'string' ? JSON.parse(rawLegacy) : rawLegacy
           this._migrateLegacyCombinedState(parsed)
@@ -1871,6 +1868,10 @@ class LocalFirstCore extends EventTarget {
           this.emitChange('apply')
         } else {
           this.loadState()
+        }
+        if (this.activeStorageEngine === 'indexedDB') {
+          this._idbHydrated = true
+          this.dispatchEvent(new Event('idb_hydrated'))
         }
         return this.state
       })

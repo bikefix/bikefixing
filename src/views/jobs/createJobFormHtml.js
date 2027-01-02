@@ -54,7 +54,7 @@ export function renderCreateJobFormHtml({
                 : ''
             }
             ${
-              isShop
+              isShop && (selectedCustomerForCreate || allCustomers.length > 0)
                 ? `
               <div class="reception-customer-picker" data-testid="reception-customer-picker">
                 ${
@@ -161,6 +161,12 @@ export function renderCreateJobFormHtml({
                     : ''
                 }
               </div>
+            `
+                : ''
+            }
+            ${
+              isShop
+                ? `
 
               <div class="form-row-3" data-testid="receptionist-top-customer-fields">
                 <label class="form-field">

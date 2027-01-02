@@ -1,6 +1,5 @@
 import localFirst from '../../localFirst.js'
 import { formatUserError } from '../../core/errorMessages.js'
-import { parseBackupFile, serializeBackupToJsonl } from '../../core/backupCodec.js'
 import { triggerFileDownload } from '../viewUtils.js'
 
 export function bindBackupEvents(wrapper, ctx) {
@@ -62,7 +61,9 @@ export function bindBackupEvents(wrapper, ctx) {
         return
       }
       const pwd = wrapper.querySelector('#backup-passphrase')?.value.trim() || ''
-      const exportPromise = serializeBackupToJsonl(payload, { passphrase: pwd, includeRS: true })
+      const exportPromise = import('../../core/backupCodec.js').then(({ serializeBackupToJsonl }) =>
+        serializeBackupToJsonl(payload, { passphrase: pwd, includeRS: true })
+      )
       const slug = shopId
         ? String(shopId)
             .replace(/^shop_/, '')
@@ -232,7 +233,7 @@ export function bindBackupEvents(wrapper, ctx) {
         }
       }
       // Only include the Shop Owner's private ECDSA signing key when the backup IS encrypted!
-      const exportPromise = pwd
+      const exportPromise = (pwd
         ? (localFirst.state?.role === 'shop' &&
           localFirst.CryptoKeys &&
           typeof localFirst.CryptoKeys.exportStoredKeyPair === 'function'
@@ -244,8 +245,13 @@ export function bindBackupEvents(wrapper, ctx) {
                 )
                 .catch(() => basePayload)
             : Promise.resolve(basePayload)
-          ).then((enriched) => serializeBackupToJsonl(enriched, { passphrase: pwd, includeRS: true }))
-        : serializeBackupToJsonl(basePayload, { passphrase: '', includeRS: true })
+          )
+        : Promise.resolve(basePayload)
+      ).then((enriched) =>
+        import('../../core/backupCodec.js').then(({ serializeBackupToJsonl }) =>
+          serializeBackupToJsonl(enriched, { passphrase: pwd, includeRS: true })
+        )
+      )
 
       exportPromise
         .then((contentStr) => {
@@ -293,7 +299,8 @@ export function bindBackupEvents(wrapper, ctx) {
           ctx.render()
           return
         }
-        parseBackupFile(rawText, pwd)
+        import('../../core/backupCodec.js')
+          .then(({ parseBackupFile }) => parseBackupFile(rawText, pwd))
           .then(({ payload: imported, stats }) => {
             if (!imported || typeof imported !== 'object' || Array.isArray(imported)) {
               throw new Error(

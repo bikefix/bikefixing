@@ -21,12 +21,29 @@ if (localFirst.hasRole()) {
   }
 }
 
+const scheduleAfterPaint = (fn) => {
+  if (typeof window !== 'undefined' && typeof window.requestAnimationFrame === 'function') {
+    window.requestAnimationFrame(() => setTimeout(fn, 0))
+  } else {
+    setTimeout(fn, 0)
+  }
+}
+
+const scheduleWhenIdle = (fn, timeoutMs = 2000) => {
+  if (typeof window !== 'undefined' && typeof window.requestIdleCallback === 'function') {
+    window.requestIdleCallback(fn, { timeout: timeoutMs })
+  } else {
+    setTimeout(fn, Math.min(500, timeoutMs))
+  }
+}
+
 // Mount immediately using local-first state when stored in localStorage,
 // or hydrate IndexedDB first (>4 MB workshops) to avoid flashing the onboarding screen.
 const startAppAndSync = () => {
   Promise.resolve(app.mount('#app'))
     .catch(() => {})
     .finally(() => {
+      scheduleAfterPaint(() => {
       asyncUser()
         .then((user) => {
           if (localFirst.hasRole()) {
@@ -82,6 +99,7 @@ const startAppAndSync = () => {
         .catch((e) => {
           logger.warn('Local-first startup note:', e)
         })
+      })
     })
 }
 
@@ -135,19 +153,18 @@ if (typeof window !== 'undefined') {
   })
 
   if ('serviceWorker' in navigator && !window.location.search.includes('emulator=1')) {
-    // Register immediately (not on window load) so the offline precache
-    // installs as early as possible on first visit, then prompt the worker
-    // to (re)precache the current build's assets.
-    navigator.serviceWorker
-      .register('/sw.js')
-      .then((reg) => {
-        reg.update().catch(() => {})
-        return navigator.serviceWorker.ready
-      })
-      .then((reg) => {
-        reg.active?.postMessage({ type: 'PRECACHE_ASSETS' })
-      })
-      .catch(() => {})
+    scheduleWhenIdle(() => {
+      navigator.serviceWorker
+        .register('/sw.js')
+        .then((reg) => {
+          reg.update().catch(() => {})
+          return navigator.serviceWorker.ready
+        })
+        .then((reg) => {
+          reg.active?.postMessage({ type: 'PRECACHE_ASSETS' })
+        })
+        .catch(() => {})
+    }, 2000)
   }
 }
 }

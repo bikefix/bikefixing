@@ -7,7 +7,6 @@ import {
 } from '../postcodeLookup.js'
 import { escapeAttr, escapeHtml, formatUserError, createGeohashMapController, preserveEmulatorQuery } from './viewUtils.js'
 import { attachShopDirectoryAssist } from '../core/ukDirectoryLookup.js'
-import { parseBackupFile } from '../core/backupCodec.js'
 import { getLocale, renderLanguageOptionsHtml, setLocale, t } from '../i18n/index.js'
 
 export function renderRoleOnboarding(wrapper, onSelected, options = {}) {
@@ -486,7 +485,8 @@ function renderJoinWorkshopInstructions(wrapper, onSelected, options = {}) {
           paint()
           return
         }
-        parseBackupFile(rawText, pwd)
+        import('../core/backupCodec.js')
+          .then(({ parseBackupFile }) => parseBackupFile(rawText, pwd))
           .then(({ payload: imported, stats }) => {
             if (!imported || typeof imported !== 'object' || Array.isArray(imported)) {
               throw new Error(`"${fileName}" does not appear to be a valid Bikefix backup file.`)

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { describe, it, expect, beforeEach } from 'vitest'
+import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { resetTestEnv } from './testSetup.js'
 import localFirst from '../localFirst.js'
 import { renderAppShellHtml } from '../app/appShellHtml.js'
@@ -188,6 +188,39 @@ describe('Chat unread badge', () => {
     } finally {
       cleanup()
       wrap.remove()
+    }
+  })
+
+  it('memoizes unread chat scans in syncChrome across route changes until state or readAt changes', async () => {
+    const now = Date.now()
+    await localFirst.saveJob({
+      id: 'job_unread_memo',
+      name: 'Memo Bike',
+      status: 'ToDo',
+      chat: {
+        msg_1: incomingMessage('Hello there', now - 1000)
+      }
+    })
+    const root = document.createElement('div')
+    root.innerHTML = renderAppShellHtml()
+    document.body.appendChild(root)
+    const unreadSpy = vi.spyOn(localFirst, 'getUnreadChatCount')
+    try {
+      mountAppChrome(root, { _pageContextMenuItems: [] })
+      expect(unreadSpy).toHaveBeenCalledTimes(1)
+
+      // Route change with unchanged state/readAt must reuse cached unread count
+      window.dispatchEvent(new CustomEvent('bikefix-route-change'))
+      window.dispatchEvent(new CustomEvent('bikefix-route-change'))
+      expect(unreadSpy).toHaveBeenCalledTimes(1)
+
+      // Marking conversation read invalidates cache and updates badge immediately
+      localFirst.markConversationRead(localFirst.state.jobs.find((j) => j.id === 'job_unread_memo'))
+      expect(unreadSpy).toHaveBeenCalledTimes(2)
+      expect(root.querySelector('[data-testid="nav-chat-unread-badge"]').hidden).toBe(true)
+    } finally {
+      unreadSpy.mockRestore()
+      root.remove()
     }
   })
 })

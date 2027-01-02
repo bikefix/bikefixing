@@ -165,21 +165,25 @@ export class ChatMethods {
     const store = this._readChatReadAtStore()
     const myKey = String(this.CLIENT_ID || '')
     let unread = 0
-    const countThread = (thread) => {
-      if (!thread || !thread.chat || typeof thread.chat !== 'object') return
+    const list = Array.isArray(threads) ? threads : []
+    for (let i = 0; i < list.length; i++) {
+      const thread = list[i]
+      if (!thread || !thread.chat || typeof thread.chat !== 'object') continue
       const readAt = Number(store[String(thread.id || '').trim()] || 0) || 0
-      Object.values(thread.chat).forEach((entry) => {
-        if (!entry || typeof entry !== 'object') return
-        if (!entry.txt && !entry.text && !entry.voiceNote) return
-        if (entry.type === 'conversation_ended') return
+      const chat = thread.chat
+      for (const key in chat) {
+        if (!Object.prototype.hasOwnProperty.call(chat, key)) continue
+        const entry = chat[key]
+        if (!entry || typeof entry !== 'object') continue
+        if (!entry.txt && !entry.text && !entry.voiceNote) continue
+        if (entry.type === 'conversation_ended') continue
         const timestamp = Number(entry.timestamp || 0) || 0
-        if (!timestamp || timestamp <= readAt) return
+        if (!timestamp || timestamp <= readAt) continue
         const writerKey = String(entry.senderPublicKey || entry.writerPublicKey || '').trim()
-        if (!writerKey || (myKey && writerKey === myKey)) return
+        if (!writerKey || (myKey && writerKey === myKey)) continue
         unread += 1
-      })
+      }
     }
-    ;(Array.isArray(threads) ? threads : []).forEach(countThread)
     return unread
   }
 

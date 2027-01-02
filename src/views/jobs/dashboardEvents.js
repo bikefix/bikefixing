@@ -1,5 +1,4 @@
 import localFirst from '../../localFirst.js'
-import { serializeBackupToJsonl } from '../../core/backupCodec.js'
 import { navigateApp, triggerFileDownload } from '../viewUtils.js'
 import { bindBikesPanelEvents } from './BikesPanel.js'
 import { bindCustomersPanelEvents } from './CustomersPanel.js'
@@ -69,7 +68,8 @@ export function bindJobsDashboardEvents(wrapper, ctx) {
     if (quickExportBtn) {
       quickExportBtn.addEventListener('click', () => {
         const payload = localFirst.getPayloadFromState()
-        serializeBackupToJsonl(payload, { includeRS: true })
+        import('../../core/backupCodec.js')
+          .then(({ serializeBackupToJsonl }) => serializeBackupToJsonl(payload, { includeRS: true }))
           .then((jsonlStr) => {
             try {
               if (

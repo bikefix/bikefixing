@@ -1,5 +1,7 @@
 // @vitest-environment jsdom
 import { describe, it, expect, beforeEach, vi } from 'vitest'
+import fs from 'node:fs'
+import path from 'node:path'
 import { resetTestEnv } from './testSetup.js'
 import localFirst from '../localFirst.js'
 import { CryptoKeys, E2EE } from '../crypto.js'
@@ -1085,6 +1087,166 @@ describe('Sync, Encryption, LAN & Conflict Resolution — encrypted backup, chun
     const revokeForm = container.querySelector('[data-testid="inline-revoke-device-form"]')
     expect(revokeForm?.textContent).toContain('...BetaMechanic...654321==')
     expect(revokeForm?.textContent).not.toContain('MFkwEwYHKoZI')
+  })
+
+  it('coalesces syncAllSharedHabits without dirty-marking unmodified shared jobs', async () => {
+    localFirst.setRole('shop', { displayName: 'Alice Owner', shopName: 'Coalesce Cycles' })
+    const job = {
+      id: 'job_shared_clean',
+      name: 'Clean Shared Bike',
+      status: 'ToDo',
+      sharing: { enabled: true, docId: 'doc_clean_1', password: 'pw_1' }
+    }
+    await localFirst.saveJob(job)
+    const liveJob = localFirst.state.jobs.find((j) => j.id === 'job_shared_clean')
+    liveJob._lastUploadedDataHash = localFirst.computeDataHash(localFirst.getPerHabitPayload(liveJob))
+    localStorage.removeItem(STORAGE_KEYS.DIRTY_SHARED_JOBS)
+
+    const uploadSpy = vi
+      .spyOn(localFirst.SyncTargets.Firestore, 'uploadPerHabitBackup')
+      .mockResolvedValue(null)
+    vi.useFakeTimers()
+    try {
+      localFirst.SyncTargets.Firestore.syncAllSharedHabits()
+      expect(localFirst.SyncTargets.Firestore.getDirtySharedJobIds()).toEqual([])
+      vi.advanceTimersByTime(650)
+      expect(uploadSpy).not.toHaveBeenCalled()
+      expect(localFirst.SyncTargets.Firestore.getDirtySharedJobIds()).toEqual([])
+    } finally {
+      vi.useRealTimers()
+      uploadSpy.mockRestore()
+    }
+  })
+
+  it('uses granular per-record IndexedDB diffing for WORKSHOP_STATE without leaking into legacy STATE or RIDER_STATE', async () => {
+    const idb = localFirst.IndexedDBDriver
+    const origGetDB = idb.getDB
+    const origSnaps = idb._storeSnapshots
+    const keyPaths = {
+      settings: 'key',
+      habits: 'id',
+      bikes: 'id',
+      customers: 'id',
+      parts: 'id',
+      logs: 'id'
+    }
+    const tables = {
+      settings: new Map(),
+      habits: new Map(),
+      bikes: new Map(),
+      customers: new Map(),
+      parts: new Map(),
+      logs: new Map(),
+      kv_store: new Map()
+    }
+    const putCounts = { settings: 0, habits: 0, bikes: 0, customers: 0, parts: 0, logs: 0, kv_store: 0 }
+    const makeFakeDb = () => ({
+      objectStoreNames: { contains: (name) => Object.prototype.hasOwnProperty.call(tables, name) },
+      transaction(names) {
+        const tx = {
+          oncomplete: null,
+          onerror: null,
+          objectStore(name) {
+            const map = tables[name]
+            const kp = keyPaths[name]
+            return {
+              getAll() {
+                const req = { result: Array.from(map.values()), onsuccess: null, onerror: null }
+                queueMicrotask(() => req.onsuccess?.())
+                return req
+              },
+              get(k) {
+                const req = { result: map.get(k), onsuccess: null, onerror: null }
+                queueMicrotask(() => req.onsuccess?.())
+                return req
+              },
+              put(val, explicitKey) {
+                const k = kp ? val[kp] : explicitKey
+                map.set(k, val)
+                putCounts[name] += 1
+                const req = { result: k, onsuccess: null, onerror: null }
+                queueMicrotask(() => req.onsuccess?.())
+                return req
+              },
+              delete(k) {
+                map.delete(k)
+                const req = { result: undefined, onsuccess: null, onerror: null }
+                queueMicrotask(() => req.onsuccess?.())
+                return req
+              },
+              clear() {
+                map.clear()
+                const req = { result: undefined, onsuccess: null, onerror: null }
+                queueMicrotask(() => req.onsuccess?.())
+                return req
+              }
+            }
+          }
+        }
+        void names
+        queueMicrotask(() => tx.oncomplete?.())
+        return tx
+      }
+    })
+    idb.getDB = async () => makeFakeDb()
+    idb._storeSnapshots = null
+    try {
+      const p1 = { id: 'p_1', title: 'Tube' }
+      const p2 = { id: 'p_2', title: 'Chain' }
+      const j1 = { id: 'j_1', name: 'Job 1', logs: { '2026-01-01': { count: 1 } } }
+      const payload1 = {
+        version: 3,
+        domain: 'workshop',
+        role: 'shop',
+        profile: { shopName: 'IDB Cycles' },
+        parts: [p1, p2],
+        bikes: [],
+        customers: [],
+        jobs: [j1]
+      }
+      await idb.setItem(STORAGE_KEYS.WORKSHOP_STATE, JSON.stringify(payload1), payload1)
+      expect(tables.kv_store.has(STORAGE_KEYS.WORKSHOP_STATE)).toBe(false)
+      expect(tables.settings.get('domain')?.value).toBe('workshop')
+
+      // Rider state remains isolated in kv_store
+      await idb.setItem(STORAGE_KEYS.RIDER_STATE, '{"domain":"rider"}')
+      expect(tables.kv_store.get(STORAGE_KEYS.RIDER_STATE)).toBe('{"domain":"rider"}')
+
+      // Reset counts and update only p2 — unchanged p1 and j1 must not be re-put
+      Object.keys(putCounts).forEach((k) => { putCounts[k] = 0 })
+      const payload2 = {
+        ...payload1,
+        parts: [p1, { id: 'p_2', title: 'Chain Waxed' }]
+      }
+      await idb.setItem(STORAGE_KEYS.WORKSHOP_STATE, JSON.stringify(payload2), payload2)
+      expect(putCounts.parts).toBe(1)
+      expect(putCounts.habits).toBe(0)
+      expect(putCounts.logs).toBe(0)
+
+      // Legacy STORAGE_KEY must not leak workshop granular stores
+      expect(await idb.getItem(STORAGE_KEYS.STATE)).toBeNull()
+      const loadedWs = await idb.getItem(STORAGE_KEYS.WORKSHOP_STATE)
+      expect(loadedWs?.domain).toBe('workshop')
+      expect(loadedWs?.jobs).toHaveLength(1)
+      expect(loadedWs?.parts.find((p) => p.id === 'p_2')?.title).toBe('Chain Waxed')
+
+      // Removing WORKSHOP_STATE clears granular workshop stores while preserving RIDER_STATE
+      await idb.removeItem(STORAGE_KEYS.WORKSHOP_STATE)
+      expect(tables.parts.size).toBe(0)
+      expect(tables.habits.size).toBe(0)
+      expect(tables.kv_store.get(STORAGE_KEYS.RIDER_STATE)).toBe('{"domain":"rider"}')
+    } finally {
+      idb.getDB = origGetDB
+      idb._storeSnapshots = origSnaps
+    }
+  })
+
+  it('skips re-fetching cached precache assets and serves immutable hashed assets cache-first in sw.js', () => {
+    const swSource = fs.readFileSync(path.resolve(process.cwd(), 'public/sw.js'), 'utf8')
+    expect(swSource).toContain('skipIfCached')
+    expect(swSource).toContain('await cache.match(url)')
+    expect(swSource).toContain('isImmutableHashedAsset')
+    expect(swSource).toContain('if (isImmutableHashedAsset && cached)')
   })
 
 })

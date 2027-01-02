@@ -9,8 +9,16 @@ const PRECACHE_URLS = [
 ]
 
 // Cache a single URL without failing the whole precache if one asset is missing.
-function addSafe(cache, url) {
-  return cache.add(url).catch(() => {})
+async function addSafe(cache, url, { skipIfCached = false } = {}) {
+  try {
+    if (skipIfCached) {
+      const existing = await cache.match(url)
+      if (existing) return
+    }
+    await cache.add(url)
+  } catch {
+    // ignore individual precache asset failure
+  }
 }
 
 // Fetch the build's precache manifest and cache every listed asset (the app shell
@@ -22,7 +30,9 @@ async function precacheManifestAssets(cache) {
     if (!manifestRes || !manifestRes.ok) return
     const manifest = await manifestRes.json()
     const extraAssets = Array.isArray(manifest?.assets) ? manifest.assets : []
-    await Promise.all(extraAssets.map((assetUrl) => addSafe(cache, assetUrl)))
+    await Promise.all(
+      extraAssets.map((assetUrl) => addSafe(cache, assetUrl, { skipIfCached: true }))
+    )
   } catch {
     // precache-manifest.json is generated on production build; optional in dev
   }
@@ -111,12 +121,18 @@ self.addEventListener('fetch', (event) => {
     return
   }
 
-  // Stale-while-revalidate for same-origin static assets (JS chunks, CSS, images, manifest)
+  const isImmutableHashedAsset =
+    /^\/assets\/.+-[A-Za-z0-9_-]{6,}\.(js|css|svg|png|woff2?)$/i.test(url.pathname)
+
+  // Cache-first for immutable content-hashed build assets, stale-while-revalidate for others
   event.respondWith(
     caches
       .match(req)
       .then((cached) => cached || caches.match(url.pathname))
       .then((cached) => {
+        if (isImmutableHashedAsset && cached) {
+          return cached
+        }
         const fetchPromise = fetch(req)
           .then((res) => {
             if (res && res.ok && res.type === 'basic') {

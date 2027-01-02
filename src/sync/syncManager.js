@@ -893,6 +893,7 @@ function createSyncChannelController(core, cfg) {
       const self = this
       const targets = self.settings.enabledTargets || []
       const passphrase = self.settings.passphrase
+      const stateRev = core._mutationRev || 0
       const targetPayload = payload || cfg.getPayload(core)
       const currentHash = core.computeDataHash(targetPayload)
 
@@ -941,6 +942,8 @@ function createSyncChannelController(core, cfg) {
             fsChan
               .uploadBackup(encryptedOrPlainText, {
                 scope: cfg.scope,
+                dataHash: currentHash,
+                stateRev,
                 ...(options.previousPassphrase
                   ? { previousPassphrase: options.previousPassphrase }
                   : {}),

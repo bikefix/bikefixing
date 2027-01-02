@@ -120,6 +120,7 @@ class LocalFirstCore extends EventTarget {
     this._idbHydrated = false
     this._lastLoadedRawJson = null
     this._stateRev = 0
+    this._mutationRev = 0
     this.activeStorageEngine =
       (typeof localStorage !== 'undefined' &&
         (localStorage.getItem(STORAGE_KEYS.ACTIVE_STORAGE_ENGINE) ||
@@ -255,6 +256,7 @@ class LocalFirstCore extends EventTarget {
 
   emitChange(type = 'state', detail = {}) {
     this._stateRev = (this._stateRev || 0) + 1
+    this._mutationRev = (this._mutationRev || 0) + 1
     this.dispatchEvent(new CustomEvent('change', { detail: { type, state: this.state, ...detail } }))
   }
 
@@ -363,6 +365,7 @@ class LocalFirstCore extends EventTarget {
     this._cachedNonStateLsChars = null
     this._cachedNonStateLsLen = null
     this._cachedNonStateLsAt = 0
+    this._mutationRev = 0
     this._lastKnownJobServiceIds = new Map()
     this._suppressPlacesSync = true
     try {
@@ -1212,6 +1215,7 @@ class LocalFirstCore extends EventTarget {
     rs.updatedAt = typeof parsed.updatedAt === 'number' ? parsed.updatedAt : Date.now()
     this._visibleJobsCache = null
     this._visibleBikesCache = null
+    this._mutationRev = (this._mutationRev || 0) + 1
     if (emit) this.emitChange('apply', { domain: 'rider' })
   }
 
@@ -1385,6 +1389,7 @@ class LocalFirstCore extends EventTarget {
     ws.updatedAt = typeof parsed.updatedAt === 'number' ? parsed.updatedAt : Date.now()
     this._visibleJobsCache = null
     this._visibleBikesCache = null
+    this._mutationRev = (this._mutationRev || 0) + 1
     if (emit) this.emitChange('apply', { domain: 'workshop' })
   }
 
@@ -1874,6 +1879,7 @@ class LocalFirstCore extends EventTarget {
 
   saveDomainState(domain, skipRemoteSync = false, options = {}) {
     this._ensureDomainStores()
+    this._mutationRev = (this._mutationRev || 0) + 1
     const targetDomain = domain === 'rider' ? 'rider' : 'workshop'
     const targetState = targetDomain === 'rider' ? this.riderState : this.workshopState
     const storageKey =

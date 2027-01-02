@@ -718,4 +718,33 @@ describe('Sync, Encryption, LAN & Conflict Resolution — sync merge, tombstones
       localFirst.SyncTargets.Firestore.db = origDb
     }
   })
+
+  it('reuses precomputed dataHash from broadcastWrite inside uploadBackup when state has not mutated', async () => {
+    localFirst.setRole('shop', { displayName: 'Alex Owner', shopName: 'Hash Cache Cycles' })
+    const pass = 'HashCachePass123!'
+    localFirst.SyncManager.settings.enabledTargets = ['firestore']
+    localFirst.SyncManager.settings.passphrase = pass
+    localFirst.SyncTargets.Firestore.setSyncCode('HASHCACHE01')
+
+    const origInit = localFirst.SyncTargets.Firestore.init
+    const origDb = localFirst.SyncTargets.Firestore.db
+    localFirst.SyncTargets.Firestore.init = async () => {}
+    localFirst.SyncTargets.Firestore.db = {
+      collection: () => ({
+        doc: () => ({
+          get: async () => ({ exists: false, data: () => null }),
+          set: async () => {}
+        })
+      })
+    }
+    const hashSpy = vi.spyOn(localFirst, 'computeDataHash')
+    try {
+      await localFirst.SyncManager.broadcastWrite(localFirst.getPayloadFromState(), { force: true })
+      expect(hashSpy).toHaveBeenCalledTimes(1)
+    } finally {
+      hashSpy.mockRestore()
+      localFirst.SyncTargets.Firestore.init = origInit
+      localFirst.SyncTargets.Firestore.db = origDb
+    }
+  })
 })

@@ -1,5 +1,8 @@
 import { STORAGE_KEY } from './geoPricing.js'
-import { LEGACY_STORAGE_KEYS } from './constants.js'
+import { LEGACY_STORAGE_KEYS, STORAGE_KEYS } from './constants.js'
+
+const isWorkshopOrLegacyStateKey = (key) =>
+  key === STORAGE_KEYS.WORKSHOP_STATE || key === STORAGE_KEY
 
 export const LocalStorageDriver = {
   name: 'localStorage',
@@ -111,7 +114,7 @@ export const IndexedDBDriver = {
 
   getItem(key) {
     const self = this
-    if (key !== STORAGE_KEY) {
+    if (!isWorkshopOrLegacyStateKey(key)) {
       return this.getDB().then(
         (db) =>
           new Promise((resolve, reject) => {
@@ -167,9 +170,10 @@ export const IndexedDBDriver = {
           const partsReq = hasPartsStore ? tx.objectStore('parts').getAll() : { result: [] }
           const logsReq = tx.objectStore('logs').getAll()
           const legacyReq = tx.objectStore(self.storeName).get(key)
-          const previousStateReq = tx
-            .objectStore(self.storeName)
-            .get(LEGACY_STORAGE_KEYS.STATE)
+          const previousStateReq =
+            key === STORAGE_KEY
+              ? tx.objectStore(self.storeName).get(LEGACY_STORAGE_KEYS.STATE)
+              : { result: undefined }
 
           tx.oncomplete = () => {
             const settingsArr = settingsReq.result || []
@@ -180,6 +184,22 @@ export const IndexedDBDriver = {
             const logsArr = logsReq.result || []
             const legacyData =
               legacyReq.result !== undefined ? legacyReq.result : previousStateReq.result
+            const domainSetting = settingsArr.find((s) => s && s.key === 'domain')
+            const storedDomain = domainSetting ? domainSetting.value : ''
+
+            if (key === STORAGE_KEYS.WORKSHOP_STATE) {
+              if (legacyData !== undefined) {
+                resolve(legacyData)
+                return
+              }
+              if (storedDomain !== 'workshop') {
+                resolve(null)
+                return
+              }
+            } else if (storedDomain === 'workshop') {
+              resolve(legacyData !== undefined ? legacyData : null)
+              return
+            }
 
             if (
               settingsArr.length === 0 &&
@@ -262,6 +282,10 @@ export const IndexedDBDriver = {
               }
             })
 
+            if (key === STORAGE_KEYS.WORKSHOP_STATE || storedDomain === 'workshop') {
+              payload.jobs = payload.habits
+            }
+
             resolve(payload)
           }
 
@@ -272,14 +296,13 @@ export const IndexedDBDriver = {
 
   setItem(key, value, parsedPayload = null) {
     const self = this
-    if (key !== STORAGE_KEY) {
+    if (!isWorkshopOrLegacyStateKey(key)) {
       return this.getDB().then(
         (db) =>
           new Promise((resolve, reject) => {
             const tx = db.transaction(self.storeName, 'readwrite')
             const store = tx.objectStore(self.storeName)
             const req = store.put(value, key)
-            if (key === STORAGE_KEY) store.delete(LEGACY_STORAGE_KEYS.STATE)
             req.onsuccess = () => resolve()
             req.onerror = (e) => reject(e.target.error)
           })
@@ -328,9 +351,11 @@ export const IndexedDBDriver = {
           const settingsStore = tx.objectStore('settings')
           const settingKeys = [
             'version',
+            'domain',
             'updatedAt',
             'role',
             'profile',
+            'selectedJobId',
             'selectedHabitId',
             'selectedYear',
             'showQuickLogOnStartup',
@@ -354,7 +379,11 @@ export const IndexedDBDriver = {
           // Store extra top-level fields in settings and drop the duplicate
           // full raw JSON blob from kv_store to avoid double-writing/reading.
           kvStore.delete(key)
-          kvStore.delete(LEGACY_STORAGE_KEYS.STATE)
+          if (key === STORAGE_KEY) {
+            kvStore.delete(LEGACY_STORAGE_KEYS.STATE)
+          } else {
+            kvStore.delete(STORAGE_KEYS.WORKSHOP_STATE)
+          }
 
           settingKeys.forEach((k) => {
             if (payload[k] !== undefined) {
@@ -494,16 +523,35 @@ export const IndexedDBDriver = {
 
   removeItem(key) {
     const self = this
-    if (key === STORAGE_KEY) {
+    if (isWorkshopOrLegacyStateKey(key)) {
       self._storeSnapshots = null
     }
     return this.getDB().then(
       (db) =>
         new Promise((resolve, reject) => {
-          const tx = db.transaction(self.storeName, 'readwrite')
-          const req = tx.objectStore(self.storeName).delete(key)
-          req.onsuccess = () => resolve()
-          req.onerror = (e) => reject(e.target.error)
+          const granularStores = ['settings', 'habits', 'logs', 'bikes', 'customers', 'parts'].filter(
+            (name) => db.objectStoreNames.contains(name)
+          )
+          if (!isWorkshopOrLegacyStateKey(key) || granularStores.length === 0) {
+            const tx = db.transaction(self.storeName, 'readwrite')
+            const req = tx.objectStore(self.storeName).delete(key)
+            req.onsuccess = () => resolve()
+            req.onerror = (e) => reject(e.target.error)
+            return
+          }
+          const tx = db.transaction([self.storeName, ...granularStores], 'readwrite')
+          tx.objectStore(self.storeName).delete(key)
+          if (db.objectStoreNames.contains('settings')) {
+            const domainReq = tx.objectStore('settings').get('domain')
+            domainReq.onsuccess = () => {
+              const storedDomain = domainReq.result?.value || ''
+              if (key === STORAGE_KEY || storedDomain === 'workshop') {
+                granularStores.forEach((name) => tx.objectStore(name).clear())
+              }
+            }
+          }
+          tx.oncomplete = () => resolve()
+          tx.onerror = (e) => reject(e.target.error)
         })
     )
   },

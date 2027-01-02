@@ -7,11 +7,21 @@ import {
 } from './firestoreChunking.js'
 import { logger } from '../core/logger.js'
 
+let cachedDirtyRaw = null
+let cachedDirtyIds = null
+
 function readDirtySharedJobIds() {
   if (typeof localStorage === 'undefined') return []
   try {
-    const parsed = JSON.parse(localStorage.getItem(STORAGE_KEYS.DIRTY_SHARED_JOBS) || '[]')
-    return Array.isArray(parsed) ? parsed.filter((id) => typeof id === 'string' && id) : []
+    const raw = localStorage.getItem(STORAGE_KEYS.DIRTY_SHARED_JOBS) || ''
+    if (raw === cachedDirtyRaw && Array.isArray(cachedDirtyIds)) {
+      return cachedDirtyIds.slice()
+    }
+    const parsed = raw ? JSON.parse(raw) : []
+    const clean = Array.isArray(parsed) ? parsed.filter((id) => typeof id === 'string' && id) : []
+    cachedDirtyRaw = raw
+    cachedDirtyIds = clean
+    return clean.slice()
   } catch {
     return []
   }
@@ -23,8 +33,13 @@ function writeDirtySharedJobIds(ids) {
     const unique = Array.from(new Set((ids || []).filter((id) => typeof id === 'string' && id)))
     if (unique.length === 0) {
       localStorage.removeItem(STORAGE_KEYS.DIRTY_SHARED_JOBS)
+      cachedDirtyRaw = ''
+      cachedDirtyIds = []
     } else {
-      localStorage.setItem(STORAGE_KEYS.DIRTY_SHARED_JOBS, JSON.stringify(unique))
+      const raw = JSON.stringify(unique)
+      localStorage.setItem(STORAGE_KEYS.DIRTY_SHARED_JOBS, raw)
+      cachedDirtyRaw = raw
+      cachedDirtyIds = unique
     }
   } catch {
     // ignore storage errors
@@ -984,6 +999,10 @@ export function createFirestoreSharedJobMethods(core) {
   },
 
   stopAllPerHabitLiveSyncs() {
+    if (this._syncAllSharedHabitsTimer) {
+      clearTimeout(this._syncAllSharedHabitsTimer)
+      this._syncAllSharedHabitsTimer = null
+    }
     Object.keys(this.perHabitDebounceTimers || {}).forEach((id) => {
       if (typeof this._clearPerHabitDebounce === 'function') {
         this._clearPerHabitDebounce(id)
@@ -1059,19 +1078,40 @@ export function createFirestoreSharedJobMethods(core) {
 
   syncAllSharedHabits() {
     if (!core.state || !Array.isArray(core.state.jobs)) return
-    core.state.jobs.forEach((h) => {
-      if (
-        h.sharing &&
-        h.sharing.enabled &&
-        !h.sharing.readOnly &&
-        !(
-          typeof core.isSharedJobUploadBlockedForCurrentRole === 'function' &&
-          core.isSharedJobUploadBlockedForCurrentRole(h)
-        )
-      ) {
-        this.uploadPerHabitBackupDebounced(h)
-      }
-    })
+    const self = this
+    if (self._syncAllSharedHabitsTimer) {
+      clearTimeout(self._syncAllSharedHabitsTimer)
+    }
+    self._syncAllSharedHabitsTimer = setTimeout(() => {
+      self._syncAllSharedHabitsTimer = null
+      if (!core.state || !Array.isArray(core.state.jobs)) return
+      core.state.jobs.forEach((h) => {
+        if (
+          !h ||
+          !h.id ||
+          !h.sharing ||
+          !h.sharing.enabled ||
+          h.sharing.readOnly ||
+          (typeof core.isSharedJobUploadBlockedForCurrentRole === 'function' &&
+            core.isSharedJobUploadBlockedForCurrentRole(h))
+        ) {
+          return
+        }
+        if (self.perHabitDebounceTimers && self.perHabitDebounceTimers[h.id]) {
+          return
+        }
+        const payload = core.getPerHabitPayload(h)
+        const dataHash = core.computeDataHash(payload)
+        if (h._lastUploadedDataHash && h._lastUploadedDataHash === dataHash) {
+          return
+        }
+        self.uploadPerHabitBackup(h, false).catch((err) => {
+          if (err?.message !== 'Firestore not available in unit test environment') {
+            logger.warn('[syncAllSharedHabits] error:', err)
+          }
+        })
+      })
+    }, 600)
   },
 
   createShareInviteToken(docId, password = '', options = {}) {

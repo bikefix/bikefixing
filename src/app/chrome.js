@@ -1,4 +1,5 @@
 import localFirst, { getStatus } from '../localFirst.js'
+import { STORAGE_KEYS } from '../core/constants.js'
 import { preserveEmulatorQuery } from '../views/viewUtils.js'
 import { getStaffStatusNavigationData } from '../views/statusNavigation.js'
 import {
@@ -135,6 +136,10 @@ export function mountAppChrome(root, app) {
     let contextMenuOpen = false
     let contextMenuSignature = ''
     let lastStatusIconsSignature = ''
+    let lastUnreadSig = ''
+    let cachedUnreadCount = 0
+    let cachedOtherRoleUnread = 0
+    let cachedShowChat = false
     let contextMenuPointerActive = false
     let pendingContextMenuSync = false
     const activeContextMenuActions = new Map()
@@ -193,14 +198,29 @@ export function mountAppChrome(root, app) {
         addJobNavEl.href = preserveEmulatorQuery('/jobs/new')
         setNavCurrent(addJobNavEl, onBookingPage)
       }
-      if (chatNavEl) {
-        const showChat = typeof localFirst.hasUsedChat === 'function' && localFirst.hasUsedChat()
-        chatNavEl.style.display = showChat ? '' : 'none'
-        setNavCurrent(chatNavEl, isRouteWithin(pathname, '/chat'))
-        const unreadCount =
-          showChat && typeof localFirst.getUnreadChatCount === 'function'
+      const readAtRaw =
+        typeof localStorage !== 'undefined'
+          ? localStorage.getItem(STORAGE_KEYS.CHAT_READ_AT) || ''
+          : ''
+      const nextUnreadSig = `${localFirst.state?.role || ''}|${localFirst._stateRev || 0}|${readAtRaw}|${localFirst.CLIENT_ID || ''}`
+      if (nextUnreadSig !== lastUnreadSig) {
+        lastUnreadSig = nextUnreadSig
+        cachedShowChat =
+          typeof localFirst.hasUsedChat === 'function' && localFirst.hasUsedChat()
+        cachedUnreadCount =
+          cachedShowChat && typeof localFirst.getUnreadChatCount === 'function'
             ? localFirst.getUnreadChatCount()
             : 0
+        cachedOtherRoleUnread =
+          localFirst.hasRole() && typeof localFirst.getOtherRoleUnreadChatCount === 'function'
+            ? localFirst.getOtherRoleUnreadChatCount()
+            : 0
+      }
+      if (chatNavEl) {
+        const showChat = cachedShowChat
+        chatNavEl.style.display = showChat ? '' : 'none'
+        setNavCurrent(chatNavEl, isRouteWithin(pathname, '/chat'))
+        const unreadCount = cachedUnreadCount
         const unreadLabel = tn('nav.unread_messages', unreadCount)
         chatNavEl.setAttribute(
           'aria-label',
@@ -279,10 +299,7 @@ export function mountAppChrome(root, app) {
       }
       const enforcedNavState = riderNavigation.enforceRoleAccess()
       syncNavChrome(enforcedNavState)
-      const otherRoleUnread =
-        localFirst.hasRole() && typeof localFirst.getOtherRoleUnreadChatCount === 'function'
-          ? localFirst.getOtherRoleUnreadChatCount()
-          : 0
+      const otherRoleUnread = cachedOtherRoleUnread
       if (contextMenuButtonEl) {
         const unreadMoreLabel =
           otherRoleUnread > 0 ? tn('nav.unread_messages', otherRoleUnread) : ''

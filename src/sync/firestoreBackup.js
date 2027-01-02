@@ -316,14 +316,25 @@ function createChannelController(core, target, cfg) {
         )
       }
 
-      const initialPayload = cfg.getDomainPayload()
-      const initialDataHash = core.computeDataHash(initialPayload)
+      const hasPrecomputedHash =
+        Boolean(options.dataHash) &&
+        options.stateRev !== undefined &&
+        options.stateRev === (core._mutationRev || 0)
+      const initialRev = core._mutationRev || 0
+      const initialDataHash = hasPrecomputedHash
+        ? options.dataHash
+        : core.computeDataHash(cfg.getDomainPayload())
       const syncChan = cfg.getSyncChannel()
 
       const runUpload = async () => {
         const syncCode = String(self.getSyncCode() || '').trim().toUpperCase()
-        const currentPayload = cfg.getDomainPayload()
-        const currentDataHash = core.computeDataHash(currentPayload)
+        let currentRev = core._mutationRev || 0
+        let currentDataHash = initialDataHash
+        let currentPayload = null
+        if (currentRev !== initialRev) {
+          currentPayload = cfg.getDomainPayload()
+          currentDataHash = core.computeDataHash(currentPayload)
+        }
         const passphrase = syncChan?.settings?.passphrase || ''
         if (!passphrase) {
           throw new Error('Master Passphrase is required for cloud upload.')
@@ -358,9 +369,14 @@ function createChannelController(core, target, cfg) {
           }) => {
             let cipherToWrite = overrideCiphertext || outboundCiphertext
             let hashToWrite = overrideDataHash || currentDataHash
-            if (!overrideCiphertext && !options.forcePassphraseRotation) {
+            if (
+              !overrideCiphertext &&
+              !options.forcePassphraseRotation &&
+              (core._mutationRev || 0) !== currentRev
+            ) {
               const latestStatePayload = cfg.getDomainPayload()
               const latestStateHash = core.computeDataHash(latestStatePayload)
+              currentRev = core._mutationRev || 0
               if (latestStateHash && latestStateHash !== hashToWrite) {
                 const enrichedLatest =
                   cfg.scope === 'workshop' &&

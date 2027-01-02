@@ -51,6 +51,33 @@ export function bindJobsDashboardEvents(wrapper, ctx) {
       ctx.render()
     })
 
+    wrapper.querySelector('#btn-banner-publish-public')?.addEventListener('click', () => {
+      const preCheck = localFirst.getMapListingReadiness()
+      localFirst.publishPublicShopShare().then((res) => {
+        if (!res.syncedToCloud) {
+          ctx.setBanner(
+            res.syncError
+              ? `Could not publish public shop listing: ${res.syncError}`
+              : `Signed public bundle built locally, but could not sync to the cloud right now. Your shop will appear on the map once synced to the cloud.`,
+            res.syncError ? 'error' : 'info'
+          )
+          return
+        }
+        if (res.readiness?.listedOnMap) {
+          ctx.setBanner(
+            `Synced "${res.shopName}" to the cloud (${res.publicParts.length} Customer Menu item(s), opening hours: ${res.openingHours}). Your shop is now eligible to appear on the public map!`,
+            'success'
+          )
+        } else {
+          const missing = (res.readiness?.missingItems || preCheck.missingItems).join(', ')
+          ctx.setBanner(
+            `Synced public data for "${res.shopName}", but your shop will not be listed on the map until you also add: ${missing}.`,
+            'info'
+          )
+        }
+      })
+    })
+
     wrapper.querySelectorAll('[data-action="dismiss-notification"]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const notifId = btn.getAttribute('data-notification-id')

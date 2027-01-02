@@ -943,10 +943,13 @@ describe('Public Shops, Map & Verification — publishing & verification', () =>
         return () => {}
       }
     })
-    const card = mapAfter.querySelector('[data-testid="map-active-shop-shop_hackney_spoke"]')
-    expect(card).not.toBeNull()
-    expect(card.textContent).toContain('Tue-Sat 09:30-18:00')
-    expect(card.textContent).toContain('1 menu items')
+    expect(mapAfter.querySelector('[data-testid="map-active-shop-shop_hackney_spoke"]')).toBeNull()
+    const mapCanvas = mapAfter.querySelector('[data-testid="rider-shop-map-canvas"]')
+    expect(mapCanvas.getAttribute('data-active-shop-ids')).toContain('shop_hackney_spoke')
+    const popup = mapCanvas._openActiveShopPopup('shop_hackney_spoke')
+    expect(popup).not.toBeNull()
+    expect(popup.textContent).toContain('Tue-Sat 09:30-18:00')
+    expect(popup.textContent).toContain('1 menu items')
     cleanupMapAfter()
   })
 

@@ -42,7 +42,7 @@ describe('Rider Map Page (/map) & Top Nav Map Icon', () => {
     expect(html).toContain('href="https://dunxcycles.com/"')
   })
 
-  it('renders active Bikefix shops and directory shops with phone, hours, website, and search', () => {
+  it('renders bike shops on the map without listings underneath and opens an interactive popup with shop details and search filtering', () => {
     localFirst.setRole('customer', { displayName: 'Alex Rider' })
     localFirst.setCustomerLocation({ geohash: 'u134xcwe', radiusKm: 20 })
 
@@ -89,33 +89,32 @@ describe('Rider Map Page (/map) & Top Nav Map Icon', () => {
     expect(container.querySelector('.map-view-header')).toBeNull()
     const mapCanvas = container.querySelector('[data-testid="rider-shop-map-canvas"]')
     const toolbar = container.querySelector('[data-testid="map-view-toolbar"]')
-    const activeList = container.querySelector('[data-testid="map-active-shops-list"]')
-    const dirList = container.querySelector('[data-testid="map-directory-shops-list"]')
     expect(mapCanvas).toBeTruthy()
     expect(toolbar).toBeTruthy()
-    expect(activeList).toBeTruthy()
-    expect(dirList).toBeTruthy()
-    // Map appears before shop search toolbar and results lists
+    // Map appears before toolbar and no shop listing sections are rendered underneath
     expect(mapCanvas.compareDocumentPosition(toolbar) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-    expect(toolbar.compareDocumentPosition(activeList) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-    expect(activeList.compareDocumentPosition(dirList) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-    expect(container.querySelector('[data-testid="map-active-shop-bikefix-coastal"]')).toBeTruthy()
+    expect(container.querySelector('[data-testid="map-active-shops-list"]')).toBeNull()
+    expect(container.querySelector('[data-testid="map-directory-shops-list"]')).toBeNull()
+    expect(container.querySelectorAll('[data-testid="map-directory-shop-card"]').length).toBe(0)
+    expect(container.querySelector('[data-testid="map-active-shop-bikefix-coastal"]')).toBeNull()
 
-    const dirCards = container.querySelectorAll('[data-testid="map-directory-shop-card"]')
-    expect(dirCards.length).toBe(2)
+    expect(mapCanvas.getAttribute('data-active-shop-ids')).toBe('bikefix-coastal')
+    expect(mapCanvas.getAttribute('data-active-shop-count')).toBe('1')
+    expect(mapCanvas.getAttribute('data-directory-shop-count')).toBe('2')
 
-    const phoneLinks = [...container.querySelectorAll('[data-testid="map-dir-phone"]')].map((a) =>
-      a.getAttribute('href')
+    // Opening the active shop pin popup displays details, tel: link, and View Shop / Book / Chat actions
+    const popup = mapCanvas._openActiveShopPopup('bikefix-coastal')
+    expect(popup).toBeTruthy()
+    expect(popup.textContent).toContain('Coastal Bikefix')
+    expect(popup.textContent).toContain('Tu-Sa 09:00-17:00')
+    expect(popup.querySelector('[data-testid="map-active-phone"]')?.getAttribute('href')).toBe(
+      'tel:01502999888'
     )
-    expect(phoneLinks).toContain('tel:01502218118')
-    expect(phoneLinks).toContain('tel:01502515641')
+    expect(popup.querySelector('[data-testid="map-view-shop-bikefix-coastal"]')).toBeTruthy()
+    expect(popup.querySelector('[data-testid="map-book-shop-bikefix-coastal"]')).toBeTruthy()
+    expect(popup.querySelector('[data-testid="map-chat-shop-bikefix-coastal"]')).toBeTruthy()
 
-    const webLinks = [...container.querySelectorAll('[data-testid="map-dir-website"]')].map((a) =>
-      a.getAttribute('href')
-    )
-    expect(webLinks).toContain('https://dunxcycles.com/')
-
-    // Filter by shop name or phone number
+    // Filter map pins by shop name or phone number
     const searchInput = container.querySelector('[data-testid="map-search-input"]')
     vi.useFakeTimers()
     try {
@@ -125,8 +124,11 @@ describe('Rider Map Page (/map) & Top Nav Map Icon', () => {
     } finally {
       vi.useRealTimers()
     }
-    expect(container.querySelectorAll('[data-testid="map-directory-shop-card"]').length).toBe(1)
-    expect(container.textContent).toContain('Mandarin Cycles Lowestoft')
+    expect(mapCanvas.getAttribute('data-active-shop-count')).toBe('0')
+    expect(mapCanvas.getAttribute('data-directory-shop-count')).toBe('1')
+    expect(container.querySelector('[data-testid="map-directory-summary"]')?.textContent).toContain(
+      '0 active Bikefix shop(s) · 1 UK independent bike shops'
+    )
 
     cleanup()
     container.remove()

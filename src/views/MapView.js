@@ -16,7 +16,6 @@ import {
 import {
   buildDirectoryShopPopupHtml,
   formatTelHref,
-  getSafeExternalUrl,
   mergeDirectoryShopLists
 } from './utils/directoryMapHelpers.js'
 import riderNavigation from '../core/riderNavigation.js'
@@ -32,7 +31,6 @@ import {
   parseMapShareHash
 } from '../core/riderShareLinks.js'
 
-const MAX_DIRECTORY_LIST_ITEMS = 30
 const MAP_SEARCH_DEBOUNCE_MS = 150
 const MAP_MOVEEND_DEBOUNCE_MS = 200
 
@@ -128,7 +126,6 @@ export function renderMapView(container, app) {
         renderToolbar()
         const filteredData = getFilteredData()
         syncMapMarkers(filteredData)
-        renderResultsLists(filteredData)
       })
       .catch(() => {
         if (!fallbackGh) {
@@ -239,10 +236,6 @@ export function renderMapView(container, app) {
   summaryEl.style.margin = '6px 0 0'
   shopsSectionEl.appendChild(summaryEl)
 
-  const resultsEl = document.createElement('div')
-  resultsEl.className = 'map-view-results'
-  shopsSectionEl.appendChild(resultsEl)
-
   container.appendChild(viewEl)
 
   let remotePublicShops = []
@@ -321,7 +314,6 @@ export function renderMapView(container, app) {
         if (directoryShops.length !== prevLen) {
           const filteredData = getFilteredData()
           syncMapMarkers(filteredData)
-          renderResultsLists(filteredData)
         }
       })
       .catch(() => {})
@@ -484,27 +476,6 @@ export function renderMapView(container, app) {
     }
   }
 
-  function focusDirectoryShopOnMap(shop) {
-    if (!shop?.geohash || !leafletMap || !leafletModRef) return
-    const b = decodeGeohashBounds(shop.geohash)
-    if (!b) return
-    leafletMap.setView([b.lat, b.lng], Math.max(leafletMap.getZoom(), 14))
-    leafletModRef
-      .popup()
-      .setLatLng([b.lat, b.lng])
-      .setContent(buildDirectoryShopPopupHtml(shop))
-      .openOn(leafletMap)
-    mapCanvasEl.scrollIntoView?.({ behavior: 'smooth', block: 'nearest' })
-  }
-
-  function focusActiveShopOnMap(shop) {
-    if (!shop?.geohash || !leafletMap) return
-    const b = decodeGeohashBounds(shop.geohash)
-    if (!b) return
-    leafletMap.setView([b.lat, b.lng], Math.max(leafletMap.getZoom(), 13))
-    mapCanvasEl.scrollIntoView?.({ behavior: 'smooth', block: 'nearest' })
-  }
-
   function renderToolbar() {
     const custLoc = localFirst.getCustomerLocation()
     const locAreaHint =
@@ -548,7 +519,6 @@ export function renderMapView(container, app) {
           if (destroyed) return
           const filtered = getFilteredData()
           syncMapMarkers(filtered)
-          renderResultsLists(filtered)
         }, MAP_SEARCH_DEBOUNCE_MS)
       })
       toolbarEl.appendChild(searchInput)
@@ -575,7 +545,6 @@ export function renderMapView(container, app) {
             renderToolbar()
             renderLocationPanel()
             syncMapMarkers()
-            renderResultsLists()
           })
           .catch((err) => {
             locationStatusMsg = err?.message || t('home.location_unavailable')
@@ -688,7 +657,6 @@ export function renderMapView(container, app) {
             renderToolbar()
             renderLocationPanel()
             syncMapMarkers()
-            renderResultsLists()
           })
       }
       if (!rawLoc || isRawGeohashInput(rawLoc)) {
@@ -710,7 +678,6 @@ export function renderMapView(container, app) {
       renderToolbar()
       renderLocationPanel()
       syncMapMarkers()
-      renderResultsLists()
     }
 
     locPanelEl.querySelector('#btn-save-map-loc')?.addEventListener('click', () => {
@@ -722,7 +689,6 @@ export function renderMapView(container, app) {
         renderToolbar()
         renderLocationPanel()
         syncMapMarkers()
-        renderResultsLists()
         return
       }
       if (isRawGeohashInput(rawLoc)) {
@@ -766,10 +732,17 @@ export function renderMapView(container, app) {
     }
 
     const { activeShops, directoryPins } = precomputedData || getFilteredData()
+    const eligibleActiveShops = activeShops.filter((s) => localFirst.isShopEligibleForPublicMap(s))
     summaryEl.textContent = t('home.map_directory_summary', {
-      activeCount: activeShops.length,
+      activeCount: eligibleActiveShops.length,
       dirCount: directoryPins.length
     })
+    mapCanvasEl.setAttribute('data-active-shop-count', String(eligibleActiveShops.length))
+    mapCanvasEl.setAttribute(
+      'data-active-shop-ids',
+      eligibleActiveShops.map((s) => s.shopId).join(',')
+    )
+    mapCanvasEl.setAttribute('data-directory-shop-count', String(directoryPins.length))
 
     if (!leafletMap || !leafletModRef || !markersLayer || !directoryPinsLayer) return
     const L = leafletModRef
@@ -815,62 +788,50 @@ export function renderMapView(container, app) {
       }).addTo(directoryPinsLayer)
     })
 
-    activeShops
-      .filter((s) => localFirst.isShopEligibleForPublicMap(s))
-      .forEach((shop) => {
-        const b = decodeGeohashBounds(shop.geohash)
-        if (!b) return
-        const marker = L.circleMarker([b.lat, b.lng], {
-          radius: 8,
-          color: '#2563eb',
-          fillColor: '#3b82f6',
-          fillOpacity: 0.9
-        }).addTo(markersLayer)
-        const tooltipParts = [shop.shopName]
-        if (shop.verifiedShop || Number(shop.verifiedCustomerCount || 0) >= 3) {
-          tooltipParts.push(`✓ ${t('home.verified')}`)
+    eligibleActiveShops.forEach((shop) => {
+      const b = decodeGeohashBounds(shop.geohash)
+      if (!b) return
+      const marker = L.circleMarker([b.lat, b.lng], {
+        radius: 8,
+        color: '#2563eb',
+        fillColor: '#3b82f6',
+        fillOpacity: 0.9
+      }).addTo(markersLayer)
+      const markerEl = typeof marker.getElement === 'function' ? marker.getElement() : null
+      if (markerEl) {
+        markerEl.setAttribute('data-testid', `map-active-shop-pin-${shop.shopId}`)
+        markerEl.setAttribute('data-shop-id', shop.shopId)
+        markerEl.setAttribute('data-shop-name', shop.shopName)
+        if (shop.distanceKm !== null) {
+          markerEl.setAttribute('data-distance-km', String(shop.distanceKm))
         }
-        if (shop.openingHours) tooltipParts.push(shop.openingHours)
-        if (shop.publicPartCount > 0) {
-          tooltipParts.push(tn('home.menu_items_count', shop.publicPartCount))
+      }
+      const tooltipParts = [shop.shopName]
+      if (shop.verifiedShop || Number(shop.verifiedCustomerCount || 0) >= 3) {
+        tooltipParts.push(`✓ ${t('home.verified')}`)
+      }
+      if (shop.openingHours) tooltipParts.push(shop.openingHours)
+      if (shop.publicPartCount > 0) {
+        tooltipParts.push(tn('home.menu_items_count', shop.publicPartCount))
+      }
+      marker.bindTooltip(tooltipParts.join(' · '))
+      marker.on('click', (e) => {
+        if (e && L.DomEvent && typeof L.DomEvent.stopPropagation === 'function') {
+          L.DomEvent.stopPropagation(e)
         }
-        marker.bindTooltip(tooltipParts.join(' · '))
-        marker.on('click', (e) => {
-          if (e && L.DomEvent && typeof L.DomEvent.stopPropagation === 'function') {
-            L.DomEvent.stopPropagation(e)
-          }
-          cacheShopBundleForCustomer(shop)
-          navigateApp(app, getShopStorefrontPath(shop.shopId))
+        if (applyPickedMapGeohash(shop.geohash)) return
+        const popupEl = buildActiveShopPopupEl(shop, {
+          onClose: () => leafletMap?.closePopup?.()
         })
+        L.popup().setLatLng([b.lat, b.lng]).setContent(popupEl).openOn(leafletMap)
       })
+    })
   }
 
-  function buildMapNavPopupEl({
-    geohash,
-    label = '',
-    arrivalText = '',
-    placeId = '',
-    directoryShop = null,
-    onClose = null
-  } = {}) {
-    const popupEl = document.createElement('div')
-    popupEl.className = 'map-nav-popup'
-    popupEl.setAttribute('data-testid', 'map-nav-popup')
-
-    const infoEl = document.createElement('div')
-    infoEl.className = 'map-nav-popup-info'
-    if (directoryShop) {
-      infoEl.innerHTML = buildDirectoryShopPopupHtml(directoryShop)
-    } else {
-      const hint = formatGeohashAreaHint(geohash)
-      const heading = label || hint || geohash
-      infoEl.innerHTML = `<strong>${escapeHtml(heading)}</strong><br/><span class="map-nav-popup-geohash">${escapeHtml(geohash)}</span>`
-      if (arrivalText) {
-        infoEl.innerHTML += `<br/><span style="font-size:0.8em;">🔊 ${escapeHtml(arrivalText)}</span>`
-      }
-    }
-    popupEl.appendChild(infoEl)
-
+  function appendNavPopupActions(
+    popupEl,
+    { geohash, label = '', arrivalText = '', placeId = '', onClose = null } = {}
+  ) {
     const actionsEl = document.createElement('div')
     actionsEl.className = 'map-nav-popup-actions'
 
@@ -912,6 +873,118 @@ export function renderMapView(container, app) {
     actionsEl.appendChild(savePlaceBtn)
 
     popupEl.appendChild(actionsEl)
+  }
+
+  function buildActiveShopPopupEl(shop, { onClose = null } = {}) {
+    const popupEl = document.createElement('div')
+    popupEl.className = 'map-nav-popup map-active-shop-popup'
+    popupEl.setAttribute('data-testid', 'map-active-shop-popup')
+    popupEl.setAttribute('data-shop-id', shop.shopId)
+
+    const infoEl = document.createElement('div')
+    infoEl.className = 'map-nav-popup-info'
+    const metaParts = []
+    if (shop.distanceKm !== null) metaParts.push(`${shop.distanceKm} km`)
+    if (shop.openingHours) metaParts.push(`🕒 ${shop.openingHours}`)
+    if (shop.publicPartCount > 0) {
+      metaParts.push(tn('home.menu_items_count', shop.publicPartCount))
+    }
+    if (shop.verifiedShop || Number(shop.verifiedCustomerCount || 0) >= 3) {
+      metaParts.push(`✓ ${t('home.verified')}`)
+    }
+    if (shop.instantBookingEnabled) {
+      metaParts.push(`⚡ ${t('home.instant_booking')}`)
+    }
+    const telHref = formatTelHref(shop.phone)
+    infoEl.innerHTML =
+      `<strong>${escapeHtml(shop.shopName)}</strong>` +
+      (metaParts.length
+        ? `<br/><span style="font-size:0.85em;">${escapeHtml(metaParts.join(' · '))}</span>`
+        : '') +
+      (shop.phone
+        ? `<br/><span style="font-size:0.85em;">${
+            telHref
+              ? `<a href="${escapeHtml(telHref)}" data-testid="map-active-phone">📞 ${escapeHtml(shop.phone)}</a>`
+              : `📞 ${escapeHtml(shop.phone)}`
+          }</span>`
+        : '')
+    popupEl.appendChild(infoEl)
+
+    const actionsEl = document.createElement('div')
+    actionsEl.className = 'map-nav-popup-actions'
+
+    const viewBtn = document.createElement('button')
+    viewBtn.type = 'button'
+    viewBtn.className = 'map-nav-popup-btn map-nav-popup-btn-secondary'
+    viewBtn.setAttribute('data-testid', `map-view-shop-${shop.shopId}`)
+    viewBtn.textContent = t('map.view_shop')
+    viewBtn.addEventListener('click', () => {
+      onClose?.()
+      cacheShopBundleForCustomer(shop)
+      navigateApp(app, getShopStorefrontPath(shop.shopId))
+    })
+    actionsEl.appendChild(viewBtn)
+
+    const bookBtn = document.createElement('button')
+    bookBtn.type = 'button'
+    bookBtn.className = 'map-nav-popup-btn map-nav-popup-btn-primary'
+    bookBtn.setAttribute('data-testid', `map-book-shop-${shop.shopId}`)
+    bookBtn.textContent = t('map.book')
+    bookBtn.addEventListener('click', () => {
+      onClose?.()
+      cacheShopBundleForCustomer(shop)
+      navigateApp(app, getShopBookingPath(shop.shopId))
+    })
+    actionsEl.appendChild(bookBtn)
+
+    const chatBtn = document.createElement('button')
+    chatBtn.type = 'button'
+    chatBtn.className = 'map-nav-popup-btn map-nav-popup-btn-secondary'
+    chatBtn.setAttribute('data-testid', `map-chat-shop-${shop.shopId}`)
+    chatBtn.textContent = `💬 ${t('common.chat')}`
+    chatBtn.addEventListener('click', () => startShopChat(shop, chatBtn))
+    actionsEl.appendChild(chatBtn)
+
+    popupEl.appendChild(actionsEl)
+
+    if (shop.geohash) {
+      appendNavPopupActions(popupEl, {
+        geohash: shop.geohash,
+        label: shop.shopName,
+        onClose
+      })
+    }
+
+    return popupEl
+  }
+
+  function buildMapNavPopupEl({
+    geohash,
+    label = '',
+    arrivalText = '',
+    placeId = '',
+    directoryShop = null,
+    onClose = null
+  } = {}) {
+    const popupEl = document.createElement('div')
+    popupEl.className = 'map-nav-popup'
+    popupEl.setAttribute('data-testid', 'map-nav-popup')
+
+    const infoEl = document.createElement('div')
+    infoEl.className = 'map-nav-popup-info'
+    if (directoryShop) {
+      infoEl.innerHTML = buildDirectoryShopPopupHtml(directoryShop)
+    } else {
+      const hint = formatGeohashAreaHint(geohash)
+      const heading = label || hint || geohash
+      infoEl.innerHTML = `<strong>${escapeHtml(heading)}</strong><br/><span class="map-nav-popup-geohash">${escapeHtml(geohash)}</span>`
+      if (arrivalText) {
+        infoEl.innerHTML += `<br/><span style="font-size:0.8em;">🔊 ${escapeHtml(arrivalText)}</span>`
+      }
+    }
+    popupEl.appendChild(infoEl)
+
+    appendNavPopupActions(popupEl, { geohash, label, arrivalText, placeId, onClose })
     return popupEl
   }
 
@@ -2469,7 +2542,7 @@ export function renderMapView(container, app) {
     }
   }
 
-  // Expose synchronous helper for headless/jsdom unit tests to simulate map clicks
+  // Expose synchronous helpers for headless/jsdom unit tests to simulate map clicks
   mapCanvasEl._openNavPopupAt = (lat, lng, label = '') => {
     testNavPopupHostEl.innerHTML = ''
     const gh = toNavGeohash(lat, lng)
@@ -2489,204 +2562,19 @@ export function renderMapView(container, app) {
     return popupEl
   }
 
-  function renderResultsLists(precomputedData = null) {
-    const { activeShops, directoryPins } = precomputedData || getFilteredData()
-    resultsEl.innerHTML = ''
-
-    if (activeShops.length === 0 && directoryPins.length === 0) {
-      const empty = document.createElement('p')
-      empty.className = 'panel-hint'
-      empty.setAttribute('data-testid', 'map-empty-state')
-      empty.textContent = t('map.no_shops_in_area')
-      resultsEl.appendChild(empty)
-      return
-    }
-
-    if (activeShops.length > 0) {
-      const activeSection = document.createElement('section')
-      activeSection.className = 'map-results-section'
-      activeSection.setAttribute('data-testid', 'map-active-shops-list')
-
-      const h2 = document.createElement('h2')
-      h2.className = 'map-results-heading'
-      h2.textContent = t('map.active_shops_heading', { count: activeShops.length })
-      activeSection.appendChild(h2)
-
-      const list = document.createElement('div')
-      list.className = 'map-shop-cards'
-      activeShops.forEach((shop) => {
-        const card = document.createElement('div')
-        card.className = 'map-shop-card map-shop-card-active'
-        card.setAttribute('data-testid', `map-active-shop-${shop.shopId}`)
-
-        const info = document.createElement('div')
-        info.className = 'map-shop-card-info'
-        const metaParts = []
-        if (shop.distanceKm !== null) metaParts.push(`${shop.distanceKm} km`)
-        if (shop.openingHours) metaParts.push(`🕒 ${shop.openingHours}`)
-        if (shop.publicPartCount > 0) {
-          metaParts.push(tn('home.menu_items_count', shop.publicPartCount))
-        }
-        if (shop.verifiedShop || Number(shop.verifiedCustomerCount || 0) >= 3) {
-          metaParts.push(`✓ ${t('home.verified')}`)
-        }
-        if (shop.instantBookingEnabled) {
-          metaParts.push(`⚡ ${t('home.instant_booking')}`)
-        }
-        const telHref = formatTelHref(shop.phone)
-        info.innerHTML = `
-          <div class="map-shop-card-name">${escapeHtml(shop.shopName)}</div>
-          ${metaParts.length ? `<div class="map-shop-card-meta">${escapeHtml(metaParts.join(' · '))}</div>` : ''}
-          ${
-            shop.phone
-              ? `<div class="map-shop-card-meta">${
-                  telHref
-                    ? `<a href="${escapeHtml(telHref)}" data-testid="map-active-phone">📞 ${escapeHtml(shop.phone)}</a>`
-                    : `📞 ${escapeHtml(shop.phone)}`
-                }</div>`
-              : ''
-          }
-        `
-        card.appendChild(info)
-
-        const actions = document.createElement('div')
-        actions.className = 'map-shop-card-actions'
-
-        const viewBtn = document.createElement('button')
-        viewBtn.type = 'button'
-        viewBtn.className = 'btn btn-secondary btn-sm'
-        viewBtn.setAttribute('data-testid', `map-view-shop-${shop.shopId}`)
-        viewBtn.textContent = t('map.view_shop')
-        viewBtn.addEventListener('click', () => {
-          cacheShopBundleForCustomer(shop)
-          navigateApp(app, getShopStorefrontPath(shop.shopId))
-        })
-        actions.appendChild(viewBtn)
-
-        const bookBtn = document.createElement('button')
-        bookBtn.type = 'button'
-        bookBtn.className = 'btn btn-primary btn-sm'
-        bookBtn.setAttribute('data-testid', `map-book-shop-${shop.shopId}`)
-        bookBtn.textContent = t('map.book')
-        bookBtn.addEventListener('click', () => {
-          cacheShopBundleForCustomer(shop)
-          navigateApp(app, getShopBookingPath(shop.shopId))
-        })
-        actions.appendChild(bookBtn)
-
-        const chatBtn = document.createElement('button')
-        chatBtn.type = 'button'
-        chatBtn.className = 'btn btn-secondary btn-sm'
-        chatBtn.setAttribute('data-testid', `map-chat-shop-${shop.shopId}`)
-        chatBtn.textContent = `💬 ${t('common.chat')}`
-        chatBtn.addEventListener('click', () => startShopChat(shop, chatBtn))
-        actions.appendChild(chatBtn)
-
-        if (shop.geohash) {
-          const centerBtn = document.createElement('button')
-          centerBtn.type = 'button'
-          centerBtn.className = 'btn btn-text btn-sm'
-          centerBtn.textContent = `⎋ ${t('home.map_center')}`
-          centerBtn.addEventListener('click', () => focusActiveShopOnMap(shop))
-          actions.appendChild(centerBtn)
-        }
-
-        card.appendChild(actions)
-        list.appendChild(card)
-      })
-      activeSection.appendChild(list)
-      resultsEl.appendChild(activeSection)
-    }
-
-    if (directoryPins.length > 0) {
-      const dirSection = document.createElement('section')
-      dirSection.className = 'map-results-section'
-      dirSection.setAttribute('data-testid', 'map-directory-shops-list')
-
-      const h2 = document.createElement('h2')
-      h2.className = 'map-results-heading'
-      h2.textContent = t('map.directory_shops_heading', { count: directoryPins.length })
-      dirSection.appendChild(h2)
-
-      const list = document.createElement('div')
-      list.className = 'map-shop-cards'
-      const visiblePins = directoryPins.slice(0, MAX_DIRECTORY_LIST_ITEMS)
-
-      visiblePins.forEach((shop) => {
-        const card = document.createElement('div')
-        card.className = 'map-shop-card'
-        card.setAttribute('data-testid', 'map-directory-shop-card')
-
-        const info = document.createElement('div')
-        info.className = 'map-shop-card-info'
-        const metaParts = []
-        if (shop.distanceKm !== null) metaParts.push(`${shop.distanceKm} km`)
-        if (shop.openingHours) metaParts.push(`🕒 ${shop.openingHours}`)
-        info.innerHTML = `
-          <div class="map-shop-card-name">${escapeHtml(shop.name)}</div>
-          ${metaParts.length ? `<div class="map-shop-card-meta">${escapeHtml(metaParts.join(' · '))}</div>` : ''}
-        `
-        card.appendChild(info)
-
-        const actions = document.createElement('div')
-        actions.className = 'map-shop-card-actions'
-
-        const telHref = formatTelHref(shop.phone)
-        if (shop.phone && telHref) {
-          const callLink = document.createElement('a')
-          callLink.href = telHref
-          callLink.className = 'btn btn-secondary btn-sm'
-          callLink.setAttribute('data-testid', 'map-dir-phone')
-          callLink.setAttribute('aria-label', t('map.call_shop', { phone: shop.phone }))
-          callLink.textContent = `📞 ${shop.phone}`
-          actions.appendChild(callLink)
-        } else if (shop.phone) {
-          const phoneSpan = document.createElement('span')
-          phoneSpan.className = 'map-shop-card-meta'
-          phoneSpan.textContent = `📞 ${shop.phone}`
-          actions.appendChild(phoneSpan)
-        }
-
-        const safeUrl = getSafeExternalUrl(shop.website)
-        if (safeUrl) {
-          const webLink = document.createElement('a')
-          webLink.href = safeUrl
-          webLink.target = '_blank'
-          webLink.rel = 'noopener noreferrer'
-          webLink.className = 'btn btn-text btn-sm'
-          webLink.setAttribute('data-testid', 'map-dir-website')
-          webLink.textContent = `🌐 ${t('home.directory_website')}`
-          actions.appendChild(webLink)
-        }
-
-        if (shop.geohash) {
-          const centerBtn = document.createElement('button')
-          centerBtn.type = 'button'
-          centerBtn.className = 'btn btn-text btn-sm'
-          centerBtn.setAttribute('data-testid', 'map-dir-center')
-          centerBtn.textContent = `⎋ ${t('home.map_center')}`
-          centerBtn.addEventListener('click', () => focusDirectoryShopOnMap(shop))
-          actions.appendChild(centerBtn)
-        }
-
-        card.appendChild(actions)
-        list.appendChild(card)
-      })
-      dirSection.appendChild(list)
-
-      if (directoryPins.length > MAX_DIRECTORY_LIST_ITEMS) {
-        const capHint = document.createElement('p')
-        capHint.className = 'panel-hint'
-        capHint.style.marginTop = '8px'
-        capHint.textContent = t('map.directory_showing_cap', {
-          shown: MAX_DIRECTORY_LIST_ITEMS,
-          total: directoryPins.length
-        })
-        dirSection.appendChild(capHint)
+  mapCanvasEl._openActiveShopPopup = (shopId) => {
+    testNavPopupHostEl.innerHTML = ''
+    const shop = getFilteredData()
+      .activeShops.filter((s) => localFirst.isShopEligibleForPublicMap(s))
+      .find((s) => s.shopId === shopId)
+    if (!shop) return null
+    const popupEl = buildActiveShopPopupEl(shop, {
+      onClose: () => {
+        testNavPopupHostEl.innerHTML = ''
       }
-
-      resultsEl.appendChild(dirSection)
-    }
+    })
+    testNavPopupHostEl.appendChild(popupEl)
+    return popupEl
   }
 
   function initLeafletMap() {
@@ -2843,7 +2731,6 @@ export function renderMapView(container, app) {
   syncMapMarkers()
   renderWaypointsBar()
   renderPlacesRoutesPanel()
-  renderResultsLists()
   loadDirectoryAround(getAnchorGeohash())
   initLeafletMap()
   if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
@@ -2879,7 +2766,6 @@ export function renderMapView(container, app) {
           }
           const filteredData = getFilteredData()
           syncMapMarkers(filteredData)
-          renderResultsLists(filteredData)
         })
       : null
 
@@ -2901,7 +2787,6 @@ export function renderMapView(container, app) {
     }
     syncSavedPlaceMarkers()
     syncWaypointMarkers()
-    renderResultsLists(filteredData)
   })
 
   return () => {

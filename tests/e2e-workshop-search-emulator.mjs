@@ -287,29 +287,34 @@ async function run() {
     await custPage.goto(`${server.baseUrl}/map?emulator=1`, { waitUntil: 'domcontentloaded' })
     await waitForActiveRole(custPage)
     await custPage.waitForSelector('[data-testid="map-view"]', { timeout: 10000 })
-    await custPage.waitForSelector('[data-testid="map-active-shop-shop_search_bike_shop"]', {
+    await custPage.waitForSelector('[data-testid="map-active-shop-pin-shop_search_bike_shop"]', {
       timeout: 15000
     })
+    assert.equal(
+      await custPage.locator('[data-testid="map-active-shops-list"]').count(),
+      0,
+      'Listings underneath the map must not be rendered'
+    )
 
     const mapSearchInput = await custPage.waitForSelector('[data-testid="map-search-input"]', {
       timeout: 5000
     })
     await mapSearchInput.fill('Search Bike Shop')
     await custPage.waitForTimeout(300)
-    const mapCardCount1 = await custPage.locator('[data-testid^="map-active-shop-"]').count()
-    assert.ok(mapCardCount1 === 1, 'Scenario 7: Map search by shop name returns 1 shop')
+    const mapPinCount1 = await custPage.locator('[data-testid^="map-active-shop-pin-"]').count()
+    assert.ok(mapPinCount1 === 1, 'Scenario 7: Map search by shop name returns 1 shop pin')
 
     await mapSearchInput.fill('Shimano Brake Pads')
     await custPage.waitForTimeout(300)
-    const mapCardCount2 = await custPage.locator('[data-testid^="map-active-shop-"]').count()
-    assert.ok(mapCardCount2 >= 1, 'Scenario 8: Map search by public part returns shop')
+    const mapPinCount2 = await custPage.locator('[data-testid^="map-active-shop-pin-"]').count()
+    assert.ok(mapPinCount2 >= 1, 'Scenario 8: Map search by public part returns shop pin')
 
     await mapSearchInput.fill('')
-    await custPage.waitForTimeout(200)
-    const cardText = await custPage
-      .locator('[data-testid="map-active-shop-shop_search_bike_shop"]')
-      .textContent()
-    assert.ok(cardText.includes('Search Bike Shop'), 'Scenario 9/10: Map card shows shop name')
+    await custPage.waitForTimeout(300)
+    await custPage.click('[data-testid="map-active-shop-pin-shop_search_bike_shop"]')
+    await custPage.waitForSelector('[data-testid="map-active-shop-popup"]', { timeout: 5000 })
+    const popupText = await custPage.locator('[data-testid="map-active-shop-popup"]').textContent()
+    assert.ok(popupText.includes('Search Bike Shop'), 'Scenario 9/10: Map popup shows shop name')
 
     console.log('PASS: e2e-workshop-search-emulator (All search scenarios verified!)')
     await shopCtx.close()

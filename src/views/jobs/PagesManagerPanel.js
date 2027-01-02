@@ -334,11 +334,6 @@ export function bindShopPagesEvents(
     })
   }
 
-  const bannerPublishPublicBtn = wrapper.querySelector('#btn-banner-publish-public')
-  if (bannerPublishPublicBtn) {
-    bannerPublishPublicBtn.addEventListener('click', handlePublishPublicShop)
-  }
-
   const shopPageImageFile = wrapper.querySelector('#shop-page-image-file')
   if (shopPageImageFile) {
     let loadedShopImg = null

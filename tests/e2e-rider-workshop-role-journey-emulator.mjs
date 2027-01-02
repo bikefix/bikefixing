@@ -108,8 +108,17 @@ async function run() {
 
     const ownShopMessage = 'Hi, I run this shop but I am messaging as a rider.'
     await ownShop.page.goto(`${server.baseUrl}/map?emulator=1`, { waitUntil: 'domcontentloaded' })
-    await ownShop.page.waitForSelector(`[data-testid="map-chat-shop-${OWN_SHOP_ID}"]`, {
+    await ownShop.page.waitForSelector(`[data-testid="map-active-shop-pin-${OWN_SHOP_ID}"]`, {
       timeout: 20000
+    })
+    await ownShop.page.fill('[data-testid="map-search-input"]', 'My Workshop Cycles')
+    await ownShop.page.waitForFunction(
+      () => document.querySelectorAll('[data-testid^="map-active-shop-pin-"]').length === 1,
+      { timeout: 10000 }
+    )
+    await ownShop.page.click(`[data-testid="map-active-shop-pin-${OWN_SHOP_ID}"]`)
+    await ownShop.page.waitForSelector(`[data-testid="map-chat-shop-${OWN_SHOP_ID}"]`, {
+      timeout: 10000
     })
     await ownShop.page.click(`[data-testid="map-chat-shop-${OWN_SHOP_ID}"]`)
     await ownShop.page.waitForSelector('[data-testid="chat-page"]')

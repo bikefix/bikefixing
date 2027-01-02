@@ -80,9 +80,12 @@ describe('Public Shops, Map & Verification — map discovery & directory', () =>
         return () => {}
       }
     })
-    const camdenOrder = Array.from(
-      mapContainer.querySelectorAll('.map-shop-card-active')
-    ).map((el) => el.getAttribute('data-testid').replace('map-active-shop-', ''))
+    const mapCanvas = mapContainer.querySelector('[data-testid="rider-shop-map-canvas"]')
+    expect(mapContainer.querySelectorAll('.map-shop-card-active').length).toBe(0)
+    const camdenOrder = mapCanvas
+      .getAttribute('data-active-shop-ids')
+      .split(',')
+      .filter(Boolean)
     expect(camdenOrder.length).toBe(6)
     expect(camdenOrder.slice(0, 3)).toEqual([
       'shop_camden_cycles',
@@ -92,9 +95,10 @@ describe('Public Shops, Map & Verification — map discovery & directory', () =>
 
     // Moving customer location to Stratford (u10j0nf5) re-sorts nearest-first
     localFirst.setCustomerLocation({ geohash: 'u10j0nf5', radiusKm: 30 })
-    const stratfordOrder = Array.from(
-      mapContainer.querySelectorAll('.map-shop-card-active')
-    ).map((el) => el.getAttribute('data-testid').replace('map-active-shop-', ''))
+    const stratfordOrder = mapCanvas
+      .getAttribute('data-active-shop-ids')
+      .split(',')
+      .filter(Boolean)
     expect(stratfordOrder.length).toBe(6)
     expect(stratfordOrder.slice(0, 3)).toEqual([
       'shop_stratford_gears',
@@ -103,8 +107,10 @@ describe('Public Shops, Map & Verification — map discovery & directory', () =>
     ])
 
     // Clicking View Shop navigates to /shop/:slug; clicking Book navigates to /shop/:slug/book
-    mapContainer.querySelector('[data-testid="map-view-shop-shop_stratford_gears"]').click()
-    mapContainer.querySelector('[data-testid="map-book-shop-shop_stratford_gears"]').click()
+    const popupForView = mapCanvas._openActiveShopPopup('shop_stratford_gears')
+    popupForView.querySelector('[data-testid="map-view-shop-shop_stratford_gears"]').click()
+    const popupForBook = mapCanvas._openActiveShopPopup('shop_stratford_gears')
+    popupForBook.querySelector('[data-testid="map-book-shop-shop_stratford_gears"]').click()
     expect(navigated).toEqual(['/shop/stratford-gears', '/shop/stratford-gears/book'])
     expect(localFirst.state.selectedShopId).toBeUndefined()
 
@@ -153,7 +159,10 @@ describe('Public Shops, Map & Verification — map discovery & directory', () =>
         return () => {}
       }
     })
-    expect(mapEl.querySelectorAll('.map-shop-card-active').length).toBe(1)
+    expect(mapEl.querySelectorAll('.map-shop-card-active').length).toBe(0)
+    expect(
+      mapEl.querySelector('[data-testid="rider-shop-map-canvas"]')?.getAttribute('data-active-shop-count')
+    ).toBe('1')
     expect(mapEl.querySelector('[data-testid="map-directory-summary"]')?.textContent).toContain(
       '1 active Bikefix shop(s) · 1 UK independent bike shops'
     )

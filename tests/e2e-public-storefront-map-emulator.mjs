@@ -104,11 +104,16 @@ async function run() {
     await new Promise((r) => setTimeout(r, 800))
 
     // Regents Bikeworks must NOT appear on /map because it has no opening hours yet
-    const regentsCardBefore = await custPage.$('[data-testid="map-active-shop-shop_regents_bikeworks"]')
+    const regentsPinBefore = await custPage.$('[data-testid="map-active-shop-pin-shop_regents_bikeworks"]')
     assert.equal(
-      regentsCardBefore,
+      regentsPinBefore,
       null,
       'Shop without opening hours must not be listed on the public map'
+    )
+    assert.equal(
+      await custPage.$('[data-testid="map-active-shops-list"]'),
+      null,
+      'Shop listings underneath the map must not be rendered'
     )
 
     // ------------------------------------------------------------------
@@ -148,11 +153,13 @@ async function run() {
       document.body.textContent.includes(' menu item(s).')
     )
 
-    // Verify Regents Bikeworks card shows opening hours & menu count
-    await custPage.waitForSelector('[data-testid="map-active-shop-shop_regents_bikeworks"]')
-    const cardText = await custPage.textContent('[data-testid="map-active-shop-shop_regents_bikeworks"]')
-    assert.ok(cardText.includes('Mon-Sat 08:30-18:00'), 'Map card should show opening hours')
-    assert.ok(cardText.includes('1 menu items'), 'Map card should show Customer Menu item count')
+    // Verify Regents Bikeworks pin popup shows opening hours & menu count
+    await custPage.waitForSelector('[data-testid="map-active-shop-pin-shop_regents_bikeworks"]')
+    await custPage.click('[data-testid="map-active-shop-pin-shop_regents_bikeworks"]')
+    await custPage.waitForSelector('[data-testid="map-active-shop-popup"]')
+    const popupText = await custPage.textContent('[data-testid="map-active-shop-popup"]')
+    assert.ok(popupText.includes('Mon-Sat 08:30-18:00'), 'Map popup should show opening hours')
+    assert.ok(popupText.includes('1 menu items'), 'Map popup should show Customer Menu item count')
 
     // Click View Shop -> opens direct storefront /shop/regents-bikeworks
     await custPage.click('[data-testid="map-view-shop-shop_regents_bikeworks"]')

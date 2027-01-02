@@ -125,8 +125,13 @@ async function run() {
     await custPage.goto(`${server.baseUrl}/map?emulator=1`, { waitUntil: 'domcontentloaded' })
     await custPage.waitForSelector('[data-testid="map-view"]')
     await custPage.waitForFunction(
-      () => document.querySelectorAll('.map-shop-card-active').length === 6,
+      () => document.querySelectorAll('[data-testid^="map-active-shop-pin-"]').length === 6,
       { timeout: 20000 }
+    )
+    assert.equal(
+      await custPage.$('[data-testid="map-active-shops-list"]'),
+      null,
+      'Listings underneath the map must not be rendered'
     )
 
     // Set Customer Location A: Camden (gcpvhv84)
@@ -135,19 +140,28 @@ async function run() {
     await custPage.click('[data-testid="btn-save-map-loc"]')
 
     await custPage.waitForFunction(() => {
-      const cards = Array.from(document.querySelectorAll('.map-shop-card-active'))
-      return (
-        cards.length === 6 &&
-        cards[0].getAttribute('data-testid') === 'map-active-shop-shop_camden_cycles'
+      const ids = (
+        document
+          .querySelector('[data-testid="rider-shop-map-canvas"]')
+          ?.getAttribute('data-active-shop-ids') || ''
       )
+        .split(',')
+        .filter(Boolean)
+      return ids.length === 6 && ids[0] === 'shop_camden_cycles'
     })
 
     const camdenCheck = await custPage.evaluate(() => {
-      const ids = Array.from(document.querySelectorAll('.map-shop-card-active')).map((el) =>
-        el.getAttribute('data-testid').replace('map-active-shop-', '')
+      const ids = (
+        document
+          .querySelector('[data-testid="rider-shop-map-canvas"]')
+          ?.getAttribute('data-active-shop-ids') || ''
       )
-      const firstText = document.querySelector('.map-shop-card-active')?.textContent || ''
-      return { ids, firstText }
+        .split(',')
+        .filter(Boolean)
+      const firstDist = document
+        .querySelector('[data-testid="map-active-shop-pin-shop_camden_cycles"]')
+        ?.getAttribute('data-distance-km')
+      return { ids, firstDist }
     })
 
     assert.equal(camdenCheck.ids.length, 6, 'Map must display all 6 bike shops')
@@ -156,7 +170,7 @@ async function run() {
       ['shop_camden_cycles', 'shop_bloomsbury_bikeworks', 'shop_hampstead_velo'],
       `Camden order must show nearest 3 first, got: ${JSON.stringify(camdenCheck.ids)}`
     )
-    assert.ok(camdenCheck.firstText.includes('km'), 'Shop card must show distance in km')
+    assert.ok(camdenCheck.firstDist !== null && camdenCheck.firstDist !== '', 'Shop pin must have distance in km')
 
     await custPage.waitForSelector('[data-testid="map-directory-summary"]')
     const dirSummaryText = await custPage.textContent('[data-testid="map-directory-summary"]')
@@ -166,7 +180,9 @@ async function run() {
       `Expected UK independent directory summary alongside active shops, got: ${dirSummaryText}`
     )
 
-    // Click View Shop on Stratford Gears -> opens /shop/stratford-gears directly
+    // Click View Shop inside Stratford Gears pin popup -> opens /shop/stratford-gears directly
+    await custPage.click('[data-testid="map-active-shop-pin-shop_stratford_gears"]')
+    await custPage.waitForSelector('[data-testid="map-view-shop-shop_stratford_gears"]')
     await custPage.click('[data-testid="map-view-shop-shop_stratford_gears"]')
     await custPage.waitForFunction(
       () =>
@@ -177,24 +193,31 @@ async function run() {
     // Return to /map, update Customer Location B: Stratford (u10j0nf5)
     await custPage.goto(`${server.baseUrl}/map?emulator=1`, { waitUntil: 'domcontentloaded' })
     await custPage.waitForFunction(
-      () => document.querySelectorAll('.map-shop-card-active').length === 6,
+      () => document.querySelectorAll('[data-testid^="map-active-shop-pin-"]').length === 6,
       { timeout: 20000 }
     )
     await custPage.click('[data-testid="map-location-btn"]')
     await custPage.fill('[data-testid="input-map-geohash"]', 'u10j0nf5')
     await custPage.click('[data-testid="btn-save-map-loc"]')
     await custPage.waitForFunction(() => {
-      const cards = Array.from(document.querySelectorAll('.map-shop-card-active'))
-      return (
-        cards.length === 6 &&
-        cards[0].getAttribute('data-testid') === 'map-active-shop-shop_stratford_gears'
+      const ids = (
+        document
+          .querySelector('[data-testid="rider-shop-map-canvas"]')
+          ?.getAttribute('data-active-shop-ids') || ''
       )
+        .split(',')
+        .filter(Boolean)
+      return ids.length === 6 && ids[0] === 'shop_stratford_gears'
     })
 
     const stratfordIds = await custPage.evaluate(() =>
-      Array.from(document.querySelectorAll('.map-shop-card-active')).map((el) =>
-        el.getAttribute('data-testid').replace('map-active-shop-', '')
+      (
+        document
+          .querySelector('[data-testid="rider-shop-map-canvas"]')
+          ?.getAttribute('data-active-shop-ids') || ''
       )
+        .split(',')
+        .filter(Boolean)
     )
     assert.equal(stratfordIds.length, 6, 'All 6 bike shops must stay on /map')
     assert.deepEqual(

@@ -931,6 +931,7 @@ describe('Jobs, Bikes, Roles & Routing — chat & voice notes', () => {
 
     try {
       const cleanupMap = renderMapView(homeWrap, { ...fakeApp, ukDirectoryShops: [] })
+      homeWrap.querySelector('[data-testid="rider-shop-map-canvas"]')._openActiveShopPopup(shopId)
       const mapChatBtn = homeWrap.querySelector(`[data-testid="map-chat-shop-${shopId}"]`)
       expect(mapChatBtn).not.toBeNull()
       mapChatBtn.click()

@@ -86,10 +86,14 @@ async function run() {
     const { context: custCtx, page: custPage } = await createEmulatorPage(browser)
     await onboardRole(custPage, server.baseUrl, 'customer', 'Jamie Cyclist')
     await custPage.goto(`${server.baseUrl}/map?emulator=1`, { waitUntil: 'domcontentloaded' })
-    await custPage.waitForSelector('[data-testid="map-chat-shop-shop_islington_spokes"]', {
+    await custPage.waitForSelector('[data-testid="map-active-shop-pin-shop_islington_spokes"]', {
       timeout: 15000
     })
 
+    await custPage.click('[data-testid="map-active-shop-pin-shop_islington_spokes"]')
+    await custPage.waitForSelector('[data-testid="map-chat-shop-shop_islington_spokes"]', {
+      timeout: 10000
+    })
     await custPage.click('[data-testid="map-chat-shop-shop_islington_spokes"]')
     await custPage.waitForSelector('[data-testid="chat-page"]', { timeout: 15000 })
     await openActiveConversation(custPage)

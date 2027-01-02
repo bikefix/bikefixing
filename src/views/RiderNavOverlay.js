@@ -212,88 +212,123 @@ export function mountRiderNavOverlay(root, nav = riderNavigation) {
     document.addEventListener('keydown', onKeyDown)
   }
 
+  let lastVisible = null
+  let lastAngle = null
+  let lastMetaSig = ''
+  let lastDirectionSig = ''
+  let lastArrivalNoteSig = ''
+  let lastControlsSig = ''
+
   function syncOverlay(stateOverride) {
     const state = stateOverride || nav.getState()
-    const visible = state.active && state.overlayVisible
-    if (!visible) clearSingleTapTimer()
-    overlayEl.hidden = !visible
-    if (typeof document !== 'undefined' && document.body) {
-      document.body.classList.toggle('rider-nav-fullscreen-open', visible)
+    const visible = Boolean(state.active && state.overlayVisible)
+    if (visible !== lastVisible) {
+      lastVisible = visible
+      if (!visible) clearSingleTapTimer()
+      overlayEl.hidden = !visible
+      if (typeof document !== 'undefined' && document.body) {
+        document.body.classList.toggle('rider-nav-fullscreen-open', visible)
+      }
+      syncThemeColor(visible)
     }
-    syncThemeColor(visible)
+    if (!visible) return
 
     const colorHex = state.color?.hex || '#2582f6'
     const angle = Number.isFinite(state.continuousArrowAngleDeg)
       ? state.continuousArrowAngleDeg
       : 0
+    if (angle !== lastAngle) {
+      lastAngle = angle
+      stageEl.style.transform = `rotate(${angle}deg)`
+    }
+
     const displayDeg = Math.round(Number.isFinite(state.arrowAngleDeg) ? state.arrowAngleDeg : 0)
     const progressPct = Math.round(Math.max(0, Math.min(1, state.legProgress || 0)) * 100)
     const approachPct = Math.round(Math.max(-1, Math.min(1, state.approachScore || 0)) * 100)
     const arrived = Boolean(state.arrived || state.completed)
     const headingSource = state.headingSource || state.compassMode || 'north-up'
-
-    stageEl.style.transform = `rotate(${angle}deg)`
-    if (arrowEl) {
-      arrowEl.style.color = colorHex
-      arrowEl.classList.toggle('is-arrived', arrived)
-      arrowEl.setAttribute('data-progress', String(progressPct))
-      arrowEl.setAttribute('data-approach', String(approachPct))
-      arrowEl.setAttribute('data-color', colorHex)
-      arrowEl.setAttribute('data-angle', String(displayDeg))
-      arrowEl.setAttribute('data-compass-mode', headingSource)
-      arrowEl.setAttribute('data-waypoint-index', String(state.activeIndex))
-      arrowEl.setAttribute('data-waypoint-count', String(state.waypoints.length))
-      arrowEl.setAttribute('data-arrived', String(arrived))
-      const ariaLabel = arrived
-        ? t('map.nav_arrived_aria')
-        : t('map.nav_arrow_aria', {
-            degrees: displayDeg,
-            progress: progressPct,
-            current: state.activeIndex + 1,
-            total: Math.max(state.waypoints.length, 1)
-          })
-      arrowEl.setAttribute('aria-label', ariaLabel)
+    const wpCount = state.waypoints.length
+    const metaSig = `${colorHex}|${displayDeg}|${progressPct}|${approachPct}|${arrived}|${headingSource}|${state.activeIndex}|${wpCount}`
+    if (metaSig !== lastMetaSig) {
+      lastMetaSig = metaSig
+      if (arrowEl) {
+        arrowEl.style.color = colorHex
+        arrowEl.classList.toggle('is-arrived', arrived)
+        arrowEl.setAttribute('data-progress', String(progressPct))
+        arrowEl.setAttribute('data-approach', String(approachPct))
+        arrowEl.setAttribute('data-color', colorHex)
+        arrowEl.setAttribute('data-angle', String(displayDeg))
+        arrowEl.setAttribute('data-compass-mode', headingSource)
+        arrowEl.setAttribute('data-waypoint-index', String(state.activeIndex))
+        arrowEl.setAttribute('data-waypoint-count', String(wpCount))
+        arrowEl.setAttribute('data-arrived', String(arrived))
+        const ariaLabel = arrived
+          ? t('map.nav_arrived_aria')
+          : t('map.nav_arrow_aria', {
+              degrees: displayDeg,
+              progress: progressPct,
+              current: state.activeIndex + 1,
+              total: Math.max(wpCount, 1)
+            })
+        arrowEl.setAttribute('aria-label', ariaLabel)
+      }
     }
+
     const showDirectionLabel =
       headingSource === 'north-up' &&
       state.targetBearingDeg !== null &&
       Number.isFinite(state.targetBearingDeg)
     const cardinalKey = showDirectionLabel ? bearingToCardinalKey(state.targetBearingDeg) : ''
-    directionLabelEl.hidden = !cardinalKey
-    directionLabelEl.textContent = cardinalKey ? t(`map.nav_dir_${cardinalKey}`) : ''
-    directionLabelEl.setAttribute('data-cardinal', cardinalKey)
+    if (cardinalKey !== lastDirectionSig) {
+      lastDirectionSig = cardinalKey
+      directionLabelEl.hidden = !cardinalKey
+      directionLabelEl.textContent = cardinalKey ? t(`map.nav_dir_${cardinalKey}`) : ''
+      directionLabelEl.setAttribute('data-cardinal', cardinalKey)
+    }
 
-    arrivalActionsEl.hidden = !arrived
     const wpLabel = arrived ? String(state.activeWaypoint?.label || '').trim() : ''
     const wpText = arrived ? String(state.activeWaypoint?.arrivalText || '').trim() : ''
-    arrivalNoteEl.innerHTML = ''
-    if (arrived && (wpLabel || wpText)) {
-      if (wpLabel) {
-        const headingEl = document.createElement('div')
-        headingEl.className = 'rider-nav-arrival-title'
-        headingEl.textContent = wpLabel
-        arrivalNoteEl.appendChild(headingEl)
+    const arrivalNoteSig = `${arrived}|${wpLabel}|${wpText}`
+    if (arrivalNoteSig !== lastArrivalNoteSig) {
+      lastArrivalNoteSig = arrivalNoteSig
+      arrivalNoteEl.innerHTML = ''
+      if (arrived && (wpLabel || wpText)) {
+        if (wpLabel) {
+          const headingEl = document.createElement('div')
+          headingEl.className = 'rider-nav-arrival-title'
+          headingEl.textContent = wpLabel
+          arrivalNoteEl.appendChild(headingEl)
+        }
+        if (wpText) {
+          const msgEl = document.createElement('div')
+          msgEl.className = 'rider-nav-arrival-text'
+          msgEl.textContent = wpText
+          arrivalNoteEl.appendChild(msgEl)
+        }
+        arrivalNoteEl.hidden = false
+      } else {
+        arrivalNoteEl.hidden = true
       }
-      if (wpText) {
-        const msgEl = document.createElement('div')
-        msgEl.className = 'rider-nav-arrival-text'
-        msgEl.textContent = wpText
-        arrivalNoteEl.appendChild(msgEl)
-      }
-      arrivalNoteEl.hidden = false
-    } else {
-      arrivalNoteEl.hidden = true
     }
-    nextWaypointBtnEl.textContent = t('map.nav_next_waypoint')
-    nextWaypointBtnEl.hidden = !(arrived && state.hasNextWaypoint)
-    closeBtnEl.textContent =
-      arrived && !state.hasNextWaypoint ? t('map.nav_done') : t('common.close')
 
-    compassBtnEl.textContent = t('map.nav_enable_compass')
-    compassBtnEl.hidden = !(state.compassPermissionState === 'prompt' && !state.hasCompass && !arrived)
+    const showCompassBtn = Boolean(
+      state.compassPermissionState === 'prompt' && !state.hasCompass && !arrived
+    )
+    const controlsSig = `${arrived}|${Boolean(state.hasNextWaypoint)}|${showCompassBtn}`
+    if (controlsSig !== lastControlsSig) {
+      lastControlsSig = controlsSig
+      arrivalActionsEl.hidden = !arrived
+      nextWaypointBtnEl.textContent = t('map.nav_next_waypoint')
+      nextWaypointBtnEl.hidden = !(arrived && state.hasNextWaypoint)
+      closeBtnEl.textContent =
+        arrived && !state.hasNextWaypoint ? t('map.nav_done') : t('common.close')
 
-    overlayEl.setAttribute('aria-label', t('map.nav_double_tap_to_minimize'))
-    overlayEl.setAttribute('title', t('map.nav_double_tap_to_minimize'))
+      compassBtnEl.textContent = t('map.nav_enable_compass')
+      compassBtnEl.hidden = !showCompassBtn
+
+      overlayEl.setAttribute('aria-label', t('map.nav_double_tap_to_minimize'))
+      overlayEl.setAttribute('title', t('map.nav_double_tap_to_minimize'))
+    }
   }
 
   return syncOverlay

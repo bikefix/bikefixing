@@ -35,6 +35,7 @@ import { renderAppShellHtml } from '../app/appShellHtml.js'
 import { mountAppChrome } from '../app/chrome.js'
 import { createRouter } from '../router/index.js'
 import { renderMapView } from '../views/MapView.js'
+import { mountRiderNavOverlay } from '../views/RiderNavOverlay.js'
 
 describe('Rider Navigation Math & Kalman Filter', () => {
   it('round-trips 9-char geohashes with coordinate clamping/wrapping', () => {
@@ -2082,6 +2083,118 @@ describe('Rider Navigation Map, Fullscreen Overlay & Top Bar Integration', () =>
       root.remove()
     } finally {
       gpsSpy.mockRestore()
+    }
+  })
+
+  it('debounces trail localStorage writes during riding, pauses predict timer & compass while hidden, and diffs overlay DOM writes', () => {
+    vi.useFakeTimers()
+    try {
+      const storageMap = new Map()
+      const setItemSpy = vi.fn((k, v) => storageMap.set(k, v))
+      const mockStorage = {
+        getItem: vi.fn((k) => (storageMap.has(k) ? storageMap.get(k) : null)),
+        setItem: setItemSpy,
+        removeItem: vi.fn((k) => storageMap.delete(k))
+      }
+      const docListeners = new Map()
+      const winListeners = new Map()
+      const mockWin = {
+        document: {
+          visibilityState: 'visible',
+          addEventListener: vi.fn((type, fn) => docListeners.set(type, fn)),
+          removeEventListener: vi.fn((type) => docListeners.delete(type))
+        },
+        addEventListener: vi.fn((type, fn) => winListeners.set(type, fn)),
+        removeEventListener: vi.fn((type) => winListeners.delete(type))
+      }
+      const mockNav = {
+        geolocation: {
+          watchPosition: vi.fn().mockReturnValue(1),
+          clearWatch: vi.fn(),
+          getCurrentPosition: vi.fn()
+        }
+      }
+      let clock = 1_700_000_000_000
+      const nav = createRiderNavigation({
+        isRiderAllowed: () => true,
+        getFallbackGeohash: () => '',
+        storage: mockStorage,
+        window: mockWin,
+        navigator: mockNav,
+        now: () => clock
+      })
+
+      nav.addWaypoint({ lat: 52.49, lng: 1.75, label: 'Destination' })
+      nav.startNavigation()
+      clock += 1000
+      nav.handlePositionFix({ lat: 52.47, lng: 1.75, accuracy: 5, timestamp: clock })
+      const writesAfterFirstPoint = setItemSpy.mock.calls.length
+
+      // Rapid trail points within 10s must coalesce instead of writing on every fix
+      for (let i = 1; i <= 4; i++) {
+        clock += 1000
+        nav.handlePositionFix({
+          lat: 52.47 + i * 0.00015,
+          lng: 1.75,
+          accuracy: 5,
+          timestamp: clock
+        })
+      }
+      expect(setItemSpy.mock.calls.length).toBe(writesAfterFirstPoint)
+
+      // Backgrounding flushes dirty trail immediately and pauses compass + predict timer
+      const emits = []
+      const unsub = nav.subscribe((s) => emits.push(s))
+      mockWin.document.visibilityState = 'hidden'
+      docListeners.get('visibilitychange')?.()
+      expect(setItemSpy.mock.calls.length).toBe(writesAfterFirstPoint + 1)
+      expect(winListeners.has('deviceorientation')).toBe(false)
+
+      const emitsWhileHidden = emits.length
+      vi.advanceTimersByTime(2000)
+      expect(emits.length).toBe(emitsWhileHidden)
+
+      // Returning visible re-attaches compass and restarts predict timer
+      mockWin.document.visibilityState = 'visible'
+      docListeners.get('visibilitychange')?.()
+      expect(winListeners.has('deviceorientation')).toBe(true)
+
+      unsub()
+      nav.reset({ clearSubscribers: true })
+
+      // Verify overlay skips redundant attribute rewrites when only rotation angle changes
+      const host = document.createElement('div')
+      document.body.appendChild(host)
+      const syncOverlay = mountRiderNavOverlay(host, nav)
+      const arrow = host.querySelector('[data-testid="rider-nav-arrow"]')
+      const baseState = {
+        active: true,
+        overlayVisible: true,
+        completed: false,
+        arrived: false,
+        hasNextWaypoint: false,
+        waypoints: [{ id: 'w1' }],
+        activeIndex: 0,
+        activeWaypoint: { id: 'w1', label: 'A', arrivalText: '' },
+        color: { hex: '#ed6803' },
+        arrowAngleDeg: 10,
+        continuousArrowAngleDeg: 10,
+        legProgress: 0.25,
+        approachScore: 0.5,
+        headingSource: 'compass',
+        targetBearingDeg: 10,
+        compassPermissionState: 'granted',
+        hasCompass: true
+      }
+      syncOverlay(baseState)
+      const setAttrSpy = vi.spyOn(arrow, 'setAttribute')
+      syncOverlay({ ...baseState, continuousArrowAngleDeg: 12.5 })
+      expect(setAttrSpy).not.toHaveBeenCalled()
+      expect(host.querySelector('.rider-nav-arrow-stage').style.transform).toBe('rotate(12.5deg)')
+      setAttrSpy.mockRestore()
+      host.remove()
+    } finally {
+      vi.useRealTimers()
     }
   })
 })

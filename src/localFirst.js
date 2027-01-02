@@ -54,7 +54,6 @@ import { SyncSharingMethods } from './core/syncSharingMixin.js'
 import { JobsMethods } from './core/jobsMixin.js'
 import { normalizePartEvents, seedPartEventsFromAwaitingParts } from './core/partEvents.js'
 import { SignOffMethods } from './core/signOffMixin.js'
-import { CustomerCsvMethods } from './core/customerCsvMixin.js'
 import { CustomersMethods } from './core/customersMixin.js'
 import { BikesMethods } from './core/bikesMixin.js'
 import { JobPartsMethods } from './core/jobPartsMixin.js'
@@ -141,6 +140,8 @@ class LocalFirstCore extends EventTarget {
     this._suppressPlacesSync = false
     this._syncRuntime = null
     this._syncRuntimePromise = null
+    this._customerCsvLoaded = false
+    this._customerCsvPromise = null
     this.SyncTargets = null
     this.SyncManager = null
     this._ensurePlacesSyncSubscription()
@@ -2077,6 +2078,25 @@ class LocalFirstCore extends EventTarget {
     }
   }
 
+  ensureCustomerCsvReady() {
+    if (this._customerCsvLoaded) return Promise.resolve(this)
+    if (!this._customerCsvPromise) {
+      this._customerCsvPromise = import('./core/customerCsvMixin.js')
+        .then(({ CustomerCsvMethods }) => {
+          if (!this._customerCsvLoaded) {
+            applyMixin(LocalFirstCore, CustomerCsvMethods)
+            this._customerCsvLoaded = true
+          }
+          return this
+        })
+        .catch((err) => {
+          this._customerCsvPromise = null
+          throw err
+        })
+    }
+    return this._customerCsvPromise
+  }
+
   ensureSyncReady() {
     if (this._syncRuntime && this.SyncTargets && this.SyncManager) {
       return Promise.resolve(this)
@@ -2137,7 +2157,6 @@ applyMixin(LocalFirstCore, ChatMethods)
 applyMixin(LocalFirstCore, SyncSharingMethods)
 applyMixin(LocalFirstCore, JobsMethods)
 applyMixin(LocalFirstCore, SignOffMethods)
-applyMixin(LocalFirstCore, CustomerCsvMethods)
 applyMixin(LocalFirstCore, CustomersMethods)
 applyMixin(LocalFirstCore, BikesMethods)
 applyMixin(LocalFirstCore, JobPartsMethods)

@@ -2,6 +2,7 @@ import localFirst from '../localFirst.js'
 import { preserveEmulatorQuery } from '../views/viewUtils.js'
 import { logger } from '../core/logger.js'
 import { preloadJobsSection } from '../views/jobs/jobsSectionLoaders.js'
+import { preloadRiderNavRuntime } from '../app/riderNavLoader.js'
 
 const withSyncReady = (loader) => () =>
   Promise.all([loader(), localFirst.ensureSyncReady()]).then(([renderFn]) => renderFn)
@@ -61,7 +62,11 @@ export const routes = [
   {
     path: '/map',
     name: 'map',
-    load: () => import('../views/MapView.js').then((m) => m.renderMapView)
+    load: () =>
+      Promise.all([
+        import('../views/MapView.js').then((m) => m.renderMapView),
+        preloadRiderNavRuntime().catch(() => null)
+      ]).then(([renderMap]) => renderMap)
   },
   {
     path: '/bike',
@@ -160,7 +165,11 @@ export const routes = [
   {
     path: '/customers',
     name: 'customers',
-    load: () => import('../views/CustomersView.js').then((m) => m.renderCustomersView)
+    load: () =>
+      Promise.all([
+        import('../views/CustomersView.js').then((m) => m.renderCustomersView),
+        localFirst.ensureCustomerCsvReady().catch(() => null)
+      ]).then(([renderView]) => renderView)
   },
   {
     path: '/chat',

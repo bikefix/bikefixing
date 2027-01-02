@@ -480,6 +480,7 @@ export function bindCustomersPanelEvents(
                 reader.onerror = () => reject(reader.error)
                 reader.readAsText(file)
               })
+        await localFirst.ensureCustomerCsvReady()
         const res = localFirst.importCustomersFromCsv(csvText)
         const total = res.importedCount + res.updatedCount
         if (total > 0) {

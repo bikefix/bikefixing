@@ -126,8 +126,9 @@ export function renderMapView(container, app) {
         loadDirectoryAround(res.geohash)
         focusMapOnGeohashes([preciseGh], { singleZoom: 15 })
         renderToolbar()
-        syncMapMarkers()
-        renderResultsLists()
+        const filteredData = getFilteredData()
+        syncMapMarkers(filteredData)
+        renderResultsLists(filteredData)
       })
       .catch(() => {
         if (!fallbackGh) {
@@ -277,7 +278,18 @@ export function renderMapView(container, app) {
   let lastWaypointsSignature = ''
   let lastWaypointMapSignature = ''
   let lastFittedReviewTrailSig = ''
+  let lastLocateBtnLocale = ''
+  let lastPathCount = null
+  let lastReviewTrailCount = null
+  let lastReviewTrailLocale = ''
   let destroyed = false
+
+  function getCanvasRenderer(L) {
+    if (!dirPinsCanvasRenderer && typeof L?.canvas === 'function') {
+      dirPinsCanvasRenderer = L.canvas({ padding: 0.5 })
+    }
+    return dirPinsCanvasRenderer || undefined
+  }
 
   function getAnchorGeohash() {
     const custLoc = localFirst.getCustomerLocation()
@@ -307,8 +319,9 @@ export function renderMapView(container, app) {
         const prevLen = directoryShops.length
         directoryShops = mergeDirectoryShopLists(directoryShops, incoming)
         if (directoryShops.length !== prevLen) {
-          syncMapMarkers()
-          renderResultsLists()
+          const filteredData = getFilteredData()
+          syncMapMarkers(filteredData)
+          renderResultsLists(filteredData)
         }
       })
       .catch(() => {})
@@ -777,10 +790,7 @@ export function renderMapView(container, app) {
       }
     }
 
-    if (!dirPinsCanvasRenderer) {
-      dirPinsCanvasRenderer = L.canvas({ padding: 0.5 })
-    }
-    const canvasRenderer = dirPinsCanvasRenderer
+    const canvasRenderer = getCanvasRenderer(L)
     decodedDirPinsForClick = directoryPins.map((d) => {
       const b = decodeGeohashBounds(d.geohash)
       return {
@@ -1018,6 +1028,7 @@ export function renderMapView(container, app) {
 
     if (coords.length >= 2) {
       L.polyline(coords, {
+        renderer: getCanvasRenderer(L),
         color: '#f59e0b',
         weight: 3,
         opacity: 0.9,
@@ -1103,6 +1114,7 @@ export function renderMapView(container, app) {
   }
 
   function drawColorCodedTrailOnLayer(L, layer, points, { liveCoord = null, liveColor = null } = {}) {
+    const renderer = getCanvasRenderer(L)
     const decodedTrail = points
       .map((pt) => {
         const b = decodeNavGeohash(pt.geohash)
@@ -1122,6 +1134,7 @@ export function renderMapView(container, app) {
           runCoords.push([curr.lat, curr.lng])
         } else {
           L.polyline(runCoords, {
+            renderer,
             color: runColor,
             weight: 4,
             opacity: 0.92
@@ -1135,6 +1148,7 @@ export function renderMapView(container, app) {
         }
       }
       L.polyline(runCoords, {
+        renderer,
         color: runColor,
         weight: 4,
         opacity: 0.92
@@ -1144,6 +1158,7 @@ export function renderMapView(container, app) {
     if (decodedTrail.length >= 1) {
       const startPt = decodedTrail[0]
       L.circleMarker([startPt.lat, startPt.lng], {
+        renderer,
         interactive: false,
         radius: 5,
         weight: 2,
@@ -1155,6 +1170,7 @@ export function renderMapView(container, app) {
       const endCoord = liveCoord || [lastPt.lat, lastPt.lng]
       const endColor = liveColor || lastPt.color
       L.circleMarker(endCoord, {
+        renderer,
         interactive: false,
         radius: 7,
         weight: 2,
@@ -2255,29 +2271,40 @@ export function renderMapView(container, app) {
 
   function renderWaypointsBar(navStateOverride) {
     const navState = navStateOverride || riderNavigation.getState()
-    locateBtnEl.setAttribute('aria-label', t('map.center_my_location'))
-    locateBtnEl.title = t('map.center_my_location')
+    const currentLocale = getLocale()
+    if (currentLocale !== lastLocateBtnLocale) {
+      lastLocateBtnLocale = currentLocale
+      locateBtnEl.setAttribute('aria-label', t('map.center_my_location'))
+      locateBtnEl.title = t('map.center_my_location')
+    }
     const activePathCount =
       navState.active && Array.isArray(navState.pathGeohashes) ? navState.pathGeohashes.length : 0
     const reviewTrailCount =
       !navState.active && Array.isArray(navState.reviewTrail) ? navState.reviewTrail.length : 0
     const shownPathCount = activePathCount > 0 ? activePathCount : reviewTrailCount
 
-    if (shownPathCount > 0) {
-      mapCanvasEl.setAttribute('data-nav-path-count', String(shownPathCount))
-    } else {
-      mapCanvasEl.removeAttribute('data-nav-path-count')
+    if (shownPathCount !== lastPathCount) {
+      lastPathCount = shownPathCount
+      if (shownPathCount > 0) {
+        mapCanvasEl.setAttribute('data-nav-path-count', String(shownPathCount))
+      } else {
+        mapCanvasEl.removeAttribute('data-nav-path-count')
+      }
     }
-    if (reviewTrailCount > 0) {
-      mapCanvasEl.setAttribute('data-nav-review-trail-count', String(reviewTrailCount))
-      reviewTrailLabelEl.textContent = t('map.nav_review_trail_label')
-      reviewTrailNameInputEl.placeholder = t('map.nav_trail_name_placeholder')
-      reviewTrailSaveBtnEl.textContent = t('map.nav_save_trail')
-      reviewTrailBtnEl.textContent = t('map.nav_reviewed_btn')
-      reviewTrailBarEl.hidden = false
-    } else {
-      mapCanvasEl.removeAttribute('data-nav-review-trail-count')
-      reviewTrailBarEl.hidden = true
+    if (reviewTrailCount !== lastReviewTrailCount || currentLocale !== lastReviewTrailLocale) {
+      lastReviewTrailCount = reviewTrailCount
+      lastReviewTrailLocale = currentLocale
+      if (reviewTrailCount > 0) {
+        mapCanvasEl.setAttribute('data-nav-review-trail-count', String(reviewTrailCount))
+        reviewTrailLabelEl.textContent = t('map.nav_review_trail_label')
+        reviewTrailNameInputEl.placeholder = t('map.nav_trail_name_placeholder')
+        reviewTrailSaveBtnEl.textContent = t('map.nav_save_trail')
+        reviewTrailBtnEl.textContent = t('map.nav_reviewed_btn')
+        reviewTrailBarEl.hidden = false
+      } else {
+        mapCanvasEl.removeAttribute('data-nav-review-trail-count')
+        reviewTrailBarEl.hidden = true
+      }
     }
 
     const completedGeohashes = getCompletedRouteFocusGeohashes(navState)
@@ -2433,6 +2460,7 @@ export function renderMapView(container, app) {
 
     if (lineCoords.length >= 2) {
       L.polyline(lineCoords, {
+        renderer: getCanvasRenderer(L),
         color: '#2582f6',
         weight: 3,
         opacity: 0.78,
@@ -2818,6 +2846,9 @@ export function renderMapView(container, app) {
   renderResultsLists()
   loadDirectoryAround(getAnchorGeohash())
   initLeafletMap()
+  if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
+    window.dispatchEvent(new CustomEvent('bikefix-rider-nav-ready'))
+  }
 
   const unsubNav = riderNavigation.subscribe((navState) => {
     renderWaypointsBar(navState)
@@ -2846,16 +2877,19 @@ export function renderMapView(container, app) {
             autoDownloadedThisVisit = true
             localFirst.downloadLocalShopsPublicContent(remotePublicShops).catch(() => {})
           }
-          syncMapMarkers()
-          renderResultsLists()
+          const filteredData = getFilteredData()
+          syncMapMarkers(filteredData)
+          renderResultsLists(filteredData)
         })
       : null
 
-  const unsubLocal = localFirst.subscribe(() => {
+  const unsubLocal = localFirst.subscribe((detail) => {
+    if (detail?.type === 'chat_read') return
     const custLoc = localFirst.getCustomerLocation()
     if (custLoc.geohash) loadDirectoryAround(custLoc.geohash)
     renderToolbar()
-    syncMapMarkers()
+    const filteredData = getFilteredData()
+    syncMapMarkers(filteredData)
     renderWaypointsBar()
     if (
       !routeEditorDraft &&
@@ -2867,7 +2901,7 @@ export function renderMapView(container, app) {
     }
     syncSavedPlaceMarkers()
     syncWaypointMarkers()
-    renderResultsLists()
+    renderResultsLists(filteredData)
   })
 
   return () => {

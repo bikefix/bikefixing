@@ -71,6 +71,18 @@ export function renderHomeView(container, app, params = {}) {
   let verifiedDefaultPages = []
   let lastHeaderSignature = ''
   let lastPagesSignature = ''
+  const mdCache = new Map()
+  const renderMarkdownCached = (raw) => {
+    const key = String(raw || '')
+    if (mdCache.has(key)) return mdCache.get(key)
+    const html = renderSafeMarkdown(key)
+    if (mdCache.size >= 50) {
+      const oldest = mdCache.keys().next().value
+      if (oldest !== undefined) mdCache.delete(oldest)
+    }
+    mdCache.set(key, html)
+    return html
+  }
 
   function getAllExtraPages() {
     const fromBundles = []
@@ -275,7 +287,7 @@ export function renderHomeView(container, app, params = {}) {
       .sort((a, b) => +(a.Weight || 0) - +(b.Weight || 0))
       .map((p) => ({
         ...p,
-        html: renderSafeMarkdown(p.content || '')
+        html: renderMarkdownCached(p.content || '')
       }))
 
     const isBikeShopOwner = localFirst.state?.role === 'shop'
@@ -329,7 +341,7 @@ export function renderHomeView(container, app, params = {}) {
 
     gridEl.innerHTML = ''
 
-    matchedPages.forEach((page) => {
+    matchedPages.forEach((page, pageIdx) => {
       const col = document.createElement('div')
       col.className = 'page-col'
 
@@ -355,7 +367,12 @@ export function renderHomeView(container, app, params = {}) {
         }
 
         img.src = resolvedMed
-        img.loading = 'lazy'
+        if (pageIdx === 0) {
+          img.loading = 'eager'
+          img.fetchPriority = 'high'
+        } else {
+          img.loading = 'lazy'
+        }
         img.decoding = 'async'
         img.alt = page.title || ''
         img.style.maxHeight = '300px'
@@ -478,7 +495,8 @@ export function renderHomeView(container, app, params = {}) {
         })
       : null
 
-  const unsubLocal = localFirst.subscribe(() => {
+  const unsubLocal = localFirst.subscribe((detail) => {
+    if (detail?.type === 'chat_read') return
     renderPages()
   })
 

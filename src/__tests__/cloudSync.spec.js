@@ -1208,33 +1208,69 @@ describe('Sync, Encryption, LAN & Conflict Resolution — encrypted backup, chun
       expect(tables.kv_store.has(STORAGE_KEYS.WORKSHOP_STATE)).toBe(false)
       expect(tables.settings.get('domain')?.value).toBe('workshop')
 
-      // Rider state remains isolated in kv_store
-      await idb.setItem(STORAGE_KEYS.RIDER_STATE, '{"domain":"rider"}')
-      expect(tables.kv_store.get(STORAGE_KEYS.RIDER_STATE)).toBe('{"domain":"rider"}')
+      // Rider state uses granular key-prefixed diffing inside kv_store, isolated from WORKSHOP_STATE
+      const origRiderSnaps = idb._riderStoreSnapshots
+      idb._riderStoreSnapshots = null
+      try {
+        const trail1 = { id: 'trail_1', name: 'Morning Loop', points: [{ geohash: 'u12345678', color: '#ed6803' }] }
+        const riderPayload1 = {
+          domain: 'rider',
+          role: 'customer',
+          savedTrails: [trail1],
+          bikes: [{ id: 'rb_1', make: 'Trek', model: 'Domane' }],
+          jobs: [{ id: 'rj_1', name: 'Brake Bleed' }]
+        }
+        await idb.setItem(STORAGE_KEYS.RIDER_STATE, JSON.stringify(riderPayload1), riderPayload1)
+        expect(tables.kv_store.has(STORAGE_KEYS.RIDER_STATE)).toBe(false)
+        expect(tables.kv_store.get('__bikefix_rider_trail:trail_1')).toEqual(trail1)
 
-      // Reset counts and update only p2 — unchanged p1 and j1 must not be re-put
-      Object.keys(putCounts).forEach((k) => { putCounts[k] = 0 })
-      const payload2 = {
-        ...payload1,
-        parts: [p1, { id: 'p_2', title: 'Chain Waxed' }]
+        // Updating a rider bike must NOT re-put unchanged saved trails
+        putCounts.kv_store = 0
+        const riderPayload2 = {
+          ...riderPayload1,
+          bikes: [{ id: 'rb_1', make: 'Trek', model: 'Domane SL' }]
+        }
+        await idb.setItem(STORAGE_KEYS.RIDER_STATE, JSON.stringify(riderPayload2), riderPayload2)
+        // Only meta + changed bike should be written (trail and job skipped)
+        expect(putCounts.kv_store).toBe(2)
+
+        const loadedRider = await idb.getItem(STORAGE_KEYS.RIDER_STATE)
+        expect(loadedRider?.domain).toBe('rider')
+        expect(loadedRider?.savedTrails).toEqual([trail1])
+        expect(loadedRider?.bikes[0].model).toBe('Domane SL')
+        expect(loadedRider?.jobs[0].id).toBe('rj_1')
+
+        // Reset counts and update only p2 — unchanged p1 and j1 must not be re-put
+        Object.keys(putCounts).forEach((k) => { putCounts[k] = 0 })
+        const payload2 = {
+          ...payload1,
+          parts: [p1, { id: 'p_2', title: 'Chain Waxed' }]
+        }
+        await idb.setItem(STORAGE_KEYS.WORKSHOP_STATE, JSON.stringify(payload2), payload2)
+        expect(putCounts.parts).toBe(1)
+        expect(putCounts.habits).toBe(0)
+        expect(putCounts.logs).toBe(0)
+
+        // Legacy STORAGE_KEY must not leak workshop granular stores
+        expect(await idb.getItem(STORAGE_KEYS.STATE)).toBeNull()
+        const loadedWs = await idb.getItem(STORAGE_KEYS.WORKSHOP_STATE)
+        expect(loadedWs?.domain).toBe('workshop')
+        expect(loadedWs?.jobs).toHaveLength(1)
+        expect(loadedWs?.parts.find((p) => p.id === 'p_2')?.title).toBe('Chain Waxed')
+
+        // Removing WORKSHOP_STATE clears granular workshop stores while preserving RIDER_STATE
+        await idb.removeItem(STORAGE_KEYS.WORKSHOP_STATE)
+        expect(tables.parts.size).toBe(0)
+        expect(tables.habits.size).toBe(0)
+        expect((await idb.getItem(STORAGE_KEYS.RIDER_STATE))?.savedTrails).toEqual([trail1])
+
+        // Removing RIDER_STATE clears its prefixed keys cleanly
+        await idb.removeItem(STORAGE_KEYS.RIDER_STATE)
+        expect(await idb.getItem(STORAGE_KEYS.RIDER_STATE)).toBeNull()
+        expect(tables.kv_store.has('__bikefix_rider_trail:trail_1')).toBe(false)
+      } finally {
+        idb._riderStoreSnapshots = origRiderSnaps
       }
-      await idb.setItem(STORAGE_KEYS.WORKSHOP_STATE, JSON.stringify(payload2), payload2)
-      expect(putCounts.parts).toBe(1)
-      expect(putCounts.habits).toBe(0)
-      expect(putCounts.logs).toBe(0)
-
-      // Legacy STORAGE_KEY must not leak workshop granular stores
-      expect(await idb.getItem(STORAGE_KEYS.STATE)).toBeNull()
-      const loadedWs = await idb.getItem(STORAGE_KEYS.WORKSHOP_STATE)
-      expect(loadedWs?.domain).toBe('workshop')
-      expect(loadedWs?.jobs).toHaveLength(1)
-      expect(loadedWs?.parts.find((p) => p.id === 'p_2')?.title).toBe('Chain Waxed')
-
-      // Removing WORKSHOP_STATE clears granular workshop stores while preserving RIDER_STATE
-      await idb.removeItem(STORAGE_KEYS.WORKSHOP_STATE)
-      expect(tables.parts.size).toBe(0)
-      expect(tables.habits.size).toBe(0)
-      expect(tables.kv_store.get(STORAGE_KEYS.RIDER_STATE)).toBe('{"domain":"rider"}')
     } finally {
       idb.getDB = origGetDB
       idb._storeSnapshots = origSnaps

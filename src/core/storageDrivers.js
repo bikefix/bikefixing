@@ -4,6 +4,11 @@ import { LEGACY_STORAGE_KEYS, STORAGE_KEYS } from './constants.js'
 const isWorkshopOrLegacyStateKey = (key) =>
   key === STORAGE_KEYS.WORKSHOP_STATE || key === STORAGE_KEY
 
+const RIDER_META_KEY = '__bikefix_rider_meta__'
+const RIDER_TRAIL_PREFIX = '__bikefix_rider_trail:'
+const RIDER_JOB_PREFIX = '__bikefix_rider_job:'
+const RIDER_BIKE_PREFIX = '__bikefix_rider_bike:'
+
 export const LocalStorageDriver = {
   name: 'localStorage',
   getItem(key) {
@@ -60,6 +65,8 @@ export const IndexedDBDriver = {
   dbName: 'habitual_db',
   storeName: 'kv_store',
   dbPromise: null,
+  _storeSnapshots: null,
+  _riderStoreSnapshots: null,
 
   getDB() {
     if (this.dbPromise) return this.dbPromise
@@ -100,12 +107,14 @@ export const IndexedDBDriver = {
           db.close()
           self.dbPromise = null
           self._storeSnapshots = null
+          self._riderStoreSnapshots = null
         }
         resolve(db)
       }
       req.onerror = (e) => {
         self.dbPromise = null
         self._storeSnapshots = null
+        self._riderStoreSnapshots = null
         reject(e.target.error)
       }
     })
@@ -114,6 +123,91 @@ export const IndexedDBDriver = {
 
   getItem(key) {
     const self = this
+    if (key === STORAGE_KEYS.RIDER_STATE) {
+      return this.getDB().then(
+        (db) =>
+          new Promise((resolve, reject) => {
+            const tx = db.transaction(self.storeName, 'readonly')
+            const st = tx.objectStore(self.storeName)
+            const metaReq = st.get(RIDER_META_KEY)
+            const rawReq = st.get(key)
+            let resolvedPayload = undefined
+            let metaDone = false
+            let txComplete = false
+            let pendingReads = 0
+            let settled = false
+            const maybeResolve = () => {
+              if (settled || !txComplete || !metaDone || pendingReads > 0) return
+              settled = true
+              if (resolvedPayload !== undefined) {
+                resolvedPayload.savedTrails = resolvedPayload.savedTrails.filter(Boolean)
+                resolvedPayload.bikes = resolvedPayload.bikes.filter(Boolean)
+                const jk = resolvedPayload.habits ? 'habits' : 'jobs'
+                resolvedPayload[jk] = resolvedPayload[jk].filter(Boolean)
+                resolve(resolvedPayload)
+                return
+              }
+              resolve(rawReq.result !== undefined ? rawReq.result : null)
+            }
+            metaReq.onsuccess = () => {
+              metaDone = true
+              const meta = metaReq.result
+              if (!meta || meta.__granularRider !== 1) {
+                maybeResolve()
+                return
+              }
+              const trailIds = Array.isArray(meta.trailIds) ? meta.trailIds : []
+              const jobIds = Array.isArray(meta.jobIds) ? meta.jobIds : []
+              const bikeIds = Array.isArray(meta.bikeIds) ? meta.bikeIds : []
+              const savedTrails = new Array(trailIds.length)
+              const jobs = new Array(jobIds.length)
+              const bikes = new Array(bikeIds.length)
+              pendingReads = trailIds.length + jobIds.length + bikeIds.length
+              for (let i = 0; i < trailIds.length; i++) {
+                const req = st.get(RIDER_TRAIL_PREFIX + trailIds[i])
+                req.onsuccess = () => {
+                  savedTrails[i] = req.result
+                  pendingReads -= 1
+                  maybeResolve()
+                }
+              }
+              for (let i = 0; i < jobIds.length; i++) {
+                const req = st.get(RIDER_JOB_PREFIX + jobIds[i])
+                req.onsuccess = () => {
+                  jobs[i] = req.result
+                  pendingReads -= 1
+                  maybeResolve()
+                }
+              }
+              for (let i = 0; i < bikeIds.length; i++) {
+                const req = st.get(RIDER_BIKE_PREFIX + bikeIds[i])
+                req.onsuccess = () => {
+                  bikes[i] = req.result
+                  pendingReads -= 1
+                  maybeResolve()
+                }
+              }
+              resolvedPayload = {
+                ...meta,
+                savedTrails,
+                bikes,
+                [meta.usesHabitsKey ? 'habits' : 'jobs']: jobs
+              }
+              delete resolvedPayload.__granularRider
+              delete resolvedPayload.trailIds
+              delete resolvedPayload.jobIds
+              delete resolvedPayload.bikeIds
+              delete resolvedPayload.usesHabitsKey
+              maybeResolve()
+            }
+            tx.oncomplete = () => {
+              txComplete = true
+              maybeResolve()
+            }
+            tx.onerror = (e) => reject(e.target.error)
+          })
+      )
+    }
     if (!isWorkshopOrLegacyStateKey(key)) {
       return this.getDB().then(
         (db) =>
@@ -296,6 +390,97 @@ export const IndexedDBDriver = {
 
   setItem(key, value, parsedPayload = null) {
     const self = this
+    if (key === STORAGE_KEYS.RIDER_STATE) {
+      return this.getDB().then(
+        (db) =>
+          new Promise((resolve, reject) => {
+            let payload
+            if (parsedPayload && typeof parsedPayload === 'object') {
+              payload = parsedPayload
+            } else {
+              try {
+                payload = typeof value === 'string' ? JSON.parse(value) : value
+              } catch {
+                payload = null
+              }
+            }
+            if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
+              const tx = db.transaction(self.storeName, 'readwrite')
+              const req = tx.objectStore(self.storeName).put(value, key)
+              req.onsuccess = () => resolve()
+              req.onerror = (e) => reject(e.target.error)
+              return
+            }
+
+            const trails = Array.isArray(payload.savedTrails) ? payload.savedTrails.filter((t) => t && t.id) : []
+            const usesHabitsKey = !Array.isArray(payload.jobs) && Array.isArray(payload.habits)
+            const jobs = (Array.isArray(payload.jobs) ? payload.jobs : usesHabitsKey ? payload.habits : []).filter(
+              (j) => j && j.id
+            )
+            const bikes = Array.isArray(payload.bikes) ? payload.bikes.filter((b) => b && b.id) : []
+            const metaPayload = { ...payload }
+            delete metaPayload.savedTrails
+            delete metaPayload.jobs
+            delete metaPayload.habits
+            delete metaPayload.bikes
+            metaPayload.__granularRider = 1
+            metaPayload.usesHabitsKey = usesHabitsKey
+            metaPayload.trailIds = trails.map((t) => t.id)
+            metaPayload.jobIds = jobs.map((j) => j.id)
+            metaPayload.bikeIds = bikes.map((b) => b.id)
+
+            const prevSnaps = self._riderStoreSnapshots
+            const nextSnaps = {
+              trails: new Map(),
+              jobs: new Map(),
+              bikes: new Map()
+            }
+
+            const tx = db.transaction(self.storeName, 'readwrite')
+            const store = tx.objectStore(self.storeName)
+            store.delete(STORAGE_KEYS.RIDER_STATE)
+            store.put(metaPayload, RIDER_META_KEY)
+
+            const syncPrefixed = (prefix, records, prevMap, nextMap) => {
+              for (let i = 0; i < records.length; i++) {
+                const rec = records[i]
+                const prev = prevMap ? prevMap.get(rec.id) : null
+                if (prev && prev.ref === rec) {
+                  nextMap.set(rec.id, prev)
+                  continue
+                }
+                const sig = JSON.stringify(rec)
+                const prevSig = prev
+                  ? prev.sig !== null
+                    ? prev.sig
+                    : JSON.stringify(prev.ref)
+                  : null
+                nextMap.set(rec.id, { ref: rec, sig })
+                if (prevSig !== sig) {
+                  store.put(rec, prefix + rec.id)
+                }
+              }
+              if (prevMap) {
+                for (const oldId of prevMap.keys()) {
+                  if (!nextMap.has(oldId)) {
+                    store.delete(prefix + oldId)
+                  }
+                }
+              }
+            }
+
+            syncPrefixed(RIDER_TRAIL_PREFIX, trails, prevSnaps?.trails || null, nextSnaps.trails)
+            syncPrefixed(RIDER_JOB_PREFIX, jobs, prevSnaps?.jobs || null, nextSnaps.jobs)
+            syncPrefixed(RIDER_BIKE_PREFIX, bikes, prevSnaps?.bikes || null, nextSnaps.bikes)
+
+            tx.oncomplete = () => {
+              self._riderStoreSnapshots = nextSnaps
+              resolve()
+            }
+            tx.onerror = (e) => reject(e.target.error)
+          })
+      )
+    }
     if (!isWorkshopOrLegacyStateKey(key)) {
       return this.getDB().then(
         (db) =>
@@ -523,6 +708,39 @@ export const IndexedDBDriver = {
 
   removeItem(key) {
     const self = this
+    if (key === STORAGE_KEYS.RIDER_STATE) {
+      self._riderStoreSnapshots = null
+      return this.getDB().then(
+        (db) =>
+          new Promise((resolve, reject) => {
+            const tx = db.transaction(self.storeName, 'readwrite')
+            const store = tx.objectStore(self.storeName)
+            const metaReq = store.get(RIDER_META_KEY)
+            let metaDone = false
+            let txComplete = false
+            const maybeResolve = () => {
+              if (metaDone && txComplete) resolve()
+            }
+            metaReq.onsuccess = () => {
+              const meta = metaReq.result
+              if (meta && meta.__granularRider === 1) {
+                ;(meta.trailIds || []).forEach((id) => store.delete(RIDER_TRAIL_PREFIX + id))
+                ;(meta.jobIds || []).forEach((id) => store.delete(RIDER_JOB_PREFIX + id))
+                ;(meta.bikeIds || []).forEach((id) => store.delete(RIDER_BIKE_PREFIX + id))
+              }
+              store.delete(RIDER_META_KEY)
+              store.delete(key)
+              metaDone = true
+              maybeResolve()
+            }
+            tx.oncomplete = () => {
+              txComplete = true
+              maybeResolve()
+            }
+            tx.onerror = (e) => reject(e.target.error)
+          })
+      )
+    }
     if (isWorkshopOrLegacyStateKey(key)) {
       self._storeSnapshots = null
     }

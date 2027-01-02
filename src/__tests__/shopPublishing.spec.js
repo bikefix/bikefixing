@@ -1046,4 +1046,44 @@ describe('Public Shops, Map & Verification — publishing & verification', () =>
     cleanupCustView()
   })
 
+  it('marks the first HomeView storefront image eager/high priority and lazy-loads subsequent images', async () => {
+    localFirst.setRole('shop', {
+      displayName: 'Alex',
+      shopName: 'Hero Cycles',
+      shopId: 'shop_hero_cycles'
+    })
+    await localFirst.saveShopPage({
+      id: 'pg_hero_1',
+      shopId: 'shop_hero_cycles',
+      url: '/',
+      title: 'First Page',
+      Weight: 1,
+      published: true,
+      content: 'Welcome',
+      image: 'data:image/png;base64,AAAA'
+    })
+    await localFirst.saveShopPage({
+      id: 'pg_hero_2',
+      shopId: 'shop_hero_cycles',
+      url: '/',
+      title: 'Second Page',
+      Weight: 2,
+      published: true,
+      content: 'Details',
+      image: 'data:image/png;base64,BBBB'
+    })
+
+    const homeEl = document.createElement('div')
+    const cleanup = renderHomeView(homeEl, {}, { shopSlug: 'hero-cycles' })
+    try {
+      const imgs = homeEl.querySelectorAll('img.card-img')
+      expect(imgs.length).toBe(2)
+      expect(imgs[0].loading).toBe('eager')
+      expect(imgs[0].fetchPriority).toBe('high')
+      expect(imgs[1].loading).toBe('lazy')
+    } finally {
+      cleanup?.()
+    }
+  })
+
 })

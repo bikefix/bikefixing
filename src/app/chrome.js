@@ -10,8 +10,7 @@ import {
 } from '../views/contextNavigation.js'
 import { renderStatusIconSvg } from './appHelpers.js'
 import { getLocale, t, tn } from '../i18n/index.js'
-import riderNavigation from '../core/riderNavigation.js'
-import { mountRiderNavOverlay } from '../views/RiderNavOverlay.js'
+import { getLoadedRiderNavRuntime, preloadRiderNavRuntime } from './riderNavLoader.js'
 
 export function mountAppChrome(root, app) {
     const shellEl = root.querySelector('.app-shell')
@@ -67,7 +66,13 @@ export function mountAppChrome(root, app) {
     const navArrowBtnEl = root.querySelector('[data-testid="nav-arrow-icon"]')
     const navArrowIconSvgEl = navArrowBtnEl?.querySelector('.nav-arrow-icon-svg')
     const addJobNavEl = root.querySelector('[data-testid="btn-new-job"]')
-    const syncNavOverlay = mountRiderNavOverlay(root, riderNavigation)
+    let activeRiderNav = null
+    let syncNavOverlay = null
+    let riderNavAttached = false
+    let riderNavLoading = false
+    let lastNavIconVisible = null
+    let lastNavIconAngle = null
+    let lastNavIconMetaSig = ''
     let navIsolated = false
     const setNavigationIsolationMode = (enabled) => {
       const next = Boolean(enabled)
@@ -98,37 +103,102 @@ export function mountAppChrome(root, app) {
     }
     const syncNavChrome = (stateOverride) => {
       if (!root.isConnected) return
-      const navState = stateOverride || riderNavigation.getState()
-      const showOverlay = Boolean(navState.active && navState.overlayVisible)
-      const showIcon = navState.active && !navState.overlayVisible
-      setNavigationIsolationMode(showOverlay)
-      if (navArrowBtnEl) {
-        navArrowBtnEl.hidden = !showIcon
-        const colorHex = navState.color?.hex || '#2582f6'
-        const displayDeg = Math.round(
-          Number.isFinite(navState.arrowAngleDeg) ? navState.arrowAngleDeg : 0
-        )
-        const progressPct = Math.round(Math.max(0, Math.min(1, navState.legProgress || 0)) * 100)
-        const angle = Number.isFinite(navState.continuousArrowAngleDeg)
-          ? navState.continuousArrowAngleDeg
-          : 0
-        navArrowBtnEl.setAttribute('data-color', colorHex)
-        navArrowBtnEl.setAttribute('data-angle', String(displayDeg))
-        navArrowBtnEl.setAttribute('data-progress', String(progressPct))
-        navArrowBtnEl.setAttribute('aria-label', t('nav.open_navigation_arrow'))
-        navArrowBtnEl.title = t('nav.open_navigation_arrow')
-        if (showIcon) {
-          navArrowBtnEl.style.color = colorHex
-          navArrowBtnEl.style.borderColor = colorHex
-        } else {
+      if (!activeRiderNav && !stateOverride) {
+        if (navArrowBtnEl && lastNavIconVisible !== false) {
+          lastNavIconVisible = false
+          lastNavIconAngle = null
+          lastNavIconMetaSig = ''
+          navArrowBtnEl.hidden = true
           navArrowBtnEl.style.color = ''
           navArrowBtnEl.style.borderColor = ''
         }
-        if (navArrowIconSvgEl) {
-          navArrowIconSvgEl.style.transform = `rotate(${angle}deg)`
+        return
+      }
+      const navState = stateOverride || activeRiderNav.getState()
+      const showOverlay = Boolean(navState.active && navState.overlayVisible)
+      const showIcon = Boolean(navState.active && !navState.overlayVisible)
+      setNavigationIsolationMode(showOverlay)
+      if (navArrowBtnEl) {
+        if (!showIcon) {
+          if (lastNavIconVisible !== false) {
+            lastNavIconVisible = false
+            lastNavIconAngle = null
+            lastNavIconMetaSig = ''
+            navArrowBtnEl.hidden = true
+            navArrowBtnEl.style.color = ''
+            navArrowBtnEl.style.borderColor = ''
+          }
+        } else {
+          if (lastNavIconVisible !== true) {
+            lastNavIconVisible = true
+            navArrowBtnEl.hidden = false
+          }
+          const colorHex = navState.color?.hex || '#2582f6'
+          const displayDeg = Math.round(
+            Number.isFinite(navState.arrowAngleDeg) ? navState.arrowAngleDeg : 0
+          )
+          const progressPct = Math.round(Math.max(0, Math.min(1, navState.legProgress || 0)) * 100)
+          const angle = Number.isFinite(navState.continuousArrowAngleDeg)
+            ? navState.continuousArrowAngleDeg
+            : 0
+          const metaSig = `${colorHex}|${displayDeg}|${progressPct}|${getLocale()}`
+          if (metaSig !== lastNavIconMetaSig) {
+            lastNavIconMetaSig = metaSig
+            navArrowBtnEl.setAttribute('data-color', colorHex)
+            navArrowBtnEl.setAttribute('data-angle', String(displayDeg))
+            navArrowBtnEl.setAttribute('data-progress', String(progressPct))
+            navArrowBtnEl.setAttribute('aria-label', t('nav.open_navigation_arrow'))
+            navArrowBtnEl.title = t('nav.open_navigation_arrow')
+            navArrowBtnEl.style.color = colorHex
+            navArrowBtnEl.style.borderColor = colorHex
+          }
+          if (navArrowIconSvgEl && angle !== lastNavIconAngle) {
+            lastNavIconAngle = angle
+            navArrowIconSvgEl.style.transform = `rotate(${angle}deg)`
+          }
         }
       }
-      syncNavOverlay(navState)
+      if (typeof syncNavOverlay === 'function') syncNavOverlay(navState)
+    }
+    const attachRiderNav = (runtime) => {
+      if (riderNavAttached || !runtime?.riderNavigation || !runtime?.mountRiderNavOverlay) return
+      riderNavAttached = true
+      riderNavLoading = false
+      activeRiderNav = runtime.riderNavigation
+      syncNavOverlay = runtime.mountRiderNavOverlay(root, activeRiderNav)
+      activeRiderNav.subscribe((navState) => {
+        syncNavChrome(navState)
+      })
+      activeRiderNav.resumeIfActive()
+      syncNavChrome(activeRiderNav.enforceRoleAccess())
+    }
+    const maybeEnsureRiderNav = ({ force = false } = {}) => {
+      if (riderNavAttached) return
+      const loaded = getLoadedRiderNavRuntime()
+      if (loaded) {
+        attachRiderNav(loaded)
+        return
+      }
+      if (riderNavLoading) return
+      const curPath = typeof window !== 'undefined' ? window.location.pathname : '/'
+      let hasSavedRoute = false
+      if (typeof localStorage !== 'undefined' && !localFirst.isWorkshopStaffRole()) {
+        try {
+          hasSavedRoute = Boolean(localStorage.getItem(STORAGE_KEYS.RIDER_NAV_ROUTE))
+        } catch {
+          hasSavedRoute = false
+        }
+      }
+      if (!force && !hasSavedRoute && !isRouteWithin(curPath, '/map')) return
+      riderNavLoading = true
+      preloadRiderNavRuntime()
+        .then((rt) => {
+          riderNavLoading = false
+          if (root.isConnected) attachRiderNav(rt)
+        })
+        .catch(() => {
+          riderNavLoading = false
+        })
     }
     const contextNavEl = root.querySelector('[data-testid="context-navigation"]')
     const contextMenuButtonEl = root.querySelector('[data-testid="nav-more-icon"]')
@@ -298,8 +368,13 @@ export function mountAppChrome(root, app) {
         mapNavEl.style.display = isStaff ? 'none' : ''
         setNavCurrent(mapNavEl, isRouteWithin(pathname, '/map'))
       }
-      const enforcedNavState = riderNavigation.enforceRoleAccess()
-      syncNavChrome(enforcedNavState)
+      if (activeRiderNav) {
+        const enforcedNavState = activeRiderNav.enforceRoleAccess()
+        syncNavChrome(enforcedNavState)
+      } else {
+        syncNavChrome(null)
+        maybeEnsureRiderNav()
+      }
       const otherRoleUnread = cachedOtherRoleUnread
       if (contextMenuButtonEl) {
         const unreadMoreLabel =
@@ -344,8 +419,8 @@ export function mountAppChrome(root, app) {
       }
     }
     app._syncChrome = syncChrome
+    maybeEnsureRiderNav()
     syncChrome()
-    riderNavigation.resumeIfActive()
     const onContextMenuPointerDown = () => {
       contextMenuPointerActive = true
     }
@@ -373,12 +448,19 @@ export function mountAppChrome(root, app) {
       }
     })
     navArrowBtnEl?.addEventListener('click', () => {
-      riderNavigation.requestCompassPermissionIfNeeded()
-      riderNavigation.openOverlay()
+      if (!activeRiderNav) {
+        maybeEnsureRiderNav({ force: true })
+        return
+      }
+      activeRiderNav.requestCompassPermissionIfNeeded()
+      activeRiderNav.openOverlay()
     })
-    riderNavigation.subscribe((navState) => {
-      syncNavChrome(navState)
-    })
+    if (typeof window !== 'undefined') {
+      window.addEventListener('bikefix-rider-nav-ready', () => {
+        if (!root.isConnected) return
+        maybeEnsureRiderNav({ force: true })
+      })
+    }
     contextMenuButtonEl?.addEventListener('click', () => {
       setContextMenuOpen(!contextMenuOpen)
     })

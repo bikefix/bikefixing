@@ -32,6 +32,7 @@ const PATH_MIN_STEP_M = 8
 const MIN_REVIEW_TRAIL_METERS = 50
 const MAX_PATH_POINTS = 2000
 const PREDICT_INTERVAL_MS = 500
+const TRAIL_PERSIST_MIN_INTERVAL_MS = 10000
 
 function normalizeAngle360(deg) {
   const n = Number(deg)
@@ -144,12 +145,36 @@ export function createRiderNavigation(options = {}) {
   let wakeLockSentinel = null
   let visibilityListenerAttached = false
   let pageHideListenerAttached = false
+  let lastTrailPersistMs = 0
+  let trailPersistTimerId = null
+  let trailPersistDirty = false
 
-  function rebuildTrailCaches() {
-    cachedPathPoints = Object.freeze(pathPoints.map((pt) => Object.freeze({ ...pt })))
+  function rebuildPathCaches() {
+    cachedPathPoints = Object.freeze([...pathPoints])
     cachedPathGeohashes = Object.freeze(pathPoints.map((pt) => pt.geohash))
+  }
+
+  function rebuildReviewCaches() {
     cachedReviewTrail = Object.freeze(reviewTrail.map((pt) => Object.freeze({ ...pt })))
     cachedReviewWaypoints = Object.freeze([...reviewWaypoints])
+  }
+
+  function rebuildTrailCaches() {
+    for (let i = 0; i < pathPoints.length; i++) {
+      if (!Object.isFrozen(pathPoints[i])) {
+        pathPoints[i] = Object.freeze({ ...pathPoints[i] })
+      }
+    }
+    rebuildPathCaches()
+    rebuildReviewCaches()
+  }
+
+  function clearTrailPersistTimer() {
+    if (trailPersistTimerId !== null) {
+      clearTimeout(trailPersistTimerId)
+      trailPersistTimerId = null
+    }
+    trailPersistDirty = false
   }
 
   function parseStoredTrail(rawList) {
@@ -178,6 +203,8 @@ export function createRiderNavigation(options = {}) {
   }
 
   function persistRoute() {
+    clearTrailPersistTimer()
+    lastTrailPersistMs = now()
     const storage = getStorage()
     if (!storage) return
     try {
@@ -402,14 +429,35 @@ export function createRiderNavigation(options = {}) {
     }
   }
 
+  function scheduleTrailPersist() {
+    const elapsed = now() - lastTrailPersistMs
+    if (pathPoints.length <= 1 || lastTrailPersistMs === 0 || elapsed >= TRAIL_PERSIST_MIN_INTERVAL_MS) {
+      persistRoute()
+      return
+    }
+    trailPersistDirty = true
+    if (trailPersistTimerId === null) {
+      trailPersistTimerId = setTimeout(() => {
+        trailPersistTimerId = null
+        if (trailPersistDirty) {
+          persistRoute()
+        }
+      }, TRAIL_PERSIST_MIN_INTERVAL_MS)
+    }
+  }
+
   function onVisibilityChange() {
     const win = getWindow()
     const visibility = win?.document?.visibilityState
     if (visibility === 'hidden' && active) {
       persistRoute()
+      stopPredictTimer()
+      detachCompassListeners()
       return
     }
     if (visibility === 'visible' && active && isRiderAllowed()) {
+      attachCompassListeners()
+      startPredictTimer()
       if (overlayVisible) requestWakeLock()
       stopGpsWatch()
       startGpsWatch()
@@ -608,6 +656,11 @@ export function createRiderNavigation(options = {}) {
     detachCompassListeners()
     stopPredictTimer()
     releaseWakeLock()
+    if (trailPersistDirty) {
+      persistRoute()
+    } else {
+      clearTrailPersistTimer()
+    }
     const win = getWindow()
     if (visibilityListenerAttached && win?.document?.removeEventListener) {
       win.document.removeEventListener('visibilitychange', onVisibilityChange)
@@ -1000,10 +1053,10 @@ export function createRiderNavigation(options = {}) {
         if (activeIndex >= waypoints.length - 1) {
           completed = true
         }
-        persistRoute()
       }
     }
 
+    let appendedTrailPoint = false
     if (active && model.geohash) {
       const lastPt = pathPoints[pathPoints.length - 1]
       if (!lastPt || distanceBetweenGeohashesMeters(lastPt.geohash, model.geohash) >= PATH_MIN_STEP_M) {
@@ -1018,13 +1071,19 @@ export function createRiderNavigation(options = {}) {
           approachScore: score,
           arrived: arrivedNow
         }).hex
-        pathPoints.push({ geohash: model.geohash, color: pointColor })
+        pathPoints.push(Object.freeze({ geohash: model.geohash, color: pointColor }))
         if (pathPoints.length > MAX_PATH_POINTS) {
           pathPoints.splice(0, pathPoints.length - MAX_PATH_POINTS)
         }
-        rebuildTrailCaches()
-        persistRoute()
+        rebuildPathCaches()
+        appendedTrailPoint = true
       }
+    }
+
+    if (justArrived) {
+      persistRoute()
+    } else if (appendedTrailPoint) {
+      scheduleTrailPersist()
     }
 
     if (justArrived && activeWp) {
@@ -1144,6 +1203,8 @@ export function createRiderNavigation(options = {}) {
     gpsError = ''
     hydrated = false
     nextWpSeq = 1
+    clearTrailPersistTimer()
+    lastTrailPersistMs = 0
     const storage = getStorage()
     if (storage) {
       try {

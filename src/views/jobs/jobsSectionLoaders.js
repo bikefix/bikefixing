@@ -1,9 +1,15 @@
+import localFirst from '../../localFirst.js'
+
 const LOADERS = {
   roleOnboarding: () => import('../RoleOnboarding.js'),
   newJobForm: () => import('./newJobFormChunk.js'),
   partsCatalogue: () => import('./PartsCataloguePanel.js'),
   pagesManager: () => import('./PagesManagerPanel.js'),
-  customersPanel: () => import('./CustomersPanel.js'),
+  customersPanel: () =>
+    Promise.all([
+      import('./CustomersPanel.js'),
+      localFirst.ensureCustomerCsvReady().catch(() => null)
+    ]).then(([mod]) => mod),
   bikesPanel: () => import('./BikesPanel.js'),
   deskCheckIn: () => import('./DeskCheckInModal.js'),
   shareModal: () => import('./ShareModal.js')

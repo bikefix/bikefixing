@@ -2203,4 +2203,115 @@ describe('Rider Navigation Map, Fullscreen Overlay & Top Bar Integration', () =>
       vi.useRealTimers()
     }
   })
+
+  it('handles iOS compass/GPS edge cases: ignores invalid webkitCompassHeading, falls back to coarse GPS on timeout, shows GPS status hint, and defers compass prompt', () => {
+    // 1. Invalid iOS webkitCompassHeading / negative accuracy are ignored
+    let capturedErrCb = null
+    const getCurrentPosition = vi.fn((success, _err, opts) => {
+      if (opts && opts.enableHighAccuracy === false) {
+        success({
+          coords: { latitude: 52.47, longitude: 1.75, accuracy: 40, speed: null, heading: null },
+          timestamp: 1_700_000_001_000
+        })
+      }
+    })
+    const watchPosition = vi.fn((_success, errCb) => {
+      capturedErrCb = errCb
+      return 1
+    })
+    const nav = createRiderNavigation({
+      isRiderAllowed: () => true,
+      getFallbackGeohash: () => '',
+      storage: null,
+      window: null,
+      navigator: {
+        geolocation: { watchPosition, clearWatch: vi.fn(), getCurrentPosition }
+      },
+      now: () => 1_700_000_001_000
+    })
+
+    nav.startNavigationWithPoint({ lat: 52.48, lng: 1.75, label: 'North' })
+    expect(nav.handleCompassEvent({ webkitCompassHeading: -1 })).toBe(false)
+    expect(nav.handleCompassEvent({ webkitCompassHeading: 90, webkitCompassAccuracy: -1 })).toBe(
+      false
+    )
+    expect(nav.getState().hasCompass).toBe(false)
+    expect(nav.getState().headingSource).toBe('north-up')
+
+    // 2. GPS timeout triggers coarse getCurrentPosition fallback which clears gpsError and computes bearing
+    expect(capturedErrCb).toBeTruthy()
+    capturedErrCb({ code: 3, message: 'Timeout' })
+    expect(getCurrentPosition).toHaveBeenCalledWith(
+      expect.any(Function),
+      expect.any(Function),
+      expect.objectContaining({ enableHighAccuracy: false })
+    )
+    expect(nav.getState().gpsError).toBe('')
+    expect(nav.getState().targetBearingDeg).toBeCloseTo(0, 0)
+    nav.reset({ clearSubscribers: true })
+
+    // 3. Overlay shows Waiting for GPS / error hint when targetBearingDeg is null, then hides when fix arrives
+    const host = document.createElement('div')
+    document.body.appendChild(host)
+    const syncOverlay = mountRiderNavOverlay(host, nav)
+    const gpsStatusEl = host.querySelector('[data-testid="rider-nav-gps-status"]')
+    const baseState = {
+      active: true,
+      overlayVisible: true,
+      completed: false,
+      arrived: false,
+      hasNextWaypoint: false,
+      waypoints: [{ id: 'w1' }],
+      activeIndex: 0,
+      activeWaypoint: { id: 'w1', label: 'A', arrivalText: '' },
+      color: { hex: '#2582f6' },
+      arrowAngleDeg: 0,
+      continuousArrowAngleDeg: 0,
+      legProgress: 0,
+      approachScore: 0,
+      headingSource: 'north-up',
+      targetBearingDeg: null,
+      compassPermissionState: 'prompt',
+      hasCompass: false,
+      gpsError: ''
+    }
+    syncOverlay(baseState)
+    expect(gpsStatusEl.hidden).toBe(false)
+    expect(gpsStatusEl.textContent).toBe('Waiting for GPS…')
+    expect(gpsStatusEl.classList.contains('is-error')).toBe(false)
+
+    syncOverlay({ ...baseState, gpsError: 'User denied Geolocation' })
+    expect(gpsStatusEl.hidden).toBe(false)
+    expect(gpsStatusEl.textContent).toBe('GPS unavailable — check Location permissions')
+    expect(gpsStatusEl.classList.contains('is-error')).toBe(true)
+
+    syncOverlay({ ...baseState, targetBearingDeg: 45, gpsError: '' })
+    expect(gpsStatusEl.hidden).toBe(true)
+    host.remove()
+
+    // 4. Starting navigation from /map on iOS does not fire compass prompt simultaneously with GPS
+    const origCtor = window.DeviceOrientationEvent
+    const requestPermission = vi.fn().mockResolvedValue('granted')
+    window.DeviceOrientationEvent = { requestPermission }
+    try {
+      localFirst.setRole('customer', { displayName: 'Alex Rider' })
+      const root = document.createElement('div')
+      root.innerHTML = renderAppShellHtml()
+      document.body.appendChild(root)
+      const app = { route: { name: 'map', path: '/map' }, ukDirectoryShops: [] }
+      mountAppChrome(root, app)
+      const outlet = root.querySelector('#router-outlet')
+      const cleanupMap = renderMapView(outlet, app)
+      const mapCanvas = outlet.querySelector('[data-testid="rider-shop-map-canvas"]')
+      const popup = mapCanvas._openNavPopupAt(52.48, 1.75, 'iOS Stop')
+      popup.querySelector('[data-testid="map-nav-start-arrow"]').click()
+      expect(requestPermission).not.toHaveBeenCalled()
+      expect(root.querySelector('[data-testid="rider-nav-enable-compass"]').hidden).toBe(false)
+      riderNavigation.clear()
+      cleanupMap()
+      root.remove()
+    } finally {
+      window.DeviceOrientationEvent = origCtor
+    }
+  })
 })

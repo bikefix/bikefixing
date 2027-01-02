@@ -6,13 +6,13 @@ import { BOOKING_TRIAGE_ITEMS } from './RoleExtrasPanel.js'
 import { t } from '../../i18n/index.js'
 
 export function renderCreateJobFormHtml({
-  allBikes, allCustomers, bookingShopId = '', explicitNewBikeForCustomer,
+  allCustomers, bookingShopId = '', explicitNewBikeForCustomer,
   isCustomer, isShop, newJobCustomerSearchQuery, newJobPartSearchQuery,
-  otherWorkshopBikes, prefillBikeColor, prefillCustomerEmail, prefillCustomerName,
+  prefillBikeColor, prefillCustomerEmail, prefillCustomerName,
   prefillCustomerPhone, prefillDropOff, prefillDue, prefillMake,
   prefillModel, prefillNotes, prefillTriage,
-  preselectedBikeId, selectedBikeForCreate, selectedCustomerBikes, selectedCustomerForCreate,
-  statusBannerMsg, statusBannerType
+  preselectedBikeId, selectableBikesForCreate = [], selectedBikeForCreate, selectedCustomerBikes,
+  selectedCustomerForCreate, statusBannerMsg, statusBannerType
 }) {
   return `        ${
           statusBannerMsg
@@ -196,7 +196,7 @@ export function renderCreateJobFormHtml({
                 : ''
             }
             ${
-              allBikes.length > 0
+              selectableBikesForCreate.length > 0
                 ? `
               <label class="form-field">
                 <span>${escapeHtml(
@@ -218,54 +218,15 @@ export function renderCreateJobFormHtml({
                         ? t('jobs.create.create_new_bike_for', { name: selectedCustomerForCreate.name })
                         : t('jobs.create.create_new_bike')
                   )}</option>
-                  ${
-                    selectedCustomerForCreate && selectedCustomerBikes.length > 0
-                      ? `
-                    <optgroup label="${escapeAttr(
-                      t('jobs.create.customers_bikes', {
-                        name: selectedCustomerForCreate.name || t('jobs.create.customer_fallback')
-                      })
-                    )}">
-                      ${selectedCustomerBikes
-                        .map(
-                          (b) => `
-                          <option value="${escapeAttr(b.id)}" ${preselectedBikeId === b.id ? 'selected' : ''}>
-                            ${escapeHtml(formatBikeShortLabel(b) || t('jobs.create.bike_fallback'))}
-                          </option>
-                        `
-                        )
-                        .join('')}
-                    </optgroup>
-                  `
-                      : ''
-                  }
-                  ${
-                    otherWorkshopBikes.length > 0
-                      ? selectedCustomerForCreate && selectedCustomerBikes.length > 0
-                        ? `
-                      <optgroup label="${escapeAttr(t('jobs.create.other_workshop_bikes'))}">
-                        ${otherWorkshopBikes
-                          .map(
-                            (b) => `
-                            <option value="${escapeAttr(b.id)}" ${preselectedBikeId === b.id ? 'selected' : ''}>
-                              ${escapeHtml(`${b.make || ''} ${b.model || ''}`.trim() || 'Bike')} ${b.customer?.name ? `(${escapeHtml(b.customer.name)})` : ''}
-                            </option>
-                          `
-                          )
-                          .join('')}
-                      </optgroup>
+                  ${selectableBikesForCreate
+                    .map(
+                      (b) => `
+                      <option value="${escapeAttr(b.id)}" ${preselectedBikeId === b.id ? 'selected' : ''}>
+                        ${escapeHtml(formatBikeShortLabel(b) || t('jobs.create.bike_fallback'))}
+                      </option>
                     `
-                        : otherWorkshopBikes
-                            .map(
-                              (b) => `
-                              <option value="${escapeAttr(b.id)}" ${preselectedBikeId === b.id ? 'selected' : ''}>
-                                ${escapeHtml(`${b.make || ''} ${b.model || ''}`.trim() || 'Bike')} ${b.customer?.name ? `(${escapeHtml(b.customer.name)})` : ''}
-                              </option>
-                            `
-                            )
-                            .join('')
-                      : ''
-                  }
+                    )
+                    .join('')}
                 </select>
               </label>
             `
@@ -273,12 +234,31 @@ export function renderCreateJobFormHtml({
             }
 
             <div class="form-row-2">
-              <label class="form-field">
-                <span>${escapeHtml(t('common.bike_make'))}</span>
-                <input type="text" id="new-bike-make" placeholder="${escapeAttr(t('jobs.create.make_placeholder'))}" value="${escapeAttr(
-                  prefillMake || (selectedBikeForCreate ? selectedBikeForCreate.make : '')
-                )}" />
-              </label>
+              <div class="form-field bike-make-field">
+                <label for="new-bike-make">${escapeHtml(t('common.bike_make'))}</label>
+                <div class="bike-make-autocomplete" data-testid="bike-make-autocomplete">
+                  <input
+                    type="text"
+                    id="new-bike-make"
+                    autocomplete="off"
+                    role="combobox"
+                    aria-autocomplete="list"
+                    aria-expanded="false"
+                    aria-controls="new-bike-make-suggestions"
+                    placeholder="${escapeAttr(t('jobs.create.make_placeholder'))}"
+                    value="${escapeAttr(
+                      prefillMake || (selectedBikeForCreate ? selectedBikeForCreate.make : '')
+                    )}"
+                  />
+                  <div
+                    id="new-bike-make-suggestions"
+                    class="bike-make-suggestions"
+                    role="listbox"
+                    data-testid="new-bike-make-suggestions"
+                    hidden
+                  ></div>
+                </div>
+              </div>
               <label class="form-field">
                 <span>${escapeHtml(t('common.bike_model'))}</span>
                 <input type="text" id="new-bike-model" placeholder="${escapeAttr(t('jobs.create.model_placeholder'))}" value="${escapeAttr(

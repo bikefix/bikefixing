@@ -27,7 +27,12 @@ import {
   writeNewJobDraftToUrlHash,
   navigateApp
 } from '../viewUtils.js'
-import { filterCustomersList, formatBikeShortLabel } from './customerIndex.js'
+import {
+  collectBikeMakeSuggestions,
+  filterBikeMakeSuggestions,
+  filterCustomersList,
+  formatBikeShortLabel
+} from './customerIndex.js'
 import { logger } from '../../core/logger.js'
 import { createPartEventsFromAwaiting } from '../../core/partEvents.js'
 import {
@@ -370,6 +375,108 @@ export function bindNewJobFormEvents(wrapper, ctx) {
     if (bikeSelect) {
       bikeSelect.addEventListener('change', () => {
         applySelectedBikeToCreateForm(bikeSelect.value)
+      })
+    }
+
+    const makeInput = wrapper.querySelector('#new-bike-make')
+    const makeSuggestionsEl = wrapper.querySelector('#new-bike-make-suggestions')
+    if (makeInput && makeSuggestionsEl) {
+      const allMakeSuggestions = collectBikeMakeSuggestions(
+        localFirst.getVisibleBikesForRole(localFirst.state?.role)
+      )
+      let makeOptions = []
+      let activeMakeIdx = -1
+
+      const closeMakeSuggestions = () => {
+        makeSuggestionsEl.hidden = true
+        makeSuggestionsEl.innerHTML = ''
+        makeInput.setAttribute('aria-expanded', 'false')
+        makeOptions = []
+        activeMakeIdx = -1
+      }
+
+      const updateActiveMakeHighlight = () => {
+        const buttons = makeSuggestionsEl.querySelectorAll('.bike-make-option')
+        buttons.forEach((btn, idx) => {
+          const isActive = idx === activeMakeIdx
+          btn.classList.toggle('active', isActive)
+          btn.setAttribute('aria-selected', isActive ? 'true' : 'false')
+        })
+      }
+
+      const renderMakeSuggestions = (query) => {
+        const matches = filterBikeMakeSuggestions(allMakeSuggestions, query)
+        if (matches.length === 0) {
+          closeMakeSuggestions()
+          return
+        }
+        makeOptions = matches
+        activeMakeIdx = -1
+        makeSuggestionsEl.innerHTML = matches
+          .map(
+            (make, idx) =>
+              `<button type="button" class="bike-make-option" role="option" aria-selected="false" data-action="pick-bike-make" data-make-value="${escapeAttr(make)}" data-testid="bike-make-option-${idx}">${escapeHtml(make)}</button>`
+          )
+          .join('')
+        makeSuggestionsEl.hidden = false
+        makeInput.setAttribute('aria-expanded', 'true')
+      }
+
+      const pickMakeSuggestion = (make) => {
+        makeInput.value = make
+        closeMakeSuggestions()
+        persistNewJobDraftToUrlHash()
+      }
+
+      makeInput.addEventListener('focus', () => {
+        if (allMakeSuggestions.length > 0) renderMakeSuggestions(makeInput.value)
+      })
+      makeInput.addEventListener('click', () => {
+        if (allMakeSuggestions.length > 0) renderMakeSuggestions(makeInput.value)
+      })
+      makeInput.addEventListener('input', () => {
+        renderMakeSuggestions(makeInput.value)
+      })
+      makeInput.addEventListener('keydown', (e) => {
+        if (e.key === 'ArrowDown') {
+          if (makeSuggestionsEl.hidden) {
+            if (allMakeSuggestions.length > 0) {
+              renderMakeSuggestions(makeInput.value)
+            }
+            return
+          }
+          e.preventDefault()
+          activeMakeIdx = (activeMakeIdx + 1) % makeOptions.length
+          updateActiveMakeHighlight()
+        } else if (e.key === 'ArrowUp') {
+          if (makeSuggestionsEl.hidden || makeOptions.length === 0) return
+          e.preventDefault()
+          activeMakeIdx = activeMakeIdx <= 0 ? makeOptions.length - 1 : activeMakeIdx - 1
+          updateActiveMakeHighlight()
+        } else if (e.key === 'Enter') {
+          if (!makeSuggestionsEl.hidden && activeMakeIdx >= 0 && makeOptions[activeMakeIdx]) {
+            e.preventDefault()
+            pickMakeSuggestion(makeOptions[activeMakeIdx])
+          }
+        } else if (e.key === 'Escape') {
+          if (!makeSuggestionsEl.hidden) {
+            e.preventDefault()
+            closeMakeSuggestions()
+          }
+        }
+      })
+      makeInput.addEventListener('blur', () => {
+        closeMakeSuggestions()
+      })
+      makeSuggestionsEl.addEventListener('mousedown', (e) => {
+        if (e.target?.closest?.('[data-action="pick-bike-make"]')) {
+          e.preventDefault()
+        }
+      })
+      makeSuggestionsEl.addEventListener('click', (e) => {
+        const btn = e.target?.closest?.('[data-action="pick-bike-make"]')
+        if (!btn) return
+        pickMakeSuggestion(btn.getAttribute('data-make-value') || '')
       })
     }
 

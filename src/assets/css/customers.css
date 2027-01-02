@@ -303,3 +303,53 @@
   border-radius: 6px;
   line-height: 0;
 }
+
+/* Bike Make Autocomplete Dropdown */
+.bike-make-field > label {
+  font-size: 0.75rem;
+  color: var(--text-secondary);
+}
+
+.bike-make-autocomplete {
+  position: relative;
+}
+
+.bike-make-suggestions {
+  position: absolute;
+  top: 100%;
+  left: 0;
+  right: 0;
+  z-index: 30;
+  margin-top: 4px;
+  padding: 4px;
+  max-height: 220px;
+  overflow-y: auto;
+  background: var(--surface-raised, var(--surface-dark));
+  border: 1px solid var(--border-dark);
+  border-radius: 6px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.bike-make-suggestions[hidden] {
+  display: none;
+}
+
+.bike-make-option {
+  width: 100%;
+  text-align: left;
+  padding: 8px 10px;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--text-primary);
+  font-size: 0.92rem;
+  cursor: pointer;
+}
+
+.bike-make-option:hover,
+.bike-make-option.active {
+  background: rgba(51, 182, 121, 0.14);
+}

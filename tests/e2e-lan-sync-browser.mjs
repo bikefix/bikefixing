@@ -104,12 +104,25 @@ async function run() {
     )
 
     await pageA.click('[data-testid="btn-new-job"]')
+    await pageA.waitForSelector('[data-testid="new-job-customer-search"]')
+    assert.equal(
+      await pageA.$('#new-job-bike-select'),
+      null,
+      'Saved-bike dropdown must not show all workshop bikes before selecting a customer'
+    )
+    await pageA.fill('[data-testid="new-job-customer-search"]', 'Workshop Customer Beta')
+    await pageA.waitForSelector('[data-action="pick-existing-customer"]')
+    await pageA.click('[data-action="pick-existing-customer"]')
     await pageA.waitForSelector('#new-job-bike-select')
     const savedBikeId = await pageA.evaluate(
       () => (window.HabitualCore?.state?.bikes || []).find((b) => b.model === 'Sutra LTD')?.id || ''
     )
     assert.ok(savedBikeId, 'Expected saved Kona Sutra LTD bike ID')
-    await pageA.selectOption('#new-job-bike-select', savedBikeId)
+    assert.equal(
+      await pageA.inputValue('#new-job-bike-select'),
+      savedBikeId,
+      'Picking a 1-bike customer should auto-select their bike'
+    )
     await pageA.fill('#new-job-notes', 'Bottom Bracket Overhaul')
     await pageA.click('[data-testid="btn-save-to-todo-job"]')
 

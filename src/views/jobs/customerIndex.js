@@ -313,3 +313,96 @@ export function filterCustomersList(customers, query = '', customerIndex = null)
   }
   return matches
 }
+
+/**
+ * Collects unique bike make suggestions from a list of bikes.
+ * Deduplicates case-insensitively (keeping the most frequent casing, preferring
+ * uppercase start on ties), excludes blank and "Walk-in" placeholders, and sorts
+ * by frequency descending then alphabetically.
+ */
+export function collectBikeMakeSuggestions(bikes = []) {
+  if (!Array.isArray(bikes) || bikes.length === 0) return []
+  const byKey = new Map()
+  let order = 0
+
+  for (const bike of bikes) {
+    const raw = String(bike?.make || '').trim()
+    if (!raw) continue
+    const key = raw.toLowerCase()
+    if (key === 'walk-in') continue
+
+    let entry = byKey.get(key)
+    if (!entry) {
+      entry = { total: 0, casings: new Map() }
+      byKey.set(key, entry)
+    }
+    entry.total += 1
+    let casingInfo = entry.casings.get(raw)
+    if (!casingInfo) {
+      casingInfo = { count: 0, firstSeen: order++ }
+      entry.casings.set(raw, casingInfo)
+    }
+    casingInfo.count += 1
+  }
+
+  const results = []
+  for (const entry of byKey.values()) {
+    let bestLabel = ''
+    let bestInfo = null
+    for (const [label, info] of entry.casings.entries()) {
+      if (!bestInfo) {
+        bestLabel = label
+        bestInfo = info
+        continue
+      }
+      if (info.count > bestInfo.count) {
+        bestLabel = label
+        bestInfo = info
+      } else if (info.count === bestInfo.count) {
+        const curStartsUpper = label[0] >= 'A' && label[0] <= 'Z'
+        const bestStartsUpper = bestLabel[0] >= 'A' && bestLabel[0] <= 'Z'
+        if (curStartsUpper && !bestStartsUpper) {
+          bestLabel = label
+          bestInfo = info
+        } else if (curStartsUpper === bestStartsUpper && info.firstSeen < bestInfo.firstSeen) {
+          bestLabel = label
+          bestInfo = info
+        }
+      }
+    }
+    results.push({ label: bestLabel, total: entry.total })
+  }
+
+  results.sort(
+    (a, b) =>
+      b.total - a.total ||
+      a.label.localeCompare(b.label, undefined, { sensitivity: 'base' })
+  )
+  return results.map((r) => r.label)
+}
+
+/**
+ * Filters bike make suggestions by query, ranking prefix matches before
+ * substring matches and hiding the dropdown once the exact single match is typed.
+ */
+export function filterBikeMakeSuggestions(makes = [], query = '', { limit = 12 } = {}) {
+  if (!Array.isArray(makes) || makes.length === 0) return []
+  const q = String(query || '').trim().toLowerCase()
+  if (!q) return makes.slice(0, limit)
+
+  const prefix = []
+  const other = []
+  for (const make of makes) {
+    const lower = String(make || '').toLowerCase()
+    if (lower.startsWith(q)) {
+      prefix.push(make)
+    } else if (lower.includes(q)) {
+      other.push(make)
+    }
+  }
+  const combined = [...prefix, ...other]
+  if (combined.length === 1 && combined[0].toLowerCase() === q) {
+    return []
+  }
+  return combined.slice(0, limit)
+}

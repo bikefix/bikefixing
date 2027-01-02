@@ -570,11 +570,11 @@ function createSyncChannelController(core, cfg) {
       return { syncedAt: 0, syncedHash: '' }
     },
 
-    markSyncedNow(payload = null) {
+    markSyncedNow(payload = null, precomputedHash = '') {
       if (typeof localStorage === 'undefined') return
       try {
         const target = payload || cfg.getPayload(core)
-        const syncedHash = core.computeDataHash(target) || ''
+        const syncedHash = precomputedHash || core.computeDataHash(target) || ''
         const syncedAt = Math.max(Date.now(), Number(target?.updatedAt || 0) || 0)
         localStorage.setItem(cfg.lastSyncedAtKey, JSON.stringify({ syncedAt, syncedHash }))
       } catch {
@@ -979,7 +979,10 @@ function createSyncChannelController(core, cfg) {
         }
         return Promise.all(promises).then((results) => {
           if (promises.length > 0 && !anyFailed) {
-            self.markSyncedNow()
+            self.markSyncedNow(
+              targetPayload,
+              (core._mutationRev || 0) === stateRev ? currentHash : ''
+            )
           }
           return results
         })

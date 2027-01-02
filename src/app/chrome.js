@@ -156,6 +156,7 @@ export function mountAppChrome(root, app) {
       else el.removeAttribute('aria-current')
     }
     const syncChrome = () => {
+      if (!root.isConnected) return
       const pathname = typeof window !== 'undefined' ? window.location.pathname : '/'
       const search = typeof window !== 'undefined' ? window.location.search : ''
       const onBookingPage = typeof window !== 'undefined' && isBookingRoute(pathname)

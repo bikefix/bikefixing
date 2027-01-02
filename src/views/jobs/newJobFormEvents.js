@@ -4,7 +4,6 @@ import localFirst, {
 } from '../../localFirst.js'
 import { isBlankOrGenericDisplayName } from '../../core/geoPricing.js'
 import { getDefaultMapCenter, getLocale, t } from '../../i18n/index.js'
-import { getFirestoreDbAsync } from '../../sync/firebaseClient.js'
 import {
   filterPartsList,
   renderGroupedPartResultsHtml,
@@ -28,7 +27,7 @@ import {
   writeNewJobDraftToUrlHash,
   navigateApp
 } from '../viewUtils.js'
-import { filterCustomersList, formatBikeShortLabel } from './CustomersPanel.js'
+import { filterCustomersList, formatBikeShortLabel } from './customerIndex.js'
 import { logger } from '../../core/logger.js'
 import { createPartEventsFromAwaiting } from '../../core/partEvents.js'
 import {
@@ -1086,7 +1085,8 @@ export function bindNewJobFormEvents(wrapper, ctx) {
       // Also fetch directly via Firestore get() as a fallback for initial load
       if (!njShopSelectorFallbackFetched) {
         njShopSelectorFallbackFetched = true
-        getFirestoreDbAsync()
+        import('../../sync/firebaseClient.js')
+          .then(({ getFirestoreDbAsync }) => getFirestoreDbAsync())
           .then((db) => db.collection('shop_public').get())
           .then((snapshot) => {
             if (!wrapper.isConnected || ctx.bookingShopId || ctx.skipBookingShop) return

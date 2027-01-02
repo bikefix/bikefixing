@@ -44,8 +44,8 @@ const startAppAndSync = () => {
     .catch(() => {})
     .finally(() => {
       scheduleAfterPaint(() => {
-      asyncUser()
-        .then((user) => {
+      Promise.all([asyncUser(), localFirst.ensureSyncReady()])
+        .then(([user]) => {
           if (localFirst.hasRole()) {
             app.user = user
           }
@@ -106,12 +106,17 @@ const startAppAndSync = () => {
 if (typeof window !== 'undefined') {
   window.addEventListener('online', () => {
     if (app?._navIsolated) return
-    if (typeof localFirst.flushOfflineQueues === 'function') {
-      localFirst.flushOfflineQueues().catch(() => {})
-    }
-    if (typeof localFirst.reconcilePendingBookingRequests === 'function') {
-      localFirst.reconcilePendingBookingRequests().catch(() => {})
-    }
+    localFirst
+      .ensureSyncReady()
+      .then(() => {
+        if (typeof localFirst.flushOfflineQueues === 'function') {
+          localFirst.flushOfflineQueues().catch(() => {})
+        }
+        if (typeof localFirst.reconcilePendingBookingRequests === 'function') {
+          localFirst.reconcilePendingBookingRequests().catch(() => {})
+        }
+      })
+      .catch(() => {})
   })
 }
 

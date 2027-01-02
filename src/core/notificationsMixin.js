@@ -813,10 +813,7 @@ export class NotificationsMethods {
     if (!isCustomer) {
       const hasLocalData =
         (this.state?.jobs?.length || 0) + (this.state?.bikes?.length || 0) > 0
-      const hasCloudSync = Boolean(
-        this.SyncManager?.isTargetEnabled?.('firestore') &&
-          this.SyncManager?.settings?.passphrase
-      )
+      const hasCloudSync = Boolean(this.isCloudSyncConfigured())
       const hasRecentBackup =
         typeof localStorage !== 'undefined' &&
         Boolean(localStorage.getItem(STORAGE_KEYS.LAST_BACKUP_AT))

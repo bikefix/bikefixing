@@ -436,17 +436,23 @@ export class JobsMethods {
   }
 
   submitBookingRequestToShop(jobOrId, options = {}) {
-    if (!this.SyncTargets?.Firestore?.submitShopBookingRequest) {
-      return Promise.resolve({ sent: false, reason: 'UNAVAILABLE' })
-    }
-    return this.SyncTargets.Firestore.submitShopBookingRequest(jobOrId, options)
+    const ensure = this.SyncTargets?.Firestore ? Promise.resolve() : this.ensureSyncReady()
+    return ensure.then(() => {
+      if (!this.SyncTargets?.Firestore?.submitShopBookingRequest) {
+        return { sent: false, reason: 'UNAVAILABLE' }
+      }
+      return this.SyncTargets.Firestore.submitShopBookingRequest(jobOrId, options)
+    })
   }
 
   startShopBookingInboxListener(shopId = '') {
-    if (!this.SyncTargets?.Firestore?.startShopBookingInboxListener) {
-      return Promise.resolve(null)
-    }
-    return this.SyncTargets.Firestore.startShopBookingInboxListener(shopId)
+    const ensure = this.SyncTargets?.Firestore ? Promise.resolve() : this.ensureSyncReady()
+    return ensure.then(() => {
+      if (!this.SyncTargets?.Firestore?.startShopBookingInboxListener) {
+        return null
+      }
+      return this.SyncTargets.Firestore.startShopBookingInboxListener(shopId)
+    })
   }
 
   stopShopBookingInboxListener() {
@@ -587,10 +593,13 @@ export class JobsMethods {
   }
 
   reconcilePendingBookingRequests() {
-    if (!this.SyncTargets?.Firestore?.reconcilePendingBookingRequests) {
-      return Promise.resolve({ checked: 0, updated: 0 })
-    }
-    return this.SyncTargets.Firestore.reconcilePendingBookingRequests()
+    const ensure = this.SyncTargets?.Firestore ? Promise.resolve() : this.ensureSyncReady()
+    return ensure.then(() => {
+      if (!this.SyncTargets?.Firestore?.reconcilePendingBookingRequests) {
+        return { checked: 0, updated: 0 }
+      }
+      return this.SyncTargets.Firestore.reconcilePendingBookingRequests()
+    })
   }
 
   shouldAutoAcceptBookings() {

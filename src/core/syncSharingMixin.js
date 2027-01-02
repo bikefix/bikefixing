@@ -328,7 +328,11 @@ export class SyncSharingMethods {
     job.sharing.enableChat = options.enableChat !== false
 
     this.saveState(true)
-    return this.SyncTargets.Firestore.uploadPerHabitBackup(job, true)
+    const ensureReady = this.SyncTargets?.Firestore
+      ? Promise.resolve()
+      : this.ensureSyncReady()
+    return ensureReady
+      .then(() => this.SyncTargets.Firestore.uploadPerHabitBackup(job, true))
       .then((res) => {
         job._shareQueuedOffline = Boolean(res && res.queuedOffline)
         job._shareSyncError = ''

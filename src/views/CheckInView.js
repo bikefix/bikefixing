@@ -1,6 +1,6 @@
 import localFirst from '../localFirst.js'
 import { escapeAttr, escapeHtml, slugToShopId, navigateApp } from './viewUtils.js'
-import { extractDeskCodeFromToken } from './jobs/DeskCheckInModal.js'
+import { extractDeskCodeFromToken } from './jobs/deskCheckInToken.js'
 import { formatUserError } from '../core/errorMessages.js'
 import { t } from '../i18n/index.js'
 

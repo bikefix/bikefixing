@@ -1,7 +1,7 @@
 import localFirst from '../../localFirst.js'
 import { isBlankOrGenericDisplayName } from '../../core/geoPricing.js'
 import { escapeAttr, escapeHtml } from '../viewUtils.js'
-import { formatBikeShortLabel } from './CustomersPanel.js'
+import { formatBikeShortLabel } from './customerIndex.js'
 import { BOOKING_TRIAGE_ITEMS } from './RoleExtrasPanel.js'
 import { t } from '../../i18n/index.js'
 

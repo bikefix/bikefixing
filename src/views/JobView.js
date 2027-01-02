@@ -4,6 +4,7 @@ import { renderRoleOnboarding } from './RoleOnboarding.js'
 import { formatUserError } from '../core/errorMessages.js'
 import { isBlankOrGenericDisplayName } from '../core/geoPricing.js'
 import {
+  calcPrice,
   escapeHtml,
   verifySignOffBadges,
   captureInputDrafts,
@@ -22,10 +23,15 @@ import { createVoiceNoteRecorder } from './chat/voiceRecorder.js'
 
 export { buildPrintableTicketHtml }
 import { buildSharedJobParticipants, renderSharedJobParticipantsHtml } from './job/sharedParticipants.js'
-import { renderJobDetailHtml } from './job/jobDetailHtml.js'
+import {
+  renderJobDetailHtml,
+  renderJobServicesListHtml,
+  renderJobLogsListHtml
+} from './job/jobDetailHtml.js'
 import { t } from '../i18n/index.js'
 import { translateDefaultReason } from '../i18n/automatedMessages.js'
-import { bindJobDetailEvents } from './job/bindJobDetailEvents.js'
+import { bindJobDetailEvents, bindServiceRowContextMenus } from './job/bindJobDetailEvents.js'
+import { bindAwaitingPartsEvents, renderAwaitingPartsHtml } from './jobs/AwaitingPartsPanel.js'
 import { renderReadyMessageModalHtml } from './job/readyMessageModalHtml.js'
 
 export function renderJobView(container, app, params = {}) {
@@ -51,6 +57,10 @@ export function renderJobView(container, app, params = {}) {
   let statusDropdownOpen = false
   let jobMoreOpen = false
   let lastRenderedHtml = null
+  let lastRenderedStatus = null
+  let lastRenderedSignedOff = false
+  let lastRenderedWorkLocked = false
+  let inPlacePatchDepth = 0
   let showReadyMessageModal = false
   let pendingReadyJobId = ''
   let jobDraftSaveTimer = null
@@ -493,6 +503,9 @@ export function renderJobView(container, app, params = {}) {
     if (onlyIfChanged && nextHtml === lastRenderedHtml) return false
     closeServiceContextMenu()
     lastRenderedHtml = nextHtml
+    lastRenderedStatus = st
+    lastRenderedSignedOff = isSignedOff
+    lastRenderedWorkLocked = isWorkLocked
     wrapper.innerHTML = nextHtml
 
     if (readyJob) {
@@ -558,6 +571,96 @@ export function renderJobView(container, app, params = {}) {
     return true
   }
 
+  function runSyncWithInPlacePatch(mutationFn, patchFn = null) {
+    inPlacePatchDepth++
+    let result
+    try {
+      result = mutationFn()
+    } finally {
+      inPlacePatchDepth = Math.max(0, inPlacePatchDepth - 1)
+    }
+    if (typeof patchFn === 'function') patchFn(result)
+    return result
+  }
+
+  async function runWithInPlacePatch(mutationFn, patchFn = null) {
+    inPlacePatchDepth++
+    let result
+    try {
+      result = await mutationFn()
+    } finally {
+      inPlacePatchDepth = Math.max(0, inPlacePatchDepth - 1)
+    }
+    if (typeof patchFn === 'function') patchFn(result)
+    return result
+  }
+
+  function patchPartsSection() {
+    if (isDestroyed) return false
+    const currentJob = findJob()
+    if (!currentJob) {
+      render()
+      return false
+    }
+    const nextStatus = getStatus(currentJob)
+    const nextSignedOff = localFirst.isJobSignedOff(currentJob)
+    const nextWorkLocked = localFirst.isJobWorkLocked(currentJob, localFirst.state.role)
+    const servicesEl = wrapper.querySelector('[data-job-section="services-list"]')
+    if (
+      !servicesEl ||
+      nextStatus !== lastRenderedStatus ||
+      nextSignedOff !== lastRenderedSignedOff ||
+      nextWorkLocked !== lastRenderedWorkLocked
+    ) {
+      render()
+      return false
+    }
+    closeServiceContextMenu()
+    const isCustomer = localFirst.state.role === 'customer'
+    const canEditPartsLabour = !nextWorkLocked
+    const awaitingEl = wrapper.querySelector('[data-job-section="awaiting-parts"]')
+    if (awaitingEl) {
+      awaitingEl.innerHTML = renderAwaitingPartsHtml(currentJob, {
+        variant: 'detail',
+        canEdit: canEditPartsLabour
+      })
+      bindAwaitingPartsEvents(awaitingEl, {
+        runMutation: (fn) => runWithInPlacePatch(fn, null),
+        onChanged: () => patchPartsSection()
+      })
+    }
+    servicesEl.innerHTML = renderJobServicesListHtml({
+      job: currentJob,
+      isCustomer,
+      canEditPartsLabour,
+      app
+    })
+    bindServiceRowContextMenus(servicesEl, currentJob, ctx)
+    const totalEl = wrapper.querySelector('[data-testid="job-overall-total"]')
+    if (totalEl) totalEl.textContent = calcPrice(currentJob.services, app)
+    const logsEl = wrapper.querySelector('[data-job-section="activity-logs"]')
+    if (logsEl) {
+      const logDates = Object.keys(currentJob.logs || {}).sort().reverse()
+      logsEl.innerHTML = renderJobLogsListHtml({ job: currentJob, logDates })
+    }
+    lastRenderedHtml = null
+    return true
+  }
+
+  function patchLogsSection() {
+    if (isDestroyed) return false
+    const currentJob = findJob()
+    const logsEl = wrapper.querySelector('[data-job-section="activity-logs"]')
+    if (!currentJob || !logsEl || getStatus(currentJob) !== lastRenderedStatus) {
+      render()
+      return false
+    }
+    const logDates = Object.keys(currentJob.logs || {}).sort().reverse()
+    logsEl.innerHTML = renderJobLogsListHtml({ job: currentJob, logDates })
+    lastRenderedHtml = null
+    return true
+  }
+
   const ctx = {
     app,
     benchChecks,
@@ -573,6 +676,10 @@ export function renderJobView(container, app, params = {}) {
     renderChatList,
     setupChatSubscription,
     syncJobContextMenu,
+    runSyncWithInPlacePatch,
+    runWithInPlacePatch,
+    patchPartsSection,
+    patchLogsSection,
     render
   }
   Object.defineProperties(ctx, {
@@ -647,6 +754,7 @@ export function renderJobView(container, app, params = {}) {
 
   const unsubState = localFirst.subscribe((detail) => {
     if (detail?.type === 'chat_read') return
+    if (detail?.type === 'save' && inPlacePatchDepth > 0) return
     if (detail && detail.type === 'job_message_notification' && detail.notification) {
       const n = detail.notification
       const currJob = findJob()

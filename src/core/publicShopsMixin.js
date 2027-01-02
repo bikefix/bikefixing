@@ -379,7 +379,11 @@ export class PublicShopsMethods {
     }
     const shopId = String(rawBundle.shopId || '').trim()
     const chunkCount = Number(rawBundle.chunkCount)
-    const db = dbOverride || (await this.SyncTargets.Firestore.init().catch(() => null))
+    const db =
+      dbOverride ||
+      (await (this.SyncTargets?.Firestore ? Promise.resolve() : this.ensureSyncReady())
+        .then(() => this.SyncTargets.Firestore.init())
+        .catch(() => null))
     if (!db || !shopId) return rawBundle
 
     const chunksCol = db.collection(COLLECTIONS.SHOP_PUBLIC).doc(shopId).collection('chunks')
@@ -425,6 +429,7 @@ export class PublicShopsMethods {
     let serializedLen = 0
     let activeDocRef = null
     try {
+      if (!this.SyncTargets?.Firestore) await this.ensureSyncReady()
       const db = await this.SyncTargets.Firestore.init()
       if (db && bundle.shopId) {
         const docRef = db.collection(COLLECTIONS.SHOP_PUBLIC).doc(bundle.shopId)
@@ -677,6 +682,7 @@ export class PublicShopsMethods {
     const cleanId = String(shopId || '').trim()
     if (!cleanId) return null
     try {
+      if (!this.SyncTargets?.Firestore) await this.ensureSyncReady()
       const db = await this.SyncTargets.Firestore.init()
       if (!db) return null
       const doc = await db.collection(COLLECTIONS.SHOP_PUBLIC).doc(cleanId).get()

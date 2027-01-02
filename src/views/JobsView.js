@@ -1,5 +1,4 @@
 import localFirst, { STATUSES, getStatus, statusHashToMs } from '../localFirst.js'
-import { renderRoleOnboarding } from './RoleOnboarding.js'
 import { emptyOtherDraft } from '../otherPart.js'
 import { filterPartsList } from '../partPicker.js'
 import { bindProfileConflictEvents } from '../conflictPrompt.js'
@@ -12,20 +11,15 @@ import {
   verifySignOffBadges,
   parseNewJobDraftFromHash
 } from './viewUtils.js'
-import { renderCreateJobFormHtml } from './jobs/createJobFormHtml.js'
 import { renderJobsDashboardHtml, renderJobsListInnerHtml } from './jobs/dashboardHtml.js'
-import {
-  isDeskTokenClaimed
-} from './jobs/DeskCheckInModal.js'
+import { isDeskTokenClaimed } from './jobs/deskCheckInToken.js'
 import { bindJobsDashboardEvents } from './jobs/dashboardEvents.js'
-import { bindNewJobFormEvents } from './jobs/newJobFormEvents.js'
 import { createJobsViewHelpers } from './jobs/jobsViewHelpers.js'
 import { bindJobsListEvents, bindJobsListCardEvents } from './jobs/jobsListEvents.js'
 import { bindJobsViewSubscriptions } from './jobs/jobsSubscriptions.js'
-import { buildCustomerIndex, filterCustomersList } from './jobs/CustomersPanel.js'
+import { buildCustomerIndex, filterCustomersList } from './jobs/customerIndex.js'
 import { renderReadyMessageModalHtml } from './job/readyMessageModalHtml.js'
-
-export { renderRoleOnboarding }
+import { ensureJobsSection, getLoadedJobsSection } from './jobs/jobsSectionLoaders.js'
 
 let cachedRichSearchCards = null
 let richSearchCardsPromise = null
@@ -789,10 +783,19 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
       return true
     }
 
+    const rerenderIfAlive = () => {
+      if (!destroyed) render()
+    }
+
     // 1. First-time role check or explicit role switch: Ask if Bike Shop Owner, Mechanic, Receptionist, or Customer
     if (!localFirst.hasRole() || showRoleSwitcher) {
       lastRenderedHtml = null
-      renderRoleOnboarding(
+      const onboardingMod = ensureJobsSection('roleOnboarding', rerenderIfAlive)
+      if (!onboardingMod) {
+        wrapper.innerHTML = `<div class="card edit-card" data-testid="jobs-section-loading" style="max-width:480px;margin:32px auto;text-align:center;"><p class="panel-hint" style="margin:0;">Loading&hellip;</p></div>`
+        return true
+      }
+      onboardingMod.renderRoleOnboarding(
         wrapper,
         () => {
           showRoleSwitcher = false
@@ -918,7 +921,15 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
     wrapper.classList.toggle('jobs-view-booking-page', Boolean(showCreateForm))
 
     if (showCreateForm) {
-      const nextHtml = renderCreateJobFormHtml({
+      const newJobFormMod = ensureJobsSection('newJobForm', rerenderIfAlive)
+      if (!newJobFormMod) {
+        const loadingHtml = `<div class="card edit-card jobs-panel booking-page-card" data-testid="jobs-section-loading" style="max-width:520px;margin:24px auto;text-align:center;"><p class="panel-hint" style="margin:0;">Loading booking form&hellip;</p></div>`
+        if (onlyIfChanged && loadingHtml === lastRenderedHtml) return false
+        lastRenderedHtml = loadingHtml
+        wrapper.innerHTML = loadingHtml
+        return true
+      }
+      const nextHtml = newJobFormMod.renderCreateJobFormHtml({
         allBikes, allCustomers, bookingShopId, explicitNewBikeForCustomer,
         isCustomer, isShop, newJobCustomerSearchQuery, newJobPartSearchQuery,
         otherWorkshopBikes, prefillBikeColor, prefillCustomerEmail, prefillCustomerName,
@@ -948,6 +959,26 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
       !showCustomersPanel &&
       !showImportForm
 
+    const sectionModules = {
+      deskCheckIn:
+        showDeskCheckInModal && isShop
+          ? ensureJobsSection('deskCheckIn', rerenderIfAlive)
+          : null,
+      pagesManager:
+        showShopPages && isShop ? ensureJobsSection('pagesManager', rerenderIfAlive) : null,
+      partsCatalogue:
+        showPartsCatalogue && !isCustomer
+          ? ensureJobsSection('partsCatalogue', rerenderIfAlive)
+          : null,
+      customersPanel:
+        showCustomersPanel && isShop
+          ? ensureJobsSection('customersPanel', rerenderIfAlive)
+          : null,
+      bikesPanel:
+        isShowingJobsList && isCustomer ? ensureJobsSection('bikesPanel', rerenderIfAlive) : null,
+      shareModal: activeShareModalJobId ? ensureJobsSection('shareModal', rerenderIfAlive) : null
+    }
+
     let nextHtml = renderJobsDashboardHtml({
       backupBannerDismissed, isCustomer, isShop, isShowingJobsList,
       pendingNotificationPromptJob, role, searchQuery, statusBannerMsg,
@@ -963,6 +994,7 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
             if (!destroyed && wrapper.isConnected) updateJobsListInPlace()
           })
         : cachedRichSearchCards,
+      sectionModules,
       shareModalPrintMode, showAddBikeForm, showAddCustomerForm, showCustomersPanel,
       showDeskCheckInModal, showImportForm, showPartsCatalogue, showPendingSection,
       showShopPages, statusFilter, visibleBikesLimit, visibleJobsLimit
@@ -1044,7 +1076,9 @@ export function renderJobsView(container, app, params = {}, routeMeta = {}) {
 
     bindJobsDashboardEvents(wrapper, ctx)
 
-    bindNewJobFormEvents(wrapper, ctx)
+    if (showCreateForm) {
+      getLoadedJobsSection('newJobForm')?.bindNewJobFormEvents(wrapper, ctx)
+    }
 
     bindJobsListEvents(wrapper, ctx)
   }

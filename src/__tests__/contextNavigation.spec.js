@@ -467,4 +467,24 @@ describe('Context navigation menu', () => {
       link.remove()
     }
   })
+
+  it('lazy-loads a cleared JobsView panel chunk on demand and renders it once resolved', async () => {
+    const { renderJobsView } = await import('../views/JobsView.js')
+    const { clearJobsSectionCacheForTest } = await import('../views/jobs/jobsSectionLoaders.js')
+    localFirst.setRole('shop', { displayName: 'Alex', shopName: 'Split Cycles' })
+    clearJobsSectionCacheForTest('partsCatalogue')
+
+    const container = document.createElement('div')
+    document.body.appendChild(container)
+    const cleanup = renderJobsView(container, {}, {}, { section: 'parts' })
+    try {
+      expect(container.querySelector('[data-testid="jobs-section-loading"]')).not.toBeNull()
+      await vi.waitFor(() => {
+        expect(container.querySelector('[data-testid="parts-catalogue-panel"]')).not.toBeNull()
+      })
+    } finally {
+      cleanup?.()
+      container.remove()
+    }
+  })
 })

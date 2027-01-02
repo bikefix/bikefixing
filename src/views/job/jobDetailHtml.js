@@ -29,6 +29,83 @@ import { formatJobLogNote } from '../../i18n/automatedMessages.js'
 
 export { renderReadyMessageModalHtml } from './readyMessageModalHtml.js'
 
+export function renderJobServicesListHtml({ job, isCustomer, canEditPartsLabour, app }) {
+  return (job.services || []).length === 0
+    ? `<p class="panel-hint">${escapeHtml(t('job.no_parts_labour'))}</p>`
+    : `<table class="services-table">
+                    <tbody>
+                      ${(job.services || [])
+                        .map((srv, idx) => {
+                          const qty = +(srv.num || 1)
+                          const isLab = srv.type === 'labour'
+                          const partUnit = isLab
+                            ? 0
+                            : srv.itemPrice !== undefined
+                              ? +srv.itemPrice
+                              : +(srv.price || 0)
+                          const labUnit = isLab
+                            ? +(srv.price ?? srv.labourPrice ?? 0)
+                            : +(srv.labourPrice || 0)
+                          const unitPrice = +(srv.price || partUnit + labUnit)
+                          const lineTotal = unitPrice * qty
+                          const serviceDesc = isCustomer
+                            ? srv.description ||
+                              (srv.partId ? localFirst.getPart(srv.partId)?.jobDescription || '' : '')
+                            : ''
+                          // For workshop staff, merge private metadata from shop's catalogue for display
+                          const priv = !isCustomer && !isLab && srv.partId ? localFirst.getPrivatePart(srv.partId) : null
+                          const displaySrv = !isCustomer && !isLab && srv.partId
+                            ? { ...srv, ...priv }
+                            : srv
+                          const privateMeta = !isCustomer && !isLab
+                            ? [
+                                displaySrv.lastOrder ? `<div class="panel-hint" style="margin: 3px 0 0; font-size: 0.75rem; color: var(--text-secondary);">${escapeHtml(t('job.last_order_label', { value: displaySrv.lastOrder }))}</div>` : '',
+                                displaySrv.orderedBy ? `<div class="panel-hint" style="margin: 3px 0 0; font-size: 0.75rem; color: var(--text-secondary);">${escapeHtml(t('job.ordered_by_label', { value: displaySrv.orderedBy }))}</div>` : '',
+                                displaySrv.internalNotes ? `<div class="panel-hint" style="margin: 3px 0 0; font-size: 0.75rem; color: var(--text-secondary);">${escapeHtml(t('job.notes_label', { value: displaySrv.internalNotes }))}</div>` : ''
+                              ].filter(Boolean).join('')
+                            : ''
+                          return `
+                            <tr
+                              data-service-index="${idx}"
+                              ${canEditPartsLabour ? `class="service-row-editable" title="${escapeAttr(t('job.service_row_delete_title'))}"` : ''}
+                            >
+                              <td>
+                                <div>${escapeHtml(displaySrv.title)}</div>
+                                ${
+                                  serviceDesc
+                                    ? `<div class="panel-hint" data-testid="job-service-desc-${escapeHtml(srv.partId || idx)}" style="margin: 3px 0 0; font-size: 0.82rem;">${renderSafeMarkdown(serviceDesc)}</div>`
+                                    : ''
+                                }
+                                ${privateMeta}
+                              </td>
+                              <td>${qty}</td>
+                              <td>${formatMoney(unitPrice, app)}</td>
+                              <td>${formatMoney(lineTotal, app)}</td>
+                            </tr>
+                          `
+                        })
+                        .join('')}
+                    </tbody>
+                  </table>`
+}
+
+export function renderJobLogsListHtml({ job, logDates }) {
+  return logDates.length === 0
+    ? `<p class="panel-hint">${escapeHtml(t('job.no_logs_yet'))}</p>`
+    : logDates
+        .map((d) => {
+          const entry = job.logs[d]
+          return `
+                        <div class="job-log-item">
+                          <strong>${escapeHtml(d)}</strong>
+                          ${entry.status ? `<span class="status-pill">${escapeHtml(t(`status.${entry.status}`, {}, entry.status))}</span>` : ''}
+                          <span>${escapeHtml(formatJobLogNote(entry.note, entry.count || 1))}</span>
+                        </div>
+                      `
+        })
+        .join('')
+}
+
 export function renderJobDetailHtml({
   job, role, isCustomer, st,
   isReadOnly, isShared, links, linkedBike,
@@ -486,68 +563,10 @@ export function renderJobDetailHtml({
               : ''
           }
 
-          ${renderAwaitingPartsHtml(job, { variant: 'detail', canEdit: canEditPartsLabour })}
+          <div data-job-section="awaiting-parts">${renderAwaitingPartsHtml(job, { variant: 'detail', canEdit: canEditPartsLabour })}</div>
 
-          <div class="services-list">
-            ${
-              (job.services || []).length === 0
-                ? `<p class="panel-hint">${escapeHtml(t('job.no_parts_labour'))}</p>`
-                : `<table class="services-table">
-                    <tbody>
-                      ${(job.services || [])
-                        .map((srv, idx) => {
-                          const qty = +(srv.num || 1)
-                          const isLab = srv.type === 'labour'
-                          const partUnit = isLab
-                            ? 0
-                            : srv.itemPrice !== undefined
-                              ? +srv.itemPrice
-                              : +(srv.price || 0)
-                          const labUnit = isLab
-                            ? +(srv.price ?? srv.labourPrice ?? 0)
-                            : +(srv.labourPrice || 0)
-                          const unitPrice = +(srv.price || partUnit + labUnit)
-                          const lineTotal = unitPrice * qty
-                          const serviceDesc = isCustomer
-                            ? srv.description ||
-                              (srv.partId ? localFirst.getPart(srv.partId)?.jobDescription || '' : '')
-                            : ''
-                          // For workshop staff, merge private metadata from shop's catalogue for display
-                          const priv = !isCustomer && !isLab && srv.partId ? localFirst.getPrivatePart(srv.partId) : null
-                          const displaySrv = !isCustomer && !isLab && srv.partId
-                            ? { ...srv, ...priv }
-                            : srv
-                          const privateMeta = !isCustomer && !isLab
-                            ? [
-                                displaySrv.lastOrder ? `<div class="panel-hint" style="margin: 3px 0 0; font-size: 0.75rem; color: var(--text-secondary);">${escapeHtml(t('job.last_order_label', { value: displaySrv.lastOrder }))}</div>` : '',
-                                displaySrv.orderedBy ? `<div class="panel-hint" style="margin: 3px 0 0; font-size: 0.75rem; color: var(--text-secondary);">${escapeHtml(t('job.ordered_by_label', { value: displaySrv.orderedBy }))}</div>` : '',
-                                displaySrv.internalNotes ? `<div class="panel-hint" style="margin: 3px 0 0; font-size: 0.75rem; color: var(--text-secondary);">${escapeHtml(t('job.notes_label', { value: displaySrv.internalNotes }))}</div>` : ''
-                              ].filter(Boolean).join('')
-                            : ''
-                          return `
-                            <tr
-                              data-service-index="${idx}"
-                              ${canEditPartsLabour ? `class="service-row-editable" title="${escapeAttr(t('job.service_row_delete_title'))}"` : ''}
-                            >
-                              <td>
-                                <div>${escapeHtml(displaySrv.title)}</div>
-                                ${
-                                  serviceDesc
-                                    ? `<div class="panel-hint" data-testid="job-service-desc-${escapeHtml(srv.partId || idx)}" style="margin: 3px 0 0; font-size: 0.82rem;">${renderSafeMarkdown(serviceDesc)}</div>`
-                                    : ''
-                                }
-                                ${privateMeta}
-                              </td>
-                              <td>${qty}</td>
-                              <td>${formatMoney(unitPrice, app)}</td>
-                              <td>${formatMoney(lineTotal, app)}</td>
-                            </tr>
-                          `
-                        })
-                        .join('')}
-                    </tbody>
-                  </table>`
-            }
+          <div class="services-list" data-job-section="services-list">
+            ${renderJobServicesListHtml({ job, isCustomer, canEditPartsLabour, app })}
           </div>
           <div class="job-meta-row" data-testid="job-total-row" style="margin-top: 8px; margin-bottom: 12px; justify-content: flex-end;">
             <span><strong>${escapeHtml(t('job.total_label'))}</strong> <span data-testid="job-overall-total">${calcPrice(job.services, app)}</span></span>
@@ -747,23 +766,8 @@ export function renderJobDetailHtml({
           `
               : ''
           }
-          <div class="job-logs-list">
-            ${
-              logDates.length === 0
-                ? `<p class="panel-hint">${escapeHtml(t('job.no_logs_yet'))}</p>`
-                : logDates
-                    .map((d) => {
-                      const entry = job.logs[d]
-                      return `
-                        <div class="job-log-item">
-                          <strong>${escapeHtml(d)}</strong>
-                          ${entry.status ? `<span class="status-pill">${escapeHtml(t(`status.${entry.status}`, {}, entry.status))}</span>` : ''}
-                          <span>${escapeHtml(formatJobLogNote(entry.note, entry.count || 1))}</span>
-                        </div>
-                      `
-                    })
-                    .join('')
-            }
+          <div class="job-logs-list" data-job-section="activity-logs">
+            ${renderJobLogsListHtml({ job, logDates })}
           </div>
         </div>
       </div>

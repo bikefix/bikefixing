@@ -1,6 +1,28 @@
 import localFirst from '../localFirst.js'
 import { preserveEmulatorQuery } from '../views/viewUtils.js'
 import { logger } from '../core/logger.js'
+import { preloadJobsSection } from '../views/jobs/jobsSectionLoaders.js'
+
+const withSyncReady = (loader) => () =>
+  Promise.all([loader(), localFirst.ensureSyncReady()]).then(([renderFn]) => renderFn)
+
+const loadJobsViewWithSections = (sections = [], { includeBikesForCustomer = false } = {}) => () => {
+  const needed = [...sections]
+  if (!localFirst.hasRole() && !needed.includes('roleOnboarding')) {
+    needed.push('roleOnboarding')
+  }
+  if (
+    includeBikesForCustomer &&
+    localFirst.state?.role === 'customer' &&
+    !needed.includes('bikesPanel')
+  ) {
+    needed.push('bikesPanel')
+  }
+  return Promise.all([
+    import('../views/JobsView.js').then((m) => m.renderJobsView),
+    ...needed.map((name) => preloadJobsSection(name).catch(() => null))
+  ]).then(([renderView]) => renderView)
+}
 
 const loadHomeView = () => import('../views/HomeView.js').then((m) => m.renderHomeView)
 const loadAssumedRoleView = (loadView, role, fallbackName) => () =>
@@ -24,12 +46,12 @@ const loadAssumedRoleView = (loadView, role, fallbackName) => () =>
   })
 
 const loadCustomerHomeView = loadAssumedRoleView(
-  () => import('../views/JobsView.js').then((m) => m.renderJobsView),
+  loadJobsViewWithSections(['bikesPanel']),
   'customer',
   'Rider'
 )
 const loadWorkshopHomeView = loadAssumedRoleView(
-  () => import('../views/JobsView.js').then((m) => m.renderJobsView),
+  loadJobsViewWithSections([]),
   'shop',
   'Workshop'
 )
@@ -56,24 +78,24 @@ export const routes = [
   {
     path: '/shop/:shopSlug/checkin',
     name: 'shop-checkin',
-    load: () => import('../views/CheckInView.js').then((m) => m.renderCheckInView)
+    load: withSyncReady(() => import('../views/CheckInView.js').then((m) => m.renderCheckInView))
   },
   {
     path: '/checkin',
     name: 'checkin',
-    load: () => import('../views/CheckInView.js').then((m) => m.renderCheckInView)
+    load: withSyncReady(() => import('../views/CheckInView.js').then((m) => m.renderCheckInView))
   },
   {
     path: '/shop/:shopSlug/book',
     name: 'shop-book',
     meta: { section: 'new-job' },
-    load: () => import('../views/JobsView.js').then((m) => m.renderJobsView)
+    load: loadJobsViewWithSections(['newJobForm'])
   },
   {
     path: '/shop/:shopSlug/jobs/new',
     name: 'shop-job-new',
     meta: { section: 'new-job' },
-    load: () => import('../views/JobsView.js').then((m) => m.renderJobsView)
+    load: loadJobsViewWithSections(['newJobForm'])
   },
   {
     path: '/shop/:shopSlug',
@@ -89,13 +111,13 @@ export const routes = [
     path: '/jobs',
     name: 'jobs',
     meta: { section: 'jobs' },
-    load: () => import('../views/JobsView.js').then((m) => m.renderJobsView)
+    load: loadJobsViewWithSections([], { includeBikesForCustomer: true })
   },
   {
     path: '/jobs/new',
     name: 'job-new',
     meta: { section: 'new-job' },
-    load: () => import('../views/JobsView.js').then((m) => m.renderJobsView)
+    load: loadJobsViewWithSections(['newJobForm'])
   },
   {
     path: '/jobs/:id/invoice',
@@ -110,30 +132,30 @@ export const routes = [
   {
     path: '/jobs/:id',
     name: 'job',
-    load: () => import('../views/JobView.js').then((m) => m.renderJobView)
+    load: withSyncReady(() => import('../views/JobView.js').then((m) => m.renderJobView))
   },
   {
     path: '/job/:id',
     name: 'job-legacy',
-    load: () => import('../views/JobView.js').then((m) => m.renderJobView)
+    load: withSyncReady(() => import('../views/JobView.js').then((m) => m.renderJobView))
   },
   {
     path: '/parts',
     name: 'parts',
     meta: { section: 'parts' },
-    load: () => import('../views/JobsView.js').then((m) => m.renderJobsView)
+    load: loadJobsViewWithSections(['partsCatalogue'])
   },
   {
     path: '/pages',
     name: 'pages',
     meta: { section: 'pages' },
-    load: () => import('../views/JobsView.js').then((m) => m.renderJobsView)
+    load: loadJobsViewWithSections(['pagesManager'])
   },
   {
     path: '/desk-qr',
     name: 'desk-qr',
     meta: { section: 'desk-qr' },
-    load: () => import('../views/JobsView.js').then((m) => m.renderJobsView)
+    load: loadJobsViewWithSections(['deskCheckIn'])
   },
   {
     path: '/customers',
@@ -143,22 +165,22 @@ export const routes = [
   {
     path: '/chat',
     name: 'chat',
-    load: () => import('../views/ChatView.js').then((m) => m.renderChatView)
+    load: withSyncReady(() => import('../views/ChatView.js').then((m) => m.renderChatView))
   },
   {
     path: '/chat/:id',
     name: 'chat-thread',
-    load: () => import('../views/ChatView.js').then((m) => m.renderChatView)
+    load: withSyncReady(() => import('../views/ChatView.js').then((m) => m.renderChatView))
   },
   {
     path: '/sync',
     name: 'sync',
-    load: () => import('../views/SyncView.js').then((m) => m.renderSyncView)
+    load: withSyncReady(() => import('../views/SyncView.js').then((m) => m.renderSyncView))
   },
   {
     path: '/profile',
     name: 'profile',
-    load: () => import('../views/LoginView.js').then((m) => m.renderLoginView)
+    load: withSyncReady(() => import('../views/LoginView.js').then((m) => m.renderLoginView))
   },
   {
     path: '/notifications',
@@ -173,7 +195,7 @@ export const routes = [
   {
     path: '/login',
     name: 'login',
-    load: () => import('../views/LoginView.js').then((m) => m.renderLoginView)
+    load: withSyncReady(() => import('../views/LoginView.js').then((m) => m.renderLoginView))
   }
 ]
 

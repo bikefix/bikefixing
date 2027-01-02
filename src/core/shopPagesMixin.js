@@ -195,6 +195,7 @@ export class ShopPagesMethods {
   async _publishShopPageToFirestore(page) {
     if (!page || !page.id) return
     try {
+      if (!this.SyncTargets?.Firestore) await this.ensureSyncReady()
       const db = await this.SyncTargets.Firestore.init()
       if (!db) return
       let docToWrite = page

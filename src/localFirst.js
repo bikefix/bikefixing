@@ -34,9 +34,6 @@ import {
   assembleBucketsIntoPayload as assembleBucketsIntoPayloadCore
 } from './core/syncMerge.js'
 import { normalizeLanSyncDiscovery } from './core/lanDiscovery.js'
-import { createFirestoreSyncTarget } from './sync/firestoreTarget.js'
-import { createLocalLanSyncTarget } from './sync/localLanTarget.js'
-import { createSyncManager } from './sync/syncManager.js'
 import {
   STORAGE_KEYS,
   LEGACY_STORAGE_KEYS,
@@ -142,10 +139,12 @@ class LocalFirstCore extends EventTarget {
     this._cachedNonStateLsLen = null
     this._cachedNonStateLsAt = 0
     this._suppressPlacesSync = false
+    this._syncRuntime = null
+    this._syncRuntimePromise = null
+    this.SyncTargets = null
+    this.SyncManager = null
     this._ensurePlacesSyncSubscription()
     this._setupNotificationService()
-    this._setupSyncTargets()
-    this._setupSyncManager()
   }
 
   _ensureDomainStores() {
@@ -1986,21 +1985,63 @@ class LocalFirstCore extends EventTarget {
     }
 
     if (!skipRemoteSync) {
-      const channel =
-        typeof this.SyncManager?.getChannel === 'function'
-          ? this.SyncManager.getChannel(targetDomain)
-          : this.SyncManager
-      if (channel && typeof channel.isTargetEnabled === 'function') {
-        if (channel.isTargetEnabled('firestore') || channel.isTargetEnabled('localLan')) {
-          channel.broadcastWriteDebounced(null, 300)
+      if (this.SyncManager || this.SyncTargets) {
+        const channel =
+          typeof this.SyncManager?.getChannel === 'function'
+            ? this.SyncManager.getChannel(targetDomain)
+            : this.SyncManager
+        if (channel && typeof channel.isTargetEnabled === 'function') {
+          if (channel.isTargetEnabled('firestore') || channel.isTargetEnabled('localLan')) {
+            channel.broadcastWriteDebounced(null, 300)
+          }
         }
-      }
-      if (
-        this.SyncTargets &&
-        this.SyncTargets.Firestore &&
-        typeof this.SyncTargets.Firestore.syncAllSharedHabits === 'function'
-      ) {
-        this.SyncTargets.Firestore.syncAllSharedHabits()
+        if (
+          this.SyncTargets &&
+          this.SyncTargets.Firestore &&
+          typeof this.SyncTargets.Firestore.syncAllSharedHabits === 'function'
+        ) {
+          this.SyncTargets.Firestore.syncAllSharedHabits()
+        }
+      } else {
+        let shouldWakeSync = this.isCloudSyncConfigured()
+        if (!shouldWakeSync && typeof localStorage !== 'undefined') {
+          try {
+            const rawTargets = JSON.parse(localStorage.getItem(STORAGE_KEYS.SYNC_TARGETS) || '[]')
+            if (Array.isArray(rawTargets) && rawTargets.includes('localLan')) {
+              shouldWakeSync = true
+            }
+          } catch {
+            // ignore malformed JSON
+          }
+        }
+        if (!shouldWakeSync) {
+          shouldWakeSync =
+            (Array.isArray(targetState.jobs) &&
+              targetState.jobs.some((j) => j?.sharing?.enabled)) ||
+            (Array.isArray(targetState.directChats) &&
+              targetState.directChats.some((c) => c?.sharing?.enabled))
+        }
+        if (shouldWakeSync) {
+          this.ensureSyncReady()
+            .then(() => {
+              const channel =
+                typeof this.SyncManager?.getChannel === 'function'
+                  ? this.SyncManager.getChannel(targetDomain)
+                  : this.SyncManager
+              if (channel && typeof channel.isTargetEnabled === 'function') {
+                if (channel.isTargetEnabled('firestore') || channel.isTargetEnabled('localLan')) {
+                  channel.broadcastWriteDebounced(null, 300)
+                }
+              }
+              if (
+                this.SyncTargets?.Firestore &&
+                typeof this.SyncTargets.Firestore.syncAllSharedHabits === 'function'
+              ) {
+                this.SyncTargets.Firestore.syncAllSharedHabits()
+              }
+            })
+            .catch(() => {})
+        }
       }
     }
     if (!silent) this.emitChange('save', { domain: targetDomain })
@@ -2019,15 +2060,65 @@ class LocalFirstCore extends EventTarget {
     this.saveDomainState(activeDomain || 'workshop', skipRemoteSync, options)
   }
 
+  isCloudSyncConfigured() {
+    if (this.SyncManager) {
+      return Boolean(
+        this.SyncManager.isTargetEnabled?.('firestore') && this.SyncManager.settings?.passphrase
+      )
+    }
+    if (typeof localStorage === 'undefined') return false
+    try {
+      const pass = String(localStorage.getItem(STORAGE_KEYS.SYNC_PASSPHRASE) || '').trim()
+      if (!pass) return false
+      const rawTargets = JSON.parse(localStorage.getItem(STORAGE_KEYS.SYNC_TARGETS) || '[]')
+      return Array.isArray(rawTargets) && rawTargets.includes('firestore')
+    } catch {
+      return false
+    }
+  }
+
+  ensureSyncReady() {
+    if (this._syncRuntime && this.SyncTargets && this.SyncManager) {
+      return Promise.resolve(this)
+    }
+    if (this._syncRuntime) {
+      if (!this.SyncTargets) this._setupSyncTargets()
+      if (!this.SyncManager) this._setupSyncManager()
+      return Promise.resolve(this)
+    }
+    if (!this._syncRuntimePromise) {
+      this._syncRuntimePromise = import('./sync/syncRuntime.js')
+        .then((mod) => {
+          this._syncRuntime = mod
+          if (!this.SyncTargets) this._setupSyncTargets()
+          if (!this.SyncManager) this._setupSyncManager()
+          return this
+        })
+        .catch((err) => {
+          this._syncRuntimePromise = null
+          throw err
+        })
+    }
+    return this._syncRuntimePromise
+  }
+
   _setupSyncTargets() {
+    if (!this._syncRuntime) {
+      this.SyncTargets = null
+      return
+    }
     this.SyncTargets = {
-      Firestore: createFirestoreSyncTarget(this),
-      LocalLAN: createLocalLanSyncTarget(this)
+      Firestore: this._syncRuntime.createFirestoreSyncTarget(this),
+      LocalLAN: this._syncRuntime.createLocalLanSyncTarget(this)
     }
   }
 
   _setupSyncManager() {
-    this.SyncManager = createSyncManager(this)
+    if (!this._syncRuntime) {
+      this.SyncManager = null
+      return
+    }
+    this.SyncManager = this._syncRuntime.createSyncManager(this)
   }
 }
 

@@ -2,8 +2,8 @@ import localFirst from '../../localFirst.js'
 import { bindPartPickerNavigation } from '../../partPicker.js'
 import { navigateApp } from '../viewUtils.js'
 import { bindAwaitingPartsEvents } from './AwaitingPartsPanel.js'
-import { bindDeskCheckInModalEvents, rotateActiveDeskToken } from './DeskCheckInModal.js'
-import { bindShareModalEvents } from './ShareModal.js'
+import { rotateActiveDeskToken } from './deskCheckInToken.js'
+import { getLoadedJobsSection } from './jobsSectionLoaders.js'
 
 export function bindJobsListCardEvents(scopeEl, ctx) {
     if (!scopeEl) return
@@ -149,36 +149,40 @@ export function bindJobsListEvents(wrapper, ctx) {
 
     bindAwaitingPartsEvents(wrapper, { onChanged: () => ctx.render() })
 
-    bindDeskCheckInModalEvents(wrapper, {
-      onClose: () => {
-        ctx.showDeskCheckInModal = false
-        ctx.deskCheckInPrintPlacard = false
-        ctx.syncRouteUrl('/jobs')
-        ctx.render()
-      },
-      onTogglePrintPlacard: (val) => {
-        ctx.deskCheckInPrintPlacard = Boolean(val)
-        ctx.render()
-      },
-      onRotateToken: () => {
-        ctx.activeDeskCheckInToken = rotateActiveDeskToken(ctx.activeDeskCheckInToken)
-        ctx.deskCheckInPrintPlacard = false
-        ctx.render()
-      }
-    })
+    if (ctx.showDeskCheckInModal) {
+      getLoadedJobsSection('deskCheckIn')?.bindDeskCheckInModalEvents(wrapper, {
+        onClose: () => {
+          ctx.showDeskCheckInModal = false
+          ctx.deskCheckInPrintPlacard = false
+          ctx.syncRouteUrl('/jobs')
+          ctx.render()
+        },
+        onTogglePrintPlacard: (val) => {
+          ctx.deskCheckInPrintPlacard = Boolean(val)
+          ctx.render()
+        },
+        onRotateToken: () => {
+          ctx.activeDeskCheckInToken = rotateActiveDeskToken(ctx.activeDeskCheckInToken)
+          ctx.deskCheckInPrintPlacard = false
+          ctx.render()
+        }
+      })
+    }
 
-    bindShareModalEvents(wrapper, {
-      getActiveShareModalJobId: () => ctx.activeShareModalJobId,
-      onClose: () => {
-        ctx.activeShareModalJobId = null
-        ctx.shareModalPrintMode = null
-        ctx.showDeskCheckInModal = false
-        ctx.deskCheckInPrintPlacard = false
-        ctx.render()
-      },
-      onSetPrintMode: (mode) => {
-        ctx.shareModalPrintMode = mode || null
-        ctx.render()
-      }
-    })
+    if (ctx.activeShareModalJobId) {
+      getLoadedJobsSection('shareModal')?.bindShareModalEvents(wrapper, {
+        getActiveShareModalJobId: () => ctx.activeShareModalJobId,
+        onClose: () => {
+          ctx.activeShareModalJobId = null
+          ctx.shareModalPrintMode = null
+          ctx.showDeskCheckInModal = false
+          ctx.deskCheckInPrintPlacard = false
+          ctx.render()
+        },
+        onSetPrintMode: (mode) => {
+          ctx.shareModalPrintMode = mode || null
+          ctx.render()
+        }
+      })
+    }
 }

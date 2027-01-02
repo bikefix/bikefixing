@@ -136,9 +136,10 @@ export function renderAwaitingPartsHtml(
   `
 }
 
-export function bindAwaitingPartsEvents(container, { onChanged } = {}) {
+export function bindAwaitingPartsEvents(container, { onChanged, runMutation } = {}) {
   if (!container) return
   const resolvePanel = (el) => el?.closest?.('[data-job-id]')
+  const run = (fn) => (typeof runMutation === 'function' ? runMutation(fn) : fn())
 
   container.querySelectorAll('[data-awaiting-part-status]').forEach((select) => {
     const previousStatus = select.value
@@ -149,7 +150,7 @@ export function bindAwaitingPartsEvents(container, { onChanged } = {}) {
       const nextStatus = select.value
       if (!jobId || !key || nextStatus === previousStatus) return
       select.disabled = true
-      const result = await localFirst.setJobAwaitingPartStatus(jobId, key, nextStatus)
+      const result = await run(() => localFirst.setJobAwaitingPartStatus(jobId, key, nextStatus))
       if (result === null) {
         select.disabled = false
         select.value = previousStatus
@@ -166,7 +167,7 @@ export function bindAwaitingPartsEvents(container, { onChanged } = {}) {
       const key = btn.getAttribute('data-awaiting-part-remove') || ''
       if (!jobId || !key) return
       btn.disabled = true
-      const result = await localFirst.removeJobAwaitingPart(jobId, key)
+      const result = await run(() => localFirst.removeJobAwaitingPart(jobId, key))
       onChanged?.(result, { jobId, key })
     })
   })

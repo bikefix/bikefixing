@@ -1,10 +1,7 @@
 import localFirst from '../../localFirst.js'
 import { navigateApp, triggerFileDownload } from '../viewUtils.js'
-import { bindBikesPanelEvents } from './BikesPanel.js'
-import { bindCustomersPanelEvents } from './CustomersPanel.js'
-import { bindPartsCatalogueEvents } from './PartsCataloguePanel.js'
 import { bindPendingBookingsEvents } from './PendingBookingsPanel.js'
-import { bindShopPagesEvents } from './PagesManagerPanel.js'
+import { getLoadedJobsSection } from './jobsSectionLoaders.js'
 
 export function bindJobsDashboardEvents(wrapper, ctx) {
     const dismissBtn = wrapper.querySelector('#btn-dismiss-banner')
@@ -125,7 +122,8 @@ export function bindJobsDashboardEvents(wrapper, ctx) {
 
     bindPendingBookingsEvents(wrapper, { setBanner: ctx.setBanner })
 
-    bindCustomersPanelEvents(wrapper, {
+    if (ctx.showCustomersPanel) {
+      getLoadedJobsSection('customersPanel')?.bindCustomersPanelEvents(wrapper, {
       getCustomers: () => ctx.cachedCustomers,
       getCustomerIndex: () => ctx.cachedCustomerIndex,
       getCustomerSearchQuery: () => ctx.customerSearchQuery,
@@ -186,8 +184,10 @@ export function bindJobsDashboardEvents(wrapper, ctx) {
       setBanner: ctx.setBanner,
       render: ctx.render
     })
+    }
 
-    bindShopPagesEvents(wrapper, {
+    if (ctx.showShopPages) {
+      getLoadedJobsSection('pagesManager')?.bindShopPagesEvents(wrapper, {
       app: ctx.app,
       getEditingShopPageId: () => ctx.editingShopPageId,
       setEditingShopPageId: (id) => {
@@ -202,6 +202,7 @@ export function bindJobsDashboardEvents(wrapper, ctx) {
       setBanner: ctx.setBanner,
       render: ctx.render
     })
+    }
 
     const togglePartsBtn = wrapper.querySelector('#btn-toggle-parts-catalogue')
     if (togglePartsBtn) {
@@ -219,7 +220,8 @@ export function bindJobsDashboardEvents(wrapper, ctx) {
       })
     }
 
-    bindPartsCatalogueEvents(wrapper, {
+    if (ctx.showPartsCatalogue) {
+      getLoadedJobsSection('partsCatalogue')?.bindPartsCatalogueEvents(wrapper, {
       app: ctx.app,
       getEditingPartId: () => ctx.editingPartId,
       setEditingPartId: (id) => {
@@ -242,8 +244,10 @@ export function bindJobsDashboardEvents(wrapper, ctx) {
       setBanner: ctx.setBanner,
       render: ctx.render
     })
+    }
 
-    bindBikesPanelEvents(wrapper, {
+    if (localFirst.state.role === 'customer') {
+      getLoadedJobsSection('bikesPanel')?.bindBikesPanelEvents(wrapper, {
       getEditingBikeId: () => ctx.editingBikeId,
       setEditingBikeId: (id) => {
         ctx.editingBikeId = id
@@ -270,6 +274,7 @@ export function bindJobsDashboardEvents(wrapper, ctx) {
       setBanner: ctx.setBanner,
       render: ctx.render
     })
+    }
 
     wrapper.querySelector('#btn-show-more-jobs')?.addEventListener('click', () => {
       ctx.visibleJobsLimit += 40

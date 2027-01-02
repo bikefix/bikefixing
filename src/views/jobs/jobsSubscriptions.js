@@ -1,7 +1,7 @@
 import localFirst from '../../localFirst.js'
 import { navigateApp } from '../viewUtils.js'
 import { formatUserError } from '../../core/errorMessages.js'
-import { rotateActiveDeskToken } from './DeskCheckInModal.js'
+import { rotateActiveDeskToken } from './deskCheckInToken.js'
 import { t } from '../../i18n/index.js'
 import { translateDefaultReason } from '../../i18n/automatedMessages.js'
 

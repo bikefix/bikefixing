@@ -1,6 +1,5 @@
 import SimpleIDB from '../simpleIDB.js'
 import localFirst from '../localFirst.js'
-import { getFirestoreDbAsync } from '../sync/firebaseClient.js'
 
 export function getPublicShops(app, cb = () => {}) {
     let unsub = null
@@ -14,7 +13,8 @@ export function getPublicShops(app, cb = () => {}) {
       })
       .catch(() => {})
 
-    getFirestoreDbAsync()
+    import('../sync/firebaseClient.js')
+      .then(({ getFirestoreDbAsync }) => getFirestoreDbAsync())
       .then((db) => {
         if (cancelled || !db) return
         app.fs = db

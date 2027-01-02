@@ -76,15 +76,13 @@ export default defineConfig({
   },
   test: {
     include: ['src/**/*.{test,spec}.{js,mjs,cjs,ts,mts,cts,jsx,tsx}'],
+    setupFiles: ['./src/__tests__/vitestSetup.js'],
     testTimeout: 15000
   },
   build: {
     rollupOptions: {
       output: {
         manualChunks(id) {
-          if (id.includes('/src/sync/')) {
-            return 'sync-core'
-          }
           if (!id.includes('node_modules')) return
           if (id.includes('@firebase/firestore') || id.includes('firebase/firestore')) {
             return 'firebase-firestore'

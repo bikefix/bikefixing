@@ -265,19 +265,26 @@ export function bindJobDetailEvents(wrapper, job, ctx) {
         const bId = btn.getAttribute('data-mech-bundle')
         const bundle = MECH_REPAIR_BUNDLES.find((b) => b.id === bId)
         if (!bundle) return
-        await localFirst.addJobPart(job.id, {
-          title: bundle.title,
-          itemPrice: bundle.itemPrice,
-          labourPrice: bundle.labourPrice,
-          num: 1
-        })
-        if (bundle.log) {
-          const today = localFirst.getTodayKey()
-          const curr = (job.logs && job.logs[today]) || { count: 0, note: '' }
-          const combined = curr.note ? `${curr.note} | ${bundle.log}` : bundle.log
-          await localFirst.saveLog(job.id, today, (curr.count || 0) + 1, combined, false, getStatus(job))
+        const applyBundle = async () => {
+          await localFirst.addJobPart(job.id, {
+            title: bundle.title,
+            itemPrice: bundle.itemPrice,
+            labourPrice: bundle.labourPrice,
+            num: 1
+          })
+          if (bundle.log) {
+            const today = localFirst.getTodayKey()
+            const curr = (job.logs && job.logs[today]) || { count: 0, note: '' }
+            const combined = curr.note ? `${curr.note} | ${bundle.log}` : bundle.log
+            await localFirst.saveLog(job.id, today, (curr.count || 0) + 1, combined, false, getStatus(job))
+          }
         }
-        ctx.render()
+        if (typeof ctx.runWithInPlacePatch === 'function') {
+          await ctx.runWithInPlacePatch(applyBundle, () => ctx.patchPartsSection())
+        } else {
+          await applyBundle()
+          ctx.render()
+        }
       })
     })
 
@@ -361,17 +368,28 @@ export function bindJobDetailEvents(wrapper, job, ctx) {
           return
         }
         const { part, awaitParts } = await resolveOtherPartDraft(ctx.detailOtherDraft)
-        await localFirst.addJobPart(job.id, part)
-        if (awaitParts) {
-          const awaited = localFirst.getJobAwaitingParts(job)
-          const allOrdered = awaited.length > 0 && awaited.every((p) => p.status === 'ordered')
-          if (allOrdered) {
-            await localFirst.updateJobStatus(job.id, 'AwaitingParts', `Ordering: ${part.title}`)
+        const applyOther = async () => {
+          await localFirst.addJobPart(job.id, part)
+          if (awaitParts) {
+            const awaited = localFirst.getJobAwaitingParts(job)
+            const allOrdered = awaited.length > 0 && awaited.every((p) => p.status === 'ordered')
+            if (allOrdered) {
+              await localFirst.updateJobStatus(job.id, 'AwaitingParts', `Ordering: ${part.title}`)
+            }
           }
         }
-        ctx.detailOtherFormOpen = false
-        ctx.detailOtherDraft = emptyOtherDraft()
-        ctx.render()
+        if (typeof ctx.runWithInPlacePatch === 'function') {
+          await ctx.runWithInPlacePatch(applyOther, null)
+          ctx.detailOtherFormOpen = false
+          ctx.detailOtherDraft = emptyOtherDraft()
+          renderDetailOtherForm()
+          ctx.patchPartsSection()
+        } else {
+          await applyOther()
+          ctx.detailOtherFormOpen = false
+          ctx.detailOtherDraft = emptyOtherDraft()
+          ctx.render()
+        }
       })
       form?.querySelector('[data-action="detail-cancel-other-part"]')?.addEventListener(
         'click',
@@ -442,9 +460,16 @@ export function bindJobDetailEvents(wrapper, job, ctx) {
             return
           }
           const liveJob = ctx.findJob() || job
-          localFirst.addJobPart(liveJob.id, { partId, num: 1 }).then(() => {
-            ctx.render()
-          })
+          if (typeof ctx.runWithInPlacePatch === 'function') {
+            ctx.runWithInPlacePatch(
+              () => localFirst.addJobPart(liveJob.id, { partId, num: 1 }),
+              () => ctx.patchPartsSection()
+            )
+          } else {
+            localFirst.addJobPart(liveJob.id, { partId, num: 1 }).then(() => {
+              ctx.render()
+            })
+          }
         }
         resultsEl.addEventListener('click', resultsEl._detailQuickAddHandler)
       }
@@ -521,97 +546,16 @@ export function bindJobDetailEvents(wrapper, job, ctx) {
       })
     }
 
-    wrapper.querySelectorAll('.services-table tbody tr.service-row-editable').forEach((row) => {
-      const idx = parseInt(row.getAttribute('data-service-index'), 10)
-      if (!Number.isFinite(idx)) return
-      ctx.serviceContextMenu.bindRow(row, {
-        key: idx,
-        pressingClass: 'service-row-pressing',
-        menuOpenClass: 'service-row-menu-open',
-        getMenuConfig: () => {
-          const currentJob = ctx.findJob() || job
-          if (!currentJob || localFirst.isJobWorkLocked(currentJob)) return null
-          const srv = Array.isArray(currentJob.services) ? currentJob.services[idx] : null
-          if (!srv) return null
-          const isLabour = srv.type === 'labour'
-          const srvTitle = String(srv.title || '').trim()
-          const normalizedTitle = srvTitle.toLowerCase()
-          const partState = derivePartStates(currentJob).find(
-            (state) =>
-              (srv.partId && state.partId === srv.partId) ||
-              String(state.title || '').trim().toLowerCase() === normalizedTitle
-          )
-          const alreadyAwaiting = Boolean(partState) && partState.status !== 'arrived'
-          const alreadyArrived = Boolean(partState) && partState.status === 'arrived'
-          const actions = []
-          if (!isLabour) {
-            actions.push(
-              alreadyAwaiting
-                ? {
-                    label: 'Already waiting for this part',
-                    testId: 'service-context-already-waiting',
-                    disabled: true
-                  }
-                : alreadyArrived
-                  ? {
-                      label: 'Already arrived',
-                      testId: 'service-context-already-arrived',
-                      disabled: true
-                    }
-                  : {
-                    label: 'Waiting for this part',
-                    testId: 'service-context-awaiting',
-                    attrs: { 'data-await-part-index': idx },
-                    onClick: async () => {
-                      const latestJob = ctx.findJob() || job
-                      if (!latestJob || localFirst.isJobWorkLocked(latestJob)) return
-                      const latestSrv = Array.isArray(latestJob.services)
-                        ? latestJob.services[idx]
-                        : null
-                      if (!latestSrv || latestSrv.type === 'labour') return
-                      const title = String(latestSrv.title || '').trim() || 'Part'
-                      const num = Number(latestSrv.num) > 0 ? Number(latestSrv.num) : 1
-                      await localFirst.addJobAwaitingPart(latestJob.id, {
-                        partId: latestSrv.partId || '',
-                        title,
-                        num
-                      })
-                      const awaited = localFirst.getJobAwaitingParts(latestJob)
-                      const allOrdered = awaited.length > 0 && awaited.every((p) => p.status === 'ordered')
-                      if (allOrdered && getStatus(latestJob) !== 'AwaitingParts') {
-                        await localFirst.updateJobStatus(
-                          latestJob.id,
-                          'AwaitingParts',
-                          `Waiting for: ${title}`
-                        )
-                      }
-                      ctx.render()
-                    }
-                  }
-            )
-          }
-          return {
-            title: srvTitle || 'Item',
-            menuTestId: 'service-context-menu',
-            deleteTestId: 'service-context-delete',
-            menuAttrs: { 'data-service-index': idx },
-            deleteAttrs: { 'data-remove-service': idx },
-            actions,
-            onDelete: () => {
-              const latestJob = ctx.findJob() || job
-              if (!latestJob || localFirst.isJobWorkLocked(latestJob)) return
-              if (Array.isArray(latestJob.services) && idx >= 0 && idx < latestJob.services.length) {
-                latestJob.services.splice(idx, 1)
-                localFirst.saveJob(latestJob)
-              }
-              ctx.render()
-            }
-          }
-        }
-      })
-    })
+    bindServiceRowContextMenus(wrapper, job, ctx)
 
-    bindAwaitingPartsEvents(wrapper, { onChanged: () => ctx.render() })
+    bindAwaitingPartsEvents(wrapper, {
+      runMutation:
+        typeof ctx.runWithInPlacePatch === 'function'
+          ? (fn) => ctx.runWithInPlacePatch(fn, null)
+          : undefined,
+      onChanged: () =>
+        typeof ctx.patchPartsSection === 'function' ? ctx.patchPartsSection() : ctx.render()
+    })
 
     const addBikeHistBtn = wrapper.querySelector('#btn-job-add-bike-history')
     if (addBikeHistBtn && job.bike) {
@@ -655,8 +599,23 @@ export function bindJobDetailEvents(wrapper, job, ctx) {
         const today = localFirst.getTodayKey()
         const curr = (job.logs && job.logs[today]) || { count: 0, note: '' }
         const combinedNote = curr.note ? `${curr.note} | ${note}` : note
-        localFirst.saveLog(job.id, today, (curr.count || 0) + 1, combinedNote, false, getStatus(job))
-        ctx.render()
+        if (typeof ctx.runWithInPlacePatch === 'function') {
+          ctx.runWithInPlacePatch(
+            () =>
+              localFirst.saveLog(
+                job.id,
+                today,
+                (curr.count || 0) + 1,
+                combinedNote,
+                false,
+                getStatus(job)
+              ),
+            () => ctx.patchLogsSection()
+          )
+        } else {
+          localFirst.saveLog(job.id, today, (curr.count || 0) + 1, combinedNote, false, getStatus(job))
+          ctx.render()
+        }
       })
     }
 
@@ -811,4 +770,117 @@ export function bindJobDetailEvents(wrapper, job, ctx) {
         ctx.render()
       })
     }
+}
+
+export function bindServiceRowContextMenus(container, job, ctx) {
+  if (!container || !ctx?.serviceContextMenu) return
+  container.querySelectorAll('.services-table tbody tr.service-row-editable').forEach((row) => {
+    const idx = parseInt(row.getAttribute('data-service-index'), 10)
+    if (!Number.isFinite(idx)) return
+    ctx.serviceContextMenu.bindRow(row, {
+      key: idx,
+      pressingClass: 'service-row-pressing',
+      menuOpenClass: 'service-row-menu-open',
+      getMenuConfig: () => {
+        const currentJob = ctx.findJob() || job
+        if (!currentJob || localFirst.isJobWorkLocked(currentJob)) return null
+        const srv = Array.isArray(currentJob.services) ? currentJob.services[idx] : null
+        if (!srv) return null
+        const isLabour = srv.type === 'labour'
+        const srvTitle = String(srv.title || '').trim()
+        const normalizedTitle = srvTitle.toLowerCase()
+        const partState = derivePartStates(currentJob).find(
+          (state) =>
+            (srv.partId && state.partId === srv.partId) ||
+            String(state.title || '').trim().toLowerCase() === normalizedTitle
+        )
+        const alreadyAwaiting = Boolean(partState) && partState.status !== 'arrived'
+        const alreadyArrived = Boolean(partState) && partState.status === 'arrived'
+        const actions = []
+        if (!isLabour) {
+          actions.push(
+            alreadyAwaiting
+              ? {
+                  label: 'Already waiting for this part',
+                  testId: 'service-context-already-waiting',
+                  disabled: true
+                }
+              : alreadyArrived
+                ? {
+                    label: 'Already arrived',
+                    testId: 'service-context-already-arrived',
+                    disabled: true
+                  }
+                : {
+                    label: 'Waiting for this part',
+                    testId: 'service-context-awaiting',
+                    attrs: { 'data-await-part-index': idx },
+                    onClick: async () => {
+                      const runAwaiting = async () => {
+                        const latestJob = ctx.findJob() || job
+                        if (!latestJob || localFirst.isJobWorkLocked(latestJob)) return
+                        const latestSrv = Array.isArray(latestJob.services)
+                          ? latestJob.services[idx]
+                          : null
+                        if (!latestSrv || latestSrv.type === 'labour') return
+                        const title = String(latestSrv.title || '').trim() || 'Part'
+                        const num = Number(latestSrv.num) > 0 ? Number(latestSrv.num) : 1
+                        await localFirst.addJobAwaitingPart(latestJob.id, {
+                          partId: latestSrv.partId || '',
+                          title,
+                          num
+                        })
+                        const awaited = localFirst.getJobAwaitingParts(latestJob)
+                        const allOrdered =
+                          awaited.length > 0 && awaited.every((p) => p.status === 'ordered')
+                        if (allOrdered && getStatus(latestJob) !== 'AwaitingParts') {
+                          await localFirst.updateJobStatus(
+                            latestJob.id,
+                            'AwaitingParts',
+                            `Waiting for: ${title}`
+                          )
+                        }
+                      }
+                      if (typeof ctx.runWithInPlacePatch === 'function') {
+                        await ctx.runWithInPlacePatch(runAwaiting, () => ctx.patchPartsSection())
+                      } else {
+                        await runAwaiting()
+                        ctx.render()
+                      }
+                    }
+                  }
+          )
+        }
+        return {
+          title: srvTitle || 'Item',
+          menuTestId: 'service-context-menu',
+          deleteTestId: 'service-context-delete',
+          menuAttrs: { 'data-service-index': idx },
+          deleteAttrs: { 'data-remove-service': idx },
+          actions,
+          onDelete: () => {
+            const latestJob = ctx.findJob() || job
+            if (!latestJob || localFirst.isJobWorkLocked(latestJob)) return
+            if (Array.isArray(latestJob.services) && idx >= 0 && idx < latestJob.services.length) {
+              latestJob.services.splice(idx, 1)
+              if (typeof ctx.runSyncWithInPlacePatch === 'function') {
+                ctx.runSyncWithInPlacePatch(
+                  () => localFirst.saveJob(latestJob),
+                  () => ctx.patchPartsSection()
+                )
+              } else if (typeof ctx.runWithInPlacePatch === 'function') {
+                ctx.runWithInPlacePatch(
+                  () => localFirst.saveJob(latestJob),
+                  () => ctx.patchPartsSection()
+                )
+              } else {
+                localFirst.saveJob(latestJob)
+                ctx.render()
+              }
+            }
+          }
+        }
+      }
+    })
+  })
 }

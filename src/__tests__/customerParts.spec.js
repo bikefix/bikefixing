@@ -1012,4 +1012,71 @@ describe('Parts Catalogue, Pictures & Storefront Pages — customer parts, image
     ).toBeNull()
   })
 
+  it('patches JobView services and total in-place on quick-add and delete without replacing chat or search DOM nodes', async () => {
+    localFirst.setRole('shop', {
+      displayName: 'Alex',
+      shopName: 'Patch Cycles',
+      shopId: 'shop_patch_cycles'
+    })
+    await localFirst.savePart({
+      id: 'part_patch_tube',
+      title: 'Inner Tube 700c',
+      category: 'Tyres',
+      itemPrice: 8,
+      labourPrice: 12,
+      customerSelectable: true
+    })
+    await localFirst.saveJob({
+      id: 'job_patch_1',
+      name: 'Commuter Service',
+      status: 'ToDo',
+      services: []
+    })
+
+    const container = document.createElement('div')
+    document.body.appendChild(container)
+    const cleanup = renderJobView(container, {}, { id: 'job_patch_1' })
+    try {
+      const chatElBefore = container.querySelector('#job-chat-messages')
+      const searchElBefore = container.querySelector('#detail-part-search')
+      expect(chatElBefore).not.toBeNull()
+      expect(searchElBefore).not.toBeNull()
+
+      const quickAddBtn = container.querySelector('[data-detail-quick-add-part="part_patch_tube"]')
+      expect(quickAddBtn).not.toBeNull()
+      quickAddBtn.click()
+
+      await vi.waitFor(() => {
+        expect(container.querySelector('[data-job-section="services-list"]').textContent).toContain(
+          'Inner Tube 700c'
+        )
+        expect(container.querySelector('[data-testid="job-overall-total"]').textContent).toContain('20')
+      })
+
+      // Chat container and search input must remain the exact same DOM node instances
+      expect(container.querySelector('#job-chat-messages')).toBe(chatElBefore)
+      expect(container.querySelector('#detail-part-search')).toBe(searchElBefore)
+
+      // Long-press / delete via service row context menu also patches in-place
+      const row = container.querySelector('.services-table tbody tr[data-service-index="0"]')
+      expect(row).not.toBeNull()
+      row.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }))
+      const delBtn = container.querySelector('[data-testid="service-context-delete"]')
+      expect(delBtn).not.toBeNull()
+      delBtn.click()
+
+      await vi.waitFor(() => {
+        expect(container.querySelector('[data-job-section="services-list"]').textContent).not.toContain(
+          'Inner Tube 700c'
+        )
+        expect(container.querySelector('[data-testid="job-overall-total"]').textContent).toContain('0')
+      })
+      expect(container.querySelector('#job-chat-messages')).toBe(chatElBefore)
+      expect(container.querySelector('#detail-part-search')).toBe(searchElBefore)
+    } finally {
+      cleanup?.()
+      container.remove()
+    }
+  })
+
 })

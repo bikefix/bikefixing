@@ -7,13 +7,7 @@ import {
 } from '../viewUtils.js'
 import { renderProfileConflictCardHtml } from '../../conflictPrompt.js'
 import { renderOptionalDashboardBannersHtml } from './RoleExtrasPanel.js'
-import { renderAddBikePanelHtml, renderBikesListSectionHtml } from './BikesPanel.js'
-import { renderCustomersPanelHtml } from './CustomersPanel.js'
-import { renderDeskCheckInModalHtml } from './DeskCheckInModal.js'
-import { renderPartsCatalogueHtml } from './PartsCataloguePanel.js'
 import { renderPendingBookingsSectionHtml } from './PendingBookingsPanel.js'
-import { renderShareModalHtml } from './ShareModal.js'
-import { renderShopPagesPanelHtml } from './PagesManagerPanel.js'
 import { getIntlLocale, t } from '../../i18n/index.js'
 import { formatShortDayMonth } from '../utils/dateFormat.js'
 
@@ -243,6 +237,7 @@ export function renderJobsDashboardHtml({
   editingPartId, editingShopPageId, expandedBikeHistoryId, expandedCustomerId,
   filedSearchMatchesCount = 0, filteredChatMatches = [], filteredCustomers, filteredJobs, filteredParts = [], filteredPendingJobs, historyCountByBikeId, includeFiledInSearch = false, isBikesCollapsed,
   jobsByBikeId, partsCatPath, partsCatalogue, partsSearchQuery, richSearchCards = null,
+  sectionModules = {},
   shareModalPrintMode, showAddBikeForm, showAddCustomerForm, showCustomersPanel,
   showDeskCheckInModal, showImportForm, showPartsCatalogue, showPendingSection,
   showShopPages, statusFilter, visibleBikesLimit, visibleJobsLimit
@@ -406,10 +401,7 @@ export function renderJobsDashboardHtml({
           (() => {
             const hasLocalData =
               (localFirst.state.jobs?.length || 0) + (localFirst.state.bikes?.length || 0) > 0
-            const hasCloudSync = Boolean(
-              localFirst.SyncManager?.isTargetEnabled?.('firestore') &&
-                localFirst.SyncManager?.settings?.passphrase
-            )
+            const hasCloudSync = Boolean(localFirst.isCloudSyncConfigured())
             const hasRecentBackup =
               typeof localStorage !== 'undefined' &&
               Boolean(localStorage.getItem('bikefix_last_backup_at'))
@@ -489,12 +481,14 @@ export function renderJobsDashboardHtml({
 
       ${
         showDeskCheckInModal && isShop
-          ? renderDeskCheckInModalHtml({
-              open: true,
-              printPlacard: deskCheckInPrintPlacard,
-              ready: deskCheckInKeyReady,
-              deskToken: activeDeskCheckInToken
-            })
+          ? sectionModules.deskCheckIn
+            ? sectionModules.deskCheckIn.renderDeskCheckInModalHtml({
+                open: true,
+                printPlacard: deskCheckInPrintPlacard,
+                ready: deskCheckInKeyReady,
+                deskToken: activeDeskCheckInToken
+              })
+            : `<div class="card edit-card jobs-panel" data-testid="jobs-section-loading"><p class="panel-hint" style="margin:0;">Loading&hellip;</p></div>`
           : ''
       }
 
@@ -542,36 +536,42 @@ export function renderJobsDashboardHtml({
 
       ${
         showShopPages && isShop
-          ? renderShopPagesPanelHtml({ displayName, editingShopPageId })
+          ? sectionModules.pagesManager
+            ? sectionModules.pagesManager.renderShopPagesPanelHtml({ displayName, editingShopPageId })
+            : `<div class="card edit-card jobs-panel" data-testid="jobs-section-loading"><p class="panel-hint" style="margin:0;">Loading&hellip;</p></div>`
           : ''
       }
 
       ${
         showPartsCatalogue && !isCustomer
-          ? renderPartsCatalogueHtml({
-              partsCatalogue,
-              shopOwnerName: displayName,
-              app,
-              editingPartId,
-              partsSearchQuery,
-              partsCatPath
-            })
+          ? sectionModules.partsCatalogue
+            ? sectionModules.partsCatalogue.renderPartsCatalogueHtml({
+                partsCatalogue,
+                shopOwnerName: displayName,
+                app,
+                editingPartId,
+                partsSearchQuery,
+                partsCatPath
+              })
+            : `<div class="card edit-card jobs-panel" data-testid="jobs-section-loading"><p class="panel-hint" style="margin:0;">Loading&hellip;</p></div>`
           : ''
       }
 
       ${
         showCustomersPanel && isShop
-          ? renderCustomersPanelHtml({
-              customers: allCustomers,
-              customerSearchQuery,
-              showAddCustomerForm,
-              editingCustomerId,
-              expandedCustomerId,
-              customerDrillPath,
-              customerIndex,
-              totalLinkedBikes: allBikes.length,
-              totalJobs: allJobsAll.length
-            })
+          ? sectionModules.customersPanel
+            ? sectionModules.customersPanel.renderCustomersPanelHtml({
+                customers: allCustomers,
+                customerSearchQuery,
+                showAddCustomerForm,
+                editingCustomerId,
+                expandedCustomerId,
+                customerDrillPath,
+                customerIndex,
+                totalLinkedBikes: allBikes.length,
+                totalJobs: allJobsAll.length
+              })
+            : `<div class="card edit-card jobs-panel" data-testid="jobs-section-loading"><p class="panel-hint" style="margin:0;">Loading&hellip;</p></div>`
           : ''
       }
 
@@ -634,8 +634,8 @@ export function renderJobsDashboardHtml({
       }
 
       ${
-        isShowingJobsList && isCustomer
-          ? renderBikesListSectionHtml({
+        isShowingJobsList && isCustomer && sectionModules.bikesPanel
+          ? sectionModules.bikesPanel.renderBikesListSectionHtml({
               allBikes,
               expandedBikeHistoryId,
               editingBikeId,
@@ -651,11 +651,15 @@ export function renderJobsDashboardHtml({
           : ''
       }
 
-      ${isShowingJobsList && isCustomer && showAddBikeForm ? renderAddBikePanelHtml({ isCustomer, displayName }) : ''}
+      ${isShowingJobsList && isCustomer && showAddBikeForm && sectionModules.bikesPanel ? sectionModules.bikesPanel.renderAddBikePanelHtml({ isCustomer, displayName }) : ''}
 
-      ${renderShareModalHtml(activeShareModalJobId, {
-        printMode: shareModalPrintMode,
-        app
-      })}
+      ${
+        activeShareModalJobId && sectionModules.shareModal
+          ? sectionModules.shareModal.renderShareModalHtml(activeShareModalJobId, {
+              printMode: shareModalPrintMode,
+              app
+            })
+          : ''
+      }
     `
 }

@@ -1254,4 +1254,27 @@ describe('Sync, Encryption, LAN & Conflict Resolution — encrypted backup, chun
     expect(viteSource).toContain('locales')
   })
 
+  it('reports cloud sync configuration from localStorage before SyncManager is initialized and restores via ensureSyncReady', async () => {
+    const origMgr = localFirst.SyncManager
+    const origTargets = localFirst.SyncTargets
+    try {
+      localFirst.SyncManager = null
+      localFirst.SyncTargets = null
+      localStorage.removeItem('bikefix_sync_passphrase')
+      localStorage.removeItem('bikefix_sync_targets')
+      expect(localFirst.isCloudSyncConfigured()).toBe(false)
+
+      localStorage.setItem('bikefix_sync_passphrase', 'demo-pass')
+      localStorage.setItem('bikefix_sync_targets', JSON.stringify(['firestore']))
+      expect(localFirst.isCloudSyncConfigured()).toBe(true)
+
+      await localFirst.ensureSyncReady()
+      expect(localFirst.SyncManager).toBeTruthy()
+      expect(localFirst.SyncTargets?.Firestore).toBeTruthy()
+    } finally {
+      if (!localFirst.SyncManager) localFirst.SyncManager = origMgr
+      if (!localFirst.SyncTargets) localFirst.SyncTargets = origTargets
+    }
+  })
+
 })

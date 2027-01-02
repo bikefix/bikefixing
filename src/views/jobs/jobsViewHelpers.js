@@ -8,7 +8,7 @@ import {
 import { emptyOtherDraft } from '../../otherPart.js'
 import { formatUserError } from '../../core/errorMessages.js'
 import { primeFreewheelAudio } from '../../core/freewheelSound.js'
-import { getOrCreateActiveDeskToken, isDeskTokenClaimed } from './DeskCheckInModal.js'
+import { getOrCreateActiveDeskToken, isDeskTokenClaimed } from './deskCheckInToken.js'
 
 function parseShareHashOrQuery() {
   if (typeof window === 'undefined') return null

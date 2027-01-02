@@ -40,6 +40,23 @@ body.rider-nav-fullscreen-open {
   display: none;
 }
 
+.rider-nav-gps-status {
+  max-width: min(86vw, 360px);
+  padding: 0 16px;
+  font-size: 0.9rem;
+  color: rgba(255, 255, 255, 0.65);
+  text-align: center;
+  pointer-events: none;
+}
+
+.rider-nav-gps-status.is-error {
+  color: #fca5a5;
+}
+
+.rider-nav-gps-status[hidden] {
+  display: none;
+}
+
 .rider-nav-compass-btn {
   position: absolute;
   bottom: max(24px, env(safe-area-inset-bottom));

@@ -848,7 +848,6 @@ export function renderMapView(container, app) {
     startBtn.textContent = hasUnreached ? t('map.nav_add_and_show_arrow') : t('map.nav_show_arrow')
     startBtn.addEventListener('click', () => {
       onClose?.()
-      riderNavigation.requestCompassPermissionIfNeeded()
       riderNavigation.startNavigationWithPoint({ geohash, label, arrivalText, placeId })
     })
     actionsEl.appendChild(startBtn)
@@ -1342,7 +1341,6 @@ export function renderMapView(container, app) {
       startBtn.setAttribute('data-testid', 'map-shared-start-btn')
       startBtn.textContent = isPlace ? t('map.nav_go') : t('map.nav_ride_route')
       startBtn.addEventListener('click', () => {
-        riderNavigation.requestCompassPermissionIfNeeded()
         if (isPlace) {
           riderNavigation.loadRouteWaypoints([item], { start: true })
           focusMapOnGeohashes([item])
@@ -1545,7 +1543,6 @@ export function renderMapView(container, app) {
         goBtn.setAttribute('data-testid', `map-place-go-${idx}`)
         goBtn.textContent = t('map.nav_go')
         goBtn.addEventListener('click', () => {
-          riderNavigation.requestCompassPermissionIfNeeded()
           riderNavigation.loadRouteWaypoints([place], { start: true })
           focusMapOnGeohashes([place])
         })
@@ -1699,7 +1696,6 @@ export function renderMapView(container, app) {
         rideBtn.setAttribute('data-testid', `map-route-start-${idx}`)
         rideBtn.textContent = t('map.nav_ride_route')
         rideBtn.addEventListener('click', () => {
-          riderNavigation.requestCompassPermissionIfNeeded()
           riderNavigation.loadRouteWaypoints(route.stops, { start: true })
           focusMapOnGeohashes(route.stops)
         })
@@ -2260,7 +2256,6 @@ export function renderMapView(container, app) {
     showArrowBtn.className = 'btn btn-primary btn-sm'
     showArrowBtn.setAttribute('data-testid', 'map-nav-bar-show-arrow')
     showArrowBtn.addEventListener('click', () => {
-      riderNavigation.requestCompassPermissionIfNeeded()
       riderNavigation.openOverlay()
     })
     headerActions.appendChild(showArrowBtn)

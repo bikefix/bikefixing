@@ -452,7 +452,6 @@ export function mountAppChrome(root, app) {
         maybeEnsureRiderNav({ force: true })
         return
       }
-      activeRiderNav.requestCompassPermissionIfNeeded()
       activeRiderNav.openOverlay()
     })
     if (typeof window !== 'undefined') {

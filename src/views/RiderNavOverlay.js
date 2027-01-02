@@ -44,6 +44,12 @@ export function mountRiderNavOverlay(root, nav = riderNavigation) {
   directionLabelEl.hidden = true
   overlayEl.appendChild(directionLabelEl)
 
+  const gpsStatusEl = document.createElement('div')
+  gpsStatusEl.className = 'rider-nav-gps-status'
+  gpsStatusEl.setAttribute('data-testid', 'rider-nav-gps-status')
+  gpsStatusEl.hidden = true
+  overlayEl.appendChild(gpsStatusEl)
+
   const arrivalNoteEl = document.createElement('div')
   arrivalNoteEl.className = 'rider-nav-arrival-note'
   arrivalNoteEl.setAttribute('data-testid', 'rider-nav-arrival-note')
@@ -216,6 +222,7 @@ export function mountRiderNavOverlay(root, nav = riderNavigation) {
   let lastAngle = null
   let lastMetaSig = ''
   let lastDirectionSig = ''
+  let lastGpsStatusSig = ''
   let lastArrivalNoteSig = ''
   let lastControlsSig = ''
 
@@ -284,6 +291,21 @@ export function mountRiderNavOverlay(root, nav = riderNavigation) {
       directionLabelEl.hidden = !cardinalKey
       directionLabelEl.textContent = cardinalKey ? t(`map.nav_dir_${cardinalKey}`) : ''
       directionLabelEl.setAttribute('data-cardinal', cardinalKey)
+    }
+
+    const showGpsStatus = !arrived && state.targetBearingDeg === null
+    const hasGpsError = Boolean(state.gpsError)
+    const gpsStatusText = showGpsStatus
+      ? hasGpsError
+        ? t('map.nav_gps_unavailable')
+        : t('map.nav_waiting_for_gps')
+      : ''
+    const gpsStatusSig = `${showGpsStatus}|${hasGpsError}|${gpsStatusText}`
+    if (gpsStatusSig !== lastGpsStatusSig) {
+      lastGpsStatusSig = gpsStatusSig
+      gpsStatusEl.hidden = !showGpsStatus
+      gpsStatusEl.textContent = gpsStatusText
+      gpsStatusEl.classList.toggle('is-error', hasGpsError)
     }
 
     const wpLabel = arrived ? String(state.activeWaypoint?.label || '').trim() : ''

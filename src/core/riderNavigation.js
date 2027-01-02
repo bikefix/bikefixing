@@ -140,6 +140,7 @@ export function createRiderNavigation(options = {}) {
   }
 
   let watchId = null
+  let gpsRetryTimerId = null
   let compassListenersAttached = false
   let predictIntervalId = null
   let wakeLockSentinel = null
@@ -514,7 +515,15 @@ export function createRiderNavigation(options = {}) {
     }
     const screenAngle = getScreenOrientationAngle(getWindow())
     let heading = null
-    if (typeof event.webkitCompassHeading === 'number' && Number.isFinite(event.webkitCompassHeading)) {
+    if (
+      typeof event.webkitCompassHeading === 'number' &&
+      Number.isFinite(event.webkitCompassHeading) &&
+      event.webkitCompassHeading >= 0 &&
+      (event.webkitCompassAccuracy === undefined ||
+        event.webkitCompassAccuracy === null ||
+        (Number.isFinite(Number(event.webkitCompassAccuracy)) &&
+          Number(event.webkitCompassAccuracy) >= 0))
+    ) {
       heading = normalizeAngle360(event.webkitCompassHeading + screenAngle)
     } else if (event.absolute === true && typeof event.alpha === 'number' && Number.isFinite(event.alpha)) {
       if (receivedAbsoluteEvent && event.type === 'deviceorientation') {
@@ -592,8 +601,40 @@ export function createRiderNavigation(options = {}) {
         (err) => {
           gpsError = String(err?.message || 'GPS unavailable')
           emit()
+          if ((err?.code === 2 || err?.code === 3) && active && isRiderAllowed()) {
+            if (typeof nav.geolocation.getCurrentPosition === 'function') {
+              try {
+                nav.geolocation.getCurrentPosition(
+                  (pos) => {
+                    if (!pos?.coords || !active || !isRiderAllowed()) return
+                    gpsError = ''
+                    handlePositionFix({
+                      lat: pos.coords.latitude,
+                      lng: pos.coords.longitude,
+                      accuracy: pos.coords.accuracy,
+                      speed: pos.coords.speed,
+                      heading: pos.coords.heading,
+                      timestamp: pos.timestamp || now()
+                    })
+                  },
+                  () => {},
+                  { enableHighAccuracy: false, maximumAge: 30000, timeout: 15000 }
+                )
+              } catch {
+                // ignore
+              }
+            }
+            if (gpsRetryTimerId === null) {
+              gpsRetryTimerId = setTimeout(() => {
+                gpsRetryTimerId = null
+                if (!active || !isRiderAllowed()) return
+                stopGpsWatch()
+                startGpsWatch()
+              }, 2000)
+            }
+          }
         },
-        { enableHighAccuracy: true, maximumAge: 5000, timeout: 15000 }
+        { enableHighAccuracy: true, maximumAge: 10000, timeout: 30000 }
       )
     } catch (err) {
       gpsError = String(err?.message || 'GPS unavailable')
@@ -601,6 +642,10 @@ export function createRiderNavigation(options = {}) {
   }
 
   function stopGpsWatch() {
+    if (gpsRetryTimerId !== null) {
+      clearTimeout(gpsRetryTimerId)
+      gpsRetryTimerId = null
+    }
     if (watchId === null) return
     const nav = getNavigator()
     try {

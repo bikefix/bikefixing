@@ -23,7 +23,8 @@ import {
   waitForEmulatorDoc,
   waitForActiveRole,
   clickContextMenuItem,
-  openJobMore
+  openJobMore,
+  pairWorkshopDevice
 } from './e2e-helpers.mjs'
 
 const { chromium } = loadPlaywright()
@@ -240,14 +241,20 @@ async function run() {
 
     const { context: recCtx, page: recPage } = await createEmulatorPage(browser)
     await onboardRole(recPage, server.baseUrl, 'receptionist', 'Jo Reception')
-    const pairUrl = `${server.baseUrl}/jobs?emulator=1#sync?code=${encodeURIComponent(syncCode)}&pass=${encodeURIComponent(passphrase)}`
-    await recPage.goto(pairUrl, { waitUntil: 'domcontentloaded' })
+    await pairWorkshopDevice(shopPage, recPage)
     await waitForActiveRole(recPage)
+    await recPage.waitForSelector('[data-testid="paired-device-welcome-card"]')
 
     await recPage.goto(`${server.baseUrl}/sync?emulator=1`, { waitUntil: 'domcontentloaded' })
     await recPage.waitForSelector('[data-testid="btn-trigger-sync"]')
     await recPage.click('[data-testid="btn-trigger-sync"]')
-    await recPage.waitForSelector('[data-testid="sync-feedback-banner"]')
+    await recPage.waitForFunction(() => {
+      const banner = document.querySelector('[data-testid="sync-feedback-banner"]')
+      return (
+        banner?.getAttribute('data-feedback-type') === 'success' &&
+        (banner.textContent || '').includes('sync complete')
+      )
+    })
 
     await recPage.goto(`${server.baseUrl}/jobs?emulator=1`, { waitUntil: 'domcontentloaded' })
     await recPage.waitForFunction(() =>
